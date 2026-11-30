@@ -693,9 +693,10 @@ class ExportDialog(_Dialog):
         self.info.pack(side="bottom", fill="x", pady=(8, 0))
         body = tk.Frame(self, bg=T.CARD)
         body.pack(fill="both", expand=True)
-        # ---- 左：樣品、語言、段落
-        left = tk.Frame(body, bg=T.CARD)
-        left.pack(side="left", fill="y")
+        # ---- 左：樣品、語言、段落（視窗很矮時可以捲動）
+        self.left_sf = ScrollFrame(body, bg=T.CARD)
+        self.left_sf.pack(side="left", fill="y")
+        left = self.left_sf.body
         tk.Label(left, text="樣品", bg=T.CARD, fg=T.TEXT, font=T.font(10, "bold"), anchor="w").pack(fill="x")
         self.samples = list(page.lib.samples if page.lib else [])
         self.slist = tk.Listbox(left, selectmode="extended", height=8, width=26, exportselection=False, bd=0,
@@ -724,6 +725,8 @@ class ExportDialog(_Dialog):
             self.sec[k] = v
             ttk.Checkbutton(sg, text=zh.split("（")[0], variable=v, style=f"{KEY}.TCheckbutton",
                             command=self._update_pages).grid(row=i // 2, column=i % 2, sticky="w", padx=(0, 8))
+        left.update_idletasks()
+        self.left_sf.canvas.configure(width=left.winfo_reqwidth())
         # ---- 右：模板
         right = tk.Frame(body, bg=T.CARD)
         right.pack(side="left", fill="both", expand=True, padx=(16, 0))
@@ -832,8 +835,7 @@ class ExportDialog(_Dialog):
         cb = ttk.Combobox(mr, textvariable=self.mood, values=[m[1] for m in HD.MOODS], state="readonly", width=24)
         cb.pack(side="left", padx=(6, 0))
         cb.bind("<<ComboboxSelected>>", lambda e: self._mood_changed())
-        self.pages_lab = tk.Label(mr, text="", bg=T.CARD, fg=T.MUTED, font=T.font(9))
-        self.pages_lab.pack(side="left", padx=(10, 0))
+        self.pages_lab = hint(b, "", fg=T.MUTED, size=9)          # 「這份大約 N 頁」：自己一行（窄視窗不會被切掉）
         pr = tk.Frame(b, bg=T.CARD)
         pr.pack(fill="x", pady=(8, 0))
         self.pv_btn = ttk.Button(pr, text="🎨 ① 產生風格預覽", style=f"{KEY}.Accent.TButton", command=self.make_preview)
