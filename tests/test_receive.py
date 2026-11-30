@@ -112,14 +112,87 @@ def test_ci_not_green_keeps_folder(repos, state):
     assert git(origin, "rev-parse", "main") == before
 
 
-def test_no_ci_asks(repos):
+@pytest.mark.parametrize("state", ["none", "error"])
+def test_no_ci_result_never_publishes(repos, state):
+    """沒有雲端測試紀錄、或讀不到：一律不發佈（以前可以輸入 y 硬發佈，現在不行）。"""
     origin, mine, claude = repos
     before = git(mine, "rev-parse", "HEAD")
-    sha = push_pending(claude)
-    ok, log = receive(mine, ci=("none", "沒有紀錄"), answer="")
-    assert not ok and git(mine, "rev-parse", "HEAD") == before
-    ok, log = receive(mine, ci=("none", "沒有紀錄"), answer="y")
-    assert ok and git(origin, "rev-parse", "main") == sha
+    push_pending(claude)
+    for answer in ("", "y", "yes"):
+        ok, log = receive(mine, ci=(state, "沒有紀錄"), answer=answer)
+        assert not ok and ("不會發佈" in log or "不發佈" in log), log
+        assert git(mine, "rev-parse", "HEAD") == before and git(origin, "rev-parse", "main") == before
+
+
+# ---------------------------------------------------------------------------
+# publish.bat：你自己改的程式也要先通過雲端測試（推到 check 分支、等 Windows / Mac / Linux 跑完）才放到 main
+# ---------------------------------------------------------------------------
+def own_change(mine):
+    with open(os.path.join(mine, "a.py"), "a", encoding="utf-8") as f:
+        f.write("z = 3\n")
+
+
+def publish(mine, monkeypatch, states):
+    """states：雲端測試每次被問到時的回答（最後一個一直重複）。"""
+    from magic import updater
+    monkeypatch.setattr(updater, "check", lambda timeout=8: {"latest": "1.0.0"})
+    asked, logs = [], []
+
+    def ci(repo, sha):
+        asked.append(sha)
+        st = states[min(len(asked) - 1, len(states) - 1)]
+        return st, {"success": "全部通過：Linux、Mac、Windows", "failure": "沒有通過：Mac",
+                    "running": "還在跑：Mac", "none": "沒有紀錄"}[st]
+    ok = updater.publish(log=logs.append, ask=lambda q: "", root=mine, test=False, ci=ci, sleep=lambda s: None)
+    return ok, "\n".join(logs), asked
+
+
+def remote_has(origin, ref):
+    return subprocess.run(["git", "rev-parse", "--verify", "--quiet", ref], cwd=origin,
+                          capture_output=True).returncode == 0
+
+
+def test_publish_waits_for_cloud_then_releases(repos, monkeypatch):
+    origin, mine, _ = repos
+    own_change(mine)
+    ok, log, asked = publish(mine, monkeypatch, ["none", "running", "running", "success"])
+    head = git(mine, "rev-parse", "HEAD")
+    assert ok, log
+    assert git(origin, "rev-parse", "check") == head and git(origin, "rev-parse", "main") == head
+    assert set(asked) == {head} and len(asked) == 4 and "check 分支" in log and "全部通過" in log
+
+
+def test_publish_cloud_failure_keeps_main(repos, monkeypatch):
+    origin, mine, _ = repos
+    before = git(origin, "rev-parse", "main")
+    own_change(mine)
+    ok, log, _ = publish(mine, monkeypatch, ["running", "failure"])
+    assert not ok and "沒有發佈" in log and "沒有通過：Mac" in log
+    assert git(origin, "rev-parse", "main") == before                      # 同事那邊不受影響
+    head = git(mine, "rev-parse", "HEAD")
+    assert head != before and git(origin, "rev-parse", "check") == head    # 變更存好了，修好再發佈
+    # 修好之後（這裡用「同一版重新測過通過」代替）再執行一次：直接發佈
+    ok, log, asked = publish(mine, monkeypatch, ["success"])
+    assert ok and git(origin, "rev-parse", "main") == head and len(asked) == 1
+
+
+def test_publish_already_tested_skips_check(repos, monkeypatch):
+    """收更新時那一版在 pending 上已經測過：不用再推 check、直接發佈。"""
+    origin, mine, _ = repos
+    own_change(mine)
+    ok, log, asked = publish(mine, monkeypatch, ["success"])
+    assert ok and "已經測過" in log and not remote_has(origin, "check") and len(asked) == 1
+
+
+def test_wait_ci_timeout():
+    from magic import updater
+    t = [0.0]
+
+    def sleep(s):
+        t[0] += s
+    res = updater.wait_ci("o/r", "abc", log=lambda m: None, ci=lambda r, s: ("running", "還在跑"), timeout=300,
+                          interval=30, sleep=sleep, clock=lambda: t[0])
+    assert res is None and 300 <= t[0] <= 360
 
 
 def test_publish_check_fails_restores(repos):

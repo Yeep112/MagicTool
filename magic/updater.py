@@ -413,8 +413,11 @@ def run_selftest(root, log=print, python=None):
     return proc.wait() == 0
 
 
-def publish(log=print, ask=input, root=None, test=True):
+def publish(log=print, ask=input, root=None, test=True, ci=None, cloud=True, sleep=None):
     """把工具資料夾發佈到 GitHub：不用開 GitHub Desktop、不用打版本號。
+
+    · 每一版都要先通過雲端測試（真的 Windows、Mac、Linux 電腦跑完整測試）才會放到 main 給同事：
+      你自己改的程式會先推到 GitHub 的 check 分支、等測試跑完；收更新時那一版已經測過，就直接發佈
 
     · 版本號用 release.json 的（我給你的更新檔已經改好）
     · 你自己改了程式、版本號沒變 → 自動 +0.0.1，並問一句更新說明（直接 Enter 也可以）
@@ -499,12 +502,9 @@ def publish(log=print, ask=input, root=None, test=True):
     if test:
         log("\n--- 上傳前自我測試：會實際開視窗操作每個功能、量切換與動畫的流暢度（約 40–70 秒，期間請不要點視窗）---")
         if not run_selftest(root, log):
-            ans = (ask("\n自我測試沒有通過，所以還沒上傳（避免把壞掉的版本推給同事）。\n"
-                       "確定要強制上傳請輸入 yes，直接 Enter = 取消：") or "").strip().lower()
-            if ans != "yes":
-                log("已取消，沒有上傳。把上面 ✗ 的錯誤訊息貼給 Claude 就可以修正。")
-                return False
-            log("強制上傳。")
+            log("\n自我測試沒有通過，所以沒有上傳（避免把壞掉的版本推給同事）。")
+            log("把上面 ✗ 的錯誤訊息貼給 Claude 就可以修正。")
+            return False
         log("")
 
     for f in PERSONAL_FILES:
@@ -527,6 +527,10 @@ def publish(log=print, ask=input, root=None, test=True):
     if out.returncode != 0 and "nothing to commit" not in (out.stdout + out.stderr):
         raise RuntimeError(out.stderr.strip() or "commit 失敗")
     log(f"\n已存好：{msg}")
+    if cloud:
+        sha = run("rev-parse", "HEAD", quiet=True).stdout.strip()
+        if not cloud_check(run, rel.get("repo", ""), sha, log, ci=ci, sleep=sleep):
+            return False
     try:
         run("push", "origin", branch)
     except RuntimeError as e:
@@ -537,6 +541,70 @@ def publish(log=print, ask=input, root=None, test=True):
     log(f"\n✓ 已發佈 v{rel['version']} 到 GitHub（{rel.get('repo')}）。")
     log("  同事開啟軟體時、或執行中每 30 分鐘會檢查到；GitHub 快取約 5 分鐘，最慢幾分鐘內就會跳出更新提示。")
     return True
+
+
+# ---------------------------------------------------------------------------
+# 發佈前的雲端測試（持續整合 CI）：真的 Windows、Mac、Linux 電腦跑完整測試，全部通過才放到 main
+# ---------------------------------------------------------------------------
+CHECK_BRANCH = "check"
+CI_TIMEOUT = 40 * 60          # 最多等 40 分鐘（平常 8–12 分鐘；GitHub 排隊時會久一點）
+CI_INTERVAL = 30              # 每 30 秒問一次（沒登入的 GitHub API 一小時只能問 60 次）
+
+
+def wait_ci(repo, sha, log=print, ci=None, timeout=None, interval=None, sleep=None, clock=None):
+    """等雲端測試跑完 → True（全部通過）/ False（有沒通過的）/ None（等太久）。進度有變才印。"""
+    ci = ci or ci_status
+    sleep = sleep or time.sleep
+    clock = clock or time.monotonic
+    timeout = CI_TIMEOUT if timeout is None else timeout
+    interval = CI_INTERVAL if interval is None else interval
+    t0, last = clock(), None
+    while True:
+        state, msg = ci(repo, sha)
+        if state == "success":
+            log(f"雲端測試：{msg}")
+            return True
+        if state == "failure":
+            log(f"雲端測試：{msg}")
+            return False
+        if msg != last:                       # running：還在跑；none：GitHub 還沒開始；error：暫時讀不到（之後再問）
+            mins = (clock() - t0) / 60
+            log(f"雲端測試（{mins:.0f} 分鐘）：{msg if state != 'none' else 'GitHub 還沒開始跑，排隊中…'}")
+            last = msg
+        if clock() - t0 > timeout:
+            return None
+        sleep(interval)
+
+
+def cloud_check(run, repo, sha, log=print, ci=None, sleep=None, clock=None):
+    """這一版（commit）有沒有通過雲端測試；還沒測過就推到 check 分支、等它跑完。通過才回傳 True。"""
+    ci = ci or ci_status
+    state, msg = ci(repo, sha)
+    if state == "success":
+        log(f"雲端測試（Windows + Mac + Linux）：這一版已經測過，{msg}")
+        return True
+    if state == "failure":
+        log(f"\n雲端測試沒有通過：{msg}，所以沒有發佈。詳細：{actions_url(repo)}")
+        log("把這段訊息貼給 Claude 就可以修正；改好後再執行一次 publish.bat。")
+        return False
+    log("\n--- 雲端測試：把這一版推到 GitHub 的 check 分支，讓真的 Windows、Mac、Linux 電腦跑完整測試"
+        f"（約 8–12 分鐘，可以先做別的事；進度：{actions_url(repo)}）---")
+    try:
+        run("push", "-f", "origin", f"HEAD:refs/heads/{CHECK_BRANCH}", quiet=True)
+    except RuntimeError as e:
+        log(f"\n推到 GitHub 失敗：{e}")
+        log("→ 變更已經存好了。確認網路、登入 GitHub 後再執行一次 publish.bat（會接著做雲端測試）。")
+        return False
+    res = wait_ci(repo, sha, log, ci=ci, sleep=sleep, clock=clock)
+    if res:
+        return True
+    if res is None:
+        log(f"\n等了 {CI_TIMEOUT // 60} 分鐘雲端測試還沒跑完，這次先不發佈（變更已經存好）。")
+        log(f"→ 等一下再執行一次 publish.bat：測試跑完了會直接發佈。進度：{actions_url(repo)}")
+    else:
+        log(f"\n→ 沒有通過，所以沒有發佈（變更已經存好，同事那邊沒有影響）。詳細：{actions_url(repo)}")
+        log("把這段訊息貼給 Claude 就可以修正；改好後再執行一次 publish.bat。")
+    return False
 
 
 # ---------------------------------------------------------------------------
@@ -614,8 +682,9 @@ def receive(log=print, ask=input, root=None, test=True, ci=ci_status, do_publish
 
 
 def _receive(log=print, ask=input, root=None, test=True, ci=ci_status, do_publish=_publish_subprocess):
-    """收更新：抓 GitHub 上的 pending 分支 → 確認雲端測試（Windows + Mac）通過 → 套用到 main →
-    在你的電腦上實際開視窗測流暢度（publish 的發佈前檢查）→ 發佈。任何一步沒過就停下來，資料夾恢復原狀。"""
+    """收更新：抓 GitHub 上的 pending 分支 → 確認雲端測試（Windows + Mac + Linux）全部通過 → 套用到 main →
+    在你的電腦上實際開視窗測流暢度（publish 的發佈前檢查）→ 發佈。任何一步沒過就停下來，資料夾恢復原狀。
+    雲端測試沒有通過、還在跑、沒有紀錄、讀不到，一律不發佈。"""
     root = root or TOOL_ROOT
     if not os.path.isdir(os.path.join(root, ".git")):
         log("這個資料夾不是用 GitHub Desktop 複製（Clone）下來的開發資料夾，沒辦法收更新。")
@@ -687,11 +756,14 @@ def _receive(log=print, ask=input, root=None, test=True, ci=ci_status, do_publis
     if state == "failure":
         log(f"→ 沒有通過，所以不會發佈。詳細：{actions_url(repo)}（把這段訊息貼給 Claude 就可以修正）")
         return False
-    if state in ("none", "error"):
-        if (ask("找不到雲端測試結果，仍要繼續（你的電腦上還是會跑完整測試）？輸入 y 繼續，直接 Enter = 取消：")
-                or "").strip().lower() not in ("y", "yes"):
-            log("已取消，資料夾沒有改變。")
-            return False
+    if state == "none":
+        log(f"→ 這一版還沒有雲端測試紀錄（GitHub 可能還在排隊），所以不會發佈。等幾分鐘再按一次 收更新。"
+            f"進度：{actions_url(repo)}")
+        return False
+    if state != "success":
+        log("→ 讀不到雲端測試結果，沒辦法確認 Windows 和 Mac 都通過，所以這次不發佈（資料夾沒有改變）。"
+            "確認網路後再按一次 收更新。")
+        return False
 
     try:
         new = json.loads(run("show", f"{pend}:release.json").stdout)

@@ -748,7 +748,7 @@ class App:
                 self._hide_pending()
             return                                   # 讀不到（沒網路）：保持原樣，下次再看
         state, msg = info.get("ci") or ("none", "")
-        if state == "running":
+        if state in ("running", "none"):                 # 還在跑 / GitHub 還沒開始：等一下再看
             self.root.after(self.PENDING_RECHECK_MS, self.check_pending)
         if self.state.get("pending_dismissed") == info.get("sha"):
             return
@@ -782,8 +782,10 @@ class App:
             w.configure(fg=fg)
         bar.configure(highlightbackground=edge, highlightcolor=edge)
         ver = info.get("version")
-        status = {"success": "雲端測試（Windows + Mac）全部通過，可以收", "running": "雲端測試還在跑，跑完會自動更新這裡",
-                  "failure": "雲端測試沒有通過，先不要收（把訊息貼給 Claude）"}.get(state, msg or "沒有雲端測試結果")
+        status = {"success": "雲端測試（Windows + Mac + Linux）全部通過，可以收",
+                  "running": "雲端測試還在跑，跑完會自動更新這裡",
+                  "none": "雲端測試還沒開始（GitHub 排隊中），跑完會自動更新這裡",
+                  "failure": "雲端測試沒有通過，先不要收（把訊息貼給 Claude）"}.get(state, msg or "讀不到雲端測試結果")
         self.pend_icon.configure(text={"success": "🚀", "running": "⏳", "failure": "⚠"}.get(state, "📦"))
         self.pend_title.configure(text=f"有新版本待發佈" + (f"：v{ver}" if ver else "") + f"　（{status}）")
         notes = info.get("notes") or []
@@ -792,7 +794,8 @@ class App:
             sub += f"；…共 {len(notes)} 項"
         self.pend_sub.configure(text=sub or f"pending 比 main 多 {info.get('ahead', 0)} 個修改",
                                 wraplength=max(self.root.winfo_width() - T.px(320), 400))
-        self.pend_btn.configure(state="disabled" if state == "failure" else "normal")
+        # 雲端測試全部通過才能按（還在跑、沒有紀錄、沒通過、讀不到：收更新也不會發佈）
+        self.pend_btn.configure(state="normal" if state == "success" else "disabled")
         if not bar.winfo_ismapped():
             bar.pack(fill="x", padx=10, pady=(8, 0), before=self.body)
 

@@ -2795,7 +2795,11 @@ def _gui_03(app, root, pump, ep):
         assert str(app.pend_btn.cget("state")) == "disabled", "雲端測試沒過時不能按收更新"
         app._on_pending_info({**info, "ci": ("running", "還在跑")})
         root.update()
-        assert "還在跑" in app.pend_title.cget("text") and str(app.pend_btn.cget("state")) == "normal"
+        assert "還在跑" in app.pend_title.cget("text") and str(app.pend_btn.cget("state")) == "disabled", \
+            "雲端測試還在跑時不能按收更新"
+        app._on_pending_info({**info, "ci": ("none", "")})
+        root.update()
+        assert "還沒開始" in app.pend_title.cget("text") and str(app.pend_btn.cget("state")) == "disabled"
         app._dismiss_pending()
         root.update()
         assert not app.pend_bar.winfo_ismapped(), "按「稍後」後應該隱藏"
