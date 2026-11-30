@@ -274,8 +274,8 @@ class AfmPage:
         e.pack(side="left", padx=4)
         e.bind("<Return>", lambda ev: self.measure())
         e.bind("<FocusOut>", lambda ev: self.measure())
-        self.spacing_lab = tk.Label(pl, text="µm", bg=T.CARD, fg=T.MUTED, font=T.font(9))
-        self.spacing_lab.pack(side="left")
+        tk.Label(pl, text="µm", bg=T.CARD, fg=T.MUTED, font=T.font(9)).pack(side="left")
+        self.spacing_lab = self._hint(lf, "")
         ep = tk.Frame(lf, bg=T.CARD)
         ep.pack(fill="x", pady=(4, 0))
         self.end_vars = []
@@ -931,9 +931,9 @@ class AfmPage:
         self.st["spacing"] = self.spacing_var.get().strip()
         auto = max(int(self.width_var.get() or 1), 4)
         if v is None or v <= 0:
-            self.spacing_lab.configure(text=f"µm（空白 = 自動：{auto * self.img.dx:.2f}）" if self.img else "µm")
+            self.spacing_lab.configure(text=f"間距空白 = 自動：{auto * self.img.dx:.2f} µm（線不會重疊）" if self.img else "")
             return float(auto)
-        self.spacing_lab.configure(text="µm")
+        self.spacing_lab.configure(text="")
         return v / self.img.dx
 
     def lines(self):
