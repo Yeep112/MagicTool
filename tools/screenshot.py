@@ -272,11 +272,49 @@ def v010(app, root, pump, shot):
     app.segment.select("Samples")
     demo = sp.open_demo()
     pump(lambda: not sp.scanning and sp.lib is not None and sp.lib.root == demo["root"], 20)
+    s0 = sp.find("901") or (sp.lib.samples[0] if sp.lib.samples else None)
+    if s0:
+        sp.refresh_list(select=s0["key"])
+        pump(limit=0.6)
     xd = sp.open_export()
     xd.nb.select(xd.html_tab)
     pump(limit=0.8)
     shot("42_export_html.png", xd)
+    # v0.11.1：步驟清單的「大照片」欄
+    xd.nb.select(0)
+    kids = xd.steps.get_children()
+    big = next((i for i in kids if "轉移" in xd.steps.set(i, "step")), kids[min(1, len(kids) - 1)] if kids else None)
+    if big and not xd.steps.set(big, "big"):
+        xd.toggle_big(big)
+    pump(limit=0.6)
+    shot("43_export_bigphoto.png", xd)
+    if big:
+        xd.toggle_big(big)
     xd.destroy()
+    # v0.11.1：一次跳過 8 版的更新視窗（正常大小、縮到最小）
+    many = [(f"9.{k}.0", "2026-12-01", [f"第 {k} 版的說明 {j}：" + "很長的一句話，" * 10 for j in range(5)])
+            for k in range(8, 0, -1)]
+    app._no_update_apply = True
+    ud = app.show_update_prompt({"current": "9.0.0", "latest": "9.8.0", "since": many})
+    pump(limit=0.6)
+    shot("44_update_prompt.png", ud)
+    mw, mh = ud.minsize()
+    ud.geometry(f"{mw}x{mh}")
+    pump(limit=0.6)
+    shot("45_update_prompt_min.png", ud)
+    ud.done("later")
+    app.state.pop("skip_version", None)
+    # v0.11.1：AFM 影像 Ctrl + 滾輪放大後
+    from magic.core.plotzoom import zoom_axes
+    app.segment.select("AFM")
+    pump(limit=0.6)
+    x0, x1 = ap.ax_img.get_xlim()
+    y0, y1 = ap.ax_img.get_ylim()
+    for _ in range(4):
+        zoom_axes(ap.ax_img, x0 + (x1 - x0) * 0.55, y0 + (y1 - y0) * 0.45, 0.8)
+    ap.canvas.draw_idle()
+    pump(limit=0.6)
+    shot("46_afm_zoomed.png")
     app.segment.select("AFM")
     root.geometry("1100x700")
     pump(limit=1.0)
