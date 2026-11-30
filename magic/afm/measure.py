@@ -335,12 +335,13 @@ def box_step(z, boxes, dx=1.0, dy=1.0, level=True, stat="median"):
 # ---------------------------------------------------------------------------
 # v0.10.2：厚度分布圖（頂面不平時看哪裡最厚、最薄、平均在哪）
 # ---------------------------------------------------------------------------
-def thickness_map(z, flake, sub=None, others=None, erode=2, smooth=1.0, ring=(3, 15), dx=1.0, dy=1.0):
+def thickness_map(z, flake, sub=None, others=None, erode=2, smooth=1.0, ring=(3, 15), dx=1.0, dy=1.0, grow=0):
     """flake（bool）範圍內每一點的厚度 = 高度 − 基板平面。
 
     基板平面：sub（bool，例如平台框選的藍框）有給就用它；沒有 → flake 外面一圈（第 ring[0]～ring[1] 個 pixel，
     其他凸起的東西 others 不算）擬合 z = a + b·x + c·y。
-    erode：邊緣往內縮幾個 pixel 不算（針尖讓邊緣變斜）；smooth：找最厚 / 最薄前先用高斯平滑（pixel），避免抓到單一雜訊點。"""
+    erode：邊緣往內縮幾個 pixel 不算（針尖讓邊緣變斜）；grow：遮罩本來就往外擴了幾個 pixel（一起扣掉，
+    所以 erode 是從 flake 真正的邊算）；smooth：找最厚 / 最薄前先用高斯平滑（pixel），避免抓到單一雜訊點。"""
     z = np.asarray(z, float)
     flake = np.asarray(flake, bool)
     ny, nx = z.shape
@@ -365,14 +366,18 @@ def thickness_map(z, flake, sub=None, others=None, erode=2, smooth=1.0, ring=(3,
     plane = coef[0] + coef[1] * xx + coef[2] * yy
     t = z - plane
     t -= float(np.median(t[sub]))
-    core = ndimage.binary_erosion(flake, iterations=int(erode)) if erode else flake.copy()
+    # 圓形內縮（到邊的真實距離），角落和直邊縮一樣多
+    dist = ndimage.distance_transform_edt(np.pad(flake, 1))[1:-1, 1:-1]
+    cut = max(0.0, float(erode) + float(grow))
+    core = dist > cut
     if core.sum() < 5:
         core = flake.copy()
+        cut = 0.0
     ts = t
     if smooth and smooth > 0:
-        # 只在 flake 裡面平滑（外面的基板不要混進來）：加權平均
-        w = ndimage.gaussian_filter(flake.astype(float), smooth)
-        ts = ndimage.gaussian_filter(np.where(flake, t, 0.0), smooth) / np.maximum(w, 1e-9)
+        # 只在內縮後的範圍裡平滑（邊緣的斜坡、外面的基板都不要混進來）：加權平均
+        w = ndimage.gaussian_filter(core.astype(float), smooth)
+        ts = ndimage.gaussian_filter(np.where(core, t, 0.0), smooth) / np.maximum(w, 1e-9)
     vals = t[core]
     svals = ts[core]
     mean, std = float(np.mean(vals)), float(np.std(vals))
@@ -387,11 +392,26 @@ def thickness_map(z, flake, sub=None, others=None, erode=2, smooth=1.0, ring=(3,
     cr, cc = np.divmod(cand, nx)
     i_avg = cand[int(np.argmin((cr - cy) ** 2 + (cc - cx) ** 2))]
     pos = {k: tuple(float(v) for v in np.divmod(i, nx)[::-1]) for k, i in (("max", i_max), ("min", i_min), ("avg", i_avg))}
+    # 內縮後的邊緣一圈（2 pixel）和中間比：明顯比較低 → 可能還在台階的斜坡上（比較高 → 邊緣翹起或回饋過衝）
+    band = core & (dist <= cut + 2)
+    inner = core & (dist > cut + 2)
+    edge_diff, at_edge = 0.0, []
+    if band.sum() >= 10 and inner.sum() >= 10:
+        sd = 1.4826 * float(np.median(np.abs(vals - np.median(vals))))
+        edge_diff = float(np.median(t[band]) - np.median(t[inner]))
+        med = float(np.median(vals))
+        if abs(edge_diff) > max(sd, 0.02 * abs(mean), 1e-9):
+            at_edge = ["edge"] + [k for k, i in (("max", i_max), ("min", i_min))
+                                  if band.ravel()[i] and (edge_diff > 0) == (k == "max")]
+        else:
+            # 整圈沒問題，但最厚 / 最薄是邊上的單一個怪點（遮罩的邊不整齊，斜坡漏進來一小塊）
+            at_edge = [k for k, i in (("max", i_max), ("min", i_min))
+                       if band.ravel()[i] and abs(float(ts.ravel()[i]) - med) > max(5 * sd, 0.05 * abs(mean))]
     out.update(ok=True, t=np.where(core, t, np.nan), ts=np.where(core, ts, np.nan), core=core, sub=sub, src=src,
                mean=mean, std=std, median=float(np.median(vals)), tmax=float(ts.ravel()[i_max]),
                tmin=float(ts.ravel()[i_min]), p5=float(np.percentile(vals, 5)), p95=float(np.percentile(vals, 95)),
                pos=pos, n=int(core.sum()), area=float(core.sum() * dx * dy), slope_x=float(coef[1] / dx),
-               slope_y=float(coef[2] / dy), rms_sub=float(np.std(t[sub])))
+               slope_y=float(coef[2] / dy), rms_sub=float(np.std(t[sub])), at_edge=at_edge, edge_diff=edge_diff, cut=cut)
     return out
 
 

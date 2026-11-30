@@ -346,7 +346,7 @@ class AfmPage:
                         style=f"{KEY}.TCheckbutton", command=self.measure).pack(anchor="w", pady=(4, 0))
         # ---- 厚度分布圖
         mf2 = self.map_frame = tk.Frame(self.meas_host, bg=T.CARD)
-        self._hint(mf2, "flake 上每一點的厚度（扣掉基板平面）：標出最厚 ▲、最薄 ▼、和平均值最接近的位置 ●；頂面不平時看哪裡最適合量。")
+        self._hint(mf2, "flake 上每一點的厚度（扣掉基板平面）：標出最厚 ▲、最薄 ▼、和平均值最接近的位置 ●；頂面不平時看哪裡最適合量。邊緣內縮從 flake 真正的邊算（遮罩外擴的 pixel 會自動扣掉）。")
         mg = tk.Frame(mf2, bg=T.CARD)
         mg.pack(fill="x")
         self.map_region = tk.StringVar(value=self.st.get("map_region", MAP_REGIONS[0]))
@@ -360,7 +360,9 @@ class AfmPage:
         er = tk.Frame(mg, bg=T.CARD)
         er.grid(row=2, column=1, sticky="w")
         self.map_erode = tk.IntVar(value=int(self.st.get("map_erode", 3)))
-        ttk.Spinbox(er, from_=0, to=20, textvariable=self.map_erode, width=4, command=self.measure).pack(side="left")
+        sb = ttk.Spinbox(er, from_=0, to=20, textvariable=self.map_erode, width=4, command=self.measure)
+        sb.pack(side="left")
+        sb.bind("<Return>", lambda ev: self.measure())
         tk.Label(er, text="pixel　平滑", bg=T.CARD, font=T.font(9)).pack(side="left", padx=4)
         self.map_smooth = tk.StringVar(value=str(self.st.get("map_smooth", "1")))
         e = ttk.Entry(er, textvariable=self.map_smooth, width=4)
@@ -761,8 +763,13 @@ class AfmPage:
                     c, r = mp["pos"][key]
                     val = {"max": mp["tmax"], "min": mp["tmin"], "avg": mp["mean"]}[key]
                     ax.plot([(c + 0.5) * dx], [(r + 0.5) * dy], mk, color=col, ms=9, mec="#111827", mew=1)
-                    ax.text((c + 0.5) * dx, (r + 0.5) * dy, f"  {lab} {val:.1f}", color="white", fontsize=7, va="center",
-                            bbox=dict(fc="#111827", ec="none", alpha=0.6, pad=1))
+                    # 三個標籤錯開（上 / 下 / 中），靠右邊的放左邊，免得疊在一起或跑出影像
+                    right = c > 0.7 * self.img.shape[1]
+                    oy = {"max": 10, "min": -11, "avg": 0}[key]
+                    ax.annotate(f"{lab} {val:.1f}", ((c + 0.5) * dx, (r + 0.5) * dy), xytext=(-7 if right else 7, oy),
+                                textcoords="offset points", color="white", fontsize=7, va="center",
+                                ha="right" if right else "left", annotation_clip=False,
+                                bbox=dict(fc="#111827", ec="none", alpha=0.6, pad=1))
         if self._val("level") == "three" or self._picking3:
             try:
                 px_per = ax.get_window_extent().width / max(self.img.shape[1], 1)     # 螢幕 pixel / 影像 pixel
@@ -808,6 +815,12 @@ class AfmPage:
             return max(1, min(15, int(self.nlines.get() or 1)))
         except (tk.TclError, ValueError):
             return 1
+
+    def _map_erode(self):
+        try:
+            return max(0, min(50, int(self.map_erode.get() or 0)))
+        except (tk.TclError, ValueError):
+            return 3
 
     def _three_r(self):
         try:
@@ -982,10 +995,12 @@ class AfmPage:
 
     def _map(self, z, mask):
         reg, subk = self.map_region.get(), self.map_sub.get()
-        self.st.update(map_region=reg, map_sub=subk, map_erode=int(self.map_erode.get() or 0),
+        self.st.update(map_region=reg, map_sub=subk, map_erode=self._map_erode(),
                        map_smooth=self.map_smooth.get().strip())
         mask = mask if mask is not None else np.zeros(z.shape, bool)
         others = None
+        p = self.current_params()
+        grow = int(p.get("mask_grow") or 0) if p.get("mask") in ("auto", "manual") else 0
         if reg == MAP_REGIONS[2]:
             flake = np.zeros(z.shape, bool)
             for b in self.boxes:
@@ -996,6 +1011,8 @@ class AfmPage:
             inter = flake & mask
             if inter.sum() > 0.5 * flake.sum():
                 flake = inter                      # 框得比較鬆：只算框裡面遮罩到的部分
+            else:
+                grow = 0
             others = mask & ~flake
         elif reg == MAP_REGIONS[1]:
             flake = mask
@@ -1012,8 +1029,8 @@ class AfmPage:
             if not sub.any():
                 return {"ok": False, "reason": "還沒有藍框：先到「平台框選」框幾塊基板，或基板參考改成「flake 周圍一圈」"}
         sm = _num(self.map_smooth.get(), 1.0) or 0.0
-        return M.thickness_map(z, flake, sub, others, int(self.map_erode.get() or 0), max(0.0, sm),
-                               dx=self.img.dx, dy=self.img.dy)
+        return M.thickness_map(z, flake, sub, others, self._map_erode(), max(0.0, sm),
+                               dx=self.img.dx, dy=self.img.dy, grow=grow)
 
     def _pair(self):
         """另一個方向的掃描（同樣的校正參數）。"""
@@ -1218,6 +1235,17 @@ class AfmPage:
                 lines.append(f"5%–95% 的點在 {mp['p5']:.2f}～{mp['p95']:.2f} {unit}；面積 {mp['area']:.1f} µm²（{mp['n']} 點）")
                 lines.append(f"基板參考：{mp['src']}，平面 x {mp['slope_x']:+.3f}、y {mp['slope_y']:+.3f} nm/µm（已扣掉），"
                              f"基板起伏 {mp['rms_sub']:.2f} {unit}")
+                if mp.get("at_edge"):
+                    ed = mp.get("edge_diff", 0.0)
+                    which = "、".join({"max": "最厚", "min": "最薄"}[k] for k in mp["at_edge"] if k != "edge")
+                    if "edge" in mp["at_edge"]:
+                        warn.append(f"內縮後的邊緣一圈比中間{'低' if ed < 0 else '高'} {abs(ed):.2f} {unit}"
+                                    + (f"（{which}的位置就在邊上）" if which else "") + "："
+                                    + ("可能還在台階的斜坡上，可以把「邊緣內縮」加大" if ed < 0 else
+                                       "可能是邊緣翹起或回饋過衝，可以把「邊緣內縮」加大看看"))
+                    else:
+                        warn.append(f"{which}的位置在內縮後的邊上、和其他點差很多：可能是斜坡或邊上的髒東西漏進來一小塊，"
+                                    "可以把「邊緣內縮」加大")
                 if mp["p95"] - mp["p5"] > max(2.0, 0.1 * abs(mp["mean"])):
                     warn.append(f"厚度不均勻（5%–95% 差 {mp['p95'] - mp['p5']:.1f} {unit}）：可能有不同層數的區域、氣泡或殘膠，"
                                 "要量的那一層可以用「平台框選的紅框」限定範圍")

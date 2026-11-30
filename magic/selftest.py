@@ -1697,6 +1697,9 @@ def _gui_afm(app, root, pump):
         cc, rr = mp["pos"][key]
         assert pg.mask[int(rr), int(cc)], key
     assert "最厚" in pg.res_small.cget("text") and "厚度分布" in pg.thickness()[1]
+    # 預設的內縮（從 flake 真正的邊算，遮罩外擴的 pixel 會扣掉）→ 最薄不會落在斜坡上
+    assert not mp["at_edge"] and mp["tmin"] > TRUTH["afm_h"] - 1.5, (mp["at_edge"], mp["tmin"])
+    assert mp["cut"] == pg._map_erode() + int(pg.current_params()["mask_grow"])
     pg.map_region.set(AP.MAP_REGIONS[2])
     pg.measure()
     assert not pg.result["map"]["ok"] and "紅框" in pg.res_warn.cget("text")

@@ -238,3 +238,20 @@ def test_three_point_radius():
     assert errs[3] < errs[0]                                                # 平均半徑大 → 雜訊影響小
     assert process.point_value(np.arange(9.0).reshape(3, 3), 1, 1, 0) == 4.0
     assert abs(process.point_value(np.arange(9.0).reshape(3, 3), 1, 1, 1) - 4.0) < 1e-12
+
+
+def test_thickness_map_edge_grow():
+    """遮罩外擴的 pixel 要一起扣掉；最薄在斜坡上要警告。"""
+    from scipy import ndimage
+    from magic.afm import measure as M
+    rng = np.random.default_rng(3)
+    n = 100
+    yy, xx = np.mgrid[:n, :n]
+    d = np.minimum.reduce([xx - 30, 70 - xx, yy - 30, 70 - yy]).astype(float)
+    z = np.clip(d / 4.0, 0, 1) * 20 + rng.normal(0, 0.2, (n, n))      # 斜坡 4 pixel
+    flake = ndimage.binary_dilation(z > 10, iterations=2)
+    bad = M.thickness_map(z, flake, erode=0, grow=0)
+    assert bad["ok"] and bad["tmin"] < 15 and "min" in bad["at_edge"] and bad["edge_diff"] < -1
+    good = M.thickness_map(z, flake, erode=3, grow=2)
+    assert good["ok"] and good["tmin"] > 19 and good["at_edge"] == []
+    assert abs(good["mean"] - 20) < 0.1
