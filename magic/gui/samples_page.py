@@ -159,10 +159,8 @@ class SamplePage:
         head.pack(fill="x")
         row, _ = section_title(head, "樣品", "◆", a["main"])
         row.pack(side="left")
-        from .help_cards import help_button
-        help_button(head, app, KEY).pack(side="right")
         self.count = Chip(head, "")
-        self.count.pack(side="right", padx=(0, 4))
+        self.count.pack(side="right")
         self.root_lab = fit_label(tk.Label(self.left, text="", bg=T.CHIP, fg=T.MUTED, font=T.font(9), anchor="w",
                                            justify="left", padx=8, pady=4, wraplength=T.px(240)), 18)
         self.root_lab.pack(fill="x", pady=(8, 4))
@@ -170,6 +168,8 @@ class SamplePage:
         br.pack(fill="x")
         br.add(ttk.Button(br, text="選資料夾", style=f"{KEY}.Small.TButton", command=self.pick_root))
         br.add(ttk.Button(br, text="↻", width=3, style=f"{KEY}.Small.TButton", command=self.rescan))
+        from .help_cards import help_button
+        br.add(help_button(br, app, KEY), side="right")
         br.add(ttk.Button(br, text="⚙ 樣品設定", style=f"{KEY}.Small.TButton", command=self.open_settings), side="right",
                compact="⚙")
         fr = tk.Frame(self.left, bg=T.CARD)

@@ -10,7 +10,7 @@ import numpy as np
 from ..layout import electrodes as E, geom, stage
 from ..layout.layers import ROLES
 from . import theme as T
-from .widgets import WrapRow, fit_window
+from .widgets import ScrollFrame, WrapRow, fit_label, fit_window
 
 KEY = "Flake"
 
@@ -42,20 +42,23 @@ class StageDialog(tk.Toplevel):
         tk.Label(head, text="📍 平台座標 → 樣品在晶片上的位置", bg=a["main"], fg="white", font=T.font(12, "bold")).pack(side="left")
         bottom = tk.Frame(self, bg=T.SUBTLE, padx=12, pady=8)
         bottom.pack(side="bottom", fill="x")
-        self.result = tk.Label(bottom, text="", bg=T.SUBTLE, fg=T.TEXT, font=T.font(11, "bold"), anchor="w")
-        self.result.pack(side="left", fill="x", expand=True)
         ttk.Button(bottom, text="取消", style="Neutral.Ghost.TButton", command=self.destroy).pack(side="right", padx=(6, 0))
         self.ok_btn = ttk.Button(bottom, text="套用到版圖", style=f"{KEY}.Accent.TButton", command=self.apply)
         self.ok_btn.pack(side="right")
-        body = tk.Frame(self, bg=T.CARD, padx=14, pady=10)
+        self.result = fit_label(tk.Label(bottom, text="", bg=T.SUBTLE, fg=T.TEXT, font=T.font(10, "bold"), anchor="w",
+                                         justify="left"), 12)
+        self.result.pack(side="left", fill="x", expand=True)
+        sf = ScrollFrame(self, bg=T.CARD)                 # 視窗矮的時候可以捲動
+        sf.pack(fill="both", expand=True)
+        body = tk.Frame(sf.body, bg=T.CARD, padx=14, pady=10)
         body.pack(fill="both", expand=True)
-        tk.Label(body, text="從顯微鏡軟體複製座標表貼在這裡（每列：名稱 x y），或直接打：", bg=T.CARD, fg=T.MUTED,
-                 font=T.font(9), anchor="w").pack(fill="x")
-        self.text = tk.Text(body, height=6, font=(T.MONO_FAMILY, 10), relief="solid", bd=1, wrap="none")
+        fit_label(tk.Label(body, text="從顯微鏡軟體複製座標表貼在這裡（每列：名稱 x y），或直接打：", bg=T.CARD, fg=T.MUTED,
+                           font=T.font(9), anchor="w", justify="left"), 12).pack(fill="x")
+        self.text = tk.Text(body, height=5, font=(T.MONO_FAMILY, 10), relief="solid", bd=1, wrap="none")
         self.text.pack(fill="x", pady=(4, 6))
         self.text.insert("1.0", st.get("text") or "晶片左下角\t0\t0\n樣品\t0\t0\n")
         self.text.bind("<<Modified>>", self._modified)
-        self.tree = ttk.Treeview(body, columns=("name", "x", "y"), show="headings", height=4, style=f"{KEY}.Treeview")
+        self.tree = ttk.Treeview(body, columns=("name", "x", "y"), show="headings", height=3, style=f"{KEY}.Treeview")
         for c, t, w in (("name", "名稱", 160), ("x", "x", 120), ("y", "y", 120)):
             self.tree.heading(c, text=t)
             self.tree.column(c, width=T.px(w), anchor="w" if c == "name" else "e")
@@ -81,8 +84,8 @@ class StageDialog(tk.Toplevel):
         self.fx, self.fy, self.sw = (tk.BooleanVar(value=bool(st.get(k))) for k in ("flip_x", "flip_y", "swap"))
         for v, t in ((self.fx, "翻 X"), (self.fy, "翻 Y"), (self.sw, "交換 X / Y")):
             opt.add(ttk.Checkbutton(opt, text=t, variable=v, style=f"{KEY}.TCheckbutton", command=self.update_result))
-        tk.Label(body, text="平台的方向如果和設計圖相反（例如往右走 x 變小），勾「翻 X」；位置 = 樣品 − 左下角。",
-                 bg=T.CARD, fg=T.FAINT, font=T.font(8), anchor="w", justify="left").pack(fill="x", pady=(6, 0))
+        fit_label(tk.Label(body, text="平台的方向如果和設計圖相反（例如往右走 x 變小），勾「翻 X」；位置 = 樣品 − 左下角。",
+                           bg=T.CARD, fg=T.FAINT, font=T.font(8), anchor="w", justify="left"), 12).pack(fill="x", pady=(6, 0))
         self.rows = []
         self.pos = None
         self.parse()
@@ -157,16 +160,14 @@ class LayerDialog(tk.Toplevel):
         ttk.Button(bottom, text="完成", style=f"{KEY}.Accent.TButton", command=self.done).pack(side="right")
         body = tk.Frame(self, bg=T.CARD, padx=12, pady=10)
         body.pack(fill="both", expand=True)
-        tk.Label(body, text="新材料會自動用下一個空的編號、以材料命名，這裡可以改。電極的 10 / 11 / 12 是不同金屬（分開鍍）。",
-                 bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w", justify="left").pack(fill="x")
-        self.tree = ttk.Treeview(body, columns=("ly", "name", "role"), show="headings", height=8, style=f"{KEY}.Treeview")
-        for c, t, w in (("ly", "編號", 80), ("name", "名稱", 160), ("role", "用途", 120)):
-            self.tree.heading(c, text=t)
-            self.tree.column(c, width=T.px(w), anchor="w")
-        self.tree.pack(fill="both", expand=True, pady=6)
-        self.tree.bind("<<TreeviewSelect>>", lambda e: self._pick())
+        fit_label(tk.Label(body, text="新材料會自動用下一個空的編號、以材料命名，這裡可以改。電極的 10 / 11 / 12 是不同金屬（分開鍍）。",
+                           bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w", justify="left"), 12).pack(fill="x")
+        br = WrapRow(body, bg=T.CARD, padx=4)
+        br.pack(side="bottom", fill="x", pady=(6, 0))
+        br.add(ttk.Button(br, text="儲存這一層", style=f"{KEY}.Ghost.TButton", command=self.save_row))
+        br.add(ttk.Button(br, text="刪除", style=f"{KEY}.Small.TButton", command=self.delete_row))
         ed = WrapRow(body, bg=T.CARD, padx=4)
-        ed.pack(fill="x")
+        ed.pack(side="bottom", fill="x")
         self.v_ly, self.v_dt, self.v_nm = tk.StringVar(), tk.StringVar(), tk.StringVar()
         self.v_role = tk.StringVar(value=ROLES["flake"])
         ed.add(tk.Label(ed, text="layer", bg=T.CARD))
@@ -176,10 +177,12 @@ class LayerDialog(tk.Toplevel):
         ed.add(tk.Label(ed, text="名稱", bg=T.CARD))
         ed.add(ttk.Entry(ed, textvariable=self.v_nm, width=12))
         ed.add(ttk.Combobox(ed, textvariable=self.v_role, values=list(ROLES.values()), state="readonly", width=10))
-        br = WrapRow(body, bg=T.CARD, padx=4)
-        br.pack(fill="x", pady=(6, 0))
-        br.add(ttk.Button(br, text="儲存這一層", style=f"{KEY}.Ghost.TButton", command=self.save_row))
-        br.add(ttk.Button(br, text="刪除", style=f"{KEY}.Small.TButton", command=self.delete_row))
+        self.tree = ttk.Treeview(body, columns=("ly", "name", "role"), show="headings", height=4, style=f"{KEY}.Treeview")
+        for c, t, w in (("ly", "編號", 80), ("name", "名稱", 160), ("role", "用途", 120)):
+            self.tree.heading(c, text=t)
+            self.tree.column(c, width=T.px(w), anchor="w")
+        self.tree.pack(fill="both", expand=True, pady=6)
+        self.tree.bind("<<TreeviewSelect>>", lambda e: self._pick())
         self.fill()
 
     def fill(self):
@@ -251,11 +254,12 @@ class RoutePreview(tk.Toplevel):
                  font=T.font(12, "bold")).pack(side="left")
         bottom = tk.Frame(self, bg=T.SUBTLE, padx=12, pady=8)
         bottom.pack(side="bottom", fill="x")
-        self.msg = tk.Label(bottom, text="", bg=T.SUBTLE, fg=T.MUTED, font=T.font(9), anchor="w", justify="left")
-        self.msg.pack(side="left", fill="x", expand=True)
         ttk.Button(bottom, text="取消", style="Neutral.Ghost.TButton", command=self.destroy).pack(side="right", padx=(6, 0))
         self.apply_btn = ttk.Button(bottom, text="✓ 套用（之後還可以編輯）", style=f"{KEY}.Accent.TButton", command=self.apply)
         self.apply_btn.pack(side="right")
+        self.msg = fit_label(tk.Label(bottom, text="", bg=T.SUBTLE, fg=T.MUTED, font=T.font(9), anchor="w", justify="left"),
+                             12)
+        self.msg.pack(side="left", fill="x", expand=True)
         if not n_ok:
             self.apply_btn.state(["disabled"])
         pw = tk.PanedWindow(self, orient="horizontal", bg=T.BORDER, sashwidth=4, bd=0)
@@ -275,19 +279,18 @@ class RoutePreview(tk.Toplevel):
         for t in ("全部", "flake 附近"):
             vb.add(ttk.Radiobutton(vb, text=t, value=t, variable=self.view_var, style=f"{KEY}.TRadiobutton",
                                    command=self.draw))
-        # 右邊：每條的資訊 + 參數
+        # 右邊：每條的資訊 + 參數（下面的先放，表格拿剩下的高度）
         tk.Label(right, text="每一條引線", bg=T.CARD, fg=T.TEXT, font=T.font(10, "bold"), anchor="w").pack(fill="x")
-        self.tree = ttk.Treeview(right, columns=("n", "tip", "len", "turn", "clear"), show="headings", height=8,
-                                 style=f"{KEY}.Treeview")
-        for c, t, w in (("n", "#", 36), ("tip", "接到", 60), ("len", "長度 µm", 70), ("turn", "最大轉角", 70),
-                        ("clear", "離外面 flake", 90)):
-            self.tree.heading(c, text=t)
-            self.tree.column(c, width=T.px(w), anchor="center")
-        self.tree.pack(fill="both", expand=True, pady=(4, 8))
+        fit_label(tk.Label(right, text="紅色 = 外面的 flake；紅色虛線 = 安全距離（引線不會進去）；藍色 = 建議的引線；"
+                                      "粉紅 = 範本的外圍引線。",
+                           bg=T.CARD, fg=T.FAINT, font=T.font(8), anchor="w", justify="left"), 12).pack(
+            side="bottom", fill="x", pady=(8, 0))
+        ttk.Button(right, text="↻ 重新計算", style=f"{KEY}.Ghost.TButton", command=self.recompute).pack(side="bottom", anchor="w")
         p = res.get("params", {})
-        tk.Label(right, text="參數（改了按「重新計算」）", bg=T.CARD, fg=T.TEXT, font=T.font(10, "bold"), anchor="w").pack(fill="x")
         g = tk.Frame(right, bg=T.CARD)
-        g.pack(fill="x", pady=4)
+        g.pack(side="bottom", fill="x", pady=4)
+        tk.Label(right, text="參數（改了按「重新計算」）", bg=T.CARD, fg=T.TEXT, font=T.font(10, "bold"), anchor="w").pack(
+            side="bottom", fill="x")
         self.vars = {}
         for i, (k, t) in enumerate((("gap", "引線間距 µm"), ("flake_margin", "離外面 flake µm"),
                                     ("max_turn", "每次轉彎最多 °"), ("straight", "轉彎之間直走 µm"))):
@@ -295,10 +298,13 @@ class RoutePreview(tk.Toplevel):
             v = tk.StringVar(value=f"{p.get(k, 0):g}")
             ttk.Entry(g, textvariable=v, width=7).grid(row=i, column=1, sticky="w", padx=6, pady=1)
             self.vars[k] = v
-        ttk.Button(right, text="↻ 重新計算", style=f"{KEY}.Ghost.TButton", command=self.recompute).pack(anchor="w")
-        tk.Label(right, text="紅色 = 外面的 flake；紅色虛線 = 安全距離（引線不會進去）；藍色 = 建議的引線；"
-                            "粉紅 = 範本的外圍引線。",
-                 bg=T.CARD, fg=T.FAINT, font=T.font(8), anchor="w", justify="left", wraplength=T.px(340)).pack(fill="x", pady=(8, 0))
+        self.tree = ttk.Treeview(right, columns=("n", "tip", "len", "turn", "clear"), show="headings", height=6,
+                                 style=f"{KEY}.Treeview")
+        for c, t, w in (("n", "#", 36), ("tip", "接到", 60), ("len", "長度 µm", 70), ("turn", "最大轉角", 70),
+                        ("clear", "離外面 flake", 90)):
+            self.tree.heading(c, text=t)
+            self.tree.column(c, width=T.px(w), anchor="center")
+        self.tree.pack(fill="both", expand=True, pady=(4, 8))
         self.fill()
         self.after(60, self.draw)
 
