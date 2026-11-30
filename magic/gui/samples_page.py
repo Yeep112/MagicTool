@@ -159,8 +159,10 @@ class SamplePage:
         head.pack(fill="x")
         row, _ = section_title(head, "樣品", "◆", a["main"])
         row.pack(side="left")
+        from .help_cards import help_button
+        help_button(head, app, KEY).pack(side="right")
         self.count = Chip(head, "")
-        self.count.pack(side="right")
+        self.count.pack(side="right", padx=(0, 4))
         self.root_lab = fit_label(tk.Label(self.left, text="", bg=T.CHIP, fg=T.MUTED, font=T.font(9), anchor="w",
                                            justify="left", padx=8, pady=4, wraplength=T.px(240)), 18)
         self.root_lab.pack(fill="x", pady=(8, 4))
@@ -234,6 +236,8 @@ class SamplePage:
                                             command=self.open_sample_dir), compact="📂")
         self.ppt_btn = cbtn.add(ttk.Button(cbtn, text="📤 匯出 PPT", style=f"{KEY}.Small.TButton", command=self.open_export),
                                 compact="📤 PPT")
+        self.flake_btn = cbtn.add(ttk.Button(cbtn, text="🔬 Flake 定位", style=f"{KEY}.Small.TButton",
+                                             command=lambda: self.app.open_flake(self.sample)), compact="🔬")
         self.make_btn = cbtn.add(ttk.Button(cbtn, text="建立紀錄檔", style=f"{KEY}.Small.TButton", command=self.create_record))
         cbtn.set_visible(self.make_btn, False)
         self.hold_btn = cbtn.add(ttk.Button(cbtn, text="⏸ 擱置", style=f"{KEY}.Small.TButton",

@@ -477,3 +477,113 @@ class FakeWorksheet:
     def delete_rows(self, i):
         self.calls.append(("delete", i))
         self.grid.pop(i - 1)
+
+
+# ---------------------------------------------------------------------------
+# v0.10：AFM TIFF（Park 格式）與 Flake 定位（範本 + OM 照片）
+# ---------------------------------------------------------------------------
+def _park_header(nx, ny, xreal, gain, unit="um", scanup=0, source="Z Height"):
+    import struct
+    h = bytearray(580)
+    src = source.encode("utf-16-le")
+    h[4:4 + len(src)] = src
+    h[68:68 + 6] = "NCM".encode("utf-16-le")
+    struct.pack_into("<4i", h, 92, 0, 0, nx, ny)
+    struct.pack_into("<3i", h, 128, 1, scanup, 0)
+    struct.pack_into("<6d", h, 140, xreal, xreal, 0, 0, 0.5, 1.0)
+    struct.pack_into("<5d", h, 204, 0, 0, gain, 1.0, 0.0)
+    u = unit.encode("utf-16-le")
+    h[244:244 + len(u)] = u
+    struct.pack_into("<i", h, 348, 2)
+    return bytes(h)
+
+
+def park_tiff(path, z_nm, xreal=10.0, gain=-14.0, scanup=0, source="Z Height"):
+    """合成的 Park Systems AFM TIFF（資料存在 Park 的私有標籤，和 SmartScan 一樣）。"""
+    from PIL import Image, TiffImagePlugin
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    ny, nx = z_nm.shape
+    raw = (np.asarray(z_nm, float) / 1000.0 / gain).astype("<f4")
+    if scanup:
+        raw = raw[::-1]
+    info = TiffImagePlugin.ImageFileDirectory_v2()
+    info[50434] = raw.tobytes()
+    info.tagtype[50434] = 7
+    info[50435] = _park_header(nx, ny, xreal, gain, scanup=scanup, source=source)
+    info.tagtype[50435] = 7
+    z = np.asarray(z_nm, float)
+    prev = Image.fromarray(np.uint8(np.clip((z - z.min()) / (np.ptp(z) or 1) * 255, 0, 255)))
+    prev.save(path, tiffinfo=info)
+    return path
+
+
+def afm_flake(folder, h=20.0, n=128, xreal=12.0, sample="901", date="261014", seed=31):
+    """傾斜的基板上一片 h nm 的 flake（每一列有掃描偏移）→ Park TIFF。TRUTH['afm_h'] = h。"""
+    rng = np.random.default_rng(seed)
+    yy, xx = np.mgrid[:n, :n]
+    z = 0.05 * xx + 0.12 * yy
+    flake = (xx > n * 0.3) & (xx < n * 0.78) & (yy > n * 0.25) & (yy < n * 0.7)
+    z = z + h * flake + rng.normal(0, 0.3, z.shape) + rng.normal(0, 2.0, n)[:, None]
+    TRUTH["afm_h"] = h
+    p = os.path.join(folder, f"{sample}_{date}_Z_Height_Forward_001.tiff")
+    park_tiff(p, z, xreal)
+    park_tiff(os.path.join(folder, f"{sample}_{date}_NCM_Phase_Forward_001.tiff"), rng.normal(0, 1, (n, n)), xreal,
+              gain=180.0, source="NCM Phase")
+    return p
+
+
+def flake_scene(folder, pos=(6000.0, 4000.0), um_per_px=0.25, angle=2.0, size=(960, 720)):
+    """Flake 定位的合成資料：範本 DXF（10 mm 晶片、500 µm 視野框、5×5 marker、四條外圍引線）、
+    一張 OM 照片（marker 金色、目標 flake 綠色橢圓、外面一片 flake），和正確答案。"""
+    import math
+    from PIL import Image
+    from .layout import dxf, geom
+    from .layout.layers import LayerTable
+    from .layout.shapes import Shape
+    os.makedirs(folder, exist_ok=True)
+    C = np.array([5000.0, 5000.0])
+    sh = [Shape(0, 0, [(0, 0), (0, 10000), (10000, 10000), (10000, 0)], "0"),
+          Shape(0, 0, geom.rect(C[0], C[1], 500, 500), "0")]
+    markers = []
+    for i in range(-2, 3):
+        for j in range(-2, 3):
+            sh.append(Shape(1, 1, geom.rect(C[0] + 90 * i, C[1] + 90 * j, 10, 10)))
+            markers.append((C[0] + 90 * i, C[1] + 90 * j))
+    for ang in (0, 90, 180, 270):
+        local = np.array([(290, -15), (900, -120), (900, 120), (290, 15)])
+        sh.append(Shape(1, 1, geom.rotate(local, ang) + C))
+    tpl = dxf.write(os.path.join(folder, "template_synthetic.dxf"), sh, LayerTable().triples())
+    off = np.array(pos) - C
+    mk = np.array(markers) + off                          # 放到樣品位置後的 marker 中心
+    # 照片：pixel → µm（轉 angle 度、y 向下）
+    th = math.radians(angle)
+    L = um_per_px * np.array([[math.cos(th), math.sin(th)], [math.sin(th), -math.cos(th)]])
+    W, H = size
+    centre = np.array(pos) + (40.0, 25.0)
+    t = centre - L @ np.array([W / 2, H / 2])
+    M = np.c_[L, t]
+    yy, xx = np.mgrid[:H, :W].astype(float)
+    X = M[0, 0] * (xx + 0.5) + M[0, 1] * (yy + 0.5) + M[0, 2]
+    Y = M[1, 0] * (xx + 0.5) + M[1, 1] * (yy + 0.5) + M[1, 2]
+    img = np.zeros((H, W, 3), float)
+    img[:] = (122, 92, 165)                               # SiO2
+    fc = np.array(pos) + (35.0, 22.0)                     # 目標 flake（橢圓 14 × 7 µm）
+    tgt = ((X - fc[0]) / 14.0) ** 2 + ((Y - fc[1]) / 7.0) ** 2 < 1
+    img[tgt] = (98, 128, 120)
+    oc = np.array(pos) + (95.0, 55.0)                     # 外面的 flake（16 × 9 µm 長方形）
+    oth = (np.abs(X - oc[0]) < 8) & (np.abs(Y - oc[1]) < 4.5)
+    img[oth] = (150, 150, 110)
+    for mx, my in mk:
+        m = (np.abs(X - mx) < 5) & (np.abs(Y - my) < 5)
+        img[m] = (236, 214, 120)
+    img += np.random.default_rng(7).normal(0, 1.5, img.shape)
+    om = os.path.join(folder, "901_om_synthetic.png")
+    Image.fromarray(np.uint8(np.clip(img, 0, 255))).save(om)
+    inv_L = np.linalg.inv(L)
+    vis = []
+    for q in mk:
+        px = inv_L @ (q - t)
+        if 20 < px[0] < W - 20 and 20 < px[1] < H - 20:
+            vis.append((px.tolist(), q.tolist()))
+    return {"template": tpl, "photo": om, "affine": M.tolist(), "markers": vis, "flake_center": fc.tolist(),
+            "flake_area": math.pi * 14 * 7, "other_center": oc.tolist(), "pos": list(pos)}

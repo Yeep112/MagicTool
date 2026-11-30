@@ -786,7 +786,8 @@ def run_gui(rep, timeout=90):
     from .gui.app import App, prepare
     from .gui import theme as _T0
     from .core.registry import INSTRUMENTS
-    ALL_KEYS = [*INSTRUMENTS, "Samples"]
+    from .gui.app import all_keys
+    ALL_KEYS = [k for grp in all_keys() for k in grp]
     stats = {}
 
     def go():
@@ -1007,6 +1008,8 @@ def run_gui(rep, timeout=90):
         _gui_03(app, root, pump, ep)
         _gui_samples(app, root, pump)
         _gui_sheet(app, root, pump)
+        stats["flake"] = _gui_flake(app, root, pump)
+        stats["afm"] = _gui_afm(app, root, pump)
         stats["layout"] = _gui_layout(app, root, pump)
         stats.update(results=results, switch_ms=switch_ms, switch_total=switch_total, bg_gaps=bg_gaps,
                      timings=list(app.timings), fixed_ok=fixed_ok)
@@ -1335,6 +1338,269 @@ def _gui_layout(app, root, pump):
             seen.add(b)
             out.append(b)
     return out
+
+
+class _Ev:
+    """假的滑鼠事件（給畫布的點選 / 拖曳用）。"""
+
+    def __init__(self, x=0, y=0, state=0):
+        self.x, self.y, self.state = x, y, state
+
+
+def _gui_flake(app, root, pump):
+    """v0.10 Flake 定位：範本 → 樣品位置 → OM 三點對位 → 魔術棒 / 自動找外面的 flake → contact → 建議路線 → 匯出。"""
+    import numpy as np
+    from .fab import visual
+    from .gui import flake_dialogs as FD
+    from .gui.help_cards import HELP, open_help
+    from .layout import electrodes as E
+    from .layout import geom
+    from .layout import project as P
+    from .testdata import flake_scene
+    tmp = tempfile.mkdtemp(prefix="magic_flake_")
+    sc = flake_scene(os.path.join(tmp, "scene"))
+    app.segment.select("Flake")
+    root.update()
+    pg = app.pages["Flake"]
+    assert app.current is pg and pg.frame.winfo_ismapped(), "切不到 Flake 定位頁"
+    assert not app.paned.winfo_ismapped(), "Flake 定位頁是整頁寬：三欄應該收起來"
+    # 1 版圖
+    pg.load_template(sc["template"])
+    assert len(pg.tips) == 4, f"外圍引線尖端 {len(pg.tips)}"
+    dlg = FD.StageDialog(pg)
+    dlg.text.delete("1.0", "end")
+    dlg.text.insert("1.0", "chip corner\t1000.000\t2000.000\nsample\t7000.000\t6000.000\n")
+    dlg.parse()
+    root.update()
+    assert dlg.pos == (6000.0, 4000.0), dlg.pos
+    _audit_window(dlg, "Flake：平台座標", root)
+    dlg.apply()
+    assert pg.d["template"]["pos"] == [6000.0, 4000.0]
+    off = P.template_offset(pg.d, pg.tpl)
+    assert np.allclose(off, (1000, -1000)), off
+    # 2 對位
+    pg.show_step(1)
+    ph = pg.add_photo(sc["photo"])
+    assert ph is not None
+    for i, (px, um) in enumerate(sc["markers"][:4]):
+        pg.set_point(i, px, um)
+    aff = pg.solve_alignment()
+    assert aff is not None
+    ch = P.photo_checks(pg.photo())
+    assert all(l == "ok" for l, _ in ch), ch
+    truth = np.array(sc["affine"])
+    assert np.allclose(aff.M, truth, atol=1e-6), aff.M
+    root.update()
+    # 畫布：點選對位點的模式（放大鏡）
+    pg.start_mode("pt", 0)
+    u, v = pg.canvas.w2s(*sc["markers"][0][1])
+    pg.canvas._show_loupe(int(u), int(v))
+    assert pg.canvas.cv.find_withtag("loupe"), "放大鏡沒有出現"
+    pg.cancel_mode()
+    # 3 描 flake：魔術棒 + 自動找外面的
+    pg.show_step(2)
+    pg.mat_var.set("graphene")
+    pg.role_var.set(pg_roles()["target"])
+    f = pg.wand_at(*sc["flake_center"])
+    assert f is not None and f["role"] == "target", "魔術棒沒有長出 flake"
+    A = abs(geom.area(f["pts"]))
+    assert abs(A - sc["flake_area"]) / sc["flake_area"] < 0.12, (A, sc["flake_area"])
+    assert f["layer"][:2] == [4, 0], f["layer"]
+    pg.mat_var.set("WTe2")
+    root.update()
+    assert "5/0" in pg.layer_hint.cget("text"), pg.layer_hint.cget("text")
+    pg.mat_var.set("graphene")
+    others = pg.auto_others()
+    assert len(others) == 1, f"外面的 flake 找到 {len(others)} 個"
+    c = geom.centroid(others[0]["pts"])
+    assert np.hypot(c[0] - sc["other_center"][0], c[1] - sc["other_center"][1]) < 2, c
+    n_undo = len(pg.undo_stack)
+    pg.undo()
+    assert not any(x["role"] == "other" for x in pg.d["flakes"]), "復原沒有拿掉自動找到的 flake"
+    pg.redo()
+    assert any(x["role"] == "other" for x in pg.d["flakes"]) and len(pg.undo_stack) == n_undo
+    _audit_window(FD.LayerDialog(pg), "Flake：圖層表", root)
+    # 4 電極
+    pg.show_step(3)
+    a = pg.add_array(n=3, w=1.0, s=2.0, angle=0.0)
+    assert pg.sel == ("array", a["id"])
+    root.update()
+    assert pg._arr_vars is not None, "右邊沒有出現 contact 的欄位"
+    pg._arr_vars["n"].set("4")
+    pg._apply_array_fields()
+    assert a["n"] == 4 and len(E.lengths(a)) == 4
+    fc = sc["flake_center"]
+    pg._arr_vars["cx"].set(f"{fc[0]:.3f}")
+    pg._arr_vars["cy"].set(f"{fc[1] + 1.0:.3f}")
+    pg._apply_array_fields()
+    pg.trim_selected()
+    assert all(1.0 < L < 12 for L in E.lengths(a)), E.lengths(a)
+    # 畫布拖曳：移動陣列、復原
+    pg.canvas.center_on(fc[0], fc[1], 12.0)
+    root.update()
+    cx0 = a["cx"]
+    s0, e0 = E.segment(a, 1)
+    mid = (s0 + e0) / 2
+    u, v = pg.canvas.w2s(*mid)
+    pg._click(_Ev(u, v), *mid)
+    assert pg.sel == ("array", a["id"]), pg.sel
+    pg._drag(_Ev(u + 60, v), mid[0] + 5.0, mid[1])
+    pg._release(_Ev(u + 60, v), mid[0] + 5.0, mid[1])
+    assert abs(a["cx"] - (cx0 + 5.0)) < 1e-6, (a["cx"], cx0)
+    pg.undo()
+    a = pg.array(a["id"])
+    assert abs(a["cx"] - cx0) < 1e-6, "拖曳後復原沒有回到原位"
+    pg.sel = ("array", a["id"])
+    pg.fill_props()
+    # 旋轉把手
+    h = E.handles(a)
+    u, v = pg.canvas.w2s(*h["rotate"])
+    pg._click(_Ev(u, v), *h["rotate"])
+    c_ = np.array([a["cx"], a["cy"]])
+    r_ = np.linalg.norm(h["rotate"] - c_)
+    tgt = c_ + r_ * np.array([np.cos(np.radians(-90 + 30)), np.sin(np.radians(-90 + 30))])
+    pg._drag(_Ev(u + 30, v), *tgt)
+    pg._release(_Ev(u + 30, v), *tgt)
+    assert abs(a["angle"] - 30) < 0.2, a["angle"]
+    pg.undo()
+    a = pg.array(a["id"])
+    assert abs(a["angle"]) < 1e-6
+    # 樣板
+    tdlg = FD.TemplateDialog(pg)
+    _audit_window(tdlg, "Flake：contact 樣板", root)
+    tdlg.kind.set("hall")
+    tdlg.show()
+    tdlg.place()
+    assert len(pg.d["arrays"]) == 5, len(pg.d["arrays"])
+    for b in pg.d["arrays"][1:]:
+        pass
+    pg.d["arrays"] = pg.d["arrays"][:1]                 # 只留第一組（下面繞線比較快）
+    pg.sel = ("array", a["id"])
+    pg.fill_props()
+    # 建議路線（同步算）→ 預覽 → 套用
+    res = pg.suggest_routes(sync=True)
+    assert res is not None and len(res["routes"]) >= 3, (res and res["failed"])
+    for r in res["routes"].values():
+        assert max(r["turns"] or [0]) <= 31, r["turns"]
+        assert r["clear"][0] >= pg.route_params["flake_margin"] - 1.5, r["clear"]
+    ctx = dict(pg.last_routes[1], contacts=pg.last_routes[1]["contact_polys"])
+    prev = FD.RoutePreview(pg, res, ctx)
+    pump(lambda: False, 0.3)
+    _audit_window(prev, "Flake：建議路線預覽", root)
+    prev.apply()
+    assert len(pg.d["leads"]) == len(res["routes"])
+    shapes = P.electrode_shapes(pg.d, pg.tips)
+    assert len(shapes) == 4
+    # 引線的轉折點可以拖
+    key = next(iter(pg.d["leads"]))
+    pg.sel = ("lead", key)
+    pg.fill_props()
+    hs = [hh for hh in pg._handles() if hh[0] == "lv"]
+    if hs:
+        hh = hs[0]
+        u, v = pg.canvas.w2s(hh[2], hh[3])
+        pg._click(_Ev(u, v), hh[2], hh[3])
+        pg._drag(_Ev(u + 10, v), hh[2] + 1.0, hh[3])
+        pg._release(_Ev(u + 10, v), hh[2] + 1.0, hh[3])
+        assert abs(pg.d["leads"][key]["pts"][hh[1][1]][0] - (hh[2] + 1.0)) < 1e-6
+    # 5 匯出
+    pg.show_step(4)
+    pg.base_var.set("901_selftest_design")
+    out = os.path.join(tmp, "export")
+    res2 = pg.export_design(out)
+    assert res2 and os.path.getsize(res2["dxf"]) > 1000 and os.path.getsize(res2["gds"]) > 500
+    names = {o["name"] for o in visual.find_outlines(out)}
+    assert "graphene" in names, names
+    from .layout import dxf as DX
+    back, ly = DX.read(res2["dxf"])
+    assert any(s_.layer == 11 for s_ in back) and any(s_.layer == 4 for s_ in back)
+    assert os.path.exists(os.path.join(out, "901_selftest_design" + P.EXT))
+    d2 = P.load(os.path.join(out, "901_selftest_design" + P.EXT))
+    assert len(d2["leads"]) == len(pg.d["leads"]) and d2["photos"][0]["affine"]
+    # 說明卡片（每一頁）
+    for k in HELP:
+        win = open_help(app, k)
+        pump(lambda: False, 0.1)
+        _audit_window(win, f"說明卡片 {k}", root)
+        win.destroy()
+    pg.show_step(0)
+    app.segment.select("PPMS")
+    root.update()
+    assert app.paned.winfo_ismapped() and not app.full_host.winfo_ismapped(), "切回機台頁時三欄沒有回來"
+    return f"{len(res['routes'])} 條路線"
+
+
+def pg_roles():
+    from .gui.flake_page import FLAKE_ROLES
+    return FLAKE_ROLES
+
+
+def _gui_afm(app, root, pump):
+    """v0.10 AFM：讀 Park TIFF → 校正 → profile / 台階、直方圖厚度 → 寫入樣品、送到蝕刻精靈、匯出。"""
+    from .afm import io as AIO
+    from .gui import afm_page as AP
+    from .testdata import TRUTH, afm_flake
+    tmp = tempfile.mkdtemp(prefix="magic_afm_")
+    p = afm_flake(os.path.join(tmp, "afm"))
+    app.segment.select("AFM")
+    root.update()
+    pg = app.pages["AFM"]
+    pg.set_folder(os.path.dirname(p), select=p)
+    assert len(pg.tree.get_children()) == 1, "「只顯示高度」應該只列出 Z Height"
+    pg.only_h.set(False)
+    pg.refresh_list(p)
+    assert len(pg.tree.get_children()) == 2
+    root.update()
+    assert pg.img is not None and pg.img.channel == "Z Height", "沒有打開 AFM 檔"
+    t, how = pg.thickness()
+    assert t is not None and abs(t - TRUTH["afm_h"]) < 1.0, (t, how)
+    ht = pg.result["hist"]
+    assert ht["ok"] and abs(ht["thickness"] - TRUTH["afm_h"]) < 0.8, ht["thickness"]
+    # 手動改校正方法
+    pg.vars["rows"][0].set(dict(AP.ROWS)["mean"])
+    pg.vars["level"][0].set(dict(AP.LEVELS)["poly2"])
+    pg.reprocess()
+    assert "二次曲面校正" in pg.log_lab.cget("text"), pg.log_lab.cget("text")
+    pg.vars["level"][0].set(dict(AP.LEVELS)["plane"])
+    pg.vars["rows"][0].set(dict(AP.ROWS)["median"])
+    pg.reprocess()
+    # 框選區域
+    pg.meas_var.set("rect")
+    pg._meas_changed()
+    assert "直方圖厚度" in pg.res_small.cget("text")
+    pg.meas_var.set("line")
+    pg._meas_changed()
+    png = pg.export_png(os.path.join(tmp, "a.png"))
+    csvp = pg.export_csv(os.path.join(tmp, "a.csv"))
+    assert os.path.getsize(png) > 1000 and os.path.getsize(csvp) > 100
+    gw = os.path.join(tmp, "x.gwy")
+    AIO.write_gwy(gw, AIO.Image(pg.z, pg.img.xreal, pg.img.yreal, "nm", "Height"))
+    assert AIO.read(gw).shape == pg.z.shape
+    # 送到蝕刻精靈
+    dlg = AP.SendEtchDialog(pg)
+    _audit_window(dlg, "AFM：送到蝕刻精靈", root)
+    dlg.lb.selection_clear(0, "end")
+    dlg.lb.selection_set(dlg.keys.index("mat_before"))
+    dlg.ok()
+    root.update()
+    wiz = AP._find(root, __import__("magic.gui.etch_wizard", fromlist=["EtchWizard"]).EtchWizard)
+    assert wiz is not None and wiz.vars["mat_before"].get().strip(), "蝕刻精靈沒有填到值"
+    wiz.destroy()
+    # 寫入樣品（樣品頁的範例樣品 901）
+    sp = app.page("Samples")
+    if sp.lib is not None and sp.find("901") is not None:
+        app.segment.select("AFM")
+        root.update()
+        w = AP.WriteSampleDialog(pg)
+        _audit_window(w, "AFM：寫入樣品", root)
+        w.s_var.set("901")
+        w.d_var.set("2026-10-14")
+        w.m_var.set("hBN")
+        w.ok()
+        rec = sp.lib.preview(sp.find("901"))
+        st = [x for x in rec["steps"] if x["kind"] == "afm" and x.get("date") == "2026-10-14"]
+        assert st and abs(st[-1]["params"]["hbn_nm"] - round(t, 2)) < 0.02, st and st[-1]["params"]
+    return f"厚度 {t:.2f} nm（{how}）"
 
 
 def _gui_sheet(app, root, pump):
@@ -2287,7 +2553,7 @@ def _gui_03(app, root, pump, ep):
         cur.toggle_style()
         root.update()
         assert cur.style_bar.winfo_ismapped() and app.view["style_open"]
-        other = next(k for k in app.pages if k != "Samples" and app.pages[k] is not app.current)
+        other = next(k for k in app.pages if hasattr(app.pages[k], "inst") and app.pages[k] is not app.current)
         app.segment.select(other)
         root.update()
         assert app.pages[other].right.style_bar.winfo_ismapped(), "切到別台時樣式列沒有跟著打開"
@@ -2335,6 +2601,61 @@ def _wanted(key, a, name):
     return True
 
 
+def check_flake_afm(tmp):
+    """v0.10：合成的範本 + OM 照片 → 三點對位 → 魔術棒 → 自動找外面的 flake → contact → 建議路線 → DXF / GDS；
+    合成的 Park TIFF → 校正 → 厚度。"""
+    import numpy as np
+    from PIL import Image
+    from scipy import ndimage
+    from .afm import io as AIO, measure as AM, process as AP
+    from .layout import dxf, electrodes as E, flakes as FL, gds, geom, project as P
+    from .testdata import TRUTH, afm_flake, flake_scene
+    sc = flake_scene(os.path.join(tmp, "flake"))
+    tpl = P.Template(sc["template"])
+    d = P.new_design()
+    d["template"].update(path=sc["template"], auto_center=tpl.auto_center, pos=sc["pos"])
+    ph = P.new_photo(sc["photo"])
+    for i, (px, um) in enumerate(sc["markers"][:4]):
+        ph["points"][i] = {"px": px, "um": um}
+    aff = P.solve_photo(ph)
+    assert all(l == "ok" for l, _ in P.photo_checks(ph)), P.photo_checks(ph)
+    img = np.asarray(Image.open(sc["photo"]).convert("RGB"))
+    poly = FL.magic_wand(img, aff.inverse()(np.array(sc["flake_center"])), tol=12)
+    flake = aff(poly)
+    A = abs(geom.area(flake))
+    assert abs(A - sc["flake_area"]) / sc["flake_area"] < 0.12, A
+    excl = [poly] + [aff.inverse()(s.pts) for s in P.placed_template(d, tpl) if s.tag == "template"]
+    found = FL.auto_flakes(img, min_area_px=64, exclude=ndimage.binary_dilation(FL.rasterize(excl, img.shape), iterations=4))
+    assert len(found) == 1, len(found)
+    d["photos"].append(ph)
+    d["flakes"] = [{"id": "f1", "name": "graphene", "layer": [4, 0, "graphene"], "role": "target", "pts": flake.tolist()},
+                   {"id": "f2", "name": "x", "layer": [20, 0, "other flakes"], "role": "other", "pts": aff(found[0]).tolist()}]
+    c = geom.centroid(flake)
+    a = E.make_array(3, 1.0, 2.0, 3.0, 0, c[0], c[1] + 1.0)
+    E.trim_to_flake(a, flake)
+    d["arrays"].append(a)
+    tips = P.placed_tips(d, tpl)
+    placed = P.placed_template(d, tpl)
+    tm = [(k, s.pts) for k, s in enumerate(placed) if s.tag == "template" and max(np.ptp(s.pts, axis=0)) > 100]
+    from .layout import router as R
+    contacts = [{"key": P.lead_key(a["id"], i), "seg": E.segment(a, i), "w": 1.0, "gap_near": 2.0} for i in range(3)]
+    res = R.suggest(contacts, tips, [np.asarray(d["flakes"][1]["pts"])], target=flake, template_metal=tm)
+    assert len(res["routes"]) >= 2, res["failed"]
+    for k, r in res["routes"].items():
+        d["leads"][k] = {"pts": [list(q) for q in r["pts"]], "tip": r["tip"]}
+    out = P.export(d, os.path.join(tmp, "flake_out"), "901 design", tpl)
+    back, _ = dxf.read(out["dxf"])
+    gb, _, info = gds.read(out["gds"])
+    assert len(back) == len(gb) and abs(info["dbu"] - 0.001) < 1e-12
+    p = afm_flake(os.path.join(tmp, "afm"))
+    im = AIO.read(p)
+    z, m, _ = AP.process(im.data)
+    t = AM.histogram_thickness(z)["thickness"]
+    assert abs(t - TRUTH["afm_h"]) < 0.8, t
+    return (f"對位誤差 0、flake {A:.0f} µm²、外面的 flake 1 個、引線 {len(res['routes'])} 條、DXF / GDS {len(back)} 個形狀；"
+            f"AFM 厚度 {t:.2f} nm（正確 {TRUTH['afm_h']:g}）")
+
+
 def main(gui=True, log=print, require_gui=False):
     """require_gui：發佈前用。一定要實際開視窗、量流暢度（切換、背景計算、動畫）才算通過。"""
     from .core.settings import TOOL_ROOT
@@ -2363,6 +2684,7 @@ def main(gui=True, log=print, require_gui=False):
             rep.check("分析功能（數值和正確答案比對）", lambda: check_analyses(paths))
             rep.check("蝕刻速率", lambda: check_etching(paths))
             rep.check("Raman 編修與峰標註", lambda: check_raman_tools(paths))
+        rep.check("Flake 定位與 AFM（不開視窗）", lambda: check_flake_afm(tmp))
         rep.check("設定與工具", lambda: check_settings_and_tools(tmp))
         rep.check("錯誤回報打包", lambda: check_report(tmp))
         rep.check("macOS 支援（啟動檔、App）", lambda: check_mac_support(tmp))

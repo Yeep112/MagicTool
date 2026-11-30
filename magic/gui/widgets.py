@@ -597,7 +597,21 @@ class NavBar(Segmented):
                     w.bind("<Button-1>", lambda e, i=i: self.select(i))
                 self.buttons.append((key, b, t, s_))
                 col += 1
+        self._compact = False
         self.paint()
+
+    def compact(self, on=True):
+        """窄的時候：只留標題（副標藏起來）、按鈕左右留白變小。"""
+        if bool(on) == self._compact:
+            return
+        self._compact = bool(on)
+        for key, b, t, s_ in self.buttons:
+            if on:
+                s_.pack_forget()
+                b.configure(padx=6)
+            else:
+                s_.pack(anchor="w")
+                b.configure(padx=12)
 
 
 class FeatureList(tk.Frame):

@@ -1,0 +1,561 @@
+"""Flake 定位頁的對話框：平台座標表、圖層表、建議路線的預覽、contact 樣板。"""
+from __future__ import annotations
+
+import json
+import tkinter as tk
+from tkinter import filedialog, messagebox, ttk
+
+import numpy as np
+
+from ..layout import electrodes as E, geom, stage
+from ..layout.layers import ROLES
+from . import theme as T
+from .widgets import WrapRow, fit_window
+
+KEY = "Flake"
+
+
+def _num(s, d=None):
+    try:
+        return float(str(s).replace(",", "").strip())
+    except (TypeError, ValueError):
+        return d
+
+
+# ---------------------------------------------------------------------------
+# 平台座標表
+# ---------------------------------------------------------------------------
+class StageDialog(tk.Toplevel):
+    """貼上顯微鏡的平台座標 → 樣品在晶片上的位置（相對左下角，µm，到 1 nm）。"""
+
+    def __init__(self, page):
+        super().__init__(page.app.root)
+        self.page = page
+        st = page.d["stage"]
+        self.title("平台座標 → 樣品位置")
+        self.configure(bg=T.CARD)
+        self.transient(page.app.root)
+        fit_window(self, T.px(760), T.px(620), T.px_min(560), T.px_min(460))
+        a = T.accent(KEY)
+        head = tk.Frame(self, bg=a["main"], padx=14, pady=8)
+        head.pack(fill="x")
+        tk.Label(head, text="📍 平台座標 → 樣品在晶片上的位置", bg=a["main"], fg="white", font=T.font(12, "bold")).pack(side="left")
+        bottom = tk.Frame(self, bg=T.SUBTLE, padx=12, pady=8)
+        bottom.pack(side="bottom", fill="x")
+        self.result = tk.Label(bottom, text="", bg=T.SUBTLE, fg=T.TEXT, font=T.font(11, "bold"), anchor="w")
+        self.result.pack(side="left", fill="x", expand=True)
+        ttk.Button(bottom, text="取消", style="Neutral.Ghost.TButton", command=self.destroy).pack(side="right", padx=(6, 0))
+        self.ok_btn = ttk.Button(bottom, text="套用到版圖", style=f"{KEY}.Accent.TButton", command=self.apply)
+        self.ok_btn.pack(side="right")
+        body = tk.Frame(self, bg=T.CARD, padx=14, pady=10)
+        body.pack(fill="both", expand=True)
+        tk.Label(body, text="從顯微鏡軟體複製座標表貼在這裡（每列：名稱 x y），或直接打：", bg=T.CARD, fg=T.MUTED,
+                 font=T.font(9), anchor="w").pack(fill="x")
+        self.text = tk.Text(body, height=6, font=(T.MONO_FAMILY, 10), relief="solid", bd=1, wrap="none")
+        self.text.pack(fill="x", pady=(4, 6))
+        self.text.insert("1.0", st.get("text") or "晶片左下角\t0\t0\n樣品\t0\t0\n")
+        self.text.bind("<<Modified>>", self._modified)
+        self.tree = ttk.Treeview(body, columns=("name", "x", "y"), show="headings", height=4, style=f"{KEY}.Treeview")
+        for c, t, w in (("name", "名稱", 160), ("x", "x", 120), ("y", "y", 120)):
+            self.tree.heading(c, text=t)
+            self.tree.column(c, width=T.px(w), anchor="w" if c == "name" else "e")
+        self.tree.pack(fill="x")
+        g = tk.Frame(body, bg=T.CARD)
+        g.pack(fill="x", pady=(8, 0))
+        tk.Label(g, text="晶片左下角", bg=T.CARD).grid(row=0, column=0, sticky="w")
+        tk.Label(g, text="樣品", bg=T.CARD).grid(row=1, column=0, sticky="w")
+        self.corner_var, self.sample_var = tk.StringVar(), tk.StringVar()
+        self.cb1 = ttk.Combobox(g, textvariable=self.corner_var, state="readonly", width=24)
+        self.cb2 = ttk.Combobox(g, textvariable=self.sample_var, state="readonly", width=24)
+        self.cb1.grid(row=0, column=1, sticky="w", padx=6, pady=2)
+        self.cb2.grid(row=1, column=1, sticky="w", padx=6, pady=2)
+        for cb in (self.cb1, self.cb2):
+            cb.bind("<<ComboboxSelected>>", lambda e: self.update_result())
+        opt = WrapRow(body, bg=T.CARD, padx=6)
+        opt.pack(fill="x", pady=(8, 0))
+        self.unit_var = tk.StringVar(value=st.get("unit", "µm"))
+        opt.add(tk.Label(opt, text="單位", bg=T.CARD))
+        cbu = ttk.Combobox(opt, textvariable=self.unit_var, values=list(stage.UNITS), state="readonly", width=5)
+        cbu.bind("<<ComboboxSelected>>", lambda e: self.update_result())
+        opt.add(cbu)
+        self.fx, self.fy, self.sw = (tk.BooleanVar(value=bool(st.get(k))) for k in ("flip_x", "flip_y", "swap"))
+        for v, t in ((self.fx, "翻 X"), (self.fy, "翻 Y"), (self.sw, "交換 X / Y")):
+            opt.add(ttk.Checkbutton(opt, text=t, variable=v, style=f"{KEY}.TCheckbutton", command=self.update_result))
+        tk.Label(body, text="平台的方向如果和設計圖相反（例如往右走 x 變小），勾「翻 X」；位置 = 樣品 − 左下角。",
+                 bg=T.CARD, fg=T.FAINT, font=T.font(8), anchor="w", justify="left").pack(fill="x", pady=(6, 0))
+        self.rows = []
+        self.pos = None
+        self.parse()
+
+    def _modified(self, e=None):
+        self.text.edit_modified(False)
+        self.after_idle(self.parse)
+
+    def parse(self):
+        self.rows = stage.parse_table(self.text.get("1.0", "end"))
+        self.tree.delete(*self.tree.get_children())
+        for nm, x, y in self.rows:
+            self.tree.insert("", "end", values=(nm, f"{x:.3f}", f"{y:.3f}"))
+        names = [f"{i + 1}. {r[0]}" for i, r in enumerate(self.rows)]
+        self.cb1.configure(values=names)
+        self.cb2.configure(values=names)
+        if self.rows:
+            ci, si = stage.guess_roles(self.rows)
+            if self.corner_var.get() not in names:
+                self.corner_var.set(names[ci])
+            if self.sample_var.get() not in names:
+                self.sample_var.set(names[si])
+        self.update_result()
+
+    def _idx(self, var):
+        v = var.get()
+        try:
+            return int(v.split(".")[0]) - 1
+        except (ValueError, IndexError):
+            return None
+
+    def update_result(self):
+        ci, si = self._idx(self.corner_var), self._idx(self.sample_var)
+        if ci is None or si is None or ci >= len(self.rows) or si >= len(self.rows):
+            self.pos = None
+            self.result.configure(text="貼上至少兩列座標（左下角、樣品）")
+            return
+        c, s = self.rows[ci][1:], self.rows[si][1:]
+        self.pos = stage.relative(c, s, self.unit_var.get(), self.fx.get(), self.fy.get(), self.sw.get())
+        w, h = self.page.d["wafer"]["w"], self.page.d["wafer"]["h"]
+        warn = "" if 0 <= self.pos[0] <= w and 0 <= self.pos[1] <= h else "　⚠ 在晶片外面：方向或單位可能不對"
+        self.result.configure(text=f"樣品位置：x = {self.pos[0]:,.3f} µm、y = {self.pos[1]:,.3f} µm{warn}")
+
+    def apply(self):
+        if self.pos is None:
+            return
+        st = self.page.d["stage"]
+        ci, si = self._idx(self.corner_var), self._idx(self.sample_var)
+        st.update(text=self.text.get("1.0", "end").strip(), unit=self.unit_var.get(), flip_x=self.fx.get(),
+                  flip_y=self.fy.get(), swap=self.sw.get(), corner=list(self.rows[ci][1:]), sample=list(self.rows[si][1:]))
+        self.page.set_sample_pos(*self.pos)
+        self.destroy()
+
+
+# ---------------------------------------------------------------------------
+# 圖層表
+# ---------------------------------------------------------------------------
+class LayerDialog(tk.Toplevel):
+    def __init__(self, page):
+        super().__init__(page.app.root)
+        self.page = page
+        self.title("圖層表")
+        self.configure(bg=T.CARD)
+        self.transient(page.app.root)
+        fit_window(self, T.px(640), T.px(520), T.px_min(500), T.px_min(400))
+        a = T.accent(KEY)
+        head = tk.Frame(self, bg=a["main"], padx=14, pady=8)
+        head.pack(fill="x")
+        tk.Label(head, text="▤ 圖層表（GDS 編號 / 名稱）", bg=a["main"], fg="white", font=T.font(12, "bold")).pack(side="left")
+        bottom = tk.Frame(self, bg=T.SUBTLE, padx=12, pady=8)
+        bottom.pack(side="bottom", fill="x")
+        ttk.Button(bottom, text="完成", style=f"{KEY}.Accent.TButton", command=self.done).pack(side="right")
+        body = tk.Frame(self, bg=T.CARD, padx=12, pady=10)
+        body.pack(fill="both", expand=True)
+        tk.Label(body, text="新材料會自動用下一個空的編號、以材料命名，這裡可以改。電極的 10 / 11 / 12 是不同金屬（分開鍍）。",
+                 bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w", justify="left").pack(fill="x")
+        self.tree = ttk.Treeview(body, columns=("ly", "name", "role"), show="headings", height=8, style=f"{KEY}.Treeview")
+        for c, t, w in (("ly", "編號", 80), ("name", "名稱", 160), ("role", "用途", 120)):
+            self.tree.heading(c, text=t)
+            self.tree.column(c, width=T.px(w), anchor="w")
+        self.tree.pack(fill="both", expand=True, pady=6)
+        self.tree.bind("<<TreeviewSelect>>", lambda e: self._pick())
+        ed = WrapRow(body, bg=T.CARD, padx=4)
+        ed.pack(fill="x")
+        self.v_ly, self.v_dt, self.v_nm = tk.StringVar(), tk.StringVar(), tk.StringVar()
+        self.v_role = tk.StringVar(value=ROLES["flake"])
+        ed.add(tk.Label(ed, text="layer", bg=T.CARD))
+        ed.add(ttk.Entry(ed, textvariable=self.v_ly, width=5))
+        ed.add(tk.Label(ed, text="datatype", bg=T.CARD))
+        ed.add(ttk.Entry(ed, textvariable=self.v_dt, width=5))
+        ed.add(tk.Label(ed, text="名稱", bg=T.CARD))
+        ed.add(ttk.Entry(ed, textvariable=self.v_nm, width=12))
+        ed.add(ttk.Combobox(ed, textvariable=self.v_role, values=list(ROLES.values()), state="readonly", width=10))
+        br = WrapRow(body, bg=T.CARD, padx=4)
+        br.pack(fill="x", pady=(6, 0))
+        br.add(ttk.Button(br, text="儲存這一層", style=f"{KEY}.Ghost.TButton", command=self.save_row))
+        br.add(ttk.Button(br, text="刪除", style=f"{KEY}.Small.TButton", command=self.delete_row))
+        self.fill()
+
+    def fill(self):
+        self.tree.delete(*self.tree.get_children())
+        for e in self.page.layers.entries:
+            self.tree.insert("", "end", iid=f"{e['layer']}/{e['datatype']}",
+                             values=(f"{e['layer']}/{e['datatype']}", e.get("name", ""), ROLES.get(e.get("role"), "")))
+
+    def _pick(self):
+        sel = self.tree.selection()
+        if not sel:
+            return
+        ly, dt = (int(v) for v in sel[0].split("/"))
+        e = self.page.layers.find(ly, dt)
+        self.v_ly.set(str(ly))
+        self.v_dt.set(str(dt))
+        self.v_nm.set(e.get("name", ""))
+        self.v_role.set(ROLES.get(e.get("role"), ROLES["flake"]))
+
+    def save_row(self):
+        ly, dt = _num(self.v_ly.get()), _num(self.v_dt.get(), 0)
+        if ly is None:
+            return
+        role = next((k for k, v in ROLES.items() if v == self.v_role.get()), "flake")
+        sel = self.tree.selection()
+        if sel:
+            oly, odt = (int(v) for v in sel[0].split("/"))
+            if (oly, odt) != (int(ly), int(dt)):
+                self.page.renumber_layer(oly, odt, int(ly), int(dt))
+                self.page.layers.remove(oly, odt)
+        self.page.layers.set(int(ly), int(dt), name=self.v_nm.get().strip(), role=role)
+        self.page.layers_changed()
+        self.fill()
+
+    def delete_row(self):
+        sel = self.tree.selection()
+        if not sel:
+            return
+        ly, dt = (int(v) for v in sel[0].split("/"))
+        self.page.layers.remove(ly, dt)
+        self.page.layers_changed()
+        self.fill()
+
+    def done(self):
+        self.page.layers_changed()
+        self.destroy()
+
+
+# ---------------------------------------------------------------------------
+# 建議路線的預覽
+# ---------------------------------------------------------------------------
+class RoutePreview(tk.Toplevel):
+    """顯示：外面的 flake（紅色）、安全距離（紅色虛線）、建議的引線（藍色）、U 形、哪一條離哪個 flake 多近。"""
+
+    def __init__(self, page, res, ctx):
+        super().__init__(page.app.root)
+        self.page = page
+        self.res = res
+        self.ctx = ctx
+        self.title("建議路線 — 要套用嗎？")
+        self.configure(bg=T.CARD)
+        self.transient(page.app.root)
+        fit_window(self, T.px(1180), T.px(760), T.px_min(820), T.px_min(560))
+        a = T.accent(KEY)
+        head = tk.Frame(self, bg=a["main"], padx=14, pady=8)
+        head.pack(fill="x")
+        n_ok, n_bad = len(res["routes"]), len(res["failed"])
+        tk.Label(head, text=f"🧭 建議路線：{n_ok} 條" + (f"，{n_bad} 條找不到" if n_bad else ""), bg=a["main"], fg="white",
+                 font=T.font(12, "bold")).pack(side="left")
+        bottom = tk.Frame(self, bg=T.SUBTLE, padx=12, pady=8)
+        bottom.pack(side="bottom", fill="x")
+        self.msg = tk.Label(bottom, text="", bg=T.SUBTLE, fg=T.MUTED, font=T.font(9), anchor="w", justify="left")
+        self.msg.pack(side="left", fill="x", expand=True)
+        ttk.Button(bottom, text="取消", style="Neutral.Ghost.TButton", command=self.destroy).pack(side="right", padx=(6, 0))
+        self.apply_btn = ttk.Button(bottom, text="✓ 套用（之後還可以編輯）", style=f"{KEY}.Accent.TButton", command=self.apply)
+        self.apply_btn.pack(side="right")
+        if not n_ok:
+            self.apply_btn.state(["disabled"])
+        pw = tk.PanedWindow(self, orient="horizontal", bg=T.BORDER, sashwidth=4, bd=0)
+        pw.pack(fill="both", expand=True)
+        left = tk.Frame(pw, bg=T.CARD)
+        right = tk.Frame(pw, bg=T.CARD, padx=10, pady=8)
+        pw.add(left, stretch="always", minsize=T.px(420))
+        pw.add(right, minsize=T.px(300), width=T.px(380))
+        from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
+        from matplotlib.figure import Figure
+        self.fig = Figure(figsize=(6, 5), dpi=100)
+        self.canvas = FigureCanvasTkAgg(self.fig, left)
+        self.canvas.get_tk_widget().pack(fill="both", expand=True)
+        vb = WrapRow(left, bg=T.CARD, padx=4)
+        vb.pack(fill="x")
+        self.view_var = tk.StringVar(value="全部")
+        for t in ("全部", "flake 附近"):
+            vb.add(ttk.Radiobutton(vb, text=t, value=t, variable=self.view_var, style=f"{KEY}.TRadiobutton",
+                                   command=self.draw))
+        # 右邊：每條的資訊 + 參數
+        tk.Label(right, text="每一條引線", bg=T.CARD, fg=T.TEXT, font=T.font(10, "bold"), anchor="w").pack(fill="x")
+        self.tree = ttk.Treeview(right, columns=("n", "tip", "len", "turn", "clear"), show="headings", height=8,
+                                 style=f"{KEY}.Treeview")
+        for c, t, w in (("n", "#", 36), ("tip", "接到", 60), ("len", "長度 µm", 70), ("turn", "最大轉角", 70),
+                        ("clear", "離外面 flake", 90)):
+            self.tree.heading(c, text=t)
+            self.tree.column(c, width=T.px(w), anchor="center")
+        self.tree.pack(fill="both", expand=True, pady=(4, 8))
+        p = res.get("params", {})
+        tk.Label(right, text="參數（改了按「重新計算」）", bg=T.CARD, fg=T.TEXT, font=T.font(10, "bold"), anchor="w").pack(fill="x")
+        g = tk.Frame(right, bg=T.CARD)
+        g.pack(fill="x", pady=4)
+        self.vars = {}
+        for i, (k, t) in enumerate((("gap", "引線間距 µm"), ("flake_margin", "離外面 flake µm"),
+                                    ("max_turn", "每次轉彎最多 °"), ("straight", "轉彎之間直走 µm"))):
+            tk.Label(g, text=t, bg=T.CARD, fg=T.TEXT, font=T.font(9)).grid(row=i, column=0, sticky="w", pady=1)
+            v = tk.StringVar(value=f"{p.get(k, 0):g}")
+            ttk.Entry(g, textvariable=v, width=7).grid(row=i, column=1, sticky="w", padx=6, pady=1)
+            self.vars[k] = v
+        ttk.Button(right, text="↻ 重新計算", style=f"{KEY}.Ghost.TButton", command=self.recompute).pack(anchor="w")
+        tk.Label(right, text="紅色 = 外面的 flake；紅色虛線 = 安全距離（引線不會進去）；藍色 = 建議的引線；"
+                            "粉紅 = 範本的外圍引線。",
+                 bg=T.CARD, fg=T.FAINT, font=T.font(8), anchor="w", justify="left", wraplength=T.px(340)).pack(fill="x", pady=(8, 0))
+        self.fill()
+        self.after(60, self.draw)
+
+    def fill(self):
+        self.tree.delete(*self.tree.get_children())
+        res = self.res
+        names = self.ctx.get("names", {})
+        k = 0
+        for key in self.ctx["order"]:
+            k += 1
+            r = res["routes"].get(key)
+            nm = names.get(key, str(k))
+            if r is None:
+                self.tree.insert("", "end", values=(nm, "—", "—", "—", "找不到路線"))
+                continue
+            turn = max(r["turns"] or [0])
+            d, j = r.get("clear", (float("inf"), None))
+            ctext = "—" if j is None else f"{d:.1f} µm（#{j + 1}）"
+            self.tree.insert("", "end", values=(nm, r["tip"], f"{r['length']:.0f}", f"{turn:.0f}°", ctext))
+        msg = []
+        if res["failed"]:
+            msg.append(f"{len(res['failed'])} 條找不到路線：可以把間距或離 flake 的距離調小、或之後自己畫。")
+        n_other = len(self.ctx.get("others", []))
+        msg.append(f"避開 {n_other} 個外面的 flake（每個外擴 {res['params']['flake_margin']:g} µm）。")
+        self.msg.configure(text="　".join(msg))
+
+    def draw(self):
+        from matplotlib.patches import Polygon
+        fig = self.fig
+        fig.clear()
+        ax = fig.add_subplot(111)
+        ctx, res = self.ctx, self.res
+        for poly in ctx.get("template", []):
+            ax.add_patch(Polygon(poly, closed=True, fc="#f3c6d6", ec="none", alpha=0.9, zorder=1))
+        for poly in ctx.get("stack", []):
+            ax.add_patch(Polygon(poly, closed=True, fc="#c4b5fd", ec="none", alpha=0.5, zorder=2))
+        if ctx.get("target") is not None:
+            ax.add_patch(Polygon(ctx["target"], closed=True, fc="#1D9E75", ec="#064e3b", lw=0.8, zorder=3))
+        for j, poly in enumerate(ctx.get("others", [])):
+            ax.add_patch(Polygon(poly, closed=True, fc="#f87171", ec="#b91c1c", lw=1, zorder=3))
+            c = geom.centroid(poly)
+            ax.text(c[0], c[1], f"#{j + 1}", color="#7f1d1d", fontsize=8, ha="center", va="center", zorder=6,
+                    fontweight="bold")
+        for poly in res.get("keepout", []):
+            if poly is not None and len(poly) >= 3:
+                ax.add_patch(Polygon(poly, closed=True, fill=False, ec="#dc2626", ls="--", lw=1, zorder=4))
+        for key, r in res["routes"].items():
+            ax.add_patch(Polygon(r["poly"], closed=True, fc="#3b82f6", ec="#1e3a8a", lw=0.5, alpha=0.9, zorder=5))
+        for poly in ctx.get("contacts", []):
+            ax.add_patch(Polygon(poly, closed=True, fc="#facc15", ec="#854d0e", lw=0.4, zorder=6))
+        names = ctx.get("names", {})
+        for key in res["failed"]:
+            seg = ctx["segs"].get(key)
+            if seg is not None:
+                ax.plot([seg[1][0]], [seg[1][1]], "x", color="#dc2626", ms=10, mew=2, zorder=7)
+        for key, r in res["routes"].items():
+            q = r["pts"][min(2, len(r["pts"]) - 1)]
+            ax.text(q[0], q[1], names.get(key, ""), fontsize=7, color="#1e3a8a", zorder=7)
+        boxes = [geom.bbox(r["poly"]) for r in res["routes"].values()]
+        if self.view_var.get() == "flake 附近" and ctx.get("target") is not None:
+            b = geom.bbox(ctx["target"])
+            m = max(b[2] - b[0], b[3] - b[1]) * 3 + 30
+            ax.set_xlim(b[0] - m, b[2] + m)
+            ax.set_ylim(b[1] - m, b[3] + m)
+        else:
+            bb = geom.bbox_union(boxes + [geom.bbox(p) for p in ctx.get("others", [])] +
+                                 ([geom.bbox(ctx["target"])] if ctx.get("target") is not None else []))
+            if bb:
+                m = 0.06 * max(bb[2] - bb[0], bb[3] - bb[1]) + 5
+                ax.set_xlim(bb[0] - m, bb[2] + m)
+                ax.set_ylim(bb[1] - m, bb[3] + m)
+        ax.set_aspect("equal")
+        ax.set_xlabel("x (µm)")
+        ax.set_ylabel("y (µm)")
+        ax.tick_params(labelsize=8)
+        fig.tight_layout()
+        self.canvas.draw_idle()
+
+    def params(self):
+        out = {}
+        for k, v in self.vars.items():
+            x = _num(v.get())
+            if x is not None and x >= 0:
+                out[k] = x
+        return out
+
+    def recompute(self):
+        self.page.route_params.update(self.params())
+        self.destroy()
+        self.page.suggest_routes()
+
+    def apply(self):
+        self.page.apply_routes(self.res)
+        self.destroy()
+
+
+# ---------------------------------------------------------------------------
+# contact 樣板
+# ---------------------------------------------------------------------------
+class TemplateDialog(tk.Toplevel):
+    """Hall bar / 四點 / 兩點（參數化）與自訂樣板（存下來的陣列組合；可以匯出、匯入 JSON）。"""
+
+    def __init__(self, page):
+        super().__init__(page.app.root)
+        self.page = page
+        self.title("contact 樣板")
+        self.configure(bg=T.CARD)
+        self.transient(page.app.root)
+        fit_window(self, T.px(560), T.px(560), T.px_min(460), T.px_min(440))
+        a = T.accent(KEY)
+        head = tk.Frame(self, bg=a["main"], padx=14, pady=8)
+        head.pack(fill="x")
+        tk.Label(head, text="▦ contact 樣板", bg=a["main"], fg="white", font=T.font(12, "bold")).pack(side="left")
+        bottom = tk.Frame(self, bg=T.SUBTLE, padx=12, pady=8)
+        bottom.pack(side="bottom", fill="x")
+        ttk.Button(bottom, text="關閉", style="Neutral.Ghost.TButton", command=self.destroy).pack(side="right")
+        ttk.Button(bottom, text="放到 flake 上", style=f"{KEY}.Accent.TButton", command=self.place).pack(side="right", padx=6)
+        body = tk.Frame(self, bg=T.CARD, padx=12, pady=10)
+        body.pack(fill="both", expand=True)
+        self.kind = tk.StringVar(value="hall")
+        kinds = [("hall", "Hall bar"), ("four", "四點"), ("two", "兩點"), ("custom", "自訂")]
+        r = WrapRow(body, bg=T.CARD, padx=6)
+        r.pack(fill="x")
+        for k, t in kinds:
+            r.add(ttk.Radiobutton(r, text=t, value=k, variable=self.kind, style=f"{KEY}.TRadiobutton", command=self.show))
+        self.pf = tk.Frame(body, bg=T.CARD)
+        self.pf.pack(fill="both", expand=True, pady=8)
+        self.vars = {}
+        self.show()
+
+    def show(self):
+        for w in self.pf.winfo_children():
+            w.destroy()
+        k = self.kind.get()
+        self.vars = {}
+        if k == "custom":
+            tk.Label(self.pf, text="存下來的樣板（目前選的 contact 陣列可以存成樣板）：", bg=T.CARD, fg=T.MUTED,
+                     font=T.font(9), anchor="w").pack(fill="x")
+            self.lb = tk.Listbox(self.pf, height=7, relief="solid", bd=1, font=T.font(10))
+            self.lb.pack(fill="both", expand=True, pady=4)
+            for t in self.page.custom_templates():
+                self.lb.insert("end", t.get("name", "樣板"))
+            r = WrapRow(self.pf, bg=T.CARD, padx=4)
+            r.pack(fill="x")
+            r.add(ttk.Button(r, text="＋ 把選的陣列存成樣板", style=f"{KEY}.Ghost.TButton", command=self.save_custom))
+            r.add(ttk.Button(r, text="匯出…", style=f"{KEY}.Small.TButton", command=self.export_custom))
+            r.add(ttk.Button(r, text="匯入…", style=f"{KEY}.Small.TButton", command=self.import_custom))
+            r.add(ttk.Button(r, text="刪除", style=f"{KEY}.Small.TButton", command=self.delete_custom))
+            return
+        fields = {
+            "hall": [("probes", "每邊探針數", 2), ("w", "探針寬 µm", 1.0), ("s", "探針間距 µm", 3.0),
+                     ("channel", "通道長 µm", 8.0), ("width", "通道寬 µm", 3.0), ("L", "長度 µm", 5.0)],
+            "four": [("w", "寬 µm", 1.0), ("s", "間距 µm", 2.0), ("L", "長度 µm", 6.0)],
+            "two": [("w", "寬 µm", 2.0), ("gap", "間距 µm", 3.0), ("L", "長度 µm", 6.0)],
+        }[k]
+        g = tk.Frame(self.pf, bg=T.CARD)
+        g.pack(fill="x")
+        for i, (key, t, dv) in enumerate(fields):
+            tk.Label(g, text=t, bg=T.CARD).grid(row=i, column=0, sticky="w", pady=2)
+            v = tk.StringVar(value=f"{dv:g}")
+            ttk.Entry(g, textvariable=v, width=8).grid(row=i, column=1, sticky="w", padx=8)
+            self.vars[key] = v
+        tk.Label(self.pf, text="放好以後每一組都還是一般的 contact 陣列：可以再調寬度、長度、角度、位置。",
+                 bg=T.CARD, fg=T.FAINT, font=T.font(8), anchor="w", justify="left").pack(fill="x", pady=(8, 0))
+
+    def place(self):
+        k = self.kind.get()
+        if k == "custom":
+            sel = self.lb.curselection() if hasattr(self, "lb") else ()
+            if not sel:
+                return
+            t = self.page.custom_templates()[sel[0]]
+            self.page.place_template(None, t)
+        else:
+            p = {key: _num(v.get(), 0) for key, v in self.vars.items()}
+            if "probes" in p:
+                p["probes"] = int(p["probes"])
+            self.page.place_template(k, None, **p)
+        self.destroy()
+
+    def save_custom(self):
+        from tkinter import simpledialog
+        arrs = self.page.selected_arrays()
+        if not arrs:
+            messagebox.showinfo("存成樣板", "先在畫布上選一個（或用 Shift 多選幾個）contact 陣列", parent=self)
+            return
+        name = simpledialog.askstring("存成樣板", "樣板名稱：", parent=self)
+        if not name:
+            return
+        lst = self.page.custom_templates()
+        lst.append(E.to_template(arrs, name.strip()))
+        self.page.save_custom_templates(lst)
+        self.show()
+
+    def export_custom(self):
+        sel = self.lb.curselection()
+        lst = self.page.custom_templates()
+        if not sel:
+            return
+        t = lst[sel[0]]
+        p = filedialog.asksaveasfilename(parent=self, defaultextension=".json", initialfile=f"{t['name']}.json",
+                                         filetypes=[("JSON", "*.json")])
+        if p:
+            with open(p, "w", encoding="utf-8") as f:
+                json.dump(t, f, ensure_ascii=False, indent=1)
+
+    def import_custom(self):
+        p = filedialog.askopenfilename(parent=self, filetypes=[("JSON", "*.json")])
+        if not p:
+            return
+        try:
+            with open(p, encoding="utf-8") as f:
+                t = json.load(f)
+            if not isinstance(t, dict) or "arrays" not in t:
+                raise ValueError("不是 contact 樣板檔")
+        except Exception as e:
+            messagebox.showerror("匯入", f"讀不了：{e}", parent=self)
+            return
+        lst = self.page.custom_templates()
+        lst.append(t)
+        self.page.save_custom_templates(lst)
+        self.show()
+
+    def delete_custom(self):
+        sel = self.lb.curselection()
+        if not sel:
+            return
+        lst = self.page.custom_templates()
+        del lst[sel[0]]
+        self.page.save_custom_templates(lst)
+        self.show()
+
+
+class AskText(tk.Toplevel):
+    """小對話框：問一個數字 / 文字（不用 simpledialog，避免 macOS 上跑到主視窗後面）。"""
+
+    def __init__(self, parent, title, label, value="", on_ok=None):
+        super().__init__(parent)
+        self.title(title)
+        self.configure(bg=T.CARD, padx=14, pady=12)
+        self.transient(parent)
+        self.on_ok = on_ok
+        tk.Label(self, text=label, bg=T.CARD, fg=T.TEXT, anchor="w", justify="left").pack(fill="x")
+        self.var = tk.StringVar(value=str(value))
+        e = ttk.Entry(self, textvariable=self.var, width=24)
+        e.pack(fill="x", pady=6)
+        e.focus_set()
+        e.select_range(0, "end")
+        r = tk.Frame(self, bg=T.CARD)
+        r.pack(fill="x")
+        ttk.Button(r, text="確定", style=f"{KEY}.Accent.TButton", command=self.ok).pack(side="right")
+        ttk.Button(r, text="取消", style="Neutral.Ghost.TButton", command=self.destroy).pack(side="right", padx=6)
+        self.bind("<Return>", lambda e: self.ok())
+        self.bind("<Escape>", lambda e: self.destroy())
+
+    def ok(self):
+        v = self.var.get()
+        self.destroy()
+        if self.on_ok:
+            self.on_ok(v)

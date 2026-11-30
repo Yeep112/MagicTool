@@ -1,0 +1,302 @@
+"""每一頁右上角的「?」：用圖說明這一頁怎麼用（一步一張小圖 + 一兩句話）。圖是用 Tk 畫的，不用額外的圖檔。"""
+from __future__ import annotations
+
+import tkinter as tk
+from tkinter import ttk
+
+from . import theme as T
+from .widgets import ScrollFrame, fit_window
+
+# ---------------------------------------------------------------------------
+# 小圖
+# ---------------------------------------------------------------------------
+GOLD, SIO2, FLAKE, HBN, METAL = "#e3b341", "#c8b6e2", "#1D9E75", "#9e97e6", "#3b82f6"
+
+
+def _chip(c, w, h, a):
+    c.create_rectangle(14, 10, w - 14, h - 10, fill="#f8fafc", outline="#3B6D11", width=2)
+    c.create_rectangle(w / 2 - 22, h / 2 - 22, w / 2 + 22, h / 2 + 22, outline="#3B6D11", dash=(3, 2))
+    for i in range(-1, 2):
+        for j in range(-1, 2):
+            x, y = w / 2 + i * 13, h / 2 + j * 13
+            c.create_rectangle(x - 2, y - 2, x + 2, y + 2, fill=GOLD, outline="")
+    c.create_oval(14 - 4, h - 10 - 4, 14 + 4, h - 10 + 4, fill="#dc2626", outline="")
+    c.create_text(18, h - 18, text="左下角", anchor="w", font=T.font(7), fill="#dc2626")
+    c.create_line(14, h - 10, w / 2, h / 2, arrow="last", fill=a, width=1.5, dash=(4, 2))
+    c.create_text(w / 2 + 26, h / 2 - 26, text="樣品", anchor="w", font=T.font(7, "bold"), fill=a)
+
+
+def _photo3(c, w, h, a):
+    c.create_rectangle(10, 8, w - 10, h - 8, fill=SIO2, outline="")
+    c.create_polygon(w * .42, h * .35, w * .62, h * .3, w * .66, h * .62, w * .45, h * .66, fill=FLAKE, outline="")
+    for k, (x, y) in enumerate(((w * .2, h * .25), (w * .8, h * .25), (w * .2, h * .78)), 1):
+        c.create_rectangle(x - 6, y - 6, x + 6, y + 6, fill=GOLD, outline="")
+        c.create_line(x - 10, y, x + 10, y, fill="#dc2626", width=2)
+        c.create_line(x, y - 10, x, y + 10, fill="#dc2626", width=2)
+        c.create_text(x + 9, y - 9, text=str(k), fill="#dc2626", font=T.font(8, "bold"))
+    c.create_text(w * .8, h * .78, text="x, y（µm）", fill="#111827", font=T.font(7))
+
+
+def _loupe(c, w, h, a):
+    c.create_rectangle(10, 8, w - 10, h - 8, fill=SIO2, outline="")
+    c.create_rectangle(w * .25, h * .35, w * .35, h * .5, fill=GOLD, outline="")
+    c.create_oval(w * .45, h * .12, w * .9, h * .88, fill="#111827", outline="#111827")
+    c.create_rectangle(w * .5, h * .25, w * .72, h * .7, fill=GOLD, outline="")
+    c.create_line(w * .45, h * .5, w * .9, h * .5, fill="#ef4444")
+    c.create_line(w * .675, h * .12, w * .675, h * .88, fill="#ef4444")
+    c.create_line(w * .3, h * .43, w * .45, h * .5, fill="#ffffff", dash=(2, 2))
+    c.create_text(w * .675, h * .82, text="×8", fill="#ffffff", font=T.font(8, "bold"))
+
+
+def _trace(c, w, h, a):
+    c.create_rectangle(10, 8, w - 10, h - 8, fill=SIO2, outline="")
+    pts = [w * .25, h * .3, w * .55, h * .2, w * .7, h * .55, w * .45, h * .75, w * .22, h * .6]
+    c.create_polygon(pts, fill=FLAKE, outline="#064e3b", width=2)
+    for i in range(0, len(pts), 2):
+        c.create_rectangle(pts[i] - 3, pts[i + 1] - 3, pts[i] + 3, pts[i + 1] + 3, fill="white", outline="#064e3b")
+    c.create_polygon(w * .8, h * .22, w * .9, h * .3, w * .86, h * .4, fill="#f87171", outline="#b91c1c")
+    c.create_text(w * .78, h * .62, text="🪄", font=T.font(14))
+    c.create_text(w * .8, h * .82, text="外面的 flake", fill="#b91c1c", font=T.font(7))
+
+
+def _contacts(c, w, h, a):
+    c.create_rectangle(10, 8, w - 10, h - 8, fill="#f8fafc", outline="")
+    c.create_polygon(w * .3, h * .45, w * .7, h * .4, w * .72, h * .6, w * .32, h * .62, fill=FLAKE, outline="")
+    for i in range(4):
+        x = w * .38 + i * w * .09
+        c.create_rectangle(x - 3, h * .22 + i * 3, x + 3, h * .5, fill=METAL, outline="#1e3a8a")
+    c.create_text(w * .5, h * .14, text="等寬・等距", fill=a, font=T.font(8, "bold"))
+    c.create_oval(w * .82, h * .66, w * .9, h * .78, outline="#111827", width=2)
+    c.create_text(w * .86, h * .86, text="旋轉", font=T.font(7))
+
+
+def _route(c, w, h, a):
+    c.create_rectangle(10, 8, w - 10, h - 8, fill="#f8fafc", outline="")
+    c.create_polygon(w * .78, h * .1, w * .95, h * .1, w * .95, h * .32, w * .82, h * .32, fill="#f3c6d6", outline="")
+    c.create_polygon(w * .4, h * .7, w * .5, h * .66, w * .52, h * .78, w * .42, h * .8, fill=FLAKE, outline="")
+    c.create_line(w * .47, h * .7, w * .47, h * .5, w * .62, h * .3, w * .8, h * .22, fill=METAL, width=5,
+                  joinstyle="round")
+    c.create_polygon(w * .3, h * .3, w * .44, h * .26, w * .46, h * .44, w * .32, h * .44, fill="#f87171", outline="")
+    c.create_polygon(w * .27, h * .2, w * .49, h * .17, w * .52, h * .52, w * .27, h * .55, fill="", outline="#dc2626",
+                     dash=(3, 2))
+    c.create_text(w * .3, h * .62, text="避開", fill="#dc2626", font=T.font(7, "bold"))
+    c.create_text(w * .86, h * .45, text="U 形", fill="#111827", font=T.font(7))
+
+
+def _files(c, w, h, a):
+    for i, (t, col) in enumerate((("DXF", "#2563eb"), ("GDS", "#7c3aed"), ("CSV", "#16a34a"))):
+        x = 20 + i * (w - 40) / 3
+        c.create_rectangle(x, 18, x + 38, 66, fill="#ffffff", outline=col, width=2)
+        c.create_text(x + 19, 42, text=t, fill=col, font=T.font(9, "bold"))
+    c.create_text(w / 2, h - 16, text="→ KLayout ／ 樣品頁", fill="#111827", font=T.font(8, "bold"))
+
+
+def _afm_open(c, w, h, a):
+    for i in range(3):
+        c.create_rectangle(16 + i * 8, 14 + i * 6, 70 + i * 8, 60 + i * 6, fill="#fff7ed", outline="#c2410c")
+    c.create_text(60, 50, text="TIFF", fill="#c2410c", font=T.font(9, "bold"))
+    c.create_text(w * .72, h * .35, text="202_261014", fill="#111827", font=T.font(8, "bold"))
+    c.create_text(w * .72, h * .55, text="樣品  日期", fill=a, font=T.font(8))
+
+
+def _afm_level(c, w, h, a):
+    import math
+    pts1, pts2 = [], []
+    for i in range(41):
+        x = 14 + i * (w - 28) / 40
+        y0 = h * .7 - i * 0.9 + (12 if 15 < i < 28 else 0) * -1
+        pts1 += [x, y0 + 4 * math.sin(i)]
+        pts2 += [x, h * .45 - (12 if 15 < i < 28 else 0) + 1.2 * math.sin(i * 1.7)]
+    c.create_line(pts1, fill="#9ca3af", width=1.5)
+    c.create_line(pts2, fill=a, width=2)
+    c.create_text(w * .5, h * .88, text="平面 → 逐行 → 歸零", fill="#111827", font=T.font(8, "bold"))
+
+
+def _afm_profile(c, w, h, a):
+    c.create_rectangle(12, 10, w * .48, h - 10, fill="#78350f", outline="")
+    c.create_rectangle(w * .2, h * .3, w * .4, h * .7, fill="#fbbf24", outline="")
+    c.create_line(16, h * .5, w * .45, h * .5, fill="#22d3ee", width=3)
+    pts = [w * .55, h * .7, w * .66, h * .7, w * .68, h * .35, w * .82, h * .35, w * .84, h * .7, w - 12, h * .7]
+    c.create_line(pts, fill=a, width=2)
+    c.create_line(w * .75, h * .7, w * .75, h * .35, arrow="both", fill="#dc2626")
+    c.create_text(w * .75, h * .22, text="台階", fill="#dc2626", font=T.font(8, "bold"))
+
+
+def _afm_hist(c, w, h, a):
+    import math
+    for i in range(30):
+        x = 14 + i * (w - 28) / 30
+        v = 50 * math.exp(-((i - 8) / 3) ** 2) + 30 * math.exp(-((i - 21) / 2.5) ** 2)
+        c.create_rectangle(x, h - 14 - v, x + (w - 28) / 30 - 1, h - 14, fill=a, outline="")
+    c.create_line(14 + 8 * (w - 28) / 30, 14, 14 + 21 * (w - 28) / 30, 14, arrow="both", fill="#dc2626")
+    c.create_text(w / 2, 24, text="厚度", fill="#dc2626", font=T.font(8, "bold"))
+
+
+def _afm_write(c, w, h, a):
+    c.create_rectangle(14, 14, w * .45, h - 14, fill="#fdf2f8", outline="#db2777")
+    c.create_text(w * .3, h * .35, text="樣品 202", fill="#db2777", font=T.font(8, "bold"))
+    c.create_text(w * .3, h * .6, text="hBN 23 nm", fill="#111827", font=T.font(8))
+    c.create_line(w * .5, h / 2, w * .62, h / 2, arrow="last", fill="#111827", width=2)
+    c.create_rectangle(w * .65, 14, w - 14, h - 14, fill="#fff7ed", outline="#ea580c")
+    c.create_text(w * .8, h / 2, text="Etching", fill="#ea580c", font=T.font(8, "bold"))
+
+
+def _list_pick(c, w, h, a):
+    for i in range(4):
+        y = 14 + i * 18
+        c.create_rectangle(14, y, w * .45, y + 14, fill=a if i == 1 else "#f1f5f9", outline="")
+    c.create_line(w * .5, h / 2, w * .6, h / 2, arrow="last", fill="#111827", width=2)
+    pts = []
+    for i in range(30):
+        pts += [w * .63 + i * (w * .32) / 30, h * .75 - (i / 30) ** 2 * h * .5]
+    c.create_line(pts, fill=a, width=2)
+
+
+def _features(c, w, h, a):
+    for i, t in enumerate(("快速檢視", "參數萃取", "批次比較")):
+        y = 12 + i * 24
+        c.create_rectangle(14, y, w - 14, y + 18, fill="#f8fafc", outline=a)
+        c.create_text(22, y + 9, text=t, anchor="w", font=T.font(8, "bold"), fill="#111827")
+
+
+def _export(c, w, h, a):
+    c.create_rectangle(20, 14, w * .45, h - 14, fill="#ffffff", outline="#9ca3af")
+    c.create_line(28, h - 24, w * .25, h * .4, w * .42, h * .3, fill=a, width=2)
+    c.create_text(w * .72, h * .35, text="Ctrl+S 存圖", font=T.font(8, "bold"), fill="#111827")
+    c.create_text(w * .72, h * .6, text="Ctrl+E 匯出", font=T.font(8, "bold"), fill="#111827")
+
+
+def _timeline(c, w, h, a):
+    for i in range(5):
+        x = 20 + i * (w - 40) / 4
+        c.create_oval(x - 7, h / 2 - 7, x + 7, h / 2 + 7, fill=a if i < 3 else "#e5e7eb", outline="")
+        if i:
+            c.create_line(x - (w - 40) / 4 + 8, h / 2, x - 8, h / 2, fill="#9ca3af", width=2)
+    c.create_text(w / 2, h * .2, text="轉移 → AFM → contact …", font=T.font(8), fill="#111827")
+
+
+def _etch(c, w, h, a):
+    c.create_rectangle(14, h * .6, w - 14, h - 12, fill="#c7d2fe", outline="")
+    c.create_rectangle(w * .3, h * .38, w * .7, h * .6, fill="#fbbf24", outline="")
+    c.create_line(w * .5, 10, w * .5, h * .34, arrow="last", fill="#dc2626", width=2)
+    c.create_text(w * .7, 18, text="nm / s", fill="#dc2626", font=T.font(8, "bold"))
+
+
+HELP = {
+    "Flake": ("Flake 定位與電極設計", [
+        ("版圖：放好範本", "貼上顯微鏡平台的座標表（晶片左下角、樣品），或直接輸入樣品在晶片上的位置。選 208a 之類的設計檔當 marker 範本，"
+         "範本中心（預設是 500 µm 視野框中心）會放到樣品的位置；晶片外框（破片尺寸）可以改。", _chip),
+        ("對位：點三個點", "開 OM 照片，在照片上點三個 marker（你自己決定哪三個），輸入它們在設計圖上的座標（到 1 nm）。"
+         "可以多點第四個當檢查點，也可以量比例尺。", _photo3),
+        ("放大鏡", "點對位點時左上角會出現放大 8 倍的照片和十字線，點得更準。「吸附 marker」預設關閉。", _loupe),
+        ("描 flake", "用 ✏ 一點一點描，或 🪄 魔術棒點一下自動長出同顏色的區域。目標 flake、上下層（hBN…）、外面的 flake（繞線要避開）分開標。"
+         "新材料會自動用下一個空的圖層編號、以材料命名。", _trace),
+        ("contact 陣列", "等寬、等距的 contact：數量、寬度、間距、長度、角度（逆時針，和 KLayout 一樣）、中心 x / y 都可以打數字。"
+         "拖曳移動、圓點旋轉、拉每條的外端改長度；「裁到 flake 邊緣」一次對齊。也有 Hall bar / 四點 / 兩點樣板，可以存自己的樣板。", _contacts),
+        ("建議路線", "按「建議路線」：引線往外漸寬（flake 上 1–3 µm、60 µm 外約 7 µm），避開外面的 flake、轉彎不超過 22.5°、"
+         "彼此保持間距，最後用 U 形包住外圍引線的尖端。套用前會顯示外面 flake 的位置和安全距離，讓你看清楚怎麼避開的。", _route),
+        ("匯出", "整張設計圖存成 DXF（R12，和 208a 一樣的圖層名稱）和 GDS（1 nm），flake 輪廓存成 CSV 給樣品頁的俯視圖用；"
+         "可以直接在 KLayout 開啟。", _files),
+    ]),
+    "AFM": ("AFM 影像分析", [
+        ("開啟 TIFF", "直接讀 Park Systems 的 TIFF（也可以讀 Gwyddion 的 .gwy）。檔名 202_261014_… 會自動認出樣品 202、日期 2026-10-14。", _afm_open),
+        ("校正", "平面校正 → 逐行校正 → 遮罩（flake 不參與校正）→ 去刮痕 → 歸零，每一步都可以手動選方法、調參數，和 Gwyddion 對照。", _afm_level),
+        ("line profile 與台階", "在影像上拖一條線（可以設寬度取平均），自動找兩個平台算台階高度；也可以手動選兩個平台。", _afm_profile),
+        ("厚度直方圖", "把高度分成基板和 flake 兩群，兩個峰值相減就是厚度；也會算 Ra、Rq。", _afm_hist),
+        ("寫入樣品、送到蝕刻", "量到的厚度可以寫進樣品紀錄（AFM 那一步），或送到 Etching 的精靈；也可以匯出 PNG、CSV，或在 Gwyddion 開啟。", _afm_write),
+    ]),
+    "Samples": ("樣品（製程紀錄）", [
+        ("選樣品", "左邊是樣品清單，可以搜尋、篩選狀態；選了以後中間是時間軸。", _list_pick),
+        ("時間軸", "每一步（轉移、AFM、contact…）的日期、參數、照片都在這裡；可以編輯、新增。", _timeline),
+        ("flake 設計", "Flake 定位頁匯出的 CSV 會出現在俯視圖；設計檔存在樣品資料夾的 flake_design 裡。", _trace),
+    ]),
+    "Etching": ("蝕刻速率紀錄", [
+        ("新增紀錄", "用精靈一步一步填：蝕刻前後的 AFM 高度、時間 → 自動算速率。", _etch),
+        ("AFM 台階", "AFM 頁量到的台階可以直接送過來。", _afm_profile),
+    ]),
+    "PPMS": ("PPMS 電阻量測", [
+        ("選資料", "選資料夾或檔案（Quantum Design 的 .dat）。", _list_pick),
+        ("選分析", "左邊選功能（快速檢視、參數萃取、批次比較），右邊出圖。", _features),
+        ("存圖、匯出", "Ctrl+S 存圖、Ctrl+E 匯出數據；F5 重畫。", _export),
+    ]),
+    "SQUID": ("SQUID 磁矩量測", [
+        ("選資料", "選資料夾或檔案（MPMS 的 .dat）。", _list_pick),
+        ("選分析", "M–T、M–H 等分析在左邊選。", _features),
+        ("存圖、匯出", "Ctrl+S 存圖、Ctrl+E 匯出數據。", _export),
+    ]),
+    "Raman": ("Raman 光譜", [
+        ("選資料", "兩欄的文字檔（Raman shift、intensity）。", _list_pick),
+        ("選分析", "找峰、G / 2D 峰、比較多條光譜。", _features),
+        ("存圖、匯出", "Ctrl+S 存圖、Ctrl+E 匯出數據。", _export),
+    ]),
+}
+
+
+class HelpCard(tk.Toplevel):
+    def __init__(self, app, key):
+        super().__init__(app.root)
+        self.app = app
+        title, cards = HELP.get(key, HELP["PPMS"])
+        self.title(f"說明 — {title}")
+        self.configure(bg=T.BG)
+        self.transient(app.root)
+        fit_window(self, T.px(900), T.px(640), T.px_min(560), T.px_min(420))
+        a = T.accent(key)
+        head = tk.Frame(self, bg=a["main"], padx=16, pady=10)
+        head.pack(fill="x")
+        tk.Label(head, text=f"？ {title}", bg=a["main"], fg=a.get("on", "white"), font=T.font(14, "bold")).pack(side="left")
+        ttk.Button(head, text="關閉", style="Header.TButton", command=self.destroy).pack(side="right")
+        sf = ScrollFrame(self, bg=T.BG)
+        sf.pack(fill="both", expand=True, padx=10, pady=10)
+        self.sf = sf
+        self.cards = []
+        for i, (t, text, draw) in enumerate(cards, 1):
+            card = tk.Frame(sf.body, bg=T.CARD, highlightthickness=1, highlightbackground=T.BORDER, padx=10, pady=8)
+            top = tk.Frame(card, bg=T.CARD)
+            top.pack(fill="x")
+            tk.Label(top, text=str(i), bg=a["main"], fg="white", font=T.font(10, "bold"), width=2).pack(side="left")
+            tk.Label(top, text=t, bg=T.CARD, fg=T.TEXT, font=T.font(11, "bold")).pack(side="left", padx=8)
+            cw, ch = T.px(220), T.px(110)
+            c = tk.Canvas(card, width=cw, height=ch, bg="#ffffff", highlightthickness=0)
+            c.pack(pady=(6, 4))
+            try:
+                draw(c, cw, ch, a["main"])
+            except Exception:
+                pass
+            lab = tk.Label(card, text=text, bg=T.CARD, fg=T.TEXT, font=T.font(9), justify="left", anchor="w",
+                           wraplength=T.px(260))
+            lab.pack(fill="x")
+            self.cards.append((card, lab))
+        self._cols = 0
+        sf.body.bind("<Configure>", self._layout)
+        self.after(50, self._layout)
+
+    def _layout(self, e=None):
+        w = max(self.sf.canvas.winfo_width(), 200)
+        cols = max(1, min(3, int(w // T.px(300))))
+        if cols == self._cols:
+            return
+        self._cols = cols
+        cw = int(w / cols) - 16
+        for i, (card, lab) in enumerate(self.cards):
+            card.grid(row=i // cols, column=i % cols, padx=6, pady=6, sticky="nsew")
+            lab.configure(wraplength=max(120, cw - 24))
+        for c in range(3):
+            self.sf.body.columnconfigure(c, weight=1 if c < cols else 0, uniform="h" if c < cols else "")
+
+
+def help_button(parent, app, key, bg=None):
+    """「?」按鈕。"""
+    b = ttk.Button(parent, text="?", width=3, style=f"{key}.Small.TButton", command=lambda: open_help(app, key))
+    return b
+
+
+def open_help(app, key):
+    win = getattr(app, "_help_win", None)
+    try:
+        if win is not None and win.winfo_exists():
+            win.destroy()
+    except tk.TclError:
+        pass
+    app._help_win = HelpCard(app, key)
+    return app._help_win

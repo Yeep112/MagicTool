@@ -1,0 +1,2554 @@
+"""🔬 Flake 定位頁（v0.10）：版圖 → 對位 → 描 flake → 電極 → 匯出，取代 Engauge Digitizer + 手動畫 KLayout。
+
+整頁寬的版面：左邊是步驟，中間是畫布（設計圖座標 µm），右邊是圖層與選取物件的屬性。
+所有東西都可以打數字（到 1 nm）也可以在畫布上拖；Ctrl+Z 復原。
+"""
+from __future__ import annotations
+
+import copy
+import math
+import os
+import sys
+import threading
+import time
+import tkinter as tk
+from tkinter import filedialog, messagebox, ttk
+
+import numpy as np
+
+from ..core import settings as S
+from ..layout import electrodes as E
+from ..layout import flakes as FL
+from ..layout import geom
+from ..layout import project as P
+from ..layout import router as R
+from ..layout.affine import Affine, worst
+from ..layout.layers import ROLES, LayerTable
+from . import theme as T
+from .flake_canvas import LayoutCanvas, lighten
+from .help_cards import help_button
+from .widgets import Chip, Paned, ScrollFrame, WrapRow, card, fit_label, section_title
+
+KEY = "Flake"
+COLOR = "#0891b2"
+
+STEPS = [("layout", "版圖", "晶片、marker 範本"), ("align", "對位", "OM 照片三點"),
+         ("trace", "描 flake", "目標、外面的 flake"), ("electrode", "電極", "contact、建議路線"),
+         ("export", "匯出", "DXF、GDS、CSV")]
+FLAKE_ROLES = {"target": "目標 flake（要接電極）", "stack": "上下層（hBN 等）", "other": "外面的 flake（繞線要避開）"}
+MATERIALS = ["graphene", "hBN", "Bi", "graphite", "TaS2", "NbSe2", "WTe2", "MoS2", "WSe2"]
+
+
+class _NoFigure:
+    def sync_view(self):
+        pass
+
+    def restyle(self):
+        pass
+
+
+def _num(s, d=None):
+    try:
+        return float(str(s).replace(",", "").strip())
+    except (TypeError, ValueError):
+        return d
+
+
+def _f3(v):
+    return "" if v is None else f"{float(v):.3f}"
+
+
+class FlakePage:
+    key = KEY
+    full = True                       # 整頁寬（不用三欄）
+
+    def __init__(self, app):
+        self.app = app
+        self.busy = None
+        self._restyle_pending = False
+        self.right = _NoFigure()
+        self.st = app.state.setdefault("pages", {}).setdefault(KEY, {})
+        self.layers = LayerTable(app.state.get("flake_layers") or None)
+        self.d = P.new_design()
+        self.path = None
+        self.tpl = None
+        self.tips = []
+        self._tpl_cache = None
+        self._imgs = {}
+        self.photo_i = 0
+        self.sel = None               # ("array", id) / ("flake", id) / ("lead", key) / ("free", id)
+        self.multi = []               # Shift 多選的陣列
+        self.mode = "select"
+        self.mode_arg = None
+        self.poly_pts = []
+        self.measure = []
+        self.drag = None
+        self.undo_stack, self.redo_stack = [], []
+        self.route_params = dict(R.DEFAULTS, **(self.st.get("route") or {}))
+        self.show = {"photo": True, "template": True, "flake": True, "electrode": True, "fill": True, "tips": True}
+        self.step = 0
+        self.dirty = False
+        self._route_job = None
+        self.last_routes = None
+        self._build()
+
+    # ================================================================== 主視窗用的介面
+    def frames(self):
+        return (self.frame,)
+
+    def restore(self):
+        p = self.st.get("last_design")
+        if p and os.path.isfile(p):
+            try:
+                self.open_design(p, quiet=True)
+                return
+            except Exception:
+                pass
+        t = self.st.get("template")
+        if t and os.path.isfile(t):
+            try:
+                self.load_template(t, quiet=True)
+            except Exception:
+                pass
+
+    def on_show(self):
+        if not self.canvas._fitted:
+            self.after(60, self.zoom_all)
+
+    def after(self, ms, fn):
+        return self.app.root.after(ms, fn)
+
+    def restyle(self):
+        pass
+
+    def plot(self):
+        self.canvas.redraw()
+
+    def save_figure(self):
+        return self.save_design()
+
+    def export(self):
+        return self.export_design()
+
+    # ================================================================== 版面
+    def _build(self):
+        app = self.app
+        a = T.accent(KEY)
+        self.a = a
+        self.frame = tk.Frame(app.full_host, bg=T.BG)
+        pw = Paned(self.frame, orient="horizontal")
+        pw.pack(fill="both", expand=True)
+        self.paned = pw
+        lo, li = card(pw, pad=8)
+        co, ci = card(pw, pad=0)
+        ro, ri = card(pw, pad=8)
+        pw.add_pane(lo, stretch=False, size=T.px(330), minsize=T.px(270))
+        pw.add_pane(co, stretch=True, minsize=T.px(380))
+        pw.add_pane(ro, stretch=False, size=T.px(300), minsize=T.px(240))
+        self._build_left(li)
+        self._build_center(ci)
+        self._build_right(ri)
+        self.show_step(int(self.st.get("step", 0)) if str(self.st.get("step", 0)).isdigit() else 0)
+
+    # ---------------------------------------------------------------- 左：步驟
+    def _build_left(self, p):
+        a = self.a
+        head = tk.Frame(p, bg=T.CARD)
+        head.pack(fill="x")
+        row, _ = section_title(head, "Flake 定位", "◎", a["main"])
+        row.pack(side="left")
+        help_button(head, self.app, KEY).pack(side="right")
+        self.name_lab = fit_label(tk.Label(p, text="", bg=T.CHIP, fg=T.MUTED, font=T.font(9), anchor="w",
+                                           justify="left", padx=8, pady=4), 18)
+        self.name_lab.pack(fill="x", pady=(6, 4))
+        fr = WrapRow(p, bg=T.CARD, padx=4)
+        fr.pack(fill="x")
+        fr.add(ttk.Button(fr, text="＋ 新設計", style=f"{KEY}.Small.TButton", command=self.new_design))
+        fr.add(ttk.Button(fr, text="📂 開啟", style=f"{KEY}.Small.TButton", command=self.open_design_dialog))
+        fr.add(ttk.Button(fr, text="💾 存檔", style=f"{KEY}.Small.TButton", command=self.save_design))
+        # 步驟
+        sb = tk.Frame(p, bg=T.CARD)
+        sb.pack(fill="x", pady=(8, 6))
+        self.step_btns = []
+        for i, (k, t, sub) in enumerate(STEPS):
+            b = tk.Frame(sb, bg=T.SUBTLE, cursor="hand2", padx=8, pady=4)
+            b.pack(fill="x", pady=1)
+            n = tk.Label(b, text=str(i + 1), bg=T.BORDER, fg=T.TEXT, font=T.font(9, "bold"), width=2, cursor="hand2")
+            n.pack(side="left")
+            tt = tk.Label(b, text=t, bg=T.SUBTLE, fg=T.TEXT, font=T.font(10, "bold"), cursor="hand2")
+            tt.pack(side="left", padx=(8, 0))
+            ss = tk.Label(b, text=sub, bg=T.SUBTLE, fg=T.FAINT, font=T.font(8), cursor="hand2")
+            ss.pack(side="left", padx=(6, 0))
+            ok = tk.Label(b, text="", bg=T.SUBTLE, fg=T.SUCCESS, font=T.font(9, "bold"))
+            ok.pack(side="right")
+            for w in (b, n, tt, ss, ok):
+                w.bind("<Button-1>", lambda e, i=i: self.show_step(i))
+            self.step_btns.append((b, n, tt, ss, ok))
+        self.panel_host = ScrollFrame(p, bg=T.CARD)
+        self.panel_host.pack(fill="both", expand=True)
+        self.panels = []
+        for k, *_ in STEPS:
+            f = tk.Frame(self.panel_host.body, bg=T.CARD)
+            getattr(self, f"_panel_{k}")(f)
+            self.panels.append(f)
+
+    def _sec(self, parent, text, top=10):
+        tk.Label(parent, text=text, bg=T.CARD, fg=self.a["text"], font=T.font(10, "bold"), anchor="w").pack(
+            fill="x", pady=(top, 2))
+
+    def _hint(self, parent, text):
+        lab = fit_label(tk.Label(parent, text=text, bg=T.CARD, fg=T.FAINT, font=T.font(8), anchor="w", justify="left"), 14)
+        lab.pack(fill="x", pady=(1, 2))
+        return lab
+
+    def _xy_row(self, parent, label, vx, vy, unit="µm", width=11):
+        r = tk.Frame(parent, bg=T.CARD)
+        r.pack(fill="x", pady=1)
+        tk.Label(r, text=label, bg=T.CARD, fg=T.TEXT, font=T.font(9), anchor="w").pack(side="left", padx=(0, 4))
+        tk.Label(r, text="x", bg=T.CARD, fg=T.MUTED, font=T.font(9)).pack(side="left")
+        ex = ttk.Entry(r, textvariable=vx, width=width)
+        ex.pack(side="left", padx=(2, 6))
+        tk.Label(r, text="y", bg=T.CARD, fg=T.MUTED, font=T.font(9)).pack(side="left")
+        ey = ttk.Entry(r, textvariable=vy, width=width)
+        ey.pack(side="left", padx=2)
+        return ex, ey
+
+    # ---- 1 版圖
+    def _panel_layout(self, f):
+        self._sec(f, "marker 範本", 4)
+        self.tpl_lab = fit_label(tk.Label(f, text="（還沒選範本：例如 208a.dxf）", bg=T.CHIP, fg=T.MUTED, font=T.font(9),
+                                          anchor="w", justify="left", padx=6, pady=3), 14)
+        self.tpl_lab.pack(fill="x")
+        r = WrapRow(f, bg=T.CARD, padx=4)
+        r.pack(fill="x", pady=(4, 0))
+        r.add(ttk.Button(r, text="選範本檔（DXF / GDS）", style=f"{KEY}.Ghost.TButton", command=self.pick_template))
+        self.tpl_layers_var = tk.StringVar(value="1/1")
+        self._hint(f, "範本用哪些圖層（逗號分開，預設 1/1 = marker、pad、外圍引線）：")
+        e = ttk.Entry(f, textvariable=self.tpl_layers_var)
+        e.pack(fill="x")
+        e.bind("<FocusOut>", lambda ev: self.apply_layout())
+        e.bind("<Return>", lambda ev: self.apply_layout())
+        self.tc_x, self.tc_y = tk.StringVar(), tk.StringVar()
+        self._hint(f, "範本中心（預設 = 500 µm 視野框的中心；可以自己改）：")
+        for ent in self._xy_row(f, "範本中心", self.tc_x, self.tc_y):
+            ent.bind("<Return>", lambda ev: self.apply_layout())
+            ent.bind("<FocusOut>", lambda ev: self.apply_layout())
+        ttk.Button(f, text="用視野框中心", style=f"{KEY}.Small.TButton", command=self.reset_center).pack(anchor="w", pady=2)
+        self._sec(f, "晶片（破片）尺寸")
+        r2 = tk.Frame(f, bg=T.CARD)
+        r2.pack(fill="x")
+        self.wafer_w, self.wafer_h = tk.StringVar(value="10000"), tk.StringVar(value="10000")
+        tk.Label(r2, text="寬", bg=T.CARD).pack(side="left")
+        ew = ttk.Entry(r2, textvariable=self.wafer_w, width=9)
+        ew.pack(side="left", padx=4)
+        tk.Label(r2, text="高", bg=T.CARD).pack(side="left")
+        eh = ttk.Entry(r2, textvariable=self.wafer_h, width=9)
+        eh.pack(side="left", padx=4)
+        tk.Label(r2, text="µm", bg=T.CARD, fg=T.MUTED).pack(side="left")
+        for ent in (ew, eh):
+            ent.bind("<Return>", lambda ev: self.apply_layout())
+            ent.bind("<FocusOut>", lambda ev: self.apply_layout())
+        self._sec(f, "樣品在晶片上的位置（相對左下角）")
+        self.pos_x, self.pos_y = tk.StringVar(), tk.StringVar()
+        for ent in self._xy_row(f, "樣品", self.pos_x, self.pos_y):
+            ent.bind("<Return>", lambda ev: self.apply_layout())
+            ent.bind("<FocusOut>", lambda ev: self.apply_layout())
+        r3 = WrapRow(f, bg=T.CARD, padx=4)
+        r3.pack(fill="x", pady=(4, 0))
+        r3.add(ttk.Button(r3, text="📍 貼上平台座標表…", style=f"{KEY}.Ghost.TButton", command=self.open_stage))
+        self._hint(f, "範本中心會放到樣品的位置。精度到 1 nm（小數第三位）。")
+        r4 = WrapRow(f, bg=T.CARD, padx=4)
+        r4.pack(fill="x", pady=(8, 0))
+        r4.add(ttk.Button(r4, text="📤 只匯出版圖", style=f"{KEY}.Small.TButton", command=self.export_layout_only))
+        r4.add(ttk.Button(r4, text="下一步：對位 →", style=f"{KEY}.Accent.TButton", command=lambda: self.show_step(1)))
+
+    # ---- 2 對位
+    def _panel_align(self, f):
+        self._sec(f, "OM 照片", 4)
+        r = WrapRow(f, bg=T.CARD, padx=4)
+        r.pack(fill="x")
+        r.add(ttk.Button(r, text="＋ 開啟照片", style=f"{KEY}.Ghost.TButton", command=self.add_photo_dialog))
+        r.add(ttk.Button(r, text="移除", style=f"{KEY}.Small.TButton", command=self.remove_photo))
+        self.photo_var = tk.StringVar()
+        self.photo_cb = ttk.Combobox(f, textvariable=self.photo_var, state="readonly")
+        self.photo_cb.pack(fill="x", pady=(4, 0))
+        self.photo_cb.bind("<<ComboboxSelected>>", lambda e: self.pick_photo(self.photo_cb.current()))
+        self._hint(f, "可以加好幾張（例如高倍率描 flake、低倍率找外面的 flake），每張各自對位。")
+        self._sec(f, "三個對位點（你自己決定是哪三個）")
+        self._hint(f, "按「點選」→ 在照片上點 marker（左上角有放大鏡）→ 輸入它在設計圖上的座標（µm，到 1 nm）。")
+        self.pt_rows = []
+        for i in range(4):
+            box = tk.Frame(f, bg=T.SUBTLE if i < 3 else T.CARD, padx=6, pady=4)
+            box.pack(fill="x", pady=2)
+            top = tk.Frame(box, bg=box.cget("bg"))
+            top.pack(fill="x")
+            tk.Label(top, text=("點 " + str(i + 1)) if i < 3 else "檢查點（選填）", bg=box.cget("bg"), fg=T.TEXT,
+                     font=T.font(9, "bold")).pack(side="left")
+            pxl = tk.Label(top, text="未點選", bg=box.cget("bg"), fg=T.FAINT, font=T.font(8))
+            pxl.pack(side="left", padx=6)
+            ttk.Button(top, text="點選", style=f"{KEY}.Small.TButton",
+                       command=lambda i=i: self.start_mode("pt", i)).pack(side="right")
+            ttk.Button(top, text="從設計圖", style=f"{KEY}.Small.TButton",
+                       command=lambda i=i: self.start_mode("pick_um", i)).pack(side="right", padx=2)
+            vx, vy = tk.StringVar(), tk.StringVar()
+            r2 = tk.Frame(box, bg=box.cget("bg"))
+            r2.pack(fill="x", pady=(2, 0))
+            tk.Label(r2, text="x", bg=box.cget("bg"), fg=T.MUTED).pack(side="left")
+            ex = ttk.Entry(r2, textvariable=vx, width=11)
+            ex.pack(side="left", padx=(2, 6))
+            tk.Label(r2, text="y", bg=box.cget("bg"), fg=T.MUTED).pack(side="left")
+            ey = ttk.Entry(r2, textvariable=vy, width=11)
+            ey.pack(side="left", padx=2)
+            tk.Label(r2, text="µm", bg=box.cget("bg"), fg=T.MUTED).pack(side="left")
+            for ent in (ex, ey):
+                ent.bind("<FocusOut>", lambda ev, i=i: self.read_point_um(i))
+                ent.bind("<Return>", lambda ev, i=i: self.read_point_um(i))
+            self.pt_rows.append((pxl, vx, vy))
+        self.snap_var = tk.BooleanVar(value=False)
+        ttk.Checkbutton(f, text="點選時吸附到最近的 marker 中心（金色）", variable=self.snap_var,
+                        style=f"{KEY}.TCheckbutton").pack(anchor="w", pady=(4, 0))
+        r3 = WrapRow(f, bg=T.CARD, padx=4)
+        r3.pack(fill="x", pady=(6, 0))
+        r3.add(ttk.Button(r3, text="✓ 計算對位", style=f"{KEY}.Accent.TButton", command=self.solve_alignment))
+        r3.add(ttk.Button(r3, text="📏 比例尺", style=f"{KEY}.Small.TButton", command=lambda: self.start_mode("scalebar")))
+        self.check_box = tk.Frame(f, bg=T.CARD)
+        self.check_box.pack(fill="x", pady=(6, 0))
+        self._sec(f, "照片顯示")
+        self.alpha_var = tk.DoubleVar(value=1.0)
+        ttk.Scale(f, from_=0.15, to=1.0, variable=self.alpha_var, command=lambda v: self._set_alpha()).pack(fill="x")
+        self._hint(f, "照片透明度（看設計圖和照片對得準不準）")
+
+    # ---- 3 描 flake
+    def _panel_trace(self, f):
+        self._sec(f, "要描的是", 4)
+        r = tk.Frame(f, bg=T.CARD)
+        r.pack(fill="x")
+        tk.Label(r, text="材料", bg=T.CARD, anchor="w").pack(side="left", padx=(0, 6))
+        self.mat_var = tk.StringVar(value=self.st.get("material", "graphene"))
+        self.mat_cb = ttk.Combobox(r, textvariable=self.mat_var, values=self._materials(), width=14)
+        self.mat_cb.pack(side="left", fill="x", expand=True)
+        self.role_var = tk.StringVar(value=FLAKE_ROLES["target"])
+        ttk.Combobox(f, textvariable=self.role_var, values=list(FLAKE_ROLES.values()), state="readonly").pack(
+            fill="x", pady=(4, 0))
+        self.layer_hint = self._hint(f, "")
+        self.mat_var.trace_add("write", lambda *x: self._update_layer_hint())
+        self._update_layer_hint()
+        self._sec(f, "工具")
+        r2 = WrapRow(f, bg=T.CARD, padx=4)
+        r2.pack(fill="x")
+        r2.add(ttk.Button(r2, text="✏ 描多邊形", style=f"{KEY}.Ghost.TButton", command=lambda: self.start_mode("poly", "flake")))
+        r2.add(ttk.Button(r2, text="🪄 魔術棒", style=f"{KEY}.Ghost.TButton", command=lambda: self.start_mode("wand")))
+        self._hint(f, "✏：一點一點點，雙擊或 Enter 結束、Backspace 刪最後一點、Esc 取消。🪄：在 flake 上點一下。")
+        r3 = tk.Frame(f, bg=T.CARD)
+        r3.pack(fill="x", pady=(4, 0))
+        tk.Label(r3, text="魔術棒容許度", bg=T.CARD, font=T.font(9)).pack(side="left")
+        self.tol_var = tk.DoubleVar(value=float(self.st.get("wand_tol", 12)))
+        ttk.Scale(r3, from_=3, to=40, variable=self.tol_var).pack(side="left", fill="x", expand=True, padx=6)
+        self.tol_lab = tk.Label(r3, text="", bg=T.CARD, fg=T.MUTED, font=T.font(9), width=3)
+        self.tol_lab.pack(side="left")
+        self.tol_var.trace_add("write", lambda *x: self.tol_lab.configure(text=f"{self.tol_var.get():.0f}"))
+        self.tol_lab.configure(text=f"{self.tol_var.get():.0f}")
+        self._sec(f, "外面的 flake")
+        r4 = WrapRow(f, bg=T.CARD, padx=4)
+        r4.pack(fill="x")
+        r4.add(ttk.Button(r4, text="🔍 自動找（這張照片）", style=f"{KEY}.Ghost.TButton", command=self.auto_others))
+        self._hint(f, "照片裡顏色和基板不一樣的地方都會被標成「外面的 flake」（marker、已經描的不算）；不要的可以刪。")
+        self._sec(f, "已經描好的")
+        lf = tk.Frame(f, bg=T.CARD)
+        lf.pack(fill="x")
+        self.flake_tree = ttk.Treeview(lf, columns=("name", "layer", "role", "area"), show="headings", height=6,
+                                       style=f"{KEY}.Treeview", selectmode="browse")
+        for c, t, w in (("name", "名稱", 80), ("layer", "圖層", 44), ("role", "用途", 60), ("area", "µm²", 56)):
+            self.flake_tree.heading(c, text=t)
+            self.flake_tree.column(c, width=T.px(w), anchor="w", stretch=c == "name")
+        self.flake_tree.pack(fill="x")
+        self.flake_tree.bind("<<TreeviewSelect>>", lambda e: self._pick_flake_row())
+        r5 = WrapRow(f, bg=T.CARD, padx=4)
+        r5.pack(fill="x", pady=(4, 0))
+        r5.add(ttk.Button(r5, text="刪除", style=f"{KEY}.Small.TButton", command=self.delete_selected))
+        r5.add(ttk.Button(r5, text="刪除全部外面的", style=f"{KEY}.Small.TButton", command=self.delete_others))
+        r5.add(ttk.Button(r5, text="▤ 圖層表…", style=f"{KEY}.Small.TButton", command=self.open_layers))
+        r5.add(ttk.Button(r5, text="讀 CSV…", style=f"{KEY}.Small.TButton", command=self.import_csv))
+
+    # ---- 4 電極
+    def _panel_electrode(self, f):
+        self._sec(f, "contact", 4)
+        r = WrapRow(f, bg=T.CARD, padx=4)
+        r.pack(fill="x")
+        r.add(ttk.Button(r, text="＋ contact 陣列", style=f"{KEY}.Ghost.TButton", command=self.add_array))
+        r.add(ttk.Button(r, text="▦ 樣板…", style=f"{KEY}.Ghost.TButton", command=self.open_templates))
+        r.add(ttk.Button(r, text="✏ 自己畫電極", style=f"{KEY}.Small.TButton", command=lambda: self.start_mode("poly", "free")))
+        self._hint(f, "選了 contact 陣列以後，右邊可以打數字（數量、寬、間距、長、角度、中心）；"
+                      "畫布上拖曳移動、圓點旋轉、拉每條的外端改長度。")
+        self._sec(f, "往外的引線")
+        g = tk.Frame(f, bg=T.CARD)
+        g.pack(fill="x")
+        self.taper_vars = {}
+        rows = (("w1", "d1", "寬度 µm", "在距離 µm"), ("w2", "d2", "最後寬度 µm", "在距離 µm"))
+        for i, (kw, kd, tw, td) in enumerate(rows):
+            tk.Label(g, text=tw, bg=T.CARD, font=T.font(9)).grid(row=i, column=0, sticky="w")
+            vw = tk.StringVar(value=f"{self.d['taper'][kw]:g}")
+            ttk.Entry(g, textvariable=vw, width=6).grid(row=i, column=1, padx=3)
+            tk.Label(g, text=td, bg=T.CARD, font=T.font(9)).grid(row=i, column=2, sticky="w")
+            vd = tk.StringVar(value=f"{self.d['taper'][kd]:g}")
+            ttk.Entry(g, textvariable=vd, width=6).grid(row=i, column=3, padx=3)
+            self.taper_vars[kw], self.taper_vars[kd] = vw, vd
+        self._hint(f, "contact 本身的寬度（flake 上 1–3 µm）往外漸寬；預設 60 µm 外約 7 µm、200 µm 外 12 µm。")
+        tk.Label(f, text="U 形（包住外圍引線的尖端）", bg=T.CARD, font=T.font(9, "bold"), anchor="w").pack(fill="x", pady=(6, 0))
+        g2 = tk.Frame(f, bg=T.CARD)
+        g2.pack(fill="x")
+        self.land_vars = {}
+        for i, (k, t) in enumerate((("L", "沿引線包多長 µm"), ("b", "邊框寬 µm"))):
+            tk.Label(g2, text=t, bg=T.CARD, font=T.font(9)).grid(row=0, column=2 * i, sticky="w")
+            v = tk.StringVar(value=f"{self.d['landing'][k]:g}")
+            ttk.Entry(g2, textvariable=v, width=6).grid(row=0, column=2 * i + 1, padx=3)
+            self.land_vars[k] = v
+        for v in list(self.taper_vars.values()) + list(self.land_vars.values()):
+            v.trace_add("write", lambda *x: self._read_lead_params())
+        self._sec(f, "建議路線")
+        r2 = WrapRow(f, bg=T.CARD, padx=4)
+        r2.pack(fill="x")
+        r2.add(ttk.Button(r2, text="🧭 建議路線…", style=f"{KEY}.Accent.TButton", command=self.suggest_routes))
+        r2.add(ttk.Button(r2, text="清除路線", style=f"{KEY}.Small.TButton", command=self.clear_routes))
+        self._hint(f, "避開外面的 flake、轉彎不超過 22.5°、引線之間保持間距（lift-off 才不會黏在一起）。"
+                      "套用前會顯示外面的 flake 和安全距離；套用後每條都可以拖點編輯。")
+        self.route_lab = fit_label(tk.Label(f, text="", bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w",
+                                            justify="left"), 14)
+        self.route_lab.pack(fill="x", pady=(4, 0))
+
+    # ---- 5 匯出
+    def _panel_export(self, f):
+        self._sec(f, "存到", 4)
+        self.dest_var = tk.StringVar()
+        self.dest_cb = ttk.Combobox(f, textvariable=self.dest_var, state="readonly")
+        self.dest_cb.pack(fill="x")
+        self.dest_cb.bind("<Button-1>", lambda e: self._fill_dest(), add="+")
+        self.dest_cb.bind("<<ComboboxSelected>>", lambda e: self._dest_changed())
+        r = WrapRow(f, bg=T.CARD, padx=4)
+        r.pack(fill="x", pady=(4, 0))
+        r.add(ttk.Button(r, text="選資料夾…", style=f"{KEY}.Small.TButton", command=self.pick_dest))
+        self.dest_lab = fit_label(tk.Label(f, text="", bg=T.CHIP, fg=T.MUTED, font=T.font(8), anchor="w",
+                                           justify="left", padx=6, pady=3), 14)
+        self.dest_lab.pack(fill="x", pady=(4, 0))
+        self._hint(f, "選樣品 → 存在樣品資料夾的 flake_design 裡（樣品頁的俯視圖會讀 CSV）。")
+        self._sec(f, "檔名")
+        self.base_var = tk.StringVar()
+        ttk.Entry(f, textvariable=self.base_var).pack(fill="x")
+        self._sec(f, "要輸出的")
+        self.opt_vars = {}
+        for k, t, dv in (("csv", "flake 輪廓 CSV（Engauge 格式，給樣品頁）", True),
+                         ("per_layer", "每種金屬（10 / 11 / 12）分開的檔案", False),
+                         ("others", "包含外面的 flake（另一個圖層）", False)):
+            v = tk.BooleanVar(value=bool(self.st.get("opt_" + k, dv)))
+            ttk.Checkbutton(f, text=t, variable=v, style=f"{KEY}.TCheckbutton").pack(anchor="w")
+            self.opt_vars[k] = v
+        self._hint(f, "一定會輸出：整張設計圖 DXF（R12，和 208a 一樣的圖層名稱）＋ GDS（1 nm）＋ 設計檔（之後可以再開來改）。")
+        r2 = WrapRow(f, bg=T.CARD, padx=4)
+        r2.pack(fill="x", pady=(8, 0))
+        r2.add(ttk.Button(r2, text="📤 匯出", style=f"{KEY}.Accent.TButton", command=self.export_design))
+        r2.add(ttk.Button(r2, text="在 KLayout 開啟", style=f"{KEY}.Ghost.TButton", command=self.open_klayout))
+        self.export_lab = fit_label(tk.Label(f, text="", bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w",
+                                             justify="left"), 14)
+        self.export_lab.pack(fill="x", pady=(6, 0))
+        self.last_export = None
+
+    # ---------------------------------------------------------------- 中：畫布
+    def _build_center(self, p):
+        a = self.a
+        bar = tk.Frame(p, bg=T.SUBTLE, padx=6, pady=4)
+        bar.pack(fill="x")
+        tb = WrapRow(bar, bg=T.SUBTLE, padx=3)
+        tb.pack(fill="x")
+        self.tool_btns = {}
+        for k, t, c in (("select", "↖ 選取", "↖"), ("pan", "✋ 平移", "✋")):
+            self.tool_btns[k] = tb.add(ttk.Button(tb, text=t, style=f"{KEY}.Small.TButton",
+                                                  command=lambda k=k: self.start_mode(k)), compact=c)
+        tb.add(ttk.Button(tb, text="⤢ 全部", style=f"{KEY}.Small.TButton", command=self.zoom_all), compact="⤢")
+        tb.add(ttk.Button(tb, text="◎ 樣品", style=f"{KEY}.Small.TButton", command=self.zoom_sample), compact="◎")
+        tb.add(ttk.Button(tb, text="↶", width=3, style=f"{KEY}.Small.TButton", command=self.undo))
+        tb.add(ttk.Button(tb, text="↷", width=3, style=f"{KEY}.Small.TButton", command=self.redo))
+        tb.add(ttk.Button(tb, text="📏 量距離", style=f"{KEY}.Small.TButton", command=lambda: self.start_mode("measure")),
+               compact="📏")
+        self.vis_vars = {}
+        for k, t in (("photo", "照片"), ("template", "範本"), ("flake", "flake"), ("electrode", "電極"), ("fill", "填色")):
+            v = tk.BooleanVar(value=self.show[k])
+            self.vis_vars[k] = v
+            tb.add(ttk.Checkbutton(tb, text=t, variable=v, style=f"{KEY}.TCheckbutton", command=self._vis_changed),
+                   side="right")
+        self.canvas = LayoutCanvas(p, on_click=self._click, on_drag=self._drag, on_release=self._release,
+                                   on_motion=self._motion, on_double=self._double)
+        self.canvas.pack(fill="both", expand=True)
+        self.canvas.layers_fn = self.draw_layers
+        self.canvas.overlay_fn = self.draw_overlay
+        st = tk.Frame(p, bg=T.SUBTLE, padx=8, pady=3)
+        st.pack(fill="x")
+        tk.Label(st, textvariable=self.canvas.coord_var, bg=T.SUBTLE, fg=T.TEXT, font=(T.MONO_FAMILY, 9)).pack(side="right")
+        self.mode_lab = tk.Label(st, text="", bg=T.SUBTLE, fg=a["text"], font=T.font(9, "bold"), anchor="w")
+        self.mode_lab.pack(side="left", fill="x", expand=True)
+        cv = self.canvas.cv
+        cv.bind("<Escape>", lambda e: self.cancel_mode())
+        cv.bind("<Return>", lambda e: self.finish_poly())
+        cv.bind("<BackSpace>", lambda e: self._backspace())
+        cv.bind("<Delete>", lambda e: self.delete_selected())
+        for mod in (("Control", "Command") if sys.platform == "darwin" else ("Control",)):
+            cv.bind(f"<{mod}-z>", lambda e: self.undo())
+            cv.bind(f"<{mod}-y>", lambda e: self.redo())
+        for k, (dx, dy) in (("Left", (-1, 0)), ("Right", (1, 0)), ("Up", (0, 1)), ("Down", (0, -1))):
+            cv.bind(f"<{k}>", lambda e, dx=dx, dy=dy: self.nudge(dx, dy, 1.0))
+            cv.bind(f"<Shift-{k}>", lambda e, dx=dx, dy=dy: self.nudge(dx, dy, 0.1))
+        self._update_mode_label()
+
+    # ---------------------------------------------------------------- 右：圖層、屬性
+    def _build_right(self, p):
+        a = self.a
+        row, _ = section_title(p, "選取的物件", "▣", a["main"])
+        row.pack(fill="x")
+        self.prop_host = ScrollFrame(p, bg=T.CARD)
+        self.prop_host.pack(fill="both", expand=True, pady=(4, 6))
+        row2, _ = section_title(p, "圖層", "▤", a["main"])
+        row2.pack(fill="x")
+        lf = tk.Frame(p, bg=T.CARD)
+        lf.pack(fill="x")
+        self.layer_tree = ttk.Treeview(lf, columns=("ly", "name", "n"), show="headings", height=6,
+                                       style=f"{KEY}.Treeview", selectmode="none")
+        for c, t, w in (("ly", "編號", 50), ("name", "名稱", 90), ("n", "數量", 44)):
+            self.layer_tree.heading(c, text=t)
+            self.layer_tree.column(c, width=T.px(w), anchor="w", stretch=c == "name")
+        self.layer_tree.pack(fill="x")
+        ttk.Button(p, text="▤ 編輯圖層表…", style=f"{KEY}.Small.TButton", command=self.open_layers).pack(anchor="w", pady=(4, 0))
+        self.fill_props()
+
+    # ================================================================== 步驟
+    def show_step(self, i):
+        i = max(0, min(len(STEPS) - 1, int(i)))
+        self.step = i
+        self.st["step"] = i
+        for k, f in enumerate(self.panels):
+            if k == i:
+                f.pack(fill="both", expand=True)
+            else:
+                f.pack_forget()
+        self.panel_host.to_top()
+        self._paint_steps()
+        if STEPS[i][0] == "align":
+            self._fill_photos()
+            self._fill_points()
+        if STEPS[i][0] == "export":
+            self._fill_dest()
+        if self.mode not in ("select", "pan"):
+            self.cancel_mode()
+        self.canvas.redraw_soon()
+
+    def _paint_steps(self):
+        a = self.a
+        done = self._done_steps()
+        for k, (b, n, tt, ss, ok) in enumerate(self.step_btns):
+            on = k == self.step
+            bg = a["soft"] if on else T.SUBTLE
+            for w in (b, tt, ss, ok):
+                w.configure(bg=bg)
+            n.configure(bg=a["main"] if on else (T.SUCCESS if done[k] else T.BORDER), fg="white" if (on or done[k]) else T.TEXT)
+            tt.configure(fg=a["text"] if on else T.TEXT)
+            ok.configure(text="✓" if done[k] else "")
+
+    def _done_steps(self):
+        d = self.d
+        return [self.tpl is not None and d["template"].get("pos") is not None,
+                any(ph.get("affine") for ph in d["photos"]),
+                any(f.get("role") == "target" for f in d["flakes"]),
+                bool(d["arrays"]),
+                self.last_export is not None]
+
+    # ================================================================== 設計檔
+    def new_design(self, ask=True):
+        if ask and self.dirty and not messagebox.askyesno("新設計", "目前的設計還沒存檔，要放棄嗎？", parent=self.app.root):
+            return
+        tpl_path = self.d["template"].get("path") if self.d else ""
+        self.d = P.new_design()
+        self.path = None
+        self.photo_i = 0
+        self.sel = None
+        self.multi = []
+        self.undo_stack.clear()
+        self.redo_stack.clear()
+        self.dirty = False
+        self.last_export = None
+        self.last_routes = None
+        if tpl_path and os.path.isfile(tpl_path):
+            self.load_template(tpl_path, quiet=True)
+        self.refresh_all()
+
+    def open_design_dialog(self):
+        init = os.path.dirname(self.path) if self.path else (self._sample_dir() or "")
+        p = filedialog.askopenfilename(parent=self.app.root, title="開啟 flake 設計檔", initialdir=init or None,
+                                       filetypes=[("Flake 設計檔", "*" + P.EXT), ("JSON", "*.json")])
+        if p:
+            self.open_design(p)
+
+    def open_design(self, path, quiet=False):
+        d = P.load(path)
+        self.d = d
+        self.path = path
+        self.st["last_design"] = path
+        self.sel = None
+        self.multi = []
+        self.undo_stack.clear()
+        self.redo_stack.clear()
+        self.dirty = False
+        if d.get("layers"):
+            self.layers = LayerTable(d["layers"])
+        tp = d["template"].get("path")
+        self.tpl = None
+        self.tips = []
+        if tp and os.path.isfile(tp):
+            self.load_template(tp, quiet=True, keep=True)
+        elif tp and not quiet:
+            self.app.status(f"找不到範本檔：{tp}（請重新選範本）", "warn")
+        self.photo_i = 0
+        self.refresh_all()
+        self.zoom_all()
+        if not quiet:
+            self.app.status(f"已開啟設計檔：{path}", "ok")
+
+    def save_design(self, path=None, quiet=False):
+        if path is None:
+            path = self.path
+        if path is None:
+            sd = self._sample_dir()
+            folder = P.design_dir(sd) if sd else os.path.join(str(S.output_root(self.app.settings)), "flake_design")
+            os.makedirs(folder, exist_ok=True)
+            base = self.base_var.get().strip() if hasattr(self, "base_var") else ""
+            path = os.path.join(folder, P.safe_name(base or self._default_base()) + P.EXT)
+        self.d["layers"] = self.layers.to_list()
+        P.save(self.d, path)
+        self.path = path
+        self.st["last_design"] = path
+        self.dirty = False
+        self._update_name()
+        if not quiet:
+            self.app.status(f"已存設計檔：{path}", "ok", open_path=os.path.dirname(path))
+        return path
+
+    def _update_name(self):
+        nm = os.path.basename(self.path) if self.path else "（新設計，還沒存檔）"
+        smp = self.d.get("sample") or ""
+        self.name_lab.configure(text=(f"樣品 {smp}　" if smp else "") + nm + ("　●" if self.dirty else ""))
+
+    def changed(self, redraw=True):
+        self.dirty = True
+        self._update_name()
+        self._paint_steps()
+        if redraw:
+            self.canvas.redraw_soon()
+
+    # ================================================================== 復原
+    def snapshot(self):
+        keys = ("flakes", "arrays", "leads", "free", "photos", "template", "wafer", "taper", "landing")
+        self.undo_stack.append(copy.deepcopy({k: self.d[k] for k in keys}))
+        del self.undo_stack[:-80]
+        self.redo_stack.clear()
+
+    def _restore_snap(self, snap):
+        for k, v in snap.items():
+            self.d[k] = v
+        self.refresh_all(keep_view=True)
+        self.changed()
+
+    def undo(self):
+        if not self.undo_stack:
+            return
+        keys = ("flakes", "arrays", "leads", "free", "photos", "template", "wafer", "taper", "landing")
+        self.redo_stack.append(copy.deepcopy({k: self.d[k] for k in keys}))
+        self._restore_snap(self.undo_stack.pop())
+        self.app.status("已復原")
+
+    def redo(self):
+        if not self.redo_stack:
+            return
+        keys = ("flakes", "arrays", "leads", "free", "photos", "template", "wafer", "taper", "landing")
+        self.undo_stack.append(copy.deepcopy({k: self.d[k] for k in keys}))
+        self._restore_snap(self.redo_stack.pop())
+
+    # ================================================================== 1 版圖
+    def pick_template(self):
+        p = filedialog.askopenfilename(parent=self.app.root, title="選 marker 範本（例如 208a.dxf）",
+                                       filetypes=[("版圖", "*.dxf *.gds *.gds2 *.gdsii"), ("所有檔案", "*.*")])
+        if p:
+            self.load_template(p)
+
+    def load_template(self, path, quiet=False, keep=False):
+        try:
+            tpl = P.Template(path)
+        except Exception as e:
+            if not quiet:
+                messagebox.showerror("範本", f"讀不了這個檔：{e}", parent=self.app.root)
+            raise
+        self.tpl = tpl
+        t = self.d["template"]
+        if (not keep or t.get("path") != path) and not quiet:
+            self.snapshot()
+        t["path"] = path
+        t["auto_center"] = tpl.auto_center
+        if not keep:
+            t["center"] = None
+        self.st["template"] = path
+        self.layers.merge(tpl.layers)
+        self._save_layers()
+        if tpl.wafer is not None and not keep:
+            w, h = np.ptp(tpl.wafer, axis=0)
+            self.d["wafer"] = {"w": round(float(w), 3), "h": round(float(h), 3)}
+        if t.get("pos") is None:
+            t["pos"] = list(P.template_center(self.d, tpl))      # 還沒輸入樣品位置：先放在範本原本的位置
+        self._update_tips()
+        self.refresh_all(keep_view=quiet)
+        if not quiet:
+            self.zoom_sample()
+            self.changed()
+            n_tip = len(self.tips)
+            self.app.status(f"範本：{os.path.basename(path)}（{len(tpl.shapes)} 個形狀，外圍引線 {n_tip} 條）", "ok")
+
+    def _update_tips(self):
+        self.tips = P.placed_tips(self.d, self.tpl) if self.tpl is not None else []
+        self._tpl_cache = None
+
+    def placed(self):
+        if self._tpl_cache is None:
+            shapes = P.placed_template(self.d, self.tpl) if self.tpl is not None else []
+            self._tpl_cache = [(s, geom.bbox(s.pts)) for s in shapes]
+        return self._tpl_cache
+
+    def apply_layout(self):
+        d = self.d
+        ch = False
+        lay = []
+        for part in self.tpl_layers_var.get().replace(";", ",").split(","):
+            bits = [b for b in part.strip().split("/") if b.strip()]
+            try:
+                if len(bits) == 2:
+                    lay.append([int(bits[0]), int(bits[1])])
+                elif len(bits) == 1:
+                    lay.append([int(bits[0]), 0])
+            except ValueError:
+                pass
+        lay = lay or [[1, 1]]
+        new = {"layers": lay}
+        cx, cy = _num(self.tc_x.get()), _num(self.tc_y.get())
+        auto = d["template"].get("auto_center")
+        if cx is not None and cy is not None and (auto is None or abs(cx - auto[0]) > 5e-4 or abs(cy - auto[1]) > 5e-4):
+            new["center"] = [round(cx, 3), round(cy, 3)]
+        elif cx is not None and cy is not None:
+            new["center"] = None
+        px_, py_ = _num(self.pos_x.get()), _num(self.pos_y.get())
+        if px_ is not None and py_ is not None:
+            new["pos"] = [round(px_, 3), round(py_, 3)]
+        w, h = _num(self.wafer_w.get()), _num(self.wafer_h.get())
+        wafer = {"w": round(w, 3), "h": round(h, 3)} if w and h and w > 0 and h > 0 else d["wafer"]
+        for k, v in new.items():
+            if d["template"].get(k) != v:
+                ch = True
+        if wafer != d["wafer"]:
+            ch = True
+        if not ch:
+            return
+        self.snapshot()
+        d["template"].update(new)
+        d["wafer"] = wafer
+        self._update_tips()
+        self.changed()
+
+    def reset_center(self):
+        self.snapshot()
+        self.d["template"]["center"] = None
+        self._fill_layout()
+        self._update_tips()
+        self.changed()
+
+    def set_sample_pos(self, x, y):
+        self.snapshot()
+        self.d["template"]["pos"] = [round(float(x), 3), round(float(y), 3)]
+        self._fill_layout()
+        self._update_tips()
+        self.changed()
+        self.zoom_sample()
+
+    def open_stage(self):
+        from .flake_dialogs import StageDialog
+        return StageDialog(self)
+
+    def _fill_layout(self):
+        t = self.d["template"]
+        self.tpl_lab.configure(text=os.path.basename(t["path"]) if t.get("path") else "（還沒選範本：例如 208a.dxf）")
+        self.tpl_layers_var.set(", ".join(f"{a}/{b}" for a, b in (t.get("layers") or [[1, 1]])))
+        c = P.template_center(self.d, self.tpl)
+        self.tc_x.set(_f3(c[0]))
+        self.tc_y.set(_f3(c[1]))
+        pos = t.get("pos")
+        self.pos_x.set(_f3(pos[0]) if pos else "")
+        self.pos_y.set(_f3(pos[1]) if pos else "")
+        self.wafer_w.set(f"{self.d['wafer']['w']:g}")
+        self.wafer_h.set(f"{self.d['wafer']['h']:g}")
+
+    def export_layout_only(self):
+        if self.tpl is None:
+            self.app.status("先選範本檔", "warn")
+            return None
+        folder = self._dest_folder()
+        base = P.safe_name((self.base_var.get().strip() or self._default_base()) + "_markers")
+        from ..layout import dxf, gds
+        shapes = P.all_shapes(self.d, self.tpl, which=("wafer", "template"))
+        os.makedirs(folder, exist_ok=True)
+        p1 = dxf.write(os.path.join(folder, base + ".dxf"), shapes, self.layers.triples())
+        gds.write(os.path.join(folder, base + ".gds"), shapes)
+        self.app.status(f"已匯出版圖：{p1}（與 .gds）", "ok", open_path=folder)
+        return p1
+
+    # ================================================================== 2 對位
+    def add_photo_dialog(self):
+        init = self._sample_dir() or None
+        ps = filedialog.askopenfilenames(parent=self.app.root, title="開啟 OM 照片", initialdir=init,
+                                         filetypes=[("照片", "*.jpg *.jpeg *.png *.tif *.tiff *.bmp"), ("所有檔案", "*.*")])
+        for p in ps:
+            self.add_photo(p)
+
+    def add_photo(self, path):
+        img = self._image(path)
+        if img is None:
+            return None
+        self.snapshot()
+        ph = P.new_photo(path)
+        ph["size"] = [img.width, img.height]
+        self.d["photos"].append(ph)
+        self.photo_i = len(self.d["photos"]) - 1
+        self._fill_photos()
+        self._fill_points()
+        self._sync_photos()
+        self.changed()
+        self.zoom_photo()
+        self.app.status(f"已開啟照片 {os.path.basename(path)}（{img.width}×{img.height}）：接著點三個對位點")
+        return ph
+
+    def _image(self, path):
+        if path in self._imgs:
+            return self._imgs[path]
+        try:
+            from PIL import Image
+            im = Image.open(path)
+            im.load()
+            im = im.convert("RGB")
+        except Exception as e:
+            self.app.status(f"開不了照片：{e}", "error")
+            return None
+        self._imgs[path] = im
+        return im
+
+    def photo(self):
+        ph = self.d["photos"]
+        if not ph:
+            return None
+        self.photo_i = max(0, min(self.photo_i, len(ph) - 1))
+        return ph[self.photo_i]
+
+    def remove_photo(self):
+        ph = self.photo()
+        if ph is None:
+            return
+        self.snapshot()
+        self.d["photos"].remove(ph)
+        self.photo_i = max(0, self.photo_i - 1)
+        self._fill_photos()
+        self._fill_points()
+        self._sync_photos()
+        self.changed()
+
+    def pick_photo(self, i):
+        if i is None or i < 0:
+            return
+        self.photo_i = i
+        self._fill_points()
+        self._sync_photos()
+        ph = self.photo()
+        if ph and not ph.get("affine"):
+            self.zoom_photo()
+        self.canvas.redraw_soon()
+
+    def _fill_photos(self):
+        names = []
+        for i, ph in enumerate(self.d["photos"]):
+            names.append(f"{i + 1}. {ph['name']}" + ("　✓ 已對位" if ph.get("affine") else "　（未對位）"))
+        self.photo_cb.configure(values=names)
+        if names:
+            self.photo_cb.current(min(self.photo_i, len(names) - 1))
+        else:
+            self.photo_var.set("（還沒有照片）")
+
+    def _fill_points(self):
+        ph = self.photo()
+        for i, (pxl, vx, vy) in enumerate(self.pt_rows):
+            pt = (ph["points"][i] if ph and i < len(ph["points"]) else {"px": None, "um": None})
+            pxl.configure(text=f"pixel ({pt['px'][0]:.1f}, {pt['px'][1]:.1f})" if pt.get("px") else "未點選",
+                          fg=T.TEXT if pt.get("px") else T.FAINT)
+            vx.set(_f3(pt["um"][0]) if pt.get("um") else "")
+            vy.set(_f3(pt["um"][1]) if pt.get("um") else "")
+        self._show_checks()
+        if ph is not None:
+            self.alpha_var.set(float(ph.get("alpha", 1.0)))
+
+    def read_point_um(self, i):
+        ph = self.photo()
+        if ph is None:
+            return
+        _, vx, vy = self.pt_rows[i]
+        x, y = _num(vx.get()), _num(vy.get())
+        pt = ph["points"][i]
+        new = [round(x, 3), round(y, 3)] if x is not None and y is not None else None
+        if new != pt.get("um"):
+            self.snapshot()
+            pt["um"] = new
+            self.changed()
+
+    def set_point(self, i, px=None, um=None):
+        """程式用（自我測試）：直接設定對位點。"""
+        ph = self.photo()
+        if px is not None:
+            ph["points"][i]["px"] = [float(px[0]), float(px[1])]
+        if um is not None:
+            ph["points"][i]["um"] = [round(float(um[0]), 3), round(float(um[1]), 3)]
+        self._fill_points()
+
+    def solve_alignment(self):
+        ph = self.photo()
+        if ph is None:
+            self.app.status("先開一張 OM 照片", "warn")
+            return None
+        for i in range(4):
+            self.read_point_um(i)
+        missing = [str(i + 1) for i in range(3) if not (ph["points"][i].get("px") and ph["points"][i].get("um"))]
+        if missing:
+            self.app.status(f"點 {'、'.join(missing)} 還沒點選或還沒輸入座標", "warn")
+            return None
+        self.snapshot()
+        try:
+            aff = P.solve_photo(ph)
+        except ValueError as e:
+            self.app.status(str(e), "warn")
+            return None
+        self._fill_photos()
+        self._show_checks()
+        self._sync_photos()
+        self.changed()
+        self.zoom_photo()
+        return aff
+
+    def _show_checks(self):
+        for w in self.check_box.winfo_children():
+            w.destroy()
+        ph = self.photo()
+        if ph is None or not ph.get("affine"):
+            return
+        ch = P.photo_checks(ph)
+        icon = {"ok": ("✓", T.SUCCESS), "warn": ("!", T.WARNING), "bad": ("✗", T.ERROR)}
+        lvl = worst(ch)
+        tk.Label(self.check_box, text=["對位看起來沒問題", "對位要注意", "對位可能有錯"][lvl], bg=T.CARD,
+                 fg=[T.SUCCESS, T.WARNING, T.ERROR][lvl], font=T.font(10, "bold"), anchor="w").pack(fill="x")
+        for l, msg in ch:
+            ic, col = icon[l]
+            r = tk.Frame(self.check_box, bg=T.CARD)
+            r.pack(fill="x")
+            tk.Label(r, text=ic, bg=T.CARD, fg=col, font=T.font(9, "bold"), width=2).pack(side="left", anchor="n")
+            fit_label(tk.Label(r, text=msg, bg=T.CARD, fg=T.TEXT, font=T.font(8), anchor="w", justify="left"), 12).pack(
+                side="left", fill="x", expand=True)
+
+    def _sync_photos(self):
+        """畫布上的照片：已對位 → 用對位；沒對位 → 只有目前這張，暫時 1 pixel = 1 µm。"""
+        out = []
+        for i, ph in enumerate(self.d["photos"]):
+            img = self._image(ph["path"]) if os.path.isfile(ph["path"]) else None
+            if img is None:
+                continue
+            aff = P.photo_affine(ph)
+            if aff is None:
+                if i != self.photo_i:
+                    continue
+                aff = Affine.identity_flip(1.0, img.height)
+                aff.M[:, 2] += np.array(self._photo_origin(), float)
+            rec = {"img": img, "aff": aff, "visible": ph.get("visible", True), "alpha": float(ph.get("alpha", 1.0)),
+                   "id": ph["id"], "aligned": ph.get("affine") is not None}
+            # 目前這張畫在最上面
+            if i == self.photo_i:
+                out.append(rec)
+            else:
+                out.insert(0, rec)
+        # 已對位的低倍率照片放下面：依 µm/pixel 由大到小（低倍率先畫）
+        out.sort(key=lambda r: (r["aligned"], -r["aff"].info()["um_per_px_x"] if r["aligned"] else 0))
+        cur = self.photo()
+        if cur is not None:
+            idx = next((k for k, r in enumerate(out) if r["id"] == cur["id"]), None)
+            if idx is not None:
+                out.append(out.pop(idx))
+        for r in out:
+            old = next((p for p in self.canvas.photos if p.get("id") == r["id"] and p.get("img") is r["img"]), None)
+            if old is not None and "rgba" in old:
+                r["rgba"] = old["rgba"]
+        self.canvas.photos = out if self.show["photo"] else []
+
+    def _photo_origin(self):
+        """沒對位的照片暫時放在哪裡（設計圖座標）：晶片左上角外面，不會和設計圖重疊。"""
+        return (0.0, float(self.d["wafer"]["h"]) + 500.0)
+
+    def _set_alpha(self):
+        ph = self.photo()
+        if ph is None:
+            return
+        ph["alpha"] = round(float(self.alpha_var.get()), 2)
+        for r in self.canvas.photos:
+            if r.get("id") == ph["id"]:
+                r["alpha"] = ph["alpha"]
+        self.canvas.redraw_soon(30)
+
+    def photo_px(self, x, y):
+        """設計圖座標 → 目前這張照片的 pixel。"""
+        rec = next((r for r in self.canvas.photos if self.photo() and r.get("id") == self.photo()["id"]), None)
+        if rec is None:
+            return None
+        return rec["aff"].inverse()(np.array([x, y], float))
+
+    def photo_to_um(self, px):
+        rec = next((r for r in self.canvas.photos if self.photo() and r.get("id") == self.photo()["id"]), None)
+        if rec is None:
+            return None
+        return rec["aff"](np.asarray(px, float))
+
+    def zoom_photo(self):
+        ph = self.photo()
+        if ph is None:
+            return
+        rec = next((r for r in self.canvas.photos if r.get("id") == ph["id"]), None)
+        if rec is None:
+            self._sync_photos()
+            rec = next((r for r in self.canvas.photos if r.get("id") == ph["id"]), None)
+        if rec is None:
+            return
+        w, h = rec["img"].width, rec["img"].height
+        c = rec["aff"](np.array([(0, 0), (w, 0), (0, h), (w, h)], float))
+        self.canvas.fit((c[:, 0].min(), c[:, 1].min(), c[:, 0].max(), c[:, 1].max()), 0.03)
+
+    def _snap_px(self, px):
+        if not self.snap_var.get():
+            return px
+        ph = self.photo()
+        img = self._image(ph["path"]) if ph else None
+        if img is None:
+            return px
+        x0, y0 = int(px[0]) - 60, int(px[1]) - 60
+        crop = np.asarray(img.crop((x0, y0, x0 + 120, y0 + 120)))
+        blobs = FL.gold_blobs(crop, min_area=12)
+        if not blobs:
+            return px
+        bx, by, _ = min(blobs, key=lambda b: (b[0] + x0 - px[0]) ** 2 + (b[1] + y0 - px[1]) ** 2)
+        if math.hypot(bx + x0 - px[0], by + y0 - px[1]) < 40:
+            return [bx + x0, by + y0]
+        return px
+
+    def _snap_design(self, x, y):
+        """設計圖上點一下 → 吸附到最近的範本頂點或小形狀（marker）的中心。"""
+        best = (None, 1e18)
+        tol = 12 / self.canvas.s
+        for s, b in self.placed():
+            if b[0] - tol > x or b[2] + tol < x or b[1] - tol > y or b[3] + tol < y:
+                continue
+            cand = list(s.pts)
+            if max(b[2] - b[0], b[3] - b[1]) < 60:
+                cand.append(np.array(geom.centroid(s.pts)))
+            for q in cand:
+                d = (q[0] - x) ** 2 + (q[1] - y) ** 2
+                if d < best[1]:
+                    best = (q, d)
+        if best[0] is not None and best[1] <= tol * tol * 4:
+            return float(best[0][0]), float(best[0][1])
+        return x, y
+
+    # ================================================================== 3 描 flake
+    def _materials(self):
+        names = [e.get("name") for e in self.layers.role("flake") if e.get("name")]
+        return list(dict.fromkeys(names + MATERIALS))
+
+    def _update_layer_hint(self):
+        nm = self.mat_var.get().strip()
+        if not nm:
+            self.layer_hint.configure(text="")
+            return
+        e = self.layers.by_name(nm, "flake") or self.layers.by_name(nm)
+        if e is not None:
+            self.layer_hint.configure(text=f"圖層 {e['layer']}/{e['datatype']} {e.get('name', '')}")
+        else:
+            n = self.layers.next_free()
+            self.layer_hint.configure(text=f"新材料 → 會用圖層 {n}/0（下一個空的編號），可以在圖層表改")
+
+    def _role_key(self):
+        v = self.role_var.get()
+        return next((k for k, t in FLAKE_ROLES.items() if t == v), "target")
+
+    def add_flake(self, pts, name=None, role=None, source="manual"):
+        pts = geom.snap(geom.dedupe(pts))
+        if len(pts) < 3 or abs(geom.area(pts)) < 1e-6:
+            return None
+        name = (name or self.mat_var.get().strip() or "flake")
+        role = role or self._role_key()
+        if role == "other":
+            e = self.layers.by_name("other flakes") or self.layers.set(self.layers.next_free(20, 99), 0,
+                                                                    name="other flakes", role="flake")
+        else:
+            e = self.layers.for_material(name)
+        self._save_layers()
+        f = {"id": E.new_id("f"), "name": name if role != "other" else "外面的 flake", "layer": [e["layer"], e["datatype"], e.get("name", "")],
+             "role": role, "pts": pts.tolist(), "source": source, "visible": True}
+        self.d["flakes"].append(f)
+        self.st["material"] = name
+        self.mat_cb.configure(values=self._materials())
+        return f
+
+    def finish_poly(self):
+        if self.mode != "poly" or len(self.poly_pts) < 3:
+            return
+        pts = list(self.poly_pts)
+        target = self.mode_arg
+        self.poly_pts = []
+        self.snapshot()
+        if target == "free":
+            ly = self._electrode_layer()
+            self.d["free"].append({"id": E.new_id("e"), "layer": ly, "pts": geom.snap(pts).tolist()})
+            self.sel = ("free", self.d["free"][-1]["id"])
+        else:
+            f = self.add_flake(pts)
+            if f:
+                self.sel = ("flake", f["id"])
+        self._fill_flakes()
+        self.fill_props()
+        self.changed()
+
+    def wand_at(self, x, y):
+        ph = self.photo()
+        if ph is None or not ph.get("affine"):
+            self.app.status("魔術棒要先有已對位的照片（第 2 步）", "warn")
+            return None
+        img = self._image(ph["path"])
+        aff = P.photo_affine(ph)
+        px = aff.inverse()(np.array([x, y]))
+        lim = (px[0] - 700, px[1] - 700, px[0] + 700, px[1] + 700)
+        self.st["wand_tol"] = float(self.tol_var.get())
+        poly = FL.magic_wand(np.asarray(img), px, tol=float(self.tol_var.get()), limit=lim)
+        if poly is None:
+            self.app.status("這裡長不出區域：換個地方點，或把容許度調大", "warn")
+            return None
+        um = aff(poly)
+        if abs(geom.area(um)) > 0.25 * float(self.d["wafer"]["w"]) * float(self.d["wafer"]["h"]) or len(um) < 3:
+            return None
+        self.snapshot()
+        f = self.add_flake(um, source="wand")
+        if f:
+            self.sel = ("flake", f["id"])
+            self._fill_flakes()
+            self.fill_props()
+            self.changed()
+            self.app.status(f"🪄 {f['name']}：{abs(geom.area(f['pts'])):.1f} µm²（不滿意可以 Ctrl+Z、調容許度再點）", "ok")
+        return f
+
+    def auto_others(self):
+        ph = self.photo()
+        if ph is None or not ph.get("affine"):
+            self.app.status("先在第 2 步對位這張照片", "warn")
+            return []
+        img = np.asarray(self._image(ph["path"]))
+        aff = P.photo_affine(ph)
+        inv = aff.inverse()
+        excl = []
+        for f in self.d["flakes"]:
+            excl.append(inv(np.asarray(f["pts"], float)))
+        for s, b in self.placed():
+            if s.tag == "template":
+                excl.append(inv(np.asarray(s.pts, float)))
+        mask = FL.rasterize(excl, img.shape)
+        from scipy import ndimage
+        mask = ndimage.binary_dilation(mask, iterations=4)
+        um_px = aff.info()["um_per_px_x"]
+        min_px = max(30, int(4.0 / max(um_px ** 2, 1e-9)))          # 至少 4 µm²
+        polys = FL.auto_flakes(img, min_area_px=min_px, exclude=mask)
+        if not polys:
+            self.app.status("沒有找到外面的 flake", "ok")
+            return []
+        self.snapshot()
+        added = []
+        for p in polys:
+            f = self.add_flake(aff(p), role="other", source="auto")
+            if f:
+                added.append(f)
+        self._fill_flakes()
+        self.changed()
+        self.app.status(f"找到 {len(added)} 個外面的 flake（紅色）；不要的選了按 Delete", "ok")
+        return added
+
+    def delete_others(self):
+        if not any(f.get("role") == "other" for f in self.d["flakes"]):
+            return
+        self.snapshot()
+        self.d["flakes"] = [f for f in self.d["flakes"] if f.get("role") != "other"]
+        self.sel = None
+        self._fill_flakes()
+        self.fill_props()
+        self.changed()
+
+    def import_csv(self):
+        ps = filedialog.askopenfilenames(parent=self.app.root, title="讀 Engauge 的 CSV（µm 座標）",
+                                         filetypes=[("CSV", "*.csv"), ("所有檔案", "*.*")])
+        n = 0
+        for p in ps:
+            pts = P.read_engauge_csv(p)
+            if pts is None:
+                continue
+            if n == 0:
+                self.snapshot()
+            nm = os.path.splitext(os.path.basename(p))[0]
+            if self.add_flake(pts, nm, "stack" if "hbn" in nm.lower() else "target", "csv"):
+                n += 1
+        if n:
+            self._fill_flakes()
+            self.changed()
+            self.app.status(f"讀了 {n} 個輪廓（座標當成設計圖的 µm）", "ok")
+
+    def _fill_flakes(self):
+        t = self.flake_tree
+        t.delete(*t.get_children())
+        for f in self.d["flakes"]:
+            ly = f.get("layer") or ["", "", ""]
+            t.insert("", "end", iid=f["id"], values=(f.get("name", ""), f"{ly[0]}/{ly[1]}",
+                                                      {"target": "目標", "stack": "上下層", "other": "外面"}.get(f.get("role"), ""),
+                                                      f"{abs(geom.area(f['pts'])):.1f}"))
+        if self.sel and self.sel[0] == "flake" and t.exists(self.sel[1]):
+            t.selection_set(self.sel[1])
+        self._fill_layer_tree()
+
+    def _pick_flake_row(self):
+        s = self.flake_tree.selection()
+        if s and (self.sel != ("flake", s[0])):
+            self.sel = ("flake", s[0])
+            self.fill_props()
+            self.canvas.redraw_soon()
+
+    def flake(self, fid):
+        return next((f for f in self.d["flakes"] if f["id"] == fid), None)
+
+    def target_flake(self):
+        return next((f for f in self.d["flakes"] if f.get("role") == "target"), None)
+
+    def open_layers(self):
+        from .flake_dialogs import LayerDialog
+        return LayerDialog(self)
+
+    def layers_changed(self):
+        # 圖層名稱改了：flake / 電極用到的名稱跟著改
+        for f in self.d["flakes"]:
+            e = self.layers.find(f["layer"][0], f["layer"][1])
+            if e:
+                f["layer"] = [e["layer"], e["datatype"], e.get("name", "")]
+        for a in self.d["arrays"]:
+            e = self.layers.find(a["layer"][0], a["layer"][1])
+            if e:
+                a["layer"] = [e["layer"], e["datatype"], e.get("name", "")]
+        self._save_layers()
+        self._fill_flakes()
+        self.mat_cb.configure(values=self._materials())
+        self._update_layer_hint()
+        self.fill_props()
+        self.changed()
+
+    def renumber_layer(self, oly, odt, ly, dt):
+        e = self.layers.find(oly, odt)
+        nm = e.get("name", "") if e else ""
+        for f in self.d["flakes"]:
+            if f["layer"][:2] == [oly, odt]:
+                f["layer"] = [ly, dt, nm]
+        for a in self.d["arrays"]:
+            if list(a["layer"][:2]) == [oly, odt]:
+                a["layer"] = [ly, dt, nm]
+
+    def _save_layers(self):
+        self.app.state["flake_layers"] = self.layers.to_list()
+        self.app.save_state_soon()
+
+    def _fill_layer_tree(self):
+        t = self.layer_tree
+        t.delete(*t.get_children())
+        counts = {}
+        for s in self._all_shapes():
+            k = (s.layer, s.datatype)
+            counts[k] = counts.get(k, 0) + 1
+        for e in self.layers.entries:
+            k = (int(e["layer"]), int(e["datatype"]))
+            iid = f"{k[0]}/{k[1]}"
+            t.insert("", "end", iid=iid, values=(iid, e.get("name", "") or ROLES.get(e.get("role"), ""), counts.get(k, 0)),
+                     tags=(iid,))
+            t.tag_configure(iid, foreground=e.get("color", T.TEXT))
+
+    # ================================================================== 4 電極
+    def _electrode_layer(self):
+        cur = self.st.get("electrode_layer")
+        el = self.layers.electrode_layers()
+        if cur:
+            e = self.layers.find(cur[0], cur[1])
+            if e and e.get("role") == "electrode":
+                return [e["layer"], e["datatype"], e.get("name", "")]
+        e = self.layers.find(11, 11) or (el[0] if el else {"layer": 11, "datatype": 11, "name": "LC"})
+        return [e["layer"], e["datatype"], e.get("name", "")]
+
+    def _flake_center(self):
+        f = self.target_flake()
+        if f:
+            return geom.centroid(f["pts"])
+        x0, y0, x1, y1 = self.canvas.view_box()
+        return ((x0 + x1) / 2, (y0 + y1) / 2)
+
+    def add_array(self, **kw):
+        cx, cy = self._flake_center()
+        p = dict(n=4, w=1.0, s=2.0, L=4.0, angle=0.0, cx=round(cx, 3), cy=round(cy, 3), layer=self._electrode_layer())
+        p.update(kw)
+        self.snapshot()
+        a = E.make_array(**p)
+        f = self.target_flake()
+        if f is not None:
+            E.trim_to_flake(a, np.asarray(f["pts"], float))
+        self.d["arrays"].append(a)
+        self.sel = ("array", a["id"])
+        self.multi = []
+        self.fill_props()
+        self.changed()
+        return a
+
+    def open_templates(self):
+        from .flake_dialogs import TemplateDialog
+        return TemplateDialog(self)
+
+    def place_template(self, kind, custom=None, **p):
+        cx, cy = self._flake_center()
+        ly = self._electrode_layer()
+        if custom is not None:
+            arrs = E.from_template(custom, round(cx, 3), round(cy, 3), 0.0, ly)
+        else:
+            arrs = E.template_arrays(kind, round(cx, 3), round(cy, 3), 0.0, ly, **p)
+        self.snapshot()
+        f = self.target_flake()
+        for a in arrs:
+            if f is not None:
+                E.trim_to_flake(a, np.asarray(f["pts"], float))
+            self.d["arrays"].append(a)
+        self.multi = [a["id"] for a in arrs]
+        self.sel = ("array", arrs[0]["id"]) if arrs else None
+        self.fill_props()
+        self.changed()
+        return arrs
+
+    def custom_templates(self):
+        lst = self.app.state.get("electrode_templates")
+        if not isinstance(lst, list):
+            lst = []
+            self.app.state["electrode_templates"] = lst
+        return lst
+
+    def save_custom_templates(self, lst):
+        self.app.state["electrode_templates"] = lst
+        self.app.save_state_soon()
+
+    def selected_arrays(self):
+        ids = list(self.multi)
+        if self.sel and self.sel[0] == "array" and self.sel[1] not in ids:
+            ids.append(self.sel[1])
+        return [a for a in self.d["arrays"] if a["id"] in ids]
+
+    def array(self, aid):
+        return P.array_by_id(self.d, aid)
+
+    def _read_lead_params(self):
+        t, l = {}, {}
+        for k, v in self.taper_vars.items():
+            x = _num(v.get())
+            if x is not None and x > 0:
+                t[k] = x
+        for k, v in self.land_vars.items():
+            x = _num(v.get())
+            if x is not None and x > 0:
+                l[k] = x
+        if t.get("d2", 1e9) <= t.get("d1", 0):
+            return
+        nt, nl = dict(self.d["taper"], **t), dict(self.d["landing"], **l)
+        if nt != self.d["taper"] or nl != self.d["landing"]:
+            self.d["taper"], self.d["landing"] = nt, nl
+            self.changed()
+
+    def contacts_for_routing(self, arrays=None):
+        out, names, segs, order = [], {}, {}, []
+        arrays = arrays if arrays is not None else self.d["arrays"]
+        k = 0
+        for ai, a in enumerate(arrays):
+            for i in range(a["n"]):
+                k += 1
+                key = P.lead_key(a["id"], i)
+                seg = E.segment(a, i)
+                out.append({"key": key, "seg": seg, "w": E.widths(a)[i], "gap_near": a["s"]})
+                names[key] = (a.get("names") or [""] * a["n"])[i] or f"{chr(65 + ai % 26)}{i + 1}"
+                segs[key] = seg
+                order.append(key)
+        return out, names, segs, order
+
+    def route_context(self):
+        contacts, names, segs, order = self.contacts_for_routing()
+        tgt = self.target_flake()
+        others = [np.asarray(f["pts"], float) for f in self.d["flakes"] if f.get("role") == "other"]
+        stack = [np.asarray(f["pts"], float) for f in self.d["flakes"] if f.get("role") == "stack"]
+        tmetal, soft, tview = [], [], []
+        for k, (s, b) in enumerate(self.placed()):
+            if s.tag != "template":
+                continue
+            big = max(b[2] - b[0], b[3] - b[1]) > 100
+            if big:
+                tmetal.append((k, s.pts))
+            else:
+                soft.append(s.pts)
+            tview.append(s.pts)
+        # 尖端的 shape 編號要對到 placed() 的編號
+        cshape = {}
+        for t in self.tips:
+            cshape[t["id"]] = t["shape"]
+        free = [np.asarray(f["pts"], float) for f in self.d.get("free", [])]
+        return {"contacts": contacts, "names": names, "segs": segs, "order": order, "target": None if tgt is None else
+                np.asarray(tgt["pts"], float), "others": others, "stack": stack, "template_metal": tmetal,
+                "soft": soft, "template": tview, "free": free,
+                "contact_polys": [E.contact_poly(a, i) for a in self.d["arrays"] for i in range(a["n"])]}
+
+    def suggest_routes(self, sync=False):
+        """背景計算建議路線 → 預覽（顯示外面的 flake 與怎麼避開）→ 套用。sync=True：直接算完回傳結果（自我測試）。"""
+        if not self.d["arrays"]:
+            self.app.status("先放 contact 陣列", "warn")
+            return None
+        if self.tpl is None or not self.tips:
+            self.app.status("範本裡找不到外圍引線（第 1 步選範本）", "warn")
+            return None
+        self._read_lead_params()
+        ctx = self.route_context()
+        ctx["contacts_draw"] = ctx["contact_polys"]
+        self.st["route"] = {k: self.route_params[k] for k in ("gap", "flake_margin", "max_turn", "straight")}
+
+        def work(progress=None):
+            # 範本的引線形狀編號：placed() 的順序和 find_tips 用的 shapes 一樣（都從 placed_template 來）
+            return R.suggest(ctx["contacts"], self.tips, ctx["others"], target=ctx["target"], metal=ctx["free"],
+                             soft=ctx["soft"], taper=self.d["taper"], landing=self.d["landing"],
+                             params=self.route_params, template_metal=ctx["template_metal"], progress=progress)
+        if sync:
+            res = work()
+            self.last_routes = (res, ctx)
+            return res
+        self.route_lab.configure(text="計算中…")
+        box = {}
+
+        def run():
+            try:
+                box["res"] = work()
+            except Exception as e:          # pragma: no cover - 顯示給使用者
+                box["err"] = e
+
+        th = threading.Thread(target=run, daemon=True)
+        th.start()
+        t0 = time.time()
+
+        def poll():
+            if th.is_alive():
+                self.route_lab.configure(text=f"計算中…（{time.time() - t0:.0f} 秒）")
+                self._route_job = self.after(120, poll)
+                return
+            self._route_job = None
+            if "err" in box:
+                self.route_lab.configure(text=f"計算失敗：{box['err']}")
+                return
+            res = box["res"]
+            self.last_routes = (res, ctx)
+            self.route_lab.configure(text=f"建議 {len(res['routes'])} 條，{len(res['failed'])} 條找不到")
+            from .flake_dialogs import RoutePreview
+            ctx2 = dict(ctx, contacts=ctx["contacts_draw"])
+            self.preview = RoutePreview(self, res, ctx2)
+        poll()
+        return None
+
+    def apply_routes(self, res):
+        self.snapshot()
+        for key, r in res["routes"].items():
+            self.d["leads"][key] = {"pts": [list(map(float, q)) for q in r["pts"]], "tip": r["tip"]}
+        self.changed()
+        self.fill_props()
+        self.app.status(f"已套用 {len(res['routes'])} 條路線：選一條可以拖它的轉折點；Ctrl+Z 復原", "ok")
+
+    def clear_routes(self):
+        if not self.d["leads"]:
+            return
+        self.snapshot()
+        self.d["leads"] = {}
+        self.changed()
+        self.fill_props()
+
+    def reroute_one(self, key):
+        aid, i = key.rsplit(":", 1)
+        a = self.array(aid)
+        if a is None:
+            return
+        old = self.d["leads"].pop(key, None)
+        ctx = self.route_context()
+        c = [x for x in ctx["contacts"] if x["key"] == key]
+        metal = list(ctx["free"]) + [s.pts for s in P.electrode_shapes(self.d, self.tips)]
+        tip_used = {ld.get("tip") for k, ld in self.d["leads"].items()}
+        free_tips = [t for t in self.tips if t["id"] not in tip_used]
+        res = R.suggest(c, free_tips or self.tips, ctx["others"], target=ctx["target"], metal=metal, soft=ctx["soft"],
+                        taper=self.d["taper"], landing=self.d["landing"], params=self.route_params,
+                        template_metal=ctx["template_metal"])
+        if old is not None:
+            self.d["leads"][key] = old
+        if key in res["routes"]:
+            self.snapshot()
+            r = res["routes"][key]
+            self.d["leads"][key] = {"pts": [list(map(float, q)) for q in r["pts"]], "tip": r["tip"]}
+            self.changed()
+            self.app.status("已重新繞這一條", "ok")
+        else:
+            self.app.status("這一條找不到路線（試試把間距調小，或自己拖）", "warn")
+
+    # ================================================================== 5 匯出
+    def _samples(self):
+        sp = self.app.pages.get("Samples")
+        if sp is None or sp.lib is None:
+            return []
+        return [s for s in sp.lib.samples if s.get("dir")]
+
+    def _fill_dest(self):
+        ss = self._samples()
+        names = [f"樣品 {s['label']}" for s in ss] + ["輸出資料夾（Magic Tool）", "自己選的資料夾"]
+        self.dest_cb.configure(values=names)
+        cur = self.d.get("sample")
+        if cur and f"樣品 {cur}" in names:
+            self.dest_var.set(f"樣品 {cur}")
+        elif self.st.get("dest_custom") and self.dest_var.get() == "自己選的資料夾":
+            pass
+        elif not self.dest_var.get():
+            guess = self._guess_sample()
+            self.dest_var.set(f"樣品 {guess}" if guess and f"樣品 {guess}" in names else "輸出資料夾（Magic Tool）")
+        if not self.base_var.get():
+            self.base_var.set(self._default_base())
+        self.dest_lab.configure(text=self._dest_folder())
+
+    def _guess_sample(self):
+        for ph in self.d["photos"]:
+            m = os.path.basename(ph["path"]).split("_")[0]
+            if any(s["label"] == m for s in self._samples()):
+                return m
+        sp = self.app.pages.get("Samples")
+        if sp is not None and getattr(sp, "sample", None):
+            return sp.sample.get("label")
+        return ""
+
+    def _dest_changed(self):
+        v = self.dest_var.get()
+        if v.startswith("樣品 "):
+            self.d["sample"] = v[3:]
+            self.base_var.set(self._default_base())
+        self.dest_lab.configure(text=self._dest_folder())
+        self._update_name()
+
+    def pick_dest(self):
+        p = filedialog.askdirectory(parent=self.app.root, title="匯出到哪個資料夾")
+        if p:
+            self.st["dest_custom"] = p
+            self.dest_var.set("自己選的資料夾")
+            self.dest_lab.configure(text=self._dest_folder())
+
+    def _sample_dir(self):
+        smp = self.d.get("sample")
+        for s in self._samples():
+            if s["label"] == smp:
+                return s["dir"]
+        return ""
+
+    def _dest_folder(self):
+        v = self.dest_var.get() if hasattr(self, "dest_var") else ""
+        if v.startswith("樣品 "):
+            for s in self._samples():
+                if s["label"] == v[3:]:
+                    return P.design_dir(s["dir"])
+        if v == "自己選的資料夾" and self.st.get("dest_custom"):
+            return self.st["dest_custom"]
+        return os.path.join(str(S.output_root(self.app.settings)), "flake_design")
+
+    def _default_base(self):
+        smp = self.d.get("sample") or self._guess_sample() or "flake"
+        return f"{smp}_{time.strftime('%y%m%d')}_design"
+
+    def export_design(self, folder=None):
+        if folder is None:
+            if hasattr(self, "dest_var") and not self.dest_var.get():
+                self._fill_dest()
+            folder = self._dest_folder()
+        base = (self.base_var.get().strip() if hasattr(self, "base_var") else "") or self._default_base()
+        self._read_lead_params()
+        d = self.d
+        hidden = []
+        if not self.opt_vars["others"].get():
+            hidden = [f for f in d["flakes"] if f.get("role") == "other"]
+            d["flakes"] = [f for f in d["flakes"] if f.get("role") != "other"]
+        try:
+            d["layers"] = self.layers.to_list()
+            res = P.export(d, folder, base, self.tpl, per_layer=self.opt_vars["per_layer"].get(),
+                           csv_out=self.opt_vars["csv"].get(), layers=self.layers)
+        except Exception as e:
+            messagebox.showerror("匯出", f"匯出失敗：{e}", parent=self.app.root)
+            return None
+        finally:
+            if hidden:
+                d["flakes"] += hidden
+        for k, v in self.opt_vars.items():
+            self.st["opt_" + k] = bool(v.get())
+        self.save_design(os.path.join(folder, P.safe_name(base) + P.EXT), quiet=True)
+        self.last_export = res
+        n_csv = len(res["csv"])
+        self.export_lab.configure(text=f"✓ {os.path.basename(res['dxf'])}、{os.path.basename(res['gds'])}"
+                                       + (f"、CSV {n_csv} 個" if n_csv else "")
+                                       + (f"、分開的檔案 {len(res['per_layer'])} 個" if res["per_layer"] else ""))
+        self._paint_steps()
+        self.app.status(f"已匯出到 {folder}", "ok", open_path=folder)
+        sp = self.app.pages.get("Samples")
+        if sp is not None and self.d.get("sample") and getattr(sp, "sample", None) and sp.sample.get("label") == self.d["sample"]:
+            try:
+                sp._show_sample(sp.sample, keep_step=True)
+            except Exception:
+                pass
+        return res
+
+    def open_klayout(self):
+        path = (self.last_export or {}).get("gds") or (self.last_export or {}).get("dxf")
+        if not path:
+            res = self.export_design()
+            if not res:
+                return None
+            path = res["gds"]
+        return self.app.page("Samples").open_cad(path, "klayout")
+
+    def open_for_sample(self, s):
+        """從樣品頁過來：選好樣品；資料夾裡有設計檔就打開最新的。"""
+        if s is None:
+            return
+        self.d["sample"] = s.get("label", "")
+        if s.get("dir"):
+            ds = P.find_designs(s["dir"])
+            if ds and (self.path is None or os.path.normcase(self.path) != os.path.normcase(ds[0])):
+                if not self.dirty or messagebox.askyesno("Flake 定位", "目前的設計還沒存檔，要打開這個樣品的設計檔嗎？",
+                                                         parent=self.app.root):
+                    self.open_design(ds[0], quiet=True)
+                    self.d["sample"] = s.get("label", "")
+        if hasattr(self, "dest_var"):
+            self.dest_var.set("")
+            self._fill_dest()
+        self._update_name()
+
+    # ================================================================== 畫布：模式
+    def start_mode(self, mode, arg=None):
+        if mode in ("pt", "pick_um", "scalebar") and self.photo() is None and mode != "pick_um":
+            self.app.status("先開一張 OM 照片", "warn")
+            return
+        if mode == "wand":
+            ph = self.photo()
+            if ph is None or not ph.get("affine"):
+                self.app.status("魔術棒要先有已對位的照片（第 2 步）", "warn")
+                return
+        self.mode = mode
+        self.mode_arg = arg
+        self.poly_pts = []
+        self.measure = []
+        self.canvas.pan_tool = mode == "pan"
+        self.canvas.loupe_on = mode in ("pt", "scalebar", "wand")
+        self.canvas.cv.configure(cursor="fleur" if mode == "pan" else "crosshair")
+        if mode in ("pt", "scalebar", "wand") and not self.show["photo"]:
+            self.show["photo"] = True
+            self.vis_vars["photo"].set(True)
+            self._sync_photos()
+        if mode == "pt":
+            ph = self.photo()
+            if ph and not ph.get("affine"):
+                self.zoom_photo()
+        if mode == "pick_um":
+            self._pick_um_prev = self.show["photo"]
+            self.zoom_sample(tight=False)
+        self._update_mode_label()
+        self.canvas.cv.focus_set()
+        self.canvas.redraw_soon()
+
+    def cancel_mode(self):
+        self.mode = "select"
+        self.mode_arg = None
+        self.poly_pts = []
+        self.measure = []
+        self.canvas.pan_tool = False
+        self.canvas.loupe_on = False
+        self.canvas._hide_loupe()
+        self.canvas.cv.configure(cursor="crosshair")
+        self._update_mode_label()
+        self.canvas.redraw_soon()
+
+    def _update_mode_label(self):
+        txt = {
+            "select": "選取：點物件選它，拖曳移動；方向鍵微調（Shift = 0.1 µm）；Delete 刪除",
+            "pan": "平移：拖曳移動畫面（滾輪縮放）",
+            "pt": f"點選對位點 {((self.mode_arg or 0) + 1)}：在照片上點 marker（左上角是放大鏡）；Esc 取消",
+            "pick_um": f"從設計圖點選點 {((self.mode_arg or 0) + 1)} 的座標：點範本上的 marker（會吸附到頂點或中心）",
+            "poly": "描多邊形：點每個頂點，雙擊或 Enter 結束、Backspace 刪最後一點、Esc 取消",
+            "wand": "魔術棒：在 flake 上點一下（容許度在左邊調）",
+            "scalebar": "比例尺：點比例尺的兩端",
+            "measure": "量距離：點兩個點",
+        }.get(self.mode, "")
+        self.mode_lab.configure(text=txt)
+        for k, b in self.tool_btns.items():
+            try:
+                b.configure(style=f"{KEY}.Ghost.TButton" if k == self.mode else f"{KEY}.Small.TButton")
+            except tk.TclError:
+                pass
+
+    def _vis_changed(self):
+        for k, v in self.vis_vars.items():
+            self.show[k] = bool(v.get())
+        self._sync_photos()
+        self.canvas.redraw_soon()
+
+    # ================================================================== 畫布：滑鼠
+    def _click(self, e, x, y):
+        m = self.mode
+        if m == "pt":
+            ph = self.photo()
+            px = self.photo_px(x, y)
+            if ph is None or px is None:
+                return
+            px = self._snap_px([float(px[0]), float(px[1])])
+            self.snapshot()
+            i = self.mode_arg or 0
+            ph["points"][i]["px"] = [round(float(px[0]), 2), round(float(px[1]), 2)]
+            self._fill_points()
+            self.changed()
+            nxt = i + 1
+            if nxt < 3 and not ph["points"][nxt].get("px"):
+                self.mode_arg = nxt
+                self._update_mode_label()
+            else:
+                self.cancel_mode()
+            return
+        if m == "pick_um":
+            sx, sy = self._snap_design(x, y)
+            ph = self.photo()
+            if ph is not None:
+                self.snapshot()
+                ph["points"][self.mode_arg or 0]["um"] = [round(sx, 3), round(sy, 3)]
+                self._fill_points()
+                self.changed()
+            self.cancel_mode()
+            if ph is not None and not ph.get("affine"):
+                self.zoom_photo()
+            return
+        if m == "poly":
+            if self.poly_pts and len(self.poly_pts) >= 3:
+                u0, v0 = self.canvas.w2s(*self.poly_pts[0])
+                if math.hypot(e.x - u0, e.y - v0) < 8:
+                    return self.finish_poly()
+            self.poly_pts.append((x, y))
+            self.canvas.redraw_soon()
+            return
+        if m == "wand":
+            self.wand_at(x, y)
+            return
+        if m in ("scalebar", "measure"):
+            self.measure.append((x, y))
+            if len(self.measure) == 2:
+                self._finish_measure()
+            self.canvas.redraw_soon()
+            return
+        # 選取
+        shift = bool(e.state & 0x0001)
+        hit = self._hit_handle(e.x, e.y)
+        if hit is not None:
+            self.snapshot()
+            self.drag = {"kind": "handle", "hit": hit, "x0": x, "y0": y, "orig": self._orig_of(hit), "moved": False}
+            return
+        obj = self._hit_object(x, y)
+        if obj is None:
+            self.sel = None
+            self.multi = []
+            self.fill_props()
+            self.canvas.redraw_soon()
+            return
+        if shift and obj[0] == "array":
+            if self.sel and self.sel[0] == "array" and self.sel[1] not in self.multi:
+                self.multi.append(self.sel[1])
+            if obj[1] in self.multi:
+                self.multi.remove(obj[1])
+            else:
+                self.multi.append(obj[1])
+        elif not (self.sel == obj or (obj[0] == "array" and obj[1] in self.multi)):
+            self.multi = []
+        self.sel = obj
+        self.snapshot()
+        self.drag = {"kind": "move", "obj": obj, "x0": x, "y0": y, "orig": self._orig_of(("move", obj)), "moved": False}
+        if obj[0] == "flake" and self.flake_tree.exists(obj[1]):
+            self.flake_tree.selection_set(obj[1])
+        self.fill_props()
+        self.canvas.redraw_soon()
+
+    def _drag(self, e, x, y):
+        dr = self.drag
+        if dr is None:
+            return
+        dx, dy = x - dr["x0"], y - dr["y0"]
+        if not dr["moved"] and math.hypot(dx, dy) * self.canvas.s < 3:
+            return
+        dr["moved"] = True
+        if dr["kind"] == "move":
+            self._apply_move(dr["obj"], dr["orig"], dx, dy)
+        else:
+            self._apply_handle(dr["hit"], dr["orig"], x, y, dx, dy)
+        self.changed()
+        if dr["kind"] == "handle" or dr["obj"][0] == "array":
+            self._fill_array_fields()
+
+    def _release(self, e, x, y):
+        dr = self.drag
+        self.drag = None
+        if dr is None:
+            return
+        if not dr["moved"] and self.undo_stack:
+            self.undo_stack.pop()                 # 沒有拖：不用記復原
+        else:
+            self.fill_props()
+
+    def _double(self, e, x, y):
+        if self.mode == "poly":
+            if self.poly_pts:
+                self.poly_pts.pop()               # 雙擊的第二下會多加一點
+            self.finish_poly()
+
+    def _motion(self, e, x, y):
+        if self.mode in ("poly", "measure", "scalebar") and (self.poly_pts or self.measure):
+            self._rubber = (x, y)
+            self.canvas.redraw_soon(20)
+
+    def _backspace(self):
+        if self.mode == "poly" and self.poly_pts:
+            self.poly_pts.pop()
+            self.canvas.redraw_soon()
+
+    def _finish_measure(self):
+        p1, p2 = self.measure
+        d = math.hypot(p2[0] - p1[0], p2[1] - p1[1])
+        if self.mode == "scalebar":
+            ph = self.photo()
+            a = self.photo_px(*p1)
+            b = self.photo_px(*p2)
+            from .flake_dialogs import AskText
+
+            def ok(v):
+                L = _num(v)
+                if L and ph is not None:
+                    self.snapshot()
+                    ph["scalebar"] = {"p1": [float(a[0]), float(a[1])], "p2": [float(b[0]), float(b[1])], "len": L}
+                    self._show_checks()
+                    self.changed()
+            AskText(self.app.root, "比例尺", "比例尺代表多少 µm？", "10", ok)
+            self.cancel_mode()
+        else:
+            self.app.status(f"距離 {d:.3f} µm（Δx {p2[0] - p1[0]:.3f}、Δy {p2[1] - p1[1]:.3f}）", "ok")
+            self.measure_result = (p1, p2, d)
+
+    def nudge(self, dx, dy, step):
+        if not self.sel:
+            return
+        self.snapshot()
+        self._apply_move(self.sel, self._orig_of(("move", self.sel)), dx * step, dy * step)
+        self.changed()
+        self._fill_array_fields()
+
+    # ---- 命中測試
+    def _hit_object(self, x, y):
+        tol = 5 / self.canvas.s
+        # 電極（contact、引線）
+        if self.show["electrode"]:
+            for s in P.electrode_shapes(self.d, self.tips)[::-1]:
+                if s.tag == "electrode" and geom.inside(s.pts, x, y):
+                    a, i = s.meta["array"], s.meta["i"]
+                    key = P.lead_key(a, i)
+                    a_obj = self.array(a)
+                    seg = E.segment(a_obj, i)
+                    c = E.contact_poly(a_obj, i)
+                    if key in self.d["leads"] and not geom.inside(c, x, y):
+                        return ("lead", key)
+                    return ("array", a)
+                if s.tag == "free" and geom.inside(s.pts, x, y):
+                    return ("free", s.meta["id"])
+        if self.show["flake"]:
+            for f in self.d["flakes"][::-1]:
+                if geom.inside(f["pts"], x, y):
+                    return ("flake", f["id"])
+                if geom.points_to_segments([[x, y]], np.asarray(f["pts"]), np.roll(np.asarray(f["pts"]), -1, 0))[0] < tol:
+                    return ("flake", f["id"])
+        return None
+
+    def _handles(self):
+        """目前選取物件的把手：[(種類, 參數, x, y, 形狀)]"""
+        out = []
+        if not self.sel:
+            return out
+        k, oid = self.sel
+        if k == "array":
+            a = self.array(oid)
+            if a is None:
+                return out
+            h = E.handles(a)
+            out.append(("rot", oid, h["rotate"][0], h["rotate"][1], "circle"))
+            for i, p in enumerate(h["ends"]):
+                out.append(("end", (oid, i), p[0], p[1], "square"))
+        elif k == "lead":
+            ld = self.d["leads"].get(oid)
+            if ld:
+                for i, q in enumerate(ld["pts"][1:-1], 1):
+                    out.append(("lv", (oid, i), q[0], q[1], "square"))
+        elif k == "flake":
+            f = self.flake(oid)
+            if f and len(f["pts"]) <= 400:
+                for i, q in enumerate(f["pts"]):
+                    out.append(("fv", (oid, i), q[0], q[1], "square"))
+        elif k == "free":
+            f = next((g for g in self.d["free"] if g["id"] == oid), None)
+            if f:
+                for i, q in enumerate(f["pts"]):
+                    out.append(("ev", (oid, i), q[0], q[1], "square"))
+        return out
+
+    def _hit_handle(self, u, v):
+        for h in self._handles():
+            hu, hv = self.canvas.w2s(h[2], h[3])
+            if abs(hu - u) <= 7 and abs(hv - v) <= 7:
+                return h
+        return None
+
+    def _orig_of(self, hit):
+        if hit[0] == "move":
+            k, oid = hit[1]
+            if k == "array":
+                a = self.array(oid)
+                arrs = self.selected_arrays() if oid in self.multi or (self.sel and self.sel[1] == oid) else [a]
+                return {"arrays": [(x["id"], x["cx"], x["cy"]) for x in (arrs or [a])],
+                        "leads": {kk: copy.deepcopy(v) for kk, v in self.d["leads"].items()}}
+            if k == "flake":
+                return copy.deepcopy(self.flake(oid)["pts"])
+            if k == "free":
+                return copy.deepcopy(next(g for g in self.d["free"] if g["id"] == oid)["pts"])
+            if k == "lead":
+                return copy.deepcopy(self.d["leads"][oid]["pts"])
+            return None
+        kind, arg = hit[0], hit[1]
+        if kind == "rot":
+            a = self.array(arg)
+            return {"angle": a["angle"], "cx": a["cx"], "cy": a["cy"]}
+        if kind == "end":
+            a = self.array(arg[0])
+            return {"lengths": list(E.lengths(a))}
+        return None
+
+    def _apply_move(self, obj, orig, dx, dy):
+        k, oid = obj
+        if orig is None:
+            return
+        if k == "array":
+            for aid, cx, cy in orig["arrays"]:
+                a = self.array(aid)
+                if a is None:
+                    continue
+                a["cx"], a["cy"] = round(cx + dx, 3), round(cy + dy, 3)
+                # 引線的第一個轉折跟著移動（前面幾個點），後面不動
+                for i in range(a["n"]):
+                    key = P.lead_key(aid, i)
+                    if key in self.d["leads"] and key in orig["leads"]:
+                        pts = copy.deepcopy(orig["leads"][key]["pts"])
+                        if pts:
+                            pts[0] = [pts[0][0] + dx, pts[0][1] + dy]
+                            if len(pts) > 3:
+                                pts[1] = [pts[1][0] + dx, pts[1][1] + dy]
+                        self.d["leads"][key]["pts"] = pts
+        elif k == "flake":
+            f = self.flake(oid)
+            f["pts"] = geom.snap(np.asarray(orig, float) + (dx, dy)).tolist()
+        elif k == "free":
+            g = next(g for g in self.d["free"] if g["id"] == oid)
+            g["pts"] = geom.snap(np.asarray(orig, float) + (dx, dy)).tolist()
+        elif k == "lead":
+            pts = copy.deepcopy(orig)
+            for i in range(1, len(pts) - 1):
+                pts[i] = [pts[i][0] + dx, pts[i][1] + dy]
+            self.d["leads"][oid]["pts"] = pts
+
+    def _apply_handle(self, hit, orig, x, y, dx, dy):
+        kind, arg = hit[0], hit[1]
+        if kind == "rot":
+            a = self.array(arg)
+            c = np.array([a["cx"], a["cy"]])
+            v = np.array([x, y]) - c
+            ang = math.degrees(math.atan2(v[1], v[0]))
+            # 把手在 -d 方向：d = (-sinθ, cosθ) → -d 的角度 = θ - 90
+            new = (ang + 90) % 360
+            a["angle"] = round(new, 1)                    # 拖曳：0.1°（要更準就打數字）
+        elif kind == "end":
+            aid, i = arg
+            a = self.array(aid)
+            s, e = E.segment(a, i)
+            dvec = (e - s) / (np.linalg.norm(e - s) or 1)
+            L0 = orig["lengths"][i]
+            delta = float(np.array([dx, dy]) @ dvec)
+            if a.get("anchor", "inner") == "outer":
+                delta = -delta
+            L = list(orig["lengths"])
+            if self.together_var.get():
+                L = [max(0.1, round(v + delta, 3)) for v in L]
+            else:
+                L[i] = max(0.1, round(L0 + delta, 3))
+            a["lengths"] = L
+        elif kind == "lv":
+            key, i = arg
+            self.d["leads"][key]["pts"][i] = [round(x, 3), round(y, 3)]
+        elif kind == "fv":
+            fid, i = arg
+            self.flake(fid)["pts"][i] = [round(x, 3), round(y, 3)]
+        elif kind == "ev":
+            gid, i = arg
+            g = next(g for g in self.d["free"] if g["id"] == gid)
+            g["pts"][i] = [round(x, 3), round(y, 3)]
+
+    def delete_selected(self):
+        if not self.sel:
+            return
+        k, oid = self.sel
+        self.snapshot()
+        if k == "array":
+            ids = {a["id"] for a in self.selected_arrays()} or {oid}
+            self.d["arrays"] = [a for a in self.d["arrays"] if a["id"] not in ids]
+            self.d["leads"] = {kk: v for kk, v in self.d["leads"].items() if kk.rsplit(":", 1)[0] not in ids}
+        elif k == "flake":
+            self.d["flakes"] = [f for f in self.d["flakes"] if f["id"] != oid]
+        elif k == "lead":
+            self.d["leads"].pop(oid, None)
+        elif k == "free":
+            self.d["free"] = [g for g in self.d["free"] if g["id"] != oid]
+        self.sel = None
+        self.multi = []
+        self._fill_flakes()
+        self.fill_props()
+        self.changed()
+
+    # ================================================================== 畫
+    def _all_shapes(self):
+        try:
+            return P.all_shapes(self.d, self.tpl, self.tips)
+        except Exception:
+            return []
+
+    def draw_layers(self, cv):
+        d = self.d
+        vb = cv.view_box()
+        pad = 4 / cv.s
+        photos_on = bool(cv.photos)
+        fill = self.show["fill"] and not photos_on
+        # 晶片外框
+        w, h = float(d["wafer"]["w"]), float(d["wafer"]["h"])
+        cv.poly([(0, 0), (0, h), (w, h), (w, 0)], outline="#3B6D11", width=2, dash=(6, 4))
+        if self.show["template"]:
+            for s, b in self.placed():
+                if not cv.visible(b, pad):
+                    continue
+                if s.tag == "field":
+                    cv.poly(s.pts, outline="#3B6D11", width=1, dash=(3, 3))
+                    continue
+                if (b[2] - b[0]) * cv.s < 1.2 and (b[3] - b[1]) * cv.s < 1.2:
+                    u, v = cv.w2s((b[0] + b[2]) / 2, (b[1] + b[3]) / 2)
+                    cv.cv.create_rectangle(u, v, u + 1, v + 1, outline="#d6819f")
+                    continue
+                cv.poly(s.pts, fill="" if photos_on else "#f6d3df", outline="#d6819f", width=1)
+            if self.step == 3 and self.tips:
+                for t in self.tips:
+                    cv.handle(t["mid"][0], t["mid"][1], r=3, fill="#be185d", outline="#be185d", shape="circle")
+        if self.show["flake"]:
+            for f in d["flakes"]:
+                b = geom.bbox(f["pts"])
+                if not cv.visible(b, pad):
+                    continue
+                e = self.layers.find(f["layer"][0], f["layer"][1]) or {}
+                col = "#dc2626" if f.get("role") == "other" else e.get("color", "#1D9E75")
+                sel = self.sel == ("flake", f["id"])
+                cv.poly(f["pts"], fill=lighten(col, 0.55) if fill else "", outline=col, width=3 if sel else 2,
+                        dash=(4, 3) if f.get("role") == "other" and not fill else None)
+        if self.show["electrode"]:
+            for s in P.electrode_shapes(d, self.tips):
+                b = geom.bbox(s.pts)
+                if not cv.visible(b, pad):
+                    continue
+                e = self.layers.find(s.layer, s.datatype) or {}
+                col = e.get("color", "#3b82f6")
+                cv.poly(s.pts, fill=lighten(col, 0.2) if (self.show["fill"]) else "", outline=T.mix_color("#000000", col, 0.35),
+                        width=1)
+        # 對位點
+        ph = self.photo()
+        if ph is not None and (self.step == 1 or self.mode in ("pt", "pick_um")):
+            rec = next((r for r in cv.photos if r.get("id") == ph["id"]), None)
+            for i, pt in enumerate(ph["points"]):
+                if pt.get("px") and rec is not None:
+                    q = rec["aff"](np.array(pt["px"], float))
+                    cv.cross(q[0], q[1], 9, "#dc2626" if i < 3 else "#f59e0b", str(i + 1) if i < 3 else "檢")
+                if pt.get("um") and ph.get("affine"):
+                    cv.handle(pt["um"][0], pt["um"][1], r=3, fill="#22c55e", outline="#14532d", shape="circle")
+
+    def draw_overlay(self, cv):
+        # 選取
+        if self.sel:
+            k, oid = self.sel
+            ids = [oid] + [m for m in self.multi if m != oid] if k == "array" else [oid]
+            for s in P.electrode_shapes(self.d, self.tips):
+                if s.tag == "electrode" and ((k == "array" and s.meta["array"] in ids) or
+                                             (k == "lead" and P.lead_key(s.meta["array"], s.meta["i"]) == oid)):
+                    cv.poly(s.pts, outline="#f97316", width=2)
+                if s.tag == "free" and k == "free" and s.meta["id"] == oid:
+                    cv.poly(s.pts, outline="#f97316", width=2)
+            if k == "array":
+                a = self.array(oid)
+                if a is not None:
+                    h = E.handles(a)
+                    u0, v0 = cv.w2s(a["cx"], a["cy"])
+                    u1, v1 = cv.w2s(*h["rotate"])
+                    cv.cv.create_line(u0, v0, u1, v1, fill="#f97316", dash=(3, 2))
+            if k == "lead":
+                ld = self.d["leads"].get(oid)
+                if ld:
+                    cv.poly(ld["pts"], outline="#f97316", width=1, closed=False, dash=(4, 2))
+            for hnd in self._handles():
+                cv.handle(hnd[2], hnd[3], r=5 if hnd[4] == "circle" else 4,
+                          fill="#ffffff" if hnd[0] != "rot" else "#fed7aa", outline="#c2410c", shape=hnd[4])
+        # 描到一半的多邊形
+        rub = getattr(self, "_rubber", None)
+        if self.mode == "poly" and self.poly_pts:
+            pts = list(self.poly_pts) + ([rub] if rub else [])
+            cv.poly(pts, outline="#f97316", width=2, closed=False)
+            for q in self.poly_pts:
+                cv.handle(q[0], q[1], r=3, fill="#ffffff", outline="#c2410c")
+        if self.mode in ("measure", "scalebar") and self.measure:
+            pts = list(self.measure) + ([rub] if rub and len(self.measure) < 2 else [])
+            cv.poly(pts, outline="#0ea5e9", width=2, closed=False)
+            if len(pts) == 2:
+                d = math.hypot(pts[1][0] - pts[0][0], pts[1][1] - pts[0][1])
+                cv.text((pts[0][0] + pts[1][0]) / 2, (pts[0][1] + pts[1][1]) / 2, f"{d:.3f} µm", "#0369a1", 9)
+
+    # ================================================================== 視角
+    def zoom_all(self):
+        boxes = [geom.bbox(f["pts"]) for f in self.d["flakes"]]
+        if self.tpl is not None:
+            boxes += [b for s, b in self.placed()]
+        if not boxes:
+            w, h = self.d["wafer"]["w"], self.d["wafer"]["h"]
+            boxes = [(0, 0, w, h)]
+        self.canvas.fit(geom.bbox_union(boxes), 0.05)
+
+    def zoom_sample(self, tight=True):
+        f = self.target_flake()
+        if f is not None and tight:
+            b = geom.bbox(f["pts"])
+            m = max(b[2] - b[0], b[3] - b[1]) * 2 + 20
+            self.canvas.fit((b[0] - m, b[1] - m, b[2] + m, b[3] + m), 0.02)
+            return
+        pos = self.d["template"].get("pos")
+        if pos:
+            self.canvas.fit((pos[0] - 420, pos[1] - 420, pos[0] + 420, pos[1] + 420), 0.02)
+        else:
+            self.zoom_all()
+
+    # ================================================================== 右邊：屬性
+    def fill_props(self):
+        host = self.prop_host.body
+        for w in host.winfo_children():
+            w.destroy()
+        self._arr_vars = None
+        if not hasattr(self, "together_var"):
+            self.together_var = tk.BooleanVar(value=False)
+        if not self.sel:
+            self._props_none(host)
+            self._fill_layer_tree() if hasattr(self, "layer_tree") else None
+            return
+        k, oid = self.sel
+        if k == "array" and self.array(oid):
+            self._props_array(host, self.array(oid))
+        elif k == "flake" and self.flake(oid):
+            self._props_flake(host, self.flake(oid))
+        elif k == "lead" and oid in self.d["leads"]:
+            self._props_lead(host, oid)
+        elif k == "free":
+            self._props_free(host, oid)
+        else:
+            self.sel = None
+            self._props_none(host)
+        if hasattr(self, "layer_tree"):
+            self._fill_layer_tree()
+
+    def _props_none(self, host):
+        d = self.d
+        n_t = sum(1 for f in d["flakes"] if f.get("role") == "target")
+        n_o = sum(1 for f in d["flakes"] if f.get("role") == "other")
+        n_c = sum(a["n"] for a in d["arrays"])
+        lines = [f"範本：{os.path.basename(d['template']['path']) if d['template'].get('path') else '—'}",
+                 f"照片：{len(d['photos'])} 張（已對位 {sum(1 for p in d['photos'] if p.get('affine'))}）",
+                 f"flake：目標 {n_t}、上下層 {sum(1 for f in d['flakes'] if f.get('role') == 'stack')}、外面的 {n_o}",
+                 f"contact：{n_c} 條（{len(d['arrays'])} 組），已有路線 {len(d['leads'])} 條"]
+        tk.Label(host, text="\n".join(lines), bg=T.CARD, fg=T.TEXT, font=T.font(9), anchor="w", justify="left").pack(fill="x")
+        self._hint(host, "在畫布上點一個物件（flake、contact、引線）就可以在這裡改它。")
+
+    def _form(self, parent):
+        f = tk.Frame(parent, bg=T.CARD)
+        f.pack(fill="x")
+        f._row = 0
+        return f
+
+    def _field(self, form, label, value, width=10, on=None, unit=""):
+        """一列：名稱｜輸入框｜單位（用 grid 對齊；名稱多長欄就多寬，不會被切掉）。"""
+        r = form._row
+        form._row += 1
+        tk.Label(form, text=label, bg=T.CARD, fg=T.TEXT, font=T.font(9), anchor="w").grid(row=r, column=0, sticky="w",
+                                                                                         padx=(0, 6), pady=1)
+        v = tk.StringVar(value=value)
+        e = ttk.Entry(form, textvariable=v, width=width)
+        e.grid(row=r, column=1, sticky="w", pady=1)
+        if unit:
+            tk.Label(form, text=unit, bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w").grid(row=r, column=2, sticky="w",
+                                                                                            padx=3)
+        if on:
+            e.bind("<Return>", lambda ev: on())
+            e.bind("<FocusOut>", lambda ev: on())
+        return v
+
+    def _props_array(self, host, a):
+        n_sel = len(self.selected_arrays())
+        tk.Label(host, text=f"contact 陣列（{a['n']} 條）" + (f"　已選 {n_sel} 組" if n_sel > 1 else ""), bg=T.CARD,
+                 fg=self.a["text"], font=T.font(10, "bold"), anchor="w").pack(fill="x")
+        v = {}
+        fm = self._form(host)
+        v["n"] = self._field(fm, "數量", str(a["n"]), 6, self._apply_array_fields)
+        v["w"] = self._field(fm, "寬", _f3(a["w"]), 9, self._apply_array_fields, "µm")
+        v["s"] = self._field(fm, "間距", _f3(a["s"]), 9, self._apply_array_fields, "µm")
+        v["L"] = self._field(fm, "長度（全部）", _f3(a["L"]), 9, self._apply_array_fields, "µm")
+        v["angle"] = self._field(fm, "角度", f"{a['angle']:g}", 9, self._apply_array_fields, "°")
+        v["cx"] = self._field(fm, "中心 x", _f3(a["cx"]), 11, self._apply_array_fields, "µm")
+        v["cy"] = self._field(fm, "中心 y", _f3(a["cy"]), 11, self._apply_array_fields, "µm")
+        v["overhang"] = self._field(fm, "超出 flake", _f3(a.get("overhang", 1.0)), 9, self._apply_array_fields, "µm")
+        self._hint(host, "角度：逆時針（和 KLayout 一樣）；0° = contact 往上伸。")
+        r = tk.Frame(host, bg=T.CARD)
+        r.pack(fill="x", pady=1)
+        tk.Label(r, text="圖層（金屬）", bg=T.CARD, font=T.font(9), anchor="w").pack(side="left", padx=(0, 6))
+        els = self.layers.electrode_layers()
+        names = [self.layers.label(e) for e in els]
+        lv = tk.StringVar(value=self.layers.label(self.layers.find(a["layer"][0], a["layer"][1]) or
+                                                  {"layer": a["layer"][0], "datatype": a["layer"][1], "name": a["layer"][2] if len(a["layer"]) > 2 else ""}))
+        cb = ttk.Combobox(r, textvariable=lv, values=names, state="readonly", width=12)
+        cb.pack(side="left")
+        cb.bind("<<ComboboxSelected>>", lambda e: self._set_array_layer(els[cb.current()]))
+        self.uni_var = tk.BooleanVar(value=a.get("uniform", True))
+        ttk.Checkbutton(host, text="🔒 保持等寬等距", variable=self.uni_var, style=f"{KEY}.TCheckbutton",
+                        command=self._toggle_uniform).pack(anchor="w", pady=(4, 0))
+        self.anchor_var = tk.StringVar(value=a.get("anchor", "inner"))
+        r2 = tk.Frame(host, bg=T.CARD)
+        r2.pack(fill="x")
+        tk.Label(r2, text="陣列線在", bg=T.CARD, font=T.font(9)).pack(side="left")
+        for val, t in (("inner", "flake 上（往外伸）"), ("outer", "外面（往內伸）")):
+            ttk.Radiobutton(r2, text=t, value=val, variable=self.anchor_var, style=f"{KEY}.TRadiobutton",
+                            command=self._apply_array_fields).pack(side="left", padx=2)
+        rb = WrapRow(host, bg=T.CARD, padx=4)
+        rb.pack(fill="x", pady=(6, 2))
+        rb.add(ttk.Button(rb, text="✂ 裁到 flake 邊緣", style=f"{KEY}.Ghost.TButton", command=self.trim_selected))
+        rb.add(ttk.Button(rb, text="複製", style=f"{KEY}.Small.TButton", command=self.duplicate_selected))
+        rb.add(ttk.Button(rb, text="刪除", style=f"{KEY}.Small.TButton", command=self.delete_selected))
+        tk.Label(host, text="每條的長度（µm）", bg=T.CARD, fg=T.TEXT, font=T.font(9, "bold"), anchor="w").pack(fill="x", pady=(6, 0))
+        ttk.Checkbutton(host, text="拉外端時全部一起調整", variable=self.together_var,
+                        style=f"{KEY}.TCheckbutton").pack(anchor="w")
+        lens = tk.Frame(host, bg=T.CARD)
+        lens.pack(fill="x")
+        v["lengths"] = []
+        v["widths"] = []
+        for i, L in enumerate(E.lengths(a)):
+            rr = tk.Frame(lens, bg=T.CARD)
+            rr.pack(fill="x", pady=1)
+            tk.Label(rr, text=f"#{i + 1}", bg=T.CARD, fg=T.MUTED, font=T.font(9), width=4, anchor="w").pack(side="left")
+            vl = tk.StringVar(value=_f3(L))
+            e = ttk.Entry(rr, textvariable=vl, width=9)
+            e.pack(side="left")
+            e.bind("<Return>", lambda ev: self._apply_array_fields())
+            e.bind("<FocusOut>", lambda ev: self._apply_array_fields())
+            v["lengths"].append(vl)
+            if not a.get("uniform", True):
+                tk.Label(rr, text="寬", bg=T.CARD, fg=T.MUTED, font=T.font(9)).pack(side="left", padx=(6, 2))
+                vw = tk.StringVar(value=_f3(E.widths(a)[i]))
+                e2 = ttk.Entry(rr, textvariable=vw, width=7)
+                e2.pack(side="left")
+                e2.bind("<Return>", lambda ev: self._apply_array_fields())
+                e2.bind("<FocusOut>", lambda ev: self._apply_array_fields())
+                v["widths"].append(vw)
+        self._arr_vars = v
+        self._arr_id = a["id"]
+        self._hint(host, "解除 🔒 以後可以改每一條的寬度；在畫布上左右拖曳單一條會改它的位置。")
+
+    def _fill_array_fields(self):
+        v = getattr(self, "_arr_vars", None)
+        if not v or not self.sel or self.sel[0] != "array":
+            return
+        a = self.array(self._arr_id)
+        if a is None:
+            return
+        v["cx"].set(_f3(a["cx"]))
+        v["cy"].set(_f3(a["cy"]))
+        v["angle"].set(f"{a['angle']:g}")
+        for vl, L in zip(v["lengths"], E.lengths(a)):
+            vl.set(_f3(L))
+
+    def _apply_array_fields(self):
+        v = getattr(self, "_arr_vars", None)
+        if not v:
+            return
+        a = self.array(self._arr_id)
+        if a is None:
+            return
+        before = copy.deepcopy(a)
+        n = _num(v["n"].get())
+        if n and int(n) != a["n"] and 1 <= int(n) <= 64:
+            E.set_count(a, int(n))
+        for k in ("w", "s", "angle", "cx", "cy", "overhang"):
+            x = _num(v[k].get())
+            if x is not None and (k not in ("w",) or x > 0):
+                a[k] = round(x, 3) if k != "angle" else round(x % 360, 3)
+        L = _num(v["L"].get())
+        if L and L > 0 and abs(L - a["L"]) > 5e-4:
+            a["L"] = round(L, 3)
+            a["lengths"] = [a["L"]] * a["n"]
+        elif len(v["lengths"]) == a["n"]:
+            lens = [_num(x.get()) for x in v["lengths"]]
+            if all(x is not None and x > 0 for x in lens):
+                a["lengths"] = [round(x, 3) for x in lens]
+        if not a.get("uniform", True) and len(v.get("widths") or []) == a["n"]:
+            ws = [_num(x.get()) for x in v["widths"]]
+            if all(x is not None and x > 0 for x in ws):
+                a["widths"] = [round(x, 3) for x in ws]
+        a["anchor"] = self.anchor_var.get()
+        if a != before:
+            snap = {k: copy.deepcopy(self.d[k]) for k in ("flakes", "arrays", "leads", "free", "photos", "template",
+                                                           "wafer", "taper", "landing")}
+            idx = next(i for i, x in enumerate(snap["arrays"]) if x["id"] == a["id"])
+            snap["arrays"][idx] = before
+            self.undo_stack.append(snap)
+            self.redo_stack.clear()
+            n_changed = a["n"] != before["n"]
+            self.changed()
+            if n_changed:
+                self.fill_props()
+
+    def _set_array_layer(self, e):
+        self.snapshot()
+        for a in self.selected_arrays():
+            a["layer"] = [e["layer"], e["datatype"], e.get("name", "")]
+        self.st["electrode_layer"] = [e["layer"], e["datatype"]]
+        self.changed()
+
+    def _toggle_uniform(self):
+        a = self.array(self._arr_id)
+        if a is None:
+            return
+        self.snapshot()
+        if self.uni_var.get():
+            E.lock(a)
+        else:
+            E.unlock(a)
+        self.fill_props()
+        self.changed()
+
+    def trim_selected(self):
+        f = self.target_flake()
+        if f is None:
+            self.app.status("先描目標 flake（第 3 步）", "warn")
+            return
+        self.snapshot()
+        n = 0
+        for a in self.selected_arrays():
+            n += E.trim_to_flake(a, np.asarray(f["pts"], float))
+        self.fill_props()
+        self.changed()
+        self.app.status(f"已把 {n} 條 contact 裁到 flake 邊緣 + 超出量", "ok")
+
+    def duplicate_selected(self):
+        arrs = self.selected_arrays()
+        if not arrs:
+            return
+        self.snapshot()
+        new = []
+        for a in arrs:
+            b = copy.deepcopy(a)
+            b["id"] = E.new_id("a")
+            b["cx"] = round(b["cx"] + 5, 3)
+            self.d["arrays"].append(b)
+            new.append(b["id"])
+        self.multi = new
+        self.sel = ("array", new[0])
+        self.fill_props()
+        self.changed()
+
+    def _props_flake(self, host, f):
+        tk.Label(host, text="flake", bg=T.CARD, fg=self.a["text"], font=T.font(10, "bold"), anchor="w").pack(fill="x")
+        fm = self._form(host)
+        nv = self._field(fm, "名稱 / 材料", f.get("name", ""), 14)
+        rv = tk.StringVar(value=FLAKE_ROLES.get(f.get("role"), FLAKE_ROLES["stack"]))
+        ttk.Combobox(host, textvariable=rv, values=list(FLAKE_ROLES.values()), state="readonly").pack(fill="x", pady=2)
+        ly = f.get("layer") or ["", "", ""]
+        tk.Label(host, text=f"圖層 {ly[0]}/{ly[1]} {ly[2] if len(ly) > 2 else ''}　面積 {abs(geom.area(f['pts'])):.2f} µm²　"
+                            f"{len(f['pts'])} 點", bg=T.CARD, fg=T.MUTED, font=T.font(8), anchor="w").pack(fill="x", pady=(2, 0))
+        c = geom.centroid(f["pts"])
+        tk.Label(host, text=f"重心 ({c[0]:.3f}, {c[1]:.3f}) µm", bg=T.CARD, fg=T.MUTED, font=T.font(8), anchor="w").pack(fill="x")
+        tv = self._field(self._form(host), "厚度", "" if f.get("thickness") is None else f"{f['thickness']:g}", 8,
+                         unit="nm（選填）")
+
+        def apply():
+            new_name = nv.get().strip() or f.get("name", "flake")
+            role = next((k for k, t in FLAKE_ROLES.items() if t == rv.get()), "stack")
+            th = _num(tv.get())
+            if new_name == f.get("name") and role == f.get("role") and th == f.get("thickness"):
+                return
+            self.snapshot()
+            if role != "other" and (new_name != f.get("name") or f.get("role") == "other"):
+                e = self.layers.for_material(new_name)
+                f["layer"] = [e["layer"], e["datatype"], e.get("name", "")]
+                self._save_layers()
+            f["name"], f["role"], f["thickness"] = new_name, role, th
+            self._fill_flakes()
+            self.changed()
+            self.fill_props()
+        rb = WrapRow(host, bg=T.CARD, padx=4)
+        rb.pack(fill="x", pady=(6, 0))
+        rb.add(ttk.Button(rb, text="套用", style=f"{KEY}.Ghost.TButton", command=apply))
+        rb.add(ttk.Button(rb, text="簡化頂點", style=f"{KEY}.Small.TButton", command=lambda: self.simplify_flake(f)))
+        rb.add(ttk.Button(rb, text="刪除", style=f"{KEY}.Small.TButton", command=self.delete_selected))
+        rb.add(ttk.Button(rb, text="加入 flake 資料庫", style=f"{KEY}.Small.TButton", command=lambda: self.add_to_library(f)))
+        self._hint(host, "拖曳整個 flake 移動、拖白色方塊改頂點。")
+
+    def simplify_flake(self, f):
+        self.snapshot()
+        b = geom.bbox(f["pts"])
+        tol = max(b[2] - b[0], b[3] - b[1]) * 0.004
+        f["pts"] = geom.snap(geom.simplify(f["pts"], tol)).tolist()
+        self.fill_props()
+        self.changed()
+
+    def add_to_library(self, f):
+        from ..fab import flakelib
+        try:
+            row = flakelib.add_local(self.app, f, self.d)
+        except Exception as e:
+            self.app.status(f"加入資料庫失敗：{e}", "error")
+            return None
+        self.app.status(f"已加入 flake 資料庫：{row['material']} {row['size']}（⚙ 設定 → 蝕刻紀錄 的表單會同步到「Flake 資料庫」分頁）", "ok")
+        flakelib.sync_soon(self.app)
+        return row
+
+    def _props_lead(self, host, key):
+        ld = self.d["leads"][key]
+        tk.Label(host, text="引線", bg=T.CARD, fg=self.a["text"], font=T.font(10, "bold"), anchor="w").pack(fill="x")
+        pts = np.asarray(ld["pts"], float)
+        L = geom.path_length(pts)
+        tk.Label(host, text=f"接到尖端 {ld.get('tip')}　長 {L:.1f} µm　轉折 {max(0, len(pts) - 2)} 個　"
+                            f"最大轉角 {max(geom.turn_angles(pts) or [0]):.0f}°", bg=T.CARD, fg=T.MUTED, font=T.font(8),
+                 anchor="w", justify="left").pack(fill="x")
+        r = tk.Frame(host, bg=T.CARD)
+        r.pack(fill="x", pady=(4, 0))
+        tk.Label(r, text="接到", bg=T.CARD, font=T.font(9), anchor="w").pack(side="left", padx=(0, 6))
+        tv = tk.StringVar(value=ld.get("tip") or "")
+        cb = ttk.Combobox(r, textvariable=tv, values=[t["id"] for t in self.tips], state="readonly", width=10)
+        cb.pack(side="left")
+
+        def set_tip(e=None):
+            self.snapshot()
+            ld["tip"] = tv.get()
+            t = next((t for t in self.tips if t["id"] == ld["tip"]), None)
+            if t is not None:
+                land = E.landing(t, self.d["landing"]["L"], self.d["landing"]["b"])
+                ld["pts"][-1] = [float(v) for v in land[1]]
+            self.changed()
+        cb.bind("<<ComboboxSelected>>", set_tip)
+        rb = WrapRow(host, bg=T.CARD, padx=4)
+        rb.pack(fill="x", pady=(6, 0))
+        rb.add(ttk.Button(rb, text="↻ 重新繞這條", style=f"{KEY}.Ghost.TButton", command=lambda: self.reroute_one(key)))
+        rb.add(ttk.Button(rb, text="＋ 轉折點", style=f"{KEY}.Small.TButton", command=lambda: self.add_lead_vertex(key)))
+        rb.add(ttk.Button(rb, text="－ 轉折點", style=f"{KEY}.Small.TButton", command=lambda: self.remove_lead_vertex(key)))
+        rb.add(ttk.Button(rb, text="刪除路線", style=f"{KEY}.Small.TButton", command=self.delete_selected))
+        self._hint(host, "拖白色方塊移動轉折點；拖整條平移中間的點（頭尾接著 contact 和 U 形不動）。")
+
+    def add_lead_vertex(self, key):
+        ld = self.d["leads"][key]
+        pts = ld["pts"]
+        if len(pts) < 2:
+            return
+        seg = np.diff(np.asarray(pts, float), axis=0)
+        i = int(np.argmax(np.linalg.norm(seg, axis=1)))
+        self.snapshot()
+        mid = ((pts[i][0] + pts[i + 1][0]) / 2, (pts[i][1] + pts[i + 1][1]) / 2)
+        pts.insert(i + 1, [round(mid[0], 3), round(mid[1], 3)])
+        self.changed()
+        self.fill_props()
+
+    def remove_lead_vertex(self, key):
+        ld = self.d["leads"][key]
+        if len(ld["pts"]) <= 2:
+            return
+        self.snapshot()
+        turns = geom.turn_angles(ld["pts"])
+        i = 1 + int(np.argmin(turns)) if turns else 1
+        ld["pts"].pop(min(i, len(ld["pts"]) - 2))
+        self.changed()
+        self.fill_props()
+
+    def _props_free(self, host, gid):
+        g = next((g for g in self.d["free"] if g["id"] == gid), None)
+        if g is None:
+            return
+        tk.Label(host, text="自己畫的電極", bg=T.CARD, fg=self.a["text"], font=T.font(10, "bold"), anchor="w").pack(fill="x")
+        els = self.layers.electrode_layers()
+        names = [self.layers.label(e) for e in els]
+        lv = tk.StringVar(value=self.layers.label(self.layers.find(g["layer"][0], g["layer"][1]) or els[0]) if els else "")
+        cb = ttk.Combobox(host, textvariable=lv, values=names, state="readonly")
+        cb.pack(fill="x")
+
+        def set_layer(e=None):
+            self.snapshot()
+            el = els[cb.current()]
+            g["layer"] = [el["layer"], el["datatype"], el.get("name", "")]
+            self.changed()
+        cb.bind("<<ComboboxSelected>>", set_layer)
+        ttk.Button(host, text="刪除", style=f"{KEY}.Small.TButton", command=self.delete_selected).pack(anchor="w", pady=4)
+
+    # ================================================================== 全部更新
+    def refresh_all(self, keep_view=False):
+        self._fill_layout()
+        self._fill_photos()
+        self._fill_points()
+        self._sync_photos()
+        self._fill_flakes()
+        for k, v in self.taper_vars.items():
+            v.set(f"{self.d['taper'][k]:g}")
+        for k, v in self.land_vars.items():
+            v.set(f"{self.d['landing'][k]:g}")
+        self._update_tips()
+        self.fill_props()
+        self._update_name()
+        self._paint_steps()
+        self.canvas.redraw_soon()

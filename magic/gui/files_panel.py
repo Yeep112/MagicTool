@@ -37,8 +37,10 @@ class FilePanel(tk.Frame):
         head.pack(fill="x")
         row, _ = section_title(head, f"{page.inst.title} 資料", "☰", a["main"])
         row.pack(side="left")
+        from .help_cards import help_button
+        help_button(head, page.app, key).pack(side="right")
         self.count = Chip(head, "")
-        self.count.pack(side="right")
+        self.count.pack(side="right", padx=(0, 4))
 
         fr = tk.Frame(self, bg=T.CARD)
         fr.pack(fill="x", pady=(8, 4))

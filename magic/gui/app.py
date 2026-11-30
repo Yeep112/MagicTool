@@ -37,6 +37,30 @@ from .samples_page import KEY as SAMPLES
 from .samples_page import SamplePage
 from .widgets import NavBar, Paned, card, auto_wrap
 
+# 特別的頁面（不是 INSTRUMENTS 裡的機台）：key → (標題, 副標, 主色)；頁面類別第一次用到才載入（啟動比較快）
+FLAKE, AFM = "Flake", "AFM"
+SPECIAL = {SAMPLES: ("樣品", "製程紀錄", SAMPLES_COLOR), FLAKE: ("Flake 定位", "對位、電極設計", "#0891b2"),
+           AFM: ("AFM", "影像、厚度", "#b45309")}
+
+
+def page_class(key):
+    if key == SAMPLES:
+        return SamplePage
+    if key == FLAKE:
+        from .flake_page import FlakePage
+        return FlakePage
+    if key == AFM:
+        from .afm_page import AfmPage
+        return AfmPage
+    return None
+
+
+def all_keys():
+    """上面切換列的順序：製程（樣品、Flake 定位、紀錄類機台）→ 量測（AFM、其他機台）。"""
+    fab = [SAMPLES, FLAKE] + [k for k in INSTRUMENTS if INSTRUMENTS[k].source == "records"]
+    meas = [AFM] + [k for k in INSTRUMENTS if INSTRUMENTS[k].source != "records"]
+    return fab, meas
+
 VIEW_DEFAULTS = dict(size_mode="填滿視窗", fig_w=1100, fig_h=650, grid=True, font="中",
                      xlabel=12, ylabel=12, cbar=12, ticks=10, legend=8, title=11, suptitle=15,
                      suptitle_bold=True, fig_title="", style_open=False)
@@ -133,9 +157,10 @@ class App:
         self._log_lock = threading.Lock()
 
         T.set_accents(INSTRUMENTS)
-        T.ACCENTS[SAMPLES] = {**T.shades(SAMPLES_COLOR), "on": "#ffffff"}
+        for k, (_, _, col) in SPECIAL.items():
+            T.ACCENTS[k] = {**T.shades(col), "on": "#ffffff"}
         self.style = ttk.Style(root)
-        T.setup_all(self.style, list(INSTRUMENTS) + [SAMPLES])
+        T.setup_all(self.style, list(INSTRUMENTS) + list(SPECIAL))
         root.title(f"Magic Tool 實驗分析　v{__version__}")
         try:
             sw, sh = int(root.winfo_screenwidth()), int(root.winfo_screenheight())
@@ -145,7 +170,7 @@ class App:
         root.minsize(*min_window(sw, sh))           # 介面縮放（125%、150%）時最小視窗跟著放大，版面比例不變
         root.configure(bg=T.BG)
         self._build()
-        keys = [SAMPLES] + list(INSTRUMENTS)
+        keys = self.keys()
         key = self.state.get("instrument") if self.state.get("instrument") in keys else next(iter(INSTRUMENTS))
         self.switch(key)
         root.after(40, self._poll)
@@ -161,6 +186,8 @@ class App:
                 root.bind(f"<{mod}-Key-{i}>", lambda e, k=k: self.segment.select(k))
         for mod in mods:
             root.bind(f"<{mod}-Key-0>", lambda e: self.segment.select(SAMPLES))      # Ctrl+0 = 樣品
+            root.bind(f"<{mod}-Key-{len(INSTRUMENTS) + 1}>", lambda e: self.segment.select(FLAKE))
+            root.bind(f"<{mod}-Key-{len(INSTRUMENTS) + 2}>", lambda e: self.segment.select(AFM))
         if LOAD_ERRORS:
             root.after(800, self._show_load_errors)
         if open_path:
@@ -188,14 +215,20 @@ class App:
         tt.pack(side="left")
         tk.Label(tt, text="Magic Tool", bg=T.HEADER, fg=T.HEADER_TEXT, font=T.font(15, "bold")).pack(anchor="w")
         tk.Label(tt, text=f"實驗分析　v{__version__}", bg=T.HEADER, fg=T.HEADER_MUTED, font=T.font(9)).pack(anchor="w")
-        inst = {k: (k, i.title, i.sub) for k, i in INSTRUMENTS.items()}
-        fab = [(SAMPLES, "樣品", "製程紀錄")] + [inst[k] for k in INSTRUMENTS if INSTRUMENTS[k].source == "records"]
-        meas = [inst[k] for k in INSTRUMENTS if INSTRUMENTS[k].source != "records"]
-        self.segment = NavBar(h, [("製程", fab), ("量測", meas)], self.switch, bg=T.HEADER_2)
+        names = {k: (k, i.title, i.sub) for k, i in INSTRUMENTS.items()}
+        names.update({k: (k, t, sub) for k, (t, sub, _) in SPECIAL.items()})
+        fab, meas = all_keys()
+        self.segment = NavBar(h, [("製程", [names[k] for k in fab]), ("量測", [names[k] for k in meas])], self.switch,
+                              bg=T.HEADER_2)
         self.segment.pack(side="left", padx=10, pady=8)
-        ttk.Button(h, text="⚙ 設定", style="Header.TButton", command=self.open_settings).pack(side="right", padx=(6, 14))
-        ttk.Button(h, text="📂 輸出資料夾", style="Header.TButton",
-                   command=lambda: self.open_folder(S.output_root(self.settings))).pack(side="right")
+        self.set_btn = ttk.Button(h, text="⚙ 設定", style="Header.TButton", command=self.open_settings)
+        self.set_btn.pack(side="right", padx=(6, 14))
+        self.out_btn = ttk.Button(h, text="📂 輸出資料夾", style="Header.TButton",
+                                  command=lambda: self.open_folder(S.output_root(self.settings)))
+        self.out_btn.pack(side="right")
+        self.header = h
+        self._head_compact = False
+        h.bind("<Configure>", lambda e: self.root.after_idle(self._fit_header), add="+")
         self.update_btn = ttk.Button(h, text="", style="Header.TButton", command=self.check_update_manual)
 
         body = tk.Frame(self.root, bg=T.BG)
@@ -205,6 +238,11 @@ class App:
         pw = Paned(body, orient="horizontal")
         pw.pack(fill="both", expand=True)
         self.paned = pw
+        # 整頁寬的頁面（Flake 定位）放這裡；切到那一頁時把三欄收起來
+        self.full_host = tk.Frame(body, bg=T.BG)
+        self.full_host.rowconfigure(0, weight=1)
+        self.full_host.columnconfigure(0, weight=1)
+        self._full_shown = False
         hosts = []
         for size, minsize, stretch in ((T.px(290), T.px(230), False), (T.px(470), T.px(380), False),
                                        (None, T.px(420), True)):
@@ -233,10 +271,48 @@ class App:
                 self.paned.set_sash(i, pos)
 
     # ================================================================== 頁面
+    def keys(self):
+        fab, meas = all_keys()
+        return fab + meas
+
+    def _fit_header(self):
+        """視窗窄（或介面縮放）時：切換列只留標題、右上角按鈕只留圖示，不會被切掉。"""
+        h = self.header
+        try:
+            w = h.winfo_width()
+        except tk.TclError:
+            return
+        if w <= 1:
+            return
+        need = sum(c.winfo_reqwidth() for c in h.pack_slaves()) + T.px(60)
+        if not self._head_compact and need > w:
+            self._full_need = need
+            self._head_compact = True
+            self.segment.compact(True)
+            self.set_btn.configure(text="⚙")
+            self.out_btn.configure(text="📂")
+        elif self._head_compact and w >= getattr(self, "_full_need", 10 ** 6):
+            self._head_compact = False
+            self.segment.compact(False)
+            self.set_btn.configure(text="⚙ 設定")
+            self.out_btn.configure(text="📂 輸出資料夾")
+
+    def _show_full(self, on):
+        if on == self._full_shown:
+            return
+        self._full_shown = on
+        if on:
+            self.paned.pack_forget()
+            self.full_host.pack(fill="both", expand=True)
+        else:
+            self.full_host.pack_forget()
+            self.paned.pack(fill="both", expand=True)
+
     def page(self, key):
         p = self.pages.get(key)
         if p is None:
-            p = SamplePage(self) if key == SAMPLES else Page(self, INSTRUMENTS[key], self.analyses.get(key, []))
+            cls = page_class(key)
+            p = cls(self) if cls is not None else Page(self, INSTRUMENTS[key], self.analyses.get(key, []))
             self.pages[key] = p
             # （試過四頁疊在一起用 tkraise 切換：Windows 會連被蓋住的頁面一起重畫，反而慢一倍，所以不用）
             for f in p.frames():
@@ -253,6 +329,7 @@ class App:
         if new is self.current:
             return
         old = self.current
+        self._show_full(bool(getattr(new, "full", False)))
         for f in new.frames():
             f.grid()
         if old is not None:
@@ -311,7 +388,7 @@ class App:
         """啟動後在空檔把其他機台的頁面先建好，之後切換不用等。"""
         if self.dead:
             return
-        for key in list(INSTRUMENTS) + [SAMPLES]:
+        for key in list(INSTRUMENTS) + [k for k in self.keys() if k not in INSTRUMENTS]:
             if key not in self.pages:
                 self.page(key)
                 self.root.after(120, self._prebuild)
@@ -498,14 +575,31 @@ class App:
             self.pages[key].data.set_folder(path)
             return
         if os.path.isfile(path):
-            if path.lower().endswith(".csv") and "etch" in os.path.basename(path).lower():
+            low = path.lower()
+            if low.endswith(".csv") and "etch" in os.path.basename(path).lower():
                 self.segment.select("Etching")
+                return
+            if low.endswith((".tif", ".tiff", ".gwy")):
+                self.segment.select(AFM)
+                self.pages[AFM].set_folder(os.path.dirname(path), select=path)
+                return
+            if low.endswith(".flake.json"):
+                self.segment.select(FLAKE)
+                self.pages[FLAKE].open_design(path)
                 return
             kind = detect(path)
             cur = self.current.key if self.current and self.current.key in ("PPMS", "SQUID", "Raman") else "PPMS"
             key = kind if kind in INSTRUMENTS and INSTRUMENTS[kind].source == "files" else ("PPMS" if kind == "QD" else cur)
             self.segment.select(key)
             self.pages[key].data.set_folder(os.path.dirname(path), select=[path])
+
+    def open_flake(self, sample=None):
+        """樣品頁的「🔬 Flake 定位」：切到 Flake 定位頁、選好樣品（有設計檔就打開）。"""
+        self.segment.select(FLAKE)
+        pg = self.page(FLAKE)
+        if sample is not None:
+            pg.open_for_sample(sample)
+        return pg
 
     def open_demo(self):
         """產生範例資料（合成資料，不是真實量測）並開啟，給第一次使用的人試用。"""

@@ -1,0 +1,315 @@
+"""Flake 定位頁的畫布：設計圖座標（µm，y 向上），可以放大縮小、平移，OM 照片依對位疊在下面。
+
+‧ 滾輪：以游標為中心縮放；中鍵或右鍵拖曳：平移（「✋ 平移」工具時左鍵也可以）
+‧ 圖層：draw_layers 由頁面提供（每次重畫時呼叫），畫布只負責座標轉換、照片、把手、游標座標
+‧ 放大鏡：點對位點時，左上角顯示游標附近放大 8 倍的照片與十字線
+"""
+from __future__ import annotations
+
+import math
+import tkinter as tk
+
+import numpy as np
+
+from . import theme as T
+
+
+def lighten(c, t):
+    return T.mix_color("#ffffff", c, t)
+
+
+class LayoutCanvas(tk.Frame):
+    def __init__(self, parent, on_click=None, on_drag=None, on_release=None, on_motion=None, on_double=None,
+                 bg="#f7f8fb"):
+        super().__init__(parent, bg=bg)
+        self.cv = tk.Canvas(self, bg=bg, highlightthickness=0, bd=0, cursor="crosshair")
+        self.cv.pack(fill="both", expand=True)
+        self.s = 1.0                 # pixel / µm
+        self.ox = 0.0
+        self.oy = 0.0
+        self.bg = bg
+        self.photos = []             # [{img (PIL), aff (Affine pixel→µm), visible, alpha}]
+        self.layers_fn = None        # fn(canvas) → 畫設計圖
+        self.overlay_fn = None       # fn(canvas) → 畫把手、選取框
+        self.on_click, self.on_drag, self.on_release = on_click, on_drag, on_release
+        self.on_motion, self.on_double = on_motion, on_double
+        self._tk_imgs = []
+        self._job = None
+        self._pan = None
+        self._loupe = None
+        self.loupe_on = False
+        self.pan_tool = False
+        self.coord_var = tk.StringVar(value="")
+        self._fitted = False
+        cv = self.cv
+        cv.bind("<Configure>", lambda e: self.redraw_soon())
+        cv.bind("<ButtonPress-1>", self._b1)
+        cv.bind("<B1-Motion>", self._b1m)
+        cv.bind("<ButtonRelease-1>", self._b1r)
+        cv.bind("<Double-Button-1>", self._dbl)
+        for b in ("2", "3"):
+            cv.bind(f"<ButtonPress-{b}>", self._pan_start)
+            cv.bind(f"<B{b}-Motion>", self._pan_move)
+            cv.bind(f"<ButtonRelease-{b}>", self._pan_end)
+        cv.bind("<Motion>", self._motion)
+        cv.bind("<Leave>", lambda e: self._hide_loupe())
+        cv.bind("<MouseWheel>", self._wheel)
+        cv.bind("<Button-4>", lambda e: self.zoom_at(e.x, e.y, 1.25))
+        cv.bind("<Button-5>", lambda e: self.zoom_at(e.x, e.y, 0.8))
+
+    # ------------------------------------------------------------------ 座標
+    def w2s(self, x, y):
+        return self.ox + x * self.s, self.oy - y * self.s
+
+    def s2w(self, u, v):
+        return (u - self.ox) / self.s, (self.oy - v) / self.s
+
+    def pts2s(self, pts):
+        a = np.asarray(pts, float).reshape(-1, 2)
+        out = np.empty_like(a)
+        out[:, 0] = self.ox + a[:, 0] * self.s
+        out[:, 1] = self.oy - a[:, 1] * self.s
+        return out
+
+    def view_box(self):
+        w, h = max(self.cv.winfo_width(), 2), max(self.cv.winfo_height(), 2)
+        x0, y1 = self.s2w(0, 0)
+        x1, y0 = self.s2w(w, h)
+        return x0, y0, x1, y1
+
+    def size(self):
+        return max(self.cv.winfo_width(), 2), max(self.cv.winfo_height(), 2)
+
+    def fit(self, box, margin=0.08):
+        """讓 (x0, y0, x1, y1) 整個看得到。"""
+        if not box:
+            return
+        x0, y0, x1, y1 = box
+        w, h = self.size()
+        bw, bh = max(x1 - x0, 1e-3), max(y1 - y0, 1e-3)
+        self.s = min(w / bw, h / bh) * (1 - 2 * margin)
+        cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+        self.ox = w / 2 - cx * self.s
+        self.oy = h / 2 + cy * self.s
+        self._fitted = True
+        self.redraw()
+
+    def center_on(self, x, y, scale=None):
+        if scale:
+            self.s = scale
+        w, h = self.size()
+        self.ox = w / 2 - x * self.s
+        self.oy = h / 2 + y * self.s
+        self.redraw()
+
+    def zoom_at(self, u, v, f):
+        x, y = self.s2w(u, v)
+        self.s = min(max(self.s * f, 1e-4), 2e4)
+        self.ox = u - x * self.s
+        self.oy = v + y * self.s
+        self.redraw_soon(8)
+
+    def _wheel(self, e):
+        d = getattr(e, "delta", 0)
+        if not d:
+            return
+        steps = d / 120.0 if abs(d) >= 120 else (1 if d > 0 else -1) * 0.5
+        self.zoom_at(e.x, e.y, 1.2 ** steps)
+
+    def _pan_start(self, e):
+        self._pan = (e.x, e.y, self.ox, self.oy)
+        self.cv.configure(cursor="fleur")
+
+    def _pan_move(self, e):
+        if self._pan:
+            x, y, ox, oy = self._pan
+            self.ox = ox + (e.x - x)
+            self.oy = oy + (e.y - y)
+            self.redraw_soon(8)
+
+    def _pan_end(self, e):
+        self._pan = None
+        self.cv.configure(cursor="fleur" if self.pan_tool else "crosshair")
+
+    # ------------------------------------------------------------------ 滑鼠
+    def _b1(self, e):
+        self.cv.focus_set()
+        if self.pan_tool:
+            return self._pan_start(e)
+        if self.on_click:
+            self.on_click(e, *self.s2w(e.x, e.y))
+
+    def _b1m(self, e):
+        if self.pan_tool:
+            return self._pan_move(e)
+        if self.on_drag:
+            self.on_drag(e, *self.s2w(e.x, e.y))
+
+    def _b1r(self, e):
+        if self.pan_tool:
+            return self._pan_end(e)
+        if self.on_release:
+            self.on_release(e, *self.s2w(e.x, e.y))
+
+    def _dbl(self, e):
+        if self.on_double and not self.pan_tool:
+            self.on_double(e, *self.s2w(e.x, e.y))
+
+    def _motion(self, e):
+        x, y = self.s2w(e.x, e.y)
+        self.coord_var.set(f"x {x:,.3f}　y {y:,.3f} µm")
+        if self.on_motion:
+            self.on_motion(e, x, y)
+        if self.loupe_on:
+            self._show_loupe(e.x, e.y)
+
+    # ------------------------------------------------------------------ 畫
+    def redraw_soon(self, ms=15):
+        if self._job is None:
+            self._job = self.after(ms, self.redraw)
+
+    def redraw(self):
+        if self._job is not None:
+            try:
+                self.after_cancel(self._job)
+            except tk.TclError:
+                pass
+        self._job = None
+        cv = self.cv
+        cv.delete("all")
+        self._tk_imgs = []
+        self._loupe = None
+        try:
+            self._draw_photos()
+        except Exception:
+            pass
+        if self.layers_fn:
+            self.layers_fn(self)
+        if self.overlay_fn:
+            self.overlay_fn(self)
+        self._draw_scalebar()
+
+    def _draw_photos(self):
+        from PIL import Image, ImageTk
+        w, h = self.size()
+        for ph in self.photos:
+            if not ph.get("visible", True) or ph.get("img") is None or ph.get("aff") is None:
+                continue
+            img = ph["img"]
+            inv = ph["aff"].inverse()
+            # 畫面 (u, v) → 設計圖 → 照片 pixel
+            # x = (u - ox)/s、y = (oy - v)/s；px = inv @ [x, y, 1]
+            M = inv.M
+            a = M[0, 0] / self.s
+            b = -M[0, 1] / self.s
+            c = M[0, 0] * (-self.ox / self.s) + M[0, 1] * (self.oy / self.s) + M[0, 2]
+            d = M[1, 0] / self.s
+            e = -M[1, 1] / self.s
+            f = M[1, 0] * (-self.ox / self.s) + M[1, 1] * (self.oy / self.s) + M[1, 2]
+            # 只畫照片範圍內的那一塊（照片很大、放大很多時比較快）
+            corners = ph["aff"](np.array([(0, 0), (img.width, 0), (0, img.height), (img.width, img.height)], float))
+            sc = self.pts2s(corners)
+            u0, v0 = max(0, int(sc[:, 0].min())), max(0, int(sc[:, 1].min()))
+            u1, v1 = min(w, int(math.ceil(sc[:, 0].max()))), min(h, int(math.ceil(sc[:, 1].max())))
+            if u1 - u0 < 2 or v1 - v0 < 2:
+                continue
+            c2 = c + a * u0 + b * v0
+            f2 = f + d * u0 + e * v0
+            px_per_screen = math.hypot(a, d)
+            resample = Image.NEAREST if px_per_screen < 0.5 else Image.BILINEAR
+            src = ph.get("rgba")
+            if src is None:
+                src = img.convert("RGBA")
+                ph["rgba"] = src
+            out = src.transform((u1 - u0, v1 - v0), Image.AFFINE, (a, b, c2, d, e, f2), resample=resample)
+            alpha = float(ph.get("alpha", 1.0))
+            if alpha < 0.999:
+                r, g, bb, al = out.split()
+                al = al.point(lambda v, k=alpha: int(v * k))
+                out = Image.merge("RGBA", (r, g, bb, al))
+            tkimg = ImageTk.PhotoImage(out)
+            self._tk_imgs.append(tkimg)
+            self.cv.create_image(u0, v0, image=tkimg, anchor="nw", tags=("photo",))
+
+    def _draw_scalebar(self):
+        w, h = self.size()
+        target = w / 6 / self.s           # µm
+        if target <= 0:
+            return
+        e = 10 ** math.floor(math.log10(target))
+        for m in (1, 2, 5, 10):
+            if m * e >= target:
+                L = m * e
+                break
+        px = L * self.s
+        x1, y = w - 18, h - 18
+        x0 = x1 - px
+        self.cv.create_rectangle(x0 - 6, y - 18, x1 + 6, y + 6, fill="#ffffff", outline="", stipple="")
+        self.cv.create_line(x0, y, x1, y, fill="#111827", width=3)
+        txt = f"{L:g} µm" if L >= 1 else f"{L * 1000:g} nm"
+        self.cv.create_text((x0 + x1) / 2, y - 9, text=txt, fill="#111827", font=T.font(8, "bold"))
+
+    # ------------------------------------------------------------------ 畫圖小工具（給頁面用）
+    def poly(self, pts, fill="", outline="#333", width=1, tags=(), dash=None, closed=True):
+        if pts is None or len(pts) < 2:
+            return None
+        sp = self.pts2s(pts)
+        flat = sp.ravel().tolist()
+        if closed and len(pts) >= 3:
+            return self.cv.create_polygon(flat, fill=fill, outline=outline, width=width, tags=tags,
+                                          dash=dash or "")
+        return self.cv.create_line(flat, fill=outline, width=width, tags=tags, dash=dash or "")
+
+    def visible(self, box, pad=0.0):
+        x0, y0, x1, y1 = self.view_box()
+        return not (box[2] < x0 - pad or box[0] > x1 + pad or box[3] < y0 - pad or box[1] > y1 + pad)
+
+    def handle(self, x, y, r=5, fill="#ffffff", outline="#111827", shape="square", tags=()):
+        u, v = self.w2s(x, y)
+        if shape == "circle":
+            return self.cv.create_oval(u - r, v - r, u + r, v + r, fill=fill, outline=outline, width=1.5, tags=tags)
+        return self.cv.create_rectangle(u - r, v - r, u + r, v + r, fill=fill, outline=outline, width=1.5, tags=tags)
+
+    def text(self, x, y, s, color="#111827", size=8, anchor="center", tags=()):
+        u, v = self.w2s(x, y)
+        return self.cv.create_text(u, v, text=s, fill=color, font=T.font(size, "bold"), anchor=anchor, tags=tags)
+
+    def cross(self, x, y, r=8, color="#dc2626", label=None):
+        u, v = self.w2s(x, y)
+        self.cv.create_line(u - r, v, u + r, v, fill=color, width=2)
+        self.cv.create_line(u, v - r, u, v + r, fill=color, width=2)
+        self.cv.create_oval(u - r * 0.6, v - r * 0.6, u + r * 0.6, v + r * 0.6, outline=color, width=1)
+        if label:
+            self.cv.create_text(u + r + 3, v - r, text=label, fill=color, anchor="w", font=T.font(9, "bold"))
+
+    # ------------------------------------------------------------------ 放大鏡
+    def _hide_loupe(self):
+        self.cv.delete("loupe")
+
+    def _show_loupe(self, u, v, size=170, zoom=8):
+        self.cv.delete("loupe")
+        ph = next((p for p in self.photos[::-1] if p.get("visible", True) and p.get("img") is not None
+                   and p.get("aff") is not None), None)
+        if ph is None:
+            return
+        from PIL import Image, ImageTk
+        x, y = self.s2w(u, v)
+        px, py = ph["aff"].inverse()(np.array([x, y]))
+        half = size / zoom / 2
+        img = ph["img"]
+        box = (int(px - half), int(py - half), int(px + half) + 1, int(py + half) + 1)
+        crop = img.crop(box).resize((size, size), Image.NEAREST)
+        tkimg = ImageTk.PhotoImage(crop)
+        self._loupe = tkimg
+        w, h = self.size()
+        lx = 12 if u > size + 40 or v > size + 40 else w - size - 12
+        ly = 12
+        self.cv.create_rectangle(lx - 3, ly - 3, lx + size + 3, ly + size + 22, fill="#111827", outline="", tags="loupe")
+        self.cv.create_image(lx, ly, image=tkimg, anchor="nw", tags="loupe")
+        sz = crop.size[0] / max(box[2] - box[0], 1)       # 實際放大倍率
+        cx = lx + (px - box[0]) * sz                     # 十字線對到游標所在的位置（含小數）
+        cy = ly + (py - box[1]) * sz
+        self.cv.create_line(lx, cy, lx + size, cy, fill="#ef4444", tags="loupe")
+        self.cv.create_line(cx, ly, cx, ly + size, fill="#ef4444", tags="loupe")
+        self.cv.create_text(lx + 4, ly + size + 11, text=f"pixel ({px:.1f}, {py:.1f})　放大 ×{zoom}",
+                            fill="#ffffff", anchor="w", font=T.font(8), tags="loupe")

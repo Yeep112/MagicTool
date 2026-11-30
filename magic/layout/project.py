@@ -40,8 +40,7 @@ def new_design(name="flake 設計"):
                      "include_field": True},
         "stage": {"corner": [0.0, 0.0], "sample": [0.0, 0.0], "unit": "µm", "flip_x": False, "flip_y": False,
                   "swap": False, "text": ""},
-        "om": {"path": "", "points": [], "affine": None, "extra": None, "scalebar": None, "size": None},
-        "om_low": [],                      # 低倍率照片（各自三點對位，找外面的 flake 用）
+        "photos": [],                      # OM 照片（各自三點對位；低倍率的可以拿來找外面的 flake）
         "flakes": [],
         "arrays": [],
         "leads": {},
@@ -216,19 +215,40 @@ def wafer_shape(d):
 # ---------------------------------------------------------------------------
 # 對位
 # ---------------------------------------------------------------------------
-def om_affine(om):
-    if om.get("affine"):
-        return Affine(om["affine"])
+def new_photo(path, name=""):
+    return {"id": E.new_id("p"), "name": name or os.path.splitext(os.path.basename(path))[0], "path": path,
+            "points": [{"px": None, "um": None} for _ in range(4)], "affine": None, "scalebar": None,
+            "visible": True, "alpha": 1.0, "size": None}
+
+
+def photo_affine(ph):
+    if ph.get("affine"):
+        return Affine(ph["affine"])
     return None
 
 
-def solve_om(om):
-    pts = [p for p in om.get("points", []) if p.get("px") is not None and p.get("um") is not None]
+def solve_photo(ph):
+    """前三個點（都填好）→ 仿射轉換；第四個點是檢查用的。"""
+    pts = [p for p in ph.get("points", [])[:3] if p.get("px") is not None and p.get("um") is not None]
     if len(pts) < 3:
         return None
     aff = Affine.solve([p["px"] for p in pts], [p["um"] for p in pts])
-    om["affine"] = aff.to_list()
+    ph["affine"] = aff.to_list()
     return aff
+
+
+def photo_checks(ph):
+    from .affine import checks
+    aff = photo_affine(ph)
+    if aff is None:
+        return []
+    pts = ph.get("points", [])
+    extra = None
+    if len(pts) > 3 and pts[3].get("px") is not None and pts[3].get("um") is not None:
+        extra = (pts[3]["px"], pts[3]["um"])
+    sb = ph.get("scalebar")
+    scalebar = ((sb["p1"], sb["p2"]), float(sb["len"])) if sb and sb.get("p1") and sb.get("p2") and sb.get("len") else None
+    return checks(aff, extra=extra, scalebar=scalebar)
 
 
 # ---------------------------------------------------------------------------

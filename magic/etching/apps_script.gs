@@ -1,5 +1,5 @@
 /**
- * Magic Tool ↔ Google Sheet（蝕刻紀錄、樣品試算表）寫入程式　version 2
+ * Magic Tool ↔ Google Sheet（蝕刻紀錄、樣品試算表、Flake 資料庫）寫入程式　version 3
  *
  * 裝法（只要做一次，試算表的擁有者做就好）：
  *   1. 打開試算表 → 擴充功能 → Apps Script → 把原本的程式全部刪掉，貼上這整份 → 💾 儲存
@@ -16,7 +16,7 @@
  *   ‧ 只寫 Magic Tool 指定的格子；其他欄位、公式、格式都不動
  *   ‧ 改了這份程式以後：部署 → 管理部署作業 → ✎ → 版本選「新版本」→ 部署（網址不變）
  */
-var VERSION = 2;
+var VERSION = 3;
 var HISTORY_SHEET = 'MagicTool 修改紀錄';
 
 function setupToken() {
@@ -68,7 +68,7 @@ function doPost(e) {
 
 function handle_(req) {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
-  var sh = pickSheet_(ss, req.sheet, req.gid);
+  var sh = pickSheet_(ss, req.sheet, req.gid, req.create);
   var act = req.action;
   var out = {ok: true, title: ss.getName(), sheet: sh.getName(), version: VERSION};
   if (act === 'ping' || act === 'read') {
@@ -104,9 +104,10 @@ function handle_(req) {
   return out;
 }
 
-function pickSheet_(ss, name, gid) {
+function pickSheet_(ss, name, gid, create) {
   if (name) {
     var s = ss.getSheetByName(name);
+    if (!s && create) s = ss.insertSheet(name);       // 例如「Flake 資料庫」分頁：第一次寫入時自動新增
     if (!s) throw new Error('找不到工作表「' + name + '」');
     return s;
   }

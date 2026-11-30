@@ -38,8 +38,10 @@ class RecordsPanel(tk.Frame):
         head.pack(fill="x")
         row, _ = section_title(head, "蝕刻紀錄", "☰", a["main"])
         row.pack(side="left")
+        from .help_cards import help_button
+        help_button(head, page.app, key).pack(side="right")
         self.count = Chip(head, "")
-        self.count.pack(side="right")
+        self.count.pack(side="right", padx=(0, 4))
 
         bar = WrapRow(self, bg=T.CARD, padx=6)                     # 欄位窄的時候自動換行（按鈕不會被擠扁）
         bar.pack(fill="x", pady=(8, 4))
