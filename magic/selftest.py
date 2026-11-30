@@ -1567,6 +1567,7 @@ def pg_roles():
 
 def _gui_afm(app, root, pump):
     """v0.10 AFM：讀 Park TIFF → 校正 → profile / 台階、直方圖厚度 → 寫入樣品、送到蝕刻精靈、匯出。"""
+    import numpy as np
     from .afm import io as AIO
     from .gui import afm_page as AP
     from .testdata import TRUTH, afm_flake
@@ -1647,6 +1648,59 @@ def _gui_afm(app, root, pump):
     assert "平台框選" in pg.thickness()[1]
     pg.undo_box()
     assert len(pg.boxes) == 2 and not pg.result["boxes"]["ok"]
+    pg.meas_var.set("line")
+    pg._meas_changed()
+    # 平行線：5 條，每條一個值 → 平均 ± 標準差
+    pg.nlines.set(5)
+    pg.measure()
+    res = pg.result
+    assert len(res.get("multi") or []) == 5 and len(res["multi_h"]) == 5, res.get("multi_h")
+    assert abs(np.mean(res["multi_h"]) - TRUTH["afm_h"]) < 1.0 and np.std(res["multi_h"]) < 0.6, res["multi_h"]
+    assert "平行線" in pg.thickness()[1] and "5 條平行線" in pg.res_small.cget("text")
+    pg.nlines.set(1)
+    pg.measure()
+    assert "multi" not in pg.result
+    # 三點校正：預設三點、表格、拖十字
+    pg.vars["rows"][0].set(dict(AP.ROWS)["none"])
+    pg.vars["level"][0].set(dict(AP.LEVELS)["three"])
+    pg._combo_changed("level")
+    root.update()
+    assert len(pg.three) == 3 and pg.three_frame.winfo_manager() == "pack", pg.three
+    assert "三點校正" in pg.log_lab.cget("text")
+    after = [float(r[3].cget("text")) for r in pg.three_rows]
+    assert np.ptp(after) < 0.02, after                   # 校正後三點一樣高
+    c, r = pg.three[0]
+    sx, sy = pg._screen(c, r)
+    pg._press_ev(_MplEv(pg.ax_img, c * pg.img.dx, r * pg.img.dy, sx, sy))
+    assert pg._grab == ("three", 0), pg._grab
+    c2, r2 = c + 3, r + 2
+    sx2, sy2 = pg._screen(c2, r2)
+    pg._move_ev(_MplEv(pg.ax_img, c2 * pg.img.dx, r2 * pg.img.dy, sx2, sy2))
+    pg._release_ev(_MplEv(pg.ax_img, c2 * pg.img.dx, r2 * pg.img.dy, sx2, sy2))
+    assert abs(pg.three[0][0] - c2) < 1e-6 and abs(float(pg.three_rows[0][0].get()) - c2 * pg.img.dx) < 2e-3
+    after = [float(r_[3].cget("text")) for r_ in pg.three_rows]
+    assert np.ptp(after) < 0.02, after
+    pg.three_r.set(3)
+    pg.reprocess()
+    assert np.ptp([float(r_[3].cget("text")) for r_ in pg.three_rows]) < 0.02
+    assert abs(pg.thickness()[0] - TRUTH["afm_h"]) < 1.0
+    pg.vars["level"][0].set(dict(AP.LEVELS)["plane"])
+    pg.vars["rows"][0].set(dict(AP.ROWS)["median"])
+    pg._combo_changed("level")
+    assert pg.three_frame.winfo_manager() == ""
+    # 厚度分布圖
+    pg.meas_var.set("map")
+    pg._meas_changed()
+    mp = pg.result["map"]
+    assert mp["ok"] and abs(mp["mean"] - TRUTH["afm_h"]) < 0.8, mp.get("reason") or mp["mean"]
+    for key in ("max", "min", "avg"):
+        cc, rr = mp["pos"][key]
+        assert pg.mask[int(rr), int(cc)], key
+    assert "最厚" in pg.res_small.cget("text") and "厚度分布" in pg.thickness()[1]
+    pg.map_region.set(AP.MAP_REGIONS[2])
+    pg.measure()
+    assert not pg.result["map"]["ok"] and "紅框" in pg.res_warn.cget("text")
+    pg.map_region.set(AP.MAP_REGIONS[0])
     pg.meas_var.set("line")
     pg._meas_changed()
     # 手動改校正方法

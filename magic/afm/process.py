@@ -13,7 +13,8 @@ from scipy import ndimage
 
 DEFAULTS = {
     "level": "plane",          # none / plane / poly2 / poly3 / three / ring（flake 周圍的基板擬合平面）
-    "three": None,             # 三點校正：[(col, row), ...]（pixel）
+    "three": None,             # 三點校正：[(col, row), ...]（pixel 的 index）
+    "three_r": 1,              # 三點校正每一點的平均半徑（pixel，和 Gwyddion 的 averaging radius 一樣）
     "rows": "median",          # none / median / mean / poly1 / mdiff
     "mask": "auto",            # none / auto / manual
     "mask_thr": None,          # 手動門檻（nm，高於這個 = flake）
@@ -68,10 +69,11 @@ def poly_level(z, order=1, use=None):
     return z - A @ coef, coef
 
 
-def three_point(z, pts):
-    """三點校正：三個點（col, row）定義的平面拿掉。"""
+def three_point(z, pts, radius=1):
+    """三點校正（和 Gwyddion 的 Three Point Level 一樣）：每一點取半徑 radius pixel 內的平均，
+    三點定義的平面拿掉 → 校正後三點一樣高。pts：[(col, row)]（pixel 的 index，可以有小數）。"""
     z = np.asarray(z, float)
-    P = np.array([(c, r, _local(z, c, r)) for c, r in pts[:3]], float)
+    P = np.array([(c, r, point_value(z, c, r, radius)) for c, r in pts[:3]], float)
     M = np.c_[P[:, :2], np.ones(3)]
     if abs(np.linalg.det(M)) < 1e-9:
         raise ValueError("三個點不能在同一直線上")
@@ -81,10 +83,25 @@ def three_point(z, pts):
     return z - (a * xx + b * yy + c)
 
 
+def point_value(z, c, r, radius=1):
+    """(c, r) 附近半徑 radius pixel（圓形）內的平均；radius 0 = 那一個 pixel。"""
+    z = np.asarray(z, float)
+    ny, nx = z.shape
+    rad = max(0.0, float(radius))
+    k = int(np.ceil(rad))
+    ci, ri = int(round(c)), int(round(r))
+    r0, r1 = max(0, ri - k), min(ny, ri + k + 1)
+    c0, c1 = max(0, ci - k), min(nx, ci + k + 1)
+    if r0 >= r1 or c0 >= c1:
+        return float("nan")
+    yy, xx = np.mgrid[r0:r1, c0:c1]
+    m = (xx - ci) ** 2 + (yy - ri) ** 2 <= rad * rad + 1e-9
+    v = z[r0:r1, c0:c1][m]
+    return float(np.nanmean(v)) if v.size else float("nan")
+
+
 def _local(z, c, r, k=2):
-    c, r = int(round(c)), int(round(r))
-    sl = z[max(0, r - k):r + k + 1, max(0, c - k):c + k + 1]
-    return float(np.nanmedian(sl))
+    return point_value(z, c, r, k)
 
 
 def align_rows(z, method="median", use=None):
@@ -191,7 +208,7 @@ def process(z, params=None, info=None):
                 use = ring
         cur = z0.copy()
         if p["level"] == "three" and p.get("three") and len(p["three"]) >= 3:
-            cur = three_point(cur, p["three"])
+            cur = three_point(cur, p["three"], p.get("three_r", 1))
         elif order:
             cur, coef = poly_level(cur, order, use)
         before = cur

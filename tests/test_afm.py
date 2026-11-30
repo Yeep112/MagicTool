@@ -188,3 +188,53 @@ def test_partner(tmp_path):
     assert io.partner_path(str(a)) is None
     b.write_bytes(b"x")
     assert io.partner_path(str(a)) == str(b) and io.partner_path(str(b)) == str(a)
+
+
+# ---------------------------------------------------------------------------
+# v0.10.2：厚度分布圖、平行線、三點校正的平均半徑
+# ---------------------------------------------------------------------------
+def test_thickness_map_wedge():
+    n = 140
+    yy, xx = np.mgrid[:n, :n]
+    flake = (xx >= 40) & (xx < 100) & (yy >= 40) & (yy < 100)
+    wedge = 10 + 10 * (xx - 40) / 60.0                       # 左邊 10 nm → 右邊 20 nm
+    z = 0.2 * xx - 0.1 * yy + wedge * flake + np.random.default_rng(2).normal(0, 0.2, (n, n))
+    z[70, 70] += 30                                          # 一顆灰塵（平滑後不應該被當成最厚）
+    r = measure.thickness_map(z, flake, erode=2, smooth=1.5, dx=0.1, dy=0.1)
+    assert r["ok"] and r["src"] == "flake 周圍一圈"
+    assert abs(r["slope_x"] - 2.0) < 0.05 and abs(r["slope_y"] + 1.0) < 0.05
+    assert abs(r["mean"] - 15.0) < 0.3, r["mean"]
+    assert abs(r["tmax"] - 20.0) < 0.7 and abs(r["tmin"] - 10.0) < 0.7, (r["tmax"], r["tmin"])
+    assert r["pos"]["max"][0] > 90 and r["pos"]["min"][0] < 50          # 最厚在右邊、最薄在左邊（col）
+    assert abs(r["pos"]["avg"][0] - 70) < 4                              # 平均的位置在中間
+    assert abs(r["area"] - (56 * 56) * 0.01) < 1.0
+    sub = (xx < 30) | (xx > 110)
+    r2 = measure.thickness_map(z, flake, sub=sub, dx=0.1, dy=0.1)
+    assert r2["ok"] and r2["src"] == "基板框" and abs(r2["mean"] - 15.0) < 0.3
+    big, others = measure.largest(flake | ((xx < 5) & (yy < 5)))
+    assert big.sum() == flake.sum() and others.sum() == 25
+
+
+def test_parallel_lines():
+    lines = measure.parallel_lines(((10, 50), (90, 50)), 5, 4, (100, 100))
+    assert len(lines) == 5
+    rows = sorted(l[0][1] for _, l in lines)
+    assert np.allclose(rows, [42, 46, 50, 54, 58])
+    assert len(measure.parallel_lines(((10, 2), (90, 2)), 5, 4, (100, 100))) == 3     # 超出影像的不要
+
+
+def test_three_point_radius():
+    n = 60
+    yy, xx = np.mgrid[:n, :n]
+    rng = np.random.default_rng(5)
+    z = 0.3 * xx + 0.1 * yy + rng.normal(0, 1.0, (n, n))
+    pts = [(5, 5), (50, 8), (10, 50)]
+    errs = {}
+    for r in (0, 3):
+        out = process.three_point(z, pts, r)
+        errs[r] = np.std(out - (out.mean()))
+        vals = [process.point_value(out, c, rr, r) for c, rr in pts]
+        assert np.ptp(vals) < 1e-9                                          # 校正後三點一樣高
+    assert errs[3] < errs[0]                                                # 平均半徑大 → 雜訊影響小
+    assert process.point_value(np.arange(9.0).reshape(3, 3), 1, 1, 0) == 4.0
+    assert abs(process.point_value(np.arange(9.0).reshape(3, 3), 1, 1, 1) - 4.0) < 1e-12

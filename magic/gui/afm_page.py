@@ -16,6 +16,7 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
 import numpy as np
+from scipy import ndimage
 
 from ..afm import io as AIO
 from ..afm import measure as M
@@ -34,6 +35,8 @@ ROWS = [("median", "中位數"), ("mean", "平均"), ("poly1", "一次多項式"
 MASKS = [("auto", "自動（Otsu）"), ("manual", "手動門檻"), ("none", "不用遮罩")]
 ZEROS = [("substrate", "基板 = 0"), ("min", "最低點 = 0"), ("mean", "平均 = 0"), ("none", "不動")]
 STEP_METHODS = [("baseline", "兩側基板拉成水平（推薦）"), ("common", "兩個平台 + 共同斜率"), ("manual", "自己選範圍")]
+MAP_REGIONS = ["遮罩裡最大的一片", "遮罩裡全部", "平台框選的紅框"]
+MAP_SUBS = ["flake 周圍一圈（自動）", "平台框選的藍框"]
 
 
 class _NoFigure:
@@ -178,8 +181,37 @@ class AfmPage:
         row2.pack(fill="x")
         self.vars = {}
         self._combo(b, "平面校正", "level", LEVELS)
-        self.three_btn = ttk.Button(b, text="在影像上點三點", style=f"{KEY}.Small.TButton", command=self.start_three)
-        self.three_btn.pack(anchor="w", padx=(T.px(86), 0))
+        self.three_host = tk.Frame(b, bg=T.CARD)
+        self.three_host.pack(fill="x")
+        tf = self.three_frame = tk.Frame(self.three_host, bg=T.SUBTLE, padx=8, pady=6)
+        tr = WrapRow(tf, bg=T.SUBTLE, padx=4)
+        tr.pack(fill="x")
+        tr.add(tk.Label(tr, text="平均半徑", bg=T.SUBTLE, font=T.font(9)))
+        self.three_r = tk.IntVar(value=int(self.params.get("three_r", 1)))
+        tr.add(ttk.Spinbox(tr, from_=0, to=15, textvariable=self.three_r, width=4, command=self.reprocess))
+        tr.add(tk.Label(tr, text="pixel", bg=T.SUBTLE, fg=T.MUTED, font=T.font(9)))
+        self.three_btn = tr.add(ttk.Button(tr, text="重新點三點", style=f"{KEY}.Small.TButton", command=self.start_three))
+        tg = tk.Frame(tf, bg=T.SUBTLE)
+        tg.pack(fill="x", pady=(4, 0))
+        for j, t in enumerate(("", "x µm", "y µm", "高度", "校正後")):
+            tk.Label(tg, text=t, bg=T.SUBTLE, fg=T.MUTED, font=T.font(8)).grid(row=0, column=j, sticky="w", padx=(0, 4))
+        self.three_rows = []
+        for i in range(3):
+            tk.Label(tg, text=f"{i + 1}", bg=T.SUBTLE, fg="#15803d", font=T.font(9, "bold")).grid(row=i + 1, column=0,
+                                                                                                 sticky="w", padx=(0, 4))
+            vx, vy = tk.StringVar(), tk.StringVar()
+            for j, v in ((1, vx), (2, vy)):
+                e = ttk.Entry(tg, textvariable=v, width=7)
+                e.grid(row=i + 1, column=j, sticky="w", padx=(0, 4), pady=1)
+                e.bind("<Return>", lambda ev: self._read_three())
+                e.bind("<FocusOut>", lambda ev: self._read_three())
+            la = tk.Label(tg, text="—", bg=T.SUBTLE, fg=T.TEXT, font=T.font(9))
+            la.grid(row=i + 1, column=3, sticky="w", padx=(0, 4))
+            lb = tk.Label(tg, text="—", bg=T.SUBTLE, fg=T.TEXT, font=T.font(9))
+            lb.grid(row=i + 1, column=4, sticky="w")
+            self.three_rows.append((vx, vy, la, lb))
+        self._hint(tf, "像 Gwyddion 的 Three Point Level：在影像上拖綠色十字移動（或打座標），每一點取半徑內的平均；"
+                       "校正後三點一樣高（逐行校正會再動一點，要完全一樣就把逐行校正設成「不校正」）。", bg=T.SUBTLE)
         self._combo(b, "逐行校正", "rows", ROWS)
         self._combo(b, "遮罩", "mask", MASKS)
         g = tk.Frame(b, bg=T.CARD)
@@ -206,11 +238,12 @@ class AfmPage:
         self.log_lab.pack(fill="x", pady=(6, 0))
         row3, _ = section_title(b, "量測", "📏", a["main"])
         row3.pack(fill="x", pady=(12, 0))
-        self.meas_var = tk.StringVar(value=self.st.get("meas", "line") if self.st.get("meas") in ("line", "boxes", "rect")
-                                     else "line")
+        self.meas_var = tk.StringVar(value=self.st.get("meas", "line")
+                                     if self.st.get("meas") in ("line", "boxes", "rect", "map") else "line")
         mr = WrapRow(b, bg=T.CARD, padx=4)
         mr.pack(fill="x")
-        for k, t in (("line", "Line profile"), ("boxes", "平台框選（高度差）"), ("rect", "區域直方圖")):
+        for k, t in (("line", "Line profile"), ("boxes", "平台框選（高度差）"), ("map", "厚度分布圖"),
+                     ("rect", "區域直方圖")):
             mr.add(ttk.Radiobutton(mr, text=t, value=k, variable=self.meas_var, style=f"{KEY}.TRadiobutton",
                                    command=self._meas_changed))
         self.meas_host = tk.Frame(b, bg=T.CARD)
@@ -225,6 +258,19 @@ class AfmPage:
         self.width_var = tk.IntVar(value=int(self.st.get("width", 5)))
         ttk.Spinbox(wr, from_=1, to=51, textvariable=self.width_var, width=4, command=self.measure).pack(side="left", padx=4)
         tk.Label(wr, text="pixel", bg=T.CARD, fg=T.MUTED, font=T.font(9)).pack(side="left")
+        pl = tk.Frame(lf, bg=T.CARD)
+        pl.pack(fill="x", pady=(2, 0))
+        tk.Label(pl, text="平行線", bg=T.CARD, font=T.font(9)).pack(side="left")
+        self.nlines = tk.IntVar(value=int(self.st.get("nlines", 1)))
+        ttk.Spinbox(pl, from_=1, to=15, textvariable=self.nlines, width=4, command=self.measure).pack(side="left", padx=4)
+        tk.Label(pl, text="條，間距", bg=T.CARD, font=T.font(9)).pack(side="left")
+        self.spacing_var = tk.StringVar(value=self.st.get("spacing", ""))
+        e = ttk.Entry(pl, textvariable=self.spacing_var, width=6)
+        e.pack(side="left", padx=4)
+        e.bind("<Return>", lambda ev: self.measure())
+        e.bind("<FocusOut>", lambda ev: self.measure())
+        self.spacing_lab = tk.Label(pl, text="µm", bg=T.CARD, fg=T.MUTED, font=T.font(9))
+        self.spacing_lab.pack(side="left")
         ep = tk.Frame(lf, bg=T.CARD)
         ep.pack(fill="x", pady=(4, 0))
         self.end_vars = []
@@ -293,6 +339,30 @@ class AfmPage:
         self.box_level = tk.BooleanVar(value=bool(self.st.get("box_level", True)))
         ttk.Checkbutton(bf, text="用基板框擬合平面（去傾斜；要兩個以上基板框）", variable=self.box_level,
                         style=f"{KEY}.TCheckbutton", command=self.measure).pack(anchor="w", pady=(4, 0))
+        # ---- 厚度分布圖
+        mf2 = self.map_frame = tk.Frame(self.meas_host, bg=T.CARD)
+        self._hint(mf2, "flake 上每一點的厚度（扣掉基板平面）：標出最厚 ▲、最薄 ▼、和平均值最接近的位置 ●；頂面不平時看哪裡最適合量。")
+        mg = tk.Frame(mf2, bg=T.CARD)
+        mg.pack(fill="x")
+        self.map_region = tk.StringVar(value=self.st.get("map_region", MAP_REGIONS[0]))
+        self.map_sub = tk.StringVar(value=self.st.get("map_sub", MAP_SUBS[0]))
+        for i, (t, var, vals) in enumerate((("flake 範圍", self.map_region, MAP_REGIONS), ("基板參考", self.map_sub, MAP_SUBS))):
+            tk.Label(mg, text=t, bg=T.CARD, font=T.font(9)).grid(row=i, column=0, sticky="w", padx=(0, 6), pady=1)
+            c_ = ttk.Combobox(mg, textvariable=var, values=vals, state="readonly", width=20)
+            c_.grid(row=i, column=1, sticky="we", pady=1)
+            c_.bind("<<ComboboxSelected>>", lambda e: self.measure())
+        tk.Label(mg, text="邊緣內縮", bg=T.CARD, font=T.font(9)).grid(row=2, column=0, sticky="w", padx=(0, 6), pady=1)
+        er = tk.Frame(mg, bg=T.CARD)
+        er.grid(row=2, column=1, sticky="w")
+        self.map_erode = tk.IntVar(value=int(self.st.get("map_erode", 3)))
+        ttk.Spinbox(er, from_=0, to=20, textvariable=self.map_erode, width=4, command=self.measure).pack(side="left")
+        tk.Label(er, text="pixel　平滑", bg=T.CARD, font=T.font(9)).pack(side="left", padx=4)
+        self.map_smooth = tk.StringVar(value=str(self.st.get("map_smooth", "1")))
+        e = ttk.Entry(er, textvariable=self.map_smooth, width=4)
+        e.pack(side="left")
+        e.bind("<Return>", lambda ev: self.measure())
+        e.bind("<FocusOut>", lambda ev: self.measure())
+        tk.Label(er, text="pixel", bg=T.CARD, fg=T.MUTED, font=T.font(9)).pack(side="left", padx=4)
         # ---- 區域直方圖
         rf = self.rect_frame = tk.Frame(self.meas_host, bg=T.CARD)
         self._hint(rf, "在影像上框一塊（同時有基板和 flake）：高度分成兩群，兩個峰相減 = 厚度；也會算基板的 Ra、Rq。")
@@ -335,6 +405,7 @@ class AfmPage:
         self.canvas.mpl_connect("button_press_event", self._press_ev)
         self.canvas.mpl_connect("motion_notify_event", self._move_ev)
         self.canvas.mpl_connect("button_release_event", self._release_ev)
+        self._show_three()
         tw = self.canvas.get_tk_widget()
         for k, (dc, dr) in (("Left", (-1, 0)), ("Right", (1, 0)), ("Up", (0, -1)), ("Down", (0, 1))):
             tw.bind(f"<{k}>", lambda e, dc=dc, dr=dr: self.nudge(dc, dr))
@@ -350,8 +421,77 @@ class AfmPage:
         v = tk.StringVar(value=cur)
         cb = ttk.Combobox(r, textvariable=v, values=names, state="readonly", width=16)
         cb.pack(side="left", fill="x", expand=True)
-        cb.bind("<<ComboboxSelected>>", lambda e: self.reprocess())
+        cb.bind("<<ComboboxSelected>>", lambda e, k=key: self._combo_changed(k))
         self.vars[key] = (v, options)
+
+    def _combo_changed(self, key):
+        if key == "level":
+            self._show_three()
+            if self._val("level") == "three" and len(self.three) < 3:
+                self.three = self._default_three()
+        self.reprocess()
+
+    def _show_three(self):
+        if self._val("level") == "three":
+            self.three_frame.pack(fill="x", pady=(2, 4))
+        else:
+            self.three_frame.pack_forget()
+
+    def _default_three(self):
+        """三點校正的起始位置：flake 周圍的基板上，大約 120° 分開（之後可以拖）。"""
+        if self.z is None:
+            return []
+        ny, nx = self.z.shape
+        m = self.mask if self.mask is not None else np.zeros((ny, nx), bool)
+        if m.any():
+            big, _ = M.largest(m)
+            cy, cx = np.argwhere(big).mean(axis=0)
+            ys, xs = np.nonzero(big)
+            rad = 0.5 * max(np.ptp(xs), np.ptp(ys)) + max(6, 0.06 * nx)
+        else:
+            cy, cx, rad = ny / 2, nx / 2, 0.35 * min(nx, ny)
+        sub = ~ndimage.binary_dilation(m, iterations=3) if m.any() else np.ones((ny, nx), bool)
+        sy, sx = np.nonzero(sub)
+        pts = []
+        for ang in (90, 210, 330):
+            tx = np.clip(cx + rad * np.cos(np.radians(ang)), 3, nx - 4)
+            ty = np.clip(cy - rad * np.sin(np.radians(ang)), 3, ny - 4)
+            if sx.size:
+                k = int(np.argmin((sx - tx) ** 2 + (sy - ty) ** 2))
+                tx, ty = sx[k], sy[k]
+            pts.append((float(tx) + 0.5, float(ty) + 0.5))
+        return pts
+
+    def _fill_three(self):
+        if self.img is None:
+            return
+        dx, dy = self.img.dx, self.img.dy
+        r = int(self.three_r.get() or 0)
+        for i, (vx, vy, la, lb) in enumerate(self.three_rows):
+            if i < len(self.three):
+                c, rr = self.three[i]
+                vx.set(f"{c * dx:.3f}")
+                vy.set(f"{rr * dy:.3f}")
+                la.configure(text=f"{PR.point_value(self.img.data, c - 0.5, rr - 0.5, r):.2f}")
+                lb.configure(text=f"{PR.point_value(self.z, c - 0.5, rr - 0.5, r):.2f}" if self.z is not None else "—")
+            else:
+                vx.set("")
+                vy.set("")
+                la.configure(text="—")
+                lb.configure(text="—")
+
+    def _read_three(self):
+        if self.img is None:
+            return
+        pts = []
+        for vx, vy, _, _ in self.three_rows:
+            x, y = _num(vx.get()), _num(vy.get())
+            if x is None or y is None:
+                return
+            pts.append((x / self.img.dx, y / self.img.dy))
+        if len(self.three) != 3 or np.max(np.abs(np.array(pts) - np.array(self.three))) > 1e-6:
+            self.three = pts
+            self.reprocess()
 
     def _val(self, key):
         v, options = self.vars[key]
@@ -452,7 +592,11 @@ class AfmPage:
         p["mask_grow"] = int(max(0, g or 0))
         p["mask_invert"] = bool(self.inv_var.get())
         p["scars"] = bool(self.scar_var.get())
-        p["three"] = [tuple(q) for q in self.three] if len(self.three) >= 3 else None
+        p["three"] = [(q[0] - 0.5, q[1] - 0.5) for q in self.three] if len(self.three) >= 3 else None
+        try:
+            p["three_r"] = max(0, int(self.three_r.get()))
+        except (tk.TclError, ValueError):
+            p["three_r"] = 1
         return p
 
     def reprocess(self):
@@ -469,6 +613,8 @@ class AfmPage:
             self.z, self.mask, self.log = self.img.data.copy(), np.zeros(self.img.shape, bool), [f"校正失敗：{e}"]
         self.pair = None                      # 另一個方向的影像（需要時才讀）
         self.log_lab.configure(text="　→　".join(self.log) + self._level_details())
+        self._show_three()
+        self._fill_three()
         if self.line is None:
             self.line = self._auto_line()
         self.draw_image()
@@ -502,7 +648,9 @@ class AfmPage:
             return
         self._picking3 = True
         self.three = []
-        self.app.status("在影像上點三個基板上的點（定義平面）")
+        self._draw_marks()
+        self.canvas.draw_idle()
+        self.app.status("在影像上點三個基板上的點（定義平面）；點完會自動校正，之後可以拖十字微調")
 
     # ================================================================== 畫
     def draw_image(self):
@@ -514,12 +662,28 @@ class AfmPage:
         self.ax_cb.clear()
         self.ax_cb.set_visible(True)
         lo, hi = np.percentile(z, [1, 99.5])
-        im = ax.imshow(z, cmap="afmhot", origin="upper", extent=(0, self.img.xreal, self.img.yreal, 0), vmin=lo, vmax=hi,
-                       interpolation="nearest")
-        if self.mask is not None and self.mask.any():
+        ext = (0, self.img.xreal, self.img.yreal, 0)
+        mp = (self.result or {}).get("map") if self.meas_var.get() == "map" else None
+        if mp and mp.get("ok") and mp["t"].shape == z.shape:
+            ax.imshow(z, cmap="gray", origin="upper", extent=ext, vmin=lo, vmax=hi, interpolation="nearest", alpha=0.55)
+            tl, th = np.nanpercentile(mp["t"], [1, 99])
+            im = ax.imshow(np.ma.masked_invalid(mp["t"]), cmap="viridis", origin="upper", extent=ext, vmin=tl, vmax=th,
+                           interpolation="nearest")
+            self.fig.colorbar(im, cax=self.ax_cb, label=f"厚度 ({self.img.unit})")
+            mean = mp["mean"]
+            try:
+                ax.contour(np.linspace(0, self.img.xreal, z.shape[1]), np.linspace(0, self.img.yreal, z.shape[0]),
+                           np.nan_to_num(mp["ts"], nan=-1e9), [mean], colors=["white"], linewidths=0.7, linestyles="--")
+            except Exception:
+                pass
+            im = None
+        else:
+            im = ax.imshow(z, cmap="afmhot", origin="upper", extent=ext, vmin=lo, vmax=hi, interpolation="nearest")
+        if self.mask is not None and self.mask.any() and im is not None:
             ax.contour(np.linspace(0, self.img.xreal, z.shape[1]), np.linspace(0, self.img.yreal, z.shape[0]),
                        self.mask.astype(float), [0.5], colors=["#22d3ee"], linewidths=0.6, alpha=0.7)
-        self.fig.colorbar(im, cax=self.ax_cb, label=f"高度 ({self.img.unit})")
+        if im is not None:
+            self.fig.colorbar(im, cax=self.ax_cb, label=f"高度 ({self.img.unit})")
         ax.set_xlabel("x (µm)", fontsize=8)
         ax.set_ylabel("y (µm)", fontsize=8)
         ax.tick_params(labelsize=7)
@@ -536,6 +700,12 @@ class AfmPage:
             art.remove()
         dx, dy = self.img.dx, self.img.dy
         mode = self.meas_var.get()
+        if mode == "line" and self.line is not None and max(1, int(self.nlines.get() or 1)) > 1:
+            multi = (self.result or {}).get("multi")
+            ls = [(m["k"], m["line"]) for m in multi] if multi else self.lines()
+            for k, ((a0, b0), (a1, b1)) in ls:
+                ax.plot([a0 * dx, a1 * dx], [b0 * dy, b1 * dy], "-", color="#a5f3fc", lw=0.9)
+                ax.text(a1 * dx, b1 * dy, f" {k + 1}", color="#cffafe", fontsize=6, va="center")
         if mode == "line" and self.line is not None:
             (c0, r0), (c1, r1) = self.line
             w = max(1, int(self.width_var.get() or 1))
@@ -578,8 +748,27 @@ class AfmPage:
             c0, r0, c1, r1 = self._drag_rect
             ax.add_patch(Rectangle((min(c0, c1) * dx, min(r0, r1) * dy), abs(c1 - c0) * dx, abs(r1 - r0) * dy,
                                    fill=False, ec="#facc15", lw=1.2, ls="--"))
-        for q in self.three:
-            ax.plot([q[0] * dx], [q[1] * dy], "+", color="#4ade80", ms=10, mew=2)
+        if mode == "map":
+            mp = (self.result or {}).get("map") or {}
+            if mp.get("ok"):
+                for key, mk, col, lab in (("max", "^", "#ef4444", "最厚"), ("min", "v", "#3b82f6", "最薄"),
+                                          ("avg", "o", "#ffffff", "平均")):
+                    c, r = mp["pos"][key]
+                    val = {"max": mp["tmax"], "min": mp["tmin"], "avg": mp["mean"]}[key]
+                    ax.plot([(c + 0.5) * dx], [(r + 0.5) * dy], mk, color=col, ms=9, mec="#111827", mew=1)
+                    ax.text((c + 0.5) * dx, (r + 0.5) * dy, f"  {lab} {val:.1f}", color="white", fontsize=7, va="center",
+                            bbox=dict(fc="#111827", ec="none", alpha=0.6, pad=1))
+        if self._val("level") == "three" or self._picking3:
+            try:
+                px_per = ax.get_window_extent().width / max(self.img.shape[1], 1)     # 螢幕 pixel / 影像 pixel
+                rad_pt = (int(self.three_r.get() or 0) + 0.5) * px_per * 72 / self.fig.dpi
+            except Exception:
+                rad_pt = 4
+            for i, q in enumerate(self.three):
+                ax.plot([q[0] * dx], [q[1] * dy], "+", color="#4ade80", ms=13, mew=2)
+                ax.plot([q[0] * dx], [q[1] * dy], "o", mfc="none", mec="#4ade80", ms=max(4, 2 * rad_pt), mew=0.8)
+                ax.text(q[0] * dx, q[1] * dy, f" {i + 1}", color="#bbf7d0", fontsize=8, fontweight="bold",
+                        va="bottom")
 
     # ================================================================== 量測
     def _hint(self, parent, text, bg=None):
@@ -590,7 +779,8 @@ class AfmPage:
 
     def _show_meas_frame(self):
         mode = self.meas_var.get()
-        for k, f in (("line", self.line_frame), ("boxes", self.box_frame), ("rect", self.rect_frame)):
+        for k, f in (("line", self.line_frame), ("boxes", self.box_frame), ("map", self.map_frame),
+                     ("rect", self.rect_frame)):
             if k == mode:
                 f.pack(fill="x")
             else:
@@ -705,25 +895,108 @@ class AfmPage:
         (c0, r0), (c1, r1) = self.line
         self.set_line(((c0 + dc, r0 + dr), (c1 + dc, r1 + dr)))
 
+    def _spacing_px(self):
+        """平行線的間距（pixel）：空白 = 自動（線寬和 4 pixel 取大的，線不會重疊）。"""
+        v = _num(self.spacing_var.get())
+        self.st["spacing"] = self.spacing_var.get().strip()
+        auto = max(int(self.width_var.get() or 1), 4)
+        if v is None or v <= 0:
+            self.spacing_lab.configure(text=f"µm（空白 = 自動：{auto * self.img.dx:.2f}）" if self.img else "µm")
+            return float(auto)
+        self.spacing_lab.configure(text="µm")
+        return v / self.img.dx
+
+    def lines(self):
+        """要量的線：[(編號, ((c0, r0), (c1, r1)))]（平行線 = 1 條時就是那一條）。"""
+        if self.line is None or self.z is None:
+            return []
+        n = max(1, int(self.nlines.get() or 1))
+        if n == 1:
+            return [(0, self.line)]
+        return M.parallel_lines(self.line, n, self._spacing_px(), self.z.shape)
+
+    def _line_step(self, z, line):
+        (c0, r0), (c1, r1) = line
+        # 顯示的座標：pixel i 的中心在 i + 0.5；取樣用 index（中心在 i）
+        d, v = M.profile(z, (c0 - 0.5, r0 - 0.5), (c1 - 0.5, r1 - 0.5), int(self.width_var.get() or 1),
+                         self.img.dx, self.img.dy)
+        spans = self.spans if (self._method() == "manual" and self.spans) else None
+        method = "common" if self._method() == "common" else "baseline"
+        return d, v, M.profile_step(d, v, method, self._margin(), spans, self._stat())
+
+    def _idx_box(self, box):
+        kind, c0, r0, c1, r1 = box
+        return kind, c0 - 0.5, r0 - 0.5, c1 - 0.5, r1 - 0.5
+
     def _measure_z(self, z, mask=None):
         """在一張影像上量（給目前這張和另一個方向的那張共用）。"""
         mode = self.meas_var.get()
         if mode == "line" and self.line is not None:
-            d, v = M.profile(z, self.line[0], self.line[1], int(self.width_var.get() or 1), self.img.dx, self.img.dy)
-            spans = self.spans if (self._method() == "manual" and self.spans) else None
-            method = "common" if self._method() == "common" else "baseline"
-            st = M.profile_step(d, v, method, self._margin(), spans, self._stat())
-            return {"profile": (d, v), "step": st}
+            ls = self.lines()
+            multi = []
+            for k, ln in ls:
+                d, v, st = self._line_step(z, ln)
+                multi.append({"k": k, "line": ln, "profile": (d, v), "step": st})
+            if not multi:
+                d, v, st = self._line_step(z, self.line)
+                multi = [{"k": 0, "line": self.line, "profile": (d, v), "step": st}]
+            n = max(1, int(self.nlines.get() or 1))
+            main = min(multi, key=lambda m: abs(m["k"] - (n - 1) / 2))
+            out = {"profile": main["profile"], "step": main["step"]}
+            if n > 1:
+                hs = [abs(m["step"]["h"]) for m in multi if m["step"].get("ok")]
+                out["multi"] = multi
+                out["multi_h"] = hs
+                out["n_req"] = n
+            return out
         if mode == "boxes":
-            return {"boxes": M.box_step(z, self.boxes, self.img.dx, self.img.dy, bool(self.box_level.get()), self._stat())}
+            return {"boxes": M.box_step(z, [self._idx_box(b) for b in self.boxes], self.img.dx, self.img.dy,
+                                        bool(self.box_level.get()), self._stat())}
+        if mode == "map":
+            return {"map": self._map(z, mask)}
         region = None
         if self.rect is not None:
             c0, r0, c1, r1 = self.rect
-            region = M.rect_mask(z.shape, c0, r0, c1, r1)
+            region = M.rect_mask(z.shape, c0 - 0.5, r0 - 0.5, c1 - 0.5, r1 - 0.5)
         ht = M.histogram_thickness(z, region)
         msk = mask if mask is not None else np.zeros(z.shape, bool)
         sub = (region & ~msk) if region is not None else ~msk
         return {"hist": ht, "rough": M.roughness(z, sub if sub.any() else region)}
+
+    def _map(self, z, mask):
+        reg, subk = self.map_region.get(), self.map_sub.get()
+        self.st.update(map_region=reg, map_sub=subk, map_erode=int(self.map_erode.get() or 0),
+                       map_smooth=self.map_smooth.get().strip())
+        mask = mask if mask is not None else np.zeros(z.shape, bool)
+        others = None
+        if reg == MAP_REGIONS[2]:
+            flake = np.zeros(z.shape, bool)
+            for b in self.boxes:
+                if b[0] == "top":
+                    flake |= M.rect_mask(z.shape, *self._idx_box(b)[1:])
+            if not flake.any():
+                return {"ok": False, "reason": "還沒有紅框：先到「平台框選」框要看的那一層"}
+            inter = flake & mask
+            if inter.sum() > 0.5 * flake.sum():
+                flake = inter                      # 框得比較鬆：只算框裡面遮罩到的部分
+            others = mask & ~flake
+        elif reg == MAP_REGIONS[1]:
+            flake = mask
+        else:
+            flake, others = M.largest(mask)
+        if not flake.any():
+            return {"ok": False, "reason": "遮罩裡沒有 flake：遮罩改成「自動」或手動門檻，或用平台框選的紅框"}
+        sub = None
+        if subk == MAP_SUBS[1]:
+            sub = np.zeros(z.shape, bool)
+            for b in self.boxes:
+                if b[0] != "top":
+                    sub |= M.rect_mask(z.shape, *self._idx_box(b)[1:])
+            if not sub.any():
+                return {"ok": False, "reason": "還沒有藍框：先到「平台框選」框幾塊基板，或基板參考改成「flake 周圍一圈」"}
+        sm = _num(self.map_smooth.get(), 1.0) or 0.0
+        return M.thickness_map(z, flake, sub, others, int(self.map_erode.get() or 0), max(0.0, sm),
+                               dx=self.img.dx, dy=self.img.dy)
 
     def _pair(self):
         """另一個方向的掃描（同樣的校正參數）。"""
@@ -748,14 +1021,18 @@ class AfmPage:
         if self.z is None:
             return None
         self.st.update(width=int(self.width_var.get() or 1), flat=bool(self.flat_var.get()), stat=self._stat(),
-                       box_level=bool(self.box_level.get()), pair=bool(self.pair_var.get()))
+                       box_level=bool(self.box_level.get()), pair=bool(self.pair_var.get()),
+                       nlines=max(1, int(self.nlines.get() or 1)))
         res = self._measure_z(self.z, self.mask)
         pr = self._pair()
         if pr is not None:
             res["pair"] = (pr[0], self._measure_z(pr[1], pr[2]))
         self.result = res
         self._fill_ends()
-        self._draw_marks()
+        if self.meas_var.get() == "map":
+            self.draw_image()                      # 厚度分布圖畫在影像上
+        else:
+            self._draw_marks()
         self._draw_bottom()
         self._show_result()
         self.canvas.draw_idle()
@@ -772,6 +1049,12 @@ class AfmPage:
             st = res["step"]
             flat = bool(self.flat_var.get()) and st.get("ok")
             y = v - st["base"] if flat else v
+            for m in res.get("multi") or []:          # 平行線：每一條都畫（淡色），中間那條是主要的
+                if m["step"] is st:
+                    continue
+                dm, vm = m["profile"]
+                ym = vm - m["step"]["base"] if (flat and m["step"].get("ok")) else vm
+                ax.plot(dm, ym, color="#94a3b8", lw=0.7, alpha=0.8, zorder=2)
             ax.plot(d, y, color=self.a["main"], lw=1.2, zorder=3)
             if st.get("ok"):
                 if not flat:
@@ -795,6 +1078,21 @@ class AfmPage:
                            zorder=0)
             ax.set_xlabel("距離 (µm)", fontsize=8)
             ax.set_ylabel(f"高度 ({unit})" + ("，扣掉基準線" if flat else ""), fontsize=8)
+        elif "map" in res:
+            mp = res["map"]
+            if mp.get("ok"):
+                vals = mp["t"][mp["core"]]
+                ax.hist(vals, 100, color=self.a["main"], alpha=0.85)
+                for val, col, lab in ((mp["tmin"], "#2563eb", "最薄"), (mp["mean"], "#111827", "平均"),
+                                      (mp["tmax"], "#dc2626", "最厚")):
+                    ax.axvline(val, color=col, lw=1, ls="--")
+                    ax.text(val, ax.get_ylim()[1] * 0.92, f" {lab} {val:.2f}", color=col, fontsize=7, rotation=90,
+                            va="top")
+            else:
+                ax.text(0.5, 0.5, mp.get("reason") or "", ha="center", va="center", transform=ax.transAxes, fontsize=8,
+                        color="#6b7280")
+            ax.set_xlabel(f"厚度 ({unit})", fontsize=8)
+            ax.set_ylabel("pixel 數", fontsize=8)
         elif "boxes" in res:
             bx = res["boxes"]
             if bx.get("ok"):
@@ -825,9 +1123,15 @@ class AfmPage:
 
     def _value_of(self, res):
         """一次量測 → (厚度, 方法)。"""
+        if "multi" in res:
+            hs = res.get("multi_h") or []
+            return (float(np.mean(hs)), f"{len(hs)} 條平行線平均") if hs else (None, "")
         if "step" in res:
             st = res["step"]
             return (abs(st["h"]), "台階") if st.get("ok") else (None, "")
+        if "map" in res:
+            mp = res["map"]
+            return (float(mp["mean"]), "厚度分布（平均）") if mp.get("ok") else (None, "")
         if "boxes" in res:
             bx = res["boxes"]
             return (abs(bx["h"]), "平台框選") if bx.get("ok") else (None, "")
@@ -871,6 +1175,37 @@ class AfmPage:
             if st.get("reason"):
                 warn.append(st["reason"])
             self.margin_lab.configure(text=f"µm（空白 = 自動：{st.get('margin', 0):.2f}）")
+            if "multi" in res:
+                hs = res.get("multi_h") or []
+                vals = "、".join(f"{abs(m['step']['h']):.2f}" if m["step"].get("ok") else "—" for m in res["multi"])
+                if hs:
+                    sd = float(np.std(hs, ddof=1)) if len(hs) > 1 else 0.0
+                    lines.insert(0, f"{len(hs)} 條平行線：{vals}")
+                    lines.insert(1, f"→ 平均 {np.mean(hs):.2f} ± {sd:.2f} {unit}（標準差），最大差 {np.ptp(hs):.2f}；"
+                                    f"平均的不確定度 {sd / np.sqrt(len(hs)):.2f}")
+                    lines.insert(2, "（下面是中間那一條的細節）")
+                if len(res["multi"]) < res.get("n_req", 0):
+                    warn.append(f"有 {res['n_req'] - len(res['multi'])} 條平行線超出影像，沒有算")
+        elif "map" in res:
+            mp = res["map"]
+            if mp.get("ok"):
+                dx, dy = self.img.dx, self.img.dy
+
+                def at(key):
+                    c, r = mp["pos"][key]
+                    return f"({(c + 0.5) * dx:.2f}, {(r + 0.5) * dy:.2f}) µm"
+                lines.append(f"平均 {mp['mean']:.2f} ± {mp['std']:.2f} {unit}（標準差），中位數 {mp['median']:.2f}")
+                lines.append(f"▲ 最厚 {mp['tmax']:.2f} {unit} 在 {at('max')}")
+                lines.append(f"▼ 最薄 {mp['tmin']:.2f} {unit} 在 {at('min')}")
+                lines.append(f"● 最接近平均的位置 {at('avg')}（白色虛線 = 平均值的等高線）")
+                lines.append(f"5%–95% 的點在 {mp['p5']:.2f}～{mp['p95']:.2f} {unit}；面積 {mp['area']:.1f} µm²（{mp['n']} 點）")
+                lines.append(f"基板參考：{mp['src']}，平面 x {mp['slope_x']:+.3f}、y {mp['slope_y']:+.3f} nm/µm（已扣掉），"
+                             f"基板起伏 {mp['rms_sub']:.2f} {unit}")
+                if mp["p95"] - mp["p5"] > max(2.0, 0.1 * abs(mp["mean"])):
+                    warn.append(f"厚度不均勻（5%–95% 差 {mp['p95'] - mp['p5']:.1f} {unit}）：可能有不同層數的區域、氣泡或殘膠，"
+                                "要量的那一層可以用「平台框選的紅框」限定範圍")
+            elif mp.get("reason"):
+                warn.append(mp["reason"])
         elif "boxes" in res:
             bx = res["boxes"]
             if bx.get("ok"):
@@ -935,10 +1270,18 @@ class AfmPage:
             if len(self.three) >= 3:
                 self._picking3 = False
                 self.vars["level"][0].set(dict(LEVELS)["three"])
+                self._show_three()
                 self.reprocess()
             return
         mode = self.meas_var.get()
         self._grab = None
+        self._press = q
+        if self._val("level") == "three":               # 三點校正的十字可以拖
+            for i, (c, r) in enumerate(self.three):
+                sx, sy = self._screen(c, r)
+                if np.hypot(e.x - sx, e.y - sy) < 10:
+                    self._grab = ("three", i)
+                    return
         if mode == "line" and self.line is not None:
             (c0, r0), (c1, r1) = self.line
             p0, p1 = self._screen(c0, r0), self._screen(c1, r1)
@@ -961,6 +1304,11 @@ class AfmPage:
         if q is None:
             return
         mode = self.meas_var.get()
+        if self._grab and self._grab[0] == "three":
+            self.three[self._grab[1]] = q
+            self._draw_marks()
+            self.canvas.draw_idle()
+            return
         if mode == "line":
             g = self._grab
             if g and g[0] == "end":
@@ -995,6 +1343,11 @@ class AfmPage:
         g, self._grab = self._grab, None
         mode = self.meas_var.get()
         moved = q is not None and np.hypot(q[0] - p0[0], q[1] - p0[1]) > 1.5
+        if g is not None and g[0] == "three":
+            if q is not None:
+                self.three[g[1]] = q
+            self.reprocess()                          # 放開才重新校正
+            return
         if mode == "line":
             if g is not None:
                 self.set_line(self.line)              # 拉端點 / 平移：夾在影像裡、重新量

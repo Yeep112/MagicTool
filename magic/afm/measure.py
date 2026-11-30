@@ -330,3 +330,94 @@ def box_step(z, boxes, dx=1.0, dy=1.0, level=True, stat="median"):
     if n_sub_boxes == 1 and level:
         out["reason"] = "只有一個基板框：只扣掉高度、沒有去傾斜（在 flake 另一邊再框一塊基板會更準）"
     return out
+
+
+# ---------------------------------------------------------------------------
+# v0.10.2：厚度分布圖（頂面不平時看哪裡最厚、最薄、平均在哪）
+# ---------------------------------------------------------------------------
+def thickness_map(z, flake, sub=None, others=None, erode=2, smooth=1.0, ring=(3, 15), dx=1.0, dy=1.0):
+    """flake（bool）範圍內每一點的厚度 = 高度 − 基板平面。
+
+    基板平面：sub（bool，例如平台框選的藍框）有給就用它；沒有 → flake 外面一圈（第 ring[0]～ring[1] 個 pixel，
+    其他凸起的東西 others 不算）擬合 z = a + b·x + c·y。
+    erode：邊緣往內縮幾個 pixel 不算（針尖讓邊緣變斜）；smooth：找最厚 / 最薄前先用高斯平滑（pixel），避免抓到單一雜訊點。"""
+    z = np.asarray(z, float)
+    flake = np.asarray(flake, bool)
+    ny, nx = z.shape
+    out = {"ok": False, "reason": ""}
+    if flake.sum() < 10:
+        out["reason"] = "flake 的範圍太小"
+        return out
+    if sub is None or not np.asarray(sub, bool).any():
+        sub = ndimage.binary_dilation(flake, iterations=int(ring[1])) & ~ndimage.binary_dilation(flake, iterations=int(ring[0]))
+        if others is not None:
+            sub &= ~ndimage.binary_dilation(np.asarray(others, bool), iterations=2)
+        src = "flake 周圍一圈"
+    else:
+        sub = np.asarray(sub, bool) & ~flake
+        src = "基板框"
+    if sub.sum() < 20:
+        out["reason"] = "找不到夠多的基板點（flake 太靠近影像邊緣？可以改用平台框選畫藍框）"
+        return out
+    yy, xx = np.mgrid[:ny, :nx]
+    A = np.c_[np.ones(sub.sum()), xx[sub], yy[sub]]
+    coef, *_ = np.linalg.lstsq(A, z[sub], rcond=None)
+    plane = coef[0] + coef[1] * xx + coef[2] * yy
+    t = z - plane
+    t -= float(np.median(t[sub]))
+    core = ndimage.binary_erosion(flake, iterations=int(erode)) if erode else flake.copy()
+    if core.sum() < 5:
+        core = flake.copy()
+    ts = t
+    if smooth and smooth > 0:
+        # 只在 flake 裡面平滑（外面的基板不要混進來）：加權平均
+        w = ndimage.gaussian_filter(flake.astype(float), smooth)
+        ts = ndimage.gaussian_filter(np.where(flake, t, 0.0), smooth) / np.maximum(w, 1e-9)
+    vals = t[core]
+    svals = ts[core]
+    mean, std = float(np.mean(vals)), float(np.std(vals))
+    idx = np.flatnonzero(core.ravel())
+    i_max = idx[int(np.argmax(svals))]
+    i_min = idx[int(np.argmin(svals))]
+    # 「平均」的位置：平滑後最接近平均值的點裡面，離 flake 中心最近的那個
+    cy, cx = ndimage.center_of_mass(core)
+    close = np.abs(svals - mean)
+    tol = max(float(np.percentile(close, 5)), 1e-9)
+    cand = idx[close <= tol]
+    cr, cc = np.divmod(cand, nx)
+    i_avg = cand[int(np.argmin((cr - cy) ** 2 + (cc - cx) ** 2))]
+    pos = {k: tuple(float(v) for v in np.divmod(i, nx)[::-1]) for k, i in (("max", i_max), ("min", i_min), ("avg", i_avg))}
+    out.update(ok=True, t=np.where(core, t, np.nan), ts=np.where(core, ts, np.nan), core=core, sub=sub, src=src,
+               mean=mean, std=std, median=float(np.median(vals)), tmax=float(ts.ravel()[i_max]),
+               tmin=float(ts.ravel()[i_min]), p5=float(np.percentile(vals, 5)), p95=float(np.percentile(vals, 95)),
+               pos=pos, n=int(core.sum()), area=float(core.sum() * dx * dy), slope_x=float(coef[1] / dx),
+               slope_y=float(coef[2] / dy), rms_sub=float(np.std(t[sub])))
+    return out
+
+
+def largest(mask):
+    """遮罩裡最大的那一片 → (那一片, 其他)。"""
+    mask = np.asarray(mask, bool)
+    lab, n = ndimage.label(mask)
+    if n == 0:
+        return mask.copy(), np.zeros_like(mask)
+    sizes = ndimage.sum(mask, lab, range(1, n + 1))
+    big = lab == int(np.argmax(sizes)) + 1
+    return big, mask & ~big
+
+
+def parallel_lines(line, n, spacing, shape):
+    """一條線 → n 條平行線（垂直方向等間距、以原本那條為中心）。超出影像的不要。
+    line：((c0, r0), (c1, r1))；spacing：pixel。回傳 [(offset_index, line)]。"""
+    (c0, r0), (c1, r1) = line
+    L = float(np.hypot(c1 - c0, r1 - r0)) or 1.0
+    nc, nr = -(r1 - r0) / L, (c1 - c0) / L
+    ny, nx = shape
+    out = []
+    for k in range(int(n)):
+        o = (k - (int(n) - 1) / 2) * float(spacing)
+        a = (c0 + nc * o, r0 + nr * o)
+        b = (c1 + nc * o, r1 + nr * o)
+        if all(0 <= p[0] <= nx and 0 <= p[1] <= ny for p in (a, b)):
+            out.append((k, (a, b)))
+    return out
