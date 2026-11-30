@@ -765,7 +765,9 @@ class AfmPage:
                     ax.plot([(c + 0.5) * dx], [(r + 0.5) * dy], mk, color=col, ms=9, mec="#111827", mew=1)
                     # 三個標籤錯開（上 / 下 / 中），靠右邊的放左邊，免得疊在一起或跑出影像
                     right = c > 0.7 * self.img.shape[1]
-                    oy = {"max": 10, "min": -11, "avg": 0}[key]
+                    # 最厚、最薄：上面那一個的標籤放上面、下面那一個放下面（兩點靠很近也不會疊在一起）
+                    max_up = mp["pos"]["max"][1] <= mp["pos"]["min"][1]
+                    oy = {"max": 10 if max_up else -11, "min": -11 if max_up else 10, "avg": 0}[key]
                     ax.annotate(f"{lab} {val:.1f}", ((c + 0.5) * dx, (r + 0.5) * dy), xytext=(-7 if right else 7, oy),
                                 textcoords="offset points", color="white", fontsize=7, va="center",
                                 ha="right" if right else "left", annotation_clip=False,

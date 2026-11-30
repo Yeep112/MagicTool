@@ -374,14 +374,19 @@ def thickness_map(z, flake, sub=None, others=None, erode=2, smooth=1.0, ring=(3,
         core = flake.copy()
         cut = 0.0
     ts = t
+    look = core
     if smooth and smooth > 0:
         # 只在內縮後的範圍裡平滑（邊緣的斜坡、外面的基板都不要混進來）：加權平均
         w = ndimage.gaussian_filter(core.astype(float), smooth)
         ts = ndimage.gaussian_filter(np.where(core, t, 0.0), smooth) / np.maximum(w, 1e-9)
+        # 最邊上的點平均到的點比較少、雜訊比較大，最厚 / 最薄會偏向邊上 → 找的時候只看平滑視窗 3/4 以上在範圍內的點
+        look = core & (w >= 0.75)
+        if look.sum() < 5:
+            look = core
     vals = t[core]
-    svals = ts[core]
     mean, std = float(np.mean(vals)), float(np.std(vals))
-    idx = np.flatnonzero(core.ravel())
+    idx = np.flatnonzero(look.ravel())
+    svals = ts[look]
     i_max = idx[int(np.argmax(svals))]
     i_min = idx[int(np.argmin(svals))]
     # 「平均」的位置：平滑後最接近平均值的點裡面，離 flake 中心最近的那個
