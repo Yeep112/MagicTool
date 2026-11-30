@@ -11,7 +11,7 @@ on:
   workflow_call:          # 每週測試（weekly.yml）會呼叫這一份
 
 concurrency:
-  group: test-${{ github.ref }}
+  group: test-${{ github.workflow }}-${{ github.ref }}   # 每週測試呼叫時是另一組，不會互相取消
   cancel-in-progress: true
 
 jobs:

@@ -22,6 +22,7 @@ from . import sheet as SH
 from . import steps as K
 from . import visual as V
 from .pptx_writer import Deck
+from . import html_deck as HD
 
 SECTIONS = [("cover", "封面", "Cover"), ("summary", "樣品總覽", "Overview"), ("flow", "製程流程", "Process flow"),
             ("steps", "步驟頁（插圖、照片、參數）", "Step pages"), ("afm", "AFM 厚度", "AFM thickness"),
@@ -250,9 +251,9 @@ def rounds(steps):
 # 版面元件
 # ---------------------------------------------------------------------------
 class Builder:
-    def __init__(self, lang="zh", title=""):
+    def __init__(self, lang="zh", title="", html=False):
         self.lang = lang
-        self.deck = Deck(title=title)
+        self.deck = HD.HtmlDeck(title=title) if html else Deck(title=title)    # 網頁簡報：同一套版面
         self.page = 0
         self.footer = ""
         self.tmp = ""
@@ -260,9 +261,11 @@ class Builder:
     def content(self, title, outline=""):
         s = self.deck.slide(outline or title)
         self.page += 1
-        s.text(0.6, 0.36, 12.1, 0.72, title, size=26, bold=True, color=DK, anchor="m", autofit=False, inset=0)
-        s.text(0.6, 7.05, 8, 0.28, self.footer, size=8, color=MUT, autofit=False, inset=0)
-        s.text(11.73, 7.05, 1.0, 0.28, str(self.page + 1), size=8, color=MUT, align="r", autofit=False, inset=0)
+        s.text(0.6, 0.36, 12.1, 0.72, title, size=26, bold=True, color=DK, anchor="m", autofit=False, inset=0,
+               name="Title")
+        s.text(0.6, 7.05, 8, 0.28, self.footer, size=8, color=MUT, autofit=False, inset=0, name="Footer")
+        s.text(11.73, 7.05, 1.0, 0.28, str(self.page + 1), size=8, color=MUT, align="r", autofit=False, inset=0,
+               name="PageNo")
         return s
 
     def card(self, s, x, y, w, h, fill=LT, line=None):
@@ -335,7 +338,8 @@ def slide_cover(b, items, deck_title, deck_sub, reporter):
         s.image(img, 7.85, 1.6, 4.6, 3.1)
         x = 7.85
         for m in (mats + ["SiO2", "Si"])[:7]:
-            s.rect(x, 4.92, 0.16, 0.16, fill=V.color_of(m, V.PPT_COLORS).lstrip("#"), radius=0.1)
+            s.rect(x, 4.92, 0.16, 0.16, fill=V.color_of(m, V.PPT_COLORS).lstrip("#"), radius=0.1,
+                   name="Legend")                               # 圖例：網頁簡報換風格時也不改顏色（要和剖面圖一樣）
             s.text(x + 0.2, 4.84, 0.8, 0.3, m, size=8.5, color=TXT, autofit=False, inset=0, anchor="m")
             x += 0.42 + 0.075 * len(m)
         s.text(7.85, 5.35, 4.6, 0.3, tr("cs_caption", lang), size=8.5, color=MUT, autofit=False, inset=0)
@@ -800,8 +804,8 @@ def section_divider(b, it):
 # ---------------------------------------------------------------------------
 # 匯出
 # ---------------------------------------------------------------------------
-def export(items, path, lang="zh", sections=None, deck_title="", deck_sub="", log=None):
-    """items = [{"rec", "dir", "outlines"}]。回傳 (路徑, 幾頁)。"""
+def _prepare(items, lang="zh", sections=None, deck_title="", deck_sub=""):
+    """匯出前：每顆樣品的模板、整份的標題 / 副標題 / 報告人。"""
     sections = set(sections if sections is not None else DEFAULT_ON)
     multi = len(items) > 1
     for it in items:
@@ -831,41 +835,104 @@ def export(items, path, lang="zh", sections=None, deck_title="", deck_sub="", lo
             deck_sub = " · ".join(x for x in (r0.get("type"), span,
                                               f"{'Status' if lang == 'en' else '狀態'} {head or _state(r0, lang)}") if x)
     reporter = next((it["tpl"]["reporter"] for it in items if it["tpl"]["reporter"]), "") or r0.get("user", "")
-    b = Builder(lang, deck_title)
+    return sections, deck_title, deck_sub, reporter
+
+
+def _build(b, items, sections, deck_title, deck_sub, reporter, log=None, first_only=False):
+    """依段落產生每一頁。first_only：只做封面和第一顆樣品的總覽（風格預覽用，比較快）。"""
+    lang = b.lang
+    multi = len(items) > 1
+    if "cover" in sections:
+        slide_cover(b, items, deck_title, deck_sub, reporter)
+    if multi and "compare" in sections and not first_only:
+        slides_compare(b, items)
+    for it in items:
+        inc = {k: it["tpl"]["include"].get(k, k in sections) for k, _, _ in SECTIONS}
+        mat = _material(it["rec"])
+        b.footer = f"{mat + ' ' if mat else ''}{it['rec'].get('label')}　·　" + \
+            ("fabrication record" if lang == "en" else "樣品製程紀錄")
+        if multi and not first_only:
+            section_divider(b, it)
+        if inc["summary"] or first_only:
+            slide_summary(b, it)
+        if first_only:
+            if len(b.deck.slides) < 2 and it["rec"].get("steps"):
+                slide_flow(b, it)
+            return
+        if inc["flow"]:
+            slide_flow(b, it)
+        if inc["timeline"]:
+            slides_timeline(b, it)
+        if inc["steps"]:
+            for i, st in enumerate(it["rec"].get("steps", [])):
+                if st["id"] not in it["tpl"]["skip_steps"]:
+                    slide_step(b, it, i)
+                    if log:
+                        log(f"{it['rec'].get('label')}：{step_label(st, lang)}")
+        if inc["afm"]:
+            slide_afm(b, it)
+        if inc["measure"]:
+            slide_measure(b, it)
+        if inc["discussion"]:
+            slide_discussion(b, it)
+        if inc["appendix"]:
+            slides_appendix(b, it)
+
+
+def export(items, path, lang="zh", sections=None, deck_title="", deck_sub="", log=None, fmt="pptx", theme="ppt"):
+    """items = [{"rec", "dir", "outlines"}]。fmt = "pptx" 或 "html"（網頁簡報，theme = 風格）。回傳 (路徑, 幾頁)。"""
+    sections, deck_title, deck_sub, reporter = _prepare(items, lang, sections, deck_title, deck_sub)
+    b = Builder(lang, deck_title, html=(fmt == "html"))
     b.tmp = tempfile.mkdtemp(prefix="magic_ppt_")
     try:
-        if "cover" in sections:
-            slide_cover(b, items, deck_title, deck_sub, reporter)
-        if multi and "compare" in sections:
-            slides_compare(b, items)
-        for it in items:
-            inc = {k: it["tpl"]["include"].get(k, k in sections) for k, _, _ in SECTIONS}
-            mat = _material(it["rec"])
-            b.footer = f"{mat + ' ' if mat else ''}{it['rec'].get('label')}　·　" + \
-                ("fabrication record" if lang == "en" else "樣品製程紀錄")
-            if multi:
-                section_divider(b, it)
-            if inc["summary"]:
-                slide_summary(b, it)
-            if inc["flow"]:
-                slide_flow(b, it)
-            if inc["timeline"]:
-                slides_timeline(b, it)
-            if inc["steps"]:
-                for i, st in enumerate(it["rec"].get("steps", [])):
-                    if st["id"] not in it["tpl"]["skip_steps"]:
-                        slide_step(b, it, i)
-                        if log:
-                            log(f"{it['rec'].get('label')}：{step_label(st, lang)}")
-            if inc["afm"]:
-                slide_afm(b, it)
-            if inc["measure"]:
-                slide_measure(b, it)
-            if inc["discussion"]:
-                slide_discussion(b, it)
-            if inc["appendix"]:
-                slides_appendix(b, it)
-        b.deck.save(path)
+        _build(b, items, sections, deck_title, deck_sub, reporter, log)
+        if fmt == "html":
+            b.deck.lang = "en" if lang == "en" else "zh-Hant"
+            b.deck.author = reporter or "Magic Tool"
+            b.deck.save(path, theme)
+        else:
+            b.deck.save(path)
     finally:
         shutil.rmtree(b.tmp, ignore_errors=True)
     return path, len(b.deck.slides)
+
+
+def preview_styles(items, path, choices, lang="zh", sections=None, deck_title="", deck_sub=""):
+    """風格預覽：這份簡報的封面和第二頁，用 choices = [(代號, 風格)] 各做一份放在同一個網頁。回傳路徑。"""
+    sections, deck_title, deck_sub, reporter = _prepare(items, lang, sections, deck_title, deck_sub)
+    sections = set(sections) | {"cover"}
+    b = Builder(lang, deck_title, html=True)
+    b.tmp = tempfile.mkdtemp(prefix="magic_ppt_")
+    try:
+        _build(b, items, sections, deck_title, deck_sub, reporter, first_only=True)
+        HD.preview_page(b.deck, choices, path, only=(0, 1))
+    finally:
+        shutil.rmtree(b.tmp, ignore_errors=True)
+    return path
+
+
+def estimate_pages(items, sections=None):
+    """大約幾頁（不畫圖、不讀照片，給匯出視窗顯示「約 N 頁」）。"""
+    sections = set(sections if sections is not None else DEFAULT_ON)
+    multi = len(items) > 1
+    n = 1 if "cover" in sections else 0
+    if multi and "compare" in sections:
+        n += (len(items) + 11) // 12 + (len(items) + 5) // 6
+    for it in items:
+        rec = it["rec"]
+        tpl = template(rec)
+        skip = tpl["skip_steps"] if "skip_steps" in (rec.get("ppt") or {}) else default_skip(rec)
+        inc = {k: tpl["include"].get(k, k in sections) for k, _, _ in SECTIONS}
+        steps = rec.get("steps", [])
+        n += 1 if multi else 0
+        n += 1 if inc["summary"] else 0
+        n += 1 if inc["flow"] and steps else 0
+        n += max(1, (len(steps) + 12) // 13) if inc["timeline"] else 0
+        n += sum(1 for st in steps if st["id"] not in skip) if inc["steps"] else 0
+        n += 1 if inc["afm"] and any(st.get("kind") == "afm" for st in steps) else 0
+        n += 1 if inc["measure"] and (any(st.get("kind") in ("measurement", "analysis") for st in steps)
+                                      or _results_rows(rec, "zh")) else 0
+        n += 1 if inc["discussion"] else 0
+        raw = (rec.get("sheet") or {}).get("process") or []
+        n += (len(raw) + 12) // 13 if inc["appendix"] and raw else 0
+    return n

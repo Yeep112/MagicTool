@@ -806,9 +806,14 @@ class App:
             bar.pack(fill="x", padx=10, pady=(8, 0), before=self.body)
 
     def open_pending_review(self):
-        import webbrowser
         from .. import updater as U
-        url = getattr(self, "_pend_pr", None) or U.actions_url(U.read_release().get("repo", ""))
+        return self.open_in_browser(getattr(self, "_pend_pr", None) or U.actions_url(U.read_release().get("repo", "")))
+
+    def open_in_browser(self, target):
+        """用瀏覽器打開網址或檔案（網頁簡報、風格預覽）；自我測試時不真的打開。回傳網址。"""
+        import webbrowser
+        from pathlib import Path
+        url = target if "://" in str(target) else Path(target).resolve().as_uri()
         if getattr(self, "_no_browser", False):
             return url
         try:

@@ -157,6 +157,19 @@ Mac 打不開時：
 AFM 厚度、電性量測、結果 / 問題 / 下一步、附錄（試算表原文對照）、多樣品比較；每一種都可以勾掉。
 每顆樣品的模板（標題、哪幾步要放、給教授看的說明）存在自己的紀錄檔，下次沿用。照片會縮小再放進去；不需要另外安裝 PowerPoint 套件。
 
+### 網頁簡報（v0.11）
+
+同一個視窗的「🎨 網頁簡報」分頁：內容和 PPT 一樣，做成**一個 HTML 檔**，用瀏覽器打開就能全螢幕播放
+（← → / 空白鍵 / 滾輪 / 手機滑動翻頁、F 全螢幕、E 直接改字（Ctrl+S 存成新檔）、Ctrl+P 一頁一張存成 PDF），每一頁都有進場動畫。
+流程照 [frontend-slides](https://github.com/zarazhangrui/frontend-slides)（MIT License，© 2025 Zara Zhang）：
+
+1. 選「感覺」（沉穩專注 / 自信有力 / 優雅有質感 / 活潑有活力）→「🎨 產生風格預覽」：用這份簡報的封面和第二頁，
+   做 3 種風格（STYLE_PRESETS.md 的 Swiss Modern、Paper & Ink、Notebook Tabs、Electric Studio、Bold Signal、
+   Dark Botanical、Creative Voltage、Neon Cyber 裡挑，淺色深色都有）加上**目前的 PPT 樣式**，在瀏覽器並排比較。
+2. 選 A / B / C 或「目前的 PPT 樣式」→「▶ 做整份網頁簡報」。
+
+固定 1920×1080 的舞台整個縮放（任何螢幕都是 16:9，不會跑版）；文字放不下會自動縮小。字型用 Google Fonts（沒有網路時用電腦裡的字型）。
+
 ## Flake 定位與電極設計（v0.10）
 
 取代「Engauge Digitizer 描點 → 手動在 KLayout 畫」：整頁寬的版面，左邊五個步驟、中間畫布（設計圖座標 µm）、右邊圖層與選取物件的屬性。

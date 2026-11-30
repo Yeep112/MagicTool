@@ -14,7 +14,7 @@ from ..fab import etchrate as ER
 from ..fab import folders as F
 from ..fab import steps as K
 from . import theme as T
-from .widgets import ScrollFrame, fit_to_content, fit_window
+from .widgets import ScrollFrame, fit_label, fit_to_content, fit_window
 
 KEY = "Samples"
 
@@ -664,12 +664,14 @@ class SyncDialog(_Dialog):
 
 
 class ExportDialog(_Dialog):
-    """📤 匯出 PPT：選樣品（一顆或多顆比較）、語言、要放哪些段落；目前樣品的模板（標題、每一步放不放、給教授的說明）。"""
+    """📤 匯出 PPT：選樣品（一顆或多顆比較）、語言、要放哪些段落；目前樣品的模板（標題、每一步放不放、給教授的說明）。
+    也可以做成網頁簡報（🎨 分頁）：照 frontend-slides 的流程，先看 3 種風格的預覽（加上目前的 PPT 樣式），選好再做整份。"""
 
     def __init__(self, page):
+        from ..fab import html_deck as HD
         from ..fab import report_ppt as RP
         super().__init__(page.app.root)
-        self.page, self.RP = page, RP
+        self.page, self.RP, self.HD = page, RP, HD
         self.title("匯出 PPT")
         self.configure(bg=T.CARD, padx=14, pady=12)
         self.transient(page.app.root)
@@ -681,6 +683,8 @@ class ExportDialog(_Dialog):
         bf = tk.Frame(self, bg=T.CARD)
         bf.pack(side="bottom", fill="x", pady=(6, 0))
         ttk.Button(bf, text="關閉", style=f"{KEY}.Ghost.TButton", command=self.destroy).pack(side="right")
+        self.go_html = ttk.Button(bf, text="🌐 做成網頁簡報", style=f"{KEY}.Small.TButton", command=self.export_html)
+        self.go_html.pack(side="right", padx=(0, 6))
         self.go = ttk.Button(bf, text="📤 匯出 PPT", style=f"{KEY}.Accent.TButton", command=self.export)
         self.go.pack(side="right", padx=(0, 6))
         ttk.Button(bf, text="儲存模板", style=f"{KEY}.Small.TButton", command=self.save_tpl).pack(side="left")
@@ -718,8 +722,8 @@ class ExportDialog(_Dialog):
         for i, (k, zh, en) in enumerate(RP.SECTIONS):
             v = tk.BooleanVar(value=k in saved)
             self.sec[k] = v
-            ttk.Checkbutton(sg, text=zh.split("（")[0], variable=v, style=f"{KEY}.TCheckbutton").grid(
-                row=i // 2, column=i % 2, sticky="w", padx=(0, 8))
+            ttk.Checkbutton(sg, text=zh.split("（")[0], variable=v, style=f"{KEY}.TCheckbutton",
+                            command=self._update_pages).grid(row=i // 2, column=i % 2, sticky="w", padx=(0, 8))
         # ---- 右：模板
         right = tk.Frame(body, bg=T.CARD)
         right.pack(side="left", fill="both", expand=True, padx=(16, 0))
@@ -792,12 +796,167 @@ class ExportDialog(_Dialog):
         cols.rowconfigure(0, weight=1)
         tk.Label(t2, text="「目前結果」空白 = 用結果欄位（電阻、超導、Tc）；「下一步」空白 = 用樣品狀態裡的下一步", bg=T.CARD,
                  fg=T.FAINT, font=T.font(8), anchor="w").pack(fill="x", pady=(4, 0))
+        self._build_html_tab(nb)
         self.cur = None
         self.tpl = None
         self._load_tpl()
 
     def selected(self):
         return [self.samples[i] for i in self.slist.curselection()]
+
+    # ------------------------------------------------------------------ 🎨 網頁簡報
+    def _build_html_tab(self, nb):
+        HD = self.HD
+        st = self.page.st
+        t3 = tk.Frame(nb, bg=T.CARD)
+        nb.add(t3, text="🎨 網頁簡報")
+        self.html_tab = t3
+        sf = ScrollFrame(t3, bg=T.CARD)
+        sf.pack(fill="both", expand=True)
+        b = sf.body
+        b.configure(padx=6, pady=6)
+
+        def hint(parent, text, fg=T.MUTED, size=9):
+            lab = fit_label(tk.Label(parent, text=text, bg=T.CARD, fg=fg, font=T.font(size), anchor="w",
+                                     justify="left"))
+            lab.pack(fill="x")
+            return lab
+        hint(b, "做成一個 HTML 檔，用瀏覽器打開就能全螢幕播放：← → 翻頁、F 全螢幕、E 直接改字、Ctrl+P 存成 PDF。"
+                "照 frontend-slides 的流程：① 先看 3 種風格的預覽（用這份簡報的封面和第二頁做）② 選一種 ③ 做整份。"
+                "內容和 PPT 一樣（左邊勾的段落、每一步、總覽與討論）。")
+        mr = tk.Frame(b, bg=T.CARD)
+        mr.pack(fill="x", pady=(8, 0))
+        tk.Label(mr, text="感覺", bg=T.CARD, fg=T.TEXT, font=T.font(10)).pack(side="left")
+        mood = st.get("ppt_mood", "calm")
+        self.mood = tk.StringVar(value=next((m[1] for m in HD.MOODS if m[0] == mood), HD.MOODS[0][1]))
+        cb = ttk.Combobox(mr, textvariable=self.mood, values=[m[1] for m in HD.MOODS], state="readonly", width=24)
+        cb.pack(side="left", padx=(6, 0))
+        cb.bind("<<ComboboxSelected>>", lambda e: self._mood_changed())
+        self.pages_lab = tk.Label(mr, text="", bg=T.CARD, fg=T.MUTED, font=T.font(9))
+        self.pages_lab.pack(side="left", padx=(10, 0))
+        pr = tk.Frame(b, bg=T.CARD)
+        pr.pack(fill="x", pady=(8, 0))
+        self.pv_btn = ttk.Button(pr, text="🎨 ① 產生風格預覽", style=f"{KEY}.Accent.TButton", command=self.make_preview)
+        self.pv_btn.pack(side="left")
+        self.pv_lab = hint(b, "會用瀏覽器打開一頁，四種風格並排（每 4 秒換一頁，看得到動畫）。", fg=T.FAINT, size=8)
+        tk.Label(b, text="② 選一種風格", bg=T.CARD, fg=T.TEXT, font=T.font(10, "bold"), anchor="w").pack(fill="x",
+                                                                                                   pady=(10, 2))
+        self.style = tk.StringVar(value=st.get("ppt_theme", "ppt"))
+        self.style_rows = []
+        for i in range(4):
+            r = tk.Frame(b, bg=T.CARD)
+            r.pack(fill="x", pady=2)
+            cv = tk.Canvas(r, width=T.px(96), height=T.px(54), bg=T.CARD, highlightthickness=1,
+                           highlightbackground=T.BORDER, bd=0)
+            cv.pack(side="left")
+            txt = tk.Frame(r, bg=T.CARD)
+            txt.pack(side="left", fill="x", expand=True, padx=(8, 0))
+            rb = ttk.Radiobutton(txt, text="", value="", variable=self.style, style=f"{KEY}.TRadiobutton",
+                                 command=self._style_changed)
+            rb.pack(anchor="w")
+            vibe = hint(txt, "", fg=T.MUTED, size=8)
+            cv.bind("<Button-1>", lambda e, k=i: self._pick_row(k))
+            self.style_rows.append((cv, rb, vibe))
+        gr = tk.Frame(b, bg=T.CARD)
+        gr.pack(fill="x", pady=(10, 0))
+        self.go_html2 = ttk.Button(gr, text="▶ ③ 用這個風格做整份網頁簡報", style=f"{KEY}.Accent.TButton",
+                                   command=self.export_html)
+        self.go_html2.pack(side="left")
+        self._mood_changed(save=False)
+
+    def _choices(self):
+        keys = self.HD.trio(self._mood_key())
+        return [("A", keys[0]), ("B", keys[1]), ("C", keys[2]), ("PPT", "ppt")]
+
+    def _mood_key(self):
+        return next((m[0] for m in self.HD.MOODS if m[1] == self.mood.get()), "calm")
+
+    def _mood_changed(self, save=True):
+        if save:
+            self.page.st["ppt_mood"] = self._mood_key()
+        choices = self._choices()
+        for (letter, key), (cv, rb, vibe) in zip(choices, self.style_rows):
+            t = self.HD.THEMES[key]
+            rb.configure(text=(f"{letter}　{t['name']}" if letter != "PPT" else t["name"]) +
+                         f"（{'深色' if t['dark'] else '淺色'}）", value=key)
+            vibe.configure(text=t["vibe"])
+            _swatch(cv, t)
+        if self.style.get() not in [k for _, k in choices]:
+            self.style.set("ppt")
+        self._style_changed()
+
+    def _pick_row(self, i):
+        self.style.set(self._choices()[i][1])
+        self._style_changed()
+
+    def _style_changed(self):
+        key = self.style.get()
+        self.page.st["ppt_theme"] = key
+        letter = next((l for l, k in self._choices() if k == key), "")
+        name = self.HD.THEMES.get(key, self.HD.THEMES["ppt"])["name"]
+        lab = f"用「{letter + ' · ' if letter and letter != 'PPT' else ''}{name}」"
+        self.go_html2.configure(text=f"▶ ③ {lab}做整份網頁簡報")
+
+    def _update_pages(self):
+        sel = self.selected()
+        if not sel or not hasattr(self, "pages_lab"):
+            return
+        try:
+            items = [{"rec": self.page.record(x)} for x in sel]
+            n = self.RP.estimate_pages(items, [k for k, v in self.sec.items() if v.get()])
+            self.pages_lab.configure(text=f"這份大約 {n} 頁")
+        except Exception:
+            self.pages_lab.configure(text="")
+
+    def make_preview(self):
+        sel = self.selected()
+        if not sel:
+            self.info.configure(text="先選樣品", fg=T.ERROR)
+            return None
+        self.save_tpl(quiet=True)
+        sections = [k for k, v in self.sec.items() if v.get()]
+        self.pv_btn.state(["disabled"])
+        self.pv_lab.configure(text="做預覽中…（用這份簡報的封面和第二頁，四種風格各做一份）", fg=T.TEXT)
+        self.page.preview_styles(sel, self._choices(), self.lang.get(), sections, done=self._pv_done)
+        return True
+
+    def _pv_done(self, path, err):
+        if not self.winfo_exists():
+            return
+        self.pv_btn.state(["!disabled"])
+        if err:
+            self.pv_lab.configure(text=f"預覽做不出來：{err}", fg=T.ERROR)
+        else:
+            self.pv_lab.configure(text="✓ 已用瀏覽器打開預覽。看好後在下面選一種，再按 ③。", fg=T.SUCCESS)
+        self.preview_path = path
+
+    def export_html(self, path=None):
+        sel = self.selected()
+        if not sel:
+            self.info.configure(text="先選樣品", fg=T.ERROR)
+            return None
+        self.save_tpl(quiet=True)
+        sections = [k for k, v in self.sec.items() if v.get()]
+        lang = self.lang.get()
+        theme = self.style.get() if self.style.get() in self.HD.THEMES else "ppt"
+        self.page.st.update(ppt_lang=lang, ppt_sections=sections, ppt_theme=theme)
+        if path is None:
+            from tkinter import filedialog
+            if len(sel) == 1:
+                name = f"{sel[0]['label']}_製程報告.html"
+                where = sel[0]["dir"] or os.path.expanduser("~")
+            else:
+                name = "樣品比較_" + "_".join(x["label"] for x in sel[:6]) + ".html"
+                where = os.path.expanduser("~")
+            path = filedialog.asksaveasfilename(parent=self, initialdir=where, initialfile=name, defaultextension=".html",
+                                                filetypes=[("網頁簡報", "*.html")])
+            if not path:
+                return None
+        for w in (self.go, self.go_html, self.go_html2):
+            w.state(["disabled"])
+        self.info.configure(text=f"做網頁簡報中…（{self.HD.THEMES[theme]['name']}；照片會縮小後放進去）", fg=T.TEXT)
+        self.page.export_ppt(sel, path, lang, sections, done=self._done, fmt="html", theme=theme)
+        return path
 
     def _load_tpl(self):
         self._stash()
@@ -827,6 +986,7 @@ class ExportDialog(_Dialog):
             self.steps.insert("", "end", iid=st["id"], values=(
                 "—" if st["id"] in self.tpl["skip_steps"] else "✓", K.step_name(st),
                 (st.get("date") or "").replace("-", "/"), self.tpl["step_notes"].get(st["id"], "")))
+        self._update_pages()
 
     def _stash(self):
         """切換樣品前，把正在編輯的模板記在記憶體（按「儲存模板」或匯出時才寫檔）。"""
@@ -915,8 +1075,39 @@ class ExportDialog(_Dialog):
     def _done(self, path, n, err):
         if not self.winfo_exists():
             return
-        self.go.state(["!disabled"])
+        for w in (self.go, self.go_html, self.go_html2):
+            w.state(["!disabled"])
         if err:
             self.info.configure(text=f"匯出失敗：{err}", fg=T.ERROR)
+        elif path.lower().endswith(".html"):
+            self.info.configure(text=f"✓ 已做好 {n} 頁的網頁簡報，已用瀏覽器打開：{path}"
+                                     "（← → 翻頁、F 全螢幕、E 直接改字、Ctrl+P 存成 PDF）", fg=T.SUCCESS)
         else:
             self.info.configure(text=f"✓ 已匯出 {n} 頁：{path}", fg=T.SUCCESS)
+
+
+def _swatch(cv, t):
+    """網頁簡報風格的小預覽（Tk 畫不出網頁字型，只看顏色）：封面底色、標題、強調色、卡片。"""
+    import re as _re
+    c = t["c"]
+
+    def first(col):
+        m = _re.search(r"#[0-9A-Fa-f]{6}", col or "")
+        return m.group(0) if m else "#888888"
+    cv.delete("all")
+    w, h = int(cv.cget("width")), int(cv.cget("height"))
+    cv.create_rectangle(0, 0, w, h, fill=first(c["cover"]), outline="")
+    if c.get("page"):
+        cv.create_rectangle(3, 3, w - 5, h - 3, fill=c["page"], outline="")
+    if "linear-gradient(90deg" in (c["cover"] or ""):
+        cols = _re.findall(r"#[0-9A-Fa-f]{6}", c["cover"])
+        if len(cols) > 1:
+            cv.create_rectangle(int(w * 0.58), 0, w, h, fill=cols[1], outline="")
+    cv.create_rectangle(int(w * 0.58), int(h * 0.18), int(w * 0.93), int(h * 0.82), fill=first(c["cover_card"]),
+                        outline="")
+    cv.create_text(int(w * 0.08), int(h * 0.32), text="Aa 標題", anchor="w", fill=first(c["cover_fg"]),
+                   font=T.font(8, "bold"))
+    cv.create_line(int(w * 0.08), int(h * 0.52), int(w * 0.46), int(h * 0.52), fill=first(c["cover_sub"]), width=2)
+    for k, a in enumerate(("a1", "a2", "a3", "a4")):
+        x = int(w * 0.08) + k * int(w * 0.1)
+        cv.create_oval(x, int(h * 0.68), x + int(w * 0.07), int(h * 0.68) + int(w * 0.07), fill=c[a], outline="")

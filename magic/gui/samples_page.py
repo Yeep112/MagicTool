@@ -1573,31 +1573,80 @@ class SamplePage:
         s.pop("rec_preview", None)
         return True
 
-    def export_ppt(self, samples, path, lang="zh", sections=None, done=None):
+    def _ppt_items(self, samples):
+        return [{"rec": copy.deepcopy(self.lib.preview(x)), "dir": x.get("dir") or ""} for x in samples]
+
+    def export_ppt(self, samples, path, lang="zh", sections=None, done=None, fmt="pptx", theme="ppt"):
+        """匯出 PPT（fmt = "pptx"）或網頁簡報（fmt = "html"，theme = 風格）；背景做，做完呼叫 done(path, n, err)。"""
         from ..fab import report_ppt as RP
         from ..fab import visual as V
-        items = [{"rec": copy.deepcopy(self.lib.preview(x)), "dir": x.get("dir") or ""} for x in samples]
+        items = self._ppt_items(samples)
 
         def work():
             err, n = None, 0
             try:
                 for it in items:
                     it["outlines"] = V.find_outlines(it["dir"]) if it["dir"] else []
-                _, n = RP.export(items, path, lang, sections)
+                _, n = RP.export(items, path, lang, sections, fmt=fmt, theme=theme)
             except Exception as e:
                 import traceback
                 self.app.log(traceback.format_exc())
                 err = str(e)
-            self.app.post(("call", lambda: self._exported(path, n, err, done)))
+            self.app.post(("call", lambda: self._exported(path, n, err, done, fmt, theme)))
         self.app.submit(work)
 
-    def _exported(self, path, n, err, done=None):
+    def _exported(self, path, n, err, done=None, fmt="pptx", theme="ppt"):
+        what = "網頁簡報" if fmt == "html" else "PPT"
         if err:
-            self.app.status(f"匯出 PPT 失敗：{err}", "error")
+            self.app.status(f"匯出{what}失敗：{err}", "error")
+        elif fmt == "html":
+            from ..fab import html_deck as HD
+            self.app.status(f"已做好網頁簡報（{HD.THEMES[theme]['name']}，{n} 頁）：{path}"
+                            "　← → 翻頁、F 全螢幕、E 直接改字", "ok", open_path=path)
+            self.app.open_in_browser(path)
+            self.clear_previews()                      # 整份做好了，風格預覽就不用留
         else:
             self.app.status(f"已匯出 PPT（{n} 頁）：{path}", "ok", open_path=path)
         if done:
             done(path, n, err)
+
+    def previews_dir(self):
+        return os.path.join(str(S.data_dir()), "slide_previews")
+
+    def preview_styles(self, samples, choices, lang="zh", sections=None, done=None):
+        """網頁簡報的風格預覽：這份簡報的封面和第二頁，用 choices = [(代號, 風格)] 各做一份 → 用瀏覽器打開。"""
+        from ..fab import report_ppt as RP
+        from ..fab import visual as V
+        items = self._ppt_items(samples)
+        out = os.path.join(self.previews_dir(), "風格預覽.html")
+
+        def work():
+            err = None
+            try:
+                os.makedirs(os.path.dirname(out), exist_ok=True)
+                for it in items[:1]:
+                    it["outlines"] = V.find_outlines(it["dir"]) if it["dir"] else []
+                RP.preview_styles(items[:1], out, choices, lang, sections)
+            except Exception as e:
+                import traceback
+                self.app.log(traceback.format_exc())
+                err = str(e)
+            self.app.post(("call", lambda: self._previewed(out, err, done)))
+        self.app.submit(work)
+
+    def _previewed(self, path, err, done=None):
+        if err:
+            self.app.status(f"風格預覽做不出來：{err}", "error")
+        else:
+            self.app.open_in_browser(path)
+            self.app.status("已用瀏覽器打開風格預覽：選好後回到匯出視窗選 A / B / C 或「目前的 PPT 樣式」", "ok",
+                            open_path=path)
+        if done:
+            done(path, err)
+
+    def clear_previews(self):
+        import shutil
+        shutil.rmtree(self.previews_dir(), ignore_errors=True)
 
 
 class SampleSettings(_Dialog):

@@ -2221,6 +2221,38 @@ def _gui_samples_ppt(app, root, pump, pg, p):
     tpl = FR.load(s["path"])["ppt"]
     assert tpl["reporter"] == "Yeep" and tpl["problems"] == ["08 Lift-off 有殘膠"] and tpl["next"] == ["改 RIE 時間 18 s"]
     assert first in tpl["skip_steps"] and tpl["step_notes"][sid].startswith("給教授") and tpl["title"].endswith("（selftest）")
+    n_ppt = int(re.search(r"已匯出 (\d+) 頁", dlg.info.cget("text")).group(1))
+    # 網頁簡報：① 3 種風格的預覽（+ 目前的 PPT 樣式）② 選一種 ③ 做整份（方向鍵翻頁、動畫、全螢幕）
+    from .fab import html_deck as HD
+    app._no_browser = True
+    dlg.nb.select(dlg.html_tab)
+    root.update()
+    assert "大約" in dlg.pages_lab.cget("text"), dlg.pages_lab.cget("text")
+    dlg.mood.set(next(m[1] for m in HD.MOODS if m[0] == "bold"))
+    dlg._mood_changed()
+    keys = [str(rb.cget("value")) for _, rb, _ in dlg.style_rows]
+    assert keys == HD.trio("bold") + ["ppt"], keys
+    dlg.make_preview()
+    assert pump(lambda: "已用瀏覽器打開" in dlg.pv_lab.cget("text") or "做不出來" in dlg.pv_lab.cget("text"), 60), \
+        dlg.pv_lab.cget("text")
+    assert "已用瀏覽器打開" in dlg.pv_lab.cget("text"), dlg.pv_lab.cget("text")
+    pv = open(dlg.preview_path, encoding="utf-8").read()
+    assert pv.count('class="card"') == 4 and all(f"th-{k}" in pv for k in keys) and "901 製程報告（selftest）" in pv
+    dlg._pick_row(0)
+    assert dlg.style.get() == keys[0] and "A · " in dlg.go_html2.cget("text")
+    _audit_window(dlg, "匯出 PPT（🎨 網頁簡報）", root)
+    out_html = os.path.join(tempfile.mkdtemp(), "901.html")
+    dlg.info.configure(text="")
+    dlg.export_html(out_html)
+    assert pump(lambda: "網頁簡報" in dlg.info.cget("text") and "中…" not in dlg.info.cget("text")
+                or "失敗" in dlg.info.cget("text"), 60), dlg.info.cget("text")
+    assert "已做好" in dlg.info.cget("text"), dlg.info.cget("text")
+    doc = open(out_html, encoding="utf-8").read()
+    assert doc.count('<section class="slide') == n_ppt, (doc.count('<section class="slide'), n_ppt)
+    for want in ("901 製程報告（selftest）", "給教授：這一步重做過一次", "08 Lift-off 有殘膠", "ArrowRight",
+                 "requestFullscreen", "@keyframes", "FIXED 16:9 STAGE", "MIT License"):
+        assert want in doc, want
+    assert not os.path.exists(pg.previews_dir()), "整份做好後，風格預覽要清掉"
     # 多樣品比較、中英並列
     dlg.slist.selection_clear(0, "end")
     for lab in ("901", "904"):
