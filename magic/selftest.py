@@ -1357,6 +1357,12 @@ def _gui_layout(app, root, pump):
     return out
 
 
+def _walk(w):
+    yield w
+    for c in w.winfo_children():
+        yield from _walk(c)
+
+
 class _MplEv:
     """假的 matplotlib 滑鼠事件。"""
 
@@ -1605,6 +1611,26 @@ def _gui_afm(app, root, pump):
     assert "正反方向平均" in how and "pair" in pg.result, how
     st = pg.result["step"]
     assert st["ok"] and st["two_sided"] and st["method_used"] == "baseline", st.get("reason")
+    # Ctrl + 滾輪：以滑鼠為中心放大 AFM 影像；重畫後還是放大的；縮回去就回到整張
+    from matplotlib.backend_bases import MouseEvent
+    ax = pg.ax_img
+    cx, cy = pg.img.xreal * 0.3, pg.img.yreal * 0.6
+    sx, sy = ax.transData.transform((cx, cy))
+    def scroll(step, mods=("ctrl",)):
+        ev = MouseEvent("scroll_event", pg.canvas, sx, sy, step=step, modifiers=set(mods))
+        pg.canvas.callbacks.process("scroll_event", ev)
+    w0 = abs(np.diff(ax.get_xlim())[0])
+    scroll(1, ())                                            # 沒按 Ctrl：不縮放
+    assert abs(abs(np.diff(ax.get_xlim())[0]) - w0) < 1e-9
+    scroll(1)
+    scroll(1)
+    w1 = abs(np.diff(ax.get_xlim())[0])
+    assert w1 < w0 * 0.7, (w0, w1)
+    pg.draw_image()
+    assert abs(abs(np.diff(pg.ax_img.get_xlim())[0]) - w1) < 1e-6, "重畫後放大不見了"
+    for _ in range(4):
+        scroll(-1)
+    assert abs(abs(np.diff(pg.ax_img.get_xlim())[0]) - pg.img.xreal) < 1e-6 and pg._img_view is None
     assert "左右基板" in pg.res_small.cget("text") and "沿著線的傾斜" in pg.res_small.cget("text")
     # 拉線：拖端點、拖中間平移、方向鍵、打數字、水平 / 延長
     (c0, r0), (c1, r1) = pg.line
@@ -2203,6 +2229,25 @@ def _gui_samples_ppt(app, root, pump, pg, p):
     root.update()
     dlg.note.insert("1.0", "給教授：這一步重做過一次")
     dlg._note_changed()
+    # 大照片（投影用）：點「大照片」那一欄切換；「全部用大照片 / 全部用一般版面」
+    big_sid = next(x["id"] for x in pg.record()["steps"] if x["kind"] == "transfer")
+    if dlg.steps.set(big_sid, "big"):
+        dlg.toggle_big(big_sid)
+    dlg.steps.see(big_sid)
+    root.update()
+    bx = dlg.steps.bbox(big_sid, "big")
+    if bx:
+        class _E:
+            x, y = bx[0] + bx[2] // 2, bx[1] + bx[3] // 2
+        dlg._click(_E)
+    else:
+        dlg.toggle_big(big_sid)
+    assert dlg.steps.set(big_sid, "big") == "🖼" and dlg.steps.set(big_sid, "on") == "✓", dlg.steps.item(big_sid)
+    dlg.set_big_all(True)
+    assert all(dlg.steps.set(i, "big") == "🖼" for i in dlg.steps.get_children())
+    dlg.set_big_all(False)
+    assert not any(dlg.steps.set(i, "big") for i in dlg.steps.get_children())
+    dlg.toggle_big(big_sid)
     dlg.t_title.set("901 製程報告（selftest）")
     dlg.t_rep.set("Yeep")
     dlg.nb.select(1)
@@ -2221,6 +2266,7 @@ def _gui_samples_ppt(app, root, pump, pg, p):
     tpl = FR.load(s["path"])["ppt"]
     assert tpl["reporter"] == "Yeep" and tpl["problems"] == ["08 Lift-off 有殘膠"] and tpl["next"] == ["改 RIE 時間 18 s"]
     assert first in tpl["skip_steps"] and tpl["step_notes"][sid].startswith("給教授") and tpl["title"].endswith("（selftest）")
+    assert tpl["big_photo"] == [big_sid], tpl.get("big_photo")
     n_ppt = int(re.search(r"已匯出 (\d+) 頁", dlg.info.cget("text")).group(1))
     # 網頁簡報：① 3 種風格的預覽（+ 目前的 PPT 樣式）② 選一種 ③ 做整份（方向鍵翻頁、動畫、全螢幕）
     from .fab import html_deck as HD
@@ -2252,6 +2298,7 @@ def _gui_samples_ppt(app, root, pump, pg, p):
     for want in ("901 製程報告（selftest）", "給教授：這一步重做過一次", "08 Lift-off 有殘膠", "ArrowRight",
                  "requestFullscreen", "@keyframes", "FIXED 16:9 STAGE", "MIT License"):
         assert want in doc, want
+    assert doc.count('class="slide content compact"') == 1, "選了大照片的那一步要是大照片頁"
     assert not os.path.exists(pg.previews_dir()), "整份做好後，風格預覽要清掉"
     # 多樣品比較、中英並列
     dlg.slist.selection_clear(0, "end")
@@ -2554,6 +2601,28 @@ def _gui_03(app, root, pump, ep):
         rp.size_vars["xlabel"].set("12")
         rp._style_changed()
         ax = rp.fig.axes[0]
+        # Ctrl + 滾輪：以滑鼠為中心放大 Raman 光譜；縮回去回到原本的範圍；捲動區塊不會跟著捲
+        import numpy as np
+        from matplotlib.backend_bases import MouseEvent
+        pump(lambda: False, 0.2)
+        x0l, y0l = ax.get_xlim(), ax.get_ylim()
+        px, py = ax.transAxes.transform((0.4, 0.5))
+        for st_ in (1, 1):
+            rp.canvas.callbacks.process("scroll_event", MouseEvent("scroll_event", rp.canvas, px, py, step=st_,
+                                                                   modifiers={"ctrl"}))
+        assert abs(np.diff(ax.get_xlim())[0]) < abs(np.diff(x0l)[0]) * 0.7, "Ctrl + 滾輪沒有放大 Raman 圖"
+        for st_ in (-1, -1, -1):
+            rp.canvas.callbacks.process("scroll_event", MouseEvent("scroll_event", rp.canvas, px, py, step=st_,
+                                                                   modifiers={"ctrl"}))
+        assert np.allclose(ax.get_xlim(), x0l) and np.allclose(ax.get_ylim(), y0l), "縮回去沒有回到原本的範圍"
+        class _CtrlWheel:
+            delta, num, state = -120, None, 4
+        from .gui.widgets import ScrollFrame as _SF
+        sfs = [w for w in _walk(rp) if isinstance(w, _SF)] or [w for w in _walk(app.root) if isinstance(w, _SF)]
+        if sfs:
+            y_before = sfs[0].canvas.yview()
+            sfs[0]._on_wheel(_CtrlWheel())
+            assert sfs[0].canvas.yview() == y_before, "Ctrl + 滾輪時捲動區塊不應該捲"
         leg = ax.get_legend()
         t = leg.get_texts()[1]
         bb = t.get_window_extent()
@@ -2792,7 +2861,23 @@ def _gui_03(app, root, pump, ep):
         assert ep.data.tree.set(str(n0 + 1), "OM after") == "📷"
         v = ep.data.show_om()
         pump(lambda: False, 0.4)
-        assert v is not None and len(v._imgs) == 2, "OM 照片沒有顯示"
+        views = [x for x in (v.views if v is not None else []) if x is not None]
+        assert len(views) == 2, "OM 照片沒有顯示"
+        _audit_window(v, "OM 照片（放大縮小）", root)
+        z = views[0]
+        s0 = z.s
+        z.zoom_at(z.winfo_width() * 0.3, z.winfo_height() * 0.3, 1.25 ** 3)        # Ctrl + 滾輪往上三格
+        root.update()
+        assert z.s > s0 * 1.9 and z.find_withtag("img"), (z.s, s0)
+        class _W:                                                               # 假的滾輪事件（往下）
+            delta, num, state = -120, None, 4
+            def __init__(self, w):
+                self.x_root, self.y_root = w.winfo_rootx() + 20, w.winfo_rooty() + 20
+        s1 = z.s
+        z._wheel(__import__("magic.gui.zoom", fromlist=["_Ev"])._Ev(_W(z), z))
+        assert z.s < s1, (z.s, s1)
+        z.fit()
+        assert abs(z.s - z.fit_scale()) < 1e-9
         v.destroy()
         # ---- 示意圖：光阻是貼著樣品的膜（多邊形，材料上方鼓起來）
         wz = ep.data.new_record()
@@ -2851,6 +2936,35 @@ def _gui_03(app, root, pump, ep):
         root.update()
         assert not app.pend_bar.winfo_ismapped()
         app.state.pop("pending_dismissed", None)
+        # ---- 一次跳過好幾版：「有新版本」視窗每一版都列出來、可以用滾輪捲、按鈕不會被擠掉
+        many = [(f"9.{k}.0", "2026-12-01", [f"第 {k} 版的說明 {j}：" + "很長的一句話，" * 12 for j in range(6)])
+                for k in range(8, 0, -1)]
+        app._no_update_apply = True
+        dlg = app.show_update_prompt({"current": "9.0.0", "latest": "9.8.0", "since": many})
+        root.update()
+        body = dlg.text.get("1.0", "end")
+        assert all(f"v9.{k}.0" in body for k in range(1, 9)) and "中間共 8 個版本" in str(
+            [w.cget("text") for w in dlg.winfo_children() if isinstance(w, __import__("tkinter").Label)]), body[:80]
+        _audit_window(dlg, "有新版本（一次 8 版）", root)
+        y0 = dlg.text.yview()[0]
+        class _Wh:
+            delta, num, state = -120, None, 0
+        dlg._wheel(_Wh())
+        root.update()
+        assert dlg.text.yview()[0] > y0, "更新說明用滾輪捲不動"
+        mw, mh = dlg.minsize()
+        dlg.geometry(f"{mw}x{mh}")
+        root.update()
+        assert all(b.winfo_ismapped() and b.winfo_rooty() + b.winfo_height() <= dlg.winfo_rooty() + dlg.winfo_height() + 2
+                   for b in dlg.buttons), "視窗縮到最小時按鈕被擠掉"
+        dlg.buttons[1].invoke()                                              # 稍後
+        root.update()
+        assert app.state.get("skip_version") == "9.8.0"
+        app.state.pop("skip_version", None)
+        wn = app.show_whats_new(many, "9.0.0")
+        root.update()
+        _audit_window(wn, "這版新增了什麼（一次 8 版）", root)
+        wn.done("ok")
         # ---- 圖標題與樣式列：預設收起；打開後切到別台也是打開的；再收起
         cur = app.current.right
         assert not cur.style_bar.winfo_ismapped(), "樣式列預設應該收起來"

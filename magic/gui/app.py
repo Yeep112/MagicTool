@@ -700,16 +700,28 @@ class App:
                 messagebox.showinfo("檢查更新", f"GitHub 上有 v{latest}。這是開發用資料夾（有 .git），請用 GitHub Desktop 的 Pull 更新。",
                                     parent=self.root)
             return
+        self.show_update_prompt(info)
+
+    def show_update_prompt(self, info):
+        """有新版本：每一版的說明都列出來（一次跳過好幾版也看得完，可以用滾輪捲動）→ 現在更新 / 稍後。"""
+        from .notes_dialog import NotesDialog
+        latest = info.get("latest")
         notes = info.get("since") or [(latest, "", info.get("notes", []))]
-        lines = []
-        for v, d, ns in notes[:6]:
-            lines.append(f"v{v}" + (f"（{d}）" if d else ""))
-            lines += [f"  ‧ {n}" for n in ns[:8]]
-        ok = messagebox.askyesno("有新版本", f"目前 v{info.get('current')}，GitHub 上有 v{latest}：\n\n" +
-                                 "\n".join(lines) + "\n\n現在更新嗎？（設定與紀錄都不會被覆蓋）", parent=self.root)
-        if not ok:
+        n = len(notes)
+        head = f"目前 v{info.get('current')}，GitHub 上有 v{latest}" + (f"（中間共 {n} 個版本）" if n > 1 else "")
+        return NotesDialog(self.root, "有新版本", head, notes,
+                           buttons=(("現在更新", "yes"), ("稍後", "no")),
+                           foot="設定、紀錄、量測資料都不會被覆蓋；更新完會自動重新開啟。",
+                           on_done=lambda r: self._update_answer(info, r))
+
+    def _update_answer(self, info, answer):
+        from .. import updater
+        latest = info.get("latest")
+        if answer != "yes":
             self.state["skip_version"] = latest
             self.save_state_soon()
+            return
+        if getattr(self, "_no_update_apply", False):          # 自我測試：不真的下載
             return
         self.status("下載新版本…")
 
@@ -884,9 +896,12 @@ class App:
         entries = [(v, d, n) for v, d, n in updater.all_notes(rel)
                    if updater.parse_version(since) < updater.parse_version(v) <= updater.parse_version(__version__)]
         if entries:
-            text = "\n\n".join(f"v{v}" + (f"（{d}）" if d else "") + "\n" + "\n".join(f"‧ {x}" for x in n)
-                               for v, d, n in entries[:6])
-            messagebox.showinfo("這版新增了什麼", f"已更新到 v{__version__}（上次是 v{since}）\n\n{text}", parent=self.root)
+            self.show_whats_new(entries, since)
+
+    def show_whats_new(self, entries, since):
+        from .notes_dialog import NotesDialog
+        return NotesDialog(self.root, "這版新增了什麼", f"已更新到 v{__version__}（上次是 v{since}）", entries,
+                           buttons=(("好", "ok"),))
 
     def restart(self):
         self.close(restart=True)

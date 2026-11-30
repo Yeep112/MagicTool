@@ -112,6 +112,8 @@ class AfmImportDialog(tk.Toplevel):
         self.fig = Figure(figsize=(7, 4.6), layout="constrained")
         self.ax = self.fig.add_subplot()
         self.canvas = FigureCanvasTkAgg(self.fig, master=right)
+        from .zoom import install_mpl_zoom
+        install_mpl_zoom(self.canvas)
         self.canvas.get_tk_widget().pack(fill="both", expand=True, pady=(6, 0))
         from .widgets import keep_figure_fit
         self._fit = keep_figure_fit(self.canvas)       # 螢幕縮放時圖不會比視窗大（跑版）

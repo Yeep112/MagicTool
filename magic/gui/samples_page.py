@@ -1067,6 +1067,8 @@ class SamplePage:
         v["sf"].pack(fill="both", expand=True)
         v["fig"] = Figure(figsize=(6, 6), dpi=100)
         v["canvas"] = FigureCanvasTkAgg(v["fig"], master=v["sf"].body)
+        from .zoom import install_mpl_zoom
+        install_mpl_zoom(v["canvas"])                 # Ctrl + 滾輪：以滑鼠為中心放大縮小剖面 / 俯視圖
         v["canvas"].get_tk_widget().pack(anchor="nw")
         v["canvas"].get_tk_widget().configure(bg="white", highlightthickness=0)
         v["canvas"].mpl_connect("button_press_event", self._on_vis_click)
@@ -1563,7 +1565,7 @@ class SamplePage:
         """PPT 模板存進紀錄檔（不會寫試算表）。"""
         rec = copy.deepcopy(self.lib.preview(s))
         rec["ppt"] = {k: tpl.get(k) for k in ("title", "subtitle", "reporter", "headline", "story", "results", "problems",
-                                              "next", "include", "skip_steps", "step_notes")}
+                                              "next", "include", "skip_steps", "step_notes", "big_photo")}
         try:
             R.save(rec, s["path"])
         except OSError as e:

@@ -272,6 +272,8 @@ class RoutePreview(tk.Toplevel):
         from matplotlib.figure import Figure
         self.fig = Figure(figsize=(6, 5), dpi=100)
         self.canvas = FigureCanvasTkAgg(self.fig, left)
+        from .zoom import install_mpl_zoom
+        install_mpl_zoom(self.canvas)
         self.canvas.get_tk_widget().pack(fill="both", expand=True)
         vb = WrapRow(left, bg=T.CARD, padx=4)
         vb.pack(fill="x")

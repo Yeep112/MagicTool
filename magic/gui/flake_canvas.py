@@ -54,9 +54,8 @@ class LayoutCanvas(tk.Frame):
             cv.bind(f"<ButtonRelease-{b}>", self._pan_end)
         cv.bind("<Motion>", self._motion)
         cv.bind("<Leave>", lambda e: self._hide_loupe())
-        cv.bind("<MouseWheel>", self._wheel)
-        cv.bind("<Button-4>", lambda e: self.zoom_at(e.x, e.y, 1.25))
-        cv.bind("<Button-5>", lambda e: self.zoom_at(e.x, e.y, 0.8))
+        from .zoom import wheel_under_pointer
+        wheel_under_pointer(cv, self._wheel)          # 滾輪（或 Ctrl + 滾輪）縮放：滑鼠指著就有效，不用先點一下
 
     def _on_configure(self, e):
         if self._pending_fit is not None and e.width >= 40 and e.height >= 40:
@@ -122,6 +121,10 @@ class LayoutCanvas(tk.Frame):
         self.redraw_soon(8)
 
     def _wheel(self, e):
+        num = getattr(e, "num", None)
+        if num in (4, 5):                              # Linux
+            self.zoom_at(e.x, e.y, 1.25 if num == 4 else 0.8)
+            return
         d = getattr(e, "delta", 0)
         if not d:
             return

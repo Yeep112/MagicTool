@@ -111,20 +111,22 @@ class OMSlot(tk.Frame):
 
 
 class OMViewer(tk.Toplevel):
-    """並排看照片（跟著視窗大小縮放）。items = [(標題, 路徑或 None)]。"""
+    """並排看照片（跟著視窗大小縮放）。items = [(標題, 路徑或 None)]。
+    每一張都可以放大縮小：Ctrl + 滾輪（或直接滾輪）以滑鼠為中心、拖曳移動、連點兩下回到整張。"""
 
     def __init__(self, parent, items, key, title="OM 照片"):
+        from .zoom import ZoomImage
         super().__init__(parent)
         self.title(title)
         self.configure(bg=T.CARD)
         self.transient(parent)
-        fit_window(self, T.px(1100 if len(items) > 1 else 760), T.px(620), T.px_min(420), T.px_min(320))
+        fit_window(self, T.px(1100 if len(items) > 1 else 760), T.px(640), T.px_min(420), T.px_min(320))
         self.items = items
-        self.labels = []
-        self._imgs = []
-        self._job = None
+        self.views = []
+        tk.Label(self, text="Ctrl + 滾輪（或直接滾輪）：以滑鼠指的地方放大縮小　拖曳：移動　連點兩下：回到整張　Esc：關閉",
+                 bg=T.CARD, fg=T.FAINT, font=T.font(8), anchor="w").pack(side="bottom", fill="x", padx=12, pady=(0, 6))
         body = tk.Frame(self, bg=T.CARD)
-        body.pack(fill="both", expand=True, padx=10, pady=10)
+        body.pack(fill="both", expand=True, padx=10, pady=(10, 4))
         for k, (name, path) in enumerate(items):
             f = tk.Frame(body, bg=T.CARD)
             f.grid(row=0, column=k, sticky="nsew", padx=6)
@@ -132,29 +134,15 @@ class OMViewer(tk.Toplevel):
             tk.Label(f, text=name, bg=T.CARD, fg=T.accent(key)["text"], font=T.font(11, "bold")).pack(anchor="w")
             tk.Label(f, text=path or "（沒有照片）", bg=T.CARD, fg=T.MUTED, font=T.font(8), anchor="w",
                      wraplength=T.px(480)).pack(fill="x")
-            lab = tk.Label(f, bg=T.SUBTLE, text="" if path else "沒有照片", fg=T.FAINT)
-            lab.pack(fill="both", expand=True, pady=(4, 0))
-            self.labels.append((lab, path))
+            img = open_image(path) if path and os.path.isfile(path) else None
+            if img is None:
+                lab = tk.Label(f, bg=T.SUBTLE, fg=T.FAINT,
+                               text="沒有照片" if not path else "看不了這個格式的預覽")
+                lab.pack(fill="both", expand=True, pady=(4, 0))
+                self.views.append(None)
+                continue
+            v = ZoomImage(f, img, bg=T.SUBTLE, width=T.px(200), height=T.px(150), cursor="fleur")
+            v.pack(fill="both", expand=True, pady=(4, 0))
+            self.views.append(v)
         body.rowconfigure(0, weight=1)
-        self.bind("<Configure>", lambda e: self._schedule())
         self.bind("<Escape>", lambda e: self.destroy())
-        self.after(80, self._render)
-
-    def _schedule(self):
-        if self._job is not None:
-            self.after_cancel(self._job)
-        self._job = self.after(150, self._render)
-
-    def _render(self):
-        self._job = None
-        self._imgs = []
-        for lab, path in self.labels:
-            if not path or not os.path.isfile(path):
-                continue
-            w, h = max(lab.winfo_width(), 200), max(lab.winfo_height(), 150)
-            ph = photo(path, (w - 4, h - 4))
-            if ph is None:
-                lab.configure(text="看不了這個格式的預覽", image="")
-                continue
-            self._imgs.append(ph)
-            lab.configure(image=ph, text="")

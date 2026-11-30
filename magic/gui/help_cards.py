@@ -182,6 +182,29 @@ def _etch(c, w, h, a):
     c.create_text(w * .7, 18, text="nm / s", fill="#dc2626", font=T.font(8, "bold"))
 
 
+def _zoom(c, w, h, a):
+    """Ctrl + 滾輪：以滑鼠指的地方放大。"""
+    c.create_rectangle(10, 8, w * .44, h - 8, fill=SIO2, outline="")
+    c.create_polygon(w * .16, h * .4, w * .3, h * .3, w * .34, h * .62, w * .2, h * .7, fill=FLAKE, outline="")
+    c.create_rectangle(w * .22, h * .38, w * .3, h * .54, outline="#dc2626", width=1.5)
+    c.create_line(w * .3, h * .46, w * .55, h * .46, arrow="last", fill="#dc2626", width=1.5)
+    c.create_rectangle(w * .56, 8, w - 10, h - 8, fill=SIO2, outline="")
+    c.create_polygon(w * .56, h * .22, w * .86, 8, w - 10, h - 8, w * .62, h - 8, fill=FLAKE, outline="")
+    c.create_text(w * .78, h * .5, text="Ctrl + 滾輪", font=T.font(8, "bold"), fill="#ffffff")
+
+
+def _bigphoto(c, w, h, a):
+    """匯出：某一步只放一張大照片。"""
+    c.create_rectangle(10, 8, w - 10, h - 8, fill="#ffffff", outline="#9ca3af")
+    c.create_rectangle(16, 22, w * .68, h - 14, fill=SIO2, outline="")
+    c.create_polygon(w * .3, h * .4, w * .5, h * .34, w * .54, h * .7, w * .34, h * .74, fill=FLAKE, outline="")
+    c.create_rectangle(w * .72, 22, w - 16, h - 14, fill="#f8fafc", outline="#e5e7eb")
+    for i in range(3):
+        c.create_line(w * .75, 34 + i * 14, w - 22, 34 + i * 14, fill="#9ca3af", width=2)
+    c.create_text(18, 15, text="步驟 03　轉移", anchor="w", font=T.font(7, "bold"), fill="#111827")
+    c.create_text(w * .62, h - 22, text="🖼", font=T.font(11))
+
+
 HELP = {
     "Flake": ("Flake 定位與電極設計", [
         ("版圖：放好範本", "貼上顯微鏡平台的座標表（晶片左下角、樣品），或直接輸入樣品在晶片上的位置。選 208a 之類的設計檔當 marker 範本，"
@@ -189,6 +212,7 @@ HELP = {
         ("對位：點三個點", "開 OM 照片，在照片上點三個 marker（你自己決定哪三個），輸入它們在設計圖上的座標（到 1 nm）。"
          "可以多點第四個當檢查點，也可以量比例尺。", _photo3),
         ("放大鏡", "點對位點時左上角會出現放大 8 倍的照片和十字線，點得更準。「吸附 marker」預設關閉。", _loupe),
+        ("Ctrl + 滾輪放大", "OM 照片和畫布都可以按住 Ctrl（Mac 是 ⌘）轉滾輪，以滑鼠指的地方放大縮小。", _zoom),
         ("描 flake", "用 ✏ 一點一點描，或 🪄 魔術棒點一下自動長出同顏色的區域。目標 flake、上下層（hBN…）、外面的 flake（繞線要避開）分開標。"
          "新材料會自動用下一個空的圖層編號、以材料命名。", _trace),
         ("contact 陣列", "等寬、等距的 contact：數量、寬度、間距、長度、角度（逆時針，和 KLayout 一樣）、中心 x / y 都可以打數字。"
@@ -212,6 +236,8 @@ HELP = {
          "重開同一個檔案時會自動還原上次的線和框。", _afm_write),
         ("正反方向平均", "有同一次掃描的 Forward / Backward 時，同樣的線或框兩個都量、取平均（可以抵消回饋造成的偏差）。", _afm_level),
         ("平行線", "Line profile 可以一次拉好幾條平行線（例如 5 條），每條一個值，給出平均 ± 標準差。", _afm_profile),
+        ("Ctrl + 滾輪放大", "影像、profile、厚度分布圖都可以按住 Ctrl（Mac 是 ⌘）轉滾輪，以滑鼠指的地方放大縮小；"
+         "縮回原本大小就停。換校正方法重畫時，放大的範圍會留著。", _zoom),
         ("厚度分布圖", "flake 上每一點的厚度（扣掉基板平面），標出最厚 ▲、最薄 ▼、最接近平均的位置 ●；頂面不平時看哪裡最適合量。", _afm_hist),
         ("三點校正", "和 Gwyddion 一樣：三個綠色十字可以拖、可以打座標，每一點取「平均半徑」內的平均，表格顯示校正前後的高度。", _afm_level),
         ("寫入樣品、送到蝕刻", "量到的厚度可以寫進樣品紀錄（AFM 那一步），或送到 Etching 的精靈；也可以匯出 PNG、CSV，或在 Gwyddion 開啟。", _afm_write),
@@ -222,6 +248,9 @@ HELP = {
         ("flake 設計", "Flake 定位頁匯出的 CSV 會出現在俯視圖；設計檔存在樣品資料夾的 flake_design 裡。", _trace),
         ("匯出 PPT / 網頁簡報", "「📤 匯出 PPT」做 .pptx；「🎨 網頁簡報」分頁先看 3 種風格的預覽（加上目前的 PPT 樣式），選好再做整份："
          "一個 HTML 檔，瀏覽器打開就能全螢幕播放（← → 翻頁、F 全螢幕、E 直接改字），每頁都有動畫。", _timeline),
+        ("大照片（投影用）", "匯出視窗的步驟清單點「大照片」欄（出現 🖼）：那一步只放一張大的 OM 照片，右邊放剖面、參數和備註。"
+         "PPT 和網頁簡報都一樣，頁數不變。", _bigphoto),
+        ("Ctrl + 滾輪放大", "示意圖和 OM 照片檢視都可以按住 Ctrl（Mac 是 ⌘）轉滾輪，以滑鼠指的地方放大縮小；照片可以拖曳、連點兩下回到整張。", _zoom),
     ]),
     "Etching": ("蝕刻速率紀錄", [
         ("新增紀錄", "用精靈一步一步填：蝕刻前後的 AFM 高度、時間 → 自動算速率。", _etch),
@@ -231,16 +260,19 @@ HELP = {
         ("選資料", "選資料夾或檔案（Quantum Design 的 .dat）。", _list_pick),
         ("選分析", "左邊選功能（快速檢視、參數萃取、批次比較），右邊出圖。", _features),
         ("存圖、匯出", "Ctrl+S 存圖、Ctrl+E 匯出數據；F5 重畫。", _export),
+        ("Ctrl + 滾輪放大", "按住 Ctrl（Mac 是 ⌘）在圖上轉滾輪，以滑鼠指的地方放大縮小；縮回原本大小就停。", _zoom),
     ]),
     "SQUID": ("SQUID 磁矩量測", [
         ("選資料", "選資料夾或檔案（MPMS 的 .dat）。", _list_pick),
         ("選分析", "M–T、M–H 等分析在左邊選。", _features),
         ("存圖、匯出", "Ctrl+S 存圖、Ctrl+E 匯出數據。", _export),
+        ("Ctrl + 滾輪放大", "按住 Ctrl（Mac 是 ⌘）在圖上轉滾輪，以滑鼠指的地方放大縮小；縮回原本大小就停。", _zoom),
     ]),
     "Raman": ("Raman 光譜", [
         ("選資料", "兩欄的文字檔（Raman shift、intensity）。", _list_pick),
         ("選分析", "找峰、G / 2D 峰、比較多條光譜。", _features),
         ("存圖、匯出", "Ctrl+S 存圖、Ctrl+E 匯出數據。", _export),
+        ("Ctrl + 滾輪放大", "按住 Ctrl（Mac 是 ⌘）在圖上轉滾輪，以滑鼠指的地方放大縮小；縮回原本大小就停。", _zoom),
     ]),
 }
 

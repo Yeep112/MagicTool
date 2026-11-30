@@ -89,7 +89,7 @@ def template(rec):
     t = dict(rec.get("ppt") or {})
     for k in ("title", "subtitle", "reporter", "headline", "story"):
         t.setdefault(k, "")
-    for k in ("results", "problems", "next", "skip_steps"):
+    for k in ("results", "problems", "next", "skip_steps", "big_photo"):
         t.setdefault(k, [])
     t.setdefault("include", {})
     t.setdefault("step_notes", {})
@@ -138,7 +138,7 @@ def shrink(path, tmp, max_px=1400):
             im.draft("RGB", (max_px, max_px))
             im = im.convert("RGB")
             im.thumbnail((max_px, max_px))
-            out = os.path.join(tmp, f"photo_{abs(hash(path)) % 10**10}.jpg")
+            out = os.path.join(tmp, f"photo_{abs(hash(path)) % 10**10}_{max_px}.jpg")
             im.save(out, "JPEG", quality=85)
             return out
     except Exception:
@@ -258,12 +258,18 @@ class Builder:
         self.footer = ""
         self.tmp = ""
 
-    def content(self, title, outline=""):
+    def content(self, title, outline="", compact=False):
+        """一般的內容頁。compact：標題小一點、不放頁尾（大照片頁：照片可以佔滿高度）。"""
         s = self.deck.slide(outline or title)
+        s.compact = compact
         self.page += 1
-        s.text(0.6, 0.36, 12.1, 0.72, title, size=26, bold=True, color=DK, anchor="m", autofit=False, inset=0,
-               name="Title")
-        s.text(0.6, 7.05, 8, 0.28, self.footer, size=8, color=MUT, autofit=False, inset=0, name="Footer")
+        if compact:
+            s.text(0.6, 0.2, 11.0, 0.58, title, size=20, bold=True, color=DK, anchor="m", autofit=False, inset=0,
+                   name="Title")
+        else:
+            s.text(0.6, 0.36, 12.1, 0.72, title, size=26, bold=True, color=DK, anchor="m", autofit=False, inset=0,
+                   name="Title")
+            s.text(0.6, 7.05, 8, 0.28, self.footer, size=8, color=MUT, autofit=False, inset=0, name="Footer")
         s.text(11.73, 7.05, 1.0, 0.28, str(self.page + 1), size=8, color=MUT, align="r", autofit=False, inset=0,
                name="PageNo")
         return s
@@ -278,9 +284,9 @@ class Builder:
                    inset=0)
         return y + len(rows) * gap
 
-    def photo(self, s, x, y, w, h, path, title, sub=""):
+    def photo(self, s, x, y, w, h, path, title, sub="", max_px=1400):
         """照片卡：有照片 → 照片 + 底下說明；沒有照片 → 虛線框（和模板一樣）。"""
-        img = shrink(path, self.tmp) if path else None
+        img = shrink(path, self.tmp, max_px) if path else None
         if img:
             self.card(s, x, y, w, h)
             try:
@@ -493,9 +499,54 @@ CIRCLED = "①②③④⑤⑥⑦⑧"
 SPIN = ("旋塗光阻", "Spin-coat resist")
 
 
+def big_photo_of(it, st):
+    """「只放一張大照片」用哪一張：有 lift-off 照片就用 lift-off 的（做完的樣子），不然用這一步最後一張。"""
+    if not it["dir"]:
+        return None
+    for sub in reversed(st.get("substeps") or []):
+        if sub["kind"] == "liftoff" and sub.get("folders"):
+            ph = folder_photos(it["dir"], it["rec"], sub["folders"])
+            if ph:
+                return ph[-1]
+    ph = step_photos(it["dir"], it["rec"], st, limit=10 ** 6)
+    return ph[-1] if ph else None
+
+
+def slide_step_big(b, it, idx, path):
+    """投影用：這一步只放一張大照片（佔大部分版面），右邊放做完的剖面、參數和備註。"""
+    rec, lang = it["rec"], b.lang
+    st = rec["steps"][idx]
+    no = folder_no(st)
+    prefix = f"{tr('step', lang)} {no}　" if no else f"{idx + 1}. "
+    s = b.content(prefix + step_label(st, lang), step_label(st, lang), compact=True)
+    b.photo(s, 0.6, 0.9, 9.0, 6.4, path, f"{os.path.basename(os.path.dirname(path))}　{os.path.basename(path)}",
+            max_px=2200)
+    x, w = 9.8, 2.93
+    b.card(s, x, 0.9, w, 6.4, fill="FFFFFF", line=LINE)
+    y = 1.05
+    stages = V.stage_sections(rec, idx, it["outlines"], _l(lang))
+    if stages:
+        img = _stage_images(b, it, idx, stages[-1:])[0]
+        s.image(img, x + 0.15, y, w - 0.3, 1.45)
+        s.text(x + 0.15, y + 1.48, w - 0.3, 0.3, stages[-1]["label"], size=9, bold=True, color=TXT, autofit=False,
+               inset=0, anchor="m")
+        y += 1.95
+    s.text(x + 0.2, y, w - 0.4, 0.34, tr("params", lang), size=12, bold=True, color=CORAL, autofit=False, inset=0)
+    rows = _param_rows(st, lang) or [("—", "")]
+    y = b.kv(s, x + 0.2, y + 0.4, w - 0.4, rows[:8 if not stages else 5], key_w=0.95, gap=0.36, size=9.5)
+    note = _note(it, st)
+    s.text(x + 0.2, y + 0.15, w - 0.4, 0.3, tr("notes", lang), size=10.5, bold=True, color=DK, autofit=False, inset=0)
+    s.text(x + 0.2, y + 0.5, w - 0.4, max(0.45, 7.15 - y - 0.5), note or ("—" if lang == "en" else "（可以在匯出視窗寫）"),
+           size=9.5, color=TXT if note else MUT)
+
+
 def slide_step(b, it, idx):
     rec, lang = it["rec"], b.lang
     st = rec["steps"][idx]
+    if st["id"] in (it["tpl"].get("big_photo") or []):
+        path = big_photo_of(it, st)
+        if path:
+            return slide_step_big(b, it, idx, path)
     kind = st["kind"]
     stages = V.stage_sections(rec, idx, it["outlines"], _l(lang))
     etchy = any(x["kind"] in ("rie", "icp", "ion_mill") for x in st.get("substeps") or [])

@@ -86,6 +86,11 @@ class Chip(tk.Label):
             self.configure(bg=bg)
 
 
+def _zoom_mod(e):
+    from .zoom import is_zoom_wheel
+    return is_zoom_wheel(e)
+
+
 class ScrollFrame(tk.Frame):
     """可上下捲動的區塊；內容放在 self.body。"""
 
@@ -120,8 +125,8 @@ class ScrollFrame(tk.Frame):
 
     def _bind_wheel(self, _=None):
         self.canvas.bind_all("<MouseWheel>", self._on_wheel)
-        self.canvas.bind_all("<Button-4>", lambda e: self._scroll(-2))
-        self.canvas.bind_all("<Button-5>", lambda e: self._scroll(2))
+        self.canvas.bind_all("<Button-4>", lambda e: None if _zoom_mod(e) else self._scroll(-2))
+        self.canvas.bind_all("<Button-5>", lambda e: None if _zoom_mod(e) else self._scroll(2))
 
     def _unbind_wheel(self, _=None):
         """滑鼠移到裡面的元件上（例如圖、按鈕）也算還在裡面：真的離開才取消滾輪。"""
@@ -151,6 +156,9 @@ class ScrollFrame(tk.Frame):
         self.canvas.yview_scroll(n, "units")
 
     def _on_wheel(self, e):
+        from .zoom import is_zoom_wheel
+        if is_zoom_wheel(e):                   # Ctrl + 滾輪 = 放大縮小圖，不捲動
+            return
         d = getattr(e, "delta", 0)
         if abs(d) >= 120:                      # Windows：一格 = 120
             self._scroll(int(-d / 120) * 2)

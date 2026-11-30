@@ -85,3 +85,19 @@ def test_preview_and_estimate(item, tmp_path):
         keys = HD.trio(mood)
         assert len(set(keys)) == 3 and all(k in HD.THEMES for k in keys)
         assert len({HD.THEMES[k]["dark"] for k in keys}) == 2, mood     # 淺色深色都有
+
+
+def test_big_photo_step(item, tmp_path):
+    """「大照片」：那一步只放一張大的 OM 照片（投影用），頁數不變；PPT 和網頁簡報都一樣。"""
+    it = copy.deepcopy(item)
+    st = next(x for x in it["rec"]["steps"] if x["kind"] == "transfer")
+    assert RP.big_photo_of(it, st), "測試資料的轉移步驟應該有照片"
+    _, n0 = RP.export([copy.deepcopy(item)], str(tmp_path / "a.html"), "zh", fmt="html")
+    it["rec"]["ppt"] = dict(it["rec"].get("ppt") or {}, big_photo=[st["id"]])
+    path, n1 = RP.export([copy.deepcopy(it)], str(tmp_path / "b.html"), "zh", fmt="html")
+    assert n1 == n0
+    doc = open(path, encoding="utf-8").read()
+    widths = [float(w) for w in re.findall(r'<img class="el im r[^"]*"[^>]*?width:([\d.]+)px', doc)]
+    assert max(widths) > 1100, sorted(widths)[-3:]                     # 一般的步驟照片寬不到 900 px
+    _, n2 = RP.export([copy.deepcopy(it)], str(tmp_path / "b.pptx"), "zh")
+    assert n2 == n0

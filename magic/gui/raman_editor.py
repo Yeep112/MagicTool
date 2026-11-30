@@ -226,6 +226,8 @@ class RamanEditor(tk.Toplevel):
         self.ax1 = self.fig.add_subplot(2, 1, 1)
         self.ax2 = self.fig.add_subplot(2, 1, 2, sharex=self.ax1)
         self.canvas = FigureCanvasTkAgg(self.fig, master=holder)
+        from .zoom import install_mpl_zoom
+        install_mpl_zoom(self.canvas)                 # Ctrl + 滾輪：以滑鼠為中心放大縮小
         self.toolbar = NavigationToolbar2Tk(self.canvas, holder, pack_toolbar=False)
         self.toolbar.update()
         self.toolbar.pack(side="bottom", fill="x")

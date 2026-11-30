@@ -751,15 +751,23 @@ class ExportDialog(_Dialog):
         # 分頁 1：每一步
         t1 = tk.Frame(nb, bg=T.CARD, padx=6, pady=6)
         nb.add(t1, text="每一步")
-        tk.Label(t1, text="點「放」那一欄切換要不要放進 PPT；選一步可以寫給教授看的說明（步驟頁的「備註 / 重點」）", bg=T.CARD,
-                 fg=T.MUTED, font=T.font(9), anchor="w").pack(fill="x")
+        fit_label(tk.Label(t1, text="點「放」那一欄切換要不要放進 PPT；點「大照片」那一欄 = 這一步只放一張大照片"
+                                    "（投影時看得清楚）；選一步可以寫給教授看的說明（步驟頁的「備註 / 重點」）",
+                           bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w", justify="left")).pack(fill="x")
+        bigr = tk.Frame(t1, bg=T.CARD)
+        bigr.pack(fill="x", pady=(2, 0))
+        ttk.Button(bigr, text="🖼 全部用大照片", style=f"{KEY}.Small.TButton",
+                   command=lambda: self.set_big_all(True)).pack(side="left")
+        ttk.Button(bigr, text="全部用一般版面", style=f"{KEY}.Small.TButton",
+                   command=lambda: self.set_big_all(False)).pack(side="left", padx=(6, 0))
         tf = tk.Frame(t1, bg=T.CARD)
         tf.pack(fill="both", expand=True, pady=(4, 0))
-        self.steps = ttk.Treeview(tf, columns=("on", "step", "date", "note"), show="headings", selectmode="browse",
-                                  style=f"{KEY}.Treeview", height=8)
-        for c, t, w in (("on", "放", 36), ("step", "步驟", 150), ("date", "日期", 96), ("note", "說明", 260)):
+        self.steps = ttk.Treeview(tf, columns=("on", "big", "step", "date", "note"), show="headings",
+                                  selectmode="browse", style=f"{KEY}.Treeview", height=8)
+        for c, t, w in (("on", "放", 36), ("big", "大照片", 60), ("step", "步驟", 150), ("date", "日期", 96),
+                        ("note", "說明", 230)):
             self.steps.heading(c, text=t)
-            self.steps.column(c, width=T.px(w), anchor="center" if c == "on" else "w", stretch=c == "note")
+            self.steps.column(c, width=T.px(w), anchor="center" if c in ("on", "big") else "w", stretch=c == "note")
         sb = ttk.Scrollbar(tf, orient="vertical", command=self.steps.yview)
         self.steps.configure(yscrollcommand=sb.set)
         self.steps.pack(side="left", fill="both", expand=True)
@@ -827,6 +835,8 @@ class ExportDialog(_Dialog):
         hint(b, "做成一個 HTML 檔，用瀏覽器打開就能全螢幕播放：← → 翻頁、F 全螢幕、E 直接改字、Ctrl+P 存成 PDF。"
                 "照 frontend-slides 的流程：① 先看 3 種風格的預覽（用這份簡報的封面和第二頁做）② 選一種 ③ 做整份。"
                 "內容和 PPT 一樣（左邊勾的段落、每一步、總覽與討論）。")
+        hint(b, "🖼 投影時想把照片放大：到「每一步」分頁點「大照片」那一欄（或按「全部用大照片」），"
+                "那一步就只放一張大的 OM 照片，旁邊放做完的剖面和參數（PPT 也一樣）。", fg=T.FAINT, size=8)
         mr = tk.Frame(b, bg=T.CARD)
         mr.pack(fill="x", pady=(8, 0))
         tk.Label(mr, text="感覺", bg=T.CARD, fg=T.TEXT, font=T.font(10)).pack(side="left")
@@ -986,8 +996,8 @@ class ExportDialog(_Dialog):
             w.insert("1.0", "\n".join(self.tpl[key]))
         for st in rec.get("steps", []):
             self.steps.insert("", "end", iid=st["id"], values=(
-                "—" if st["id"] in self.tpl["skip_steps"] else "✓", K.step_name(st),
-                (st.get("date") or "").replace("-", "/"), self.tpl["step_notes"].get(st["id"], "")))
+                "—" if st["id"] in self.tpl["skip_steps"] else "✓", "🖼" if st["id"] in self.tpl["big_photo"] else "",
+                K.step_name(st), (st.get("date") or "").replace("-", "/"), self.tpl["step_notes"].get(st["id"], "")))
         self._update_pages()
 
     def _stash(self):
@@ -1003,11 +1013,32 @@ class ExportDialog(_Dialog):
             self.page.ppt_drafts[self.cur["key"]] = dict(self.tpl)
 
     def _click(self, e):
-        if self.steps.identify_column(e.x) != "#1":
-            return
+        col = self.steps.identify_column(e.x)
         iid = self.steps.identify_row(e.y)
-        if iid:
+        if not iid:
+            return
+        if col == "#1":
             self.toggle(iid)
+        elif col == "#2":
+            self.toggle_big(iid)
+
+    def toggle_big(self, sid):
+        """這一步只放一張大照片（投影用）↔ 一般版面。"""
+        if self.tpl is None:
+            return
+        big = self.tpl.setdefault("big_photo", [])
+        if sid in big:
+            big.remove(sid)
+        else:
+            big.append(sid)
+        self.steps.set(sid, "big", "🖼" if sid in big else "")
+
+    def set_big_all(self, on):
+        if self.tpl is None:
+            return
+        self.tpl["big_photo"] = list(self.steps.get_children()) if on else []
+        for sid in self.steps.get_children():
+            self.steps.set(sid, "big", "🖼" if on else "")
 
     def toggle(self, sid):
         sk = self.tpl["skip_steps"]

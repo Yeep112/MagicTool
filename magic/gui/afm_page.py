@@ -497,6 +497,8 @@ class AfmPage:
         self.fig = Figure(figsize=(6, 7), dpi=100)
         self.canvas = FigureCanvasTkAgg(self.fig, self.rightf)
         self.canvas.get_tk_widget().pack(fill="both", expand=True)
+        from .zoom import install_mpl_zoom
+        install_mpl_zoom(self.canvas, self._zoomed)   # Ctrl + 滾輪放大縮小；影像放大後重畫時保持放大
         self.ax_img = self.fig.add_axes([0.11, 0.43, 0.68, 0.53])
         self.ax_cb = self.fig.add_axes([0.82, 0.43, 0.03, 0.53])
         self.ax_pr = self.fig.add_axes([0.13, 0.08, 0.82, 0.26])
@@ -672,6 +674,7 @@ class AfmPage:
         self.pair = None
         self._suggest = None
         self._sel_box = None
+        self._img_view = None
         if not same:
             self.boxes = []              # 同樣大小的影像（例如同一次掃描的另一個通道）保留框
         snap = self.hist().get_last(path, img.shape) if self.auto_restore.get() else None
@@ -803,8 +806,16 @@ class AfmPage:
         ax.set_title(os.path.basename(self.img.path), fontsize=8, loc="left")
         ax.set_xlim(0, self.img.xreal)
         ax.set_ylim(self.img.yreal, 0)
+        view = getattr(self, "_img_view", None)
+        if view is not None and view[0] == self.img.path:          # 放大中：重畫後還是看同一塊
+            ax.set_xlim(view[1])
+            ax.set_ylim(view[2])
         self._draw_marks()
         self.canvas.draw_idle()
+
+    def _zoomed(self, ax, at_home):
+        if ax is self.ax_img and self.img is not None:
+            self._img_view = None if at_home else (self.img.path, ax.get_xlim(), ax.get_ylim())
 
     def _draw_marks(self):
         from matplotlib.patches import Rectangle

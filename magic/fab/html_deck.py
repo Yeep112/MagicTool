@@ -56,7 +56,8 @@ THEMES = {
         deco="""
 {s} .slide::before{{content:"";position:absolute;inset:0;z-index:0;pointer-events:none;
   background-image:linear-gradient(90deg,rgba(0,0,0,.045) 1px,transparent 1px);background-size:160px 100%;}}
-{s} .slide.content::after{{content:"";position:absolute;left:44px;top:62px;width:24px;height:24px;background:#FF3300;z-index:0;}}
+{s} .slide.content:not(.compact)::after{{content:"";position:absolute;left:44px;top:62px;width:24px;height:24px;background:#FF3300;z-index:0;}}
+{s} .slide.compact::after{{content:"";position:absolute;left:44px;top:46px;width:20px;height:20px;background:#FF3300;z-index:0;}}
 {s} .slide.cover::after,{s} .slide.divider::after{{content:"";position:absolute;left:0;top:0;bottom:0;width:30px;background:#FF3300;z-index:0;}}
 {s} .tx.title,{s} .tx.big{{letter-spacing:-.01em;}}"""),
     "paper": dict(
@@ -71,7 +72,7 @@ THEMES = {
                a2="#B08D57", a3="#2F6F62", a4="#D9773B", a5="#9FB6C9", ln="#E3DDD3", ln2="#BFB6A8", hdr="#1A1A1A",
                stripe="#F6F3EE", on="#FFFFFF", on2="#F3D6DB", dia="transparent"),
         deco="""
-{s} .slide.content::before{{content:"";position:absolute;left:86px;right:86px;top:160px;height:5px;z-index:0;
+{s} .slide.content:not(.compact)::before{{content:"";position:absolute;left:86px;right:86px;top:160px;height:5px;z-index:0;
   border-top:1.5px solid #1A1A1A;border-bottom:1px solid #1A1A1A;opacity:.75;}}
 {s} .slide.cover::before,{s} .slide.divider::before{{content:"";position:absolute;left:86px;right:86px;top:120px;bottom:120px;z-index:0;
   border-top:1.5px solid #1A1A1A;border-bottom:1.5px solid #1A1A1A;}}
@@ -106,7 +107,7 @@ THEMES = {
                stripe="#F7F8FF", on="#FFFFFF", on2="#DCE3FF", dia="transparent"),
         deco="""
 {s} .slide.content::before{{content:"";position:absolute;left:0;top:0;bottom:0;width:16px;background:#4361EE;z-index:0;}}
-{s} .slide.content::after{{content:"";position:absolute;left:86px;top:160px;width:90px;height:6px;background:#4361EE;z-index:0;}}
+{s} .slide.content:not(.compact)::after{{content:"";position:absolute;left:86px;top:160px;width:90px;height:6px;background:#4361EE;z-index:0;}}
 {s} .slide.cover::before,{s} .slide.divider::before{{content:"";position:absolute;left:0;right:0;bottom:0;height:88px;background:#4361EE;z-index:0;}}
 {s} .slide.cover::after,{s} .slide.divider::after{{content:"";position:absolute;left:0;top:0;bottom:88px;width:26px;background:#0A0A0A;z-index:0;}}"""),
     "signal": dict(
@@ -124,7 +125,7 @@ THEMES = {
         deco="""
 {s} .slide.content::after{{content:attr(data-no);position:absolute;right:56px;top:18px;z-index:0;font:400 150px/1 {d};
   color:rgba(255,255,255,.07);letter-spacing:-.02em;}}
-{s} .slide.content::before{{content:"";position:absolute;left:86px;top:156px;width:110px;height:8px;background:#FF5722;z-index:0;}}
+{s} .slide.content:not(.compact)::before{{content:"";position:absolute;left:86px;top:156px;width:110px;height:8px;background:#FF5722;z-index:0;}}
 {s} .slide.cover::after{{content:"01";position:absolute;left:86px;top:96px;z-index:0;font:400 64px/1 {d};color:#FF5722;}}"""),
     "botanical": dict(
         name="Dark Botanical", en="Dark Botanical", dark=True,
@@ -162,7 +163,7 @@ THEMES = {
 {s} .slide.content::before{{content:"";position:absolute;right:0;bottom:0;width:420px;height:300px;z-index:0;opacity:.18;
   background-image:radial-gradient(#D4FF00 1.6px,transparent 2px);background-size:20px 20px;
   -webkit-mask-image:linear-gradient(315deg,#000,transparent 75%);mask-image:linear-gradient(315deg,#000,transparent 75%);}}
-{s} .slide.content::after{{content:"";position:absolute;left:86px;top:158px;width:72px;height:8px;border-radius:4px;background:#D4FF00;z-index:0;}}"""),
+{s} .slide.content:not(.compact)::after{{content:"";position:absolute;left:86px;top:158px;width:72px;height:8px;border-radius:4px;background:#D4FF00;z-index:0;}}"""),
     "cyber": dict(
         name="Neon Cyber", en="Neon Cyber", dark=True,
         vibe="未來感、科技感：深藍底、青色和洋紅霓虹光、細網格",
@@ -493,6 +494,8 @@ def _render_slide(s, kind, pal, idx, page, media=None):
         elif t == "table":
             parts.append(_render_table(it, kind, pal, delay()))
     title = _esc(s.title)
+    if getattr(s, "compact", False):
+        kind += " compact"                      # 大照片頁：標題比較小，標題下面的裝飾不要畫
     return (f'<section class="slide {kind}" data-no="{page:02d}" data-title="{title}" aria-label="{title}" '
             f'style="background:{bg}">\n' + "\n".join(parts) + "\n</section>")
 

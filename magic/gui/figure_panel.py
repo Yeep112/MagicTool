@@ -162,6 +162,8 @@ class FigurePanel(tk.Frame):
         host.rowconfigure(0, weight=1)
         host.columnconfigure(0, weight=1)
         self.canvas = SmoothCanvas(self.fig, master=self.host)
+        from .zoom import install_mpl_zoom
+        install_mpl_zoom(self.canvas)                 # Ctrl + 滾輪：以滑鼠為中心放大縮小
         self.canvas.get_tk_widget().configure(width=320, height=240)
         self._win = self.host.create_window(0, 0, window=self.canvas.get_tk_widget(), anchor="nw")
         self.need = (0, 0)
@@ -589,6 +591,9 @@ class FigurePanel(tk.Frame):
             self.host.yview_moveto(0)
 
     def _wheel(self, event, horizontal=False, delta=None):
+        from .zoom import is_zoom_wheel
+        if is_zoom_wheel(event):                 # Ctrl + 滾輪 = 放大縮小圖（zoom.install_mpl_zoom），不捲動
+            return
         d = delta if delta is not None else getattr(event, "delta", 0)
         step = -1 if d > 0 else 1
         nw, nh = self.need
