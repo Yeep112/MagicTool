@@ -246,6 +246,10 @@ def v010(app, root, pump, shot):
     ap.meas_var.set("boxes")
     ap._meas_changed()                       # 還沒有框 → 自動判讀、問要不要套用
     pump(limit=0.6)
+    body = ap.mid_sf.body
+    y = ap.box_frame.winfo_rooty() - body.winfo_rooty()
+    ap.mid_sf.canvas.yview_moveto(max(0.0, (y - 40) / max(body.winfo_height(), 1)))
+    pump(limit=0.6)
     shot("40_afm_autobox.png")
     ap.apply_suggest()
     ap.note_var.set("自動框")

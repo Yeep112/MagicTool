@@ -39,6 +39,7 @@ STEP_METHODS = [("baseline", "兩側基板拉成水平（推薦）"), ("common",
 MAP_REGIONS = ["遮罩裡最大的一片", "遮罩裡全部", "平台框選的紅框"]
 MAP_SUBS = ["flake 周圍一圈（自動）", "平台框選的藍框"]
 MODE_TEXT = {"line": "Line profile", "boxes": "平台框選", "map": "厚度分布", "rect": "直方圖"}
+MODE_SHORT = {"line": "線", "boxes": "框", "map": "分布圖", "rect": "直方圖"}
 
 
 class _NoFigure:
@@ -202,6 +203,8 @@ class AfmPage:
         self._combo(b, "平面校正", "level", LEVELS)
         self.three_host = tk.Frame(b, bg=T.CARD)
         self.three_host.pack(fill="x")
+        # 一直放著的 1 pixel 高的框：不然三點校正的面板收起來後，Tk 不會把空出來的高度收回（會留一大塊空白）
+        tk.Frame(self.three_host, bg=T.CARD, height=1).pack(fill="x")
         tf = self.three_frame = tk.Frame(self.three_host, bg=T.SUBTLE, padx=8, pady=6)
         tr = WrapRow(tf, bg=T.SUBTLE, padx=4)
         tr.pack(fill="x")
@@ -467,8 +470,8 @@ class AfmPage:
         hf.pack(fill="x", pady=(4, 0))
         self.htree = ttk.Treeview(hf, columns=("time", "file", "how", "value", "note"), show="headings",
                                   selectmode="browse", style=f"{KEY}.Treeview", height=5)
-        for col, txt, w in (("time", "時間", 78), ("file", "檔案", 110), ("how", "方法", 84), ("value", "結果", 92),
-                            ("note", "備註", 80)):
+        for col, txt, w in (("time", "時間", 84), ("file", "檔案", 110), ("how", "方法", 54), ("value", "結果", 84),
+                            ("note", "備註", 60)):
             self.htree.heading(col, text=txt)
             self.htree.column(col, width=T.px(w), minwidth=T.px(40), anchor="w", stretch=(col == "note"))
         hs = ttk.Scrollbar(hf, orient="vertical", command=self.htree.yview)
@@ -1926,10 +1929,10 @@ class AfmPage:
         recs = self.hist().records(None if all_ else self.img.path, None if all_ else self.img.shape)
         for r in reversed(recs):                           # 新的在上面
             v, e, u = r.get("value"), r.get("err"), r.get("unit", "")
-            val = "—" if v is None else (f"{v:.2f} ± {e:.2f} {u}" if e is not None else f"{v:.2f} {u}")
-            how = MODE_TEXT.get(r.get("mode"), "")
+            val = "—" if v is None else (f"{v:.2f}±{e:.2f}" if e is not None else f"{v:.2f}")
+            how = MODE_SHORT.get(r.get("mode"), "")
             if r.get("mode") == "line" and (r.get("nlines") or 1) > 1:
-                how += f"（{r['nlines']} 條）"
+                how += f"×{r['nlines']}"
             if "正反" in (r.get("how") or ""):
                 how += " ⇄"
             tv.insert("", "end", iid=r["id"], values=(r.get("time", "")[5:16], r.get("name", ""), how, val,
@@ -1938,6 +1941,9 @@ class AfmPage:
             tv.selection_set(select)
             tv.see(select)
         mine = [r for r in recs if r.get("value") is not None]
+        units = {r.get("unit") for r in recs if r.get("unit")}
+        self.htree.heading("value", text=f"結果（{units.pop()}）" if len(units) == 1 else "結果")
+        legend = "\n線 = Line profile（×5 = 5 條平行線）、框 = 平台框選、⇄ = 正反方向平均" if recs else ""
         if not recs:
             self.hist_sum.configure(text="這個檔案還沒有存過量測" if not all_ else "還沒有存過量測")
         elif all_:
@@ -1949,6 +1955,7 @@ class AfmPage:
                                          f"（最大差 {np.ptp(vs):.2f}）")
         else:
             self.hist_sum.configure(text=f"這個檔案 {len(recs)} 筆")
+        self.hist_sum.configure(text=self.hist_sum.cget("text") + legend)
 
     # ================================================================== 輸出
     def _base(self):

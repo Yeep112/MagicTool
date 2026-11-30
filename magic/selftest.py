@@ -1779,8 +1779,14 @@ def _gui_afm(app, root, pump):
     assert not mp["at_edge"] and mp["tmin"] > TRUTH["afm_h"] - 1.5, (mp["at_edge"], mp["tmin"])
     assert mp["cut"] == pg._map_erode() + int(pg.current_params()["mask_grow"])
     pg.map_region.set(AP.MAP_REGIONS[2])
+    pg.measure()                                           # 自動框的紅框當範圍
+    assert any(b[0] == "top" for b in pg.boxes) and pg.result["map"]["ok"], pg.result["map"].get("reason")
+    assert abs(pg.result["map"]["mean"] - TRUTH["afm_h"]) < 0.8
+    keep = list(pg.boxes)
+    pg.boxes = [b for b in keep if b[0] == "sub"]
     pg.measure()
     assert not pg.result["map"]["ok"] and "紅框" in pg.res_warn.cget("text")
+    pg.boxes = keep
     pg.map_region.set(AP.MAP_REGIONS[0])
     pg.meas_var.set("line")
     pg._meas_changed()
