@@ -95,10 +95,18 @@ def roughness(z, region=None):
 
 
 def rect_mask(shape, c0, r0, c1, r1):
+    """index 座標（pixel i 的中心在 i）的框 → 中心落在框裡的 pixel。
+    （以前用四捨五入：剛好在 x.5 的邊會因為「四捨六入五成雙」時進時出。）框小到沒有包含任何中心時取最近的一個 pixel。"""
     m = np.zeros(shape, bool)
-    a, b = sorted((int(round(r0)), int(round(r1))))
-    c, d = sorted((int(round(c0)), int(round(c1))))
-    m[max(0, a):b + 1, max(0, c):d + 1] = True
+    a, b = sorted((float(r0), float(r1)))
+    c, d = sorted((float(c0), float(c1)))
+    ia, ib = int(np.ceil(a - 1e-9)), int(np.floor(b + 1e-9))
+    ic, idd = int(np.ceil(c - 1e-9)), int(np.floor(d + 1e-9))
+    if ib < ia:
+        ia = ib = int(round((a + b) / 2))
+    if idd < ic:
+        ic = idd = int(round((c + d) / 2))
+    m[max(0, ia):max(0, ib + 1), max(0, ic):max(0, idd + 1)] = True
     return m
 
 
@@ -445,4 +453,118 @@ def parallel_lines(line, n, spacing, shape):
         b = (c1 + nc * o, r1 + nr * o)
         if all(0 <= p[0] <= nx and 0 <= p[1] <= ny for p in (a, b)):
             out.append((k, (a, b)))
+    return out
+
+
+# ---------------------------------------------------------------------------
+# v0.10.3：平台框選的自動框
+# ---------------------------------------------------------------------------
+def max_rect(free):
+    """二值影像裡最大的實心長方形 → (r0, c0, r1, c1)（半開區間，index）；沒有就 None。"""
+    free = np.asarray(free, bool)
+    if not free.any():
+        return None
+    rows = np.flatnonzero(free.any(1))
+    cols = np.flatnonzero(free.any(0))
+    ro, co = int(rows[0]), int(cols[0])
+    sub = free[ro:rows[-1] + 1, co:cols[-1] + 1]
+    ny, nx = sub.shape
+    h = np.zeros(nx, int)
+    best_a, best = 0, None
+    for r in range(ny):
+        h = np.where(sub[r], h + 1, 0)
+        stack = []                                  # (起點, 高度)，高度遞增
+        for c in range(nx + 1):
+            cur = int(h[c]) if c < nx else 0
+            start = c
+            while stack and stack[-1][1] >= cur:
+                s0, hh = stack.pop()
+                a = hh * (c - s0)
+                if a > best_a:
+                    best_a, best = a, (r - hh + 1, s0, r + 1, c)
+                start = s0
+            stack.append((start, cur))
+    if best is None:
+        return None
+    r0, c0, r1, c1 = best
+    return r0 + ro, c0 + co, r1 + ro, c1 + co
+
+
+SIDES = (("left", "左邊"), ("right", "右邊"), ("top", "上面"), ("bottom", "下面"))
+
+
+def auto_boxes(mask, gap=4, inset=3, width=None, grow=0, min_px=3):
+    """依遮罩自動框：遮罩裡最大的那一片當 flake。
+    - flake 框（top）：flake 從真正的邊（扣掉遮罩外擴 grow）往內縮 inset pixel 後，放得下的最大長方形。
+    - 基板框（sub）：flake 的上下左右各一個，離遮罩 gap pixel 以外，避開所有遮罩到的東西（別的 flake、髒東西）；
+      旁邊被擋住就再往外找（最多兩個框寬）。
+    回傳 dict：ok、boxes [(種類, c0, r0, c1, r1)]（顯示座標：pixel i 佔 [i, i+1]）、skipped [(位置, 原因)]、
+    n_others（避開的其他東西有幾片）、others（遮罩）、width、reason。"""
+    mask = np.asarray(mask, bool)
+    out = dict(ok=False, boxes=[], skipped=[], n_others=0, others=None, width=0, reason="")
+    if not mask.any():
+        out["reason"] = "遮罩裡沒有東西：先把遮罩設成「自動」或調門檻"
+        return out
+    ny, nx = mask.shape
+    flake, others = largest(mask)
+    out["others"] = others
+    out["n_others"] = int(ndimage.label(others)[1]) if others.any() else 0
+    rows = np.flatnonzero(flake.any(1))
+    cols = np.flatnonzero(flake.any(0))
+    rmin, rmax, cmin, cmax = int(rows[0]), int(rows[-1]), int(cols[0]), int(cols[-1])
+    hf, wf = rmax - rmin + 1, cmax - cmin + 1
+    boxes, skipped = [], []
+    # ---- flake 頂
+    dist = ndimage.distance_transform_edt(np.pad(flake, 1))[1:-1, 1:-1]
+    core = dist > float(inset) + float(grow)
+    rt = max_rect(core)
+    if rt is not None and min(rt[2] - rt[0], rt[3] - rt[1]) >= min_px:
+        boxes.append(("top", float(rt[1]), float(rt[0]), float(rt[3]), float(rt[2])))
+    else:
+        skipped.append(("flake", f"flake 太小或太窄：內縮 {inset} pixel 後放不下框（把內縮改小）"))
+    # ---- 基板
+    w = int(width) if width else int(np.clip(round(0.25 * min(hf, wf)), 6, 25))
+    out["width"] = w
+    block = ndimage.binary_dilation(mask, iterations=int(gap)) if gap > 0 else mask.copy()
+    free = ~block
+    free[0, :] = free[-1, :] = False                # 影像最外圈常有掃描的怪點，不要
+    free[:, 0] = free[:, -1] = False
+    for side, name in SIDES:
+        found, edge = None, False
+        for k in range(3):
+            a, b = gap + k * w, gap + (k + 1) * w     # 離遮罩邊 a～b pixel 的一條帶子
+            if side == "left":
+                c0, c1, r0, r1 = cmin - b, cmin - a, rmin, rmax + 1
+            elif side == "right":
+                c0, c1, r0, r1 = cmax + 1 + a, cmax + 1 + b, rmin, rmax + 1
+            elif side == "top":
+                c0, c1, r0, r1 = cmin, cmax + 1, rmin - b, rmin - a
+            else:
+                c0, c1, r0, r1 = cmin, cmax + 1, rmax + 1 + a, rmax + 1 + b
+            c0, c1 = max(c0, 0), min(c1, nx)
+            r0, r1 = max(r0, 0), min(r1, ny)
+            if c1 - c0 < min_px or r1 - r0 < min_px:
+                edge = True
+                break
+            band = np.zeros_like(free)
+            band[r0:r1, c0:c1] = True
+            rr = max_rect(free & band)
+            if rr is None:
+                continue
+            h_, w_ = rr[2] - rr[0], rr[3] - rr[1]
+            if min(h_, w_) >= min_px and h_ * w_ >= max(16, 0.25 * (r1 - r0) * (c1 - c0)):
+                found = rr
+                break
+        if found is not None:
+            boxes.append(("sub", float(found[1]), float(found[0]), float(found[3]), float(found[2])))
+        else:
+            skipped.append((side, f"{name}太靠近影像邊緣" if edge else f"{name}被別的東西擋住（或基板太窄）"))
+    out.update(boxes=boxes, skipped=skipped)
+    n_sub = sum(1 for b_ in boxes if b_[0] == "sub")
+    if n_sub == 0:
+        out["reason"] = "flake 周圍找不到乾淨的基板"
+    elif not any(b_[0] == "top" for b_ in boxes):
+        out["reason"] = "flake 上放不下框"
+    else:
+        out["ok"] = True
     return out

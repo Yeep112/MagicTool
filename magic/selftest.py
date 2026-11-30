@@ -1283,6 +1283,23 @@ def _gui_layout(app, root, pump):
                 cv = getattr(getattr(page, "right", None), "canvas", None)
                 if cv is not None:
                     bad += _figure_fits(cv, f"{size} {key}")
+            ap = app.pages.get("AFM")
+            if ap is not None and getattr(ap, "z", None) is not None:      # AFM 的每一種量測面板（含自動框的建議）
+                from .gui import afm_page as _AP
+                app.segment.select("AFM")
+                root.update()
+                for mode in ("boxes", "map", "rect"):
+                    ap.meas_var.set(mode)
+                    ap._meas_changed()
+                    if mode == "boxes":
+                        ap.boxes = []
+                        ap.suggest_boxes()
+                    root.update()
+                    pump(lambda: False, 0.15)
+                    bad += _layout_audit(ap.mid, f"{size} AFM（{_AP.MODE_TEXT[mode]}）")
+                ap.dismiss_suggest()
+                ap.meas_var.set("line")
+                ap._meas_changed()
             app.segment.select("Samples")
             s = pg.find("901")
             pg.refresh_list(select=s["key"])
@@ -1632,9 +1649,14 @@ def _gui_afm(app, root, pump):
     assert stm["ok"] and stm["manual"] and abs(abs(stm["h"]) - TRUTH["afm_h"]) < 1.0, stm.get("reason")
     pg.step_method.set(dict(STEP_METHODS)["baseline"])
     pg._method_changed()
-    # 平台框選（拖拉畫框）
+    # 平台框選（拖拉畫框）；還沒有框時先自動判讀、問要不要套用
+    pg.boxes = []
     pg.meas_var.set("boxes")
     pg._meas_changed()
+    root.update()
+    sg = pg._suggest
+    assert sg is not None and sg["ok"] and pg.sug_frame.winfo_manager() == "pack", sg and sg.get("reason")
+    assert "要套用嗎" in pg.sug_lab.cget("text"), pg.sug_lab.cget("text")
     ny, nx = pg.z.shape
     for (a0, b0, a1, b1), kind in (((2, 2, 25, 25), "sub"), ((nx - 25, ny - 25, nx - 3, ny - 3), "sub"),
                                    ((nx * 0.42, ny * 0.35, nx * 0.66, ny * 0.6), "top")):
@@ -1643,11 +1665,67 @@ def _gui_afm(app, root, pump):
         pg._move_ev(mev(a1, b1))
         pg._release_ev(mev(a1, b1))
     bx = pg.result["boxes"]
+    assert pg._suggest is None and pg.sug_frame.winfo_manager() == "", "自己畫框之後，自動框的建議應該收起來"
     assert len(pg.boxes) == 3 and bx["ok"] and bx["planar"], (pg.boxes, bx.get("reason"))
     assert abs(abs(bx["h"]) - TRUTH["afm_h"]) < 0.8, bx["h"]
     assert "平台框選" in pg.thickness()[1]
+    # 量測紀錄：存一筆（等一下比較、還原）
+    pg.note_var.set("三個框")
+    rec1 = pg.save_record()
+    assert rec1 and rec1["mode"] == "boxes" and len(rec1["boxes"]) == 3 and abs(rec1["value"] - pg.thickness()[0]) < 1e-9
+    assert len(pg.htree.get_children()) == 1 and pg.htree.set(rec1["id"], "note") == "三個框"
+    v1 = pg.thickness()[0]
     pg.undo_box()
     assert len(pg.boxes) == 2 and not pg.result["boxes"]["ok"]
+    # 框可以拖：中間 = 移動、邊 = 改大小；點一下選取 → 換種類、刪掉；右鍵刪掉
+    k0, a0, b0, a1, b1 = pg.boxes[0]
+    mc, mr = (a0 + a1) / 2, (b0 + b1) / 2
+    pg._press_ev(mev(mc, mr))
+    assert pg._grab and pg._grab[0] == "bmove", pg._grab
+    pg._move_ev(mev(mc + 3, mr + 2))
+    pg._release_ev(mev(mc + 3, mr + 2))
+    assert np.allclose(pg.boxes[0][1:], (a0 + 3, b0 + 2, a1 + 3, b1 + 2)), pg.boxes[0]
+    _, a0, b0, a1, b1 = pg.boxes[0]
+    pg._press_ev(mev(a1, (b0 + b1) / 2))
+    assert pg._grab and pg._grab[0] == "bedge" and pg._grab[2] == {"r"}, pg._grab
+    pg._move_ev(mev(a1 + 5, (b0 + b1) / 2))
+    pg._release_ev(mev(a1 + 5, (b0 + b1) / 2))
+    assert abs(pg.boxes[0][3] - (a1 + 5)) < 1e-6 and abs(pg.boxes[0][1] - a0) < 1e-6, pg.boxes[0]
+    _, a0, b0, a1, b1 = pg.boxes[1]
+    pg._press_ev(mev((a0 + a1) / 2, (b0 + b1) / 2))
+    pg._release_ev(mev((a0 + a1) / 2, (b0 + b1) / 2))
+    assert pg._sel_box == 1
+    pg.toggle_box()
+    assert pg.boxes[1][0] == "top"
+    pg.delete_box()
+    assert len(pg.boxes) == 1 and pg._sel_box is None
+    _, a0, b0, a1, b1 = pg.boxes[0]
+    ev = mev((a0 + a1) / 2, (b0 + b1) / 2)
+    ev.button = 3
+    pg._press_ev(ev)
+    assert pg.boxes == []
+    # 自動框：基板框不碰到遮罩、flake 框整個在遮罩裡；套用後就是正確的高度
+    r = pg.suggest_boxes()
+    subs = [b for b in r["boxes"] if b[0] == "sub"]
+    tops = [b for b in r["boxes"] if b[0] == "top"]
+    assert r["ok"] and len(subs) >= 3 and len(tops) == 1, (r["boxes"], r["skipped"])
+    from .afm import measure as AM
+    for b in r["boxes"]:
+        m = AM.rect_mask(pg.z.shape, *pg._idx_box(b)[1:])
+        assert (m & pg.mask).any() == (b[0] == "top") and (b[0] == "sub" or (m <= pg.mask).all()), b
+    assert abs(abs(r["preview"]["h"]) - TRUTH["afm_h"]) < 0.5, r["preview"]
+    pg.auto_inset.set(6)
+    pg.suggest_boxes()
+    t6 = [b for b in pg._suggest["boxes"] if b[0] == "top"][0]
+    assert (t6[3] - t6[1]) < (tops[0][3] - tops[0][1]), "內縮加大，flake 框要變小"
+    pg.auto_inset.set(3)
+    pg.suggest_boxes()
+    pg.apply_suggest()
+    assert pg._suggest is None and pg.sug_frame.winfo_manager() == "" and len(pg.boxes) == len(r["boxes"])
+    bx = pg.result["boxes"]
+    assert bx["ok"] and bx["planar"] and abs(abs(bx["h"]) - TRUTH["afm_h"]) < 0.5, bx
+    pg.save_record(note="自動框")
+    assert len(pg.htree.get_children()) == 2 and "平均" in pg.hist_sum.cget("text"), pg.hist_sum.cget("text")
     pg.meas_var.set("line")
     pg._meas_changed()
     # 平行線：5 條，每條一個值 → 平均 ± 標準差
@@ -1720,6 +1798,32 @@ def _gui_afm(app, root, pump):
     assert "直方圖厚度" in pg.res_small.cget("text")
     pg.meas_var.set("line")
     pg._meas_changed()
+    # 重開同一個檔案：還原上次的線和框
+    pg._snap_line("h")
+    line_before, boxes_before = pg.line, list(pg.boxes)
+    pg.flush()
+    pg.open_file(pg.img.path)
+    assert pg.meas_var.get() == "line" and np.allclose(pg.line, line_before), (pg.line, line_before)
+    assert [tuple(b) for b in pg.boxes] == [tuple(b) for b in boxes_before]
+    assert len(pg.htree.get_children()) == 2
+    # 還原第一筆紀錄（三個框）→ 同樣的框、同樣的結果
+    pg.htree.selection_set(rec1["id"])
+    pg.restore_record()
+    assert pg.meas_var.get() == "boxes" and len(pg.boxes) == 3, (pg.meas_var.get(), pg.boxes)
+    assert abs(pg.thickness()[0] - v1) < 1e-6, (pg.thickness()[0], v1)
+    assert pg.box_frame.winfo_manager() == "pack"
+    from .afm.history import History
+    assert len(History().records(pg.img.path, pg.img.shape)) == 2, "量測紀錄沒有寫進檔案"
+    pg.hist_all.set(True)
+    pg._refresh_hist()
+    assert "file" in pg.htree.cget("displaycolumns")
+    pg.hist_all.set(False)
+    pg._refresh_hist()
+    pg.htree.selection_set(rec1["id"])
+    pg.delete_record()
+    assert len(pg.htree.get_children()) == 1
+    pg.meas_var.set("line")
+    pg._meas_changed()
     png = pg.export_png(os.path.join(tmp, "a.png"))
     csvp = pg.export_csv(os.path.join(tmp, "a.csv"))
     assert os.path.getsize(png) > 1000 and os.path.getsize(csvp) > 100
@@ -1751,6 +1855,7 @@ def _gui_afm(app, root, pump):
         rec = sp.lib.preview(sp.find("901"))
         st = [x for x in rec["steps"] if x["kind"] == "afm" and x.get("date") == "2026-10-14"]
         assert st and abs(st[-1]["params"]["hbn_nm"] - round(t, 2)) < 0.02, st and st[-1]["params"]
+        assert any("寫入樣品 901" in (r.get("note") or "") for r in pg.hist().records(pg.img.path)), "寫入樣品時沒有存紀錄"
     return f"厚度 {t:.2f} nm（{how}）"
 
 

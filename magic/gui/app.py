@@ -868,6 +868,13 @@ class App:
     def close(self, restart=False):
         if self.dead:
             return
+        for p in list(getattr(self, "pages", {}).values()):
+            fl = getattr(p, "flush", None)            # 例如 AFM 的量測紀錄：還沒寫進檔案的先寫
+            if callable(fl):
+                try:
+                    fl()
+                except Exception:
+                    pass
         self.save_state()
         self.dead = True
         self.executor.shutdown(wait=False, cancel_futures=True)

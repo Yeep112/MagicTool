@@ -18,6 +18,7 @@ from tkinter import filedialog, messagebox, ttk
 import numpy as np
 from scipy import ndimage
 
+from ..afm import history as AH
 from ..afm import io as AIO
 from ..afm import measure as M
 from ..afm import process as PR
@@ -37,6 +38,7 @@ ZEROS = [("substrate", "基板 = 0"), ("min", "最低點 = 0"), ("mean", "平均
 STEP_METHODS = [("baseline", "兩側基板拉成水平（推薦）"), ("common", "兩個平台 + 共同斜率"), ("manual", "自己選範圍")]
 MAP_REGIONS = ["遮罩裡最大的一片", "遮罩裡全部", "平台框選的紅框"]
 MAP_SUBS = ["flake 周圍一圈（自動）", "平台框選的藍框"]
+MODE_TEXT = {"line": "Line profile", "boxes": "平台框選", "map": "厚度分布", "rect": "直方圖"}
 
 
 class _NoFigure:
@@ -45,6 +47,19 @@ class _NoFigure:
 
     def restyle(self):
         pass
+
+
+def _outlines(mask, limit=60):
+    """遮罩的外框線（index 座標）→ [(xs, ys)]；畫「避開了哪些東西」用。"""
+    if mask is None or not np.any(mask):
+        return []
+    try:
+        import contourpy
+        lines = contourpy.contour_generator(z=np.asarray(mask, float)).lines(0.5)
+    except Exception:
+        return []
+    out = [(ln[:, 0], ln[:, 1]) for ln in lines if len(ln) >= 3]
+    return sorted(out, key=lambda t: -len(t[0]))[:limit]
 
 
 def _num(s, d=None):
@@ -100,6 +115,10 @@ class AfmPage:
         self.spans = []              # 自己選的 profile 範圍：[(起 µm, 迄 µm, 種類)]
         self.pair = None
         self.info = {}
+        self._hist = None            # 量測紀錄（第一次用到才讀檔）
+        self._hist_job = None
+        self._suggest = None         # 自動框的建議（還沒套用）
+        self._sel_box = None         # 選取的框（可以刪、換種類）
         self._build()
 
     # ================================================================== 主視窗用的介面
@@ -174,7 +193,7 @@ class AfmPage:
 
         # ---------------- 中：處理與量測
         self.mid = tk.Frame(app.mid_host, bg=T.CARD)
-        sf = ScrollFrame(self.mid, bg=T.CARD)
+        sf = self.mid_sf = ScrollFrame(self.mid, bg=T.CARD)
         sf.pack(fill="both", expand=True)
         b = sf.body
         row2, _ = section_title(b, "校正（對照 Gwyddion）", "⚙", a["main"])
@@ -332,15 +351,44 @@ class AfmPage:
         # ---- 平台框選
         bf = self.box_frame = tk.Frame(self.meas_host, bg=T.CARD)
         self._hint(bf, "在影像上拖拉畫框：基板框（藍）在 flake 旁邊框幾塊乾淨的基板（左右、上下各一塊最好），"
-                       "flake 框（紅）框在要量的那一層上。高度 = flake 框 − 基板框（每一框都是幾百個點的平均，比一條線準）。")
+                       "flake 框（紅）框在要量的那一層上。高度 = flake 框 − 基板框（每一框都是幾百個點的平均，比一條線準）。"
+                       "拖框的中間可以移動、拖邊或角可以改大小；點一下選取，右鍵或 Delete 刪掉。")
+        ab = WrapRow(bf, bg=T.CARD, padx=4)
+        ab.pack(fill="x", pady=(0, 2))
+        ab.add(ttk.Button(ab, text="🪄 自動框…", style=f"{KEY}.Accent.TButton", command=self.suggest_boxes))
         br = WrapRow(bf, bg=T.CARD, padx=4)
         br.pack(fill="x")
         br.add(tk.Label(br, text="下一個框：", bg=T.CARD, font=T.font(9)))
         self.box_kind = tk.StringVar(value="sub")
         for k, t in (("sub", "基板"), ("top", "flake")):
             br.add(ttk.Radiobutton(br, text=t, value=k, variable=self.box_kind, style=f"{KEY}.TRadiobutton"))
-        br.add(ttk.Button(br, text="刪最後一個", style=f"{KEY}.Small.TButton", command=self.undo_box))
-        br.add(ttk.Button(br, text="全部清除", style=f"{KEY}.Small.TButton", command=self.clear_boxes))
+        br2 = WrapRow(bf, bg=T.CARD, padx=4)
+        br2.pack(fill="x", pady=(2, 0))
+        br2.add(ttk.Button(br2, text="刪掉選取的", style=f"{KEY}.Small.TButton", command=self.delete_box))
+        br2.add(ttk.Button(br2, text="選取的：基板 ↔ flake", style=f"{KEY}.Small.TButton", command=self.toggle_box))
+        br2.add(ttk.Button(br2, text="刪最後一個", style=f"{KEY}.Small.TButton", command=self.undo_box))
+        br2.add(ttk.Button(br2, text="全部清除", style=f"{KEY}.Small.TButton", command=self.clear_boxes))
+        # 自動框的建議：先畫虛線預覽，問要不要套用
+        sg = self.sug_frame = tk.Frame(bf, bg=T.SUBTLE, padx=8, pady=6)
+        self.sug_lab = fit_label(tk.Label(sg, text="", bg=T.SUBTLE, fg=T.TEXT, font=T.font(9), anchor="w",
+                                          justify="left"), 14)
+        self.sug_lab.pack(fill="x")
+        sp_ = WrapRow(sg, bg=T.SUBTLE, padx=4)
+        sp_.pack(fill="x", pady=(4, 0))
+        sp_.add(tk.Label(sp_, text="基板框離遮罩", bg=T.SUBTLE, font=T.font(9)))
+        self.auto_gap = tk.IntVar(value=int(self.st.get("auto_gap", 4)))
+        self.auto_inset = tk.IntVar(value=int(self.st.get("auto_inset", 3)))
+        for var, lab in ((self.auto_gap, "pixel，flake 框內縮"), (self.auto_inset, "pixel")):
+            sb_ = ttk.Spinbox(sp_, from_=0, to=40, textvariable=var, width=4, command=lambda: self.suggest_boxes())
+            sb_.bind("<Return>", lambda ev: self.suggest_boxes())
+            sp_.add(sb_)
+            sp_.add(tk.Label(sp_, text=lab, bg=T.SUBTLE, font=T.font(9)))
+        sb2 = WrapRow(sg, bg=T.SUBTLE, padx=4)
+        sb2.pack(fill="x", pady=(4, 0))
+        self.sug_ok = sb2.add(ttk.Button(sb2, text="✓ 套用", style=f"{KEY}.Accent.TButton", command=self.apply_suggest))
+        self.sug_add = sb2.add(ttk.Button(sb2, text="＋ 加到現有的框", style=f"{KEY}.Small.TButton",
+                                          command=lambda: self.apply_suggest(add=True)))
+        sb2.add(ttk.Button(sb2, text="✕ 不用", style=f"{KEY}.Small.TButton", command=self.dismiss_suggest))
         self.box_level = tk.BooleanVar(value=bool(self.st.get("box_level", True)))
         ttk.Checkbutton(bf, text="用基板框擬合平面（去傾斜；要兩個以上基板框）", variable=self.box_level,
                         style=f"{KEY}.TCheckbutton", command=self.measure).pack(anchor="w", pady=(4, 0))
@@ -398,6 +446,46 @@ class AfmPage:
         ob2.pack(fill="x", pady=(6, 0))
         ob2.add(ttk.Button(ob2, text="🖼 匯出 PNG", style=f"{KEY}.Small.TButton", command=self.export_png))
         ob2.add(ttk.Button(ob2, text="📄 匯出 CSV", style=f"{KEY}.Small.TButton", command=self.export_csv))
+        # ---- 量測紀錄
+        row4, _ = section_title(b, "量測紀錄", "🗂", a["main"])
+        row4.pack(fill="x", pady=(12, 0))
+        self._hint(b, "「存這次量測」把檔案、方法、線或框的位置、校正參數和結果存起來；選一筆按「還原」（或連點兩下）"
+                      "就回到當時的線和框，可以比較。寫入樣品時也會自動存一筆。")
+        nr = tk.Frame(b, bg=T.CARD)
+        nr.pack(fill="x", pady=(2, 0))
+        tk.Label(nr, text="備註", bg=T.CARD, font=T.font(9)).pack(side="left")
+        self.note_var = tk.StringVar()
+        en = ttk.Entry(nr, textvariable=self.note_var)
+        en.pack(side="left", fill="x", expand=True, padx=(4, 0))
+        en.bind("<Return>", lambda ev: self.save_record())
+        hb = WrapRow(b, bg=T.CARD, padx=4)
+        hb.pack(fill="x", pady=(4, 0))
+        hb.add(ttk.Button(hb, text="💾 存這次量測", style=f"{KEY}.Accent.TButton", command=self.save_record))
+        hb.add(ttk.Button(hb, text="↺ 還原", style=f"{KEY}.Small.TButton", command=self.restore_record))
+        hb.add(ttk.Button(hb, text="🗑 刪除", style=f"{KEY}.Small.TButton", command=self.delete_record))
+        hf = tk.Frame(b, bg=T.CARD)
+        hf.pack(fill="x", pady=(4, 0))
+        self.htree = ttk.Treeview(hf, columns=("time", "file", "how", "value", "note"), show="headings",
+                                  selectmode="browse", style=f"{KEY}.Treeview", height=5)
+        for col, txt, w in (("time", "時間", 78), ("file", "檔案", 110), ("how", "方法", 84), ("value", "結果", 92),
+                            ("note", "備註", 80)):
+            self.htree.heading(col, text=txt)
+            self.htree.column(col, width=T.px(w), minwidth=T.px(40), anchor="w", stretch=(col == "note"))
+        hs = ttk.Scrollbar(hf, orient="vertical", command=self.htree.yview)
+        self.htree.configure(yscrollcommand=hs.set)
+        hs.pack(side="right", fill="y")                  # 捲軸先放：窄的時候先縮表格，捲軸不會不見
+        self.htree.pack(side="left", fill="x", expand=True)
+        self.htree.bind("<Double-1>", lambda e: self.restore_record())
+        self.hist_sum = fit_label(tk.Label(b, text="", bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w",
+                                           justify="left"), 16)
+        self.hist_sum.pack(fill="x", pady=(2, 0))
+        self.hist_all = tk.BooleanVar(value=bool(self.st.get("hist_all", False)))
+        ttk.Checkbutton(b, text="列出所有檔案的紀錄", variable=self.hist_all, style=f"{KEY}.TCheckbutton",
+                        command=self._refresh_hist).pack(anchor="w", pady=(2, 0))
+        self.auto_restore = tk.BooleanVar(value=bool(self.st.get("auto_restore", True)))
+        ttk.Checkbutton(b, text="重開同一個檔案時還原上次的線和框", variable=self.auto_restore,
+                        style=f"{KEY}.TCheckbutton",
+                        command=lambda: self.st.update(auto_restore=bool(self.auto_restore.get()))).pack(anchor="w")
 
         # ---------------- 右：影像與 profile
         from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
@@ -417,6 +505,8 @@ class AfmPage:
         for k, (dc, dr) in (("Left", (-1, 0)), ("Right", (1, 0)), ("Up", (0, -1)), ("Down", (0, 1))):
             tw.bind(f"<{k}>", lambda e, dc=dc, dr=dr: self.nudge(dc, dr))
             tw.bind(f"<Shift-{k}>", lambda e, dc=dc, dr=dr: self.nudge(5 * dc, 5 * dr))
+        for k in ("Delete", "BackSpace"):
+            tw.bind(f"<{k}>", lambda e: self.delete_box())
         self._empty()
 
     def _combo(self, parent, label, key, options):
@@ -569,6 +659,7 @@ class AfmPage:
             self.app.status(f"讀不了 {os.path.basename(path)}：{e}", "error")
             return None
         same = self.img is not None and self.img.shape == img.shape
+        self.flush()
         self.img = img
         self.st["file"] = path
         self.line = None
@@ -576,8 +667,13 @@ class AfmPage:
         self.three = []
         self.spans = []
         self.pair = None
+        self._suggest = None
+        self._sel_box = None
         if not same:
             self.boxes = []              # 同樣大小的影像（例如同一次掃描的另一個通道）保留框
+        snap = self.hist().get_last(path, img.shape) if self.auto_restore.get() else None
+        if snap:
+            self.apply_snapshot(snap)    # 上次在這個檔案上的線、框、校正參數
         n = AIO.parse_name(path)
         meta = img.meta
         info = [f"{img.channel}　{img.shape[1]}×{img.shape[0]} pixel　{img.xreal:g}×{img.yreal:g} µm"]
@@ -587,6 +683,11 @@ class AfmPage:
             info.append(f"{meta.get('mode')}　{meta.get('direction', '')}　掃描速度 {meta.get('rate', 0):g} Hz")
         self.info_lab.configure(text="\n".join(info))
         self.reprocess()
+        if snap:
+            self.app.status(f"已還原上次在這個檔案上的線和框（{snap.get('time', '')[5:16]}）", "ok")
+        elif self.meas_var.get() == "boxes" and not self.boxes:
+            self.suggest_boxes()
+        self._refresh_hist()
         return img
 
     # ================================================================== 處理
@@ -624,6 +725,8 @@ class AfmPage:
         self._fill_three()
         if self.line is None:
             self.line = self._auto_line()
+        if self._suggest is not None:
+            self._compute_suggest()               # 遮罩變了：建議的框跟著變
         self.draw_image()
         self.measure()
 
@@ -739,7 +842,7 @@ class AfmPage:
                                    fill=False, ec="#22d3ee", lw=1.5))
         if mode == "boxes":
             ns = nt = 0
-            for kind, c0, r0, c1, r1 in self.boxes:
+            for i, (kind, c0, r0, c1, r1) in enumerate(self.boxes):
                 col = "#3b82f6" if kind == "sub" else "#ef4444"
                 if kind == "sub":
                     ns += 1
@@ -747,10 +850,26 @@ class AfmPage:
                 else:
                     nt += 1
                     lab = f"F{nt}"
+                sel = i == self._sel_box
+                if sel:                                 # 選取的框：外面加一圈黃色
+                    ax.add_patch(Rectangle((min(c0, c1) * dx, min(r0, r1) * dy), abs(c1 - c0) * dx, abs(r1 - r0) * dy,
+                                           fill=False, ec="#facc15", lw=3.4))
                 ax.add_patch(Rectangle((min(c0, c1) * dx, min(r0, r1) * dy), abs(c1 - c0) * dx, abs(r1 - r0) * dy,
                                        fill=False, ec=col, lw=1.6))
-                ax.text(min(c0, c1) * dx, min(r0, r1) * dy, lab, color="white", fontsize=7, va="bottom",
-                        bbox=dict(fc=col, ec="none", pad=1))
+                ax.text(min(c0, c1) * dx, min(r0, r1) * dy, lab + (" ✓" if sel else ""), color="white", fontsize=7,
+                        va="bottom", bbox=dict(fc=col, ec="none", pad=1))
+            sg = self._suggest
+            if sg is not None:
+                for xs, ys in _outlines(sg.get("others")):       # 避開的別的 flake / 髒東西
+                    ax.plot((xs + 0.5) * dx, (ys + 0.5) * dy, "-", color="#fb923c", lw=1.3)
+                ns = 0
+                for kind, c0, r0, c1, r1 in sg["boxes"]:
+                    col = "#93c5fd" if kind == "sub" else "#fca5a5"
+                    ns += kind == "sub"
+                    ax.add_patch(Rectangle((c0 * dx, r0 * dy), (c1 - c0) * dx, (r1 - r0) * dy, fill=False, ec=col,
+                                           lw=1.6, ls="--"))
+                    ax.text(c0 * dx, r0 * dy, f"基{ns}?" if kind == "sub" else "F?", color="#111827", fontsize=7,
+                            va="bottom", bbox=dict(fc=col, ec="none", pad=1, alpha=0.9))
         if self._drag_rect is not None:
             c0, r0, c1, r1 = self._drag_rect
             ax.add_patch(Rectangle((min(c0, c1) * dx, min(r0, r1) * dy), abs(c1 - c0) * dx, abs(r1 - r0) * dy,
@@ -812,6 +931,12 @@ class AfmPage:
         self._show_meas_frame()
         self.measure()
 
+    def _width(self):
+        try:
+            return max(1, min(51, int(self.width_var.get() or 1)))
+        except (tk.TclError, ValueError):
+            return 5
+
     def _n_lines(self):
         try:
             return max(1, min(15, int(self.nlines.get() or 1)))
@@ -836,9 +961,14 @@ class AfmPage:
         if self.meas_var.get() == "rect" and self.rect is None and self.z is not None:
             ny, nx = self.z.shape
             self.rect = (0, 0, nx - 1, ny - 1)
+        if self.meas_var.get() != "boxes":
+            self._suggest = None
+            self._sel_box = None
         if self.z is not None:
             self.draw_image()
             self.measure()
+            if self.meas_var.get() == "boxes" and not self.boxes and self._suggest is None:
+                self.suggest_boxes()              # 還沒有框：先自動判讀，問要不要套用
 
     def clear_spans(self):
         self.spans = []
@@ -847,13 +977,152 @@ class AfmPage:
     def undo_box(self):
         if self.boxes:
             self.boxes.pop()
+            self._sel_box = None
             self.draw_image()
             self.measure()
 
     def clear_boxes(self):
         self.boxes = []
+        self._sel_box = None
         self.draw_image()
         self.measure()
+
+    def delete_box(self, i=None):
+        i = self._sel_box if i is None else i
+        if self.meas_var.get() != "boxes" or i is None or not 0 <= i < len(self.boxes):
+            return
+        self.boxes.pop(i)
+        self._sel_box = None
+        self.draw_image()
+        self.measure()
+
+    def toggle_box(self):
+        i = self._sel_box
+        if i is None or not 0 <= i < len(self.boxes):
+            self.app.status("先在影像上點一下要換的框", "warn")
+            return
+        k, *rest = self.boxes[i]
+        self.boxes[i] = ("top" if k == "sub" else "sub", *rest)
+        self.draw_image()
+        self.measure()
+
+    def _norm_box(self, box):
+        """框整理成左上 → 右下、夾在影像裡、至少 1 pixel。"""
+        k, c0, r0, c1, r1 = box
+        ny, nx = self.z.shape
+        c0, c1 = sorted((float(np.clip(c0, 0, nx)), float(np.clip(c1, 0, nx))))
+        r0, r1 = sorted((float(np.clip(r0, 0, ny)), float(np.clip(r1, 0, ny))))
+        c1, r1 = max(c1, min(c0 + 1, nx)), max(r1, min(r0 + 1, ny))
+        return k, c0, r0, c1, r1
+
+    def _hit_box(self, q):
+        """滑鼠點到哪一個框：(編號, 拖的邊 {l, r, t, b} 或空 = 整個移動)；沒點到 = None。"""
+        try:
+            per = self.ax_img.get_window_extent().width / max(self.img.shape[1], 1)
+        except Exception:
+            per = 4.0
+        tol = max(0.8, 6.0 / max(per, 1e-6))              # 6 個螢幕 pixel
+        c, r = q
+        for i in range(len(self.boxes) - 1, -1, -1):
+            _, c0, r0, c1, r1 = self.boxes[i]
+            cl, cr = sorted((c0, c1))
+            rt, rb = sorted((r0, r1))
+            if not (cl - tol <= c <= cr + tol and rt - tol <= r <= rb + tol):
+                continue
+            edges = set()
+            if abs(c - cl) <= tol:
+                edges.add("l")
+            elif abs(c - cr) <= tol:
+                edges.add("r")
+            if abs(r - rt) <= tol:
+                edges.add("t")
+            elif abs(r - rb) <= tol:
+                edges.add("b")
+            if edges or (cl < c < cr and rt < r < rb):
+                return i, edges
+        return None
+
+    # ---- 自動框
+    def _compute_suggest(self):
+        p = self.current_params()
+        grow = int(p.get("mask_grow") or 0) if p.get("mask") in ("auto", "manual") else 0
+        try:
+            gap, inset = max(0, int(self.auto_gap.get())), max(0, int(self.auto_inset.get()))
+        except (tk.TclError, ValueError):
+            gap, inset = 4, 3
+        self.st.update(auto_gap=gap, auto_inset=inset)
+        mask = self.mask if self.mask is not None else np.zeros(self.z.shape, bool)
+        r = M.auto_boxes(mask, gap=gap, inset=inset, grow=grow)
+        r["gap"], r["inset"] = gap, inset
+        r["preview"] = None
+        if r["boxes"]:
+            r["preview"] = M.box_step(self.z, [self._idx_box(b) for b in r["boxes"]], self.img.dx, self.img.dy,
+                                      bool(self.box_level.get()), self._stat())
+        self._suggest = r
+        self._fill_suggest()
+        return r
+
+    def _fill_suggest(self):
+        r = self._suggest
+        if r is None:
+            self.sug_frame.pack_forget()
+            return
+        unit = self.img.unit
+        n_sub = sum(1 for b in r["boxes"] if b[0] == "sub")
+        n_top = sum(1 for b in r["boxes"] if b[0] == "top")
+        txt = [f"🪄 自動判讀：flake 框 {n_top} 個（紅色虛線，從 flake 的邊內縮 {r['inset']} pixel）、"
+               f"基板框 {n_sub} 個（藍色虛線，離遮罩 {r['gap']} pixel，框寬 {r['width']} pixel）"]
+        if r["n_others"]:
+            txt.append(f"避開了 {r['n_others']} 片別的東西（橘色線）")
+        pv = r.get("preview") or {}
+        if pv.get("ok"):
+            txt.append(f"預估高度差 {abs(pv['h']):.2f} ± {pv['s_h']:.2f} {unit}"
+                       + (f"（基板框之間差 {pv['spread']:.2f}）" if pv.get("planar") else ""))
+        for _, why in r["skipped"]:
+            txt.append("· " + why)
+        if r["ok"]:
+            txt.append("要套用嗎？套用之後還可以拖拉微調。" + ("（「套用」會取代現在的框）" if self.boxes else ""))
+        else:
+            txt.append("⚠ " + (r["reason"] or "找不到可以放的框"))
+        self.sug_lab.configure(text="\n".join(txt))
+        state = "normal" if r["boxes"] else "disabled"
+        self.sug_ok.configure(state=state)
+        self.sug_add.configure(state=state if self.boxes else "disabled")
+        self.sug_frame.pack(fill="x", pady=(6, 0))
+
+    def suggest_boxes(self):
+        """依遮罩自動在 flake 四周框基板、在 flake 內縮一圈框頂 → 先畫虛線預覽，問要不要套用。"""
+        if self.z is None or self.img is None:
+            return None
+        if self.meas_var.get() != "boxes":
+            self.meas_var.set("boxes")
+            self.st["meas"] = "boxes"
+            self._show_meas_frame()
+        r = self._compute_suggest()
+        self._draw_marks()
+        self.canvas.draw_idle()
+        return r
+
+    def apply_suggest(self, add=False):
+        r = self._suggest
+        if r is None or not r["boxes"]:
+            return
+        self.boxes = (list(self.boxes) if add else []) + [tuple(b) for b in r["boxes"]]
+        self._suggest = None
+        self._sel_box = None
+        self.sug_frame.pack_forget()
+        self.box_kind.set("sub")
+        self.draw_image()
+        self.measure()
+        t = self.thickness()[0]
+        self.app.status("已套用自動框" + (f"：{t:.2f} {self.img.unit}" if t is not None else "") + "（可以拖拉微調）", "ok")
+
+    def dismiss_suggest(self):
+        self._suggest = None
+        self.sug_frame.pack_forget()
+        if self.z is not None:
+            self._draw_marks()
+            self.canvas.draw_idle()
 
     def _margin(self):
         v = _num(self.margin_var.get())
@@ -1072,6 +1341,7 @@ class AfmPage:
         self._draw_bottom()
         self._show_result()
         self.canvas.draw_idle()
+        self._remember()
         return res
 
     def _draw_bottom(self):
@@ -1329,6 +1599,17 @@ class AfmPage:
                 if np.hypot(e.x - sx, e.y - sy) < 10:
                     self._grab = ("three", i)
                     return
+        if mode == "boxes":
+            hit = self._hit_box(q)
+            if hit is not None and getattr(e, "button", 1) == 3:      # 右鍵：刪掉
+                self._press = None
+                self.delete_box(hit[0])
+                return
+            if hit is not None:
+                i, edges = hit
+                self._grab = ("bedge", i, edges, self.boxes[i]) if edges else ("bmove", i, self.boxes[i], q)
+                self._press = q
+                return
         if mode == "line" and self.line is not None:
             (c0, r0), (c1, r1) = self.line
             p0, p1 = self._screen(c0, r0), self._screen(c1, r1)
@@ -1369,7 +1650,22 @@ class AfmPage:
             else:
                 self.line = (self._press, q)
         elif mode == "boxes":
-            self._drag_rect = (self._press[0], self._press[1], q[0], q[1])
+            g = self._grab
+            if g and g[0] == "bmove":
+                k, c0, r0, c1, r1 = g[2]
+                dc, dr = q[0] - g[3][0], q[1] - g[3][1]
+                self.boxes[g[1]] = (k, c0 + dc, r0 + dr, c1 + dc, r1 + dr)
+            elif g and g[0] == "bedge":
+                k, c0, r0, c1, r1 = g[3]
+                cl, cr = sorted((c0, c1))
+                rt, rb = sorted((r0, r1))
+                cl = q[0] if "l" in g[2] else cl
+                cr = q[0] if "r" in g[2] else cr
+                rt = q[1] if "t" in g[2] else rt
+                rb = q[1] if "b" in g[2] else rb
+                self.boxes[g[1]] = (k, cl, rt, cr, rb)
+            else:
+                self._drag_rect = (self._press[0], self._press[1], q[0], q[1])
         else:
             self.rect = (self._press[0], self._press[1], q[0], q[1])
         self._draw_marks()
@@ -1405,8 +1701,26 @@ class AfmPage:
                 return
         elif mode == "boxes":
             self._drag_rect = None
+            if g is not None and g[0] in ("bmove", "bedge"):
+                i = g[1]
+                if moved and i < len(self.boxes):
+                    self.boxes[i] = self._norm_box(self.boxes[i])
+                    self._sel_box = i
+                else:                                  # 只是點一下：選取（再點一次取消）
+                    if i < len(self.boxes):
+                        self.boxes[i] = g[3] if g[0] == "bedge" else g[2]
+                    self._sel_box = None if self._sel_box == i else i
+                    self._draw_marks()
+                    self.canvas.draw_idle()
+                    return
+                self.draw_image()
+                self.measure()
+                return
+            if moved and self._suggest is not None:
+                self.dismiss_suggest()                 # 自己畫框：不用自動框的建議
             if moved:
-                self.boxes.append((self.box_kind.get(), p0[0], p0[1], q[0], q[1]))
+                self._sel_box = None
+                self.boxes.append(self._norm_box((self.box_kind.get(), p0[0], p0[1], q[0], q[1])))
                 if self.box_kind.get() == "sub" and sum(1 for b in self.boxes if b[0] == "sub") >= 2 and \
                         not any(b[0] == "top" for b in self.boxes):
                     self.box_kind.set("top")          # 基板框夠了：下一個換 flake 框
@@ -1414,6 +1728,227 @@ class AfmPage:
             self.rect = (p0[0], p0[1], q[0], q[1])
         self.draw_image()
         self.measure()
+
+    # ================================================================== 量測紀錄
+    def hist(self):
+        if self._hist is None:
+            self._hist = AH.History()
+        return self._hist
+
+    def flush(self):
+        """把量測紀錄寫進檔案（關程式、換檔案時；平常 1.5 秒後一起寫）。"""
+        if self._hist_job is not None:
+            try:
+                self.app.root.after_cancel(self._hist_job)
+            except Exception:
+                pass
+            self._hist_job = None
+        if self._hist is not None:
+            self._hist.save()
+
+    def _flush_soon(self):
+        if self._hist_job is None:
+            try:
+                self._hist_job = self.app.root.after(1500, self.flush)
+            except Exception:
+                self.flush()
+
+    def snapshot(self):
+        """現在的量測設定（線、框、校正參數…）：存紀錄、重開檔案時還原用。"""
+        p = self.current_params()
+        snap = {
+            "mode": self.meas_var.get(),
+            "params": {k: p.get(k) for k in ("level", "rows", "mask", "mask_thr", "mask_grow", "mask_invert",
+                                             "scars", "zero", "three_r")},
+            "three": [list(q) for q in self.three],
+            "line": [list(self.line[0]), list(self.line[1])] if self.line is not None else None,
+            "width": self._width(),
+            "nlines": self._n_lines(),
+            "spacing": self.spacing_var.get().strip(),
+            "step_method": self._method(),
+            "margin": self.margin_var.get().strip(),
+            "stat": self._stat(),
+            "flat": bool(self.flat_var.get()),
+            "spans": [list(x) for x in self.spans],
+            "boxes": [list(b) for b in self.boxes],
+            "box_level": bool(self.box_level.get()),
+            "rect": list(self.rect) if self.rect is not None else None,
+            "map": {"region": self.map_region.get(), "sub": self.map_sub.get(), "erode": self._map_erode(),
+                    "smooth": self.map_smooth.get().strip()},
+            "pair": bool(self.pair_var.get()),
+        }
+        return AH.jsonable(snap)
+
+    def apply_snapshot(self, snap):
+        """把存下來的設定放回介面（不重新計算；呼叫的人之後 reprocess）。"""
+        pr = snap.get("params") or {}
+        for key, opts in (("level", LEVELS), ("rows", ROWS), ("mask", MASKS), ("zero", ZEROS)):
+            if pr.get(key) in dict(opts):
+                self.vars[key][0].set(dict(opts)[pr[key]])
+        if "mask_thr" in pr:
+            self.thr_var.set("" if pr["mask_thr"] is None else f"{pr['mask_thr']:g}")
+        if pr.get("mask_grow") is not None:
+            self.grow_var.set(str(int(pr["mask_grow"])))
+        if "mask_invert" in pr:
+            self.inv_var.set(bool(pr["mask_invert"]))
+        if "scars" in pr:
+            self.scar_var.set(bool(pr["scars"]))
+        if pr.get("three_r") is not None:
+            self.three_r.set(int(pr["three_r"]))
+        self.three = [tuple(float(v) for v in q[:2]) for q in snap.get("three") or [] if len(q) >= 2]
+        if snap.get("mode") in MODE_TEXT:
+            self.meas_var.set(snap["mode"])
+            self.st["meas"] = snap["mode"]
+        ln = snap.get("line")
+        self.line = ((float(ln[0][0]), float(ln[0][1])), (float(ln[1][0]), float(ln[1][1]))) if ln else None
+        for var, key, conv in ((self.width_var, "width", int), (self.nlines, "nlines", int),
+                               (self.spacing_var, "spacing", str), (self.margin_var, "margin", str),
+                               (self.flat_var, "flat", bool), (self.box_level, "box_level", bool),
+                               (self.pair_var, "pair", bool)):
+            if snap.get(key) is not None:
+                var.set(conv(snap[key]))
+        if snap.get("step_method") in dict(STEP_METHODS):
+            self.step_method.set(dict(STEP_METHODS)[snap["step_method"]])
+        if snap.get("stat") in ("median", "mean"):
+            self.stat_var.set("中位數" if snap["stat"] == "median" else "平均")
+        self.spans = [(float(a), float(b), str(k)) for a, b, k in snap.get("spans") or []]
+        self.boxes = [(str(b[0]), *(float(v) for v in b[1:5])) for b in snap.get("boxes") or [] if len(b) >= 5]
+        rc = snap.get("rect")
+        self.rect = tuple(float(v) for v in rc) if rc else None
+        mp = snap.get("map") or {}
+        if mp.get("region") in MAP_REGIONS:
+            self.map_region.set(mp["region"])
+        if mp.get("sub") in MAP_SUBS:
+            self.map_sub.set(mp["sub"])
+        if mp.get("erode") is not None:
+            self.map_erode.set(int(mp["erode"]))
+        if mp.get("smooth") is not None:
+            self.map_smooth.set(str(mp["smooth"]))
+        self._suggest = None
+        self._sel_box = None
+        self.sug_frame.pack_forget()
+        self._show_three()
+        self._show_meas_frame()
+
+    def _remember(self):
+        if self.img is None:
+            return
+        try:
+            self.hist().set_last(self.img.path, self.img.shape, self.snapshot())
+        except Exception:
+            return
+        if self.hist().dirty:
+            self._flush_soon()
+
+    def _result_info(self):
+        """這次量測的結果：(值, ±, 方法說明)。"""
+        res = self.result or {}
+        t, how = self.thickness()
+        err = None
+        if "multi" in res and len(res.get("multi_h") or []) > 1:
+            err = float(np.std(res["multi_h"], ddof=1))
+        elif "step" in res and res["step"].get("ok"):
+            err = float(res["step"]["s_h"])
+        elif "boxes" in res and res["boxes"].get("ok"):
+            err = float(res["boxes"]["s_h"])
+        elif "map" in res and res["map"].get("ok"):
+            err = float(res["map"]["std"])
+        return t, err, how
+
+    def save_record(self, note=None, quiet=False):
+        """存這次量測（檔案、方法、線或框的位置、校正參數、結果）。"""
+        if self.img is None or self.z is None:
+            if not quiet:
+                self.app.status("先選一個 AFM 檔", "warn")
+            return None
+        t, err, how = self._result_info()
+        if t is None and not quiet:
+            self.app.status("這次量測沒有結果，還是存了位置（可以之後還原再調）", "warn")
+        rec = dict(self.snapshot(), value=t, err=err, how=how, unit=self.img.unit, channel=self.img.channel,
+                   note=(self.note_var.get().strip() if note is None else str(note)),
+                   detail=self.res_small.cget("text").split("\n")[:4])
+        r = self.hist().add(self.img.path, self.img.shape, rec)
+        self.flush()
+        if note is None:
+            self.note_var.set("")
+        self._refresh_hist(select=r["id"])
+        if not quiet and t is not None:
+            self.app.status(f"已存這次量測：{MODE_TEXT.get(r['mode'], '')} {t:.2f} {self.img.unit}", "ok")
+        return r
+
+    def _selected_record(self):
+        s = self.htree.selection()
+        return self.hist().get(s[0]) if s else None
+
+    def restore_record(self, rec=None):
+        """回到那一次量測的線、框、校正參數（別的檔案的紀錄會先打開那個檔案）。"""
+        rec = rec or self._selected_record()
+        if rec is None:
+            self.app.status("先在量測紀錄裡選一筆", "warn")
+            return None
+        if self.img is None or not AH.History._same(rec, self.img.path, self.img.shape):
+            path = rec.get("file")
+            if not path or not os.path.isfile(path):
+                self.app.status(f"找不到 {rec.get('name', '')}（檔案搬走了？先打開那個檔案再還原）", "error")
+                return None
+            if self.open_file(path) is None:
+                return None
+        self.apply_snapshot(rec)
+        self.reprocess()
+        t = self.thickness()[0]
+        old = rec.get("value")
+        msg = f"已還原 {rec.get('time', '')[5:16]} 的量測"
+        if old is not None and t is not None:
+            msg += f"：當時 {old:.2f} → 現在 {t:.2f} {self.img.unit}"
+        self.app.status(msg, "ok")
+        self._refresh_hist(select=rec.get("id"))
+        return rec
+
+    def delete_record(self):
+        rec = self._selected_record()
+        if rec is None:
+            self.app.status("先在量測紀錄裡選一筆", "warn")
+            return
+        self.hist().delete(rec["id"])
+        self.flush()
+        self._refresh_hist()
+
+    def _refresh_hist(self, select=None):
+        tv = self.htree
+        tv.delete(*tv.get_children())
+        all_ = bool(self.hist_all.get())
+        self.st["hist_all"] = all_
+        tv.configure(displaycolumns=("time", "file", "how", "value", "note") if all_ else
+                     ("time", "how", "value", "note"))
+        if self.img is None and not all_:
+            self.hist_sum.configure(text="")
+            return
+        recs = self.hist().records(None if all_ else self.img.path, None if all_ else self.img.shape)
+        for r in reversed(recs):                           # 新的在上面
+            v, e, u = r.get("value"), r.get("err"), r.get("unit", "")
+            val = "—" if v is None else (f"{v:.2f} ± {e:.2f} {u}" if e is not None else f"{v:.2f} {u}")
+            how = MODE_TEXT.get(r.get("mode"), "")
+            if r.get("mode") == "line" and (r.get("nlines") or 1) > 1:
+                how += f"（{r['nlines']} 條）"
+            if "正反" in (r.get("how") or ""):
+                how += " ⇄"
+            tv.insert("", "end", iid=r["id"], values=(r.get("time", "")[5:16], r.get("name", ""), how, val,
+                                                     r.get("note", "")))
+        if select and tv.exists(select):
+            tv.selection_set(select)
+            tv.see(select)
+        mine = [r for r in recs if r.get("value") is not None]
+        if not recs:
+            self.hist_sum.configure(text="這個檔案還沒有存過量測" if not all_ else "還沒有存過量測")
+        elif all_:
+            self.hist_sum.configure(text=f"全部 {len(recs)} 筆（{len({r.get('name') for r in recs})} 個檔案）")
+        elif len(mine) >= 2:
+            vs = np.array([r["value"] for r in mine])
+            u = mine[-1].get("unit", "")
+            self.hist_sum.configure(text=f"這個檔案 {len(recs)} 筆：平均 {vs.mean():.2f} ± {vs.std(ddof=1):.2f} {u}"
+                                         f"（最大差 {np.ptp(vs):.2f}）")
+        else:
+            self.hist_sum.configure(text=f"這個檔案 {len(recs)} 筆")
 
     # ================================================================== 輸出
     def _base(self):
@@ -1602,6 +2137,10 @@ class WriteSampleDialog(tk.Toplevel):
         else:
             ED.update_step(rec, st["id"], st, sp.user())
         sp.commit(s, rec, f"{s['label']}：AFM {mat} {v:.2f} nm 已寫入")
+        try:
+            self.page.save_record(note=f"寫入樣品 {s['label']}（{mat} {v:.2f} nm）", quiet=True)
+        except Exception:
+            pass
         self.page.app.status(f"已寫入樣品 {s['label']}：{mat} {v:.2f} nm（{date or '沒有日期'}）", "ok")
         self.destroy()
 

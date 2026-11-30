@@ -255,3 +255,91 @@ def test_thickness_map_edge_grow():
     good = M.thickness_map(z, flake, erode=3, grow=2)
     assert good["ok"] and good["tmin"] > 19 and good["at_edge"] == []
     assert abs(good["mean"] - 20) < 0.1
+
+
+def test_max_rect():
+    from magic.afm import measure as M
+    a = np.zeros((20, 30), bool)
+    a[2:8, 3:20] = True                     # 6 × 17 = 102
+    a[10:19, 5:12] = True                   # 9 × 7 = 63
+    assert M.max_rect(a) == (2, 3, 8, 20)
+    assert M.max_rect(np.zeros((5, 5), bool)) is None
+    yy, xx = np.mgrid[:40, :40]
+    disk = (yy - 20) ** 2 + (xx - 20) ** 2 < 15 ** 2
+    r0, c0, r1, c1 = M.max_rect(disk)
+    assert disk[r0:r1, c0:c1].all() and (r1 - r0) * (c1 - c0) > 0.55 * disk.sum()
+
+
+def test_rect_mask_centers():
+    """框的邊剛好在 pixel 中心中間（x.5）時不會時進時出。"""
+    from magic.afm import measure as M
+    for c0 in range(2, 8):
+        m = M.rect_mask((20, 20), c0 - 0.5, 3 - 0.5, c0 + 4 - 0.5, 9 - 0.5)   # 顯示座標 [c0, c0+4) × [3, 9)
+        cols = np.flatnonzero(m.any(0))
+        assert cols[0] == c0 and cols[-1] == c0 + 3 and m.sum() == 4 * 6, (c0, cols)
+    assert M.rect_mask((10, 10), 3.2, 3.2, 3.4, 3.4).sum() == 1       # 小到沒有包含中心：取最近的一個
+
+
+def test_auto_boxes():
+    from scipy import ndimage
+    from magic.afm import measure as M
+    n = 120
+    z = np.zeros((n, n))
+    z[40:80, 30:70] = 20                                        # flake
+    z[45:60, 84:92] = 15                                        # 右邊另一片小的
+    mask = ndimage.binary_dilation(z > 5, iterations=2)
+    r = M.auto_boxes(mask, gap=4, inset=3, grow=2)
+    assert r["ok"] and r["n_others"] == 1, r
+    tops = [b for b in r["boxes"] if b[0] == "top"]
+    subs = [b for b in r["boxes"] if b[0] == "sub"]
+    assert len(tops) == 1 and len(subs) == 4, r["boxes"]
+    big = ndimage.binary_dilation(mask, iterations=4)
+    for k, c0, r0, c1, r1 in r["boxes"]:
+        part = mask[int(r0):int(r1), int(c0):int(c1)]
+        if k == "top":
+            assert z[int(r0):int(r1), int(c0):int(c1)].min() == 20 and part.all()
+            assert c0 >= 30 + 3 and c1 <= 70 - 3            # 從 flake 真正的邊內縮
+        else:
+            assert not big[int(r0):int(r1), int(c0):int(c1)].any(), (k, c0, r0, c1, r1)
+    # 量起來就是 20
+    bx = [(k, c0 - 0.5, r0 - 0.5, c1 - 0.5, r1 - 0.5) for k, c0, r0, c1, r1 in r["boxes"]]
+    res = M.box_step(z, bx, 0.1, 0.1, True, "median")
+    assert res["ok"] and abs(abs(res["h"]) - 20) < 1e-6
+    # 貼著影像左邊：左邊沒有基板框，說明原因
+    z2 = np.zeros((n, n))
+    z2[40:80, 0:40] = 20
+    r2 = M.auto_boxes(z2 > 5, gap=4, inset=3)
+    assert r2["ok"] and any(s == "left" and "邊緣" in why for s, why in r2["skipped"]), r2["skipped"]
+    assert len([b for b in r2["boxes"] if b[0] == "sub"]) == 3
+    # 沒有遮罩
+    assert not M.auto_boxes(np.zeros((30, 30), bool))["ok"]
+
+
+def test_history(tmp_path):
+    from magic.afm.history import History
+    p = str(tmp_path / "h.json")
+    h = History(p)
+    f = str(tmp_path / "a" / "901_Z_Height_Forward_001.tiff")
+    snap = {"mode": "boxes", "boxes": [("sub", np.float64(1.5), 2, 10, 12)], "line": None, "width": np.int64(5),
+            "flat": np.bool_(True)}
+    h.set_last(f, (128, 128), snap)
+    r = h.add(f, (128, 128), dict(snap, value=np.float64(20.03), how="平台框選", note="第一次"))
+    assert h.save() and not h.dirty
+    h2 = History(p)
+    last = h2.get_last(f, (128, 128))
+    assert last["mode"] == "boxes" and last["boxes"][0] == ["sub", 1.5, 2, 10, 12] and last["width"] == 5
+    assert last["flat"] is True
+    assert [x["id"] for x in h2.records(f, (128, 128))] == [r["id"]]
+    # 資料夾搬家：檔名 + 大小一樣也找得到；大小不一樣就不是同一個
+    g = str(tmp_path / "b" / "901_Z_Height_Forward_001.tiff")
+    assert h2.get_last(g, (128, 128)) is not None and len(h2.records(g, (128, 128))) == 1
+    assert h2.get_last(g, (256, 256)) is None and h2.records(g, (256, 256)) == []
+    # 沒變就不重寫
+    h2.dirty = False
+    h2.set_last(f, (128, 128), snap)
+    assert not h2.dirty
+    h2.set_note(r["id"], "改備註")
+    assert h2.get(r["id"])["note"] == "改備註" and h2.delete(r["id"]) and h2.records(f) == []
+    # 壞掉的檔案不會讓程式出錯
+    open(p, "w").write("{壞掉")
+    assert History(p).records() == []
