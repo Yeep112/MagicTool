@@ -42,7 +42,8 @@ class NotesDialog(tk.Toplevel):
         # ---- 中：每一版的說明（可以捲動）
         box = tk.Frame(self, bg=T.CARD, highlightthickness=1, highlightbackground=T.BORDER)
         box.pack(fill="both", expand=True, pady=(8, 0))
-        self.text = tk.Text(box, wrap="word", bd=0, highlightthickness=0, padx=10, pady=8, bg=T.CARD, fg=T.TEXT,
+        # wrap="char"：中文沒有空格，用 "word" 會在空格處提早斷行（一行只剩幾個字）
+        self.text = tk.Text(box, wrap="char", bd=0, highlightthickness=0, padx=10, pady=8, bg=T.CARD, fg=T.TEXT,
                             font=T.font(10), spacing1=2, spacing3=2, cursor="arrow")
         sb = ttk.Scrollbar(box, orient="vertical", command=self.text.yview)
         self.text.configure(yscrollcommand=sb.set)
