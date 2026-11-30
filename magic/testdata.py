@@ -527,6 +527,8 @@ def afm_flake(folder, h=20.0, n=128, xreal=12.0, sample="901", date="261014", se
     TRUTH["afm_h"] = h
     p = os.path.join(folder, f"{sample}_{date}_Z_Height_Forward_001.tiff")
     park_tiff(p, z, xreal)
+    zb = z + rng.normal(0, 0.3, z.shape) + 1.5                     # 反方向（Backward）：同一個地方、雜訊不同
+    park_tiff(os.path.join(folder, f"{sample}_{date}_Z_Height_Backward_001.tiff"), zb, xreal)
     park_tiff(os.path.join(folder, f"{sample}_{date}_NCM_Phase_Forward_001.tiff"), rng.normal(0, 1, (n, n)), xreal,
               gain=180.0, source="NCM Phase")
     return p

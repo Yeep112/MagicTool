@@ -215,10 +215,16 @@ def v010(app, root, pump, shot):
     ap.set_folder(os.path.dirname(p), select=p)
     pump(limit=1.2)
     shot("33_afm.png")
-    ap.meas_var.set("rect")
+    ny, nx = ap.z.shape
+    ap.meas_var.set("boxes")
     ap._meas_changed()
+    ap.boxes = [("sub", 2, 2, 25, 25), ("sub", nx - 25, ny - 25, nx - 3, ny - 3), ("top", nx * 0.42, ny * 0.35, nx * 0.66, ny * 0.6)]
+    ap.draw_image()
+    ap.measure()
     pump(limit=0.6)
-    shot("34_afm_hist.png")
+    shot("34_afm_boxes.png")
+    ap.meas_var.set("line")
+    ap._meas_changed()
     hc = open_help(app, "Flake")
     pump(limit=0.6)
     shot("35_help_flake.png", hc)

@@ -28,10 +28,12 @@ from .widgets import Chip, ScrollFrame, WrapRow, fit_label, fit_window, section_
 KEY = "AFM"
 COLOR = "#b45309"
 
-LEVELS = [("plane", "平面"), ("poly2", "二次曲面"), ("poly3", "三次曲面"), ("three", "三點（自己點）"), ("none", "不校正")]
+LEVELS = [("plane", "平面"), ("ring", "平面（只用 flake 周圍的基板）"), ("poly2", "二次曲面"), ("poly3", "三次曲面"),
+          ("three", "三點（自己點）"), ("none", "不校正")]
 ROWS = [("median", "中位數"), ("mean", "平均"), ("poly1", "一次多項式"), ("mdiff", "相鄰差中位數"), ("none", "不校正")]
 MASKS = [("auto", "自動（Otsu）"), ("manual", "手動門檻"), ("none", "不用遮罩")]
 ZEROS = [("substrate", "基板 = 0"), ("min", "最低點 = 0"), ("mean", "平均 = 0"), ("none", "不動")]
+STEP_METHODS = [("baseline", "兩側基板拉成水平（推薦）"), ("common", "兩個平台 + 共同斜率"), ("manual", "自己選範圍")]
 
 
 class _NoFigure:
@@ -88,7 +90,13 @@ class AfmPage:
         self.result = {}
         self.params = dict(PR.DEFAULTS, **(self.st.get("params") or {}))
         self._press = None
+        self._grab = None
+        self._drag_rect = None
         self._picking3 = False
+        self.boxes = []              # 平台框選：[(種類, c0, r0, c1, r1)]
+        self.spans = []              # 自己選的 profile 範圍：[(起 µm, 迄 µm, 種類)]
+        self.pair = None
+        self.info = {}
         self._build()
 
     # ================================================================== 主視窗用的介面
@@ -198,22 +206,101 @@ class AfmPage:
         self.log_lab.pack(fill="x", pady=(6, 0))
         row3, _ = section_title(b, "量測", "📏", a["main"])
         row3.pack(fill="x", pady=(12, 0))
-        self.meas_var = tk.StringVar(value=self.st.get("meas", "line"))
+        self.meas_var = tk.StringVar(value=self.st.get("meas", "line") if self.st.get("meas") in ("line", "boxes", "rect")
+                                     else "line")
         mr = WrapRow(b, bg=T.CARD, padx=4)
         mr.pack(fill="x")
-        for k, t in (("line", "Line profile（拖一條線）"), ("rect", "框選區域（直方圖、粗糙度）")):
+        for k, t in (("line", "Line profile"), ("boxes", "平台框選（高度差）"), ("rect", "區域直方圖")):
             mr.add(ttk.Radiobutton(mr, text=t, value=k, variable=self.meas_var, style=f"{KEY}.TRadiobutton",
                                    command=self._meas_changed))
-        wr = tk.Frame(b, bg=T.CARD)
+        self.meas_host = tk.Frame(b, bg=T.CARD)
+        self.meas_host.pack(fill="x")
+        # ---- Line profile 的選項
+        lf = self.line_frame = tk.Frame(self.meas_host, bg=T.CARD)
+        self._hint(lf, "在影像上拖一條線；拖兩端的圓點可以拉長、縮短、轉方向，拖線的中間可以平移；"
+                       "點一下影像後方向鍵可以微調（Shift = 5 pixel）。")
+        wr = tk.Frame(lf, bg=T.CARD)
         wr.pack(fill="x", pady=(2, 0))
         tk.Label(wr, text="線寬（取平均）", bg=T.CARD, font=T.font(9)).pack(side="left")
         self.width_var = tk.IntVar(value=int(self.st.get("width", 5)))
-        sp = ttk.Spinbox(wr, from_=1, to=51, textvariable=self.width_var, width=4, command=self.measure)
-        sp.pack(side="left", padx=4)
+        ttk.Spinbox(wr, from_=1, to=51, textvariable=self.width_var, width=4, command=self.measure).pack(side="left", padx=4)
         tk.Label(wr, text="pixel", bg=T.CARD, fg=T.MUTED, font=T.font(9)).pack(side="left")
-        self.manual_step = tk.BooleanVar(value=False)
-        ttk.Checkbutton(b, text="台階：自己選兩個平台（在下面的 profile 上拖兩段）", variable=self.manual_step,
-                        style=f"{KEY}.TCheckbutton", command=self.measure).pack(anchor="w")
+        ep = tk.Frame(lf, bg=T.CARD)
+        ep.pack(fill="x", pady=(4, 0))
+        self.end_vars = []
+        for i, t in enumerate(("起點 x", "y", "終點 x", "y")):
+            tk.Label(ep, text=t, bg=T.CARD, fg=T.MUTED, font=T.font(9)).grid(row=i // 2, column=(i % 2) * 2, sticky="w",
+                                                                             padx=(0, 3))
+            v = tk.StringVar()
+            e = ttk.Entry(ep, textvariable=v, width=8)
+            e.grid(row=i // 2, column=(i % 2) * 2 + 1, sticky="w", pady=1, padx=(0, 8))
+            e.bind("<Return>", lambda ev: self._read_ends())
+            e.bind("<FocusOut>", lambda ev: self._read_ends())
+            self.end_vars.append(v)
+        tk.Label(ep, text="µm", bg=T.CARD, fg=T.MUTED, font=T.font(9)).grid(row=0, column=4, sticky="w")
+        lb = WrapRow(lf, bg=T.CARD, padx=4)
+        lb.pack(fill="x", pady=(2, 0))
+        lb.add(ttk.Button(lb, text="↔ 水平", style=f"{KEY}.Small.TButton", command=lambda: self._snap_line("h")))
+        lb.add(ttk.Button(lb, text="↕ 垂直", style=f"{KEY}.Small.TButton", command=lambda: self._snap_line("v")))
+        lb.add(ttk.Button(lb, text="⇤ 延長到邊", style=f"{KEY}.Small.TButton", command=lambda: self._snap_line("extend")))
+        g = tk.Frame(lf, bg=T.CARD)
+        g.pack(fill="x", pady=(6, 0))
+        tk.Label(g, text="台階判斷", bg=T.CARD, font=T.font(9)).grid(row=0, column=0, sticky="w", padx=(0, 6))
+        self.step_method = tk.StringVar(value=dict(STEP_METHODS).get(self.st.get("step_method", "baseline"),
+                                                                     STEP_METHODS[0][1]))
+        cb = ttk.Combobox(g, textvariable=self.step_method, values=[t for _, t in STEP_METHODS], state="readonly", width=22)
+        cb.grid(row=0, column=1, sticky="we")
+        cb.bind("<<ComboboxSelected>>", lambda e: self._method_changed())
+        tk.Label(g, text="邊緣不算", bg=T.CARD, font=T.font(9)).grid(row=1, column=0, sticky="w", padx=(0, 6))
+        mf = tk.Frame(g, bg=T.CARD)
+        mf.grid(row=1, column=1, sticky="w")
+        self.margin_var = tk.StringVar(value=self.st.get("margin", ""))
+        e = ttk.Entry(mf, textvariable=self.margin_var, width=6)
+        e.pack(side="left")
+        e.bind("<Return>", lambda ev: self.measure())
+        e.bind("<FocusOut>", lambda ev: self.measure())
+        self.margin_lab = tk.Label(mf, text="µm（空白 = 自動）", bg=T.CARD, fg=T.MUTED, font=T.font(9))
+        self.margin_lab.pack(side="left", padx=4)
+        tk.Label(g, text="平台高度取", bg=T.CARD, font=T.font(9)).grid(row=2, column=0, sticky="w", padx=(0, 6))
+        self.stat_var = tk.StringVar(value="中位數" if self.st.get("stat", "median") == "median" else "平均")
+        cs = ttk.Combobox(g, textvariable=self.stat_var, values=["中位數", "平均"], state="readonly", width=8)
+        cs.grid(row=2, column=1, sticky="w")
+        cs.bind("<<ComboboxSelected>>", lambda e: self.measure())
+        self.manual_frame = tk.Frame(lf, bg=T.SUBTLE, padx=6, pady=4)
+        mr2 = WrapRow(self.manual_frame, bg=T.SUBTLE, padx=4)
+        mr2.pack(fill="x")
+        mr2.add(tk.Label(mr2, text="在下面的 profile 上拖一段＝", bg=T.SUBTLE, font=T.font(9)))
+        self.span_kind = tk.StringVar(value="sub")
+        for k, t in (("sub", "基板"), ("top", "flake 頂")):
+            mr2.add(ttk.Radiobutton(mr2, text=t, value=k, variable=self.span_kind, style=f"{KEY}.TRadiobutton"))
+        mr2.add(ttk.Button(mr2, text="清除範圍", style=f"{KEY}.Small.TButton", command=self.clear_spans))
+        self._hint(self.manual_frame, "基板可以選好幾段（flake 左右兩邊各一段最好：會擬合一條直線把兩邊拉平）。", bg=T.SUBTLE)
+        self.flat_var = tk.BooleanVar(value=bool(self.st.get("flat", True)))
+        ttk.Checkbutton(lf, text="profile 扣掉基準線（左右基板拉平再看）", variable=self.flat_var, style=f"{KEY}.TCheckbutton",
+                        command=self.measure).pack(anchor="w", pady=(4, 0))
+        # ---- 平台框選
+        bf = self.box_frame = tk.Frame(self.meas_host, bg=T.CARD)
+        self._hint(bf, "在影像上拖拉畫框：基板框（藍）在 flake 旁邊框幾塊乾淨的基板（左右、上下各一塊最好），"
+                       "flake 框（紅）框在要量的那一層上。高度 = flake 框 − 基板框（每一框都是幾百個點的平均，比一條線準）。")
+        br = WrapRow(bf, bg=T.CARD, padx=4)
+        br.pack(fill="x")
+        br.add(tk.Label(br, text="下一個框：", bg=T.CARD, font=T.font(9)))
+        self.box_kind = tk.StringVar(value="sub")
+        for k, t in (("sub", "基板"), ("top", "flake")):
+            br.add(ttk.Radiobutton(br, text=t, value=k, variable=self.box_kind, style=f"{KEY}.TRadiobutton"))
+        br.add(ttk.Button(br, text="刪最後一個", style=f"{KEY}.Small.TButton", command=self.undo_box))
+        br.add(ttk.Button(br, text="全部清除", style=f"{KEY}.Small.TButton", command=self.clear_boxes))
+        self.box_level = tk.BooleanVar(value=bool(self.st.get("box_level", True)))
+        ttk.Checkbutton(bf, text="用基板框擬合平面（去傾斜；要兩個以上基板框）", variable=self.box_level,
+                        style=f"{KEY}.TCheckbutton", command=self.measure).pack(anchor="w", pady=(4, 0))
+        # ---- 區域直方圖
+        rf = self.rect_frame = tk.Frame(self.meas_host, bg=T.CARD)
+        self._hint(rf, "在影像上框一塊（同時有基板和 flake）：高度分成兩群，兩個峰相減 = 厚度；也會算基板的 Ra、Rq。")
+        # ---- 共同
+        self.pair_var = tk.BooleanVar(value=bool(self.st.get("pair", True)))
+        self.pair_chk = ttk.Checkbutton(b, text="同時量另一個方向（Forward / Backward）取平均", variable=self.pair_var,
+                                        style=f"{KEY}.TCheckbutton", command=self.measure)
+        self.pair_chk.pack(anchor="w", pady=(6, 0))
         self.res_box = tk.Frame(b, bg=T.SUBTLE, padx=10, pady=8)
         self.res_box.pack(fill="x", pady=(8, 0))
         self.res_big = tk.Label(self.res_box, text="選一個 AFM 檔", bg=T.SUBTLE, fg=a["text"], font=T.font(16, "bold"),
@@ -222,6 +309,10 @@ class AfmPage:
         self.res_small = fit_label(tk.Label(self.res_box, text="", bg=T.SUBTLE, fg=T.TEXT, font=T.font(9), anchor="w",
                                             justify="left"), 16)
         self.res_small.pack(fill="x")
+        self.res_warn = fit_label(tk.Label(self.res_box, text="", bg=T.SUBTLE, fg=T.WARNING, font=T.font(9), anchor="w",
+                                           justify="left"), 16)
+        self.res_warn.pack(fill="x")
+        self._show_meas_frame()
         ob = WrapRow(b, bg=T.CARD, padx=4)
         ob.pack(fill="x", pady=(10, 0))
         ob.add(ttk.Button(ob, text="✍ 寫入樣品…", style=f"{KEY}.Accent.TButton", command=self.write_sample))
@@ -244,6 +335,10 @@ class AfmPage:
         self.canvas.mpl_connect("button_press_event", self._press_ev)
         self.canvas.mpl_connect("motion_notify_event", self._move_ev)
         self.canvas.mpl_connect("button_release_event", self._release_ev)
+        tw = self.canvas.get_tk_widget()
+        for k, (dc, dr) in (("Left", (-1, 0)), ("Right", (1, 0)), ("Up", (0, -1)), ("Down", (0, 1))):
+            tw.bind(f"<{k}>", lambda e, dc=dc, dr=dr: self.nudge(dc, dr))
+            tw.bind(f"<Shift-{k}>", lambda e, dc=dc, dr=dr: self.nudge(5 * dc, 5 * dr))
         self._empty()
 
     def _combo(self, parent, label, key, options):
@@ -326,11 +421,16 @@ class AfmPage:
         except Exception as e:
             self.app.status(f"讀不了 {os.path.basename(path)}：{e}", "error")
             return None
+        same = self.img is not None and self.img.shape == img.shape
         self.img = img
         self.st["file"] = path
         self.line = None
         self.rect = None
         self.three = []
+        self.spans = []
+        self.pair = None
+        if not same:
+            self.boxes = []              # 同樣大小的影像（例如同一次掃描的另一個通道）保留框
         n = AIO.parse_name(path)
         meta = img.meta
         info = [f"{img.channel}　{img.shape[1]}×{img.shape[0]} pixel　{img.xreal:g}×{img.yreal:g} µm"]
@@ -362,25 +462,39 @@ class AfmPage:
         self.params = p
         self.st["params"] = {k: v for k, v in p.items() if k != "three"}
         self.app.save_state_soon()
+        self.info = {}
         try:
-            self.z, self.mask, self.log = PR.process(self.img.data, p)
+            self.z, self.mask, self.log = PR.process(self.img.data, p, self.info)
         except Exception as e:
             self.z, self.mask, self.log = self.img.data.copy(), np.zeros(self.img.shape, bool), [f"校正失敗：{e}"]
-        self.log_lab.configure(text="　→　".join(self.log) or "（沒有處理）")
-        if self.line is None and self.meas_var.get() == "line":
+        self.pair = None                      # 另一個方向的影像（需要時才讀）
+        self.log_lab.configure(text="　→　".join(self.log) + self._level_details())
+        if self.line is None:
             self.line = self._auto_line()
         self.draw_image()
         self.measure()
 
+    def _level_details(self):
+        """平面校正去掉了多少傾斜、逐行校正每一列平均移了多少（讓你知道「傾斜」是怎麼被平均掉的）。"""
+        out = []
+        sl = PR.plane_slopes(getattr(self, "info", {}), self.img.dx, self.img.dy)
+        if sl:
+            out.append(f"平面：x 方向 {sl[0]:+.3f}、y 方向 {sl[1]:+.3f} nm/µm（傾斜 {sl[2]:.4f}°），"
+                       f"整張 {self.img.xreal:g} µm 差 {abs(sl[0]) * self.img.xreal:.1f} / {abs(sl[1]) * self.img.yreal:.1f} nm")
+        offs = (getattr(self, "info", {}) or {}).get("row_offsets")
+        if offs is not None and len(offs) and self._val("rows") != "none":
+            o = np.asarray(offs) - np.median(offs)
+            out.append(f"逐行：每一列平均移動 {np.sqrt(np.mean(o ** 2)):.2f} nm（最多 {np.max(np.abs(o)):.1f} nm）")
+        return ("\n" + "\n".join(out)) if out else ""
+
     def _auto_line(self):
-        """預設的 profile：穿過 flake 的一條水平線（遮罩裡面最寬的那一列）。"""
+        """預設的 profile：穿過 flake 中間的一條水平線，兩邊都留基板。"""
+        ny, nx = self.z.shape
         if self.mask is None or not self.mask.any():
-            ny, nx = self.z.shape
             return ((nx * 0.05, ny / 2), (nx * 0.95, ny / 2))
         rows = self.mask.sum(axis=1)
         cand = np.where(rows >= 0.8 * rows.max())[0]
         r = int(np.median(cand))                  # flake 中間那一列（不要剛好在邊緣）
-        ny, nx = self.z.shape
         return ((nx * 0.03, r + 0.5), (nx * 0.97, r + 0.5))
 
     def start_three(self):
@@ -410,125 +524,389 @@ class AfmPage:
         ax.set_ylabel("y (µm)", fontsize=8)
         ax.tick_params(labelsize=7)
         ax.set_title(os.path.basename(self.img.path), fontsize=8, loc="left")
+        ax.set_xlim(0, self.img.xreal)
+        ax.set_ylim(self.img.yreal, 0)
         self._draw_marks()
         self.canvas.draw_idle()
 
     def _draw_marks(self):
+        from matplotlib.patches import Rectangle
         ax = self.ax_img
-        for art in list(ax.lines) + list(ax.patches):
+        for art in list(ax.lines) + list(ax.patches) + list(ax.texts):
             art.remove()
         dx, dy = self.img.dx, self.img.dy
-        if self.meas_var.get() == "line" and self.line is not None:
+        mode = self.meas_var.get()
+        if mode == "line" and self.line is not None:
             (c0, r0), (c1, r1) = self.line
-            ax.plot([c0 * dx, c1 * dx], [r0 * dy, r1 * dy], "-", color="#22d3ee", lw=2)
-            ax.plot([c0 * dx], [r0 * dy], "o", color="#22d3ee", ms=4)
-        if self.meas_var.get() == "rect" and self.rect is not None:
-            from matplotlib.patches import Rectangle
+            w = max(1, int(self.width_var.get() or 1))
+            if w > 1:                               # 線寬範圍（取平均的那一條帶子）
+                L = np.hypot(c1 - c0, r1 - r0) or 1
+                nc, nr = -(r1 - r0) / L * (w - 1) / 2, (c1 - c0) / L * (w - 1) / 2
+                xs = [(c0 + nc) * dx, (c1 + nc) * dx, (c1 - nc) * dx, (c0 - nc) * dx, (c0 + nc) * dx]
+                ys = [(r0 + nr) * dy, (r1 + nr) * dy, (r1 - nr) * dy, (r0 - nr) * dy, (r0 + nr) * dy]
+                ax.plot(xs, ys, "-", color="#22d3ee", lw=0.6, alpha=0.8)
+            ax.plot([c0 * dx, c1 * dx], [r0 * dy, r1 * dy], "-", color="#22d3ee", lw=1.8)
+            ax.plot([c0 * dx], [r0 * dy], "o", color="#22d3ee", ms=7, mec="#0e7490")
+            ax.plot([c1 * dx], [r1 * dy], "s", color="#22d3ee", ms=6, mec="#0e7490")
+            st = (self.result or {}).get("step") or {}
+            if st.get("ok") and st.get("d") is not None:             # 線上哪裡算基板（藍）、哪裡算 flake 頂（紅）
+                d = st["d"]
+                L = d[-1] or 1
+                for key, col in (("sub", "#3b82f6"), ("top", "#ef4444")):
+                    m = st[key]
+                    t = d[m] / L
+                    ax.plot((c0 + (c1 - c0) * t) * dx, (r0 + (r1 - r0) * t) * dy, ".", color=col, ms=2.5)
+        if mode == "rect" and self.rect is not None:
             c0, r0, c1, r1 = self.rect
             ax.add_patch(Rectangle((min(c0, c1) * dx, min(r0, r1) * dy), abs(c1 - c0) * dx, abs(r1 - r0) * dy,
                                    fill=False, ec="#22d3ee", lw=1.5))
+        if mode == "boxes":
+            ns = nt = 0
+            for kind, c0, r0, c1, r1 in self.boxes:
+                col = "#3b82f6" if kind == "sub" else "#ef4444"
+                if kind == "sub":
+                    ns += 1
+                    lab = f"基{ns}"
+                else:
+                    nt += 1
+                    lab = f"F{nt}"
+                ax.add_patch(Rectangle((min(c0, c1) * dx, min(r0, r1) * dy), abs(c1 - c0) * dx, abs(r1 - r0) * dy,
+                                       fill=False, ec=col, lw=1.6))
+                ax.text(min(c0, c1) * dx, min(r0, r1) * dy, lab, color="white", fontsize=7, va="bottom",
+                        bbox=dict(fc=col, ec="none", pad=1))
+        if self._drag_rect is not None:
+            c0, r0, c1, r1 = self._drag_rect
+            ax.add_patch(Rectangle((min(c0, c1) * dx, min(r0, r1) * dy), abs(c1 - c0) * dx, abs(r1 - r0) * dy,
+                                   fill=False, ec="#facc15", lw=1.2, ls="--"))
         for q in self.three:
             ax.plot([q[0] * dx], [q[1] * dy], "+", color="#4ade80", ms=10, mew=2)
 
     # ================================================================== 量測
+    def _hint(self, parent, text, bg=None):
+        lab = fit_label(tk.Label(parent, text=text, bg=bg or T.CARD, fg=T.FAINT, font=T.font(8), anchor="w",
+                                 justify="left"), 14)
+        lab.pack(fill="x", pady=(1, 2))
+        return lab
+
+    def _show_meas_frame(self):
+        mode = self.meas_var.get()
+        for k, f in (("line", self.line_frame), ("boxes", self.box_frame), ("rect", self.rect_frame)):
+            if k == mode:
+                f.pack(fill="x")
+            else:
+                f.pack_forget()
+        if self._method() == "manual" and mode == "line":
+            self.manual_frame.pack(fill="x", pady=(4, 0))
+        else:
+            self.manual_frame.pack_forget()
+
+    def _method(self):
+        return next((k for k, t in STEP_METHODS if t == self.step_method.get()), "baseline")
+
+    def _method_changed(self):
+        self.st["step_method"] = self._method()
+        self._show_meas_frame()
+        self.measure()
+
     def _meas_changed(self):
         self.st["meas"] = self.meas_var.get()
-        if self.meas_var.get() == "line" and self.line is None and self.z is not None:
-            self.line = self._auto_line()
+        self._show_meas_frame()
         if self.meas_var.get() == "rect" and self.rect is None and self.z is not None:
             ny, nx = self.z.shape
             self.rect = (0, 0, nx - 1, ny - 1)
+        if self.z is not None:
+            self.draw_image()
+            self.measure()
+
+    def clear_spans(self):
+        self.spans = []
+        self.measure()
+
+    def undo_box(self):
+        if self.boxes:
+            self.boxes.pop()
+            self.draw_image()
+            self.measure()
+
+    def clear_boxes(self):
+        self.boxes = []
         self.draw_image()
         self.measure()
+
+    def _margin(self):
+        v = _num(self.margin_var.get())
+        self.st["margin"] = self.margin_var.get().strip()
+        return v if v is not None and v >= 0 else None
+
+    def _stat(self):
+        return "median" if self.stat_var.get() == "中位數" else "mean"
+
+    def _fill_ends(self):
+        if self.line is None or self.img is None:
+            return
+        (c0, r0), (c1, r1) = self.line
+        dx, dy = self.img.dx, self.img.dy
+        for v, val in zip(self.end_vars, (c0 * dx, r0 * dy, c1 * dx, r1 * dy)):
+            v.set(f"{val:.3f}")
+
+    def _read_ends(self):
+        if self.img is None:
+            return
+        vals = [_num(v.get()) for v in self.end_vars]
+        if any(x is None for x in vals):
+            return
+        dx, dy = self.img.dx, self.img.dy
+        new = ((vals[0] / dx, vals[1] / dy), (vals[2] / dx, vals[3] / dy))
+        if self.line is None or np.max(np.abs(np.array(new) - np.array(self.line))) > 1e-6:
+            self.set_line(new)
+
+    def set_line(self, line):
+        """設定 profile 線（pixel：((c0, r0), (c1, r1))），夾在影像裡面。"""
+        if self.z is None:
+            return
+        ny, nx = self.z.shape
+        (c0, r0), (c1, r1) = line
+        c0, c1 = (float(np.clip(c, 0, nx - 1e-6)) for c in (c0, c1))
+        r0, r1 = (float(np.clip(r, 0, ny - 1e-6)) for r in (r0, r1))
+        if np.hypot(c1 - c0, r1 - r0) < 2:
+            return
+        self.line = ((c0, r0), (c1, r1))
+        self.spans = [] if self._method() != "manual" else self.spans
+        self._draw_marks()
+        self.measure()
+
+    def _snap_line(self, how):
+        if self.line is None or self.z is None:
+            return
+        ny, nx = self.z.shape
+        (c0, r0), (c1, r1) = self.line
+        if how == "h":
+            r = (r0 + r1) / 2
+            self.set_line(((c0, r), (c1, r)))
+        elif how == "v":
+            c = (c0 + c1) / 2
+            self.set_line(((c, r0), (c, r1)))
+        elif how == "extend":
+            # 沿著同一個方向延長到影像邊緣
+            dc, dr = c1 - c0, r1 - r0
+            L = np.hypot(dc, dr) or 1
+            uc, ur = dc / L, dr / L
+            ts = []
+            for t in np.linspace(-3 * max(nx, ny), 3 * max(nx, ny), 6001):
+                c, r = c0 + uc * t, r0 + ur * t
+                if 0 <= c < nx and 0 <= r < ny:
+                    ts.append(t)
+            if ts:
+                self.set_line(((c0 + uc * min(ts), r0 + ur * min(ts)), (c0 + uc * max(ts), r0 + ur * max(ts))))
+
+    def nudge(self, dc, dr):
+        if self.meas_var.get() != "line" or self.line is None:
+            return
+        (c0, r0), (c1, r1) = self.line
+        self.set_line(((c0 + dc, r0 + dr), (c1 + dc, r1 + dr)))
+
+    def _measure_z(self, z, mask=None):
+        """在一張影像上量（給目前這張和另一個方向的那張共用）。"""
+        mode = self.meas_var.get()
+        if mode == "line" and self.line is not None:
+            d, v = M.profile(z, self.line[0], self.line[1], int(self.width_var.get() or 1), self.img.dx, self.img.dy)
+            spans = self.spans if (self._method() == "manual" and self.spans) else None
+            method = "common" if self._method() == "common" else "baseline"
+            st = M.profile_step(d, v, method, self._margin(), spans, self._stat())
+            return {"profile": (d, v), "step": st}
+        if mode == "boxes":
+            return {"boxes": M.box_step(z, self.boxes, self.img.dx, self.img.dy, bool(self.box_level.get()), self._stat())}
+        region = None
+        if self.rect is not None:
+            c0, r0, c1, r1 = self.rect
+            region = M.rect_mask(z.shape, c0, r0, c1, r1)
+        ht = M.histogram_thickness(z, region)
+        msk = mask if mask is not None else np.zeros(z.shape, bool)
+        sub = (region & ~msk) if region is not None else ~msk
+        return {"hist": ht, "rough": M.roughness(z, sub if sub.any() else region)}
+
+    def _pair(self):
+        """另一個方向的掃描（同樣的校正參數）。"""
+        if not self.pair_var.get() or self.img is None:
+            return None
+        if self.pair is not None:
+            return self.pair
+        pp = AIO.partner_path(self.img.path)
+        if not pp:
+            return None
+        try:
+            im2 = AIO.read(pp)
+            if im2.shape != self.img.shape:
+                return None
+            z2, m2, _ = PR.process(im2.data, self.params)
+        except Exception:
+            return None
+        self.pair = (pp, z2, m2)
+        return self.pair
 
     def measure(self):
         if self.z is None:
             return None
-        self.st["width"] = int(self.width_var.get() or 1)
+        self.st.update(width=int(self.width_var.get() or 1), flat=bool(self.flat_var.get()), stat=self._stat(),
+                       box_level=bool(self.box_level.get()), pair=bool(self.pair_var.get()))
+        res = self._measure_z(self.z, self.mask)
+        pr = self._pair()
+        if pr is not None:
+            res["pair"] = (pr[0], self._measure_z(pr[1], pr[2]))
+        self.result = res
+        self._fill_ends()
+        self._draw_marks()
+        self._draw_bottom()
+        self._show_result()
+        self.canvas.draw_idle()
+        return res
+
+    def _draw_bottom(self):
         ax = self.ax_pr
         ax.clear()
         ax.set_visible(True)
-        res = {}
-        if self.meas_var.get() == "line" and self.line is not None:
-            d, v = M.profile(self.z, self.line[0], self.line[1], int(self.width_var.get() or 1), self.img.dx, self.img.dy)
-            self.prof = (d, v)
-            lo_r = hi_r = None
-            if self.manual_step.get() and getattr(self, "spans", None) and len(self.spans) == 2:
-                lo_r, hi_r = self.spans
-            st = M.step(d, v, lo_r, hi_r)
-            res["profile"] = (d, v)
-            res["step"] = st
-            ax.plot(d, v, color=self.a["main"], lw=1.3)
+        res = self.result
+        unit = self.img.unit
+        if "step" in res:
+            d, v = res["profile"]
+            st = res["step"]
+            flat = bool(self.flat_var.get()) and st.get("ok")
+            y = v - st["base"] if flat else v
+            ax.plot(d, y, color=self.a["main"], lw=1.2, zorder=3)
             if st.get("ok"):
-                for which, col in (("low", "#2563eb"), ("high", "#dc2626")):
-                    pts = st.get(which)
-                    if pts is not None and len(pts):
-                        try:
-                            ax.plot(d[pts], v[pts], ".", ms=3, color=col, alpha=0.6)
-                        except Exception:
-                            pass
+                if not flat:
+                    ax.plot(d, st["base"], "--", color="#6b7280", lw=1, zorder=2)
+                for key, col in (("sub", "#2563eb"), ("top", "#dc2626")):
+                    m = st[key]
+                    ax.plot(d[m], y[m], ".", ms=3, color=col, zorder=4)
+                ex = st["excl"]
+                for i0, i1 in M._runs(ex):
+                    ax.axvspan(d[i0], d[i1], color="#e5e7eb", alpha=0.6, lw=0, zorder=1)
+                if flat:
+                    s0 = float(np.median(y[st["sub"]]) if st.get("stat") == "median" else np.mean(y[st["sub"]]))
+                    hs = s0 + st["h"]
+                    xm = float(np.median(d[st["top"]]))
+                    ax.axhline(s0, color="#2563eb", lw=0.8, ls=":")
+                    ax.axhline(hs, color="#dc2626", lw=0.8, ls=":")
+                    ax.annotate("", xy=(xm, hs), xytext=(xm, s0), arrowprops=dict(arrowstyle="<->", color="#111827", lw=0.8))
+                    ax.text(xm, (s0 + hs) / 2, f" {abs(st['h']):.2f} {unit}", fontsize=8, va="center")
+            for a_, b_, kind in (self.spans if self._method() == "manual" else []):
+                ax.axvspan(min(a_, b_), max(a_, b_), color="#bfdbfe" if kind == "sub" else "#fecaca", alpha=0.5, lw=0,
+                           zorder=0)
             ax.set_xlabel("距離 (µm)", fontsize=8)
-            ax.set_ylabel(f"高度 ({self.img.unit})", fontsize=8)
-            for sp_ in getattr(self, "spans", []) or []:
-                if self.manual_step.get():
-                    ax.axvspan(sp_[0], sp_[1], color="#fde68a", alpha=0.5)
+            ax.set_ylabel(f"高度 ({unit})" + ("，扣掉基準線" if flat else ""), fontsize=8)
+        elif "boxes" in res:
+            bx = res["boxes"]
+            if bx.get("ok"):
+                zl = bx["zl"]
+                lo, hi = np.percentile(zl[bx["sub"] | bx["top"]], [0.5, 99.5])
+                bins = np.linspace(lo, hi, 120)
+                ax.hist(zl[bx["sub"]], bins, color="#3b82f6", alpha=0.7, label="基板框")
+                ax.hist(zl[bx["top"]], bins, color="#ef4444", alpha=0.7, label="flake 框")
+                ax.axvline(0, color="#1e3a8a", lw=0.8, ls=":")
+                ax.axvline(bx["h"], color="#7f1d1d", lw=0.8, ls=":")
+                ax.legend(fontsize=7, loc="upper center")
+            else:
+                ax.text(0.5, 0.5, bx.get("reason") or "", ha="center", va="center", transform=ax.transAxes, fontsize=8,
+                        color="#6b7280")
+            ax.set_xlabel(f"高度（扣掉基板平面）({unit})", fontsize=8)
+            ax.set_ylabel("pixel 數", fontsize=8)
         else:
-            region = None
-            if self.rect is not None:
-                c0, r0, c1, r1 = self.rect
-                region = M.rect_mask(self.z.shape, c0, r0, c1, r1)
-            ht = M.histogram_thickness(self.z, region)
-            res["hist"] = ht
+            ht = res["hist"]
             if ht.get("hist") is not None:
                 e = ht["edges"]
                 ax.bar((e[:-1] + e[1:]) / 2, ht["hist"], width=np.diff(e), color=self.a["main"], alpha=0.8)
                 if ht["ok"]:
                     ax.axvline(ht["low"], color="#2563eb", lw=1)
                     ax.axvline(ht["high"], color="#dc2626", lw=1)
-            ax.set_xlabel(f"高度 ({self.img.unit})", fontsize=8)
+            ax.set_xlabel(f"高度 ({unit})", fontsize=8)
             ax.set_ylabel("pixel 數", fontsize=8)
-            sub = region & ~self.mask if (region is not None and self.mask is not None) else region
-            res["rough"] = M.roughness(self.z, sub if sub is not None and sub.any() else region)
         ax.tick_params(labelsize=7)
-        if "rough" not in res and self.mask is not None and self.mask.any():
-            res["rough"] = M.roughness(self.z, ~self.mask)
-        elif "rough" not in res:
-            res["rough"] = M.roughness(self.z)
-        if "hist" not in res:
-            res["hist"] = M.histogram_thickness(self.z)
-        self.result = res
-        self._show_result()
-        self.canvas.draw_idle()
-        return res
+
+    def _value_of(self, res):
+        """一次量測 → (厚度, 方法)。"""
+        if "step" in res:
+            st = res["step"]
+            return (abs(st["h"]), "台階") if st.get("ok") else (None, "")
+        if "boxes" in res:
+            bx = res["boxes"]
+            return (abs(bx["h"]), "平台框選") if bx.get("ok") else (None, "")
+        ht = res.get("hist") or {}
+        return (float(ht["thickness"]), "直方圖") if ht.get("ok") else (None, "")
 
     def thickness(self):
-        """目前最好的厚度：line profile 的台階 → 直方圖。"""
-        st = self.result.get("step") or {}
-        if st.get("ok") and np.isfinite(st.get("h", np.nan)):
-            return abs(float(st["h"])), "台階"
-        ht = self.result.get("hist") or {}
-        if ht.get("ok"):
-            return float(ht["thickness"]), "直方圖"
-        return None, ""
+        """目前的厚度（有另一個方向就取平均）。"""
+        res = self.result or {}
+        t, how = self._value_of(res)
+        if t is None:
+            return None, ""
+        if "pair" in res:
+            t2, _ = self._value_of(res["pair"][1])
+            if t2 is not None:
+                return (t + t2) / 2, how + "（正反方向平均）"
+        return t, how
 
     def _show_result(self):
-        r = self.result
-        lines = []
-        st = r.get("step") or {}
-        if st:
+        res = self.result
+        unit = self.img.unit
+        lines, warn = [], []
+        if "step" in res:
+            st = res["step"]
             if st.get("ok"):
-                lines.append(f"台階 {abs(st['h']):.2f} ± {st.get('s_h', 0):.2f} {self.img.unit}")
-            else:
-                lines.append(f"台階：{st.get('reason') or '找不到'}")
-        ht = r.get("hist") or {}
-        if ht.get("ok"):
-            lines.append(f"直方圖厚度 {ht['thickness']:.2f} {self.img.unit}（flake 佔 {ht['frac'] * 100:.0f}%）")
-        ro = r.get("rough") or {}
-        if ro.get("n"):
-            lines.append(f"粗糙度（基板）Ra {ro['Ra']:.2f}、Rq {ro['Rq']:.2f} {self.img.unit}")
+                mu = {"baseline": "兩側基板拉成水平", "common": "兩個平台 + 共同斜率"}.get(st.get("method_used"), "")
+                lines.append(f"台階 {abs(st['h']):.2f} ± {st['s_h']:.2f} {unit}（{mu}{'，自己選的範圍' if st['manual'] else ''}）")
+                lines.append(f"沿著線的傾斜 {st['slope']:+.3f} nm/µm（{st['angle']:+.4f}°）已扣掉："
+                             f"線長 {st['d'][-1]:.1f} µm 差 {abs(st['slope']) * st['d'][-1]:.1f} {unit}")
+                if st.get("two_sided"):
+                    raw_l = np.median(st["v"][st["left"]])
+                    raw_r = np.median(st["v"][st["right"]])
+                    lines.append(f"左右基板：扣掉前差 {raw_l - raw_r:+.2f} {unit} → 扣掉後 0")
+                lines.append(f"左邊緣 {st['h_left']:.2f}、右邊緣 {st['h_right']:.2f} {unit}"
+                             f"（頂面本身的斜率 {st['top_slope']:+.3f} nm/µm）")
+                lines.append(f"基板 {st['n_sub']} 點（起伏 {st['rms_sub']:.2f}）、頂 {st['n_top']} 點（起伏 {st['rms_top']:.2f}）；"
+                             f"邊緣各 {st['margin']:.2f} µm 不算")
+                if abs(st["h_left"] - st["h_right"]) > max(3 * st["s_h"], 0.5):
+                    warn.append(f"左右邊緣差 {abs(st['h_left'] - st['h_right']):.2f} {unit}：頂面不平（可能是楔形、氣泡、殘膠，"
+                                "或校正沒有去乾淨），可以換位置、或用平台框選比較")
+            if st.get("reason"):
+                warn.append(st["reason"])
+            self.margin_lab.configure(text=f"µm（空白 = 自動：{st.get('margin', 0):.2f}）")
+        elif "boxes" in res:
+            bx = res["boxes"]
+            if bx.get("ok"):
+                lines.append(f"高度差 {abs(bx['h']):.2f} ± {bx['s_h']:.2f} {unit}（flake 框 − 基板框）")
+                if bx["planar"]:
+                    lines.append(f"基板平面：x {bx['slope_x']:+.3f}、y {bx['slope_y']:+.3f} nm/µm（已扣掉）；"
+                                 f"基板框之間差 {bx['spread']:.2f} {unit}")
+                for it in bx["boxes"]:
+                    nm = "基板" if it["kind"] != "top" else "flake"
+                    lines.append(f"　{nm}框：{it['h']:+.2f} {unit}（起伏 {it['std']:.2f}，{it['n']} 點）")
+                if bx["spread"] > max(2 * bx["s_h"], 0.5):
+                    warn.append(f"基板框之間差 {bx['spread']:.2f} {unit}：基板不平或有殘膠，換一塊乾淨的基板框")
+            if bx.get("reason"):
+                warn.append(bx["reason"])
+        else:
+            ht = res.get("hist") or {}
+            if ht.get("ok"):
+                lines.append(f"直方圖厚度 {ht['thickness']:.2f} {unit}（flake 佔 {ht['frac'] * 100:.0f}%）")
+            elif ht.get("reason"):
+                warn.append(ht["reason"])
+            ro = res.get("rough") or {}
+            if ro.get("n"):
+                lines.append(f"粗糙度（基板）Ra {ro['Ra']:.2f}、Rq {ro['Rq']:.2f} {unit}")
+        if "pair" in res:
+            t1, _ = self._value_of(res)
+            t2, _ = self._value_of(res["pair"][1])
+            if t1 is not None and t2 is not None:
+                nm = os.path.basename(res["pair"][0])
+                lines.append(f"另一個方向（{'Backward' if 'Backward' in nm else 'Forward'}）{t2:.2f} {unit}，平均 {(t1 + t2) / 2:.2f}"
+                             f"（差 {abs(t1 - t2):.2f}）")
+                if abs(t1 - t2) > max(1.0, 0.03 * max(t1, t2)):
+                    warn.append("正反方向差很多：可能是回饋太慢（掃描速度太快 / 增益太低），邊緣會被拖長")
         t, how = self.thickness()
-        self.res_big.configure(text=f"{t:.2f} {self.img.unit}" if t is not None else "—")
-        self.res_small.configure(text="\n".join(lines) + (f"\n（大字 = {how}）" if how else ""))
+        self.res_big.configure(text=f"{t:.2f} {unit}" if t is not None else "—")
+        self.res_small.configure(text="\n".join(lines))
+        self.res_warn.configure(text="\n".join("⚠ " + w for w in warn))
 
     # ---- 滑鼠
     def _ev_px(self, e):
@@ -536,8 +914,15 @@ class AfmPage:
             return None
         return (e.xdata / self.img.dx, e.ydata / self.img.dy)
 
+    def _screen(self, c, r):
+        return self.ax_img.transData.transform((c * self.img.dx, r * self.img.dy))
+
     def _press_ev(self, e):
-        if e.inaxes is self.ax_pr and self.manual_step.get() and e.xdata is not None:
+        try:
+            self.canvas.get_tk_widget().focus_set()
+        except tk.TclError:
+            pass
+        if e.inaxes is self.ax_pr and self._method() == "manual" and self.meas_var.get() == "line" and e.xdata is not None:
             self._span0 = e.xdata
             return
         q = self._ev_px(e)
@@ -552,6 +937,21 @@ class AfmPage:
                 self.vars["level"][0].set(dict(LEVELS)["three"])
                 self.reprocess()
             return
+        mode = self.meas_var.get()
+        self._grab = None
+        if mode == "line" and self.line is not None:
+            (c0, r0), (c1, r1) = self.line
+            p0, p1 = self._screen(c0, r0), self._screen(c1, r1)
+            ex, ey = e.x, e.y
+            if np.hypot(ex - p0[0], ey - p0[1]) < 10:
+                self._grab = ("end", 0)
+            elif np.hypot(ex - p1[0], ey - p1[1]) < 10:
+                self._grab = ("end", 1)
+            else:
+                ab = p1 - p0
+                t = np.clip(((ex - p0[0]) * ab[0] + (ey - p0[1]) * ab[1]) / (ab @ ab or 1), 0, 1)
+                if np.hypot(ex - (p0[0] + t * ab[0]), ey - (p0[1] + t * ab[1])) < 7:
+                    self._grab = ("move", self.line, q)
         self._press = q
 
     def _move_ev(self, e):
@@ -560,8 +960,21 @@ class AfmPage:
         q = self._ev_px(e)
         if q is None:
             return
-        if self.meas_var.get() == "line":
-            self.line = (self._press, q)
+        mode = self.meas_var.get()
+        if mode == "line":
+            g = self._grab
+            if g and g[0] == "end":
+                ends = list(self.line)
+                ends[g[1]] = q
+                self.line = tuple(ends)
+            elif g and g[0] == "move":
+                (c0, r0), (c1, r1) = g[1]
+                dc, dr = q[0] - g[2][0], q[1] - g[2][1]
+                self.line = ((c0 + dc, r0 + dr), (c1 + dc, r1 + dr))
+            else:
+                self.line = (self._press, q)
+        elif mode == "boxes":
+            self._drag_rect = (self._press[0], self._press[1], q[0], q[1])
         else:
             self.rect = (self._press[0], self._press[1], q[0], q[1])
         self._draw_marks()
@@ -569,9 +982,8 @@ class AfmPage:
 
     def _release_ev(self, e):
         if getattr(self, "_span0", None) is not None:
-            if e.xdata is not None:
-                sp_ = tuple(sorted((self._span0, e.xdata)))
-                self.spans = (list(getattr(self, "spans", []) or []) + [sp_])[-2:]
+            if e.xdata is not None and abs(e.xdata - self._span0) > 0:
+                self.spans = list(getattr(self, "spans", []) or []) + [(self._span0, e.xdata, self.span_kind.get())]
             self._span0 = None
             self.measure()
             return
@@ -580,12 +992,26 @@ class AfmPage:
         q = self._ev_px(e)
         p0 = self._press
         self._press = None
-        if q is not None and np.hypot(q[0] - p0[0], q[1] - p0[1]) > 2:
-            if self.meas_var.get() == "line":
-                self.line = (p0, q)
-            else:
-                self.rect = (p0[0], p0[1], q[0], q[1])
-            self.spans = []
+        g, self._grab = self._grab, None
+        mode = self.meas_var.get()
+        moved = q is not None and np.hypot(q[0] - p0[0], q[1] - p0[1]) > 1.5
+        if mode == "line":
+            if g is not None:
+                self.set_line(self.line)              # 拉端點 / 平移：夾在影像裡、重新量
+                return
+            if moved:
+                self.spans = []
+                self.set_line((p0, q))
+                return
+        elif mode == "boxes":
+            self._drag_rect = None
+            if moved:
+                self.boxes.append((self.box_kind.get(), p0[0], p0[1], q[0], q[1]))
+                if self.box_kind.get() == "sub" and sum(1 for b in self.boxes if b[0] == "sub") >= 2 and \
+                        not any(b[0] == "top" for b in self.boxes):
+                    self.box_kind.set("top")          # 基板框夠了：下一個換 flake 框
+        elif moved:
+            self.rect = (p0[0], p0[1], q[0], q[1])
         self.draw_image()
         self.measure()
 
@@ -630,6 +1056,9 @@ class AfmPage:
             t, how = self.thickness()
             w.writerow(["厚度", "" if t is None else f"{t:.3f}", how])
             w.writerow(["處理", " → ".join(self.log)])
+            for line in (self.res_small.cget("text") + "\n" + self.res_warn.cget("text")).splitlines():
+                if line.strip():
+                    w.writerow(["細節", line.strip()])
         self.app.status(f"已匯出：{path}", "ok", open_path=os.path.dirname(path))
         return path
 

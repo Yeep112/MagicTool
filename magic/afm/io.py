@@ -265,6 +265,17 @@ def date_text(yymmdd):
     return f"20{yymmdd[:2]}-{yymmdd[2:4]}-{yymmdd[4:]}"
 
 
+def partner_path(path):
+    """同一次掃描的另一個方向（Forward ↔ Backward）；沒有 → None。"""
+    folder, name = os.path.split(path)
+    for a, b in (("Forward", "Backward"), ("Backward", "Forward"), ("forward", "backward"), ("backward", "forward")):
+        if a in name:
+            cand = os.path.join(folder, name.replace(a, b))
+            if os.path.isfile(cand):
+                return cand
+    return None
+
+
 def list_files(folder):
     try:
         names = sorted(os.listdir(folder))

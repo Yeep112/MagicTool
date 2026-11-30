@@ -1340,6 +1340,14 @@ def _gui_layout(app, root, pump):
     return out
 
 
+class _MplEv:
+    """假的 matplotlib 滑鼠事件。"""
+
+    def __init__(self, ax, xdata, ydata, x, y):
+        self.inaxes, self.xdata, self.ydata, self.x, self.y = ax, xdata, ydata, x, y
+        self.button = 1
+
+
 class _MouseEv:
     """假的滑鼠事件（給 Flake 定位畫布的點選 / 拖曳用）。"""
 
@@ -1568,16 +1576,79 @@ def _gui_afm(app, root, pump):
     root.update()
     pg = app.pages["AFM"]
     pg.set_folder(os.path.dirname(p), select=p)
-    assert len(pg.tree.get_children()) == 1, "「只顯示高度」應該只列出 Z Height"
+    assert len(pg.tree.get_children()) == 2, "「只顯示高度」應該只列出 Z Height（Forward、Backward）"
     pg.only_h.set(False)
     pg.refresh_list(p)
-    assert len(pg.tree.get_children()) == 2
+    assert len(pg.tree.get_children()) == 3
     root.update()
     assert pg.img is not None and pg.img.channel == "Z Height", "沒有打開 AFM 檔"
     t, how = pg.thickness()
     assert t is not None and abs(t - TRUTH["afm_h"]) < 1.0, (t, how)
-    ht = pg.result["hist"]
-    assert ht["ok"] and abs(ht["thickness"] - TRUTH["afm_h"]) < 0.8, ht["thickness"]
+    assert "正反方向平均" in how and "pair" in pg.result, how
+    st = pg.result["step"]
+    assert st["ok"] and st["two_sided"] and st["method_used"] == "baseline", st.get("reason")
+    assert "左右基板" in pg.res_small.cget("text") and "沿著線的傾斜" in pg.res_small.cget("text")
+    # 拉線：拖端點、拖中間平移、方向鍵、打數字、水平 / 延長
+    (c0, r0), (c1, r1) = pg.line
+    def mev(c, r, ax=None):
+        ax = ax or pg.ax_img
+        x, y = c * pg.img.dx, r * pg.img.dy
+        sx, sy = ax.transData.transform((x, y))
+        return _MplEv(ax, x, y, sx, sy)
+    pg._press_ev(mev(c1, r1))
+    assert pg._grab == ("end", 1), pg._grab
+    pg._move_ev(mev(c1 - 10, r1 + 4))
+    pg._release_ev(mev(c1 - 10, r1 + 4))
+    assert abs(pg.line[1][0] - (c1 - 10)) < 1e-6 and abs(pg.line[1][1] - (r1 + 4)) < 1e-6 and pg.line[0] == (c0, r0)
+    (c0, r0), (c1, r1) = pg.line
+    mc, mr = (c0 + c1) / 2, (r0 + r1) / 2
+    pg._press_ev(mev(mc, mr))
+    assert pg._grab and pg._grab[0] == "move", pg._grab
+    pg._move_ev(mev(mc + 3, mr - 2))
+    pg._release_ev(mev(mc + 3, mr - 2))
+    assert abs(pg.line[0][0] - (c0 + 3)) < 1e-6 and abs(pg.line[1][1] - (r1 - 2)) < 1e-6, pg.line
+    pg.nudge(1, 0)
+    assert abs(pg.line[0][0] - (c0 + 4)) < 1e-6
+    pg.end_vars[1].set(f"{6.0:.3f}")
+    pg.end_vars[3].set(f"{6.0:.3f}")
+    pg._read_ends()
+    assert abs(pg.line[0][1] * pg.img.dy - 6.0) < 1e-6 and abs(pg.line[1][1] * pg.img.dy - 6.0) < 1e-6
+    pg._snap_line("extend")
+    assert pg.line[0][0] < 1 and pg.line[1][0] > pg.img.shape[1] - 2, pg.line
+    assert abs(pg.thickness()[0] - TRUTH["afm_h"]) < 1.0
+    # 判斷方法：共同斜率、自己選範圍
+    from .gui.afm_page import STEP_METHODS
+    pg.step_method.set(dict(STEP_METHODS)["common"])
+    pg._method_changed()
+    assert pg.result["step"]["method_used"] == "common" and abs(pg.thickness()[0] - TRUTH["afm_h"]) < 1.0
+    pg.step_method.set(dict(STEP_METHODS)["manual"])
+    pg._method_changed()
+    assert pg.manual_frame.winfo_manager() == "pack"
+    L = pg.img.xreal
+    pg.spans = [(0.3, 2.5, "sub"), (5.0, 8.0, "top"), (10.5, 11.7, "sub")]
+    pg.measure()
+    stm = pg.result["step"]
+    assert stm["ok"] and stm["manual"] and abs(abs(stm["h"]) - TRUTH["afm_h"]) < 1.0, stm.get("reason")
+    pg.step_method.set(dict(STEP_METHODS)["baseline"])
+    pg._method_changed()
+    # 平台框選（拖拉畫框）
+    pg.meas_var.set("boxes")
+    pg._meas_changed()
+    ny, nx = pg.z.shape
+    for (a0, b0, a1, b1), kind in (((2, 2, 25, 25), "sub"), ((nx - 25, ny - 25, nx - 3, ny - 3), "sub"),
+                                   ((nx * 0.42, ny * 0.35, nx * 0.66, ny * 0.6), "top")):
+        pg.box_kind.set(kind)
+        pg._press_ev(mev(a0, b0))
+        pg._move_ev(mev(a1, b1))
+        pg._release_ev(mev(a1, b1))
+    bx = pg.result["boxes"]
+    assert len(pg.boxes) == 3 and bx["ok"] and bx["planar"], (pg.boxes, bx.get("reason"))
+    assert abs(abs(bx["h"]) - TRUTH["afm_h"]) < 0.8, bx["h"]
+    assert "平台框選" in pg.thickness()[1]
+    pg.undo_box()
+    assert len(pg.boxes) == 2 and not pg.result["boxes"]["ok"]
+    pg.meas_var.set("line")
+    pg._meas_changed()
     # 手動改校正方法
     pg.vars["rows"][0].set(dict(AP.ROWS)["mean"])
     pg.vars["level"][0].set(dict(AP.LEVELS)["poly2"])
@@ -1613,6 +1684,7 @@ def _gui_afm(app, root, pump):
     if sp.lib is not None and sp.find("901") is not None:
         app.segment.select("AFM")
         root.update()
+        t = pg.thickness()[0]
         w = AP.WriteSampleDialog(pg)
         _audit_window(w, "AFM：寫入樣品", root)
         w.s_var.set("901")

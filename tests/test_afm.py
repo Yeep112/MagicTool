@@ -122,3 +122,69 @@ def test_profile_and_step():
     assert r["ok"] and abs(abs(r["h"]) - 20.0) < 1.0
     m = measure.rect_mask(out.shape, 0, 0, 20, 20)
     assert m.sum() == 21 * 21
+
+
+# ---------------------------------------------------------------------------
+# v0.10.1：台階的細節（兩側基板拉成水平、框選平台、正反方向）
+# ---------------------------------------------------------------------------
+def _tilted_profile(h=50.0, slope=-0.4, top_slope=-0.1, seed=3):
+    rng = np.random.default_rng(seed)
+    d = np.linspace(0, 35, 400)
+    top = (d > 10) & (d < 30)
+    v = slope * d + h * top + top_slope * (d - 20) * top + rng.normal(0, 0.4, d.size)
+    return d, v
+
+
+def test_profile_step_baseline_removes_tilt():
+    d, v = _tilted_profile()
+    r = measure.profile_step(d, v, "baseline")
+    assert r["ok"] and r["two_sided"] and r["method_used"] == "baseline"
+    assert abs(r["h"] - 50.0) < 0.3, r["h"]
+    assert abs(r["slope"] + 0.4) < 0.05                      # 沿著線的傾斜（nm/µm）
+    res = v - r["base"]
+    assert abs(np.median(res[r["left"]]) - np.median(res[r["right"]])) < 0.3   # 左右基板等高
+    assert r["h_left"] > r["h_right"]                        # 頂面往右變低 → 左邊緣比較高
+    assert abs((r["h_left"] - r["h_right"]) - 0.1 * 20) < 0.6
+    assert r["excl"].any() and r["margin"] > 0
+    c = measure.profile_step(d, v, "common")
+    assert c["ok"] and abs(c["h"] - 50.0) < 1.0
+    m = measure.profile_step(d, v, spans=[(1, 8, "sub"), (12, 28, "top"), (31, 34, "sub")])
+    assert m["ok"] and m["manual"] and abs(m["h"] - 50.0) < 0.3
+    one = measure.profile_step(d[d < 25], v[d < 25])         # 只有左邊有基板 → 改用共同斜率，並說明
+    assert one["ok"] and one["method_used"] == "common" and "一邊" in one["reason"]
+
+
+def test_box_step_plane():
+    n = 120
+    yy, xx = np.mgrid[:n, :n]
+    z = 0.3 * xx - 0.2 * yy + 5
+    flake = (xx > 40) & (xx < 80) & (yy > 40) & (yy < 80)
+    z = z + 30 * flake + np.random.default_rng(1).normal(0, 0.3, z.shape)
+    boxes = [("sub", 5, 5, 30, 30), ("sub", 90, 90, 115, 115), ("sub", 90, 5, 115, 30), ("top", 50, 50, 70, 70)]
+    r = measure.box_step(z, boxes, dx=0.1, dy=0.1)
+    assert r["ok"] and r["planar"] and abs(r["h"] - 30) < 0.1, r["h"]
+    assert abs(r["slope_x"] - 3.0) < 0.05 and abs(r["slope_y"] + 2.0) < 0.05     # nm/µm
+    assert r["spread"] < 0.2
+    one = measure.box_step(z, boxes[:1] + boxes[3:], dx=0.1, dy=0.1)
+    assert one["ok"] and not one["planar"] and "一個基板框" in one["reason"]
+    assert not measure.box_step(z, boxes[:2])["ok"]
+
+
+def test_process_info_and_ring(tmp_path):
+    z, flake = fake_surface()
+    info = {}
+    out, mask, log = process.process(z, {"level": "ring"}, info)
+    assert "flake 周圍" in log[0] and info["ring"] is not None
+    sl = process.plane_slopes(info, 0.1, 0.1)
+    assert sl is not None and abs(sl[0] - 0.5) < 0.05 and abs(sl[1] - 1.2) < 0.1      # 0.05、0.12 nm/pixel
+    assert info["row_offsets"] is not None and len(info["row_offsets"]) == z.shape[0]
+    assert abs(np.median(out[flake][5:-5]) - 20) < 0.6
+
+
+def test_partner(tmp_path):
+    a = tmp_path / "202_261014_Z_Height_Forward_008.tiff"
+    b = tmp_path / "202_261014_Z_Height_Backward_008.tiff"
+    a.write_bytes(b"x")
+    assert io.partner_path(str(a)) is None
+    b.write_bytes(b"x")
+    assert io.partner_path(str(a)) == str(b) and io.partner_path(str(b)) == str(a)

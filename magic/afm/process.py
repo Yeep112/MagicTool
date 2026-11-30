@@ -12,7 +12,7 @@ import numpy as np
 from scipy import ndimage
 
 DEFAULTS = {
-    "level": "plane",          # none / plane / poly2 / poly3 / three
+    "level": "plane",          # none / plane / poly2 / poly3 / three / ring（flake 周圍的基板擬合平面）
     "three": None,             # 三點校正：[(col, row), ...]（pixel）
     "rows": "median",          # none / median / mean / poly1 / mdiff
     "mask": "auto",            # none / auto / manual
@@ -24,6 +24,7 @@ DEFAULTS = {
     "scar_len": 8,             # 至少多長（pixel）
     "zero": "substrate",       # none / substrate / min / mean
     "iter": 3,
+    "ring": (3, 15),           # ring 校正：flake 外面第幾到第幾個 pixel 當基板
 }
 
 
@@ -153,23 +154,49 @@ def auto_mask(z, invert=False, grow=2):
     return m, t
 
 
-def process(z, params=None):
-    """→ (處理後, 遮罩（True = flake / 不參與校正）, 紀錄 [文字])"""
+def ring_mask(mask, inner=3, outer=15):
+    """最大的那片 flake 外面一圈（第 inner 到 outer 個 pixel）的基板；其他凸起的東西（灰塵、別的 flake）不算。"""
+    lab, n = ndimage.label(mask)
+    if n == 0:
+        return None
+    sizes = ndimage.sum(mask, lab, range(1, n + 1))
+    flake = lab == int(np.argmax(sizes)) + 1
+    others = mask & ~flake
+    ring = ndimage.binary_dilation(flake, iterations=int(outer)) & ~ndimage.binary_dilation(flake, iterations=int(inner))
+    ring &= ~ndimage.binary_dilation(others, iterations=2)
+    return ring if ring.sum() > 30 else None
+
+
+def process(z, params=None, info=None):
+    """→ (處理後, 遮罩（True = flake / 不參與校正）, 紀錄 [文字])。
+    info（dict）：會填入每一步的細節（平面係數、每一列的偏移、遮罩門檻…），給介面顯示。"""
     p = dict(DEFAULTS, **(params or {}))
     z0 = np.asarray(z, float)
     log = []
     mask = np.zeros(z0.shape, bool)
     out = z0.copy()
-    order = {"plane": 1, "poly2": 2, "poly3": 3}.get(p["level"])
+    order = {"plane": 1, "poly2": 2, "poly3": 3, "ring": 1}.get(p["level"])
     n_it = max(1, int(p["iter"])) if p["mask"] == "auto" else 1
+    if p["level"] == "ring":
+        n_it = max(n_it, 2)
+    coef = None
+    offs = None
+    thr = None
+    ring = None
     for it in range(n_it):
         use = ~mask
+        if p["level"] == "ring" and it > 0:
+            ring = ring_mask(mask, *p.get("ring", (3, 15)))
+            if ring is not None:
+                use = ring
         cur = z0.copy()
         if p["level"] == "three" and p.get("three") and len(p["three"]) >= 3:
             cur = three_point(cur, p["three"])
         elif order:
-            cur, _ = poly_level(cur, order, use)
-        cur = align_rows(cur, p["rows"], use)
+            cur, coef = poly_level(cur, order, use)
+        before = cur
+        cur = align_rows(cur, p["rows"], ~mask)
+        offs = np.median(before - cur, axis=1)
         if p["mask"] == "auto":
             mask, thr = auto_mask(cur, p["mask_invert"], p["mask_grow"])
         elif p["mask"] == "manual" and p.get("mask_thr") is not None:
@@ -186,7 +213,8 @@ def process(z, params=None):
         frac = mask.mean()
         if frac > 0.95 or frac < 0.0005:
             mask = np.zeros(z0.shape, bool)
-    lv = {"plane": "平面校正", "poly2": "二次曲面校正", "poly3": "三次曲面校正", "three": "三點校正"}.get(p["level"])
+    lv = {"plane": "平面校正", "poly2": "二次曲面校正", "poly3": "三次曲面校正", "three": "三點校正",
+          "ring": "平面校正（flake 周圍的基板）" if ring is not None else "平面校正（找不到 flake 周圍：用整張的基板）"}.get(p["level"])
     if lv:
         log.append(lv)
     if p["rows"] not in (None, "none"):
@@ -207,4 +235,20 @@ def process(z, params=None):
     elif p["zero"] == "mean":
         out = out - float(np.nanmean(out))
         log.append("平均 = 0")
+    if info is not None:
+        info.update(level=p["level"], coef=None if coef is None else [float(c) for c in coef], shape=z0.shape,
+                    row_offsets=None if offs is None else offs, mask_thr=thr, mask_frac=float(mask.mean()),
+                    ring=ring, order=order)
     return out, mask, log
+
+
+def plane_slopes(info, dx, dy):
+    """process() 的平面係數 → (x 方向 nm/µm, y 方向 nm/µm, 傾斜角度 °)。只有平面（一次）才有意義。"""
+    c = (info or {}).get("coef")
+    if not c or info.get("order") != 1 or len(c) < 3:
+        return None
+    ny, nx = info["shape"]
+    sy = c[1] / ny / dy                 # 係數的順序：1、y、x（座標是除以影像大小的）
+    sx = c[2] / nx / dx
+    tilt = float(np.degrees(np.arctan(np.hypot(sx, sy) * 1e-3)))
+    return float(sx), float(sy), tilt

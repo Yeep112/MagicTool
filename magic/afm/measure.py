@@ -100,3 +100,233 @@ def rect_mask(shape, c0, r0, c1, r1):
     c, d = sorted((int(round(c0)), int(round(c1))))
     m[max(0, a):b + 1, max(0, c):d + 1] = True
     return m
+
+
+# ---------------------------------------------------------------------------
+# v0.10.1：台階高度（可以看到每一步怎麼算、可以調）
+# ---------------------------------------------------------------------------
+def default_margin(d):
+    """邊緣附近不算的寬度（µm）：長度的 4%，至少 4 個點（AFM 針尖讓邊緣變斜，邊上的點不是平台）。"""
+    d = np.asarray(d, float)
+    n = max(len(d) - 1, 1)
+    span = float(np.ptp(d)) or 1.0
+    return max(0.04 * span, 4 * span / n)
+
+
+def _stat(v, how):
+    v = np.asarray(v, float)
+    if v.size == 0:
+        return np.nan
+    return float(np.mean(v)) if how == "mean" else float(np.median(v))
+
+
+def _runs(mask):
+    """連續的 True → [(起, 迄)]（index，含頭含尾）。"""
+    out = []
+    i, n = 0, len(mask)
+    while i < n:
+        if mask[i]:
+            j = i
+            while j + 1 < n and mask[j + 1]:
+                j += 1
+            out.append((i, j))
+            i = j + 1
+        else:
+            i += 1
+    return out
+
+
+def profile_step(d, v, method="baseline", margin=None, spans=None, stat="median"):
+    """line profile → 台階高度，回傳每一步的細節。
+
+    method
+      baseline  兩側基板拉成水平（推薦）：基板在 flake 兩邊各有一段時，用這兩段擬合一條直線當基準（沿著線的傾斜去掉，
+                左右基板一定等高），高度 = flake 頂（扣掉基準線）的中位數；另外算左、右邊緣各自的高度（頂面不平時會不一樣）
+      common    兩個平台 + 共同斜率：基板和頂面用同一個斜率一起擬合（舊的做法，和 Etching 的台階一樣）
+    spans  自己選的範圍 [(起 µm, 迄 µm, "sub" / "top")]；有給就不自動判斷
+    margin 邊緣附近不算的寬度（µm）；None = 自動
+    """
+    from ..etching.afm import _fit_levels, _transition_mask
+    d, v = np.asarray(d, float), np.asarray(v, float)
+    n = d.size
+    out = {"ok": False, "h": np.nan, "s_h": np.nan, "method": method, "reason": "", "manual": bool(spans)}
+    if n < 10:
+        out["reason"] = "點太少"
+        return out
+    margin = default_margin(d) if margin is None else float(margin)
+    out["margin"] = margin
+    if spans:
+        sub = np.zeros(n, bool)
+        top = np.zeros(n, bool)
+        for a, b, kind in spans:
+            m = (d >= min(a, b)) & (d <= max(a, b))
+            if kind == "top":
+                top |= m
+            else:
+                sub |= m
+        sub &= ~top
+        excl = ~(sub | top)
+        high = top.copy()
+    else:
+        high = classify(d, v, margin)
+        if high is None:
+            out["reason"] = "找不到兩個平台（高度差和雜訊差不多）：可以自己選範圍"
+            return out
+        use = _transition_mask(d, high, margin)
+        sub, top = use & ~high, use & high
+        excl = ~use
+    if sub.sum() < 3 or top.sum() < 3:
+        out["reason"] = "基板或 flake 頂的點太少（每邊至少 3 點）：把線拉長一點、或把「邊緣不算」調小、或自己選範圍"
+        return out
+    idx = np.arange(n)
+    ti = idx[top]
+    left = sub & (idx < ti.min())
+    right = sub & (idx > ti.max())
+    two_sided = left.sum() >= 3 and right.sum() >= 3
+    out["two_sided"] = bool(two_sided)
+    if method == "common" or not two_sided:
+        # 共同斜率：z = a + b·x + h·(頂)（只用基板與頂）
+        a, b, h, sh, noise = _fit_levels(d, v, top, sub | top)
+        base = a + b * (d - d.mean())
+        if method != "common":
+            out["reason"] = "flake 只有一邊有基板：沿著線的傾斜改用「共同斜率」估計（把線拉到兩邊都有基板會更準）"
+        out["method_used"] = "common"
+    else:
+        c = np.polyfit(d[sub], v[sub], 1)
+        base = np.polyval(c, d)
+        b = float(c[0])
+        out["method_used"] = "baseline"
+    r = v - base
+    s0 = _stat(r[sub], stat)
+    h = _stat(r[top], stat) - s0
+    rms_sub = float(np.std(r[sub]))
+    rms_top = float(np.std(r[top]))
+    # 頂面自己的斜率 → 左、右邊緣各自的高度
+    ct = np.polyfit(d[top], r[top], 1) if top.sum() >= 3 else (0.0, _stat(r[top], stat))
+    edges = []
+    for i0, i1 in _runs(high):
+        if i0 > 0:
+            edges.append(0.5 * (d[i0 - 1] + d[i0]))
+        if i1 < n - 1:
+            edges.append(0.5 * (d[i1] + d[i1 + 1]))
+    if not edges:
+        edges = [float(d[ti.min()]), float(d[ti.max()])]
+    hl = float(np.polyval(ct, min(edges)) - s0)
+    hr = float(np.polyval(ct, max(edges)) - s0)
+    # 不確定度：兩邊平台的雜訊 / √(獨立點數)（profile 每個 pixel 取 2 點 → 點數除以 2）
+    n_top, n_sub = int(top.sum()), int(sub.sum())
+    s_h = float(np.sqrt(rms_top ** 2 / max(n_top / 2, 1) + rms_sub ** 2 / max(n_sub / 2, 1)))
+    out.update(ok=True, h=float(h), s_h=s_h, h_left=hl, h_right=hr, slope=float(b),
+               angle=float(np.degrees(np.arctan(b * 1e-3))), top_slope=float(ct[0]), rms_sub=rms_sub, rms_top=rms_top,
+               n_sub=n_sub, n_top=n_top, sub=sub, top=top, excl=excl, base=base, edges=edges, left=left, right=right,
+               d=d, v=v, stat=stat)
+    if not spans and abs(h) < 3 * max(rms_sub, rms_top):
+        out["reason"] = f"台階 {abs(h):.2f} nm 和平台的起伏（{max(rms_sub, rms_top):.2f} nm）差不多：結果不可靠，建議自己選範圍"
+    return out
+
+
+def classify(d, v, margin):
+    """每一點是「高（flake 頂）」還是「低（基板）」。兩種起點都試（不去傾斜 / 用頭尾去傾斜），
+    各自反覆「擬合兩個平台 + 共同斜率 → 重新分類」，取台階 / 雜訊比最大的那個。
+    （只有一邊有基板時，用頭尾去傾斜會把台階當成斜坡，所以不能只用那一種。）"""
+    from ..etching.afm import _clean_runs, _fit_levels, _transition_mask
+    d, v = np.asarray(d, float), np.asarray(v, float)
+    n = d.size
+    best = None
+    k = max(n // 10, 3)
+    ends = np.r_[0:k, n - k:n]
+    inits = [v]
+    if np.ptp(v[ends]) > 0:
+        b0 = np.polyfit(d[ends], v[ends], 1)[0]
+        inits.append(v - b0 * (d - d.mean()))
+    for zd in inits:
+        lo, hi = np.percentile(zd, [10, 90])
+        if hi - lo <= 0:
+            continue
+        high = zd > 0.5 * (lo + hi)
+        h = noise = None
+        for _ in range(15):
+            high = _clean_runs(high, 4)
+            use = _transition_mask(d, high, margin)
+            if use[high].sum() < 3 or use[~high].sum() < 3:
+                h = None
+                break
+            a, b, h, sh, noise = _fit_levels(d, v, high, use)
+            resid = v - a - b * (d - d.mean())
+            new = resid > 0.5 * h if h > 0 else resid < 0.5 * h      # 標「高」的那群（h < 0 時其實比較低）
+            if np.array_equal(new, high):
+                break
+            high = new
+        if h is None or noise is None:
+            continue
+        if h < 0:
+            high, h = ~high, -h
+        score = h / max(noise, 1e-9)
+        if best is None or score > best[0]:
+            best = (score, high.copy())
+    return None if best is None else best[1]
+
+
+def step_height_raw(d, v):
+    """沿用 Etching 的自動兩平台（共同斜率）判斷，回傳擬合參數。"""
+    st = _step(d, v)
+    if st.get("ok"):
+        st["xm"] = float(np.mean(np.asarray(d, float)))
+    return st
+
+
+def box_step(z, boxes, dx=1.0, dy=1.0, level=True, stat="median"):
+    """平台高度差（框選）：boxes = [(種類 "sub" / "top", c0, r0, c1, r1)]（pixel）。
+
+    level=True 而且基板框有兩個以上：用所有基板框的點擬合一個平面（z = a + b·x + c·y）再扣掉
+    → 像 Gwyddion 的三點校正，但每一「點」是一整塊的平均，不會被雜訊或灰塵影響。
+    高度 = flake 框（扣掉平面後）的中位數 − 基板框的中位數。"""
+    z = np.asarray(z, float)
+    ny, nx = z.shape
+    yy, xx = np.mgrid[:ny, :nx]
+    items = []
+    sub = np.zeros(z.shape, bool)
+    top = np.zeros(z.shape, bool)
+    for kind, c0, r0, c1, r1 in boxes:
+        m = rect_mask(z.shape, c0, r0, c1, r1)
+        if not m.any():
+            continue
+        items.append({"kind": kind, "mask": m, "box": (c0, r0, c1, r1)})
+        if kind == "top":
+            top |= m
+        else:
+            sub |= m
+    out = {"ok": False, "h": np.nan, "s_h": np.nan, "boxes": items, "reason": ""}
+    n_sub_boxes = sum(1 for it in items if it["kind"] != "top")
+    if not sub.any() or not top.any():
+        out["reason"] = "至少要一個「基板」框和一個「flake」框"
+        return out
+    sub_only = sub & ~top
+    plane = np.zeros(z.shape)
+    coef = (float(_stat(z[sub_only], stat)), 0.0, 0.0)
+    planar = False
+    if level and n_sub_boxes >= 2:
+        A = np.c_[np.ones(sub_only.sum()), xx[sub_only], yy[sub_only]]
+        if np.linalg.matrix_rank(A) == 3:
+            c, *_ = np.linalg.lstsq(A, z[sub_only], rcond=None)
+            coef = tuple(float(v) for v in c)
+            planar = True
+    plane = coef[0] + coef[1] * xx + coef[2] * yy
+    zl = z - plane
+    for it in items:
+        vals = zl[it["mask"]]
+        it.update(med=_stat(vals, stat), std=float(np.std(vals)), n=int(vals.size))
+    s0 = _stat(zl[sub_only], stat)
+    for it in items:
+        it["h"] = it["med"] - s0
+    tv, sv = zl[top], zl[sub_only]
+    h = _stat(tv, stat) - s0
+    s_h = float(np.sqrt(np.var(tv) / max(tv.size, 1) + np.var(sv) / max(sv.size, 1)))
+    meds = [it["med"] for it in items if it["kind"] != "top"]
+    spread = float(np.ptp(meds)) if len(meds) > 1 else 0.0
+    out.update(ok=True, h=float(h), s_h=s_h, planar=planar, slope_x=coef[1] / dx, slope_y=coef[2] / dy,
+               spread=spread, rms_sub=float(np.std(sv)), rms_top=float(np.std(tv)), n_sub=int(sv.size),
+               n_top=int(tv.size), zl=zl, sub=sub_only, top=top, stat=stat)
+    if n_sub_boxes == 1 and level:
+        out["reason"] = "只有一個基板框：只扣掉高度、沒有去傾斜（在 flake 另一邊再框一塊基板會更準）"
+    return out
