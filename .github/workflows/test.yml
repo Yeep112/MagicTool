@@ -24,6 +24,11 @@ jobs:
           - os: windows-latest
             label: Windows
             python: "3.12"
+          # 繁體中文 Windows 編碼（cp950）模擬另外一台同時跑（以前接在 Windows 後面，多等 50 秒）
+          - os: windows-latest
+            label: Windows cp950
+            python: "3.12"
+            cp950: true
           - os: macos-latest
             label: Mac
             python: "3.12"
@@ -64,22 +69,22 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y xvfb python3-tk tk
 
       - name: pytest
-        if: matrix.dpi != 120 && matrix.dpi != 144     # 縮放 125%、150% 那兩台只看視窗排版
+        if: matrix.dpi != 120 && matrix.dpi != 144 && !matrix.cp950     # 縮放 125%、150% 那兩台只看視窗排版
         run: python -m pytest -q
 
       - name: 自我測試（含實際開視窗）- Windows / Mac
-        if: runner.os != 'Linux'
+        if: runner.os != 'Linux' && !matrix.cp950
         run: python -m magic selftest --release
 
-      - name: 自我測試（含實際開視窗）- Linux（螢幕縮放 ${{ matrix.dpi }} dpi）
+      - name: 自我測試（含實際開視窗）- Linux 螢幕縮放
         if: runner.os == 'Linux'
         run: xvfb-run -a -s "-screen 0 1920x1080x24 -dpi ${{ matrix.dpi }}" python -m magic selftest --release
 
       - name: 繁體中文 Windows 編碼（cp950 模擬）
         # 從捷徑直接開 MagicTool.pyw 時沒有 UTF-8 模式，讀寫檔案沒寫 encoding 就會用 cp950。
         # tests/cp950/sitecustomize.py 把預設編碼換成 cp950，再跑一次 pytest 與不開視窗的自我測試。
-        # 只有 Windows 會遇到，所以只在 Windows 跑（Mac 省 40 秒）
-        if: runner.os == 'Windows'
+        # 只有 Windows 會遇到，所以只在「Windows cp950」那一台跑（Mac 省 40 秒、Windows 省 50 秒）
+        if: matrix.cp950
         shell: bash
         env:
           PYTHONUTF8: "0"
