@@ -23,6 +23,7 @@ jobs:
       PYTHONUTF8: "1"
       PYTHONIOENCODING: utf-8
       SHOT_BASE64: "1"
+      SHOTS: ${{ startsWith(github.ref_name, 'claude/perf-shots') && 'v010' || '' }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -33,7 +34,7 @@ jobs:
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y xvfb python3-tk tk fonts-noto-cjk
       - name: 效能分析
-        if: runner.os != 'Linux'
+        if: runner.os != 'Linux' && !startsWith(github.ref_name, 'claude/perf-shots')
         run: python tools/perf_probe.py
       - name: 截圖
         shell: bash
