@@ -5,9 +5,8 @@
 name: 每週測試
 
 on:
-  schedule:
-    - cron: "17 18 * * 0"
-  workflow_dispatch:
+  push:
+    branches: [claude/weekly-try]
 
 jobs:
   test:
