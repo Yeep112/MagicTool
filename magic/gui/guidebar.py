@@ -32,7 +32,7 @@ class GuideBar(tk.Frame):
         self._fit_job = None
         self.key = None
         inner = tk.Frame(self, bg=T.SUBTLE)
-        inner.pack(fill="x", padx=8, pady=3)
+        inner.pack(fill="x", padx=8, pady=2)
         self.inner = inner
         st = "Neutral.Small.TButton"
         self.close_btn = ttk.Button(inner, text="✕", width=3, style=st, command=self.hide_bar)
@@ -296,7 +296,7 @@ class Finder(tk.Toplevel):
         box = tk.Frame(self, bg=T.CARD)
         box.pack(fill="both", expand=True, pady=(8, 0))
         self.tree = ttk.Treeview(box, columns=("t", "w", "d"), show="headings", selectmode="browse")
-        for c, t, wd, st in (("t", "功能", 170, False), ("w", "在哪裡", 150, False), ("d", "做什麼", 380, True)):
+        for c, t, wd, st in (("t", "功能", 170, False), ("w", "在哪裡", 200, False), ("d", "做什麼", 340, True)):
             self.tree.heading(c, text=t, anchor="w")
             self.tree.column(c, width=T.px(wd), minwidth=T.px(60), stretch=st, anchor="w")
         sb = ttk.Scrollbar(box, orient="vertical", command=self.tree.yview)
@@ -410,11 +410,17 @@ class Tour(tk.Toplevel):
             self._place(None)
             return
         t, hint, done, targets = self.steps[i]
-        self.head.configure(text=f"第 {i + 1} / {len(self.steps)} 步：{t}")
-        self.body.configure(text=hint)
+        try:
+            self._was_done = bool(done(self.page, self.app))
+        except Exception:
+            self._was_done = False
+        self.head.configure(text=f"第 {i + 1} / {len(self.steps)} 步：{t}" + ("　✓ 已經做過" if self._was_done else ""))
+        self.body.configure(text=hint + ("\n（這一步已經做過了，看一下位置，按「下一步」繼續）" if self._was_done else
+                                         "\n（做完這一步會自動到下一步）"))
         self.update_idletasks()
         self.point()
-        self._watch()
+        if not self._was_done:
+            self._watch()
 
     def point(self):
         if self.i >= len(self.steps):

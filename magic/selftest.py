@@ -1504,6 +1504,7 @@ def _gui_guide(app, root, pump):
     assert any(fd.rows[i][4] == ("analysis", "R–T 與 Tc") for i in fd.tree.get_children())
     fd.destroy()
     # ---- 新功能：更新後標「新」，用過就不標
+    app.state["used"] = []
     app.state["new_from"] = "0.11.1"
     items = guidebar.new_items(app)
     assert any(l == "🔎 我想要" for _, _, l, _ in items), items
@@ -1524,7 +1525,15 @@ def _gui_guide(app, root, pump):
     tour = app.start_tour("PPMS", demo=False)
     pump(lambda: False, 0.8)
     _audit_window(tour, "帶我走一次", root)
-    assert tour.i >= 1, "PPMS 已經有資料：導覽要自動跳過做完的步驟"
+    assert tour.i == 0 and "已經做過" in tour.head.cget("text"), "做過的步驟也要停下來給人看（按「下一步」才走）"
+    tour.next()
+    tour.next()
+    root.update()
+    assert tour.i == 2 and not tour._was_done, tour.i
+    pp.save_figure = lambda: None
+    app._shortcut("存圖")
+    del pp.save_figure
+    assert pump(lambda: tour.i == 3, 3), "做完那一步（存圖）要自動到下一步"
     while tour.i < len(tour.steps):
         tour.next()
         root.update()

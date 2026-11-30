@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import os
+import re
 import sys
 import threading
 import time
@@ -20,7 +21,8 @@ MAX_PER_SESSION = 60
 MAX_BYTES = 512 * 1024
 SLEEP_GAP = 120.0
 # 堆疊裡有這些 = 在等使用者（對話框），不算卡
-WAITING = ("filedialog", "messagebox", "simpledialog", "colorchooser", "wait_window", "commondialog", "dialog.py")
+WAITING = re.compile(r"[\\/]tkinter[\\/](filedialog|messagebox|simpledialog|colorchooser|commondialog|dialog)\.py|"
+                     r"in (wait_window|askopenfilename|asksaveasfilename|askdirectory|askyesno|showinfo|showerror)\b")
 
 
 def stack_text(frame, depth=14):
@@ -29,7 +31,7 @@ def stack_text(frame, depth=14):
 
 
 def waiting_for_user(text):
-    return any(w in text for w in WAITING)
+    return bool(WAITING.search(text))
 
 
 def in_tk(text):

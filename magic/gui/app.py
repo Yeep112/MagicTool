@@ -308,7 +308,7 @@ class App:
         self.state["guide_bar"] = bool(on)
         self.save_state_soon()
         if on and not self.guide_bar.winfo_manager():
-            self.guide_bar.pack(fill="x", padx=10, pady=(8, 0), before=self.body)
+            self.guide_bar.pack(fill="x", padx=10, pady=(6, 0), before=self.body)
             self.guide_bar.refresh(force=True)
         elif not on and self.guide_bar.winfo_manager():
             self.guide_bar.pack_forget()
@@ -427,10 +427,10 @@ class App:
         from .guidebar import GuideBar
         self.guide_bar = GuideBar(self, self.root)
         if self.state.get("guide_bar", True):
-            self.guide_bar.pack(fill="x", padx=10, pady=(8, 0))
+            self.guide_bar.pack(fill="x", padx=10, pady=(6, 0))
 
         body = tk.Frame(self.root, bg=T.BG)
-        body.pack(fill="both", expand=True, padx=10, pady=(8, 4))
+        body.pack(fill="both", expand=True, padx=10, pady=(6, 4))
         self.body = body
         self.pend_bar = None                         # 「有新版本待發佈」提示列（開發資料夾才會出現）
         pw = Paned(body, orient="horizontal")
@@ -453,7 +453,7 @@ class App:
         self.root.after(300, self._restore_sash)
 
         sb = tk.Frame(self.root, bg=T.BG)
-        sb.pack(fill="x", padx=12, pady=(0, 6))
+        sb.pack(side="bottom", fill="x", padx=12, pady=(0, 6), before=body)   # 先排：視窗再矮狀態列也不會被擠掉
         self.status_dot = tk.Label(sb, text="●", bg=T.BG, fg=T.SUCCESS, font=T.font(9))
         self.status_dot.pack(side="left")
         self.status_var = tk.StringVar(value="準備好了")

@@ -96,6 +96,7 @@ class FlakePage:
         self._disp = {}               # 畫布用的縮小版：path → (縮小的照片, 倍率)
         self._loading = set()         # 背景讀取中的照片
         self._as_job = None
+        self._save_gen = 0            # 存檔 / 放棄修改時加一：背景還沒寫完的暫存就不寫了
         self.photo_i = 0
         self.sel = None               # ("array", id) / ("flake", id) / ("lead", key) / ("free", id)
         self.multi = []               # Shift 多選的陣列
@@ -713,6 +714,7 @@ class FlakePage:
             self._as_job = self.app.root.after(AUTOSAVE_MS, self._autosave)
 
     def _cancel_autosave(self):
+        self._save_gen += 1
         if self._as_job is not None:
             try:
                 self.app.root.after_cancel(self._as_job)
@@ -737,7 +739,12 @@ class FlakePage:
                 return autosave.write("flake", payload, meta)
             except OSError:
                 return None
-        self.app.submit(lambda: autosave.write("flake", payload, meta))
+        gen = self._save_gen
+
+        def work():
+            if gen == self._save_gen:                  # 這中間存檔了：不要再寫回去
+                autosave.write("flake", payload, meta)
+        self.app.submit(work)
         return True
 
     def flush(self):
@@ -934,7 +941,7 @@ class FlakePage:
             if isinstance(im, Exception):
                 self.app.status(f"開不了照片：{im}", "error")
                 continue
-            self._keep(p, im)
+            self._keep_img(p, im)
             self.add_photo(p)
 
     def add_photo(self, path):
@@ -964,10 +971,10 @@ class FlakePage:
         if isinstance(im, Exception):
             self.app.status(f"開不了照片：{im}", "error")
             return None
-        self._keep(path, im)
+        self._keep_img(path, im)
         return im
 
-    def _keep(self, path, im):
+    def _keep_img(self, path, im):
         self._imgs[path] = im
         while len(self._imgs) > self.full_keep:
             self._imgs.pop(next(iter(self._imgs)))
@@ -1013,7 +1020,7 @@ class FlakePage:
         for p, im in out:
             self._loading.discard(p)
             if not isinstance(im, Exception) and p not in self._imgs:
-                self._keep(p, im)
+                self._keep_img(p, im)
 
     def photo(self):
         ph = self.d["photos"]
