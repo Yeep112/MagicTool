@@ -1363,7 +1363,7 @@ def _gui_flake(app, root, pump):
     root.update()
     pg = app.pages["Flake"]
     assert app.current is pg and pg.frame.winfo_ismapped(), "切不到 Flake 定位頁"
-    assert not app.paned.winfo_ismapped(), "Flake 定位頁是整頁寬：三欄應該收起來"
+    assert app.full_host.winfo_ismapped() and _shown_at(root, pg.frame) is not None, "Flake 定位頁是整頁寬：要蓋在三欄上面"
     # 1 版圖
     pg.load_template(sc["template"])
     assert len(pg.tips) == 4, f"外圍引線尖端 {len(pg.tips)}"
@@ -1519,6 +1519,24 @@ def _gui_flake(app, root, pump):
     assert os.path.exists(os.path.join(out, "901_selftest_design" + P.EXT))
     d2 = P.load(os.path.join(out, "901_selftest_design" + P.EXT))
     assert len(d2["leads"]) == len(pg.d["leads"]) and d2["photos"][0]["affine"]
+    # 每一步的面板、右邊的屬性欄都不能被切掉（小視窗）
+    from .gui.app import min_window
+    geo = root.geometry()
+    root.geometry("%dx%d" % min_window(root.winfo_screenwidth(), root.winfo_screenheight()))
+    pump(lambda: False, 0.4)
+    for i in range(5):
+        pg.show_step(i)
+        pump(lambda: False, 0.2)
+        _LAYOUT_EXTRA.extend(_layout_audit(pg.frame, f"Flake 第 {i + 1} 步"))
+    for sel in [("array", a["id"]), ("flake", f["id"]), ("lead", key)]:
+        pg.sel = sel
+        pg.fill_props()
+        pump(lambda: False, 0.2)
+        _LAYOUT_EXTRA.extend(_layout_audit(pg.frame, f"Flake 屬性 {sel[0]}"))
+    pg.sel = None
+    pg.fill_props()
+    root.geometry(geo)
+    pump(lambda: False, 0.3)
     # 說明卡片（每一頁）
     for k in HELP:
         win = open_help(app, k)
@@ -1529,6 +1547,8 @@ def _gui_flake(app, root, pump):
     app.segment.select("PPMS")
     root.update()
     assert app.paned.winfo_ismapped() and not app.full_host.winfo_ismapped(), "切回機台頁時三欄沒有回來"
+    assert str(_shown_at(root, app.pages["PPMS"].frames()[1])).startswith(str(app.pages["PPMS"].frames()[1])), \
+        "切回機台頁時還被 Flake 定位頁蓋住"
     return f"{len(res['routes'])} 條路線"
 
 

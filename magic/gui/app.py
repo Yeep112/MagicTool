@@ -334,15 +334,16 @@ class App:
             self.out_btn.configure(text="📂 輸出資料夾")
 
     def _show_full(self, on):
+        """整頁寬的頁面：蓋在三欄上面（三欄不收起來：切回來時不用重新排整個三欄，比較快；
+        蓋住的時候三欄裡面是空的，Windows 也不會多畫）。"""
         if on == self._full_shown:
             return
         self._full_shown = on
         if on:
-            self.paned.pack_forget()
-            self.full_host.pack(fill="both", expand=True)
+            self.full_host.place(in_=self.paned, x=0, y=0, relwidth=1, relheight=1)
+            self.full_host.lift()
         else:
-            self.full_host.pack_forget()
-            self.paned.pack(fill="both", expand=True)
+            self.full_host.place_forget()
 
     def page(self, key):
         p = self.pages.get(key)

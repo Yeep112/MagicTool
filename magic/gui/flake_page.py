@@ -275,7 +275,8 @@ class FlakePage:
         self.photo_cb.bind("<<ComboboxSelected>>", lambda e: self.pick_photo(self.photo_cb.current()))
         self._hint(f, "可以加好幾張（例如高倍率描 flake、低倍率找外面的 flake），每張各自對位。")
         self._sec(f, "三個對位點（你自己決定是哪三個）")
-        self._hint(f, "按「點選」→ 在照片上點 marker（左上角有放大鏡）→ 輸入它在設計圖上的座標（µm，到 1 nm）。")
+        self._hint(f, "按「在照片上點選」→ 點 marker（左上角有放大鏡）→ 輸入它在設計圖上的座標（µm，到 1 nm），"
+                      "或按「從設計圖」直接在範本上點那個 marker。")
         self.pt_rows = []
         for i in range(4):
             box = tk.Frame(f, bg=T.SUBTLE if i < 3 else T.CARD, padx=6, pady=4)
@@ -286,10 +287,12 @@ class FlakePage:
                      font=T.font(9, "bold")).pack(side="left")
             pxl = tk.Label(top, text="未點選", bg=box.cget("bg"), fg=T.FAINT, font=T.font(8))
             pxl.pack(side="left", padx=6)
-            ttk.Button(top, text="點選", style=f"{KEY}.Small.TButton",
-                       command=lambda i=i: self.start_mode("pt", i)).pack(side="right")
-            ttk.Button(top, text="從設計圖", style=f"{KEY}.Small.TButton",
-                       command=lambda i=i: self.start_mode("pick_um", i)).pack(side="right", padx=2)
+            br = WrapRow(box, bg=box.cget("bg"), padx=4)
+            br.pack(fill="x", pady=(2, 0))
+            br.add(ttk.Button(br, text="📍 在照片上點選", style=f"{KEY}.Small.TButton",
+                              command=lambda i=i: self.start_mode("pt", i)))
+            br.add(ttk.Button(br, text="從設計圖", style=f"{KEY}.Small.TButton",
+                              command=lambda i=i: self.start_mode("pick_um", i)))
             vx, vy = tk.StringVar(), tk.StringVar()
             r2 = tk.Frame(box, bg=box.cget("bg"))
             r2.pack(fill="x", pady=(2, 0))
@@ -640,6 +643,13 @@ class FlakePage:
         self._paint_steps()
         if redraw:
             self.canvas.redraw_soon()
+        if self.sel is None and self.drag is None and getattr(self, "_props_job", None) is None:
+            self._props_job = self.app.root.after_idle(self._refresh_summary)
+
+    def _refresh_summary(self):
+        self._props_job = None
+        if self.sel is None:
+            self.fill_props()
 
     # ================================================================== 復原
     def snapshot(self):
@@ -2256,6 +2266,7 @@ class FlakePage:
         names = [self.layers.label(e) for e in els]
         lv = tk.StringVar(value=self.layers.label(self.layers.find(a["layer"][0], a["layer"][1]) or
                                                   {"layer": a["layer"][0], "datatype": a["layer"][1], "name": a["layer"][2] if len(a["layer"]) > 2 else ""}))
+        self._keep = [lv]                               # 區域變數的 StringVar 被回收的話，下拉選單會變空白
         cb = ttk.Combobox(r, textvariable=lv, values=names, state="readonly", width=12)
         cb.pack(side="left")
         cb.bind("<<ComboboxSelected>>", lambda e: self._set_array_layer(els[cb.current()]))
@@ -2263,12 +2274,12 @@ class FlakePage:
         ttk.Checkbutton(host, text="🔒 保持等寬等距", variable=self.uni_var, style=f"{KEY}.TCheckbutton",
                         command=self._toggle_uniform).pack(anchor="w", pady=(4, 0))
         self.anchor_var = tk.StringVar(value=a.get("anchor", "inner"))
-        r2 = tk.Frame(host, bg=T.CARD)
+        r2 = WrapRow(host, bg=T.CARD, padx=4)
         r2.pack(fill="x")
-        tk.Label(r2, text="陣列線在", bg=T.CARD, font=T.font(9)).pack(side="left")
+        r2.add(tk.Label(r2, text="陣列線在", bg=T.CARD, font=T.font(9)))
         for val, t in (("inner", "flake 上（往外伸）"), ("outer", "外面（往內伸）")):
-            ttk.Radiobutton(r2, text=t, value=val, variable=self.anchor_var, style=f"{KEY}.TRadiobutton",
-                            command=self._apply_array_fields).pack(side="left", padx=2)
+            r2.add(ttk.Radiobutton(r2, text=t, value=val, variable=self.anchor_var, style=f"{KEY}.TRadiobutton",
+                                   command=self._apply_array_fields))
         rb = WrapRow(host, bg=T.CARD, padx=4)
         rb.pack(fill="x", pady=(6, 2))
         rb.add(ttk.Button(rb, text="✂ 裁到 flake 邊緣", style=f"{KEY}.Ghost.TButton", command=self.trim_selected))
@@ -2525,6 +2536,7 @@ class FlakePage:
         els = self.layers.electrode_layers()
         names = [self.layers.label(e) for e in els]
         lv = tk.StringVar(value=self.layers.label(self.layers.find(g["layer"][0], g["layer"][1]) or els[0]) if els else "")
+        self._keep = [lv]
         cb = ttk.Combobox(host, textvariable=lv, values=names, state="readonly")
         cb.pack(fill="x")
 
