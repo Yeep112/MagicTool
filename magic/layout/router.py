@@ -28,7 +28,7 @@ DEFAULTS = {
     "approach": 12.0,      # 進入 U 形前要直走的長度 µm
     "escape": 4.0,         # 從 contact 外端先直直出去多長 µm
     "res": 1.0,            # 障礙物點陣的解析度 µm
-    "max_nodes": 250000,
+    "max_nodes": 150000,
 }
 
 

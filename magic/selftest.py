@@ -1340,8 +1340,8 @@ def _gui_layout(app, root, pump):
     return out
 
 
-class _Ev:
-    """假的滑鼠事件（給畫布的點選 / 拖曳用）。"""
+class _MouseEv:
+    """假的滑鼠事件（給 Flake 定位畫布的點選 / 拖曳用）。"""
 
     def __init__(self, x=0, y=0, state=0):
         self.x, self.y, self.state = x, y, state
@@ -1419,7 +1419,9 @@ def _gui_flake(app, root, pump):
     assert not any(x["role"] == "other" for x in pg.d["flakes"]), "復原沒有拿掉自動找到的 flake"
     pg.redo()
     assert any(x["role"] == "other" for x in pg.d["flakes"]) and len(pg.undo_stack) == n_undo
-    _audit_window(FD.LayerDialog(pg), "Flake：圖層表", root)
+    ld = FD.LayerDialog(pg)
+    _audit_window(ld, "Flake：圖層表", root)
+    ld.destroy()
     # 4 電極
     pg.show_step(3)
     a = pg.add_array(n=3, w=1.0, s=2.0, angle=0.0)
@@ -1442,10 +1444,10 @@ def _gui_flake(app, root, pump):
     s0, e0 = E.segment(a, 1)
     mid = (s0 + e0) / 2
     u, v = pg.canvas.w2s(*mid)
-    pg._click(_Ev(u, v), *mid)
+    pg._click(_MouseEv(u, v), *mid)
     assert pg.sel == ("array", a["id"]), pg.sel
-    pg._drag(_Ev(u + 60, v), mid[0] + 5.0, mid[1])
-    pg._release(_Ev(u + 60, v), mid[0] + 5.0, mid[1])
+    pg._drag(_MouseEv(u + 60, v), mid[0] + 5.0, mid[1])
+    pg._release(_MouseEv(u + 60, v), mid[0] + 5.0, mid[1])
     assert abs(a["cx"] - (cx0 + 5.0)) < 1e-6, (a["cx"], cx0)
     pg.undo()
     a = pg.array(a["id"])
@@ -1455,12 +1457,12 @@ def _gui_flake(app, root, pump):
     # 旋轉把手
     h = E.handles(a)
     u, v = pg.canvas.w2s(*h["rotate"])
-    pg._click(_Ev(u, v), *h["rotate"])
+    pg._click(_MouseEv(u, v), *h["rotate"])
     c_ = np.array([a["cx"], a["cy"]])
     r_ = np.linalg.norm(h["rotate"] - c_)
     tgt = c_ + r_ * np.array([np.cos(np.radians(-90 + 30)), np.sin(np.radians(-90 + 30))])
-    pg._drag(_Ev(u + 30, v), *tgt)
-    pg._release(_Ev(u + 30, v), *tgt)
+    pg._drag(_MouseEv(u + 30, v), *tgt)
+    pg._release(_MouseEv(u + 30, v), *tgt)
     assert abs(a["angle"] - 30) < 0.2, a["angle"]
     pg.undo()
     a = pg.array(a["id"])
@@ -1499,9 +1501,9 @@ def _gui_flake(app, root, pump):
     if hs:
         hh = hs[0]
         u, v = pg.canvas.w2s(hh[2], hh[3])
-        pg._click(_Ev(u, v), hh[2], hh[3])
-        pg._drag(_Ev(u + 10, v), hh[2] + 1.0, hh[3])
-        pg._release(_Ev(u + 10, v), hh[2] + 1.0, hh[3])
+        pg._click(_MouseEv(u, v), hh[2], hh[3])
+        pg._drag(_MouseEv(u + 10, v), hh[2] + 1.0, hh[3])
+        pg._release(_MouseEv(u + 10, v), hh[2] + 1.0, hh[3])
         assert abs(pg.d["leads"][key]["pts"][hh[1][1]][0] - (hh[2] + 1.0)) < 1e-6
     # 5 匯出
     pg.show_step(4)
