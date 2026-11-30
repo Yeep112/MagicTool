@@ -1,0 +1,420 @@
+"""Contact 陣列、樣板（Hall bar / 四點 / 兩點 / 自訂）、往外拉的漸寬引線、U 形接到外圍引線。
+
+Contact 陣列（等寬、等距，可以解鎖個別調整）：
+    cx, cy = 陣列中心（µm，到 1 nm）；angle = 逆時針旋轉（度，和 KLayout 一樣）
+    角度 0：陣列沿 x 排開，每條 contact 從陣列線往 +y 延伸（anchor = inner：陣列線在 flake 上、往外伸出 flake）
+    lengths = 每條的長度（可以各自不同，例如配合 flake 邊緣）
+每條電極匯出時是「一個」多邊形：contact → 漸寬引線 → U 形（不重疊，電子束不會重複曝光）。
+"""
+from __future__ import annotations
+
+import copy
+import math
+import uuid
+
+import numpy as np
+
+from . import geom
+
+DEFAULT_TAPER = {"w1": 7.0, "d1": 60.0, "w2": 12.0, "d2": 200.0}     # 60 µm 外約 7 µm、200 µm 外 12 µm
+DEFAULT_LANDING = {"L": 120.0, "b": 5.0}                             # U 形：沿外圍引線包多長、邊框多寬
+
+
+def new_id(prefix="c"):
+    return prefix + uuid.uuid4().hex[:8]
+
+
+# ---------------------------------------------------------------------------
+# Contact 陣列
+# ---------------------------------------------------------------------------
+def make_array(n=4, w=1.0, s=2.0, L=6.0, angle=0.0, cx=0.0, cy=0.0, layer=(11, 11, "LC"), anchor="inner",
+               overhang=1.0, group=""):
+    a = {"id": new_id("a"), "n": int(n), "w": float(w), "s": float(s), "L": float(L), "angle": float(angle),
+         "cx": float(cx), "cy": float(cy), "layer": list(layer), "anchor": anchor, "overhang": float(overhang),
+         "uniform": True, "lengths": [float(L)] * int(n), "widths": None, "offsets": None, "group": group,
+         "names": None}
+    return a
+
+
+def _rot(deg):
+    t = math.radians(deg)
+    return np.array([math.cos(t), math.sin(t)]), np.array([-math.sin(t), math.cos(t)])
+
+
+def axes(a):
+    """(p, d)：p = 陣列排開的方向，d = contact 延伸的方向（anchor=inner 時是往 flake 外）。"""
+    p, d = _rot(a["angle"])
+    return p, d
+
+
+def widths(a):
+    n = a["n"]
+    if not a.get("uniform", True) and a.get("widths") and len(a["widths"]) == n:
+        return [float(v) for v in a["widths"]]
+    return [float(a["w"])] * n
+
+
+def offsets(a):
+    n = a["n"]
+    if not a.get("uniform", True) and a.get("offsets") and len(a["offsets"]) == n:
+        return [float(v) for v in a["offsets"]]
+    pitch = float(a["w"]) + float(a["s"])
+    return [(i - (n - 1) / 2) * pitch for i in range(n)]
+
+
+def lengths(a):
+    n = a["n"]
+    L = a.get("lengths") or []
+    if len(L) != n:
+        L = (list(L) + [a["L"]] * n)[:n]
+        a["lengths"] = L
+    return [float(v) for v in L]
+
+
+def set_count(a, n):
+    n = max(1, int(n))
+    L = lengths(a)
+    a["lengths"] = (L + [a["L"]] * n)[:n]
+    if a.get("widths"):
+        a["widths"] = (list(a["widths"]) + [a["w"]] * n)[:n]
+    if a.get("offsets"):
+        a["offsets"] = None
+        a["uniform"] = True if not a.get("widths") else a["uniform"]
+    if a.get("names"):
+        a["names"] = (list(a["names"]) + [""] * n)[:n]
+    a["n"] = n
+    return a
+
+
+def unlock(a):
+    """解除「等寬等距」：把目前的寬度、位置寫進每一條，之後可以個別改。"""
+    a["widths"] = widths(a)
+    a["offsets"] = offsets(a)
+    a["uniform"] = False
+    return a
+
+
+def lock(a):
+    a["uniform"] = True
+    a["widths"] = None
+    a["offsets"] = None
+    return a
+
+
+def segment(a, i):
+    """第 i 條 contact 的中心線：(起點, 終點)。起點 = 陣列線上，終點 = 往 d 方向 L_i。"""
+    p, d = axes(a)
+    c = np.array([a["cx"], a["cy"]], float)
+    base = c + p * offsets(a)[i]
+    L = lengths(a)[i]
+    if a.get("anchor", "inner") == "outer":
+        return base + d * L, base         # 外側對齊：陣列線在外面，contact 往 -d 伸進 flake；起點在 flake 上
+    return base, base + d * L
+
+
+def contact_poly(a, i):
+    p, d = axes(a)
+    s, e = segment(a, i)
+    h = widths(a)[i] / 2
+    return geom.snap(np.array([s - p * h, e - p * h, e + p * h, s + p * h]))
+
+
+def contact_polys(a):
+    return [contact_poly(a, i) for i in range(a["n"])]
+
+
+def outer_end(a, i):
+    """(點, 方向)：引線從這裡接出去。"""
+    s, e = segment(a, i)
+    v = e - s
+    L = float(np.linalg.norm(v)) or 1.0
+    return e, v / L
+
+
+def trim_to_flake(a, flake_pts, overhang=None, which=None):
+    """每條 contact 的長度 = 從陣列線到 flake 邊緣的距離 + 超出量。回傳改了幾條。"""
+    if flake_pts is None or len(flake_pts) < 3:
+        return 0
+    ov = float(a.get("overhang", 1.0) if overhang is None else overhang)
+    p, d = axes(a)
+    c = np.array([a["cx"], a["cy"]], float)
+    L = lengths(a)
+    n_ok = 0
+    outer = a.get("anchor", "inner") == "outer"
+    for i in range(a["n"]):
+        if which is not None and i not in which:
+            continue
+        base = c + p * offsets(a)[i]
+        if outer:
+            hits = geom.ray_hit(flake_pts, base, -d)      # 從外面往 flake 打：第一次碰到邊緣
+            if hits:
+                L[i] = round(hits[0] + ov, 3)
+                n_ok += 1
+            continue
+        inside = bool(geom.inside(flake_pts, base[0], base[1]))
+        hits = geom.ray_hit(flake_pts, base, d)
+        if inside and hits:
+            L[i] = round(hits[0] + ov, 3)
+            n_ok += 1
+        elif not inside and len(hits) >= 2:
+            L[i] = round(hits[1] + ov, 3)                # 起點在外面：穿過 flake 到另一邊
+            n_ok += 1
+    a["lengths"] = L
+    return n_ok
+
+
+def array_bbox(a):
+    return geom.bbox_union([geom.bbox(p) for p in contact_polys(a)])
+
+
+def handles(a):
+    """編輯用的把手：center、rotate（旋轉）、ends（每條的外端）。"""
+    p, d = axes(a)
+    c = np.array([a["cx"], a["cy"]], float)
+    ends = [segment(a, i)[1] for i in range(a["n"])]
+    span = max(abs(o) for o in offsets(a)) + max(widths(a))
+    rot = c - d * (max(4.0, span * 0.6))
+    return {"center": c, "rotate": rot, "ends": ends}
+
+
+# ---------------------------------------------------------------------------
+# 樣板
+# ---------------------------------------------------------------------------
+TEMPLATES = {
+    "hall": "Hall bar",
+    "four": "四點",
+    "two": "兩點",
+}
+
+
+def template_arrays(kind, cx=0.0, cy=0.0, angle=0.0, layer=(11, 11, "LC"), **p):
+    """樣板 → [contact 陣列]（全部繞 (cx, cy) 一起旋轉 angle）。"""
+    w = float(p.get("w", 1.0))
+    if kind == "two":
+        arrs = [make_array(2, p.get("w", 2.0), p.get("gap", 3.0), p.get("L", 6.0), 0, 0, 0, layer, group="兩點")]
+    elif kind == "four":
+        arrs = [make_array(4, w, p.get("s", 2.0), p.get("L", 6.0), 0, 0, 0, layer, group="四點")]
+    elif kind == "hall":
+        n = int(p.get("probes", 2))                    # 每邊幾條電壓探針
+        s = float(p.get("s", 3.0))                     # 探針之間的間距
+        Lc = float(p.get("channel", 8.0))              # 通道長（source 到 drain）
+        Wc = float(p.get("width", 3.0))                # 通道寬
+        L = float(p.get("L", 5.0))
+        top = make_array(n, w, s, L, 0, 0, Wc / 2 - 0.5, layer, group="Hall bar")
+        bot = make_array(n, w, s, L, 180, 0, -Wc / 2 + 0.5, layer, group="Hall bar")
+        sd_w = float(p.get("sd_w", max(w, Wc * 0.8)))
+        left = make_array(1, sd_w, 0, L, 90, -Lc / 2 + 0.5, 0, layer, group="Hall bar")
+        right = make_array(1, sd_w, 0, L, -90, Lc / 2 - 0.5, 0, layer, group="Hall bar")
+        arrs = [left, top, right, bot]
+    else:
+        raise ValueError(kind)
+    return place_group(arrs, cx, cy, angle)
+
+
+def place_group(arrs, cx, cy, angle, origin=(0.0, 0.0)):
+    """把一組陣列（以 origin 為中心）旋轉 angle、移到 (cx, cy)。"""
+    out = []
+    for a in arrs:
+        b = copy.deepcopy(a)
+        b["id"] = new_id("a")
+        q = geom.rotate([[a["cx"] - origin[0], a["cy"] - origin[1]]], angle)[0]
+        b["cx"], b["cy"] = round(float(q[0] + cx), 3), round(float(q[1] + cy), 3)
+        b["angle"] = (a["angle"] + angle) % 360
+        out.append(b)
+    return out
+
+
+def group_center(arrs):
+    if not arrs:
+        return (0.0, 0.0)
+    c = np.mean([[a["cx"], a["cy"]] for a in arrs], axis=0)
+    return float(c[0]), float(c[1])
+
+
+def to_template(arrs, name):
+    """目前選的陣列 → 自訂樣板（以它們的中心為原點）。"""
+    cx, cy = group_center(arrs)
+    items = []
+    for a in arrs:
+        b = copy.deepcopy(a)
+        b["cx"], b["cy"] = round(a["cx"] - cx, 3), round(a["cy"] - cy, 3)
+        b.pop("id", None)
+        items.append(b)
+    return {"name": name, "arrays": items, "version": 1}
+
+
+def from_template(t, cx, cy, angle=0.0, layer=None):
+    arrs = []
+    for a in t.get("arrays", []):
+        b = copy.deepcopy(a)
+        b.setdefault("id", new_id("a"))
+        if layer is not None:
+            b["layer"] = list(layer)
+        for k, v in make_array().items():
+            b.setdefault(k, v)
+        arrs.append(b)
+    return place_group(arrs, cx, cy, angle)
+
+
+# ---------------------------------------------------------------------------
+# 外圍引線的尖端（範本 1/1 的大多邊形）與 U 形
+# ---------------------------------------------------------------------------
+def find_tips(shapes, center, min_size=100.0, max_tip=80.0, layer=(1, 1)):
+    """範本裡往外接到 pad 的引線：每個大多邊形離中心最近的那條短邊 = 尖端。"""
+    c = np.asarray(center, float)
+    tips = []
+    for k, s in enumerate(shapes):
+        if (s.layer, s.datatype) != tuple(layer) or len(s.pts) < 4:
+            continue
+        a = geom.arr(s.pts)
+        if max(np.ptp(a, axis=0)) < min_size:
+            continue
+        d = np.linalg.norm(a - c, axis=1)
+        order = np.argsort(d)
+        i, j = int(order[0]), int(order[1])
+        P, Q = a[i], a[j]
+        w = float(np.linalg.norm(P - Q))
+        if w > max_tip or w < 1:
+            continue
+        n = len(a)
+
+        def out_dir(idx, other):
+            cand = [a[(idx - 1) % n], a[(idx + 1) % n]]
+            nb = max(cand, key=lambda v: np.linalg.norm(v - a[other]) if not np.allclose(v, a[other]) else -1)
+            v = nb - a[idx]
+            return v / (np.linalg.norm(v) or 1)
+        uP, uQ = out_dir(i, j), out_dir(j, i)
+        mid = (P + Q) / 2
+        t = (Q - P) / w
+        nrm = np.array([-t[1], t[0]])
+        cen = np.array(geom.centroid(a))
+        if (cen - mid) @ nrm < 0:
+            nrm = -nrm                       # axis：從尖端指向引線裡面
+        # 讓 P 在 axis 的左邊、Q 在右邊（逆時針）
+        if nrm[0] * (P - mid)[1] - nrm[1] * (P - mid)[0] < 0:
+            P, Q, uP, uQ = Q, P, uQ, uP
+        ang = math.degrees(math.atan2(*(mid - c)[::-1]))
+        tips.append({"id": f"t{k}", "shape": k, "P": P.tolist(), "Q": Q.tolist(), "uP": uP.tolist(),
+                     "uQ": uQ.tolist(), "mid": mid.tolist(), "axis": nrm.tolist(), "width": w, "angle": ang})
+    tips.sort(key=lambda t: t["angle"])
+    return tips
+
+
+def _line_x(p1, d1, p2, d2):
+    """兩條直線（點 + 方向）的交點。"""
+    A = np.array([d1, -np.asarray(d2)]).T
+    if abs(np.linalg.det(A)) < 1e-12:
+        return np.asarray(p1, float)
+    t = np.linalg.solve(A, np.asarray(p2, float) - np.asarray(p1, float))
+    return np.asarray(p1, float) + t[0] * np.asarray(d1, float)
+
+
+def landing(tip, L=None, b=None):
+    """U 形（8 點）：底邊跨在尖端上、兩臂沿著引線兩側的邊（跨在邊上），長 L、寬 b。
+    回傳 (多邊形, 底邊外側中點, 接近方向)。"""
+    L = float(DEFAULT_LANDING["L"] if L is None else L)
+    b = float(DEFAULT_LANDING["b"] if b is None else b)
+    h = b / 2
+    P, Q = np.array(tip["P"]), np.array(tip["Q"])
+    uP, uQ = np.array(tip["uP"]), np.array(tip["uQ"])
+    ax = np.array(tip["axis"])
+    t = (Q - P) / (np.linalg.norm(Q - P) or 1)
+    # 每條邊往外（離開引線）的法向量
+    nP = np.array([-uP[1], uP[0]])
+    if nP @ (P - Q) < 0:
+        nP = -nP
+    nQ = np.array([-uQ[1], uQ[0]])
+    if nQ @ (Q - P) < 0:
+        nQ = -nQ
+    nB = -ax                                         # 底邊往外（朝 flake）
+    # 外側線、內側線
+    lo, li = (P + nP * h, uP), (P - nP * h, uP)      # 左臂
+    ro, ri = (Q + nQ * h, uQ), (Q - nQ * h, uQ)      # 右臂
+    bo, bi = (P + nB * h, t), (P - nB * h, t)        # 底
+    pts = [li[0] + li[1] * L,
+           _line_x(*li, *bi), _line_x(*bi, *ri),
+           ri[0] + ri[1] * L,
+           ro[0] + ro[1] * L,
+           _line_x(*ro, *bo), _line_x(*bo, *lo),
+           lo[0] + lo[1] * L]
+    entry = (_line_x(*bo, *lo) + _line_x(*ro, *bo)) / 2
+    return geom.snap(np.array(pts)), entry, ax
+
+
+# ---------------------------------------------------------------------------
+# 引線：中心線 + 漸寬 → 一個多邊形（含 contact 與 U 形）
+# ---------------------------------------------------------------------------
+def width_at(s, w0, taper=None):
+    t = dict(DEFAULT_TAPER, **(taper or {}))
+    w1, d1, w2, d2 = float(t["w1"]), float(t["d1"]), float(t["w2"]), float(t["d2"])
+    if s <= 0:
+        return w0
+    if s <= d1:
+        return w0 + (w1 - w0) * s / max(d1, 1e-9)
+    if s <= d2:
+        return w1 + (w2 - w1) * (s - d1) / max(d2 - d1, 1e-9)
+    return w2
+
+
+def _resample(pts, marks):
+    """在中心線上 arc length = marks 的位置插入點（讓漸寬的轉折剛好在點上）。"""
+    p = [np.asarray(pts[0], float)]
+    s_list = [0.0]
+    s = 0.0
+    for k in range(1, len(pts)):
+        a, b = np.asarray(pts[k - 1], float), np.asarray(pts[k], float)
+        L = float(np.linalg.norm(b - a))
+        for m in marks:
+            if s < m < s + L - 1e-9:
+                p.append(a + (b - a) * (m - s) / L)
+                s_list.append(m)
+        s += L
+        p.append(b)
+        s_list.append(s)
+    return np.array(p), np.array(s_list)
+
+
+def electrode_poly(contact_seg, w0, route, taper=None, land=None, end_max=None):
+    """contact_seg = (內端, 外端)；route = 外端之後的中心線點（最後一點 = U 形底邊外側中點）；
+    land = landing() 的結果（沒有 → 引線直接結束）。回傳一個多邊形。"""
+    s0, e0 = np.asarray(contact_seg[0], float), np.asarray(contact_seg[1], float)
+    route = [np.asarray(q, float) for q in (route or [])]
+    if not route:
+        h = w0 / 2
+        v = e0 - s0
+        v = v / (np.linalg.norm(v) or 1)
+        n = np.array([-v[1], v[0]])
+        return geom.snap(np.array([s0 - n * h, e0 - n * h, e0 + n * h, s0 + n * h]))
+    t = dict(DEFAULT_TAPER, **(taper or {}))
+    pts, s = _resample([e0] + route, [t["d1"], t["d2"]])
+    w = np.array([width_at(v, w0, t) for v in s])
+    if end_max:
+        w = np.minimum(w, end_max)
+    w[0] = w0
+    center, widths = _dedupe_line(np.vstack([s0, pts]), np.r_[w0, w])
+    poly = geom.offset_polyline(center, widths)
+    if land is None:
+        return geom.snap(poly)
+    U, entry, ax = land
+    n = len(center)
+    left, right = poly[:n], poly[n:][::-1]          # 左邊（沿前進方向）由頭到尾、右邊由頭到尾
+    # U 形 8 點：0 左臂內遠端、1 左內角、2 右內角、3 右臂內遠端、4 右臂外遠端、5 右外角、6 左外角、7 左臂外遠端
+    # 前進方向 = ax；左邊對應 U 的左側（P 那邊）
+    out = list(left[:-1]) + [left[-1]]
+    out += [U[6], U[7], U[0], U[1], U[2], U[3], U[4], U[5]]
+    out += [right[-1]] + list(right[:-1][::-1])
+    return geom.snap(geom.dedupe(np.array(out)))
+
+
+def _dedupe_line(pts, w, eps=1e-6):
+    keep = [0]
+    for i in range(1, len(pts)):
+        if np.linalg.norm(pts[i] - pts[keep[-1]]) > eps:
+            keep.append(i)
+    return pts[keep], np.asarray(w)[keep]
+
+
+def default_route(contact_end, direction, length=20.0):
+    """還沒有繞線時：從 contact 外端直直往外拉一段。"""
+    e = np.asarray(contact_end, float)
+    return [e + np.asarray(direction, float) * length]
