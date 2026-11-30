@@ -8,6 +8,7 @@ on:
     branches: [pending, check, "claude/**"]
   workflow_dispatch:
   # 沒有 pull_request：pending → main 的 PR 頁面會直接顯示 pending 那一版 push 時跑的結果（不重複跑）
+  workflow_call:          # 每週測試（weekly.yml）會呼叫這一份
 
 concurrency:
   group: test-${{ github.ref }}
@@ -62,6 +63,10 @@ jobs:
 
       - name: 安裝套件
         run: python -m pip install --upgrade pip numpy scipy pandas matplotlib openpyxl pytest
+
+      - name: 套件版本（每週測試沒過時，看是哪個套件出了新版）
+        shell: bash
+        run: python -m pip list 2>/dev/null | grep -iE "^(numpy|scipy|pandas|matplotlib|openpyxl|pillow|contourpy|pytest) " || true
 
       - name: Linux 顯示環境
         if: runner.os == 'Linux'

@@ -1,0 +1,47 @@
+# 每週測試：每週一早上（台灣時間 02:17）用最新版的套件把 main 完整測一次（和平常的雲端測試一樣六台）。
+# numpy、scipy、matplotlib… 出新版時，就算程式沒改，同事的電腦也可能壞掉，這樣可以提早發現。
+# 沒通過 → 在 GitHub 開一個 issue（GitHub 會寄信、App 會通知你）；之後的每週測試通過 → 自動關掉。
+# 想馬上跑一次：GitHub → Actions → 每週測試 → Run workflow。
+name: 每週測試
+
+on:
+  schedule:
+    - cron: "17 18 * * 0"
+  workflow_dispatch:
+
+jobs:
+  test:
+    uses: ./.github/workflows/test.yml
+
+  report:
+    name: 每週測試通知
+    needs: test
+    if: always()
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - name: 開 issue 或關掉
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RESULT: ${{ needs.test.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          TITLE="每週測試沒有通過（用最新版的套件）"
+          NUM=$(gh issue list --state open --search "in:title 每週測試沒有通過" --json number,title \
+                --jq "map(select(.title == \"$TITLE\")) | .[0].number // empty")
+          if [ "$RESULT" = "success" ]; then
+            if [ -n "$NUM" ]; then
+              gh issue comment "$NUM" --body "$(date -u +%F) 的每週測試通過了，自動關掉。$RUN_URL"
+              gh issue close "$NUM"
+            fi
+            echo "每週測試全部通過"
+          else
+            BODY="$(date -u +%F) 用最新版的套件測 main，結果：$RESULT（程式沒有改，可能是某個套件出了新版）。
+
+          詳細：$RUN_URL
+          點進沒通過的那一台，「套件版本」那一步可以看到這次用的版本。
+          把這個網址貼給 Claude 就可以修正；同事的電腦更新套件後可能也會遇到同樣的問題。"
+            if [ -n "$NUM" ]; then gh issue comment "$NUM" --body "$BODY"; else gh issue create --title "$TITLE" --body "$BODY"; fi
+          fi
