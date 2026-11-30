@@ -360,3 +360,8 @@ notebook 清除輸出、自動更新流程、錯誤回報打包，以及軟體�
 - 會在桌面產生 `MagicTool_錯誤回報_v版本_日期.zip`（路徑也會複製好），傳給維護軟體的人就可以。
 - 內容：error.log、crash.log、app.log（各最後 2 MB）、環境（版本、Python、套件、系統）、設定檔（Google Sheet 網址與金鑰路徑已遮掉）；
   **不包含**量測資料、蝕刻紀錄、金鑰。
+
+## 授權
+
+MIT License（全文見 [LICENSE](LICENSE)），Copyright (c) 2026 Cheng-Yuan Huang。
+任何人都可以使用、修改、散布（包含商業用途），只要保留版權聲明與授權文字；軟體不提供任何保證。

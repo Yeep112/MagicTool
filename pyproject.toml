@@ -7,6 +7,8 @@ name = "magictool"
 dynamic = ["version"]                      # 版本號只寫在 release.json（magic.__version__ 從那裡讀）
 description = "Magic Tool：PPMS、SQUID、Raman、Etching 實驗分析（介面 + Jupyter 共用）"
 requires-python = ">=3.9"
+license = { text = "MIT" }                 # 授權全文在 LICENSE
+authors = [{ name = "Cheng-Yuan Huang" }]
 dependencies = [
     "numpy",
     "scipy",
