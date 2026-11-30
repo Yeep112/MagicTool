@@ -1419,6 +1419,7 @@ def _gui_guide(app, root, pump):
     """v0.12 提示：按鈕說明、下一步提示列、🔎 我想要…、▶ 帶我走一次、新功能、舊電腦模式。"""
     from .core import machine
     from .gui import guide, guidebar, tips
+    from .gui.theme import px as T_px
     if os.environ.get("MAGIC_OLD_PC"):                   # 雲端的「舊電腦」那一台：真的限制成 1 顆 CPU
         inf = machine.info()
         assert inf["cpu"] == 1, inf
@@ -1473,7 +1474,18 @@ def _gui_guide(app, root, pump):
     gb._fit()
     root.update()
     _LAYOUT_EXTRA.extend(_layout_audit(gb, "提示列（最小視窗）"))
-    assert not gb.dots.winfo_manager() and gb.find_btn.cget("text") == "🔎", (gb.dots.winfo_manager(), gb.find_btn.cget("text"))
+    assert gb.hint.winfo_width() >= gb.hint.winfo_reqwidth() - 1, (gb.hint.winfo_width(), gb.hint.winfo_reqwidth())
+    assert all(w.winfo_ismapped() for w in (gb.badge, gb.find_btn, gb.tour_btn, gb.close_btn)), "提示列的按鈕被擠掉了"
+    gb._compact = None
+    old_w = gb.inner.winfo_width
+    gb.inner.winfo_width = lambda: T_px(700)          # 再窄一點（例如介面縮放 150% 的小螢幕）：按鈕只留圖示、步驟收起來
+    try:
+        gb._fit()
+    finally:
+        gb.inner.winfo_width = old_w
+    assert gb.find_btn.cget("text") == "🔎" and not gb.dots.winfo_manager(), (gb.find_btn.cget("text"), gb.dots.winfo_manager())
+    gb._compact = None
+    gb._fit()
     root.geometry(geo)
     pump(lambda: False, 0.4)
     # ---- 🔎 我想要…
