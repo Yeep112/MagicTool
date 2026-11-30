@@ -2790,6 +2790,12 @@ def _gui_03(app, root, pump, ep):
         assert app.pend_bar.winfo_ismapped(), "待發佈提示列沒有出現"
         assert "v9.9.9" in app.pend_title.cget("text") and "全部通過" in app.pend_title.cget("text")
         assert "共 4 項" in app.pend_sub.cget("text") and str(app.pend_btn.cget("state")) == "normal"
+        app._no_browser = True
+        assert app.open_pending_review().endswith("/actions"), "沒有 PR 時應該開測試進度頁"
+        app._on_pending_info({**info, "ci": ("success", "全部通過"), "pr": {"url": "https://github.com/o/r/pull/3"}})
+        root.update()
+        assert app.open_pending_review() == "https://github.com/o/r/pull/3"
+        _LAYOUT_EXTRA.extend(_layout_audit(app.pend_bar, "待發佈提示列"))
         app._on_pending_info({**info, "ci": ("failure", "沒有通過：Mac")})
         root.update()
         assert str(app.pend_btn.cget("state")) == "disabled", "雲端測試沒過時不能按收更新"

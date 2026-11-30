@@ -6,7 +6,7 @@ name: 測試
 on:
   push:
     branches: [pending, check, "claude/**"]
-  pull_request:
+  pull_request:          # 只測別人（fork）送來的；pending → main 的 PR 直接顯示上面 push 的結果，不重複跑
   workflow_dispatch:
 
 concurrency:
@@ -16,6 +16,7 @@ concurrency:
 jobs:
   test:
     name: ${{ matrix.label }}
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     strategy:
       fail-fast: false
       matrix:
@@ -26,9 +27,20 @@ jobs:
           - os: macos-latest
             label: Mac
             python: "3.12"
+          # 你的筆電有開螢幕縮放（125%、150%）：字和元件都會放大，排版要另外看一次。
+          # 三種縮放分成三台同時跑（以前排在同一台一個接一個，Linux 要多等 2 分多鐘）
           - os: ubuntu-latest
             label: Linux
             python: "3.11"
+            dpi: 96
+          - os: ubuntu-latest
+            label: Linux 125%
+            python: "3.11"
+            dpi: 120
+          - os: ubuntu-latest
+            label: Linux 150%
+            python: "3.11"
+            dpi: 144
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     env:
@@ -41,6 +53,8 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: ${{ matrix.python }}
+          cache: pip                          # 記住下載過的套件（numpy、scipy…），不用每次重新下載
+          cache-dependency-path: pyproject.toml
 
       - name: 安裝套件
         run: python -m pip install --upgrade pip numpy scipy pandas matplotlib openpyxl pytest
@@ -50,28 +64,22 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y xvfb python3-tk tk
 
       - name: pytest
+        if: matrix.dpi != 120 && matrix.dpi != 144     # 縮放 125%、150% 那兩台只看視窗排版
         run: python -m pytest -q
 
       - name: 自我測試（含實際開視窗）- Windows / Mac
         if: runner.os != 'Linux'
         run: python -m magic selftest --release
 
-      - name: 自我測試（含實際開視窗）- Linux
+      - name: 自我測試（含實際開視窗）- Linux（螢幕縮放 ${{ matrix.dpi }} dpi）
         if: runner.os == 'Linux'
-        run: xvfb-run -a -s "-screen 0 1920x1080x24" python -m magic selftest --release
-
-      # 你的筆電有開螢幕縮放（125%、150%）：字和元件都會放大，排版要另外看一次
-      - name: 自我測試 - 螢幕縮放 125%
-        if: always() && runner.os == 'Linux'
-        run: xvfb-run -a -s "-screen 0 1920x1080x24 -dpi 120" python -m magic selftest --release
-
-      - name: 自我測試 - 螢幕縮放 150%
-        if: always() && runner.os == 'Linux'
-        run: xvfb-run -a -s "-screen 0 1920x1080x24 -dpi 144" python -m magic selftest --release
+        run: xvfb-run -a -s "-screen 0 1920x1080x24 -dpi ${{ matrix.dpi }}" python -m magic selftest --release
 
       - name: 繁體中文 Windows 編碼（cp950 模擬）
         # 從捷徑直接開 MagicTool.pyw 時沒有 UTF-8 模式，讀寫檔案沒寫 encoding 就會用 cp950。
         # tests/cp950/sitecustomize.py 把預設編碼換成 cp950，再跑一次 pytest 與不開視窗的自我測試。
+        # 只有 Windows 會遇到，所以只在 Windows 跑（Mac 省 40 秒）
+        if: runner.os == 'Windows'
         shell: bash
         env:
           PYTHONUTF8: "0"

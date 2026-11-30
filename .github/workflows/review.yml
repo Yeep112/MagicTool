@@ -1,0 +1,72 @@
+# AI 程式審查：pending → main 的 pull request 開好（或更新）時，Claude 讀這次的修改，
+# 把找到的問題用行內留言貼在 PR 上；沒有問題就留一則總結。審查標準在根目錄的 CLAUDE.md。
+#
+# 同一個 PR 頁面上：「Conversation」看審查意見、「Checks」看 Windows / Mac / Linux 的雲端測試結果。
+# 審查只是建議，不會擋發佈（擋發佈的是雲端測試）；發佈一樣用 收更新.bat。
+#
+# 要先設定一次（見 發佈與更新.md「AI 程式審查」）：安裝 Claude GitHub App，
+# 並在 Settings → Secrets and variables → Actions 加 CLAUDE_CODE_OAUTH_TOKEN（用你的 Claude 訂閱）
+# 或 ANTHROPIC_API_KEY（API 按用量計費）。還沒設定時會自動跳過，不會讓 PR 變紅。
+name: AI 程式審查
+
+on:
+  pull_request:
+    types: [opened, synchronize, ready_for_review, reopened]
+
+concurrency:
+  group: review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    name: AI 程式審查
+    # 只審查同一個 repo 的分支送來的 PR（GitHub 不會把金鑰給 fork 的 PR）
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: read
+      id-token: write
+    steps:
+      - name: 檢查有沒有設定 Claude 的金鑰
+        id: key
+        env:
+          OAUTH: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          API: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          if [ -n "$OAUTH" ]; then echo "kind=oauth" >> "$GITHUB_OUTPUT"
+          elif [ -n "$API" ]; then echo "kind=api" >> "$GITHUB_OUTPUT"
+          else
+            echo "kind=none" >> "$GITHUB_OUTPUT"
+            echo "::notice::還沒有設定 CLAUDE_CODE_OAUTH_TOKEN 或 ANTHROPIC_API_KEY，這次跳過 AI 審查（設定方法見 發佈與更新.md）"
+          fi
+
+      - uses: actions/checkout@v5
+        if: steps.key.outputs.kind != 'none'
+        with:
+          fetch-depth: 1
+
+      # 審查失敗（例如額度用完）也不會讓 PR 變紅：審查是建議，擋發佈的是雲端測試
+      - name: Claude 審查（訂閱）
+        if: steps.key.outputs.kind == 'oauth'
+        continue-on-error: true
+        uses: anthropics/claude-code-action@v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          plugin_marketplaces: "https://github.com/anthropics/claude-code.git"
+          plugins: "code-review@claude-code-plugins"
+          prompt: "/code-review:code-review --comment ${{ github.repository }}/pull/${{ github.event.pull_request.number }}"
+          claude_args: '--allowedTools "mcp__github_inline_comment__create_inline_comment"'
+
+      - name: Claude 審查（API 金鑰）
+        if: steps.key.outputs.kind == 'api'
+        continue-on-error: true
+        uses: anthropics/claude-code-action@v1
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          plugin_marketplaces: "https://github.com/anthropics/claude-code.git"
+          plugins: "code-review@claude-code-plugins"
+          prompt: "/code-review:code-review --comment ${{ github.repository }}/pull/${{ github.event.pull_request.number }}"
+          claude_args: '--allowedTools "mcp__github_inline_comment__create_inline_comment"'

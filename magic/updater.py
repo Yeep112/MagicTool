@@ -617,6 +617,22 @@ def actions_url(repo):
     return f"https://github.com/{repo}/actions"
 
 
+def pending_pr(repo, get_json=None, timeout=10):
+    """pending → main 的 pull request（AI 審查意見和雲端測試結果都在那一頁）→ {number, url, title}；沒有就 None。"""
+    if not repo or "/" not in repo:
+        return None
+    get_json = get_json or (lambda url: _api_json(url, timeout))
+    owner = repo.split("/")[0]
+    try:
+        prs = get_json(f"https://api.github.com/repos/{repo}/pulls?head={owner}:{PENDING_BRANCH}&state=open")
+    except Exception:
+        return None
+    if not isinstance(prs, list) or not prs:
+        return None
+    pr = prs[0]
+    return {"number": pr.get("number"), "url": pr.get("html_url"), "title": pr.get("title", "")}
+
+
 def ci_status(repo, sha, timeout=10):
     """GitHub Actions 雲端測試（真的 Windows / Mac）對這個 commit 的結果。
     回傳 (狀態, 說明)；狀態：success / running / failure / none（沒有測試紀錄）/ error（讀不到）。"""
@@ -664,14 +680,15 @@ def read_receive_result():
         return None
 
 
-def receive(log=print, ask=input, root=None, test=True, ci=ci_status, do_publish=_publish_subprocess):
+def receive(log=print, ask=input, root=None, test=True, ci=ci_status, do_publish=_publish_subprocess, pr_lookup=None):
     """收更新（見 _receive）。結束時把結果寫到設定資料夾的 receive_result.json，
     讓開著的 Magic Tool 知道收完了（成功 → 提示重新開啟）。"""
     root = root or TOOL_ROOT
     t0 = time.time()
     ok = False
     try:
-        ok = _receive(log=log, ask=ask, root=root, test=test, ci=ci, do_publish=do_publish)
+        ok = _receive(log=log, ask=ask, root=root, test=test, ci=ci, do_publish=do_publish,
+                      pr_lookup=pending_pr if pr_lookup is None else pr_lookup)
         return ok
     finally:
         try:
@@ -681,7 +698,7 @@ def receive(log=print, ask=input, root=None, test=True, ci=ci_status, do_publish
             pass
 
 
-def _receive(log=print, ask=input, root=None, test=True, ci=ci_status, do_publish=_publish_subprocess):
+def _receive(log=print, ask=input, root=None, test=True, ci=ci_status, do_publish=_publish_subprocess, pr_lookup=None):
     """收更新：抓 GitHub 上的 pending 分支 → 確認雲端測試（Windows + Mac + Linux）全部通過 → 套用到 main →
     在你的電腦上實際開視窗測流暢度（publish 的發佈前檢查）→ 發佈。任何一步沒過就停下來，資料夾恢復原狀。
     雲端測試沒有通過、還在跑、沒有紀錄、讀不到，一律不發佈。"""
@@ -749,7 +766,10 @@ def _receive(log=print, ask=input, root=None, test=True, ci=ci_status, do_publis
 
     # ---- 雲端測試（真的 Windows + Mac）要先通過 ----
     state, msg = ci(repo, pend)
-    log(f"雲端測試（Windows + Mac）：{msg}")
+    log(f"雲端測試（Windows + Mac + Linux）：{msg}")
+    pr = pr_lookup(repo) if pr_lookup else None
+    if pr and pr.get("url"):
+        log(f"AI 審查意見和測試結果：{pr['url']}")
     if state == "running":
         log(f"→ 測試還沒跑完（通常 5–10 分鐘），等一下再按一次 收更新。進度：{actions_url(repo)}")
         return False
@@ -832,6 +852,7 @@ def pending_info(repo=None, branch=None, timeout=10, get_json=None, ci=None):
     except Exception:
         pass
     info["ci"] = (ci or ci_status)(repo, sha) if sha else ("none", "")
+    info["pr"] = pending_pr(repo, get_json=get_json)
     return info
 
 

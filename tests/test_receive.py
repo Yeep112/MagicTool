@@ -79,7 +79,8 @@ def receive(mine, ci=("success", "全部通過"), publish_ok=True, answer=""):
     from magic import updater
     logs = []
     ok = updater.receive(log=logs.append, ask=lambda q: answer, root=mine,
-                         ci=lambda repo, sha: ci, do_publish=fake_publish(publish_ok))
+                         ci=lambda repo, sha: ci, do_publish=fake_publish(publish_ok),
+                         pr_lookup=lambda repo: {"number": 7, "url": "https://github.com/o/r/pull/7"})
     return ok, "\n".join(logs)
 
 
@@ -94,7 +95,7 @@ def test_success_publishes(repos):
     sha = push_pending(claude)
     ok, log = receive(mine)
     assert ok, log
-    assert "v1.0.1" in log and "新功能" in log
+    assert "v1.0.1" in log and "新功能" in log and "https://github.com/o/r/pull/7" in log
     assert git(origin, "rev-parse", "main") == sha
     assert git(mine, "rev-parse", "HEAD") == sha
     ok, log = receive(mine)                                 # 再按一次：已經發佈過
@@ -277,6 +278,12 @@ def test_pending_info():
         "release.json": {"version": "0.5.5", "notes": ["加快切換", "待發佈提示"]}}), ci=ci)
     assert info["ahead"] == 2 and info["sha"] == "b" and info["version"] == "0.5.5"
     assert info["notes"] == ["加快切換", "待發佈提示"] and info["ci"] == ("success", "全部通過")
+    assert info["pr"] is None                                # 假的 API 沒有 /pulls：沒有 PR 也不會出錯
+    info = updater.pending_info("o/r", "main", get_json=api({
+        "/compare/": {"status": "ahead", "ahead_by": 1, "commits": [{"sha": "b"}]},
+        "release.json": {"version": "0.5.5"},
+        "/pulls?head=o:pending": [{"number": 12, "html_url": "https://github.com/o/r/pull/12", "title": "v0.5.5"}]}), ci=ci)
+    assert info["pr"] == {"number": 12, "url": "https://github.com/o/r/pull/12", "title": "v0.5.5"}
     same = updater.pending_info("o/r", "main", get_json=api({"/compare/": {"status": "identical", "ahead_by": 0}}),
                                 ci=ci)
     assert same is None

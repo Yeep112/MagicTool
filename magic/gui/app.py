@@ -772,9 +772,14 @@ class App:
             self.pend_later.pack(side="right", padx=(4, 12))
             self.pend_btn = ttk.Button(bar, text="📥 收更新", style="Neutral.Accent.TButton", command=self.run_receive)
             self.pend_btn.pack(side="right", padx=4)
+            # AI 審查意見和 Windows / Mac / Linux 的測試結果都在 pending → main 的 PR 頁面（沒有 PR 就開測試進度頁）
+            self.pend_review = ttk.Button(bar, text="🔎 審查與測試", style="Neutral.Small.TButton",
+                                          command=self.open_pending_review)
+            self.pend_review.pack(side="right", padx=4)
             self.pend_bar = bar
         bar = self.pend_bar
         self._pend_sha = info.get("sha")
+        self._pend_pr = (info.get("pr") or {}).get("url")
         for w in (bar, self.pend_icon, self.pend_title, self.pend_sub, *bar.winfo_children()):
             if isinstance(w, (tk.Frame, tk.Label)):
                 w.configure(bg=bg)
@@ -787,17 +792,30 @@ class App:
                   "none": "雲端測試還沒開始（GitHub 排隊中），跑完會自動更新這裡",
                   "failure": "雲端測試沒有通過，先不要收（把訊息貼給 Claude）"}.get(state, msg or "讀不到雲端測試結果")
         self.pend_icon.configure(text={"success": "🚀", "running": "⏳", "failure": "⚠"}.get(state, "📦"))
-        self.pend_title.configure(text=f"有新版本待發佈" + (f"：v{ver}" if ver else "") + f"　（{status}）")
+        wrap = max(self.root.winfo_width() - T.px(460), 360)          # 右邊三個按鈕的寬度先扣掉
+        self.pend_title.configure(text=f"有新版本待發佈" + (f"：v{ver}" if ver else "") + f"　（{status}）",
+                                  wraplength=wrap, justify="left")
         notes = info.get("notes") or []
         sub = "；".join(n if len(n) <= 60 else n[:58] + "…" for n in notes[:3])
         if len(notes) > 3:
             sub += f"；…共 {len(notes)} 項"
-        self.pend_sub.configure(text=sub or f"pending 比 main 多 {info.get('ahead', 0)} 個修改",
-                                wraplength=max(self.root.winfo_width() - T.px(320), 400))
+        self.pend_sub.configure(text=sub or f"pending 比 main 多 {info.get('ahead', 0)} 個修改", wraplength=wrap)
         # 雲端測試全部通過才能按（還在跑、沒有紀錄、沒通過、讀不到：收更新也不會發佈）
         self.pend_btn.configure(state="normal" if state == "success" else "disabled")
         if not bar.winfo_ismapped():
             bar.pack(fill="x", padx=10, pady=(8, 0), before=self.body)
+
+    def open_pending_review(self):
+        import webbrowser
+        from .. import updater as U
+        url = getattr(self, "_pend_pr", None) or U.actions_url(U.read_release().get("repo", ""))
+        if getattr(self, "_no_browser", False):
+            return url
+        try:
+            webbrowser.open(url)
+        except Exception:
+            self.status(f"開不了瀏覽器：{url}", "warn")
+        return url
 
     def _hide_pending(self):
         if self.pend_bar is not None and self.pend_bar.winfo_ismapped():
