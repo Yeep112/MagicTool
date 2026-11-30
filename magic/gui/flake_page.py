@@ -540,7 +540,11 @@ class FlakePage:
             self.layer_tree.heading(c, text=t)
             self.layer_tree.column(c, width=T.px(w), anchor="w", stretch=c == "name")
         self.layer_tree.pack(fill="x")
-        ttk.Button(p, text="▤ 編輯圖層表…", style=f"{KEY}.Small.TButton", command=self.open_layers).pack(anchor="w", pady=(4, 0))
+        lb = ttk.Button(p, text="▤ 編輯圖層表…", style=f"{KEY}.Small.TButton", command=self.open_layers)
+        lb.pack(anchor="w", pady=(4, 0))
+        # 圖層表、按鈕先排在最下面：視窗矮的時候縮的是上面可以捲動的屬性欄，按鈕不會被擠掉
+        for w in (lb, lf, row2):
+            w.pack_configure(side="bottom", before=self.prop_host)
         self.fill_props()
 
     # ================================================================== 步驟
