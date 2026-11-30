@@ -344,9 +344,9 @@ class Schematic(tk.Canvas):
                          font=TH.font(9, "bold" if hi else "normal"), fill=col, tags=tag)
         if hi:
             self.create_rectangle(x - 4, min(y0, y1) - 4, x + 4, max(y0, y1) + 4, outline=col, width=1, dash=(2, 2))
-        self.tag_bind(f"k_{key}", "<Button-1>", lambda e, k=key: self.on_arrow_click and self.on_arrow_click(k))
-        self.tag_bind(f"k_{key}", "<Enter>", lambda e: self.configure(cursor="hand2"))
-        self.tag_bind(f"k_{key}", "<Leave>", lambda e: self.configure(cursor=""))
+        self.tag_bind(f"k_{key}", "<Button-1>", lambda e=None, k=key: self.on_arrow_click and self.on_arrow_click(k))
+        self.tag_bind(f"k_{key}", "<Enter>", lambda e=None: self.configure(cursor="hand2"))
+        self.tag_bind(f"k_{key}", "<Leave>", lambda e=None: self.configure(cursor=""))
 
     def _arrows_before(self, g, T, T_m):
         self._arrow("mat_before", g.flake[0] + 18, g.base, g.y(T), C["mat_edge"], "T（蝕刻前）")

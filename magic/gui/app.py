@@ -96,6 +96,41 @@ def _install_safe_variable_del():
     tk.Variable._magic_safe_del = True
 
 
+def _install_safe_destroy():
+    """元件被刪掉時，把它還沒執行的 after / after_idle 一起取消。
+
+    tkinter 刪元件時會刪掉它註冊的 Tcl 指令，但已經排好的 after 還在；之後如果有新的函式剛好用到同一個記憶體位址，
+    指令名稱一樣（位址 + 函式名稱，例如「…lambda」），那個 after 就會呼叫到不相干的函式（「missing 1 required positional
+    argument: 'e'」）。頁面會常常重建小元件（例如屬性欄），所以統一在這裡處理。"""
+    if getattr(tk.Misc, "_magic_safe_destroy", False):
+        return
+    orig = tk.Misc.destroy
+
+    def destroy(self):
+        cmds = self._tclCommands
+        if cmds:
+            try:
+                pending = self.tk.splitlist(self.tk.call("after", "info"))
+            except tk.TclError:
+                pending = ()
+            if pending:
+                names = set(cmds)
+                for aid in pending:
+                    try:
+                        script = self.tk.splitlist(self.tk.call("after", "info", aid))[0]
+                    except (tk.TclError, IndexError):
+                        continue
+                    if script in names:
+                        try:
+                            self.tk.call("after", "cancel", aid)
+                        except tk.TclError:
+                            pass
+        orig(self)
+
+    tk.Misc.destroy = destroy
+    tk.Misc._magic_safe_destroy = True
+
+
 def drain_variable_trash():
     """在主執行緒刪掉背景執行緒回收的 Tcl 變數。"""
     if not _VAR_TRASH:
@@ -129,6 +164,7 @@ class App:
 
     def __init__(self, root, open_path=None, check_updates=True):
         _install_safe_variable_del()
+        _install_safe_destroy()
         self.root = root
         self.prompts = check_updates                 # 一般使用（不是自我測試）：可以跳出「接上蝕刻紀錄表單」之類的提示
         self._sheet_prompted = False

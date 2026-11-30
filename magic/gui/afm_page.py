@@ -378,7 +378,8 @@ class AfmPage:
             ny, nx = self.z.shape
             return ((nx * 0.05, ny / 2), (nx * 0.95, ny / 2))
         rows = self.mask.sum(axis=1)
-        r = int(np.argmax(rows))
+        cand = np.where(rows >= 0.8 * rows.max())[0]
+        r = int(np.median(cand))                  # flake 中間那一列（不要剛好在邊緣）
         ny, nx = self.z.shape
         return ((nx * 0.03, r + 0.5), (nx * 0.97, r + 0.5))
 
