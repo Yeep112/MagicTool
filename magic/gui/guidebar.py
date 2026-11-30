@@ -1,0 +1,521 @@
+"""上方的「下一步」提示列、🔎 我想要…（功能搜尋）、▶ 帶我走一次（導覽）。
+
+‧ 提示列：每一頁的基本流程（guide.STEPS），做完的打勾，寫出下一步要做什麼；「指給我看」閃一下那個按鈕。
+  每秒看一次狀態（只比對幾個數值，有變才重畫），舊電腦也不會變慢；視窗窄時先收起步驟、按鈕只留圖示，字太長加「…」。
+‧ 功能搜尋（F1 / Ctrl+K）：打幾個字找按鈕、分析、設定，點了直接帶過去閃一下。
+‧ 導覽：用範例資料，一步一步亮起要按的按鈕；你按了（那一步做完了）自動到下一步。
+"""
+from __future__ import annotations
+
+import os
+import tempfile
+import tkinter as tk
+from tkinter import font as tkfont
+from tkinter import ttk
+
+from . import guide
+from . import theme as T
+from . import tips
+from .guide import DIALOG_OPEN, MEAS, PAGE_NAMES, build_index, new_items, search  # noqa: F401
+
+TICK_MS = 1000
+
+
+# ---------------------------------------------------------------------------------------------- 提示列
+class GuideBar(tk.Frame):
+    def __init__(self, app, parent):
+        super().__init__(parent, bg=T.SUBTLE, highlightthickness=1, highlightbackground=T.BORDER)
+        self.app = app
+        self._sig = None
+        self._hint_full = ""
+        self._font = None
+        self._fit_job = None
+        self.key = None
+        inner = tk.Frame(self, bg=T.SUBTLE)
+        inner.pack(fill="x", padx=8, pady=3)
+        self.inner = inner
+        st = "Neutral.Small.TButton"
+        self.close_btn = ttk.Button(inner, text="✕", width=3, style=st, command=self.hide_bar)
+        self.close_btn.pack(side="right", padx=(4, 0))
+        self.find_btn = ttk.Button(inner, text="🔎 我想要…（F1）", style=st, command=app.open_finder)
+        self.find_btn._tip_label = "🔎 我想要…"
+        self.find_btn.pack(side="right", padx=(4, 0))
+        self.tour_btn = ttk.Button(inner, text="▶ 帶我走一次", style=st, command=lambda: app.start_tour())
+        self.tour_btn._tip_label = "▶ 帶我走一次"
+        self.tour_btn.pack(side="right", padx=(4, 0))
+        self.new_btn = ttk.Button(inner, text="🆕", style=st, command=lambda: app.open_finder(new=True))
+        self.dots = tk.Label(inner, text="", bg=T.SUBTLE, fg=T.MUTED, font=T.font(9))
+        self.badge = tk.Label(inner, text="", bg=T.accent("_")["main"], fg="white", font=T.font(9, "bold"), padx=6)
+        self.badge.pack(side="left")
+        self.hint = tk.Label(inner, text="", bg=T.SUBTLE, fg=T.TEXT, font=T.font(9), anchor="w")
+        self.hint.pack(side="left", fill="x", expand=True, padx=(6, 4))
+        self.show_btn = ttk.Button(inner, text="指給我看", style=st, command=self.point)
+        self._compact = None
+        self.bind("<Configure>", lambda e: self._fit_soon())
+        self.after(TICK_MS, self._tick)
+
+    # ---------------------------------------------------------------- 狀態
+    def _tick(self):
+        if self.app.dead:
+            return
+        try:
+            if self.winfo_ismapped():
+                self.refresh()
+            self.after(TICK_MS, self._tick)
+        except tk.TclError:
+            pass
+
+    def refresh(self, force=False):
+        page = self.app.current
+        key = getattr(page, "key", None) or self.app.state.get("instrument")
+        done, nxt = guide.progress(key, page, self.app)
+        nnew = len(new_items(self.app, key))
+        sig = (key, tuple(d for _, d in done), nxt, nnew)
+        if sig == self._sig and not force:
+            return
+        self._sig = sig
+        self.key = key
+        a = T.accent(key)
+        self.badge.configure(bg=a["main"], fg=a.get("on", "white"))
+        steps = guide.STEPS.get(key) or []
+        if not steps:
+            self.badge.configure(text="提示")
+            self._hint_full = "想找功能：按右邊的「🔎 我想要…」或 F1"
+        elif nxt is None:
+            self.badge.configure(text="✓ 都做過了")
+            self._hint_full = "這一頁的基本流程都做過了。想找別的功能：按「🔎 我想要…」或 F1；滑鼠停在按鈕上會說明它做什麼"
+        else:
+            self.badge.configure(text=f"第 {nxt + 1} / {len(steps)} 步")
+            self._hint_full = f"下一步：{steps[nxt][1]}"
+        self.dots.configure(text="　".join(f"{'✓' if ok else '○'} {t}" for t, ok in done))
+        self.new_btn.configure(text=f"🆕 {nnew}")
+        self.new_btn._tip_text = ("這一頁有新功能（用過一次就不再標）：\n" +
+                                  "\n".join(f"‧ {guide.norm(l)}：{d}" for _, _, l, d in new_items(self.app, key))) if nnew else ""
+        self._place_buttons(nxt is not None and bool(steps and steps[nxt][3]), nnew > 0)
+        self._fit_soon()
+
+    def _place_buttons(self, can_point, has_new):
+        if can_point and not self.show_btn.winfo_manager():
+            self.show_btn.pack(side="right", padx=(4, 0), before=self.tour_btn)
+        elif not can_point and self.show_btn.winfo_manager():
+            self.show_btn.pack_forget()
+        if has_new and not self.new_btn.winfo_manager():
+            self.new_btn.pack(side="right", padx=(4, 0), before=self.tour_btn)
+        elif not has_new and self.new_btn.winfo_manager():
+            self.new_btn.pack_forget()
+
+    # ---------------------------------------------------------------- 版面：窄的時候收起來
+    def _fit_soon(self):
+        if self._fit_job is None:
+            try:
+                self._fit_job = self.after_idle(self._fit)
+            except tk.TclError:
+                self._fit_job = None
+
+    def _fit(self):
+        self._fit_job = None
+        try:
+            W = self.inner.winfo_width()
+        except tk.TclError:
+            return
+        if W <= 1:
+            return
+        compact = W < T.px(900)
+        if compact != self._compact:
+            self._compact = compact
+            self.find_btn.configure(text="🔎" if compact else "🔎 我想要…（F1）")
+            self.tour_btn.configure(text="▶" if compact else "▶ 帶我走一次")
+        others = sum(w.winfo_reqwidth() + 8 for w in self.inner.pack_slaves() if w not in (self.hint, self.dots))
+        free = W - others - T.px(16)
+        dots_w = self.dots.winfo_reqwidth() + 12
+        want_dots = free - dots_w > T.px(420)
+        if want_dots and not self.dots.winfo_manager():
+            self.dots.pack(side="right", padx=(4, 4), before=self.hint)
+        elif not want_dots and self.dots.winfo_manager():
+            self.dots.pack_forget()
+        if want_dots:
+            free -= dots_w
+        self._set_hint(max(free, T.px(60)))
+
+    def _set_hint(self, width):
+        if self._font is None:
+            self._font = tkfont.Font(font=self.hint.cget("font"))
+        text = self._hint_full
+        if self._font.measure(text) > width:
+            while text and self._font.measure(text + "…") > width:
+                text = text[:-1]
+            text += "…"
+        if self.hint.cget("text") != text:
+            self.hint.configure(text=text)
+        self.hint._tip_text = self._hint_full if text != self._hint_full else ""
+
+    # ---------------------------------------------------------------- 動作
+    def point(self):
+        """閃一下下一步要按的地方。"""
+        page = self.app.current
+        key = getattr(page, "key", None)
+        done, nxt = guide.progress(key, page, self.app)
+        steps = guide.STEPS.get(key) or []
+        if nxt is None or not steps:
+            return False
+        return point_at(self.app, page, steps[nxt][3])
+
+    def hide_bar(self):
+        self.app.state["guide_bar"] = False
+        self.app.save_state_soon()
+        self.pack_forget()
+        self.app.status("提示列收起來了：設定 → 介面可以再打開；F1 一樣可以找功能")
+
+
+def point_at(app, page, targets):
+    for t in targets or []:
+        w = None
+        if t.startswith("@"):
+            w = getattr(page, t[1:], None)
+        else:
+            for f in _frames(app, page):
+                w = tips.find_button(f, t)
+                if w is not None:
+                    break
+        if w is None:
+            continue
+        if _ensure_visible(page, w) and tips.flash(w):
+            return True
+    return False
+
+
+def _frames(app, page):
+    fr = []
+    try:
+        fr = list(page.frames())
+    except Exception:
+        pass
+    return fr + [app.header]
+
+
+def _ensure_visible(page, w):
+    try:
+        if w.winfo_ismapped():
+            return True
+        fn = getattr(page, "reveal_for", None)
+        if callable(fn) and fn(w):
+            w.update_idletasks()
+        return True
+    except tk.TclError:
+        return False
+
+
+# ---------------------------------------------------------------------------------------------- 功能搜尋
+def go(app, entry):
+    """帶到那個功能：切到那一頁、閃一下那個按鈕（在小視窗裡的：先指打開它的按鈕）。回傳說明文字。"""
+    title, where, desc, scope, (kind, arg) = entry
+    if kind == "help":
+        from .help_cards import open_help
+        open_help(app, arg)
+        return desc
+    if kind == "settings":
+        app.open_settings(tab=arg)
+        return desc
+    if scope in DIALOG_OPEN:
+        page_key, opener = DIALOG_OPEN[scope]
+        ok = _go_button(app, page_key, opener)
+        app.status(f"先按「{guide.norm(opener)}」，裡面的「{title}」：{desc}", "ok" if ok else "warn")
+        return desc
+    if kind == "analysis":
+        app.segment.select(scope)
+        page = app.page(scope)
+        try:
+            page.features.select(arg)
+            tips.flash(page.features)
+        except Exception:
+            pass
+        app.status(f"{title}：{desc.split('　')[0]}", "ok")
+        return desc
+    pages = [scope]
+    if scope == "_meas":
+        cur = getattr(app.current, "key", None)
+        pages = ([cur] if cur in MEAS else []) + [k for k in MEAS if k != cur]
+    for pk in pages:
+        if _go_button(app, pk, arg, switch=len(pages) == 1 or pk == pages[0] or _has_button(app, pk, arg)):
+            app.status(f"{title}：{desc.split('　')[0]}", "ok")
+            return desc
+    app.status(f"{title}：{desc.split('　')[0]}（{where}）", "ok")
+    return desc
+
+
+def _has_button(app, page_key, label):
+    try:
+        page = app.page(page_key)
+    except Exception:
+        return False
+    return any(tips.find_button(f, label) is not None for f in _frames(app, page))
+
+
+def _go_button(app, page_key, label, switch=True):
+    if page_key == "App":
+        w = tips.find_button(app.header, label) or tips.find_button(app.guide_bar, label)
+        return bool(w is not None and tips.flash(w))
+    if not switch:
+        return False
+    if getattr(app.current, "key", None) != page_key:
+        app.segment.select(page_key)
+    page = app.page(page_key)
+    try:
+        app.root.update_idletasks()
+    except tk.TclError:
+        pass
+    return point_at(app, page, [label])
+
+
+class Finder(tk.Toplevel):
+    """🔎 我想要…：打幾個字找功能（按鈕、分析、設定），Enter 或雙擊帶過去。"""
+
+    def __init__(self, app, new=False):
+        super().__init__(app.root)
+        from .widgets import fit_label, fit_window
+        self.app = app
+        self.title("🔎 我想要…（找功能）")
+        self.configure(bg=T.CARD, padx=12, pady=10)
+        self.transient(app.root)
+        fit_window(self, T.px(760), T.px(500), T.px_min(460), T.px_min(320))
+        self.index = build_index(app)
+        newk = {(guide.norm(l), s) for _, s, l, _ in new_items(app)}
+        self.new_titles = {t for t, s in newk}
+        bf = tk.Frame(self, bg=T.CARD)
+        bf.pack(side="bottom", fill="x", pady=(8, 0))
+        ttk.Button(bf, text="關閉", style="Neutral.Ghost.TButton", command=self.destroy).pack(side="right")
+        self.go_btn = ttk.Button(bf, text="帶我去", style="Neutral.Accent.TButton", command=self.go)
+        self.go_btn._tip_text = "切到那一頁、閃一下那個按鈕（Enter 或雙擊也可以）"
+        self.go_btn.pack(side="right", padx=(0, 6))
+        fit_label(tk.Label(bf, text="打幾個字（例如「厚度」「DXF」「大照片」「Tc」）；↑↓ 選、Enter 帶過去、Esc 關閉",
+                           bg=T.CARD, fg=T.MUTED, font=T.font(8), anchor="w", justify="left")).pack(
+            side="left", fill="x", expand=True)
+        self.var = tk.StringVar()
+        self.entry = ttk.Entry(self, textvariable=self.var, font=T.font(12))
+        self.entry.pack(fill="x")
+        box = tk.Frame(self, bg=T.CARD)
+        box.pack(fill="both", expand=True, pady=(8, 0))
+        self.tree = ttk.Treeview(box, columns=("t", "w", "d"), show="headings", selectmode="browse")
+        for c, t, wd, st in (("t", "功能", 170, False), ("w", "在哪裡", 150, False), ("d", "做什麼", 380, True)):
+            self.tree.heading(c, text=t, anchor="w")
+            self.tree.column(c, width=T.px(wd), minwidth=T.px(60), stretch=st, anchor="w")
+        sb = ttk.Scrollbar(box, orient="vertical", command=self.tree.yview)
+        self.tree.configure(yscrollcommand=sb.set)
+        sb.pack(side="right", fill="y")
+        self.tree.pack(side="left", fill="both", expand=True)
+        self.rows = {}
+        self.var.trace_add("write", lambda *a: self.fill())
+        self.entry.bind("<Down>", lambda e: self._move(1))
+        self.entry.bind("<Up>", lambda e: self._move(-1))
+        self.entry.bind("<Return>", lambda e: self.go())
+        self.tree.bind("<Double-1>", lambda e: self.go())
+        self.tree.bind("<Return>", lambda e: self.go())
+        self.bind("<Escape>", lambda e: self.destroy())
+        self.only_new = new
+        self.fill()
+        self.entry.focus_set()
+
+    def results(self):
+        q = self.var.get().strip()
+        res = search(self.index, q)
+        if self.only_new and not q:
+            res = [e for e in self.index if e[0] in self.new_titles] or res
+        new = [e for e in res if e[0] in self.new_titles]
+        return new + [e for e in res if e[0] not in self.new_titles]
+
+    def fill(self):
+        self.tree.delete(*self.tree.get_children())
+        self.rows = {}
+        for i, e in enumerate(self.results()):
+            iid = str(i)
+            self.rows[iid] = e
+            self.tree.insert("", "end", iid=iid, values=(("🆕 " if e[0] in self.new_titles else "") + e[0], e[1],
+                                                         e[2].split("　")[0]))
+        kids = self.tree.get_children()
+        if kids:
+            self.tree.selection_set(kids[0])
+            self.tree.see(kids[0])
+
+    def _move(self, d):
+        kids = self.tree.get_children()
+        if not kids:
+            return "break"
+        sel = self.tree.selection()
+        i = kids.index(sel[0]) if sel else -1
+        i = max(0, min(len(kids) - 1, i + d))
+        self.tree.selection_set(kids[i])
+        self.tree.see(kids[i])
+        return "break"
+
+    def go(self):
+        sel = self.tree.selection()
+        if not sel:
+            return None
+        e = self.rows.get(sel[0])
+        self.destroy()
+        if e is None:
+            return None
+        tips.mark_used(self.app, scope="App", label="🔎 我想要")
+        return go(self.app, e)
+
+
+# ---------------------------------------------------------------------------------------------- 導覽
+class Tour(tk.Toplevel):
+    """▶ 帶我走一次：照這一頁的步驟，一步一步亮起要按的按鈕。那一步做完了自動到下一步。"""
+
+    def __init__(self, app, key):
+        super().__init__(app.root)
+        self.app = app
+        self.key = key
+        self.page = app.page(key)
+        self.steps = guide.STEPS.get(key) or []
+        self.i = 0
+        self._job = None
+        self._flash_job = None
+        self.title("帶我走一次")
+        self.configure(bg=T.CARD, padx=12, pady=10, highlightthickness=2,
+                       highlightbackground=T.accent(key)["main"])
+        self.transient(app.root)
+        self.resizable(False, False)
+        a = T.accent(key)
+        self.head = tk.Label(self, text="", bg=T.CARD, fg=a["text"], font=T.font(10, "bold"), anchor="w")
+        self.head.pack(fill="x")
+        self.body = tk.Label(self, text="", bg=T.CARD, fg=T.TEXT, font=T.font(10), anchor="w", justify="left",
+                             wraplength=T.px(360))
+        self.body.pack(fill="x", pady=(4, 8))
+        bf = tk.Frame(self, bg=T.CARD)
+        bf.pack(fill="x")
+        self.end_btn = ttk.Button(bf, text="結束導覽", style="Neutral.Ghost.TButton", command=self.finish)
+        self.end_btn._tip_text = "不走了（之後可以在提示列再按「▶ 帶我走一次」）"
+        self.end_btn.pack(side="right")
+        self.next_btn = ttk.Button(bf, text="下一步 ▶", style="Neutral.Accent.TButton", command=self.next)
+        self.next_btn._tip_text = "跳到下一步（做完這一步時也會自動跳過去）"
+        self.next_btn.pack(side="right", padx=(0, 6))
+        self.again_btn = ttk.Button(bf, text="再指一次", style="Neutral.Ghost.TButton", command=self.point)
+        self.again_btn._tip_text = "再閃一次要按的地方"
+        self.again_btn.pack(side="left")
+        self.bind("<Escape>", lambda e: self.finish())
+        self.protocol("WM_DELETE_WINDOW", self.finish)
+        tips.mark_used(app, scope="App", label="▶ 帶我走一次")
+        self.show(0)
+
+    def show(self, i):
+        self.i = i
+        if i >= len(self.steps):
+            self.head.configure(text="完成了 🎉")
+            self.body.configure(text="這一頁的基本流程走完了。之後滑鼠停在任何按鈕上會說明它做什麼；"
+                                     "想找功能按 F1（🔎 我想要…）。")
+            self.next_btn.configure(text="關閉", command=self.finish)
+            self.again_btn.pack_forget()
+            self._place(None)
+            return
+        t, hint, done, targets = self.steps[i]
+        self.head.configure(text=f"第 {i + 1} / {len(self.steps)} 步：{t}")
+        self.body.configure(text=hint)
+        self.update_idletasks()
+        self.point()
+        self._watch()
+
+    def point(self):
+        if self.i >= len(self.steps):
+            return False
+        targets = self.steps[self.i][3]
+        ok = point_at(self.app, self.page, targets)
+        w = None
+        for t in targets:
+            w = getattr(self.page, t[1:], None) if t.startswith("@") else next(
+                (b for f in _frames(self.app, self.page) for b in [tips.find_button(f, t)] if b is not None), None)
+            if w is not None:
+                break
+        self._place(w)
+        return ok
+
+    def _place(self, w):
+        """導覽視窗放在要按的按鈕旁邊（不擋住它）；找不到就放在主視窗右下角。"""
+        try:
+            self.update_idletasks()
+            tw, th = self.winfo_reqwidth(), self.winfo_reqheight()
+            r = self.app.root
+            sw, sh = self.winfo_screenwidth(), self.winfo_screenheight()
+            if w is not None and w.winfo_ismapped():
+                x = w.winfo_rootx() + w.winfo_width() + 16
+                y = w.winfo_rooty() - 10
+                if x + tw > sw - 8:
+                    x = max(8, w.winfo_rootx() - tw - 16)
+                if y + th > sh - 40:
+                    y = max(8, sh - th - 40)
+            else:
+                x = r.winfo_rootx() + r.winfo_width() - tw - 30
+                y = r.winfo_rooty() + r.winfo_height() - th - 60
+            self.geometry(f"+{max(0, x)}+{max(0, y)}")
+            self.lift()
+        except tk.TclError:
+            pass
+
+    def _watch(self):
+        if self._job is not None:
+            try:
+                self.after_cancel(self._job)
+            except tk.TclError:
+                pass
+        self._job = self.after(500, self._check)
+
+    def _check(self):
+        self._job = None
+        if self.i >= len(self.steps) or not self.winfo_exists():
+            return
+        try:
+            ok = bool(self.steps[self.i][2](self.page, self.app))
+        except Exception:
+            ok = False
+        if ok:
+            self.show(self.i + 1)
+        else:
+            self._job = self.after(500, self._check)
+
+    def next(self):
+        self.show(self.i + 1)
+
+    def finish(self):
+        if self._job is not None:
+            try:
+                self.after_cancel(self._job)
+            except tk.TclError:
+                pass
+        self.destroy()
+        if getattr(self.app, "_tour", None) is self:
+            self.app._tour = None
+
+
+def demo_for(app, key):
+    """導覽前要不要先載入範例資料：回傳 (說明, 載入的函式) 或 None（已經有資料）。"""
+    page = app.page(key)
+    if key in MEAS:
+        if guide._files(page):
+            return None
+        return "這一頁還沒有資料：要先載入範例資料（程式合成的，不是真的量測）嗎？", app.open_demo
+    if key == "Samples":
+        if guide._samples_loaded(page):
+            return None
+        return "還沒有樣品：要先載入範例樣品（程式合成的）嗎？", page.open_demo
+    if key == "AFM":
+        if getattr(page, "img", None) is not None or getattr(page, "files", None):
+            return None
+
+        def load():
+            from ..testdata import afm_flake
+            d = os.path.join(tempfile.gettempdir(), "magic_demo_afm")
+            afm_flake(d)
+            page.set_folder(d)
+        return "還沒有 AFM 檔：要先載入範例 AFM 影像（程式合成的）嗎？", load
+    if key == "Flake":
+        if page.tpl is not None or page.d.get("photos"):
+            return None
+
+        def load():
+            from ..testdata import flake_scene
+            sc = flake_scene(os.path.join(tempfile.gettempdir(), "magic_demo_flake"))
+            page.load_template(sc["template"])
+            page._demo_scene = sc
+        return "還沒有設計：要先載入範例的 marker 範本和 OM 照片（程式合成的）嗎？", load
+    return None

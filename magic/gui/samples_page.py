@@ -786,8 +786,9 @@ class SamplePage:
 
     def _got_thumb(self, path, img):
         self._thumb_cache[path] = img
-        if len(self._thumb_cache) > 400:                     # 不要無限制佔記憶體
-            for k in list(self._thumb_cache)[:100]:
+        cap = 150 if getattr(self.app, "low_power", False) else 400
+        if len(self._thumb_cache) > cap:                     # 不要無限制佔記憶體（舊電腦模式更少）
+            for k in list(self._thumb_cache)[:cap // 4]:
                 self._thumb_cache.pop(k, None)
         self._set_thumb(path, img)
 
@@ -1006,6 +1007,18 @@ class SamplePage:
         self._update_review_btn()
 
     # ================================================================== v0.8：示意圖
+    def reveal_for(self, w):
+        """要指的按鈕在示意圖（播放、切線…）→ 先切到示意圖。"""
+        vf = (self.vis or {}).get("frame")
+        m = w
+        while m is not None:
+            if vf is not None and m is vf:
+                if self.view_mode != "visual":
+                    self.set_view("visual")
+                return True
+            m = getattr(m, "master", None)
+        return False
+
     def set_view(self, mode, redraw=True):
         self.view_mode = mode
         self.st["view"] = mode

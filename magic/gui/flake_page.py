@@ -16,6 +16,7 @@ from tkinter import filedialog, messagebox, ttk
 
 import numpy as np
 
+from ..core import autosave
 from ..core import settings as S
 from ..layout import electrodes as E
 from ..layout import flakes as FL
@@ -29,6 +30,9 @@ from .flake_canvas import LayoutCanvas, lighten
 from .help_cards import help_button
 from .widgets import Chip, Paned, ScrollFrame, WrapRow, card, fit_label, section_title
 
+AUTOSAVE_MS = 15000              # 改了以後 15 秒自動暫存一次（閃退、直接關掉都救得回來）
+FULL_KEEP = 3                     # 原尺寸照片最多留幾張在記憶體（舊電腦開十幾張大照片會不夠）
+DISPLAY_MAX = 3000                # 不是目前這張的照片：畫布上用縮小版（最長邊幾 pixel）
 KEY = "Flake"
 COLOR = "#0891b2"
 
@@ -58,6 +62,17 @@ def _f3(v):
     return "" if v is None else f"{float(v):.3f}"
 
 
+def _read_rgb(path):
+    """讀照片 → RGB（可以在背景執行緒呼叫）。失敗回傳 Exception。"""
+    try:
+        from PIL import Image
+        with Image.open(path) as im:
+            im.load()
+            return im.convert("RGB")
+    except Exception as e:
+        return e
+
+
 class FlakePage:
     key = KEY
     full = True                       # 整頁寬（不用三欄）
@@ -74,7 +89,13 @@ class FlakePage:
         self.tpl = None
         self.tips = []
         self._tpl_cache = None
-        self._imgs = {}
+        self._imgs = {}               # 原尺寸照片（最多 FULL_KEEP 張，最近用過的留著）
+        low = bool(getattr(app, "low_power", False))
+        self.full_keep = 2 if low else FULL_KEEP           # 舊電腦模式：少留一張、畫布用更小的版本
+        self.display_max = 2000 if low else DISPLAY_MAX
+        self._disp = {}               # 畫布用的縮小版：path → (縮小的照片, 倍率)
+        self._loading = set()         # 背景讀取中的照片
+        self._as_job = None
         self.photo_i = 0
         self.sel = None               # ("array", id) / ("flake", id) / ("lead", key) / ("free", id)
         self.multi = []               # Shift 多選的陣列
@@ -522,6 +543,18 @@ class FlakePage:
         self.fill_props()
 
     # ================================================================== 步驟
+    def reveal_for(self, w):
+        """功能搜尋、提示列「指給我看」：要指的按鈕在別一步的面板裡 → 先切到那一步。"""
+        for k, f in enumerate(self.panels):
+            m = w
+            while m is not None:
+                if m is f:
+                    if k != self.step:
+                        self.show_step(k)
+                    return True
+                m = getattr(m, "master", None)
+        return False
+
     def show_step(self, i):
         i = max(0, min(len(STEPS) - 1, int(i)))
         self.step = i
@@ -575,6 +608,8 @@ class FlakePage:
         self.undo_stack.clear()
         self.redo_stack.clear()
         self.dirty = False
+        self._cancel_autosave()
+        autosave.clear("flake")
         self.last_export = None
         self.last_routes = None
         if tpl_path and os.path.isfile(tpl_path):
@@ -582,17 +617,34 @@ class FlakePage:
         self.refresh_all()
 
     def open_design_dialog(self):
+        if self.dirty and not messagebox.askyesno("開啟設計檔", "目前的設計還沒存檔，要放棄嗎？", parent=self.app.root):
+            return
         init = os.path.dirname(self.path) if self.path else (self._sample_dir() or "")
         p = filedialog.askopenfilename(parent=self.app.root, title="開啟 flake 設計檔", initialdir=init or None,
                                        filetypes=[("Flake 設計檔", "*" + P.EXT), ("JSON", "*.json")])
         if p:
             self.open_design(p)
+            autosave.clear("flake")
+
+    def recover(self, rec):
+        """把自動暫存的設計放回來（上次沒有存檔就結束了）：內容是暫存的，檔名是原本的，標成還沒存檔。"""
+        meta = rec.get("meta") or {}
+        d = P.normalize(rec["payload"])
+        path = meta.get("path") or None
+        self._load_d(d, path, quiet=True)
+        self.dirty = True
+        self._update_name()
+        self._paint_steps()
+        self.app.status(f"已復原 {rec.get('saved_at', '')} 自動暫存的設計：確認沒問題後記得「存檔」", "ok")
 
     def open_design(self, path, quiet=False):
-        d = P.load(path)
+        self._load_d(P.load(path), path, quiet)
+
+    def _load_d(self, d, path, quiet=False):
         self.d = d
         self.path = path
-        self.st["last_design"] = path
+        if path:
+            self.st["last_design"] = path
         self.sel = None
         self.multi = []
         self.undo_stack.clear()
@@ -610,6 +662,7 @@ class FlakePage:
         self.photo_i = 0
         self.refresh_all()
         self.zoom_all()
+        self._preload_photos()
         if not quiet:
             self.app.status(f"已開啟設計檔：{path}", "ok")
 
@@ -627,6 +680,8 @@ class FlakePage:
         self.path = path
         self.st["last_design"] = path
         self.dirty = False
+        self._cancel_autosave()
+        autosave.clear("flake")
         self._update_name()
         if not quiet:
             self.app.status(f"已存設計檔：{path}", "ok", open_path=os.path.dirname(path))
@@ -641,6 +696,7 @@ class FlakePage:
         self.dirty = True
         self._update_name()
         self._paint_steps()
+        self._autosave_soon()
         if redraw:
             self.canvas.redraw_soon()
         if self.sel is None and self.drag is None and getattr(self, "_props_job", None) is None:
@@ -650,6 +706,45 @@ class FlakePage:
         self._props_job = None
         if self.sel is None:
             self.fill_props()
+
+    # ================================================================== 自動暫存
+    def _autosave_soon(self):
+        if self._as_job is None:
+            self._as_job = self.app.root.after(AUTOSAVE_MS, self._autosave)
+
+    def _cancel_autosave(self):
+        if self._as_job is not None:
+            try:
+                self.app.root.after_cancel(self._as_job)
+            except Exception:
+                pass
+            self._as_job = None
+
+    def _autosave(self, sync=False):
+        """把還沒存檔的設計寫一份暫存（在背景寫檔，不卡畫面）。sync=True：關程式時，直接寫完。"""
+        self._as_job = None
+        if not self.dirty:
+            return None
+        d = dict(self.d)
+        d["layers"] = self.layers.to_list()
+        payload = P._jsonable(d)                   # 同時也是一份複本：背景寫檔時繼續改也不會互相影響
+        meta = {"path": self.path or "", "sample": self.d.get("sample") or "",
+                "name": os.path.basename(self.path) if self.path else "（新設計，還沒存檔）",
+                "flakes": len(self.d.get("flakes", [])), "arrays": len(self.d.get("arrays", [])),
+                "photos": len(self.d.get("photos", []))}
+        if sync:
+            try:
+                return autosave.write("flake", payload, meta)
+            except OSError:
+                return None
+        self.app.submit(lambda: autosave.write("flake", payload, meta))
+        return True
+
+    def flush(self):
+        """關程式時：還沒存檔的設計先寫一份暫存，下次開啟會問要不要復原（不會擋著不讓關）。"""
+        self._cancel_autosave()
+        if self.dirty:
+            self._autosave(sync=True)
 
     # ================================================================== 復原
     def snapshot(self):
@@ -817,7 +912,29 @@ class FlakePage:
         init = self._sample_dir() or None
         ps = filedialog.askopenfilenames(parent=self.app.root, title="開啟 OM 照片", initialdir=init,
                                          filetypes=[("照片", "*.jpg *.jpeg *.png *.tif *.tiff *.bmp"), ("所有檔案", "*.*")])
-        for p in ps:
+        self.add_photos(list(ps))
+
+    def add_photos(self, paths):
+        """一次加好幾張：在背景讀檔（大的 TIFF 讀好幾秒時畫面不會停住），讀好再放上來。"""
+        paths = [p for p in paths if p]
+        if not paths:
+            return
+        if len(paths) == 1 and os.path.getsize(paths[0]) < 8 * 1024 * 1024:
+            self.add_photo(paths[0])               # 一張、不大：直接開
+            return
+        self.app.status(f"讀取照片中…（{len(paths)} 張）")
+
+        def work():
+            out = [(p, _read_rgb(p)) for p in paths]
+            self.app.post(("call", lambda: self._photos_read(out)))
+        self.app.submit(work)
+
+    def _photos_read(self, out):
+        for p, im in out:
+            if isinstance(im, Exception):
+                self.app.status(f"開不了照片：{im}", "error")
+                continue
+            self._keep(p, im)
             self.add_photo(p)
 
     def add_photo(self, path):
@@ -838,18 +955,65 @@ class FlakePage:
         return ph
 
     def _image(self, path):
+        """原尺寸照片（點對位點、放大鏡、魔術棒要用）。最近用過的 FULL_KEEP 張留在記憶體，其他的關掉。"""
         if path in self._imgs:
-            return self._imgs[path]
-        try:
-            from PIL import Image
-            im = Image.open(path)
-            im.load()
-            im = im.convert("RGB")
-        except Exception as e:
-            self.app.status(f"開不了照片：{e}", "error")
+            im = self._imgs.pop(path)
+            self._imgs[path] = im                  # 移到最後 = 最近用過
+            return im
+        im = _read_rgb(path)
+        if isinstance(im, Exception):
+            self.app.status(f"開不了照片：{im}", "error")
             return None
-        self._imgs[path] = im
+        self._keep(path, im)
         return im
+
+    def _keep(self, path, im):
+        self._imgs[path] = im
+        while len(self._imgs) > self.full_keep:
+            self._imgs.pop(next(iter(self._imgs)))
+
+    def _display(self, path, current):
+        """畫布用的照片：目前這張用原尺寸（對位要準）；其他已對位的照片用縮小版（省記憶體）。
+        回傳 (照片, 倍率)：倍率 = 原尺寸 pixel / 這張照片的 pixel。"""
+        if current:
+            im = self._image(path)
+            return (im, 1.0) if im is not None else (None, 1.0)
+        if path in self._disp:
+            return self._disp[path]
+        im = self._imgs.get(path)
+        if im is None:                             # 不放進原尺寸的快取：不要把目前這張擠掉
+            im = _read_rgb(path)
+            if isinstance(im, Exception):
+                return None, 1.0
+        f = max(im.width, im.height) / self.display_max
+        if f <= 1.0:
+            return im, 1.0
+        from PIL import Image
+        small = im.resize((max(1, round(im.width / f)), max(1, round(im.height / f))), Image.BILINEAR)
+        self._disp[path] = (small, im.width / small.width)
+        return self._disp[path]
+
+    def _preload_photos(self):
+        """開設計檔時：在背景先讀好照片（之後切換照片不用等）。"""
+        paths = [ph["path"] for ph in self.d.get("photos", []) if os.path.isfile(ph.get("path", ""))]
+        cur = self.photo()
+        want = [cur["path"]] if cur and cur["path"] in paths else []
+        want += [p for p in paths if p not in want][:self.full_keep - len(want)]
+        todo = [p for p in want if p not in self._imgs and p not in self._loading]
+        if not todo:
+            return
+        self._loading.update(todo)
+
+        def work():
+            out = [(p, _read_rgb(p)) for p in todo]
+            self.app.post(("call", lambda: self._preloaded(out)))
+        self.app.submit(work)
+
+    def _preloaded(self, out):
+        for p, im in out:
+            self._loading.discard(p)
+            if not isinstance(im, Exception) and p not in self._imgs:
+                self._keep(p, im)
 
     def photo(self):
         ph = self.d["photos"]
@@ -972,16 +1136,20 @@ class FlakePage:
         """畫布上的照片：已對位 → 用對位；沒對位 → 只有目前這張，暫時 1 pixel = 1 µm。"""
         out = []
         for i, ph in enumerate(self.d["photos"]):
-            img = self._image(ph["path"]) if os.path.isfile(ph["path"]) else None
-            if img is None:
+            if not os.path.isfile(ph["path"]):
                 continue
             aff = P.photo_affine(ph)
+            if aff is None and i != self.photo_i:
+                continue
+            img, f = self._display(ph["path"], i == self.photo_i)
+            if img is None:
+                continue
             if aff is None:
-                if i != self.photo_i:
-                    continue
                 aff = Affine.identity_flip(1.0, img.height)
                 aff.M[:, 2] += np.array(self._photo_origin(), float)
-            rec = {"img": img, "aff": aff, "visible": ph.get("visible", True), "alpha": float(ph.get("alpha", 1.0)),
+            elif f != 1.0:                         # 縮小版：先放大回原尺寸的 pixel，再用原本的對位
+                aff = Affine([[f, 0.0, 0.0], [0.0, f, 0.0]]).then(aff)
+            rec = {"img": img, "aff": aff, "scale": f, "visible": ph.get("visible", True), "alpha": float(ph.get("alpha", 1.0)),
                    "id": ph["id"], "aligned": ph.get("affine") is not None}
             # 目前這張畫在最上面
             if i == self.photo_i:

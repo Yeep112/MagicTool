@@ -15,7 +15,7 @@ class NotesDialog(tk.Toplevel):
     """entries = [(版本, 日期, [說明…])]；buttons = [(文字, 結果)]，第一個是主要按鈕。
     按下按鈕（或關閉視窗 = 最後一個按鈕的結果）後呼叫 on_done(結果)。不會卡住主視窗的其他工作。"""
 
-    def __init__(self, parent, title, head, entries, buttons=(("好", "ok"),), on_done=None, foot=""):
+    def __init__(self, parent, title, head, entries, buttons=(("好", "ok"),), on_done=None, foot="", prefix="v"):
         super().__init__(parent)
         self.title(title)
         self.configure(bg=T.CARD, padx=16, pady=14)
@@ -53,7 +53,7 @@ class NotesDialog(tk.Toplevel):
         self.text.tag_configure("date", font=T.font(9), foreground=T.MUTED)
         self.text.tag_configure("item", lmargin1=T.px(14), lmargin2=T.px(28))
         for k, (v, d, notes) in enumerate(entries):
-            self.text.insert("end", ("\n" if k else "") + f"v{v}", "ver")
+            self.text.insert("end", ("\n" if k else "") + f"{prefix}{v}", "ver")
             if d:
                 self.text.insert("end", f"　{d}", "date")
             self.text.insert("end", "\n")

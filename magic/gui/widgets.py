@@ -168,6 +168,19 @@ class ScrollFrame(tk.Frame):
     def to_top(self):
         self.canvas.yview_moveto(0)
 
+    def see(self, w):
+        """捲到看得到元件 w（功能搜尋、導覽「指給我看」用）。"""
+        self.update_idletasks()
+        bh = max(self.body.winfo_height(), 1)
+        ch = self.canvas.winfo_height()
+        if bh <= ch:
+            return
+        y = w.winfo_rooty() - self.body.winfo_rooty()
+        top, bottom = self.canvas.yview()
+        if top * bh <= y and y + w.winfo_height() <= bottom * bh:
+            return
+        self.canvas.yview_moveto(max(0.0, (y - ch / 3) / bh))
+
 
 class WrapRow(tk.Frame):
     """一排按鈕：寬度不夠就自動換到下一行（不會被擠扁、文字不會被切掉）。
@@ -219,13 +232,7 @@ class WrapRow(tk.Frame):
             full = str(w.cget("text"))
             self._compact = getattr(self, "_compact", {})
             self._compact[w] = (full, compact)
-            if not getattr(w, "_has_tip", False):
-                try:
-                    from .params_panel import Tooltip
-                    w._wrap_tip = Tooltip(w, full)
-                    w._has_tip = True
-                except Exception:
-                    pass
+            w._tip_label = full                                 # 滑鼠停上去：完整名稱 + 說明（tips.py）
         self._watch(w)
         self._plan = None
         self._relayout()
@@ -249,9 +256,7 @@ class WrapRow(tk.Frame):
             comp = getattr(row, "_compact", {})
             if text is not None and not getattr(row, "_internal", False) and w in comp:
                 comp[w] = (str(text), comp[w][1])
-                tip = getattr(w, "_wrap_tip", None)
-                if tip is not None:
-                    tip.text = str(text)
+                w._tip_label = str(text)
                 if getattr(row, "_is_compact", False):            # 只顯示圖示中：畫面上維持圖示
                     kw["text"] = comp[w][1]
                     if isinstance(cnf, dict):

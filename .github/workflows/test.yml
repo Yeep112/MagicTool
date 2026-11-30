@@ -46,6 +46,13 @@ jobs:
             label: Linux 150%
             python: "3.11"
             dpi: 144
+          # 實驗室的舊電腦：只能用 1 顆 CPU、記憶體最多 2 GB，跑一次完整的開視窗測試
+          # （重點是不能閃退、不能把記憶體用光；流暢度門檻放寬，真正的門檻在你電腦上檢查）
+          - os: ubuntu-latest
+            label: Linux 舊電腦
+            python: "3.11"
+            dpi: 96
+            slow: true
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     env:
@@ -73,7 +80,7 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y xvfb python3-tk tk
 
       - name: pytest
-        if: matrix.dpi != 120 && matrix.dpi != 144 && !matrix.cp950     # 縮放 125%、150% 那兩台只看視窗排版
+        if: matrix.dpi != 120 && matrix.dpi != 144 && !matrix.cp950 && !matrix.slow   # 縮放、舊電腦那幾台只看開視窗的測試
         run: python -m pytest -q
 
       - name: 自我測試（含實際開視窗）- Windows / Mac
@@ -81,8 +88,17 @@ jobs:
         run: python -m magic selftest --release
 
       - name: 自我測試（含實際開視窗）- Linux 螢幕縮放
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && !matrix.slow
         run: xvfb-run -a -s "-screen 0 1920x1080x24 -dpi ${{ matrix.dpi }}" python -m magic selftest --release
+
+      - name: 自我測試（含實際開視窗）- 舊電腦（1 顆 CPU、記憶體最多 2 GB）
+        if: matrix.slow
+        run: |
+          PY="$(command -v python)"
+          sudo systemd-run --scope --quiet -p MemoryMax=2G -p MemorySwapMax=0 -p CPUQuota=100% \
+            --uid="$(id -u)" --gid="$(id -g)" \
+            env HOME="$HOME" PATH="$PATH" PYTHONUTF8=1 PYTHONIOENCODING=utf-8 MAGIC_PERF_FACTOR=8 MAGIC_OLD_PC=1 \
+            taskset -c 0 xvfb-run -a -s "-screen 0 1920x1080x24 -dpi 96" "$PY" -m magic selftest --release
 
       - name: 繁體中文 Windows 編碼（cp950 模擬）
         # 從捷徑直接開 MagicTool.pyw 時沒有 UTF-8 模式，讀寫檔案沒寫 encoding 就會用 cp950。

@@ -1,0 +1,351 @@
+"""滑鼠停在按鈕上 0.5 秒：顯示這個按鈕做什麼（一句話；還不能按時說要先做什麼）。
+
+‧ 全部按鈕共用一組事件（bind_class），不用每個按鈕各自綁；提示視窗只建立一次、重複使用，舊電腦也不會變慢。
+‧ 說明文字集中在 guide.py 的 TIPS；個別元件要特別的說明用 Tooltip(widget, "…")（例如標籤、輸入框）。
+‧ 也記下用過哪些按鈕（app.state["used"]），提示列用來判斷「這一步做過了沒」、新功能用過就不再標「新」。
+‧ flash(widget)：閃一下某個按鈕（提示列「指給我看」、功能搜尋、導覽用），看不到時先捲過去、切到那個分頁。
+"""
+from __future__ import annotations
+
+import tkinter as tk
+from tkinter import ttk
+
+from . import guide
+from . import theme as T
+
+DELAY = 500
+CLASSES = ("TButton", "TCheckbutton", "TRadiobutton", "TMenubutton", "Button", "Checkbutton", "Radiobutton",
+           "Menubutton")
+MAX_USED = 600
+_MGR = None
+
+
+# ---------------------------------------------------------------------------------------------- 找說明
+def scopes_of(w):
+    """由內而外：元件上標的 _tip_scope、小視窗的類別名稱（例如 ExportDialog）、頁面。"""
+    out = []
+    while w is not None:
+        s = getattr(w, "_tip_scope", None)
+        if s and s not in out:
+            out.append(s)
+        if isinstance(w, tk.Toplevel) and type(w) is not tk.Toplevel:
+            n = type(w).__name__
+            if n not in out:
+                out.append(n)
+        w = getattr(w, "master", None)
+    if not out or out[-1] != "App":
+        out.append("App")
+    return out
+
+
+def label_of(w):
+    """按鈕的完整文字（很窄只顯示圖示時，也拿得到完整的字）。"""
+    t = getattr(w, "_tip_label", None)
+    if t:
+        return str(t)
+    try:
+        return str(w.cget("text"))
+    except (tk.TclError, AttributeError):
+        return ""
+
+
+def tip_of(w):
+    """滑鼠停上去要顯示的字；沒有說明回傳 ""。"""
+    t = getattr(w, "_tip_text", None)
+    if t:
+        return str(t)
+    label = label_of(w)
+    tip, need = guide.lookup(label, scopes_of(w))
+    if not tip:
+        return ""
+    if need and _disabled(w):
+        return f"{tip}\n還不能按：{need}"
+    shown = ""
+    try:
+        shown = str(w.cget("text"))
+    except (tk.TclError, AttributeError):
+        pass
+    if shown and guide.norm(shown) != guide.norm(label):    # 很窄時只顯示圖示：把完整的名稱也寫出來
+        return f"{guide.norm(label)}：{tip}"
+    return tip
+
+
+def _disabled(w):
+    try:
+        return bool(w.instate(["disabled"]))
+    except (AttributeError, tk.TclError):
+        try:
+            return str(w.cget("state")) == "disabled"
+        except (tk.TclError, AttributeError):
+            return False
+
+
+def has_tip(w):
+    return bool(getattr(w, "_tip_text", None) or guide.lookup(label_of(w), scopes_of(w))[0])
+
+
+# ---------------------------------------------------------------------------------------------- 提示視窗
+class _Manager:
+    def __init__(self, root, app=None):
+        self.root = root
+        self.app = app
+        self.job = None
+        self.win = None
+        self.lab = None
+        self.cur = None
+        for c in CLASSES:
+            root.bind_class(c, "<Enter>", self._enter, add="+")
+            root.bind_class(c, "<Leave>", self._leave, add="+")
+            root.bind_class(c, "<ButtonPress>", self._leave, add="+")
+        for c in ("TButton", "Button"):
+            root.bind_class(c, "<ButtonRelease-1>", self._clicked, add="+")
+
+    def _enter(self, e):
+        w = e.widget
+        if isinstance(w, str):
+            return
+        self._cancel()
+        self.cur = w
+        try:
+            self.job = self.root.after(DELAY, lambda: self.show(w))
+        except tk.TclError:
+            self.job = None
+
+    def _leave(self, e=None):
+        self._cancel()
+        self.cur = None
+        self.hide()
+
+    def _cancel(self):
+        if self.job is not None:
+            try:
+                self.root.after_cancel(self.job)
+            except tk.TclError:
+                pass
+            self.job = None
+
+    def show(self, w, text=None):
+        self.job = None
+        try:
+            if not w.winfo_exists() or not w.winfo_ismapped():
+                return
+            text = text if text is not None else tip_of(w)
+            if not text:
+                return
+            if self.win is None or not self.win.winfo_exists():
+                self.win = tk.Toplevel(self.root)
+                self.win._auto_wrapped = True
+                self.win.wm_overrideredirect(True)
+                self.win.withdraw()
+                self.lab = tk.Label(self.win, text="", bg="#111827", fg="white", font=T.font(9), justify="left",
+                                    wraplength=T.px(340), padx=8, pady=5)
+                self.lab.pack()
+            self.lab.configure(text=text)
+            self.win.update_idletasks()
+            tw, th = self.win.winfo_reqwidth(), self.win.winfo_reqheight()
+            sw, sh = w.winfo_screenwidth(), w.winfo_screenheight()
+            x = w.winfo_rootx() + 12
+            y = w.winfo_rooty() + w.winfo_height() + 4
+            if y + th > sh - 8:                                 # 下面放不下：放到上面
+                y = w.winfo_rooty() - th - 4
+            x = max(4, min(x, sw - tw - 4))
+            self.win.wm_geometry(f"+{x}+{y}")
+            self.win.deiconify()
+            self.win.lift()
+        except tk.TclError:
+            pass
+
+    def hide(self):
+        try:
+            if self.win is not None and self.win.winfo_exists():
+                self.win.withdraw()
+        except tk.TclError:
+            pass
+
+    def _clicked(self, e):
+        w = e.widget
+        if isinstance(w, str) or self.app is None or _disabled(w):
+            return
+        try:
+            if w.winfo_containing(e.x_root, e.y_root) is not w:   # 按下去又移出去 = 沒有按
+                return
+        except (tk.TclError, KeyError):
+            return
+        mark_used(self.app, w)
+
+
+def install(root, app=None):
+    global _MGR
+    if _MGR is None or _MGR.root is not root:
+        _MGR = _Manager(root, app)
+    elif app is not None:
+        _MGR.app = app
+    return _MGR
+
+
+def manager():
+    return _MGR
+
+
+# ---------------------------------------------------------------------------------------------- 用過的功能
+def used_key(scope, label):
+    return guide.used_key(scope, label)
+
+
+def mark_used(app, w=None, scope=None, label=None):
+    """記下用過這個按鈕（頁面:文字）。"""
+    if w is not None:
+        label = label_of(w)
+        sc = scopes_of(w)
+        keys = [used_key(s, label) for s in sc[:2]]
+    else:
+        keys = [used_key(scope, label)]
+    u = app.state.setdefault("used", [])
+    changed = False
+    for k in keys:
+        if k not in u:
+            u.append(k)
+            changed = True
+    if changed:
+        del u[:-MAX_USED]
+        try:
+            app.save_state_soon()
+        except Exception:
+            pass
+        hook = getattr(app, "on_used", None)
+        if callable(hook):
+            hook()
+
+
+# ---------------------------------------------------------------------------------------------- 個別元件的說明
+class Tooltip:
+    """給個別元件特別的說明（例如標籤、輸入框、或要寫得比 TIPS 更詳細的按鈕）。.text 可以之後再改。"""
+
+    def __init__(self, widget, text):
+        self.widget = widget
+        widget._tip_text = text
+        try:
+            cls = widget.winfo_class()
+        except tk.TclError:
+            cls = ""
+        if cls not in CLASSES:                                 # 按鈕類共用 bind_class；其他元件自己綁
+            widget.bind("<Enter>", self._enter, add="+")
+            widget.bind("<Leave>", lambda e: _MGR and _MGR._leave(), add="+")
+            widget.bind("<ButtonPress>", lambda e: _MGR and _MGR._leave(), add="+")
+
+    @property
+    def text(self):
+        return getattr(self.widget, "_tip_text", "")
+
+    @text.setter
+    def text(self, v):
+        self.widget._tip_text = v
+
+    def _enter(self, e):
+        if _MGR is None:
+            install(self.widget.winfo_toplevel())
+        _MGR._enter(e)
+
+
+# ---------------------------------------------------------------------------------------------- 找到、閃一下
+def walk(w):
+    yield w
+    try:
+        kids = w.winfo_children()
+    except tk.TclError:
+        return
+    for c in kids:
+        yield from walk(c)
+
+
+def find_button(root_widget, label, visible_only=False):
+    """在某一塊裡找文字（比對時去掉圖示）是 label 的按鈕。"""
+    want = guide.norm(label)
+    for w in walk(root_widget):
+        try:
+            if w.winfo_class() not in CLASSES:
+                continue
+        except tk.TclError:
+            continue
+        if guide.norm(label_of(w)) == want:
+            if visible_only:
+                try:
+                    if not w.winfo_ismapped():
+                        continue
+                except tk.TclError:
+                    continue
+            return w
+    return None
+
+
+def reveal(w):
+    """讓元件看得到：在分頁裡就切過去、在可以捲動的區塊裡就捲過去。"""
+    from .widgets import ScrollFrame
+    chain = []
+    m = w
+    while m is not None:
+        chain.append(m)
+        m = getattr(m, "master", None)
+    for i, m in enumerate(chain[1:], 1):
+        child = chain[i - 1]
+        try:
+            if isinstance(m, ttk.Notebook):
+                m.select(child)
+        except tk.TclError:
+            pass
+    try:
+        w.update_idletasks()
+    except tk.TclError:
+        return
+    for m in chain[1:]:
+        if isinstance(m, ScrollFrame):
+            try:
+                m.see(w)
+            except Exception:
+                pass
+
+
+def flash(w, times=3, color=None):
+    """閃一下：在元件四周畫一圈粗框（不改元件本身），大約 1.5 秒。"""
+    try:
+        if not w.winfo_exists():
+            return False
+        reveal(w)
+        top = w.winfo_toplevel()
+        top.update_idletasks()
+        if not w.winfo_ismapped():
+            return False
+    except tk.TclError:
+        return False
+    color = color or "#f59e0b"
+    pad, th = 3, 3
+    bars = [tk.Frame(top, bg=color, highlightthickness=0, bd=0) for _ in range(4)]
+
+    def place():
+        try:
+            x = w.winfo_rootx() - top.winfo_rootx() - pad
+            y = w.winfo_rooty() - top.winfo_rooty() - pad
+            ww, hh = w.winfo_width() + 2 * pad, w.winfo_height() + 2 * pad
+        except tk.TclError:
+            return
+        for b, (bx, by, bw, bh) in zip(bars, ((x, y, ww, th), (x, y + hh - th, ww, th),
+                                              (x, y, th, hh), (x + ww - th, y, th, hh))):
+            b.place(x=bx, y=by, width=bw, height=bh)
+            b.lift()
+
+    def step(k):
+        try:
+            if k >= times * 2:
+                for b in bars:
+                    b.destroy()
+                return
+            if k % 2 == 0:
+                place()
+            else:
+                for b in bars:
+                    b.place_forget()
+            top.after(260, lambda: step(k + 1))
+        except tk.TclError:
+            pass
+    step(0)
+    return True

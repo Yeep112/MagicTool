@@ -924,6 +924,20 @@ class AfmPage:
         lab.pack(fill="x", pady=(1, 2))
         return lab
 
+    def reveal_for(self, w):
+        """要指的按鈕在別的量法面板裡（例如自動框在「平台框選」）→ 先切到那個量法。"""
+        for k, f in (("line", self.line_frame), ("boxes", self.box_frame), ("map", self.map_frame),
+                     ("rect", self.rect_frame)):
+            m = w
+            while m is not None:
+                if m is f:
+                    if self.meas_var.get() != k:
+                        self.meas_var.set(k)
+                        self._meas_changed()
+                    return True
+                m = getattr(m, "master", None)
+        return False
+
     def _show_meas_frame(self):
         mode = self.meas_var.get()
         for k, f in (("line", self.line_frame), ("boxes", self.box_frame), ("map", self.map_frame),

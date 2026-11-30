@@ -7,43 +7,7 @@ from tkinter import ttk
 from . import theme as T
 
 
-class Tooltip:
-    """滑鼠停在元件上 0.5 秒顯示說明。"""
-
-    def __init__(self, widget, text):
-        self.widget, self.text, self.tip, self.job = widget, text, None, None
-        widget.bind("<Enter>", self._schedule, add="+")
-        widget.bind("<Leave>", self._hide, add="+")
-        widget.bind("<ButtonPress>", self._hide, add="+")
-
-    def _schedule(self, _=None):
-        self._cancel()
-        self.job = self.widget.after(500, self._show)
-
-    def _cancel(self):
-        if self.job:
-            try:
-                self.widget.after_cancel(self.job)
-            except Exception:
-                pass
-            self.job = None
-
-    def _show(self):
-        if self.tip or not self.text:
-            return
-        x = self.widget.winfo_rootx() + 12
-        y = self.widget.winfo_rooty() + self.widget.winfo_height() + 4
-        self.tip = tw = tk.Toplevel(self.widget)
-        tw.wm_overrideredirect(True)
-        tw.wm_geometry(f"+{x}+{y}")
-        tk.Label(tw, text=self.text, bg="#111827", fg="white", font=T.font(9), justify="left",
-                 wraplength=T.px(320), padx=8, pady=5).pack()
-
-    def _hide(self, _=None):
-        self._cancel()
-        if self.tip:
-            self.tip.destroy()
-            self.tip = None
+from .tips import Tooltip  # noqa: E402,F401（舊的地方 from .params_panel import Tooltip 還能用）
 
 
 class ParamPanel(tk.Frame):

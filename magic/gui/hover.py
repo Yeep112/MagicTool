@@ -3,7 +3,11 @@
 讀值框用 blitting 畫（只重畫讀值框，不重畫整張圖），滑鼠移動很順；也不會被存進圖檔。"""
 from __future__ import annotations
 
+import time
+
 import numpy as np
+
+THROTTLE_S = 0.0          # 舊電腦模式：兩次讀值之間至少隔幾秒（滑鼠快速移動時不用每一點都重畫）
 
 
 def _clean(label):
@@ -129,6 +133,11 @@ class Hover:
     def on_move(self, event):
         if self.paused:
             return
+        if THROTTLE_S:
+            now = time.monotonic()
+            if now - getattr(self, "_last_t", 0.0) < THROTTLE_S:
+                return
+            self._last_t = now
         ax = event.inaxes
         if ax is None or event.xdata is None:
             if self._hide_all():

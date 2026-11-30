@@ -326,5 +326,6 @@ class LayoutCanvas(tk.Frame):
         cy = ly + (py - box[1]) * sz
         self.cv.create_line(lx, cy, lx + size, cy, fill="#ef4444", tags="loupe")
         self.cv.create_line(cx, ly, cx, ly + size, fill="#ef4444", tags="loupe")
-        self.cv.create_text(lx + 4, ly + size + 11, text=f"pixel ({px:.1f}, {py:.1f})　放大 ×{zoom}",
+        k = ph.get("scale", 1.0)                         # 縮小版的照片：換回原尺寸的 pixel
+        self.cv.create_text(lx + 4, ly + size + 11, text=f"pixel ({px * k:.1f}, {py * k:.1f})　放大 ×{zoom}",
                             fill="#ffffff", anchor="w", font=T.font(8), tags="loupe")

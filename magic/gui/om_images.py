@@ -17,8 +17,9 @@ from .widgets import fit_window
 FILETYPES = [("圖片", "*.png *.jpg *.jpeg *.tif *.tiff *.bmp *.gif"), ("全部", "*.*")]
 
 
-def open_image(path):
-    """讀圖 → RGB 的 PIL Image（16 bit 的 TIFF 也能看）。失敗回傳 None。"""
+def open_image(path, max_side=None):
+    """讀圖 → RGB 的 PIL Image（16 bit 的 TIFF 也能看）。失敗回傳 None。
+    max_side：最長邊超過就縮小（照片檢視用，舊電腦記憶體不夠時不會閃退）。"""
     try:
         from PIL import Image
     except ImportError:
@@ -34,7 +35,11 @@ def open_image(path):
         lo, hi = np.percentile(a, [0.5, 99.5])
         a = np.clip((a - lo) / ((hi - lo) or 1.0) * 255, 0, 255).astype("uint8")
         img = Image.fromarray(a)
-    return img.convert("RGB")
+    img = img.convert("RGB")
+    if max_side and max(img.size) > max_side:
+        f = max_side / max(img.size)
+        img = img.resize((max(1, round(img.width * f)), max(1, round(img.height * f))), Image.BILINEAR)
+    return img
 
 
 def photo(path, box):
@@ -134,7 +139,7 @@ class OMViewer(tk.Toplevel):
             tk.Label(f, text=name, bg=T.CARD, fg=T.accent(key)["text"], font=T.font(11, "bold")).pack(anchor="w")
             tk.Label(f, text=path or "（沒有照片）", bg=T.CARD, fg=T.MUTED, font=T.font(8), anchor="w",
                      wraplength=T.px(480)).pack(fill="x")
-            img = open_image(path) if path and os.path.isfile(path) else None
+            img = open_image(path, max_side=5000) if path and os.path.isfile(path) else None
             if img is None:
                 lab = tk.Label(f, bg=T.SUBTLE, fg=T.FAINT,
                                text="沒有照片" if not path else "看不了這個格式的預覽")

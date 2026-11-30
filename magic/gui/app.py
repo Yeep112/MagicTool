@@ -184,7 +184,12 @@ class App:
         from ..raman.edits import EditStore
         self.raman_edits = EditStore()               # Raman 橡皮擦、手動背景（只影響顯示，原始檔不變）
         self.queue = queue.Queue()
-        self.executor = ThreadPoolExecutor(max_workers=3, thread_name_prefix="magic")
+        # 舊電腦模式：背景工作少開一條（不跟畫面搶 CPU）、滑鼠讀值少更新幾次、照片用小一點（設定 → 外觀）
+        self.low_power = bool(self.state.get("low_power"))
+        self.executor = ThreadPoolExecutor(max_workers=2 if self.low_power else 3, thread_name_prefix="magic")
+        if self.low_power:
+            from . import hover
+            hover.THROTTLE_S = 0.06
         self.pages = {}
         self.current = None
         self.timings = []
@@ -197,6 +202,9 @@ class App:
             T.ACCENTS[k] = {**T.shades(col), "on": "#ffffff"}
         self.style = ttk.Style(root)
         T.setup_all(self.style, list(INSTRUMENTS) + list(SPECIAL))
+        from . import tips                               # 滑鼠停在按鈕上 0.5 秒：說明這個按鈕做什麼
+        tips.install(root, self)
+        self._tour = None
         root.title(f"Magic Tool 實驗分析　v{__version__}")
         try:
             sw, sh = int(root.winfo_screenwidth()), int(root.winfo_screenheight())
@@ -215,8 +223,10 @@ class App:
         root.bind("<F5>", lambda e: self.current and self.current.plot())
         mods = ("Control", "Command") if sys.platform == "darwin" else ("Control",)   # macOS 用 ⌘
         for mod in mods:
-            root.bind(f"<{mod}-s>", lambda e: self.current and self.current.save_figure())
-            root.bind(f"<{mod}-e>", lambda e: self.current and self.current.export())
+            root.bind(f"<{mod}-s>", lambda e: self._shortcut("存圖"))
+            root.bind(f"<{mod}-e>", lambda e: self._shortcut("匯出結果"))
+            root.bind(f"<{mod}-k>", lambda e: self.open_finder())
+        root.bind("<F1>", lambda e: self.open_finder())
         for i, k in enumerate(INSTRUMENTS, 1):
             for mod in mods:
                 root.bind(f"<{mod}-Key-{i}>", lambda e, k=k: self.segment.select(k))
@@ -233,7 +243,154 @@ class App:
                 root.after(3000, self.check_update)
             root.after(4500, self.check_pending)
             root.after(self.UPDATE_INTERVAL_MS, self._periodic_update)
+        root.after(900, self._maybe_recover)
+        if self.prompts:
+            root.after(9000, self._maybe_old_pc)
         root.after(1500, self._maybe_whats_new)
+        from .stallwatch import StallWatch               # 卡頓紀錄（畫面停住超過 1 秒 → logs/stall.log）
+        self.stallwatch = StallWatch(root, S.log_dir() / "stall.log", page=lambda: self.state.get("instrument", ""),
+                                     version=__version__)
+
+    # ================================================================== 提示：搜尋、導覽、提示列
+    def open_finder(self, new=False):
+        """🔎 我想要…（F1 / Ctrl+K）：打幾個字找功能。"""
+        from .guidebar import Finder
+        old = getattr(self, "_finder", None)
+        try:
+            if old is not None and old.winfo_exists():
+                old.destroy()
+        except tk.TclError:
+            pass
+        self._finder = Finder(self, new=new)
+        return self._finder
+
+    def start_tour(self, key=None, demo=None):
+        """▶ 帶我走一次：照這一頁的步驟一步一步亮起要按的按鈕。demo=None：沒有資料時問要不要先載入範例。"""
+        from . import guide
+        from .guidebar import Tour, demo_for
+        key = key or getattr(self.current, "key", None)
+        if not key or not guide.STEPS.get(key):
+            self.status("這一頁還沒有導覽：滑鼠停在按鈕上會說明它做什麼；F1 可以找功能", "warn")
+            return None
+        if getattr(self.current, "key", None) != key:
+            self.segment.select(key)
+        if self._tour is not None:
+            try:
+                self._tour.finish()
+            except tk.TclError:
+                pass
+        d = demo_for(self, key)
+        if d is not None:
+            if demo is None:
+                demo = messagebox.askyesno("帶我走一次", d[0] + "\n\n（選「否」就用你目前的資料走一次）", parent=self.root)
+            if demo:
+                try:
+                    d[1]()
+                except Exception as e:
+                    self.status(f"範例資料載入失敗：{e}", "error")
+        self._tour = Tour(self, key)
+        return self._tour
+
+    def _refresh_guide(self):
+        gb = getattr(self, "guide_bar", None)
+        if gb is not None and not self.dead:
+            try:
+                gb.refresh()
+            except tk.TclError:
+                pass
+
+    def on_used(self):
+        """按過一個按鈕（tips.mark_used）：提示列可能要打勾、新功能不再標「新」。"""
+        if not self.dead:
+            self.root.after_idle(self._refresh_guide)
+
+    def show_guide_bar(self, on=True):
+        self.state["guide_bar"] = bool(on)
+        self.save_state_soon()
+        if on and not self.guide_bar.winfo_manager():
+            self.guide_bar.pack(fill="x", padx=10, pady=(8, 0), before=self.body)
+            self.guide_bar.refresh(force=True)
+        elif not on and self.guide_bar.winfo_manager():
+            self.guide_bar.pack_forget()
+
+    def _shortcut(self, label):
+        """Ctrl+S（存圖）、Ctrl+E（匯出結果）：跟按按鈕一樣，也記成用過。"""
+        page = self.current
+        if page is None:
+            return
+        (page.save_figure if label == "存圖" else page.export)()
+        from . import tips
+        tips.mark_used(self, scope=getattr(page, "key", ""), label=label)
+
+    def _maybe_old_pc(self):
+        """CPU 2 核以下、記憶體 4 GB 以下，或切換頁面很慢：問一次要不要開「舊電腦模式」。"""
+        if self.dead or self.low_power or self.state.get("low_power_asked"):
+            return None
+        from ..core import machine
+        inf = machine.info()
+        why = machine.is_old_pc(inf, getattr(self, "last_switch_ms", None))
+        if not why:
+            return None
+        return self.suggest_low_power(why)
+
+    def suggest_low_power(self, why):
+        from .notes_dialog import NotesDialog
+        self.state["low_power_asked"] = True
+        self.save_state_soon()
+        dlg = NotesDialog(self.root, "舊電腦模式", "這台電腦的效能比較吃緊，要開「舊電腦模式」嗎？",
+                          [("偵測到", "", list(why)),
+                           ("開了以後", "", ["背景工作少開一條，不跟畫面搶 CPU", "Flake 定位的照片在畫面上用小一點的版本（對位還是用原尺寸）",
+                                         "滑鼠移到圖上的讀值少更新幾次", "隨時可以在「⚙ 設定 → 外觀」關掉"])],
+                          buttons=(("開啟（重新開啟後生效）", "yes"), ("不用", "no")), prefix="",
+                          on_done=lambda a: self._low_power_answer(a))
+        return dlg
+
+    def _low_power_answer(self, answer):
+        if answer == "yes":
+            self.state["low_power"] = True
+            self.save_state_soon()
+            self.status("已開啟舊電腦模式：重新開啟軟體後完全生效（⚙ 設定 → 外觀 可以關掉）", "ok")
+
+    # ================================================================== 沒存檔就結束的工作
+    def _maybe_recover(self):
+        """上次沒有存檔就結束了（閃退、停電、直接關視窗）：問要不要把自動暫存的工作放回來。"""
+        if self.dead:
+            return
+        from ..core import autosave
+        recs = autosave.pending()
+        if not recs:
+            return None
+        return self.show_recover(recs)
+
+    def show_recover(self, recs):
+        from ..core import autosave
+        from .notes_dialog import NotesDialog
+        entries = []
+        for r in recs:
+            m = r.get("meta") or {}
+            lines = []
+            if r.get("kind") == "flake":
+                lines.append((f"樣品 {m['sample']}　" if m.get("sample") else "") + (m.get("name") or ""))
+                lines.append(f"{m.get('flakes', 0)} 片 flake、{m.get('arrays', 0)} 組 contact、{m.get('photos', 0)} 張照片")
+            entries.append((autosave.LABELS.get(r.get("kind"), r.get("kind")), f"自動暫存於 {r.get('saved_at', '')}",
+                            lines))
+        dlg = NotesDialog(self.root, "復原沒存檔的工作", "上次沒有存檔就結束了（可能是閃退、停電或直接關掉視窗）。要把自動暫存的內容放回來嗎？",
+                          entries, buttons=(("復原", "yes"), ("刪掉暫存", "no"), ("稍後再說", "later")),
+                          on_done=lambda a: self._recover_answer(recs, a), prefix="",
+                          foot="「稍後再說」：暫存留著，下次開啟再問；「刪掉暫存」之後就救不回來了。")
+        self._recover_dlg = dlg
+        return dlg
+
+    def _recover_answer(self, recs, answer):
+        from ..core import autosave
+        self._recover_dlg = None
+        for r in recs:
+            kind = r.get("kind")
+            if answer == "no":
+                autosave.clear(kind)
+            elif answer == "yes" and kind == "flake":
+                self.segment.select(FLAKE)
+                self.page(FLAKE).recover(r)
 
     # ================================================================== 版面
     def _build(self):
@@ -266,9 +423,14 @@ class App:
         self._head_compact = False
         h.bind("<Configure>", lambda e: self.root.after_idle(self._fit_header), add="+")
         self.update_btn = ttk.Button(h, text="", style="Header.TButton", command=self.check_update_manual)
+        # 「下一步」提示列（每一頁的基本流程、🔎 我想要…、▶ 帶我走一次）
+        from .guidebar import GuideBar
+        self.guide_bar = GuideBar(self, self.root)
+        if self.state.get("guide_bar", True):
+            self.guide_bar.pack(fill="x", padx=10, pady=(8, 0))
 
         body = tk.Frame(self.root, bg=T.BG)
-        body.pack(fill="both", expand=True, padx=10, pady=(10, 4))
+        body.pack(fill="both", expand=True, padx=10, pady=(8, 4))
         self.body = body
         self.pend_bar = None                         # 「有新版本待發佈」提示列（開發資料夾才會出現）
         pw = Paned(body, orient="horizontal")
@@ -353,6 +515,7 @@ class App:
             self.pages[key] = p
             # （試過四頁疊在一起用 tkraise 切換：Windows 會連被蓋住的頁面一起重畫，反而慢一倍，所以不用）
             for f in p.frames():
+                f._tip_scope = key                 # 按鈕說明（tips.py）照這一頁的 TIPS 找
                 f.grid(row=0, column=0, sticky="nsew")
                 f.grid_remove()
                 auto_wrap(f, 12)           # 文字放不下就換行（不同字型、螢幕縮放也不會被切掉）
@@ -383,6 +546,7 @@ class App:
         self.state["instrument"] = key
         self.save_state_soon()
         self.last_switch_ms = (time.perf_counter() - t0) * 1000
+        self.root.after_idle(self._refresh_guide)
         if key == "Etching" and self.prompts and not self._sheet_prompted:
             self.root.after(900, self._maybe_sheet_prompt)
 
@@ -886,12 +1050,20 @@ class App:
     def _maybe_whats_new(self):
         if self.dead:
             return
+        dlg = getattr(self, "_recover_dlg", None)
+        try:
+            if dlg is not None and dlg.winfo_exists():       # 先回答要不要復原，再看更新了什麼
+                self.root.after(1500, self._maybe_whats_new)
+                return
+        except tk.TclError:
+            pass
         from .. import updater
         since = self.state.pop("updated_from", None) or self.state.get("last_seen_version")
         self.state["last_seen_version"] = __version__
         self.save_state_soon()
         if not since or updater.parse_version(__version__) <= updater.parse_version(since):
             return
+        self.state["new_from"] = since                      # 這次更新新增的功能：提示列、搜尋標「新」，用過就不標
         rel = updater.read_release()
         entries = [(v, d, n) for v, d, n in updater.all_notes(rel)
                    if updater.parse_version(since) < updater.parse_version(v) <= updater.parse_version(__version__)]
@@ -918,6 +1090,9 @@ class App:
                     pass
         self.save_state()
         self.dead = True
+        sw = getattr(self, "stallwatch", None)
+        if sw is not None:
+            sw.stop()
         self.executor.shutdown(wait=False, cancel_futures=True)
         if restart:
             try:

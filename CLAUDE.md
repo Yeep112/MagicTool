@@ -19,7 +19,11 @@
 6. **新功能要有測試**：數值計算放 `tests/`（pytest），介面流程放 `magic/selftest.py` 的 GUI 自我測試（雲端會實際開視窗跑）。
 7. **發佈相關**（`magic/updater.py`）：每一版都要先通過雲端測試（Windows、Mac、Linux）才能發佈；
    任何讓沒通過、沒測過的版本也能發佈的修改都要提出來。
-8. 改了功能要更新 `release.json` 的更新說明，必要時更新 `README.md`、說明卡片（`magic/gui/help_cards.py`）。
+8. **提示**：新按鈕要在 `magic/gui/guide.py` 的 `TIPS` 加一句說明（GUI 自我測試會檢查每個按鈕都有說明）；
+   改了流程要更新 `STEPS`（上方提示列、導覽用）；新功能加進 `NEW`（更新後標「🆕」）。
+9. **舊電腦**：大檔、大照片在背景讀；快取要有上限；沒存檔的工作要能自動暫存（`magic/core/autosave.py`）。
+   雲端的「Linux 舊電腦」那一台（1 顆 CPU、2 GB 記憶體）也要通過。
+10. 改了功能要更新 `release.json` 的更新說明，必要時更新 `README.md`、說明卡片（`magic/gui/help_cards.py`）。
 
 ## 發佈流程
 

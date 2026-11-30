@@ -205,8 +205,26 @@ def _bigphoto(c, w, h, a):
     c.create_text(w * .62, h - 22, text="🖼", font=T.font(11))
 
 
+def _hints(c, w, h, a):
+    """找不到功能：滑鼠停在按鈕上、提示列、F1 搜尋。"""
+    c.create_rectangle(10, 8, w - 10, 26, fill="#f3f4f6", outline="#e5e7eb")
+    c.create_rectangle(14, 11, 66, 23, fill=a, outline="")
+    c.create_text(40, 17, text="第 2 / 3 步", font=T.font(6, "bold"), fill="#ffffff")
+    c.create_text(72, 17, text="下一步：…", anchor="w", font=T.font(7), fill="#111827")
+    c.create_text(w - 16, 17, text="🔎 F1", anchor="e", font=T.font(7), fill="#111827")
+    c.create_rectangle(24, h * .5, 92, h * .5 + 22, fill=a, outline="")
+    c.create_text(58, h * .5 + 11, text="▶ 繪圖", font=T.font(8, "bold"), fill="#ffffff")
+    c.create_rectangle(70, h * .5 + 28, w - 14, h * .5 + 50, fill="#111827", outline="")
+    c.create_text(76, h * .5 + 39, text="用勾選的檔案畫圖…", anchor="w", font=T.font(7), fill="#ffffff")
+
+
+HINT_CARD = ("找不到功能？", "滑鼠停在按鈕上 0.5 秒會說明它做什麼；上方提示列寫下一步要做什麼（「指給我看」會閃一下）；"
+             "F1 或 Ctrl+K（🔎 我想要…）打幾個字找功能；「▶ 帶我走一次」用範例一步一步帶你。", _hints)
+
+
 HELP = {
     "Flake": ("Flake 定位與電極設計", [
+        HINT_CARD,
         ("版圖：放好範本", "貼上顯微鏡平台的座標表（晶片左下角、樣品），或直接輸入樣品在晶片上的位置。選 208a 之類的設計檔當 marker 範本，"
          "範本中心（預設是 500 µm 視野框中心）會放到樣品的位置；晶片外框（破片尺寸）可以改。", _chip),
         ("對位：點三個點", "開 OM 照片，在照片上點三個 marker（你自己決定哪三個），輸入它們在設計圖上的座標（到 1 nm）。"
@@ -219,10 +237,13 @@ HELP = {
          "拖曳移動、圓點旋轉、拉每條的外端改長度；「裁到 flake 邊緣」一次對齊。也有 Hall bar / 四點 / 兩點樣板，可以存自己的樣板。", _contacts),
         ("建議路線", "按「建議路線」：引線往外漸寬（flake 上 1–3 µm、60 µm 外約 7 µm），避開外面的 flake、轉彎不超過 22.5°、"
          "彼此保持間距，最後用 U 形包住外圍引線的尖端。套用前會顯示外面 flake 的位置和安全距離，讓你看清楚怎麼避開的。", _route),
+        ("自動暫存", "設計沒存檔時每 15 秒自動暫存一份：閃退、停電、直接關掉視窗，下次開啟會問要不要復原。"
+         "確定沒問題後記得按「💾 存檔」。", _files),
         ("匯出", "整張設計圖存成 DXF（R12，和 208a 一樣的圖層名稱）和 GDS（1 nm），flake 輪廓存成 CSV 給樣品頁的俯視圖用；"
          "可以直接在 KLayout 開啟。", _files),
     ]),
     "AFM": ("AFM 影像分析", [
+        HINT_CARD,
         ("開啟 TIFF", "直接讀 Park Systems 的 TIFF（也可以讀 Gwyddion 的 .gwy）。檔名 202_261014_… 會自動認出樣品 202、日期 2026-10-14。", _afm_open),
         ("校正", "平面校正 → 逐行校正 → 遮罩（flake 不參與校正）→ 去刮痕 → 歸零，每一步都可以手動選方法、調參數，和 Gwyddion 對照。", _afm_level),
         ("line profile 與台階", "在影像上拖一條線（可以設線寬取平均）；拖兩端的圓點拉長、轉方向，拖中間平移，方向鍵微調。"
@@ -243,6 +264,7 @@ HELP = {
         ("寫入樣品、送到蝕刻", "量到的厚度可以寫進樣品紀錄（AFM 那一步），或送到 Etching 的精靈；也可以匯出 PNG、CSV，或在 Gwyddion 開啟。", _afm_write),
     ]),
     "Samples": ("樣品（製程紀錄）", [
+        HINT_CARD,
         ("選樣品", "左邊是樣品清單，可以搜尋、篩選狀態；選了以後中間是時間軸。", _list_pick),
         ("時間軸", "每一步（轉移、AFM、contact…）的日期、參數、照片都在這裡；可以編輯、新增。", _timeline),
         ("flake 設計", "Flake 定位頁匯出的 CSV 會出現在俯視圖；設計檔存在樣品資料夾的 flake_design 裡。", _trace),
@@ -253,22 +275,26 @@ HELP = {
         ("Ctrl + 滾輪放大", "示意圖和 OM 照片檢視都可以按住 Ctrl（Mac 是 ⌘）轉滾輪，以滑鼠指的地方放大縮小；照片可以拖曳、連點兩下回到整張。", _zoom),
     ]),
     "Etching": ("蝕刻速率紀錄", [
+        HINT_CARD,
         ("新增紀錄", "用精靈一步一步填：蝕刻前後的 AFM 高度、時間 → 自動算速率。", _etch),
         ("AFM 台階", "AFM 頁量到的台階可以直接送過來。", _afm_profile),
     ]),
     "PPMS": ("PPMS 電阻量測", [
+        HINT_CARD,
         ("選資料", "選資料夾或檔案（Quantum Design 的 .dat）。", _list_pick),
         ("選分析", "左邊選功能（快速檢視、參數萃取、批次比較），右邊出圖。", _features),
         ("存圖、匯出", "Ctrl+S 存圖、Ctrl+E 匯出數據；F5 重畫。", _export),
         ("Ctrl + 滾輪放大", "按住 Ctrl（Mac 是 ⌘）在圖上轉滾輪，以滑鼠指的地方放大縮小；縮回原本大小就停。", _zoom),
     ]),
     "SQUID": ("SQUID 磁矩量測", [
+        HINT_CARD,
         ("選資料", "選資料夾或檔案（MPMS 的 .dat）。", _list_pick),
         ("選分析", "M–T、M–H 等分析在左邊選。", _features),
         ("存圖、匯出", "Ctrl+S 存圖、Ctrl+E 匯出數據。", _export),
         ("Ctrl + 滾輪放大", "按住 Ctrl（Mac 是 ⌘）在圖上轉滾輪，以滑鼠指的地方放大縮小；縮回原本大小就停。", _zoom),
     ]),
     "Raman": ("Raman 光譜", [
+        HINT_CARD,
         ("選資料", "兩欄的文字檔（Raman shift、intensity）。", _list_pick),
         ("選分析", "找峰、G / 2D 峰、比較多條光譜。", _features),
         ("存圖、匯出", "Ctrl+S 存圖、Ctrl+E 匯出數據。", _export),

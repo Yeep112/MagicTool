@@ -234,6 +234,25 @@ class SettingsDialog(tk.Toplevel):
         ttk.Checkbutton(body, text="開啟時與每 30 分鐘自動檢查更新", variable=av, style="Neutral.TCheckbutton").grid(
             row=2, column=1, sticky="w", pady=(12, 0))
         self.vars["_auto_update"] = av
+        gv = tk.BooleanVar(value=self.app.state.get("guide_bar", True))
+        ttk.Checkbutton(body, text="顯示上方的「下一步」提示列（每一頁的流程、🔎 我想要…、▶ 帶我走一次）", variable=gv,
+                        style="Neutral.TCheckbutton").grid(row=3, column=1, sticky="w", pady=(8, 0))
+        self.vars["_guide_bar"] = gv
+        tk.Label(body, text="效能", bg=T.CARD, fg=T.FAINT, font=T.font(9, "bold")).grid(
+            row=4, column=0, columnspan=2, sticky="w", pady=(16, 4))
+        from ..core import machine
+        inf = machine.info()
+        why = machine.is_old_pc(inf, getattr(self.app, "last_switch_ms", None))
+        lv = tk.BooleanVar(value=bool(self.app.state.get("low_power")))
+        ttk.Checkbutton(body, text="舊電腦模式（比較省資源；重新開啟後完全生效）", variable=lv, style="Neutral.TCheckbutton").grid(
+            row=5, column=1, sticky="w")
+        self.vars["_low_power"] = lv
+        tk.Label(body, text=f"這台電腦：{machine.describe(inf)}" + ("　→ 建議開啟（" + "、".join(why) + "）" if why else ""),
+                 bg=T.CARD, fg=T.WARNING if why else T.MUTED, font=T.font(9), justify="left", anchor="w").grid(
+            row=6, column=1, sticky="w")
+        tk.Label(body, text="開了以後：背景工作少開一條、Flake 定位的照片在畫面上用小一點的版本（對位還是用原尺寸）、"
+                            "滑鼠移到圖上的讀值少更新幾次、照片縮圖少留一些。",
+                 bg=T.CARD, fg=T.MUTED, font=T.font(8), justify="left", anchor="w").grid(row=7, column=1, sticky="w")
 
     def _update_tab(self, nb):
         from .. import updater
@@ -250,10 +269,16 @@ class SettingsDialog(tk.Toplevel):
         rep = tk.Frame(body, bg="#fef3c7", padx=10, pady=8)
         rep.grid(row=4, column=0, columnspan=3, sticky="ew", pady=(10, 0))
         tk.Label(rep, text="出問題了嗎？", bg="#fef3c7", fg="#92400e", font=T.font(10, "bold")).pack(anchor="w")
-        tk.Label(rep, text="把 error.log、crash.log 和電腦環境打包成一個 zip（放在桌面），直接傳給維護軟體的人。"
+        tk.Label(rep, text="把 error.log、crash.log、卡頓紀錄和電腦環境打包成一個 zip（放在桌面），直接傳給維護軟體的人。"
                            "不包含量測資料、蝕刻紀錄和金鑰。", bg="#fef3c7", fg="#92400e", font=T.font(9),
                  wraplength=T.px(520), justify="left").pack(anchor="w", pady=(2, 6))
         ttk.Button(rep, text="📦 打包錯誤紀錄", style="Neutral.Small.TButton", command=self.make_report).pack(anchor="w")
+        from .stallwatch import summary
+        n, worst, top = summary(str(S.log_dir() / "stall.log"))
+        tk.Label(rep, text=(f"卡頓紀錄：最近 30 天畫面停住超過 1 秒 {n} 次，最久 {worst:.1f} 秒" +
+                            (f"（最常在 {top}）" if top else "") + "；打包時會一起帶上。") if n else
+                 "卡頓紀錄：最近 30 天沒有畫面停住超過 1 秒的情況。",
+                 bg="#fef3c7", fg="#92400e", font=T.font(8), justify="left", anchor="w").pack(anchor="w", pady=(6, 0))
         txt = tk.Text(body, height=16, wrap="word", font=T.font(9), bg=T.TEXT_BG, bd=0, highlightthickness=1,
                       highlightbackground=T.BORDER)
         txt.grid(row=3, column=0, columnspan=3, sticky="nsew")
@@ -290,10 +315,16 @@ class SettingsDialog(tk.Toplevel):
         restart_needed = new_scale != st.get("ui_scale", "auto")
         st["ui_scale"] = new_scale
         st["auto_update_check"] = bool(self.vars["_auto_update"].get())
+        low = bool(self.vars["_low_power"].get())
+        if low != bool(st.get("low_power")):
+            restart_needed = True
+        st["low_power"] = low
+        st["low_power_asked"] = True
+        self.app.show_guide_bar(bool(self.vars["_guide_bar"].get()))
         self.app.save_state_soon()
         self.app.apply_settings(cfg)
         self.destroy()
-        self.app.status("設定已儲存" + ("（介面大小重新開啟後套用）" if restart_needed else ""), "ok")
+        self.app.status("設定已儲存" + ("（介面大小、舊電腦模式重新開啟後套用）" if restart_needed else ""), "ok")
 
     def test_sheet(self):
         from .sheet_setup import run_check

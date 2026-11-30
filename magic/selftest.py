@@ -1011,6 +1011,8 @@ def run_gui(rep, timeout=90):
         stats["flake"] = _gui_flake(app, root, pump)
         stats["afm"] = _gui_afm(app, root, pump)
         stats["layout"] = _gui_layout(app, root, pump)
+        _gui_stall(app, root, pump)
+        _gui_guide(app, root, pump)
         stats.update(results=results, switch_ms=switch_ms, switch_total=switch_total, bg_gaps=bg_gaps,
                      timings=list(app.timings), fixed_ok=fixed_ok)
         app.close()
@@ -1031,6 +1033,13 @@ def run_gui(rep, timeout=90):
             raise AssertionError(f"{len(bad)} 個地方被切掉或超出視窗：\n      " + "\n      ".join(bad[:40]))
         return "小視窗與大視窗：每一頁、每個對話框都沒有被切掉"
     rep.check("排版：文字、按鈕沒有被切掉，超出的內容可以捲動", layout)
+
+    def tipcheck():
+        if _TIP_MISSING:
+            raise AssertionError(f"{len(_TIP_MISSING)} 個按鈕沒有說明（在 magic/gui/guide.py 的 TIPS 加一行）：\n      " +
+                                 "\n      ".join(_TIP_MISSING[:40]))
+        return "每一頁、每個對話框的按鈕滑鼠停上去都有說明"
+    rep.check("提示：每個按鈕都有說明", tipcheck)
     sw = sorted(stats["switch_ms"])
     worst_draw = max(t[3] for t in stats["timings"]) if stats["timings"] else 0
     max_gap = stats["bg_gaps"][-1] if stats["bg_gaps"] else 0
@@ -1143,6 +1152,28 @@ def _covering(f, x, y):
 
 
 _LAYOUT_EXTRA = []          # 其他小視窗（Etching 精靈、Raman 編修、AFM 匯入、峰標註）的排版問題
+_TIP_MISSING = []           # 沒有說明的按鈕（滑鼠停上去什麼都沒有）
+
+
+def _missing_tips(container, name):
+    """container 裡每個有字的按鈕都要有說明（guide.TIPS 或 Tooltip）。"""
+    from .gui import tips
+    out = []
+    for w in tips.walk(container):
+        try:
+            if w.winfo_class() not in ("TButton", "Button"):
+                continue
+        except Exception:
+            continue
+        label = tips.label_of(w).strip()
+        if not label:
+            continue
+        if not tips.has_tip(w):
+            out.append(f"{name}：「{label}」（{'、'.join(tips.scopes_of(w)[:3])}）")
+    for m in out:
+        if m not in _TIP_MISSING:
+            _TIP_MISSING.append(m)
+    return out
 
 
 def _audit_window(win, name, root):
@@ -1150,6 +1181,7 @@ def _audit_window(win, name, root):
     try:
         root.update()
         _LAYOUT_EXTRA.extend(_layout_audit(win, name))
+        _missing_tips(win, name)
         mw, mh = win.minsize()
         if mw > 1 and mh > 1:
             geo = win.geometry()
@@ -1280,6 +1312,11 @@ def _gui_layout(app, root, pump):
                 page = app.pages[key]
                 for f in page.frames():
                     bad += _layout_audit(f, f"{size} {key}")
+                    _missing_tips(f, key)
+                if app.guide_bar.winfo_ismapped():
+                    app.guide_bar._fit()
+                    root.update()
+                    bad += _layout_audit(app.guide_bar, f"{size} {key} 提示列")
                 cv = getattr(getattr(page, "right", None), "canvas", None)
                 if cv is not None:
                     bad += _figure_fits(cv, f"{size} {key}")
@@ -1376,6 +1413,159 @@ class _MouseEv:
 
     def __init__(self, x=0, y=0, state=0):
         self.x, self.y, self.state = x, y, state
+
+
+def _gui_guide(app, root, pump):
+    """v0.12 提示：按鈕說明、下一步提示列、🔎 我想要…、▶ 帶我走一次、新功能、舊電腦模式。"""
+    from .core import machine
+    from .gui import guide, guidebar, tips
+    if os.environ.get("MAGIC_OLD_PC"):                   # 雲端的「舊電腦」那一台：真的限制成 1 顆 CPU
+        inf = machine.info()
+        assert inf["cpu"] == 1, inf
+        assert machine.is_old_pc(inf), inf
+    # ---- 按鈕說明：滑鼠停上去出現、還不能按時說原因
+    app.segment.select("PPMS")
+    pump(lambda: False, 0.3)
+    pp = app.pages["PPMS"]
+    b = tips.find_button(pp.mid, "▶ 繪圖")
+    assert b is not None and "勾選的檔案" in tips.tip_of(b), b and tips.tip_of(b)
+    mgr = tips.manager()
+    mgr.show(b)
+    root.update()
+    assert mgr.win.winfo_ismapped() and "繪圖" not in mgr.lab.cget("text") and mgr.lab.cget("text"), mgr.lab.cget("text")
+    mgr.hide()
+    sp = app.page("Samples")
+    sp.tree.selection_remove(sp.tree.selection())
+    sp.sample = None
+    sp._show_sample(None)
+    t = tips.tip_of(sp.ppt_btn)
+    assert "還不能按：先在左邊選一個樣品" in t, t
+    # ---- 下一步提示列
+    gb = app.guide_bar
+    assert gb.winfo_ismapped(), "提示列沒有出現"
+    gb.refresh(force=True)
+    root.update()
+    done, nxt = guide.progress("PPMS", pp, app)
+    assert done[0][1], "PPMS 有範例資料了：第一步要打勾"
+    assert "下一步" in gb._hint_full or nxt is None, gb._hint_full
+    app.state.get("used", []).clear()
+    pp.save_figure = lambda: None
+    app._shortcut("存圖")                                # Ctrl+S 也算用過
+    assert "PPMS:存圖" in app.state["used"]
+    pump(lambda: False, 0.2)
+    gb.refresh(force=True)
+    assert guide.progress("PPMS", pp, app)[0][2][1], "存過圖：第三步要打勾"
+    del pp.save_figure
+    app.segment.select("Flake")
+    pump(lambda: False, 0.3)
+    gb.refresh(force=True)
+    fp = app.pages["Flake"]
+    fp.show_step(4)
+    root.update()
+    assert guidebar.point_at(app, fp, ["🪄 魔術棒"]), "指給我看：魔術棒在第 3 步的面板，要先切過去再閃"
+    assert fp.step == 2, fp.step
+    pump(lambda: False, 0.2)
+    # ---- 提示列在最小視窗：步驟收起來、按鈕只留圖示，字加「…」，不能被切掉
+    from .gui.app import min_window
+    geo = root.geometry()
+    root.geometry("%dx%d" % min_window(root.winfo_screenwidth(), root.winfo_screenheight()))
+    pump(lambda: False, 0.4)
+    gb._fit()
+    root.update()
+    _LAYOUT_EXTRA.extend(_layout_audit(gb, "提示列（最小視窗）"))
+    assert not gb.dots.winfo_manager() and gb.find_btn.cget("text") == "🔎", (gb.dots.winfo_manager(), gb.find_btn.cget("text"))
+    root.geometry(geo)
+    pump(lambda: False, 0.4)
+    # ---- 🔎 我想要…
+    fd = app.open_finder()
+    pump(lambda: False, 0.2)
+    _audit_window(fd, "我想要…（找功能）", root)
+    fd.var.set("厚度")
+    root.update()
+    rows = [fd.rows[i] for i in fd.tree.get_children()]
+    assert rows and any(r[3] == "AFM" for r in rows), [r[:2] for r in rows][:8]
+    fd.var.set("自動框")
+    root.update()
+    fd.go()
+    pump(lambda: False, 0.4)
+    ap = app.pages["AFM"]
+    assert app.current is ap and ap.meas_var.get() == "boxes", (app.current, ap.meas_var.get())
+    fd = app.open_finder()
+    fd.var.set("大照片")
+    root.update()
+    first = fd.rows[fd.tree.get_children()[0]]
+    assert "大照片" in first[0], first
+    fd.go()
+    pump(lambda: False, 0.4)
+    assert app.current is app.pages["Samples"], app.current
+    fd = app.open_finder()
+    fd.var.set("Tc")
+    root.update()
+    assert any(fd.rows[i][4] == ("analysis", "R–T 與 Tc") for i in fd.tree.get_children())
+    fd.destroy()
+    # ---- 新功能：更新後標「新」，用過就不標
+    app.state["new_from"] = "0.11.1"
+    items = guidebar.new_items(app)
+    assert any(l == "🔎 我想要" for _, _, l, _ in items), items
+    gb.refresh(force=True)
+    root.update()
+    assert gb.new_btn.winfo_manager() and gb.new_btn.cget("text").startswith("🆕"), gb.new_btn.cget("text")
+    fd = app.open_finder(new=True)
+    root.update()
+    assert any(fd.tree.item(i, "values")[0].startswith("🆕") for i in fd.tree.get_children())
+    fd.var.set("我想要")
+    root.update()
+    fd.go()
+    assert not any(l == "🔎 我想要" for _, _, l, _ in guidebar.new_items(app)), "用過的新功能還在標「新」"
+    app.state.pop("new_from", None)
+    # ---- ▶ 帶我走一次
+    app.segment.select("PPMS")
+    pump(lambda: False, 0.3)
+    tour = app.start_tour("PPMS", demo=False)
+    pump(lambda: False, 0.8)
+    _audit_window(tour, "帶我走一次", root)
+    assert tour.i >= 1, "PPMS 已經有資料：導覽要自動跳過做完的步驟"
+    while tour.i < len(tour.steps):
+        tour.next()
+        root.update()
+    assert "完成" in tour.head.cget("text")
+    tour.finish()
+    assert app._tour is None
+    app.segment.select("AFM")
+    pump(lambda: False, 0.3)
+    tour = app.start_tour("AFM", demo=False)
+    pump(lambda: False, 0.3)
+    tour.finish()
+    # ---- 舊電腦模式的建議
+    dlg = app.suggest_low_power(["CPU 只有 2 核", "記憶體 4.0 GB"])
+    _audit_window(dlg, "舊電腦模式", root)
+    dlg.done("no")
+    assert app.state.get("low_power_asked") and not app.state.get("low_power")
+    # ---- 提示列可以收起來、再打開
+    app.show_guide_bar(False)
+    root.update()
+    assert not gb.winfo_ismapped()
+    app.show_guide_bar(True)
+    root.update()
+    assert gb.winfo_ismapped()
+
+
+def _selftest_slow():
+    time.sleep(1.6)
+
+
+def _gui_stall(app, root, pump):
+    """v0.12 卡頓紀錄：主執行緒停住超過 1 秒 → 記下當時在做什麼（寫進 logs/stall.log）。"""
+    sw = app.stallwatch
+    sw.count = 0
+    n0 = len(sw.entries)
+    pump(lambda: False, 0.3)
+    _selftest_slow()
+    assert pump(lambda: len(sw.entries) > n0, 5), "停住 1.6 秒沒有記到"
+    gap, page, stack = sw.entries[-1]
+    assert gap >= 1.0 and "_selftest_slow" in stack, (gap, stack[-400:])
+    assert pump(lambda: os.path.isfile(sw.log_path) and "_selftest_slow" in open(sw.log_path, encoding="utf-8").read(), 5), \
+        "stall.log 沒有寫進去"
 
 
 def _gui_flake(app, root, pump):
@@ -1550,6 +1740,7 @@ def _gui_flake(app, root, pump):
     assert os.path.exists(os.path.join(out, "901_selftest_design" + P.EXT))
     d2 = P.load(os.path.join(out, "901_selftest_design" + P.EXT))
     assert len(d2["leads"]) == len(pg.d["leads"]) and d2["photos"][0]["affine"]
+    _gui_flake_stability(app, root, pump, pg, tmp)
     # 每一步的面板、右邊的屬性欄都不能被切掉（小視窗）
     from .gui.app import min_window
     geo = root.geometry()
@@ -1581,6 +1772,73 @@ def _gui_flake(app, root, pump):
     assert str(_shown_at(root, app.pages["PPMS"].frames()[1])).startswith(str(app.pages["PPMS"].frames()[1])), \
         "切回機台頁時還被 Flake 定位頁蓋住"
     return f"{len(res['routes'])} 條路線"
+
+
+def _gui_flake_stability(app, root, pump, pg, tmp):
+    """v0.12：沒存檔的設計自動暫存 → 下次開啟問要不要復原；照片記憶體上限；背景讀照片。"""
+    import numpy as np
+    from PIL import Image
+    from .core import autosave
+    from .gui import flake_page as FP
+    from .layout import project as P
+    assert not pg.dirty and autosave.read("flake") is None, "存檔之後暫存要刪掉"
+    n_fl = len(pg.d["flakes"])
+    pg.changed(redraw=False)
+    assert pg._as_job is not None, "改了設計要排好自動暫存"
+    assert pg._autosave(sync=True)
+    rec = autosave.read("flake")
+    assert rec and rec["meta"]["flakes"] == n_fl and len(rec["payload"]["flakes"]) == n_fl, rec and rec["meta"]
+    # 「稍後再說」：暫存留著
+    dlg = app.show_recover(autosave.pending())
+    _audit_window(dlg, "復原沒存檔的工作", root)
+    dlg.done("later")
+    assert autosave.read("flake") is not None
+    # 「復原」：設計回到暫存的內容、標成還沒存檔
+    pg.d["flakes"] = pg.d["flakes"][:1]
+    app.segment.select("PPMS")
+    root.update()
+    dlg = app.show_recover(autosave.pending())
+    dlg.buttons[0].invoke()
+    pump(lambda: False, 0.3)
+    assert app.current is pg and len(pg.d["flakes"]) == n_fl and pg.dirty, (len(pg.d["flakes"]), pg.dirty)
+    assert "●" in pg.name_lab.cget("text"), "復原的設計要標成還沒存檔"
+    pg.save_design(quiet=True)
+    assert autosave.read("flake") is None and not pg.dirty
+    # 關程式時還沒存檔：直接寫一份暫存（不會擋著不讓關）
+    pg.changed(redraw=False)
+    pg.flush()
+    assert autosave.read("flake") is not None and pg._as_job is None
+    autosave.write("flake", rec["payload"], rec["meta"])
+    dlg = app.show_recover(autosave.pending())
+    dlg.done("no")
+    assert autosave.read("flake") is None, "「刪掉暫存」要刪掉"
+    # 照片：一次加 5 張大照片（背景讀），原尺寸最多留 FULL_KEEP 張；其他已對位的畫縮小版
+    big = []
+    for k in range(5):
+        fp = os.path.join(tmp, f"big{k}.png")
+        Image.new("RGB", (3600, 2400), (40 + k * 30, 90, 160)).save(fp)
+        big.append(fp)
+    n0 = len(pg.d["photos"])
+    i0 = pg.photo_i
+    pg.add_photos(big)
+    assert pump(lambda: len(pg.d["photos"]) == n0 + 5, 40), "背景讀的照片沒有加上來"
+    assert len(pg._imgs) <= FP.FULL_KEEP, len(pg._imgs)
+    ph_big = pg.d["photos"][n0]
+    ph_big["affine"] = pg.d["photos"][0]["affine"]
+    pg.photo_i = i0
+    pg._sync_photos()
+    r = next(r for r in pg.canvas.photos if r["id"] == ph_big["id"])
+    assert max(r["img"].size) <= FP.DISPLAY_MAX and abs(r["scale"] - 1.2) < 0.01, (r["img"].size, r["scale"])
+    want = P.photo_affine(ph_big)(np.array([[3600.0, 2400.0]]))
+    got = r["aff"](np.array([[float(r["img"].width), float(r["img"].height)]]))
+    assert np.allclose(want, got, atol=1e-6), (want, got)
+    pg.canvas.redraw()
+    root.update()
+    pg.d["photos"] = pg.d["photos"][:n0]
+    pg.photo_i = i0
+    pg._fill_photos()
+    pg._sync_photos()
+    pg.save_design(quiet=True)
 
 
 def pg_roles():
