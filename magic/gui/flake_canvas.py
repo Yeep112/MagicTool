@@ -42,7 +42,8 @@ class LayoutCanvas(tk.Frame):
         self.coord_var = tk.StringVar(value="")
         self._fitted = False
         cv = self.cv
-        cv.bind("<Configure>", lambda e: self.redraw_soon())
+        self._pending_fit = None
+        cv.bind("<Configure>", self._on_configure)
         cv.bind("<ButtonPress-1>", self._b1)
         cv.bind("<B1-Motion>", self._b1m)
         cv.bind("<ButtonRelease-1>", self._b1r)
@@ -56,6 +57,13 @@ class LayoutCanvas(tk.Frame):
         cv.bind("<MouseWheel>", self._wheel)
         cv.bind("<Button-4>", lambda e: self.zoom_at(e.x, e.y, 1.25))
         cv.bind("<Button-5>", lambda e: self.zoom_at(e.x, e.y, 0.8))
+
+    def _on_configure(self, e):
+        if self._pending_fit is not None and e.width >= 40 and e.height >= 40:
+            box, margin = self._pending_fit
+            self.after_idle(lambda: self.fit(box, margin))
+            return
+        self.redraw_soon()
 
     # ------------------------------------------------------------------ 座標
     def w2s(self, x, y):
@@ -86,6 +94,10 @@ class LayoutCanvas(tk.Frame):
             return
         x0, y0, x1, y1 = box
         w, h = self.size()
+        if w < 40 or h < 40:                     # 還沒顯示（頁面還沒切過來）：等有大小再對
+            self._pending_fit = (box, margin)
+            return
+        self._pending_fit = None
         bw, bh = max(x1 - x0, 1e-3), max(y1 - y0, 1e-3)
         self.s = min(w / bw, h / bh) * (1 - 2 * margin)
         cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
