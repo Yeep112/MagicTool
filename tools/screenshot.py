@@ -235,7 +235,7 @@ def v010(app, root, pump, shot):
     pump(limit=0.6)
     shot("36_afm_map.png")
     ap.meas_var.set("line")
-    ap.vars["level"][0].set(AP.dict_levels()["three"] if hasattr(AP, "dict_levels") else dict(AP.LEVELS)["three"])
+    ap.vars["level"][0].set(dict(AP.LEVELS)["three"])
     ap._combo_changed("level")
     ap._meas_changed()
     pump(limit=0.6)

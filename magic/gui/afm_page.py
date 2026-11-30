@@ -188,7 +188,9 @@ class AfmPage:
         tr.pack(fill="x")
         tr.add(tk.Label(tr, text="平均半徑", bg=T.SUBTLE, font=T.font(9)))
         self.three_r = tk.IntVar(value=int(self.params.get("three_r", 1)))
-        tr.add(ttk.Spinbox(tr, from_=0, to=15, textvariable=self.three_r, width=4, command=self.reprocess))
+        sb = ttk.Spinbox(tr, from_=0, to=15, textvariable=self.three_r, width=4, command=self.reprocess)
+        sb.bind("<Return>", lambda ev: self.reprocess())
+        tr.add(sb)
         tr.add(tk.Label(tr, text="pixel", bg=T.SUBTLE, fg=T.MUTED, font=T.font(9)))
         self.three_btn = tr.add(ttk.Button(tr, text="重新點三點", style=f"{KEY}.Small.TButton", command=self.start_three))
         tg = tk.Frame(tf, bg=T.SUBTLE)
@@ -262,7 +264,10 @@ class AfmPage:
         pl.pack(fill="x", pady=(2, 0))
         tk.Label(pl, text="平行線", bg=T.CARD, font=T.font(9)).pack(side="left")
         self.nlines = tk.IntVar(value=int(self.st.get("nlines", 1)))
-        ttk.Spinbox(pl, from_=1, to=15, textvariable=self.nlines, width=4, command=self.measure).pack(side="left", padx=4)
+        sb = ttk.Spinbox(pl, from_=1, to=15, textvariable=self.nlines, width=4, command=self.measure)
+        sb.pack(side="left", padx=4)
+        sb.bind("<Return>", lambda ev: self.measure())
+        sb.bind("<FocusOut>", lambda ev: self.measure())
         tk.Label(pl, text="條，間距", bg=T.CARD, font=T.font(9)).pack(side="left")
         self.spacing_var = tk.StringVar(value=self.st.get("spacing", ""))
         e = ttk.Entry(pl, textvariable=self.spacing_var, width=6)
@@ -466,7 +471,7 @@ class AfmPage:
         if self.img is None:
             return
         dx, dy = self.img.dx, self.img.dy
-        r = int(self.three_r.get() or 0)
+        r = self._three_r()
         for i, (vx, vy, la, lb) in enumerate(self.three_rows):
             if i < len(self.three):
                 c, rr = self.three[i]
@@ -594,7 +599,7 @@ class AfmPage:
         p["scars"] = bool(self.scar_var.get())
         p["three"] = [(q[0] - 0.5, q[1] - 0.5) for q in self.three] if len(self.three) >= 3 else None
         try:
-            p["three_r"] = max(0, int(self.three_r.get()))
+            p["three_r"] = self._three_r()
         except (tk.TclError, ValueError):
             p["three_r"] = 1
         return p
@@ -700,7 +705,7 @@ class AfmPage:
             art.remove()
         dx, dy = self.img.dx, self.img.dy
         mode = self.meas_var.get()
-        if mode == "line" and self.line is not None and max(1, int(self.nlines.get() or 1)) > 1:
+        if mode == "line" and self.line is not None and self._n_lines() > 1:
             multi = (self.result or {}).get("multi")
             ls = [(m["k"], m["line"]) for m in multi] if multi else self.lines()
             for k, ((a0, b0), (a1, b1)) in ls:
@@ -761,7 +766,7 @@ class AfmPage:
         if self._val("level") == "three" or self._picking3:
             try:
                 px_per = ax.get_window_extent().width / max(self.img.shape[1], 1)     # 螢幕 pixel / 影像 pixel
-                rad_pt = (int(self.three_r.get() or 0) + 0.5) * px_per * 72 / self.fig.dpi
+                rad_pt = (self._three_r() + 0.5) * px_per * 72 / self.fig.dpi
             except Exception:
                 rad_pt = 4
             for i, q in enumerate(self.three):
@@ -797,6 +802,18 @@ class AfmPage:
         self.st["step_method"] = self._method()
         self._show_meas_frame()
         self.measure()
+
+    def _n_lines(self):
+        try:
+            return max(1, min(15, int(self.nlines.get() or 1)))
+        except (tk.TclError, ValueError):
+            return 1
+
+    def _three_r(self):
+        try:
+            return max(0, min(15, int(self.three_r.get() or 0)))
+        except (tk.TclError, ValueError):
+            return 1
 
     def _meas_changed(self):
         self.st["meas"] = self.meas_var.get()
@@ -910,7 +927,7 @@ class AfmPage:
         """要量的線：[(編號, ((c0, r0), (c1, r1)))]（平行線 = 1 條時就是那一條）。"""
         if self.line is None or self.z is None:
             return []
-        n = max(1, int(self.nlines.get() or 1))
+        n = self._n_lines()
         if n == 1:
             return [(0, self.line)]
         return M.parallel_lines(self.line, n, self._spacing_px(), self.z.shape)
@@ -940,7 +957,7 @@ class AfmPage:
             if not multi:
                 d, v, st = self._line_step(z, self.line)
                 multi = [{"k": 0, "line": self.line, "profile": (d, v), "step": st}]
-            n = max(1, int(self.nlines.get() or 1))
+            n = self._n_lines()
             main = min(multi, key=lambda m: abs(m["k"] - (n - 1) / 2))
             out = {"profile": main["profile"], "step": main["step"]}
             if n > 1:
@@ -1022,7 +1039,7 @@ class AfmPage:
             return None
         self.st.update(width=int(self.width_var.get() or 1), flat=bool(self.flat_var.get()), stat=self._stat(),
                        box_level=bool(self.box_level.get()), pair=bool(self.pair_var.get()),
-                       nlines=max(1, int(self.nlines.get() or 1)))
+                       nlines=self._n_lines())
         res = self._measure_z(self.z, self.mask)
         pr = self._pair()
         if pr is not None:
