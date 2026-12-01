@@ -165,9 +165,10 @@ class FilePanel(tk.Frame):
             self.empty_btns.pack(fill="x", padx=8, pady=(0, gap))
 
     def _fit_recent(self, width):
-        txt = "🕘" if width < T.px(470) else "🕘 最近"
+        icon = width < T.px(470)
+        txt = "🕘" if icon else "🕘 最近"
         if str(self.recent_btn.cget("text")) != txt:
-            self.recent_btn.configure(text=txt)
+            self.recent_btn.configure(text=txt, width=3 if icon else 0)   # 只有圖示時窄一點，讓搜尋框寬一點
 
     # ------------------------------------------------------------------ 資料夾
     def pick_folder(self):
