@@ -2613,7 +2613,8 @@ def _gui_ai_link(app, root, pump):
         assert "Tc" in r["text"] and r.get("images"), r.get("text", "")[:300]
         png(r["images"][0])
         data = ok("get_data", {"max_rows": 10})["data"]
-        assert data and data[0]["rows"] > 10 and any("Temperature" in c for c in data[0]["columns"]), data
+        assert data and "rows" in data[0], data
+        assert data[0]["rows"] > 10 and any("Temperature" in c for c in data[0]["columns"]), data
         assert len(data[0]["sample_rows"]) <= 10
         r = ok("export_result")
         assert os.path.isfile(os.path.join(r["folder"], "方法.txt")), r

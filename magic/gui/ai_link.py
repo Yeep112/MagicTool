@@ -571,25 +571,44 @@ class AILink:
         return devinfo.diagnostics()
 
 
+def _num(v):
+    """表格的一格 → JSON 放得下的值（NaN、無限大 → None；numpy 的數字 → Python 的數字）。"""
+    import math
+    try:
+        import numpy as np
+        if isinstance(v, np.generic):
+            v = v.item()
+    except ImportError:
+        pass
+    if isinstance(v, bool) or v is None:
+        return v
+    if isinstance(v, float):
+        return float(f"{v:.6g}") if math.isfinite(v) else None
+    if isinstance(v, int):
+        return v
+    s = str(v)
+    return None if s in ("nan", "NaN", "<NA>", "NaT") else s
+
+
 def _summarize(name, df, n, notes=None):
     """資料表 → 欄位、筆數、每個數字欄的最小 / 最大、平均取樣的幾列（給 AI 看資料長什麼樣子）。"""
     import numpy as np
+    import pandas as pd
     d = {"file": name, "rows": int(len(df)), "columns": [str(c) for c in df.columns][:80]}
     rng = {}
     for c in list(df.columns)[:80]:
         s = df[c]
-        if getattr(s, "dtype", None) is not None and np.issubdtype(s.dtype, np.number):
-            v = s.to_numpy(dtype=float)
-            v = v[np.isfinite(v)]
-            if v.size:
-                rng[str(c)] = [float(f"{v.min():.6g}"), float(f"{v.max():.6g}")]
+        if not pd.api.types.is_numeric_dtype(s) or pd.api.types.is_bool_dtype(s):
+            continue
+        v = pd.to_numeric(s, errors="coerce").to_numpy(dtype=float, na_value=np.nan)
+        v = v[np.isfinite(v)]
+        if v.size:
+            rng[str(c)] = [_num(float(v.min())), _num(float(v.max()))]
     d["numeric_range"] = rng
     if len(df):
         idx = np.unique(np.linspace(0, len(df) - 1, min(n, len(df))).round().astype(int))
         sub = df.iloc[idx, :40]
-        d["sample_rows"] = [{str(k): (float(f"{v:.6g}") if isinstance(v, float) else
-                                      (v if isinstance(v, (int, bool)) or v is None else str(v)))
-                             for k, v in row.items()} for _, row in sub.iterrows()]
+        d["sample_rows"] = [{str(k): _num(v) for k, v in row.items()} for _, row in sub.iterrows()]
     if notes:
         d["notes"] = [str(x) for x in list(notes)[:10]]
     return d
