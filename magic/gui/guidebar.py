@@ -43,6 +43,10 @@ class GuideBar(tk.Frame):
         self.tour_btn = ttk.Button(inner, text="▶ 帶我走一次", style=st, command=lambda: app.start_tour())
         self.tour_btn._tip_label = "▶ 帶我走一次"
         self.tour_btn.pack(side="right", padx=(4, 0))
+        # 📖 看說明：打開這一頁的說明卡片，直接翻到下一步那一張（窄的時候只留 📖）
+        self.help_btn = ttk.Button(inner, text="📖 看說明", style=st, command=self.open_step_help)
+        self.help_btn._tip_label = "📖 看說明"
+        self.help_btn.pack(side="right", padx=(4, 0), before=self.tour_btn)
         self.new_btn = ttk.Button(inner, text="🆕", style=st, command=lambda: app.open_finder(new=True))
         self.dots = tk.Label(inner, text="", bg=T.SUBTLE, fg=T.MUTED, font=T.font(9))
         self.badge = tk.Label(inner, text="", bg=T.accent("_")["main"], fg="white", font=T.font(9, "bold"), padx=6)
@@ -125,6 +129,7 @@ class GuideBar(tk.Frame):
             self._compact = compact
             self.find_btn.configure(text="🔎" if compact else "🔎 我想要…（F1）")
             self.tour_btn.configure(text="▶" if compact else "▶ 帶我走一次")
+            self.help_btn.configure(text="📖" if compact else "📖 看說明")
         others = sum(w.winfo_reqwidth() + 8 for w in self.inner.pack_slaves() if w not in (self.hint, self.dots))
         free = W - others - T.px(16)
         dots_w = self.dots.winfo_reqwidth() + 12
@@ -159,6 +164,27 @@ class GuideBar(tk.Frame):
         if nxt is None or not steps:
             return False
         return point_at(self.app, page, steps[nxt][3])
+
+    def step_card(self):
+        """下一步（都做完了 → 最後一步）在這一頁說明卡片的第幾張；沒有 → None。"""
+        from .help_cards import card_index
+        page = self.app.current
+        key = getattr(page, "key", None)
+        steps = guide.STEPS.get(key) or []
+        if not steps:
+            return key, None
+        done, nxt = guide.progress(key, page, self.app)
+        st = steps[nxt if nxt is not None else len(steps) - 1]
+        return key, card_index(key, st[0], st[1])
+
+    def open_step_help(self):
+        """📖 看說明：打開這一頁的說明卡片，翻到下一步要做的那一張。"""
+        from .help_cards import HELP, open_help
+        key, i = self.step_card()
+        if key not in HELP:
+            return None
+        tips.mark_used(self.app, scope="App", label="📖 看說明")
+        return open_help(self.app, key, card=i)
 
     def hide_bar(self):
         self.app.state["guide_bar"] = False
@@ -296,6 +322,9 @@ class Finder(tk.Toplevel):
         self.go_btn = ttk.Button(bf, text="帶我去", style="Neutral.Accent.TButton", command=self.go)
         self.go_btn._tip_text = "切到那一頁、閃一下那個按鈕（Enter 或雙擊也可以）"
         self.go_btn.pack(side="right", padx=(0, 6))
+        self.help_btn = ttk.Button(bf, text="📖 看說明", style="Neutral.Small.TButton", command=self.open_help)
+        self.help_btn._tip_text = "打開講這個功能的那一張說明卡片（Ctrl+Enter）；沒有說明卡片的功能不能按"
+        self.help_btn.pack(side="right", padx=(0, 6))
         fit_label(tk.Label(bf, text="打幾個字（例如「厚度」「DXF」「大照片」「Tc」）；↑↓ 選、Enter 帶過去、Esc 關閉",
                            bg=T.CARD, fg=T.MUTED, font=T.font(8), anchor="w", justify="left")).pack(
             side="left", fill="x", expand=True)
@@ -319,6 +348,9 @@ class Finder(tk.Toplevel):
         self.entry.bind("<Return>", lambda e: self.go())
         self.tree.bind("<Double-1>", lambda e: self.go())
         self.tree.bind("<Return>", lambda e: self.go())
+        self.tree.bind("<<TreeviewSelect>>", lambda e: self._update_help_btn())
+        for w in (self.entry, self.tree):
+            w.bind("<Control-Return>", lambda e: (self.open_help(), "break")[1])
         self.bind("<Escape>", lambda e: self.destroy())
         self.only_new = new
         self.fill()
@@ -344,6 +376,33 @@ class Finder(tk.Toplevel):
         if kids:
             self.tree.selection_set(kids[0])
             self.tree.see(kids[0])
+        self._update_help_btn()
+
+    def help_target(self):
+        """選到的那一筆 → (頁面, 第幾張說明卡片)；沒有 → None。"""
+        from .help_cards import card_for_entry
+        sel = self.tree.selection()
+        e = self.rows.get(sel[0]) if sel else None
+        if e is None:
+            return None
+        r = card_for_entry(self.app, e)
+        return r if r is not None and r[1] is not None else None
+
+    def _update_help_btn(self):
+        try:
+            self.help_btn.state(["!disabled"] if self.help_target() else ["disabled"])
+        except tk.TclError:
+            pass
+
+    def open_help(self):
+        """📖 看說明：打開講這個功能的那一張說明卡片。"""
+        from .help_cards import open_help
+        r = self.help_target()
+        if r is None:
+            return None
+        self.destroy()
+        tips.mark_used(self.app, scope="App", label="🔎 我想要")
+        return open_help(self.app, r[0], card=r[1])
 
     def _move(self, d):
         kids = self.tree.get_children()

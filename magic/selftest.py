@@ -1019,6 +1019,8 @@ def run_gui(rep, timeout=90):
         _gui_flake_align_tour(app, root, pump)
         _gui_file_hints(app, root, pump)
         _gui_wheel(app, root, pump)
+        _gui_help_nav(app, root, pump)
+        _gui_recent(app, root, pump)
         stats.update(results=results, switch_ms=switch_ms, switch_total=switch_total, bg_gaps=bg_gaps,
                      timings=list(app.timings), fixed_ok=fixed_ok)
         app.close()
@@ -1927,6 +1929,114 @@ def _gui_wheel(app, root, pump):
         fd.update()
         assert fd.tree.yview()[0] > t0[0], "功能搜尋：滑鼠在清單上轉滾輪沒有捲"
     fd.destroy()
+
+
+def _gui_help_nav(app, root, pump):
+    """v0.12.7：說明卡片的目錄、搜尋；提示列和功能搜尋的「📖 看說明」直接翻到那一張。"""
+    from .gui.help_cards import HELP, card_index, open_help
+
+    def in_view(win, i):
+        win.update_idletasks()
+        c = win.cards[i][0]
+        top, h = win.sf.canvas.canvasy(0), win.sf.canvas.winfo_height()
+        return c.winfo_ismapped() and top - 8 <= c.winfo_y() < top + h
+
+    n = len(HELP["Flake"][1])
+    win = open_help(app, "Flake")
+    pump(lambda: False, 0.4)
+    win.update()
+    assert len(win.toc_btns) == n and all(b.winfo_ismapped() for b in win.toc_btns), "說明卡片的目錄要列出每一張"
+    _audit_window(win, "說明卡片（目錄、搜尋）", root)
+    win.toc_btns[-1].invoke()                                  # 目錄：點最後一張 → 跳過去、閃一下框
+    win.update()
+    assert in_view(win, n - 1), "點目錄的最後一張，要捲到看得到那一張"
+    assert int(float(win.cards[-1][0].cget("highlightthickness"))) == 3, "跳過去的那一張要閃一下框"
+    win.search_var.set("CSV")                                  # 搜尋：只留下有提到的
+    win.update()
+    vis = list(win.visible)
+    assert 0 < len(vis) < n and all("csv" in win.texts[i] for i in vis), f"搜尋 CSV 應該只留下有提到的卡片（{vis}）"
+    assert all(not win.cards[i][0].winfo_manager() for i in range(n) if i not in vis), "沒提到的卡片要藏起來"
+    assert all(win.toc_btns[i].winfo_ismapped() == (i in vis) for i in range(n)), "目錄也只留下有提到的"
+    assert "有提到" in win.count.cget("text")
+    win.search_var.set("不會有的字qqq")
+    win.update()
+    assert not win.visible and win.empty.winfo_ismapped() and "沒有卡片提到" in win.count.cget("text")
+    win.event_generate("<Escape>")                             # Esc：先清掉搜尋（不是關掉視窗）
+    win.update()
+    assert win.winfo_exists() and win.search_var.get() == "" and len(win.visible) == n
+    win.destroy()
+    i = card_index("Flake", "對位")                            # 直接開到某一張
+    assert i is not None and HELP["Flake"][1][i][0].startswith("對位")
+    win = open_help(app, "Flake", card=i)
+    pump(lambda: False, 0.5)
+    assert in_view(win, i), "open_help(card=…) 要直接翻到那一張"
+    win.destroy()
+    # 提示列「📖 看說明」：翻到下一步那一張
+    app.segment.select("AFM")
+    root.update()
+    key, i = app.guide_bar.step_card()
+    assert key == "AFM" and i is not None, "AFM 的下一步要對得到說明卡片"
+    win = app.guide_bar.open_step_help()
+    pump(lambda: False, 0.5)
+    assert win.key == "AFM" and in_view(win, i), "提示列的「📖 看說明」要翻到下一步那一張"
+    win.destroy()
+    # 功能搜尋「📖 看說明」：有卡片的功能可以按，沒有的不能按
+    fd = app.open_finder()
+    fd.var.set("自動框")
+    root.update()
+    assert not fd.help_btn.instate(["disabled"]), "「自動框」有說明卡片，「📖 看說明」要能按"
+    win = fd.open_help()
+    pump(lambda: False, 0.5)
+    k = next(j for j, c in enumerate(HELP["AFM"][1]) if c[0] == "自動框")
+    assert win.key == "AFM" and in_view(win, k), "功能搜尋的「📖 看說明」要翻到「自動框」那一張"
+    win.destroy()
+    fd = app.open_finder()
+    fd.var.set("收更新")
+    root.update()
+    assert fd.help_btn.instate(["disabled"]), "沒有說明卡片的功能，「📖 看說明」不能按"
+    fd.destroy()
+
+
+def _gui_recent(app, root, pump):
+    """v0.12.7：每一頁的「🕘 最近」：最近開過的資料夾（Flake：設計檔），點一下就開。"""
+    import tempfile
+    from .gui import recent
+    app.segment.select("PPMS")
+    pp = app.pages["PPMS"]
+    old = pp.data.folder
+    saved = list(recent.items(app, "PPMS"))
+    a, b = tempfile.mkdtemp(prefix="magic_recent_a_"), tempfile.mkdtemp(prefix="magic_recent_b_")
+    try:
+        pp.data.set_folder(a)
+        pp.data.set_folder(b)
+        pump(lambda: False, 0.3)
+        lst = recent.items(app, "PPMS")
+        assert lst[:2] == [os.path.normpath(b), os.path.normpath(a)], f"最近的資料夾順序不對：{lst[:2]}"
+        btn = pp.data.recent_btn
+        assert btn.winfo_ismapped(), "PPMS 的「🕘 最近」要看得到"
+        btn._fill_recent()
+        m = btn._menu
+        assert m.entrycget(0, "label").startswith(os.path.basename(b)), m.entrycget(0, "label")
+        m.invoke(1)                                            # 第二個 = a
+        pump(lambda: False, 0.3)
+        assert pp.data.folder == os.path.normpath(a) and recent.items(app, "PPMS")[0] == os.path.normpath(a)
+        gone = tempfile.mkdtemp(prefix="magic_recent_gone_")
+        os.rmdir(gone)
+        recent.add(app, "PPMS", gone)
+        assert btn._pick_recent(gone) is False and os.path.normpath(gone) not in recent.items(app, "PPMS"), \
+            "找不到的資料夾要說一聲、從清單拿掉"
+        for k in range(recent.MAX + 4):
+            recent.add(app, "PPMS", os.path.join(a, f"x{k}"))
+        assert len(recent.items(app, "PPMS")) == recent.MAX
+        for key in ("AFM", "Samples", "Flake"):
+            assert getattr(app.pages[key], "recent_btn", None) is not None, f"{key} 沒有「🕘 最近」"
+        fp = app.pages["Flake"]
+        assert fp.recent_btn._recent_kind == "Flake"
+    finally:
+        app.state.setdefault("recent", {})["PPMS"] = saved
+        if old and os.path.isdir(old):
+            pp.data.set_folder(old)
+        root.update()
 
 
 def _gui_file_hints(app, root, pump):

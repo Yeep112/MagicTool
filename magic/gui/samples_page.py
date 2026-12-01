@@ -169,6 +169,9 @@ class SamplePage:
         br.pack(fill="x")
         br.add(FH.attach(ttk.Button(br, text="選資料夾", style=f"{KEY}.Small.TButton", command=self.pick_root),
                          "samples_root", folder=True))
+        from .recent import RecentButton                      # 最近開過的樣品根目錄：點一下就換過去
+        self.recent_btn = br.add(RecentButton(br, app, "Samples", lambda p: self.save_cfg(root=os.path.normpath(p)),
+                                              style=f"{KEY}.Small.TButton", what="樣品根目錄"), compact="🕘")
         br.add(ttk.Button(br, text="↻", width=3, style=f"{KEY}.Small.TButton", command=self.rescan))
         from .help_cards import help_button
         br.add(help_button(br, app, KEY), side="right")
@@ -888,6 +891,9 @@ class SamplePage:
             self.save_cfg(root=os.path.normpath(d))
 
     def save_cfg(self, rescan=True, **changes):
+        if changes.get("root"):
+            from . import recent
+            recent.add(self.app, "Samples", changes["root"])
         new = dict(self.app.settings)
         sm = sample_settings(new)
         sm.update(changes)

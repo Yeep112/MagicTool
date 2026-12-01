@@ -189,6 +189,9 @@ class FlakePage:
         fr.add(ttk.Button(fr, text="＋ 新設計", style=f"{KEY}.Small.TButton", command=self.new_design))
         fr.add(FH.attach(ttk.Button(fr, text="📂 開啟", style=f"{KEY}.Small.TButton", command=self.open_design_dialog),
                          "flake_design"))
+        from .recent import RecentButton                      # 最近開過的設計檔：點一下就開
+        self.recent_btn = fr.add(RecentButton(fr, self.app, "Flake", self.open_recent, style=f"{KEY}.Small.TButton",
+                                              what="設計檔", exists=os.path.isfile), compact="🕘")
         fr.add(ttk.Button(fr, text="💾 存檔", style=f"{KEY}.Small.TButton", command=self.save_design))
         # 步驟
         sb = tk.Frame(p, bg=T.CARD)
@@ -659,6 +662,21 @@ class FlakePage:
 
     def open_design(self, path, quiet=False):
         self._load_d(P.load(path), path, quiet)
+        if path:
+            from . import recent
+            recent.add(self.app, "Flake", path)
+
+    def open_recent(self, path):
+        """🕘 最近：打開最近開過的設計檔（目前的設計沒存檔時先問）。"""
+        if self.dirty and not messagebox.askyesno("開啟設計檔", "目前的設計還沒存檔，要放棄嗎？", parent=self.app.root):
+            return False
+        try:
+            self.open_design(path)
+        except Exception as e:
+            messagebox.showerror("開啟設計檔", f"開不了：{e}", parent=self.app.root)
+            return False
+        autosave.clear("flake")
+        return True
 
     def _load_d(self, d, path, quiet=False):
         self.d = d

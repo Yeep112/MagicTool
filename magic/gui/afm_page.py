@@ -166,6 +166,9 @@ class AfmPage:
         fr.add(FH.attach(ttk.Button(fr, text="選資料夾", style=f"{KEY}.Small.TButton", command=self.pick_folder),
                          "afm", folder=True))
         fr.add(FH.attach(ttk.Button(fr, text="選檔案", style=f"{KEY}.Small.TButton", command=self.pick_files), "afm"))
+        from .recent import RecentButton                      # 最近開過的資料夾：點一下就開
+        self.recent_btn = fr.add(RecentButton(fr, app, "AFM", self.set_folder, style=f"{KEY}.Small.TButton"),
+                                 compact="🕘")
         fr.add(ttk.Button(fr, text="↻", width=3, style=f"{KEY}.Small.TButton", command=lambda: self.set_folder(self.folder)))
         self.folder_lab = fit_label(tk.Label(self.left, text="（還沒有選資料夾）", bg=T.CHIP, fg=T.MUTED, font=T.font(9),
                                              anchor="w", justify="left", padx=8, pady=4), 18)
@@ -627,6 +630,8 @@ class AfmPage:
     def set_folder(self, folder, select=None):
         if not folder or not os.path.isdir(folder):
             return
+        from . import recent
+        recent.add(self.app, "AFM", folder)
         self.folder = folder
         self.st["folder"] = folder
         self.folder_lab.configure(text=folder)

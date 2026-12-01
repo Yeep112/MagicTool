@@ -51,6 +51,9 @@ class FilePanel(tk.Frame):
                   key).pack(side="right", padx=(4, 0))
         FH.attach(ttk.Button(fr, text="選資料夾", style=f"{key}.Small.TButton", command=self.pick_folder),
                   key, folder=True).pack(side="right", padx=(4, 0))
+        from .recent import RecentButton                      # 最近開過的資料夾：點一下就開
+        self.recent_btn = RecentButton(fr, self.app, key, lambda p: self.set_folder(p), style=f"{key}.Small.TButton")
+        self.recent_btn.pack(side="right", padx=(4, 0))
         # 路徑通常沒有空白、沒辦法換行：改成依實際寬度從前面省略（「…\資料夾\子資料夾」），滑鼠停上去看完整路徑
         self.folder_lab = tk.Label(fr, text="（還沒有選資料夾）", bg=T.CHIP, fg=T.MUTED, font=T.font(9), anchor="w",
                                    justify="left", padx=8, pady=4, width=1)
@@ -171,8 +174,10 @@ class FilePanel(tk.Frame):
             self.set_folder(os.path.dirname(fps[0]), select=[os.path.normpath(p) for p in fps])
 
     def set_folder(self, folder, select=None):
+        from . import recent
         folder = os.path.normpath(folder)
         self.folder = folder
+        recent.add(self.app, self.key, folder)
         self.folder_lab.configure(fg=T.TEXT)
         self._show_folder()
         self.page.remember(folder=folder)

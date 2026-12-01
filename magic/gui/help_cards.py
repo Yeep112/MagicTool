@@ -1,12 +1,13 @@
 """每一頁右上角的「?」：用圖說明這一頁怎麼用（一步一張小圖 + 一兩句話）。圖是用 Tk 畫的，不用額外的圖檔。"""
 from __future__ import annotations
 
+import re
 import tkinter as tk
 from tkinter import ttk
 
 from . import filehints as FH
 from . import theme as T
-from .widgets import ScrollFrame, fit_window
+from .widgets import ScrollFrame, WrapRow, fit_window
 
 # ---------------------------------------------------------------------------
 # 小圖
@@ -219,8 +220,9 @@ def _hints(c, w, h, a):
     c.create_text(76, h * .5 + 39, text="用勾選的檔案畫圖…", anchor="w", font=T.font(7), fill="#ffffff")
 
 
-HINT_CARD = ("找不到功能？", "滑鼠停在按鈕上 0.5 秒會說明它做什麼；上方提示列寫下一步要做什麼（「指給我看」會閃一下）；"
-             "F1 或 Ctrl+K（🔎 我想要…）打幾個字找功能；「▶ 帶我走一次」用範例一步一步帶你。", _hints)
+HINT_CARD = ("找不到功能？", "滑鼠停在按鈕上 0.5 秒會說明它做什麼；上方提示列寫下一步要做什麼（「指給我看」會閃一下，"
+             "「📖 看說明」直接翻到那一張說明）；F1 或 Ctrl+K（🔎 我想要…）打幾個字找功能；「▶ 帶我走一次」用範例一步一步帶你。"
+             "這個視窗上面的目錄點了直接跳到那一張，也可以打字搜尋（Ctrl+F）。", _hints)
 
 
 HELP = {
@@ -286,6 +288,9 @@ HELP = {
          "填好自動到下一段。", _hints),
         ("自動暫存", "精靈填到一半每 8 秒自動暫存；閃退或直接關掉，下次開啟按「復原」數字就回來。", _etch),
         ("AFM 台階", "AFM 頁量到的台階可以直接送過來。", _afm_profile),
+        ("看紀錄", "中間是蝕刻紀錄的表格；上面可以選來源：本機 CSV、Google Sheet，或範例資料（唯讀）。"
+                "第一次用可以先選範例資料看看。", _list_pick),
+        ("看趨勢", "左邊選分析：蝕刻速率趨勢、多時間線性擬合、條件比較（平均 ± 標準差），右邊就會出圖。", _features),
     ]),
     "PPMS": ("PPMS 電阻量測", [
         HINT_CARD,
@@ -340,16 +345,111 @@ for _k, _keys in FILE_CARDS.items():
         HELP[_k][1].insert(1, ("📂 可以讀的檔案", FH.card_text(_keys), _file_icons(_keys)))
 
 
+# ---------------------------------------------------------------------------
+# 哪一張卡片在講這個功能（提示列「📖 看說明」、功能搜尋的「📖 看說明」用）
+# ---------------------------------------------------------------------------
+# 名字對不起來的：步驟 / 功能 → 卡片標題
+ALIASES = {
+    "Flake": {"電極": "contact 陣列", "對位": "對位：點三個點", "選資料夾": "匯出", "讀 CSV": "📂 可以讀的檔案"},
+    "AFM": {"開檔案": "開啟 TIFF", "量厚度": "line profile 與台階", "存起來": "量測紀錄"},
+    "Samples": {"選樣品資料夾": "📂 可以讀的檔案", "選一顆樣品": "選樣品", "看 / 新增步驟": "時間軸",
+                "匯出簡報": "匯出 PPT / 網頁簡報"},
+    "Etching": {"新增一筆": "新增紀錄", "寫入紀錄": "新增紀錄"},
+}
+FILE_CARD = "📂 可以讀的檔案"
+# 太常見、比對時不算的詞（不然「可以」「自動」「樣品」會配到不相干的卡片）
+_STOP = {"可以", "自動", "樣品", "這一", "一下", "一個", "這個", "全部", "會自", "的檔", "一張"}
+
+
+def _plain(s):
+    return re.sub(r"[\s\u00a0：:、，,（）()／/·…?？!！。]+", "", str(s).lower())
+
+
+def _toks(s):
+    """比對用的詞：英文、數字（2 個字以上）＋ 中文每兩個字一組。"""
+    s = str(s).lower().replace("\u00a0", " ")
+    out = set(re.findall(r"[a-z0-9]{2,}", s))
+    for run in re.findall(r"[\u4e00-\u9fff]+", s):
+        if len(run) == 1:
+            out.add(run)
+        else:
+            out.update(run[i:i + 2] for i in range(len(run) - 1))
+    return out - _STOP
+
+
+def card_index(key, title, extra="", kind=None):
+    """這一頁（key）的哪一張卡片在講 title（步驟、按鈕、功能的名字）；extra = 補充說明（比對時比重小）。
+    找不到 → None。「找不到功能？」那張不算。"""
+    from . import guide
+    cards = HELP.get(key, ("", []))[1]
+    if not cards:
+        return None
+    t = guide.norm(title)
+
+    def by_title(name):
+        return next((i for i, c in enumerate(cards) if _plain(c[0]) == _plain(name)), None)
+    alias = ALIASES.get(key, {}).get(t)
+    if alias and by_title(alias) is not None:
+        return by_title(alias)
+    if kind == "analysis":                          # 分析功能：都在「選分析」「看趨勢」那張
+        i = by_title("選分析")
+        i = i if i is not None else by_title("看趨勢")
+        if i is not None:
+            return i
+    pt, q, qx = _plain(t), _toks(t), _toks(extra)
+    best, score = None, 0.0
+    for i, (ct, body, _) in enumerate(cards):
+        if ct == HINT_CARD[0]:
+            continue
+        pc = _plain(ct)
+        sc = 0.0
+        if pc and (pt == pc or (min(len(pt), len(pc)) >= 3 and (pt in pc or pc in pt))):
+            sc += 100 + (50 if pt == pc else 0) - len(pc) * 0.1
+        tt, bt = _toks(ct), _toks(body)
+        sc += 3 * len(q & tt) + len(q & bt) + 0.5 * len(qx & tt) + 0.25 * len(qx & bt)
+        if sc > score:
+            best, score = i, sc
+    return best if score >= 3 else None
+
+
+def card_for_entry(app, entry):
+    """功能搜尋的一筆結果 → (頁面, 第幾張)；沒有講它的卡片 → None。"""
+    from .guide import DIALOG_OPEN, MEAS
+    title, where, desc, scope, (kind, arg) = entry
+    if kind == "help":
+        i = card_index(arg, title, desc)
+        return (arg, i)
+    page = DIALOG_OPEN[scope][0] if scope in DIALOG_OPEN else scope
+    if page == "_meas":
+        cur = getattr(getattr(app, "current", None), "key", None)
+        page = cur if cur in MEAS else "PPMS"
+    if page not in HELP:
+        return None
+    if "可以讀" in str(desc) and str(title).startswith(("開 ", "選 ")):     # 「開 PPMS 量測檔（.dat）」這種：可以讀的檔案那張
+        cards = HELP[page][1]
+        i = next((k for k, c in enumerate(cards) if c[0] == FILE_CARD), None)
+        if i is not None:
+            return (page, i)
+    i = card_index(page, title, str(desc).split("　")[0], kind=kind)
+    if i is None and kind == "button" and arg != title:
+        i = card_index(page, arg, str(desc).split("　")[0])
+    return None if i is None else (page, i)
+
+
 class HelpCard(tk.Toplevel):
-    def __init__(self, app, key):
+    """說明卡片：上面一排目錄（點了跳到那一張）、搜尋框（只留下有提到的卡片），下面一張一張的卡片。"""
+
+    def __init__(self, app, key, focus=None):
         super().__init__(app.root)
         self.app = app
+        self.key = key
         title, cards = HELP.get(key, HELP["PPMS"])
         self.title(f"說明 — {title}")
         self.configure(bg=T.BG)
         self.transient(app.root)
         fit_window(self, T.px(900), T.px(640), T.px_min(560), T.px_min(420))
         a = T.accent(key)
+        self.acc = a["main"]
         head = tk.Frame(self, bg=a["main"], padx=16, pady=10)
         head.pack(fill="x")
         tk.Label(head, text=f"？ {title}", bg=a["main"], fg=a.get("on", "white"), font=T.font(14, "bold")).pack(side="left")
@@ -357,10 +457,38 @@ class HelpCard(tk.Toplevel):
         self.more = tk.Label(head, text="", bg=a["main"], fg=a.get("on", "white"), font=T.font(9))
         self.more.pack(side="right", padx=(0, 12))        # 「還有 N 張 ↓」：下面還有卡片時提醒可以捲（滾輪、PageDown）
         self.more._no_wrap = True
+        # ---- 搜尋 ＋ 目錄
+        bar = tk.Frame(self, bg=T.BG)
+        bar.pack(fill="x", padx=16, pady=(8, 0))
+        sr = tk.Frame(bar, bg=T.BG)
+        sr.pack(fill="x")
+        tk.Label(sr, text="⌕", bg=T.BG, fg=T.MUTED, font=T.font(12)).pack(side="left", padx=(0, 4))
+        self.search_var = tk.StringVar()
+        self.search = ttk.Entry(sr, textvariable=self.search_var, width=24)
+        self.search.pack(side="left")
+        self.count = tk.Label(sr, text="", bg=T.BG, fg=T.MUTED, font=T.font(9), anchor="w")
+        self.count.pack(side="left", padx=(8, 0), fill="x", expand=True)
+        self.count._no_wrap = True
+        try:
+            from .tips import Tooltip
+            Tooltip(self.search, "打幾個字（例如 CSV、對位、照片）：只留下有提到的卡片；Esc 清掉；Ctrl+F 回到這裡")
+        except Exception:
+            pass
+        self.toc = WrapRow(bar, bg=T.BG, padx=3, pady=2)
+        self.toc.pack(fill="x", pady=(6, 0))
+        self.toc_btns = []
+        for i, (t, _, _) in enumerate(cards):
+            b = ttk.Button(self.toc, text=f"{i + 1}. {t}", style="Neutral.Small.TButton",
+                           command=lambda i=i: self.jump(i))
+            b._tip_text = f"跳到第 {i + 1} 張：{t}"
+            self.toc.add(b)
+            self.toc_btns.append(b)
+        # ---- 卡片
         sf = ScrollFrame(self, bg=T.BG)
         sf.pack(fill="both", expand=True, padx=10, pady=10)
         self.sf = sf
         self.cards = []
+        self.texts = []
         for i, (t, text, draw) in enumerate(cards, 1):
             card = tk.Frame(sf.body, bg=T.CARD, highlightthickness=1, highlightbackground=T.BORDER, padx=10, pady=8)
             top = tk.Frame(card, bg=T.CARD)
@@ -380,32 +508,67 @@ class HelpCard(tk.Toplevel):
             lab._no_wrap = True                           # 換行寬度由 _layout 依欄寬設定
             lab.pack(fill="x")
             self.cards.append((card, lab))
+            self.texts.append(f"{t} {text}".lower())
+        self.empty = tk.Label(sf.body, text="", bg=T.BG, fg=T.MUTED, font=T.font(10), justify="left")
+        self.visible = list(range(len(self.cards)))
+        self._shown = None
         self._cols = 0
         self._cw = 0
+        self._flash_job = None
+        self.search_var.trace_add("write", lambda *x: self._filter())
         # add="+"：不能蓋掉 ScrollFrame 自己的（更新可以捲的範圍）。以前蓋掉了 → 說明卡片捲不動、看不到下面的卡片
         sf.body.bind("<Configure>", self._layout, add="+")
         sf.canvas.bind("<Configure>", lambda e: self.after_idle(self._update_more), add="+")
         sf.sb.bind("<Configure>", lambda e: self.after_idle(self._update_more), add="+")
-        # 鍵盤也可以捲：↑ ↓ 一點、PageUp / PageDown 一頁、Home / End 到最上 / 最下；Esc 關掉
+        # 鍵盤也可以捲：↑ ↓ 一點、PageUp / PageDown 一頁、Home / End 到最上 / 最下；Esc 清掉搜尋 / 關掉；Ctrl+F 搜尋
         for seq, (n, what) in {"<Up>": (-2, "units"), "<Down>": (2, "units"), "<Prior>": (-1, "pages"),
                                "<Next>": (1, "pages")}.items():
             self.bind(seq, lambda e, n=n, what=what: self._key_scroll(n, what))
-        self.bind("<Home>", lambda e: (self.sf.canvas.yview_moveto(0), self._update_more()))
-        self.bind("<End>", lambda e: (self.sf.canvas.yview_moveto(1), self._update_more()))
-        self.bind("<Escape>", lambda e: self.destroy())
+        self.bind("<Home>", lambda e: self._key_end(0))
+        self.bind("<End>", lambda e: self._key_end(1))
+        self.bind("<Escape>", lambda e: self._escape())
+        for seq in ("<Control-f>", "<Control-F>", "<Command-f>"):
+            try:
+                self.bind(seq, lambda e: (self.search.focus_set(), self.search.select_range(0, "end"), "break")[-1])
+            except tk.TclError:
+                pass
         self._yscroll = self.sf.sb.set
         self.sf.canvas.configure(yscrollcommand=self._on_yscroll)
         self.after(50, self._layout)
         self.after(80, lambda: self.winfo_exists() and self.focus_set())
+        self._update_count()
+        if focus is not None:
+            self.after(160, lambda: self.winfo_exists() and self.jump(focus))
 
+    # ---------------------------------------------------------------- 捲動
     def _on_yscroll(self, a, b):
         self._yscroll(a, b)
         self._update_more()
+
+    def _typing(self):
+        try:
+            return self.focus_get() is self.search
+        except (tk.TclError, KeyError):
+            return False
 
     def _key_scroll(self, n, what):
         top, bottom = self.sf.canvas.yview()
         if not (top <= 0 and bottom >= 1):
             self.sf.canvas.yview_scroll(n, what)
+        return "break"
+
+    def _key_end(self, where):
+        if self._typing():                          # 在搜尋框裡：Home / End 是移動游標
+            return None
+        self.sf.canvas.yview_moveto(where)
+        self._update_more()
+        return "break"
+
+    def _escape(self):
+        if self.search_var.get():
+            self.search_var.set("")
+            return "break"
+        self.destroy()
         return "break"
 
     def _update_more(self):
@@ -417,27 +580,86 @@ class HelpCard(tk.Toplevel):
                 below = 0
             else:
                 vis = bottom * max(self.sf.body.winfo_height(), 1)
-                below = sum(1 for card, _ in self.cards if card.winfo_y() + card.winfo_height() > vis + 4)
+                below = sum(1 for i in self.visible
+                            if self.cards[i][0].winfo_y() + self.cards[i][0].winfo_height() > vis + 4)
         except (tk.TclError, ValueError):
             return
         txt = f"還有 {below} 張 ↓" if below else ""
         if str(self.more.cget("text")) != txt:
             self.more.configure(text=txt)
 
-    def _layout(self, e=None):
+    # ---------------------------------------------------------------- 目錄、搜尋
+    def jump(self, i):
+        """捲到第 i 張（從 0 算），閃一下框。被搜尋藏起來了 → 先清掉搜尋。"""
+        if i is None or not (0 <= i < len(self.cards)):
+            return False
+        if i not in self.visible:
+            self.search_var.set("")
+        self._layout(force=True)
+        self.update_idletasks()
+        card = self.cards[i][0]
+        bh = max(self.sf.body.winfo_height(), 1)
+        self.sf.canvas.yview_moveto(max(0.0, (card.winfo_y() - 6) / bh))
+        self._update_more()
+        self._flash(card)
+        return True
+
+    def _flash(self, card):
+        try:
+            for c, _ in self.cards:
+                c.configure(highlightbackground=T.BORDER, highlightthickness=1)
+            card.configure(highlightbackground=self.acc, highlightthickness=3)
+            if self._flash_job is not None:
+                self.after_cancel(self._flash_job)
+            self._flash_job = self.after(1600, lambda: self.winfo_exists() and (
+                card.configure(highlightbackground=T.BORDER, highlightthickness=1)))
+        except tk.TclError:
+            pass
+
+    def _filter(self):
+        q = [w for w in self.search_var.get().lower().split() if w]
+        self.visible = [i for i, t in enumerate(self.texts) if all(w in t for w in q)]
+        for i, b in enumerate(self.toc_btns):
+            self.toc.set_visible(b, i in self.visible)
+        self._update_count()
+        self._layout(force=True)
+        self.sf.canvas.yview_moveto(0)
+        self.after_idle(self._update_more)
+
+    def _update_count(self):
+        n, tot = len(self.visible), len(self.cards)
+        q = self.search_var.get().strip()
+        txt = (f"{n} / {tot} 張有提到「{q}」" if q and n else f"沒有卡片提到「{q}」" if q else
+               f"共 {tot} 張：點上面的標題直接跳過去，或打字搜尋")
+        if str(self.count.cget("text")) != txt:
+            self.count.configure(text=txt)
+
+    def _layout(self, e=None, force=False):
         w = max(self.sf.canvas.winfo_width(), 200)
         cols = max(1, min(3, int(w // T.px(300))))
         cw = int(w / cols) - 16
-        if cols == self._cols:
+        shown = tuple(self.visible)
+        if cols == self._cols and shown == self._shown and not force:
             if abs(cw - self._cw) > 8:                   # 欄數沒變、寬度變了：只改換行寬度
                 self._cw = cw
                 for _, lab in self.cards:
                     lab.configure(wraplength=max(120, cw - 24))
             return
-        self._cols, self._cw = cols, cw
+        self._cols, self._cw, self._shown = cols, cw, shown
         for i, (card, lab) in enumerate(self.cards):
-            card.grid(row=i // cols, column=i % cols, padx=6, pady=6, sticky="nsew")
+            if i in self.visible:
+                k = self.visible.index(i)
+                card.grid(row=k // cols, column=k % cols, padx=6, pady=6, sticky="nsew")
+            else:
+                card.grid_remove()
             lab.configure(wraplength=max(120, cw - 24))
+        if not self.visible:
+            self.empty.configure(text=f"沒有卡片提到「{self.search_var.get().strip()}」。\n"
+                                      "試試別的字（例如 DXF、照片、匯出），或按 Esc 清掉搜尋看全部。",
+                                 wraplength=max(200, w - 40))
+            self.empty.grid(row=0, column=0, columnspan=3, padx=12, pady=20, sticky="w")
+        else:
+            self.empty.grid_remove()
         for c in range(3):
             self.sf.body.columnconfigure(c, weight=1 if c < cols else 0, uniform="h" if c < cols else "")
         self.after(120, lambda: self.winfo_exists() and self._update_more())   # 排好之後再算一次「還有幾張」
@@ -449,12 +671,16 @@ def help_button(parent, app, key, bg=None):
     return b
 
 
-def open_help(app, key):
+def open_help(app, key, card=None):
+    """打開這一頁的說明卡片；card = 第幾張（從 0 算）或卡片標題：直接翻到那一張。"""
+    if isinstance(card, str):
+        cards = HELP.get(key, ("", []))[1]
+        card = next((i for i, c in enumerate(cards) if _plain(c[0]) == _plain(card)), None)
     win = getattr(app, "_help_win", None)
     try:
         if win is not None and win.winfo_exists():
             win.destroy()
     except tk.TclError:
         pass
-    app._help_win = HelpCard(app, key)
+    app._help_win = HelpCard(app, key, focus=card)
     return app._help_win
