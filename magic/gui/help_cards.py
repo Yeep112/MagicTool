@@ -409,13 +409,16 @@ class HelpCard(tk.Toplevel):
         return "break"
 
     def _update_more(self):
-        """標題列右邊：下面還有幾張卡片沒看到（「還有 3 張 ↓ 滾輪往下」）；都看到了就不顯示。"""
+        """標題列右邊：下面還有幾張卡片沒看到（「還有 3 張 ↓」）；都看到了就不顯示。
+        用捲動的位置算（卡片在畫面外時 Tk 不一定算它「顯示中」）。"""
         try:
-            ch = self.sf.canvas.winfo_height()
-            off = self.sf.canvas.canvasy(0)
-            below = sum(1 for card, _ in self.cards
-                        if card.winfo_ismapped() and card.winfo_y() + card.winfo_height() > off + ch + 4)
-        except tk.TclError:
+            top, bottom = (float(v) for v in self.sf.canvas.yview())
+            if bottom >= 0.999:
+                below = 0
+            else:
+                vis = bottom * max(self.sf.body.winfo_height(), 1)
+                below = sum(1 for card, _ in self.cards if card.winfo_y() + card.winfo_height() > vis + 4)
+        except (tk.TclError, ValueError):
             return
         txt = f"還有 {below} 張 ↓" if below else ""
         if str(self.more.cget("text")) != txt:
@@ -437,6 +440,7 @@ class HelpCard(tk.Toplevel):
             lab.configure(wraplength=max(120, cw - 24))
         for c in range(3):
             self.sf.body.columnconfigure(c, weight=1 if c < cols else 0, uniform="h" if c < cols else "")
+        self.after(120, lambda: self.winfo_exists() and self._update_more())   # 排好之後再算一次「還有幾張」
 
 
 def help_button(parent, app, key, bg=None):
