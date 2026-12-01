@@ -65,6 +65,8 @@ def main():
             print("==END==", flush=True)
 
     pump(lambda: "Samples" in app.pages, 10)
+    if os.environ.get("SHOTS") == "v010" and os.environ.get("GITHUB_REF_NAME", "").endswith("tour"):
+        return tour(app, root, pump, shot)
     if os.environ.get("SHOTS") == "v010":
         return v010(app, root, pump, shot)
     pg = app.page("Samples")
@@ -134,6 +136,72 @@ def main():
     sy.destroy()
     app.segment.select("PPMS")
     shot("07_ppms_header.png")
+    app.close()
+
+
+def tour(app, root, pump, shot):
+    """整體介面：每一頁開範例資料（合成的）、畫主要的分析各截一張（看整體操作流程用）。"""
+    from magic.gui import samples_page as SP
+    keys = ("Samples", "Flake", "Etching", "AFM", "PPMS", "SQUID", "Raman")
+    for k in keys:
+        app.page(k)
+    pump(lambda: all(k in app.pages for k in keys), 15)
+    app.open_demo()
+    pump(lambda: all(p.data.files for k, p in app.pages.items() if getattr(p, "inst", None) and p.inst.source == "files"), 20)
+    pump(lambda: app.pages["Etching"].data.df is not None, 10)
+    want = {"SQUID": lambda a, n: ("mh" in n) if "M–H" in a else ("mt" in n),
+            "Raman": lambda a, n: True}
+    plan = [("PPMS", "R–T 與 Tc", "T01_ppms_rt.png"), ("PPMS", "多樣品 R–T 比較", "T02_ppms_compare.png"),
+            ("SQUID", "M–T 與 Tc", "T03_squid_mt.png"), ("SQUID", "M–H 迴線", "T04_squid_mh.png"),
+            ("Raman", "石墨烯 G / 2D 峰", "T05_raman_peaks.png"), ("Raman", "光譜檢視", "T06_raman_view.png"),
+            ("Etching", "多時間線性擬合", "T07_etch_fit.png"), ("Etching", "蝕刻速率趨勢", "T08_etch_trend.png")]
+    for key, name, fn in plan:
+        app.segment.select(key)
+        pump(limit=0.5)
+        page = app.pages[key]
+        a = next((x for x in page.analyses if x.name == name), None)
+        if a is None:
+            print("沒有這個分析", key, name)
+            continue
+        page.features.select(a.name)
+        if page.inst.source == "files":
+            kids = page.data.tree.get_children()
+            f = want.get(key, lambda a, n: True)
+            pick = [i for i in kids if f(a.name, page.data.tree.set(i, "name").lower())] or list(kids)[:2]
+            page.data.tree.selection_set(pick)
+        else:
+            page.data.tree.selection_set(())
+        gen0 = page.gen
+        page.plot()
+        pump(lambda: page.gen > gen0 and page.busy is None and page.last is not None, 30)
+        pump(limit=1.0)
+        shot(fn)
+    pg = app.page("Samples")
+    app.segment.select("Samples")
+    p = pg.open_demo()
+    pump(lambda: not pg.scanning and pg.lib is not None and pg.lib.root == p["root"], 20)
+    dlg = SP.ImportDialog(pg)
+    dlg.src.set(p["sheet"])
+    dlg.read()
+    pump(lambda: dlg.go.instate(["!disabled"]), 20)
+    dlg.create()
+    pump(lambda: pg.find("901") and pg.find("901").get("rec") is not None, 15)
+    dlg.destroy()
+    pg.tree.selection_set(pg.find("901")["key"])
+    pump(limit=1.2)
+    shot("T09_samples.png")
+    app.segment.select("Etching")
+    pump(limit=0.6)
+    try:
+        wz = app.pages["Etching"].data.new_record()
+        pump(limit=1.0)
+        shot("T10_etch_wizard.png", wz)
+        wz.destroy()
+    except Exception as e:
+        print("蝕刻精靈", e)
+    app.segment.select("Flake")
+    pump(limit=1.0)
+    shot("T11_flake_page.png")
     app.close()
 
 
