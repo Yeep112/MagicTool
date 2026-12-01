@@ -1737,8 +1737,12 @@ def _gui_dialog_tours(app, root, pump):
         assert tour.outside, "螢幕夠寬：導覽要放在匯出視窗外面"
     elif sh_ < 900:
         assert tour.compact or tour.outside, "小螢幕：導覽要縮成一行（或放在視窗外面）"
-    tour.set_compact(True)
+    if tour.compact:
+        tour.toggle_compact()                          # 先展開，再像使用者一樣按「▴ 縮小」
+        root.update()
+    tour.toggle_compact()
     root.update()
+    assert tour.compact and tour._user_compact is True
     _audit_window(tour, "匯出 PPT 的導覽（一行）", root)
     assert not tour.body.winfo_ismapped() and tour.c_next.winfo_ismapped() and tour.head._tip_text
     assert int(float(tour.head.cget("wraplength") or 0)) == 0 and tour.head.winfo_width() >= tour.head.winfo_reqwidth(), \
