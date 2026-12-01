@@ -726,6 +726,45 @@ class Paned(tk.PanedWindow):
             kw["width" if self._horizontal else "height"] = size
         self.add(child, **kw)
 
+    def keep_first_fitting(self, content, flex_min=60, second_min=170):
+        """上下分割：視窗矮的時候，第一格（上面）至少給到 content 固定那幾列需要的高度 + 表格最少 flex_min，
+        不夠就把第二格（下面）往下縮（最少 second_min）。不然上面的按鈕、篩選列會被壓扁。"""
+        self._fit_args = (content, flex_min, second_min)
+        self._fit_job = None
+        self.bind("<Configure>", lambda e: self._fit_soon(), add="+")
+        content.bind("<Configure>", lambda e: self._fit_soon(), add="+")
+
+    def _fit_soon(self):
+        if getattr(self, "_fit_job", None) is None:
+            try:
+                self._fit_job = self.after_idle(self._fit_first)
+            except tk.TclError:
+                self._fit_job = None
+
+    def fixed_need(self):
+        content, flex_min, _ = self._fit_args
+        return fixed_height(content, flex_min)
+
+    def _fit_first(self):
+        self._fit_job = None
+        try:
+            H = self.winfo_height() if not self._horizontal else self.winfo_width()
+        except tk.TclError:
+            return
+        if H <= 1:
+            return
+        content, flex_min, second_min = self._fit_args
+        need = self.fixed_need()
+        sash = self.get_sash(0)
+        if sash is None:
+            return
+        try:
+            self.paneconfigure(self.panes()[0], minsize=min(need, max(H - second_min - T.px(8), 40)))
+        except tk.TclError:
+            pass
+        if sash + 2 < need:
+            self.set_sash(0, min(need, max(H - second_min - T.px(8), sash)))
+
     def get_sash(self, i):
         try:
             x, y = self.sash_coord(i)
@@ -742,6 +781,29 @@ class Paned(tk.PanedWindow):
                 self.sash_place(i, x, int(pos))
         except (tk.TclError, TypeError, ValueError):
             pass
+
+
+def fixed_height(frame, flex_min=60):
+    """frame 裡 pack 的元件「最少需要」的總高度：會延展的（expand）只算 flex_min，其他算它要的高度 + 上下間距。"""
+    total = 0
+    for c in frame.pack_slaves():
+        try:
+            info = c.pack_info()
+        except tk.TclError:
+            continue
+        if str(info.get("side", "top")) not in ("top", "bottom"):
+            continue
+        pad = info.get("pady", 0)
+        if isinstance(pad, (tuple, list)):
+            pad = sum(int(float(x)) for x in pad)
+        else:
+            parts = str(pad).split()
+            pad = sum(int(float(x)) for x in parts) if len(parts) > 1 else 2 * int(float(parts[0] or 0))
+        if str(info.get("expand")) in ("1", "True", "true"):
+            total += flex_min + pad
+        else:
+            total += c.winfo_reqheight() + pad
+    return total
 
 
 class Flow(tk.Frame):

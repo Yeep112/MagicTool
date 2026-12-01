@@ -686,11 +686,35 @@ def receive(log=print, ask=input, root=None, test=True, ci=ci_status, do_publish
     root = root or TOOL_ROOT
     t0 = time.time()
     ok = False
+    log_fp = None
+    try:                                          # 整段輸出也存一份（設定資料夾的 logs\receive.log），出問題時可以整份給 Claude 看
+        from .core.settings import log_dir
+        lp = os.path.join(str(log_dir()), "receive.log")
+        log_fp = open(lp, "w", encoding="utf-8")
+        log_fp.write(f"收更新 {time.strftime('%Y-%m-%d %H:%M:%S')}\n")
+        screen = log
+
+        def log(*a, **k):
+            screen(*a, **k)
+            try:
+                log_fp.write(" ".join(str(x) for x in a) + "\n")
+                log_fp.flush()
+            except (OSError, ValueError):
+                pass
+    except OSError:
+        lp = None
     try:
         ok = _receive(log=log, ask=ask, root=root, test=test, ci=ci, do_publish=do_publish,
                       pr_lookup=pending_pr if pr_lookup is None else pr_lookup)
+        if not ok and lp:
+            log(f"（完整的紀錄存在 {lp}）")
         return ok
     finally:
+        if log_fp is not None:
+            try:
+                log_fp.close()
+            except OSError:
+                pass
         try:
             with open(receive_result_path(), "w", encoding="utf-8") as f:
                 json.dump({"ok": bool(ok), "version": disk_version(root), "started": t0, "finished": time.time()}, f)

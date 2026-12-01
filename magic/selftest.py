@@ -1303,7 +1303,11 @@ def _gui_layout(app, root, pump):
     try:
         from .gui.app import default_window, min_window
         sw_, sh_ = root.winfo_screenwidth(), root.winfo_screenheight()
-        sizes = ["%dx%d" % min_window(sw_, sh_), "%dx%d" % default_window(sw_, sh_)]   # 最小視窗、開啟時的大小（跟著介面縮放）
+        mw_, mh_ = min_window(sw_, sh_)
+        tight = "%dx%d" % (mw_, mh_ - 16)        # 再矮 16 px：每台電腦字型高度不一樣（你電腦的 Windows 字型比雲端高）
+        sizes = ["%dx%d" % (mw_, mh_), tight, "%dx%d" % default_window(sw_, sh_)]   # 最小視窗、再矮一點、開啟時的大小
+        old_min = root.minsize()
+        root.minsize(mw_, mh_ - 16)
         for size in dict.fromkeys(sizes):
             root.geometry(size)
             pump(lambda: False, 0.4)
@@ -1385,6 +1389,10 @@ def _gui_layout(app, root, pump):
                 d.destroy()
     finally:
         messagebox.askyesno = saved
+        try:
+            root.minsize(*old_min)
+        except NameError:
+            pass
         root.geometry(old_geo)
         pg.save_cfg(root="", sheet="", user="")
         root.update()

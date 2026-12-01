@@ -74,6 +74,8 @@ class Page:
             from .files_panel import FilePanel
             self.data = FilePanel(top, self)
         self.data.pack(fill="both", expand=True)
+        # 視窗矮的時候：上面的資料區至少要放得下按鈕列、篩選列（下面的參數區往下縮，參數本來就可以捲動）
+        vp.keep_first_fitting(self.data, flex_min=T.px(60), second_min=T.px(170))
 
         ph = tk.Frame(bottom, bg=T.CARD)
         ph.pack(fill="x", pady=(8, 0))

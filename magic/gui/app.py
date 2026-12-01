@@ -325,7 +325,7 @@ class App:
         if key not in seen:
             seen.append(key)
             self.save_state_soon()
-            if button is not None:
+            if button is not None and self.prompts:      # 自動測試時不閃（會跟量動畫流暢度的時間重疊）
                 tips.flash(button)
         return None
 

@@ -320,30 +320,27 @@ def flash(w, times=3, color=None):
     color = color or "#f59e0b"
     pad, th = 3, 3
     bars = [tk.Frame(top, bg=color, highlightthickness=0, bd=0) for _ in range(4)]
-
-    def place():
-        try:
-            x = w.winfo_rootx() - top.winfo_rootx() - pad
-            y = w.winfo_rooty() - top.winfo_rooty() - pad
-            ww, hh = w.winfo_width() + 2 * pad, w.winfo_height() + 2 * pad
-        except tk.TclError:
-            return
-        for b, (bx, by, bw, bh) in zip(bars, ((x, y, ww, th), (x, y + hh - th, ww, th),
-                                              (x, y, th, hh), (x + ww - th, y, th, hh))):
-            b.place(x=bx, y=by, width=bw, height=bh)
-            b.lift()
+    try:
+        x = w.winfo_rootx() - top.winfo_rootx() - pad
+        y = w.winfo_rooty() - top.winfo_rooty() - pad
+        ww, hh = w.winfo_width() + 2 * pad, w.winfo_height() + 2 * pad
+    except tk.TclError:
+        return False
+    for b, (bx, by, bw, bh) in zip(bars, ((x, y, ww, th), (x, y + hh - th, ww, th),
+                                          (x, y, th, hh), (x + ww - th, y, th, hh))):
+        b.place(x=bx, y=by, width=bw, height=bh)
+        b.lift()
+    other = color if color != "#f59e0b" else "#fde68a"
 
     def step(k):
+        """只換顏色（不重新排版、不搬動），很輕：舊電腦、動畫進行中也不會卡。"""
         try:
             if k >= times * 2:
                 for b in bars:
                     b.destroy()
                 return
-            if k % 2 == 0:
-                place()
-            else:
-                for b in bars:
-                    b.place_forget()
+            for b in bars:
+                b.configure(bg=color if k % 2 == 0 else other)
             top.after(260, lambda: step(k + 1))
         except tk.TclError:
             pass
