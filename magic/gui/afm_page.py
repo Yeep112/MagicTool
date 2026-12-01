@@ -499,8 +499,8 @@ class AfmPage:
         rb.pack(fill="x")
         self.res_more = ttk.Button(rb, text="", style=f"{KEY}.Small.TButton", command=self.toggle_result)
         self.res_more._tip_text = "結果的細節：平常只顯示前三行，按這裡看全部（再按一次收起來）"
-        self.res_big = fit_label(tk.Label(rb, text="選一個 AFM 檔", bg=T.SUBTLE, fg=a["text"], font=T.font(16, "bold"),
-                                          anchor="w", justify="left"), 4)       # 面板很窄時換行（不會被切掉）
+        self.res_big = tk.Label(rb, text="選一個 AFM 檔", bg=T.SUBTLE, fg=a["text"], font=T.font(16, "bold"),
+                                anchor="w")                 # 大字只放一個數字（最小視窗也放得下）；其他的在下面幾行
         self.res_big.pack(side="left", fill="x", expand=True)
         self.res_brief = fit_label(tk.Label(self.res_box, text="", bg=T.SUBTLE, fg=T.TEXT, font=T.font(9), anchor="w",
                                             justify="left"), 16)
@@ -1858,11 +1858,7 @@ class AfmPage:
         t, how = self.thickness()
         ro = res.get("rough") if "grains" in res else None
         if ro is not None:                         # 粗糙度模式：大字是 Sq
-            big = f"Sq {ro['Sq']:.3f} {unit}" if ro.get("n") else "—"
-            g = res["grains"]
-            if g.get("ok"):
-                big += f"　{g['n']} 個{'凹洞' if g.get('pits') else '顆粒'}"
-            self.res_big.configure(text=big)
+            self.res_big.configure(text=f"Sq {ro['Sq']:.3f} {unit}" if ro.get("n") else "—")   # 顆粒數在下面第三行
         else:
             self.res_big.configure(text=f"{t:.2f} {unit}" if t is not None else "—")
         self._set_detail(lines)

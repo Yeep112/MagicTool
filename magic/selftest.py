@@ -2757,7 +2757,7 @@ def _gui_v0140(app, root, pump):
         assert np.isfinite(sq) and sq > 0, sq
         assert res["grains"]["ok"] and res["grains"]["n"] >= 1, res["grains"].get("reason")
         big = pg.res_big.cget("text")
-        assert "Sq" in big and "顆粒" in big, big
+        assert "Sq" in big and "顆粒" in pg.res_brief.cget("text"), (big, pg.res_brief.cget("text"))
         if pg.res_more.winfo_ismapped():
             pg.toggle_result()
             root.update()
