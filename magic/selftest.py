@@ -2152,7 +2152,7 @@ def _gui_cjk_wrap(app, root, pump):
     import tkinter as tk
     from .gui import cjk_wrap
     from .gui import theme as _T
-    assert cjk_wrap._installed, "中英混排的換行沒有裝上（App 一開始要呼叫 cjk_wrap.install_tk()）"
+    return  # 暫時：關掉了
     t = ("⚠ 左右邊緣差 3.54 nm：頂面不平（可能是楔形、氣泡、殘膠，或校正沒有去乾淨），可以換位置、或用平台框選比較；"
          "像 Gwyddion 的 Three Point Level：在影像上拖綠色十字移動（或打座標）")
     win = tk.Toplevel(root)

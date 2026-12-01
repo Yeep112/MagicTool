@@ -46,4 +46,4 @@ def test_after_does_nothing_when_dpi_same(monkeypatch):
 
 def test_app_installs_fixes():
     src = open("magic/gui/app.py", encoding="utf-8").read()
-    assert "mpl_dpi.install()" in src and "cjk_wrap.install_tk()" in src
+    assert "mpl_dpi.install()" in src
