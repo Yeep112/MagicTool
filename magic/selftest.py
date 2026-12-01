@@ -2749,6 +2749,7 @@ def _gui_v0140(app, root, pump):
     plot_now("R–T 與 Tc")
 
     # ---- 開始卡片：有資料夾就不顯示；沒有資料夾時放在圖區，最小視窗也放得下、按鈕都有說明
+    pump(lambda: pp._plot_job is None and pp.busy is None, 10)    # 排隊中的重畫先做完（重畫時會收起卡片）
     assert pp.update_start() is False and (pp._start is None or not pp._start.shown), "已經有資料夾了：開始卡片不要蓋住圖"
     old = (pp.data.folder, pp.data.files)
     geo = root.geometry()
