@@ -9,10 +9,11 @@
 """
 from __future__ import annotations
 
-OFF, READ, OPERATE = "off", "read", "operate"
-LEVELS = (OFF, READ, OPERATE)
-LEVEL_TEXT = {OFF: "關閉", READ: "只能看", OPERATE: "可以操作"}
-RANK = {OFF: 0, READ: 1, OPERATE: 2}
+OFF, READ, ASK, OPERATE = "off", "read", "ask", "operate"
+LEVELS = (OFF, READ, ASK, OPERATE)
+LEVEL_TEXT = {OFF: "關閉", READ: "只能看", ASK: "可以修改（每次先問我）", OPERATE: "可以修改（不用問）"}
+LEVEL_SHORT = {OFF: "關閉", READ: "只能看", ASK: "每次先問", OPERATE: "可以修改"}
+RANK = {OFF: 0, READ: 1, ASK: 2, OPERATE: 2}      # 每次先問 = 可以修改，只是每個修改先跳視窗問你
 
 SERVER_NAME = "magic-tool"
 INSTRUCTIONS = (
@@ -20,8 +21,10 @@ INSTRUCTIONS = (
     "location) used by a graduate student. The user interface is in Traditional Chinese; answer the user in "
     "Traditional Chinese (繁體中文). Start with get_state and screenshot to see what the user sees. "
     "Parameters are text exactly as typed in the UI (e.g. T_range \"2, 12\"). "
-    "The user decides the access level in Magic Tool (off / read-only / operate; operating is possible only on the "
-    "owner's computer — on other computers you can only look and advise). If a tool says permission is missing, "
+    "The user decides the access level in Magic Tool (off / read-only / modify-but-ask-me-each-time / modify; "
+    "modifying is possible only on the owner's computer — on other computers you can only look and advise). "
+    "In ask-each-time mode Magic Tool shows the user a dialog for every change; if the user declines, accept it "
+    "and do not retry the same change. If a tool says permission is missing, "
     "ask the user to change it in Magic Tool ⚙ 設定 → AI 連線 — never try to work around it. "
     "Changes you make to parameters can be undone by the user with Ctrl+Z. "
     "When giving advice, be concrete: which parameter to change, to what value, and why."
@@ -44,7 +47,7 @@ def levels_for(owner):
 def cap(level, owner):
     """其他人的電腦最多「只能看」（設定檔被改過也一樣）。"""
     level = level if level in LEVELS else OFF
-    return level if owner or level != OPERATE else READ
+    return level if owner or level not in (ASK, OPERATE) else READ
 
 
 def _obj(props=None, required=()):

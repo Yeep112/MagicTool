@@ -2083,9 +2083,13 @@ def _gui_hidpi(app, root, pump):
 def _hidpi_pages(app, root, pump, mpl_dpi, bad, checked, first):
     """每一頁的圖：模擬 matplotlib 3.10 把解析度調高 0.5 倍，圖要和畫布一樣大、要求的大小不變。
     （只模擬圖的解析度、介面沒有跟著放大，所以不看刻度有沒有跑出去：那個在「排版」的各種縮放裡看）"""
+    def upd(what):
+        ok, top, n = _drain(root)
+        if not ok:                                  # 以前 Mac 偶爾在這裡停住：改成說出是哪一頁、誰一直在排隊
+            raise AssertionError(f"{what}：畫面一直在重排停不下來（{n} 個事件；一直在排隊的：{top}）")
     for key in list(app.pages):
         app.segment.select(key)
-        root.update()
+        upd(f"切到 {key}")
         pump(lambda: False, 0.3)
         page = app.pages[key]
         cv = _page_canvas(page)
@@ -2099,16 +2103,16 @@ def _hidpi_pages(app, root, pump, mpl_dpi, bad, checked, first):
             first = False
             snap = mpl_dpi._snapshot(cv)
             mpl_dpi.simulate(cv, r1, fix=False)
-            root.update()
+            upd(f"{key} 模擬縮放")
             if not _figure_fits(cv, key, quiet=True):
                 bad.append(f"{key}：模擬 matplotlib 3.10 的螢幕縮放，圖和畫布應該不一樣大（檢查沒有效）")
             mpl_dpi._after(cv, snap)
-            root.update()
+            upd(f"{key} 模擬縮放")
             mpl_dpi.simulate(cv, r0)
-            root.update()
+            upd(f"{key} 模擬縮放")
             pump(lambda: False, 0.2)
         assert mpl_dpi.simulate(cv, r1), f"{key}：解析度沒有變（{r0} → {r1}）"
-        root.update()
+        upd(f"{key} 模擬縮放")
         pump(lambda: False, 0.35)
         where = f"{key}（螢幕縮放 {round(r1 * 100)}%）"
         bad += _figure_fits(cv, where)
@@ -2118,12 +2122,37 @@ def _hidpi_pages(app, root, pump, mpl_dpi, bad, checked, first):
         if key == "AFM" and page.z is not None:
             bad += _afm_axes_ok(page, where)
         mpl_dpi.simulate(cv, r0)
-        root.update()
+        upd(f"{key} 模擬縮放")
         pump(lambda: False, 0.3)
         bad += _figure_fits(cv, f"{key}（改回 {round(r0 * 100)}%）")
         if key == "AFM" and page.z is not None:
             bad += _afm_axes_ok(page, f"{key}（改回）")
         checked.append(key)
+
+
+def _drain(root, limit=5.0):
+    """把排隊的事件做完（像 root.update()），但最多 limit 秒：一直有新的事件（重排停不下來）時不會整個卡住，
+    回傳 (做完了嗎, 一直在排隊的 after 名稱, 處理了幾個事件)。"""
+    import _tkinter
+    from collections import Counter
+    t0 = time.perf_counter()
+    n = 0
+    while root.tk.dooneevent(_tkinter.DONT_WAIT):
+        n += 1
+        if time.perf_counter() - t0 > limit:
+            names = []
+            for _ in range(40):
+                try:
+                    for aid in root.tk.splitlist(root.tk.call("after", "info")):
+                        script, kind = root.tk.splitlist(root.tk.call("after", "info", aid))
+                        names.append(f"{kind}:{str(script)[-48:]}")
+                except Exception:
+                    pass
+                for _ in range(300):
+                    if not root.tk.dooneevent(_tkinter.DONT_WAIT):
+                        break
+            return False, Counter(names).most_common(6), n
+    return True, None, n
 
 
 def _afm_axes_ok(page, where):
@@ -2567,7 +2596,7 @@ def _gui_ai_link(app, root, pump):
             d = AL.AIConsentDialog(app, spec.OPERATE)
             _audit_window(d, f"AI 連線：同意視窗（{'擁有者' if own else '其他人'}的電腦）", root)
             radios = [w for w in _walk(d) if w.winfo_class() == "TRadiobutton"]
-            assert len(radios) == (2 if own else 1), f"同意視窗的權限選項不對（{len(radios)} 個）"
+            assert len(radios) == (3 if own else 1), f"同意視窗的權限選項不對（{len(radios)} 個）"
             assert str(d.ok_btn.cget("state")) == "disabled", "沒勾「我了解」不能打開"
             d.agree.set(True)
             d._sync()
@@ -2634,10 +2663,35 @@ def _gui_ai_link(app, root, pump):
         assert r["line_um"], r
         dg = ok("get_diagnostics")
         assert "Magic Tool" in dg["environment"]
+        # ---- 每次先問我：跳視窗問，按「允許」才做；按「拒絕」不做，AI 會收到說明
+        ai.set_level(spec.ASK, ask=False)
+        app.segment.select("PPMS")
+        root.update()
+        for allow, val in ((True, "2, 13"), (False, "2, 9")):
+            box = {}
+
+            def run(v=val):
+                try:
+                    box["r"] = link.call("set_params", {"params": {"T_range": v}}, timeout=60)
+                except Exception as e:
+                    box["e"] = e
+            th = threading.Thread(target=run, daemon=True)
+            th.start()
+            assert pump(lambda: ai._ask is not None, 15), "每次先問我：沒有跳出問的視窗"
+            d = ai._ask
+            if allow:
+                _audit_window(d, "AI 連線：每次先問我", root)
+            assert val in d.desc.cget("text") and "→" in d.desc.cget("text"), d.desc.cget("text")
+            d.answer(allow)
+            assert pump(lambda: not th.is_alive(), 30)
+            if allow:
+                assert "e" not in box and pp.panel().vars["T_range"].get() == val, box
+            else:
+                assert "拒絕" in str(box.get("e")) and pp.panel().vars["T_range"].get() == "2, 13", box
         # ---- 改成只能看：操作被拒絕，看還可以
         ai.set_level(spec.READ, ask=False)
         b = ask("set_params", {"params": {"T_range": "1, 2"}})
-        assert "e" in b and "可以操作" in str(b["e"]), b
+        assert "e" in b and "可以修改" in str(b["e"]), b
         assert ok("get_state")["access"] == spec.LEVEL_TEXT[spec.READ]
         # ---- 設定的「AI 連線」分頁
         dlg = SettingsDialog(app, "AI 連線")
@@ -2652,7 +2706,8 @@ def _gui_ai_link(app, root, pump):
         b = ask("get_state")
         assert isinstance(b.get("e"), link.NotRunning), b
         log = (S.log_dir() / "ai.log").read_text(encoding="utf-8")
-        assert "set_params" in log and "拒絕" in log and "權限：" in log, "AI 做的事要記在 ai.log"
+        assert "set_params" in log and "拒絕" in log and "使用者拒絕" in log and "權限：" in log, "AI 做的事要記在 ai.log"
+        assert ai.history and any("拒絕" in h[2] for h in ai.history)
     finally:
         ai.owner = owner0
         if ai.level != spec.OFF:

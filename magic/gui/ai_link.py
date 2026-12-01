@@ -56,16 +56,19 @@ class AILink:
         self.server = None
         self.active = None                    # 正在做的工具（狀態列顯示）
         self.n_calls = 0
+        self.history = []                     # 這次開軟體以來 AI 做過的動作（設定裡列出來）
         self._log_lock = threading.Lock()
+        self._ask = None                      # 「每次先問我」正在問的視窗
         self.lab = self.stop_btn = None
 
     # ---------------------------------------------------------------- 開、關
     def restore(self):
-        """開軟體時：之前勾了「下次自動打開」（而且同意過）才自動打開。"""
+        """開軟體時：之前勾了「下次自動打開」（而且同意過）才自動打開。
+        「可以修改（不用問）」不會延續到下一次：重開後變成「每次先問我」。"""
         st = self.app.state
         lv = st.get("ai_level")
-        if st.get("ai_autostart") and st.get("ai_consent") and lv in (spec.READ, spec.OPERATE):
-            self.set_level(lv, ask=False, quiet=True)
+        if st.get("ai_autostart") and st.get("ai_consent") and lv in (spec.READ, spec.ASK, spec.OPERATE):
+            self.set_level(spec.ASK if lv == spec.OPERATE else lv, ask=False, quiet=True)
 
     def set_level(self, level, ask=True, parent=None, quiet=False):
         """改權限。從關閉打開、還沒同意過 → 先問（同意視窗）。回傳有沒有改成功。"""
@@ -132,7 +135,7 @@ class AILink:
             verb = "操作" if self.active["level"] == spec.OPERATE else "看"
             self.lab.configure(text=f"🤖 AI 正在{verb}：{self.active['title']}", fg=T.accent("AFM")["text"])
         else:
-            self.lab.configure(text=f"🤖 AI {spec.LEVEL_TEXT[self.level]}", fg=T.MUTED)
+            self.lab.configure(text=f"🤖 AI：{spec.LEVEL_SHORT[self.level]}", fg=T.MUTED)
         if not self.stop_btn.winfo_ismapped():
             self.stop_btn.pack(side="right", padx=(6, 0))
             self.lab.pack(side="right", padx=(6, 0))
@@ -155,6 +158,9 @@ class AILink:
         if len(a) > 300:
             a = a[:300] + "…"
         self._log_line(f"{spec.LEVEL_TEXT.get(self.level, '')}　{tool} {a} → {outcome}（{(time.time() - t0) * 1000:.0f} ms）")
+        t = spec.BY_NAME.get(tool)
+        self.history.append((time.strftime("%H:%M:%S"), t["title"] if t else tool, outcome))
+        del self.history[:-60]
 
     # ---------------------------------------------------------------- 收到 AI 的要求（連線的執行緒）
     def deny_text(self, t):
@@ -162,8 +168,8 @@ class AILink:
             return "這台不是擁有者的電腦：AI 只能看、給建議，不能操作或修改 Magic Tool。"
         if self.level == spec.OFF:
             return "AI 連線已經關閉（使用者可以在 Magic Tool 的 ⚙ 設定 → AI 連線 打開）。"
-        return (f"這個動作需要「可以操作」，目前是「{spec.LEVEL_TEXT[self.level]}」。"
-                "請使用者在 Magic Tool 的 ⚙ 設定 → AI 連線 改成「可以操作」。")
+        return (f"這個動作需要「可以修改」，目前是「{spec.LEVEL_TEXT[self.level]}」。"
+                "請使用者在 Magic Tool 的 ⚙ 設定 → AI 連線 改成「可以修改（每次先問我）」或「可以修改（不用問）」。")
 
     def handle(self, tool, args):
         t = spec.BY_NAME.get(tool)
@@ -174,6 +180,10 @@ class AILink:
             raise PermissionError(self.deny_text(t))
         args = args if isinstance(args, dict) else {}
         t0 = time.time()
+        if t["level"] == spec.OPERATE and self.level == spec.ASK and not self.confirm(t, args):
+            self._log(tool, args, "使用者拒絕", t0)
+            raise PermissionError("使用者在 Magic Tool 按了「拒絕」（或太久沒有回答）：這個修改沒有做。"
+                                  "請不要重試同一個修改，先問使用者想怎麼做。")
         self.n_calls += 1
         self.app.post(("call", lambda: self._busy(t)))
         try:
@@ -185,6 +195,65 @@ class AILink:
             raise
         finally:
             self.app.post(("call", lambda: self._busy(None)))
+
+    # ---------------------------------------------------------------- 每次先問我
+    ASK_TIMEOUT = 120.0
+
+    def describe(self, t, args):
+        """要問使用者的那一句：AI 想做什麼（改參數會寫從多少改成多少）。在主執行緒呼叫。"""
+        name = t["name"]
+        if name == "set_params":
+            key, p = self._page()
+            pan = p.panel() if p is not None and hasattr(p, "panel") and getattr(p, "current", None) else None
+            lines = []
+            for k, v in (args.get("params") or {}).items():
+                q = pan.defs.get(k) if pan is not None else None
+                if q is None and pan is not None:
+                    q = next((pan.defs[x] for x in pan.defs if pan.defs[x].label == k), None)
+                old = pan.vars[q.key].get() if q is not None else "?"
+                lines.append(f"‧ {q.label if q is not None else k}：{old or '（空白）'} → {v if v != '' else '（空白）'}")
+            return f"改「{key}」的參數：\n" + "\n".join(lines[:12])
+        if name == "switch_page":
+            return f"切換到「{args.get('page')}」頁"
+        if name == "select_analysis":
+            return f"換成分析「{args.get('name')}」"
+        if name == "select_files":
+            names = "全部" if args.get("all") else "、".join(str(x) for x in (args.get("names") or [])[:8])
+            return f"選資料檔：{names}"
+        if name == "afm_measure":
+            parts = [f"量法改成 {args['mode']}" if args.get("mode") else "", f"線改成 {args['line_um']} µm" if args.get("line_um") else ""]
+            return "AFM：" + "，".join(x for x in parts if x)
+        if name == "export_result":
+            return "匯出目前的結果到輸出資料夾（圖、表格、方法.txt）"
+        return t["title"]
+
+    def confirm(self, t, args):
+        """「每次先問我」：跳視窗問使用者，等他按（最多 2 分鐘，沒回答 = 拒絕）。在連線的執行緒呼叫。"""
+        ev, box = threading.Event(), {"ok": False}
+
+        def done(ok):
+            box["ok"] = bool(ok)
+            ev.set()
+
+        def show():
+            try:
+                desc = self.describe(t, args)
+            except Exception:
+                desc = t["title"]
+            self._ask = AIAskDialog(self.app, t["title"], desc, done)
+        self.app.post(("call", show))
+        if not ev.wait(self.ASK_TIMEOUT):
+            self.app.post(("call", self._close_ask))
+            return False
+        return box["ok"] and self.level in (spec.ASK, spec.OPERATE)
+
+    def _close_ask(self):
+        d, self._ask = self._ask, None
+        if d is not None:
+            try:
+                d.answer(False)
+            except tk.TclError:
+                pass
 
     def main(self, fn, timeout=30.0, need=spec.READ):
         """在主執行緒做 fn（碰 Tk 的都要這樣），等它做完回傳結果。中途按了停止 → Stopped。"""
@@ -676,13 +745,71 @@ def grab_windows(root):
     return img.copy()
 
 
+LEVEL_HELP = {
+    spec.OFF: "AI 連不上 Magic Tool",
+    spec.READ: "看畫面、參數、結果和選的資料，回答問題、給建議；不能改任何東西",
+    spec.ASK: "AI 要修改時（改參數、繪圖、匯出…）先跳視窗問你，按「允許」才做",
+    spec.OPERATE: "AI 直接操作，狀態列會顯示它在做什麼，改參數可以 Ctrl+Z 退回；重開軟體後會變回「每次先問我」",
+}
+
+
+# ============================================================================================== 每次先問我
+class AIAskDialog(tk.Toplevel):
+    """「可以修改（每次先問我）」：AI 要修改時跳出來問。預設按鈕是「拒絕」；關掉、按 Esc、2 分鐘沒回答 = 拒絕。"""
+
+    def __init__(self, app, title, desc, on_answer):
+        super().__init__(app.root)
+        self.app, self.on_answer = app, on_answer
+        self._done = False
+        self.title("AI 想要修改 Magic Tool")
+        self.configure(bg=T.CARD)
+        self.transient(app.root)
+        fit_window(self, T.px(460), T.px(260), T.px_min(360), T.px_min(200))
+        bf = tk.Frame(self, bg=T.CARD, padx=14, pady=10)
+        bf.pack(side="bottom", fill="x")
+        self.no_btn = ttk.Button(bf, text="拒絕", style="Neutral.Ghost.TButton", command=lambda: self.answer(False))
+        self.no_btn.pack(side="right")
+        self.yes_btn = ttk.Button(bf, text="允許", style="Neutral.Accent.TButton", command=lambda: self.answer(True))
+        self.yes_btn.pack(side="right", padx=6)
+        sf = ScrollFrame(self)
+        sf.pack(fill="both", expand=True, padx=14, pady=(12, 0))
+        tk.Label(sf.body, text=f"🤖 AI 想要：{title}", bg=T.CARD, fg=T.TEXT, font=T.font(11, "bold"),
+                 anchor="w").pack(fill="x")
+        self.desc = fit_label(tk.Label(sf.body, text=desc, bg=T.CARD, fg=T.TEXT, font=T.font(9), anchor="w",
+                                       justify="left"), 28)
+        self.desc.pack(fill="x", pady=(6, 0))
+        fit_label(tk.Label(sf.body, text="按「允許」才會做；之後可以 Ctrl+Z 退回。不想每次都問：⚙ 設定 → AI 連線。",
+                           bg=T.CARD, fg=T.MUTED, font=T.font(8), anchor="w", justify="left"), 28).pack(fill="x", pady=(8, 0))
+        self.protocol("WM_DELETE_WINDOW", lambda: self.answer(False))
+        self.bind("<Escape>", lambda e: self.answer(False))
+        try:
+            self.attributes("-topmost", True)              # AI 程式的視窗通常在前面：問的視窗要看得到
+            self.lift()
+            self.no_btn.focus_set()
+            self.bell()
+        except tk.TclError:
+            pass
+
+    def answer(self, ok):
+        if self._done:
+            return
+        self._done = True
+        ai = getattr(self.app, "ai", None)
+        if ai is not None and ai._ask is self:
+            ai._ask = None
+        try:
+            self.destroy()
+        finally:
+            self.on_answer(bool(ok))
+
+
 # ============================================================================================== 同意視窗
 CONSENT_TEXT = [
     ("打開以後，你在這台電腦上連接的 AI 程式（例如 Claude Desktop、Claude Code）可以：", None),
     ("‧ 看 Magic Tool 的畫面（截圖）、現在在哪一頁、分析的參數和文字結果", None),
     ("‧ 看你選的資料檔內容（欄位、數值）和資料夾裡的檔名", None),
-    ("‧ 可以操作（只有擁有者的電腦）：切換頁面、改參數、選檔案、繪圖、匯出結果到輸出資料夾。"
-     "不會刪檔、不會改原始資料、不會寫進樣品紀錄或試算表，也不能發佈更新", "owner"),
+    ("‧ 可以修改（只有擁有者的電腦）：切換頁面、改參數、選檔案、繪圖、匯出結果到輸出資料夾；"
+     "選「每次先問我」時，每個修改都會先跳視窗問你。不會刪檔、不會改原始資料、不會寫進樣品紀錄或試算表，也不能發佈更新", "owner"),
     ("‧ 擁有者的電腦另外可以讀：雲端測試結果、收到的審查建議、診斷紀錄（試算表網址和金鑰會遮掉）", "owner"),
     ("‧ 這台不是擁有者的電腦：AI 只能看、回答問題、給建議，不能操作或修改任何東西", "other"),
     ("這些內容會傳給那個 AI 服務（例如 Claude 會傳到 Anthropic）。只在這台電腦上連線，每次打開都換一組新的密碼；"
@@ -726,7 +853,9 @@ class AIConsentDialog(tk.Toplevel):
         row.add(ttk.Radiobutton(row, text="只能看（截圖、參數、結果、資料）", value=spec.READ, variable=self.level,
                                 style="Neutral.TRadiobutton"))
         if owner:
-            row.add(ttk.Radiobutton(row, text="可以操作（改參數、繪圖、匯出）", value=spec.OPERATE, variable=self.level,
+            row.add(ttk.Radiobutton(row, text="可以修改（每次先問我）", value=spec.ASK, variable=self.level,
+                                    style="Neutral.TRadiobutton"))
+            row.add(ttk.Radiobutton(row, text="可以修改（不用問）", value=spec.OPERATE, variable=self.level,
                                     style="Neutral.TRadiobutton"))
         self.agree = tk.BooleanVar(value=False)
         self.auto = tk.BooleanVar(value=bool(app.state.get("ai_autostart", False)))
@@ -772,17 +901,26 @@ def build_settings_tab(dlg, body):
         return lab
     para("讓 Claude 等支援 MCP 的 AI 程式（Claude Desktop、Claude Code…）連進 Magic Tool：看畫面、參數和結果，"
          "回答問題、給建議。預設關閉；AI 做的每件事都記在操作紀錄裡。", pady=(0, 0))
-    para("這台是擁有者的電腦（開發資料夾）：可以選「可以操作」，AI 也能讀雲端測試結果、收到的審查建議和診斷紀錄。"
+    para("這台是擁有者的電腦（開發資料夾）：可以讓 AI 修改，AI 也能讀雲端測試結果、收到的審查建議和診斷紀錄。"
          "發佈更新還是只有你按「收更新」才會發生。" if owner else
          "這台的 AI 只能看、回答問題、給建議，不能操作或修改任何東西（只有擁有者的電腦可以）。",
          fg=T.MUTED)
     para("權限", fg=T.FAINT, bold=True, pady=(12, 2))
     var = tk.StringVar(value=ai.level)
     dlg.ai_level_var = var
-    row = WrapRow(box, bg=T.CARD, padx=10)
-    row.pack(fill="x")
     choices = spec.levels_for(owner)
-    status = para("", fg=T.MUTED)
+
+    def pick():
+        if not ai.set_level(var.get(), parent=dlg):
+            var.set(ai.level)
+        show()
+    for lv in choices:
+        ttk.Radiobutton(box, text=spec.LEVEL_TEXT[lv], value=lv, variable=var, style="Neutral.TRadiobutton",
+                        command=pick).pack(anchor="w", pady=(4, 0))
+        lab = fit_label(tk.Label(box, text=LEVEL_HELP[lv], bg=T.CARD, fg=T.MUTED, font=T.font(8), anchor="w",
+                                 justify="left"), 40)
+        lab.pack(fill="x", padx=(T.px(24), 0))
+    status = para("", fg=T.TEXT, pady=(10, 0))
 
     def show():
         var.set(ai.level)
@@ -790,14 +928,7 @@ def build_settings_tab(dlg, body):
             status.configure(text="狀態：關閉")
         else:
             status.configure(text=f"狀態：已打開（{spec.LEVEL_TEXT[ai.level]}），這次開軟體後 AI 做了 {ai.n_calls} 件事")
-
-    def pick():
-        if not ai.set_level(var.get(), parent=dlg):
-            var.set(ai.level)
-        show()
-    for lv in choices:
-        row.add(ttk.Radiobutton(row, text=spec.LEVEL_TEXT[lv], value=lv, variable=var, style="Neutral.TRadiobutton",
-                                command=pick))
+        hist.configure(text="\n".join(f"{t}　{what}：{res}" for t, what, res in ai.history[-8:][::-1]) or "（還沒有）")
     auto = tk.BooleanVar(value=bool(app.state.get("ai_autostart", False)))
     dlg.ai_auto_var = auto
 
@@ -808,6 +939,11 @@ def build_settings_tab(dlg, body):
         app.save_state_soon()
     ttk.Checkbutton(box, text="下次開軟體時自動打開（不勾：只有這次開著的時候）", variable=auto,
                     style="Neutral.TCheckbutton", command=set_auto).pack(anchor="w", pady=(6, 0))
+    para("AI 做過的動作（這次開軟體以來，最新的在上面）", fg=T.FAINT, bold=True, pady=(12, 2))
+    hist = fit_label(tk.Label(box, text="", bg=T.SUBTLE, fg=T.TEXT, font=T.font(8), anchor="w", justify="left",
+                              padx=8, pady=6), 20)
+    hist.pack(fill="x")
+    dlg.ai_hist = hist
     show()
     ops = WrapRow(box, bg=T.CARD, padx=6)
     ops.pack(fill="x", pady=(8, 0))

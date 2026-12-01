@@ -24,7 +24,9 @@ def data_dir(tmp_path, monkeypatch):
 def test_permissions_owner_and_others():
     # 其他人的電腦：只能看，操作和擁有者的工具都不行（設定檔被改成「可以操作」也一樣）
     assert spec.cap(spec.OPERATE, owner=False) == spec.READ
+    assert spec.cap(spec.ASK, owner=False) == spec.READ
     assert spec.levels_for(False) == (spec.OFF, spec.READ)
+    assert spec.levels_for(True) == (spec.OFF, spec.READ, spec.ASK, spec.OPERATE)
     for t in ("get_state", "screenshot", "list_analyses", "get_data"):
         assert spec.allowed(t, spec.READ, owner=False)
         assert not spec.allowed(t, spec.OFF, owner=False)
@@ -36,6 +38,8 @@ def test_permissions_owner_and_others():
     assert spec.allowed("get_diagnostics", spec.READ, owner=True)
     assert not spec.allowed("set_params", spec.READ, owner=True)
     assert spec.allowed("set_params", spec.OPERATE, owner=True)
+    assert spec.allowed("set_params", spec.ASK, owner=True)               # 每次先問我：可以修改，但先跳視窗問
+    assert not spec.allowed("set_params", spec.ASK, owner=False)
     assert not spec.allowed("nope", spec.OPERATE, owner=True)
     names = {t["name"] for t in spec.mcp_tools(owner=False)}
     assert names == {"get_state", "screenshot", "list_analyses", "get_data"}
