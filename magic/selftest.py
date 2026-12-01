@@ -1741,6 +1741,9 @@ def _gui_dialog_tours(app, root, pump):
     root.update()
     _audit_window(tour, "匯出 PPT 的導覽（一行）", root)
     assert not tour.body.winfo_ismapped() and tour.c_next.winfo_ismapped() and tour.head._tip_text
+    assert int(float(tour.head.cget("wraplength") or 0)) == 0 and tour.head.winfo_width() >= tour.head.winfo_reqwidth(), \
+        f"一行模式：標題要完整一行（{tour.head.cget('text')}：寬 {tour.head.winfo_width()} < 需要 {tour.head.winfo_reqwidth()}）"
+    assert tour.winfo_rootx() >= 0 and tour.winfo_rootx() + tour.winfo_width() <= sw_, "一行模式的導覽不能超出螢幕"
     tour.toggle_compact()
     root.update()
     assert not tour.compact and tour.body.winfo_ismapped() and tour._user_compact is False

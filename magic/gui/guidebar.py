@@ -401,7 +401,7 @@ class Tour(tk.Toplevel):
         hf = tk.Frame(self, bg=T.CARD)
         hf.pack(fill="x")
         self.hf = hf
-        self.size_btn = ttk.Button(hf, text="▴", width=3, style="Neutral.Ghost.TButton", command=self.toggle_compact)
+        self.size_btn = ttk.Button(hf, text="▴ 縮小", style="Neutral.Ghost.TButton", command=self.toggle_compact)
         self.size_btn._tip_text = "縮成一行（小螢幕不擋畫面）／展開看完整說明"
         self.size_btn.pack(side="right", padx=(6, 0))
         self.c_end = ttk.Button(hf, text="✕", width=3, style="Neutral.Ghost.TButton", command=self.finish)
@@ -409,12 +409,14 @@ class Tour(tk.Toplevel):
         self.c_next = ttk.Button(hf, text="下一步 ▶", style="Neutral.Accent.TButton", command=self.next)
         self.c_next._tip_text = "跳到下一步（做完這一步時也會自動跳過去）"
         self.head = tk.Label(hf, text="", bg=T.CARD, fg=a["text"], font=T.font(10, "bold"), anchor="w")
+        self.head._no_wrap = True            # 標題固定一行（自動換行會讓一行模式的標題被擠成好幾行、切掉）
         self.head.pack(side="left", fill="x", expand=True)
         self.compact = False
         self.outside = False
         self._user_compact = None            # 使用者自己按過縮小 / 展開：之後照他的
         self.body = tk.Label(self, text="", bg=T.CARD, fg=T.TEXT, font=T.font(10), anchor="w", justify="left",
                              wraplength=T.px(360))
+        self.body._no_wrap = True            # 已經自己設好換行寬度
         self.body.pack(fill="x", pady=(4, 8))
         bf = tk.Frame(self, bg=T.CARD)
         bf.pack(fill="x")
@@ -449,14 +451,14 @@ class Tour(tk.Toplevel):
             self.bf.pack_forget()
             self.c_end.pack(side="right", padx=(4, 0), before=self.size_btn)
             self.c_next.pack(side="right", padx=(6, 0), before=self.c_end)
-            self.size_btn.configure(text="▾")
+            self.size_btn.configure(text="▾ 展開")
             self.head._tip_text = self.body.cget("text")
         else:
             self.c_next.pack_forget()
             self.c_end.pack_forget()
             self.body.pack(fill="x", pady=(4, 8))
             self.bf.pack(fill="x")
-            self.size_btn.configure(text="▴")
+            self.size_btn.configure(text="▴ 縮小")
             self.head._tip_text = ""
         done = self.i >= len(self.steps)
         self.c_next.configure(text="關閉" if done else "下一步 ▶", command=self.finish if done else self.next)
