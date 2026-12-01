@@ -19,6 +19,7 @@ FONT_SIZES = {"小": dict(xlabel=10, ylabel=10, cbar=10, ticks=9, legend=7, titl
 STYLE_FIELDS = [("xlabel", "X 標籤"), ("ylabel", "Y 標籤"), ("cbar", "色條"), ("ticks", "刻度"),
                 ("legend", "圖例"), ("title", "標題")]
 PANEL_MIN = (380, 300)            # 每個子圖的最小大小（100% 介面），不夠放就出現捲軸
+SOFT_MIN = 0.72                   # 「填滿視窗」：只差一點（可用的空間 ≥ 最小大小的 72%）就縮小放進去，不出現捲軸
 
 
 class SmoothCanvas(FigureCanvasTkAgg):
@@ -581,7 +582,9 @@ class FigurePanel(tk.Frame):
         if self.fixed():
             W, H = nw, nh                 # 固定大小：不拉伸、不壓縮，放不下就捲動
         else:
-            W, H = max(aw, nw), max(ah, nh)
+            # 筆電開 125%、150% 時圖區常常只差一點：縮小一些放進去（看得到整張圖、軸標籤），真的太小才捲動
+            W = aw if aw >= nw * SOFT_MIN else max(aw, nw)
+            H = ah if ah >= nh * SOFT_MIN else max(ah, nh)
         self.host.itemconfigure(self._win, width=W, height=H)
         self.host.configure(scrollregion=(0, 0, W, H))
         self.canvas.resize_to(W, H)

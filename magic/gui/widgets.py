@@ -74,16 +74,29 @@ def set_if_changed(widget, **opts):
 
 
 class Chip(tk.Label):
+    """小標籤（「2 個檔案」）。沒有字時看不見（不會留一個空的灰色小方塊）。"""
+
     def __init__(self, parent, text="", fg=None, bg=None, **kw):
-        super().__init__(parent, text=text, fg=fg or T.MUTED, bg=bg or T.CHIP, font=T.font(9, "bold"),
+        self._chip_bg = bg or T.CHIP
+        super().__init__(parent, text=text, fg=fg or T.MUTED, bg=self._chip_bg, font=T.font(9, "bold"),
                          padx=8, pady=2, **kw)
+        self._sync_empty()
 
     def set(self, text, fg=None, bg=None):
+        if bg:
+            self._chip_bg = bg
         self.configure(text=text)
         if fg:
             self.configure(fg=fg)
-        if bg:
-            self.configure(bg=bg)
+        self._sync_empty()
+
+    def _sync_empty(self):
+        empty = not str(self.cget("text")).strip()
+        try:
+            pbg = self.master.cget("bg")
+        except (tk.TclError, AttributeError):
+            pbg = self._chip_bg
+        self.configure(bg=pbg if empty else self._chip_bg, padx=0 if empty else 8)
 
 
 def _zoom_mod(e):

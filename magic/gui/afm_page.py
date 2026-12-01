@@ -1616,9 +1616,24 @@ class AfmPage:
         self._undo_note()
         return res
 
+    @staticmethod
+    def _reset_axes(ax):
+        """清掉圖上的東西，但不重建刻度（ax.clear() 每次都要重做刻度和格線，profile 每量一次就慢 40–60 ms）。"""
+        for a in list(ax.lines) + list(ax.patches) + list(ax.collections) + list(ax.texts) + list(ax.images):
+            a.remove()
+        leg = ax.get_legend()
+        if leg is not None:
+            leg.remove()
+        if ax.get_yscale() != "linear":
+            ax.set_yscale("linear")                      # 換回一般刻度（數字格式也跟著換回預設）
+        ax.relim()
+        ax.set_autoscale_on(True)
+        ax.set_xlabel("")
+        ax.set_ylabel("")
+
     def _draw_bottom(self):
         ax = self.ax_pr
-        ax.clear()
+        self._reset_axes(ax)
         ax.set_visible(True)
         res = self.result
         unit = self.img.unit

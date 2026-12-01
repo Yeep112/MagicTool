@@ -76,7 +76,9 @@ def raman_graphene(fig, items, p, data=None):
             off += (np.nanmax(cs) if cs.size else 0) * 1.15
         ax.set_xlabel("Raman shift (cm$^{-1}$)")
         ax.set_ylabel("扣背景後（平移疊圖）")
-        ax.legend(fontsize=8, loc="upper left")
+        y0, y1 = ax.get_ylim()
+        ax.set_ylim(y0, y1 + 0.18 * (y1 - y0))            # 上面留一點空間給圖例（不會壓到最上面那條的峰標記）
+        ax.legend(fontsize=8, loc="upper center")         # G 在左、2D 在右：中間上方是空的
     for r in rows:
         for name, f in r["fits"].items():
             if not f["ok"]:

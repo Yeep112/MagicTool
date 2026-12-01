@@ -74,7 +74,7 @@ def apply(force=False):
     from cycler import cycler
     rc = matplotlib.rcParams
     cjk = cjk_fonts()
-    order = ["DejaVu Sans"] + cjk
+    order = ["DejaVu Sans"] + cjk[:2]          # 中文字型留兩個就夠：每段文字都要依序找字型，清單越長越慢（Mac 很明顯）
     rc["font.sans-serif"] = order
     rc["font.family"] = order
     rc["axes.unicode_minus"] = False
