@@ -14,6 +14,7 @@ from ..fab import etchrate as ER
 from ..fab import folders as F
 from ..fab import steps as K
 from . import theme as T
+from .drafts import DraftMixin, key_for
 from .widgets import ScrollFrame, fit_label, fit_to_content, fit_window
 
 KEY = "Samples"
@@ -126,10 +127,11 @@ class FieldSet:
         return out
 
 
-class StepEditor(_Dialog):
-    """新增 / 編輯一步。contact / marker / top gate 有固定的子步驟（勾選有做的、選填參數）。"""
+class StepEditor(DraftMixin, _Dialog):
+    """新增 / 編輯一步。contact / marker / top gate 有固定的子步驟（勾選有做的、選填參數）。
+    打到一半每 8 秒自動暫存（drafts.py）：閃退、直接關掉，下次開啟會問要不要復原。"""
 
-    def __init__(self, page, s, rec, step=None, after=None):
+    def __init__(self, page, s, rec, step=None, after=None, draft=None, draft_kind=None):
         super().__init__(page.app.root)
         self.page, self.s, self.rec, self.after = page, s, rec, after
         self.step = step
@@ -163,17 +165,77 @@ class StepEditor(_Dialog):
         self.sf = ScrollFrame(self)
         self.sf.pack(fill="both", expand=True, pady=(10, 0))
         self.body = self.sf.body
-        ttk.Button(bf, text="取消", style=f"{KEY}.Ghost.TButton", command=self.destroy).pack(side="right")
+        ttk.Button(bf, text="取消", style=f"{KEY}.Ghost.TButton", command=self.cancel).pack(side="right")
         ttk.Button(bf, text="儲存", style=f"{KEY}.Accent.TButton", command=self.save).pack(side="right", padx=(0, 6))
         self.err = tk.Label(bf, text="", bg=T.CARD, fg=T.ERROR, font=T.font(9), anchor="w", justify="left",
                             wraplength=T.px(560))
         self.err.pack(side="left", fill="x", expand=True)
         self._build_body()
+        self.protocol("WM_DELETE_WINDOW", self.cancel)
+        self.start_draft(page.app, draft_kind)
+        if draft:
+            self.apply_draft(draft)
+            self.err.configure(text="已放回自動暫存的內容：確認沒問題後按「儲存」", fg=T.SUCCESS)
 
     def destroy(self):
         self.main = None
         self.subrows = None
         super().destroy()
+
+    # ---- 自動暫存（drafts.py）
+    def draft_key(self):
+        return key_for("step", self.s["key"], self.step["id"] if self.step else f"new:{self.after}")
+
+    def draft_meta(self):
+        return {"dialog": "step", "sample_key": self.s["key"], "sample": self.s.get("label", ""),
+                "step_id": self.step["id"] if self.step else "", "after": self.after or "",
+                "title": self.title(), "notes_len": len(self.notes.get("1.0", "end-1c"))}
+
+    def draft_payload(self):
+        """畫面上目前填的（原始文字，還沒檢查格式）。"""
+        return {"kind": self.kind, "d1": self.d1.get(), "d2": self.d2.get(),
+                "main": {k: v.get() for k, v in self.main.vars.items()} if self.main else {},
+                "subs": [{"kind": r["kind"], "on": bool(r["on"].get()),
+                          "vars": {k: v.get() for k, v in r["fs"].vars.items()} if r["fs"] else {}}
+                         for r in self.subrows or []],
+                "folders": [self.folder_names[i] for i in self.folder_list.curselection()] if self.folder_names else [],
+                "notes": self.notes.get("1.0", "end-1c")}
+
+    def apply_draft(self, p):
+        names = [f"{K.icon(k)} {K.label(k)}" for k in self.kinds]
+        if p.get("kind") in self.kinds and p["kind"] != self.kind:
+            self.kind_var.set(names[self.kinds.index(p["kind"])])
+            self._build_body()
+        self.d1.set(p.get("d1", ""))
+        self.d2.set(p.get("d2", ""))
+        if self.main:
+            for k, v in (p.get("main") or {}).items():
+                if k in self.main.vars:
+                    self.main.vars[k].set(v)
+        for r in self.subrows or []:
+            d = next((x for x in p.get("subs") or [] if x.get("kind") == r["kind"]), None)
+            if d is None:
+                continue
+            r["on"].set(bool(d.get("on")))
+            for k, v in (d.get("vars") or {}).items():
+                if r["fs"] and k in r["fs"].vars:
+                    r["fs"].vars[k].set(v)
+        if self.folder_names:
+            self.folder_list.selection_clear(0, "end")
+            for i, n in enumerate(self.folder_names):
+                if n in (p.get("folders") or []):
+                    self.folder_list.selection_set(i)
+        self.notes.delete("1.0", "end")
+        self.notes.insert("1.0", p.get("notes", ""))
+
+    def cancel(self, confirm=True):
+        """取消：改過的話先問（打了很長的備註不會一按就不見）。"""
+        if confirm and self.draft_dirty() and not messagebox.askyesno(
+                "取消", "這一步改過還沒儲存，要放棄這些修改嗎？", parent=self):
+            return False
+        self.clear_draft()
+        self.destroy()
+        return True
 
     @property
     def kind(self):
@@ -340,12 +402,13 @@ class StepEditor(_Dialog):
             msg = str(e)
             if re.fullmatch(r"[\d/\-.]+|.*time data.*", msg) or "does not match" in msg:
                 msg = "日期請寫成 2026-03-05（或 2026/3/5、20260305）"
-            self.err.configure(text=msg)
+            self.err.configure(text=msg, fg=T.ERROR)
             return
         if self.new:
             self.page.add_step(self.s, new, self.after)
         else:
             self.page.edit_step(self.s, self.step["id"], new)
+        self.clear_draft()
         self.destroy()
 
 
@@ -418,10 +481,11 @@ def candidates_from(page_obj):
     return out
 
 
-class ResultDialog(_Dialog):
-    """✎ 結果：低溫電阻、是否超導 contact（在哪個材料上）、Tc。也可以從量測頁的分析結果帶入。"""
+class ResultDialog(DraftMixin, _Dialog):
+    """✎ 結果：低溫電阻、是否超導 contact（在哪個材料上）、Tc。也可以從量測頁的分析結果帶入。
+    填到一半也會自動暫存（drafts.py）。"""
 
-    def __init__(self, page, s=None, source_page=None):
+    def __init__(self, page, s=None, source_page=None, draft=None):
         super().__init__(page.app.root)
         self.page = page
         self.title("樣品結果")
@@ -475,7 +539,7 @@ class ResultDialog(_Dialog):
         r += 1
         bf = tk.Frame(self, bg=T.CARD)
         bf.grid(row=r, column=0, columnspan=3, sticky="e", pady=(10, 0))
-        ttk.Button(bf, text="取消", style=f"{KEY}.Ghost.TButton", command=self.destroy).pack(side="right")
+        ttk.Button(bf, text="取消", style=f"{KEY}.Ghost.TButton", command=self.cancel).pack(side="right")
         ttk.Button(bf, text="儲存", style=f"{KEY}.Accent.TButton", command=self.ok).pack(side="right", padx=(0, 6))
         guess = s or self._guess()
         if guess is not None and guess in self.samples:
@@ -484,6 +548,39 @@ class ResultDialog(_Dialog):
         if self.cands:
             self._apply_cand()
         fit_to_content(self, T.px(10), T.px(10))
+        self.protocol("WM_DELETE_WINDOW", self.cancel)
+        self.start_draft(page.app)
+        if draft:
+            self.apply_draft(draft)
+            self.err.configure(text="已放回自動暫存的內容：確認沒問題後按「儲存」", fg=T.SUCCESS)
+
+    # ---- 自動暫存（drafts.py）
+    def draft_key(self):
+        return "result"
+
+    def draft_meta(self):
+        s = self.current()
+        return {"dialog": "result", "sample_key": s["key"] if s else "", "sample": s.get("label", "") if s else ""}
+
+    def draft_payload(self):
+        return {"sample": self.sample_var.get(), "v": {k: v.get() for k, v in self.v.items()}, "sc": bool(self.sc.get())}
+
+    def apply_draft(self, p):
+        if p.get("sample") in self.labels and p["sample"] != self.sample_var.get():
+            self.sample_var.set(p["sample"])
+            self._load()
+        for k, v in (p.get("v") or {}).items():
+            if k in self.v:
+                self.v[k].set(v)
+        self.sc.set(bool(p.get("sc")))
+
+    def cancel(self, confirm=True):
+        if confirm and self.draft_dirty() and not messagebox.askyesno(
+                "取消", "結果改過還沒儲存，要放棄這些修改嗎？", parent=self):
+            return False
+        self.clear_draft()
+        self.destroy()
+        return True
 
     def _guess(self):
         """量測檔案在哪個樣品資料夾裡 → 預設選那個樣品；不然選目前在樣品頁選的。"""
@@ -517,16 +614,17 @@ class ResultDialog(_Dialog):
     def ok(self):
         s = self.current()
         if s is None:
-            self.err.configure(text="先選樣品")
+            self.err.configure(text="先選樣品", fg=T.ERROR)
             return
         try:
             r = E.num(self.v["r_ohm"].get())
             tc = E.num(self.v["tc_k"].get())
         except ValueError:
-            self.err.configure(text="電阻、Tc 要填數字")
+            self.err.configure(text="電阻、Tc 要填數字", fg=T.ERROR)
             return
         self.page.save_results(s, dict(r_ohm=r, sc_contact=bool(self.sc.get()) or None, sc_on=self.v["sc_on"].get().strip(),
                                        tc_k=tc, note=self.v["note"].get().strip()), self.source)
+        self.clear_draft()
         self.destroy()
 
 
@@ -688,6 +786,8 @@ class ExportDialog(_Dialog):
         self.go = ttk.Button(bf, text="📤 匯出 PPT", style=f"{KEY}.Accent.TButton", command=self.export)
         self.go.pack(side="right", padx=(0, 6))
         ttk.Button(bf, text="儲存模板", style=f"{KEY}.Small.TButton", command=self.save_tpl).pack(side="left")
+        self.tour_btn = ttk.Button(bf, text="▶ 帶我走一次", style=f"{KEY}.Small.TButton", command=self.start_tour)
+        self.tour_btn.pack(side="left", padx=(6, 0))
         self.info = tk.Label(self, text="", bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w", justify="left",
                              wraplength=T.px(900))
         self.info.pack(side="bottom", fill="x", pady=(8, 0))
@@ -738,11 +838,14 @@ class ExportDialog(_Dialog):
         self.t_sub = tk.StringVar()
         self.t_rep = tk.StringVar()
         self.t_head = tk.StringVar()
+        self.t_entries = []
         for r, (lab, var, hint) in enumerate((("標題", self.t_title, "空白 = 「TaS2 102 樣品製程報告」"),
                                               ("副標題", self.t_sub, "空白 = 類型 · 日期 · 狀態"),
                                               ("報告人", self.t_rep, "空白 = 使用者名稱"))):
             tk.Label(g, text=lab, bg=T.CARD, fg=T.TEXT, font=T.font(10)).grid(row=r, column=0, sticky="w")
-            ttk.Entry(g, textvariable=var, width=44).grid(row=r, column=1, sticky="we", pady=1)
+            ent = ttk.Entry(g, textvariable=var, width=44)
+            ent.grid(row=r, column=1, sticky="we", pady=1)
+            self.t_entries.append(ent)
             tk.Label(g, text=hint, bg=T.CARD, fg=T.FAINT, font=T.font(8)).grid(row=r, column=2, sticky="w", padx=(6, 0))
         g.columnconfigure(1, weight=1)
         nb = ttk.Notebook(right)
@@ -810,7 +913,14 @@ class ExportDialog(_Dialog):
         self._build_html_tab(nb)
         self.cur = None
         self.tpl = None
+        self._exported = False
         self._load_tpl()
+        # 頁面的導覽正走到「匯出簡報」→ 接著在這個視窗裡帶；第一次打開 → 閃一下「▶ 帶我走一次」
+        self.after(400, lambda: self.winfo_exists() and page.app.dialog_opened(self, "ExportDialog", self.tour_btn))
+
+    def start_tour(self):
+        """▶ 帶我走一次：選樣品 → 標題 → 每一步放不放、大照片 → 說明 → 匯出（guide.DIALOG_STEPS）。"""
+        return self.page.app.start_dialog_tour(self, "ExportDialog")
 
     def selected(self):
         return [self.samples[i] for i in self.slist.curselection()]
@@ -1113,9 +1223,11 @@ class ExportDialog(_Dialog):
         if err:
             self.info.configure(text=f"匯出失敗：{err}", fg=T.ERROR)
         elif path.lower().endswith(".html"):
+            self._exported = True
             self.info.configure(text=f"✓ 已做好 {n} 頁的網頁簡報，已用瀏覽器打開：{path}"
                                      "（← → 翻頁、F 全螢幕、E 直接改字、Ctrl+P 存成 PDF）", fg=T.SUCCESS)
         else:
+            self._exported = True
             self.info.configure(text=f"✓ 已匯出 {n} 頁：{path}", fg=T.SUCCESS)
 
 

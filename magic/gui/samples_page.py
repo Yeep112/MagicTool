@@ -1340,6 +1340,23 @@ class SamplePage:
     def open_step_editor(self, s, rec, step=None, after=None):
         return SE.StepEditor(self, s, copy.deepcopy(rec), copy.deepcopy(step) if step else None, after)
 
+    def recover_draft(self, r):
+        """上次編輯到一半的步驟 / 結果：選到那顆樣品、打開編輯視窗、放回暫存的內容（還要按「儲存」才會存）。"""
+        m = r.get("meta") or {}
+        s = self.find(m.get("sample_key", "")) or self.find(m.get("sample", ""))
+        if s is None:
+            self.app.status(f"找不到樣品「{m.get('sample', '')}」（資料夾改名或搬走了？）：暫存先留著", "warn")
+            return None
+        self.refresh_list(select=s["key"])
+        if m.get("dialog") == "result":
+            return SE.ResultDialog(self, s, None, draft=r["payload"])
+        rec = self.record(s)
+        step = E.find(rec, m["step_id"]) if m.get("step_id") else None
+        if m.get("step_id") and step is None:
+            self.app.status("原本那一步找不到了（可能被刪掉）：改成用「新增步驟」放回暫存的內容", "warn")
+        return SE.StepEditor(self, s, copy.deepcopy(rec), copy.deepcopy(step) if step else None, m.get("after") or None,
+                             draft=r["payload"], draft_kind=r["kind"])
+
     def new_step(self):
         if not self.sample:
             return None

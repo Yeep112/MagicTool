@@ -205,6 +205,7 @@ class App:
         from . import tips                               # 滑鼠停在按鈕上 0.5 秒：說明這個按鈕做什麼
         tips.install(root, self)
         self._tour = None
+        self._dlg_tour = None
         root.title(f"Magic Tool 實驗分析　v{__version__}")
         try:
             sw, sh = int(root.winfo_screenwidth()), int(root.winfo_screenheight())
@@ -291,6 +292,43 @@ class App:
         self._tour = Tour(self, key)
         return self._tour
 
+    def start_dialog_tour(self, host, key):
+        """小視窗（蝕刻精靈、匯出 PPT）裡面的導覽。頁面的導覽正在走的話：先收起來，小視窗的走完再回來。"""
+        from .guidebar import Tour
+        old = getattr(self, "_dlg_tour", None)
+        if old is not None:
+            try:
+                old.finish()
+            except tk.TclError:
+                pass
+        parent = self._tour
+        try:
+            if parent is not None and parent.winfo_exists():
+                parent.withdraw()
+            else:
+                parent = None
+        except tk.TclError:
+            parent = None
+        self._dlg_tour = Tour(self, key, host=host, parent=parent)
+        return self._dlg_tour
+
+    def dialog_opened(self, host, key, button=None):
+        """小視窗打開時：頁面的導覽正走到這裡 → 接著在小視窗裡帶；第一次打開 → 閃一下「▶ 帶我走一次」。"""
+        from . import guide, tips
+        t = self._tour
+        try:
+            if t is not None and t.winfo_exists() and t.key == guide.DIALOG_PAGE.get(key):
+                return self.start_dialog_tour(host, key)
+        except tk.TclError:
+            pass
+        seen = self.state.setdefault("seen_dialogs", [])
+        if key not in seen:
+            seen.append(key)
+            self.save_state_soon()
+            if button is not None:
+                tips.flash(button)
+        return None
+
     def _refresh_guide(self):
         gb = getattr(self, "guide_bar", None)
         if gb is not None and not self.dead:
@@ -372,8 +410,13 @@ class App:
             if r.get("kind") == "flake":
                 lines.append((f"樣品 {m['sample']}　" if m.get("sample") else "") + (m.get("name") or ""))
                 lines.append(f"{m.get('flakes', 0)} 片 flake、{m.get('arrays', 0)} 組 contact、{m.get('photos', 0)} 張照片")
-            entries.append((autosave.LABELS.get(r.get("kind"), r.get("kind")), f"自動暫存於 {r.get('saved_at', '')}",
-                            lines))
+            elif m.get("dialog") == "step":
+                lines.append(f"樣品 {m.get('sample', '')}　{m.get('title', '')}")
+                if m.get("notes_len"):
+                    lines.append(f"備註 {m['notes_len']} 個字")
+            elif m.get("dialog") == "result":
+                lines.append(f"樣品 {m.get('sample', '')}")
+            entries.append((autosave.label(r.get("kind")), f"自動暫存於 {r.get('saved_at', '')}", lines))
         dlg = NotesDialog(self.root, "復原沒存檔的工作", "上次沒有存檔就結束了（可能是閃退、停電或直接關掉視窗）。要把自動暫存的內容放回來嗎？",
                           entries, buttons=(("復原", "yes"), ("刪掉暫存", "no"), ("稍後再說", "later")),
                           on_done=lambda a: self._recover_answer(recs, a), prefix="",
@@ -391,6 +434,23 @@ class App:
             elif answer == "yes" and kind == "flake":
                 self.segment.select(FLAKE)
                 self.page(FLAKE).recover(r)
+            elif answer == "yes" and (r.get("meta") or {}).get("dialog") in ("step", "result"):
+                self._recover_dialog(r)
+
+    def _recover_dialog(self, r, tries=0):
+        """樣品步驟、結果的編輯視窗：等樣品清單讀好，再把視窗打開、放回暫存的內容。"""
+        if self.dead:
+            return None
+        if getattr(self.current, "key", None) != "Samples":
+            self.segment.select("Samples")
+        sp = self.page("Samples")
+        if not (sp.lib and sp.lib.samples):
+            if tries < 60:
+                self.root.after(300, lambda: self._recover_dialog(r, tries + 1))
+            else:
+                self.status("樣品清單還沒讀好：暫存先留著，下次開啟再問", "warn")
+            return None
+        return sp.recover_draft(r)
 
     # ================================================================== 版面
     def _build(self):
@@ -1081,6 +1141,11 @@ class App:
     def close(self, restart=False):
         if self.dead:
             return
+        try:                                              # 還開著的編輯視窗（樣品步驟、結果）：寫最後一份暫存
+            from .drafts import flush_all
+            flush_all(self)
+        except Exception:
+            pass
         for p in list(getattr(self, "pages", {}).values()):
             fl = getattr(p, "flush", None)            # 例如 AFM 的量測紀錄：還沒寫進檔案的先寫
             if callable(fl):

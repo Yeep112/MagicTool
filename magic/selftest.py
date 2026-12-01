@@ -1013,6 +1013,8 @@ def run_gui(rep, timeout=90):
         stats["layout"] = _gui_layout(app, root, pump)
         _gui_stall(app, root, pump)
         _gui_guide(app, root, pump)
+        _gui_drafts(app, root, pump)
+        _gui_dialog_tours(app, root, pump)
         stats.update(results=results, switch_ms=switch_ms, switch_total=switch_total, bg_gaps=bg_gaps,
                      timings=list(app.timings), fixed_ok=fixed_ok)
         app.close()
@@ -1569,6 +1571,158 @@ def _gui_guide(app, root, pump):
     app.show_guide_bar(True)
     root.update()
     assert gb.winfo_ismapped()
+
+
+def _gui_drafts(app, root, pump):
+    """v0.12.1：樣品步驟、結果的編輯視窗自動暫存 → 閃退、直接關掉後，下次開啟問要不要復原。"""
+    from .core import autosave
+    from .gui import drafts
+    from .gui import samples_edit as SE
+    app.segment.select("Samples")
+    pump(lambda: False, 0.3)
+    pg = app.pages["Samples"]
+    s = pg.find("901")
+    pg.refresh_list(select=s["key"])
+    assert pump(lambda: pg.sample is s, 5), "選不到 901"
+    rec = pg.record(s)
+    step = rec["steps"][0]
+    ed = pg.open_step_editor(s, rec, step)
+    root.update()
+    _audit_window(ed, "編輯步驟", root)
+    assert not ed.draft_dirty() and not ed.write_draft(sync=True), "還沒改就不用暫存"
+    long = "給教授：這一步重做過一次，第二次的參數比較好。" * 15
+    ed.notes.delete("1.0", "end")
+    ed.notes.insert("1.0", long)
+    ed.d1.set("2026/11/30")
+    assert ed.draft_dirty() and ed.write_draft(sync=True)
+    name = ed.draft_key()
+    r = autosave.read(name)
+    assert r and r["payload"]["notes"] == long and r["meta"]["step_id"] == step["id"], r and r["meta"]
+    assert not ed.write_draft(sync=True), "沒有再改就不用再寫一次"
+    ed._d_tick()                                          # 8 秒到了：沒有改就不會寫
+    ed.destroy()                                          # 閃退：沒有儲存、沒有取消
+    root.update()
+    assert autosave.read(name) is not None, "視窗不見了，暫存要留著"
+    dlg = app.show_recover(autosave.pending())
+    _audit_window(dlg, "復原沒存檔的工作（樣品步驟）", root)
+    assert "樣品步驟" in dlg.text.get("1.0", "end") and f"備註 {len(long)} 個字" in dlg.text.get("1.0", "end")
+    dlg.buttons[0].invoke()
+
+    def editor(cls):
+        return next((w for w in root.winfo_children() if isinstance(w, cls) and w.winfo_exists()), None)
+    assert pump(lambda: editor(SE.StepEditor) is not None, 8), "復原後要打開編輯視窗"
+    ed2 = editor(SE.StepEditor)
+    assert ed2.notes.get("1.0", "end-1c") == long and ed2.d1.get() == "2026/11/30", ed2.d1.get()
+    assert ed2.draft_dirty() and "已放回" in ed2.err.cget("text"), "放回暫存的內容要算還沒儲存"
+    ed2.save()
+    root.update()
+    assert autosave.read(name) is None, "儲存之後暫存要刪掉"
+    assert pg.record(s)["steps"][0]["notes"] == long and pg.record(s)["steps"][0]["date"] == "2026-11-30"
+    # 取消：確定放棄 → 刪掉暫存
+    ed3 = pg.new_step()
+    root.update()
+    ed3.notes.insert("1.0", "還沒想好")
+    assert ed3.write_draft(sync=True)
+    n3 = ed3.draft_key()
+    assert autosave.read(n3) is not None and ed3.cancel(confirm=False)
+    assert autosave.read(n3) is None
+    # 關程式時還開著：寫最後一份（不用等 8 秒）
+    ed4 = pg.new_step()
+    root.update()
+    ed4.notes.insert("1.0", "關程式前一秒打的")
+    assert drafts.flush_all(app) >= 1
+    assert autosave.read(ed4.draft_key())["payload"]["notes"] == "關程式前一秒打的"
+    ed4.cancel(confirm=False)
+    # 結果視窗
+    rd = pg.open_results()
+    root.update()
+    rd.v["note"].set("等 PPMS 再量一次")
+    assert rd.write_draft(sync=True)
+    rd.destroy()
+    root.update()
+    dlg = app.show_recover(autosave.pending())
+    dlg.buttons[0].invoke()
+    assert pump(lambda: editor(SE.ResultDialog) is not None, 8), "復原後要打開結果視窗"
+    rd2 = editor(SE.ResultDialog)
+    assert rd2.v["note"].get() == "等 PPMS 再量一次" and rd2.current() is s
+    rd2.cancel(confirm=False)
+    left = [x["kind"] for x in autosave.pending() if (x.get("meta") or {}).get("dialog")]
+    assert autosave.read("result") is None and not left, left
+
+
+def _gui_dialog_tours(app, root, pump):
+    """v0.12.1：小視窗裡的導覽（匯出 PPT、蝕刻精靈）；頁面的導覽走到那一步時自動接過去，走完再回來。"""
+    import tempfile
+    from .gui import guide
+    pg = app.pages["Samples"]
+    app.segment.select("Samples")
+    pump(lambda: False, 0.3)
+    s = pg.find("901")
+    pg.refresh_list(select=s["key"])
+    pump(lambda: pg.sample is s, 5)
+    tmp = tempfile.mkdtemp(prefix="magic_tour_")
+    # ---- 匯出 PPT 視窗裡的導覽
+    dlg = pg.open_export()
+    pump(lambda: False, 0.6)
+    tour = dlg.start_tour()
+    root.update()
+    _audit_window(tour, "匯出 PPT 的導覽", root)
+    assert tour.host is dlg and tour.steps is guide.DIALOG_STEPS["ExportDialog"] and app._dlg_tour is tour
+    kids = dlg.steps.get_children()
+    acts = {1: lambda: dlg.t_rep.set("導覽測試"), 2: lambda: dlg.toggle_big(kids[-1]),
+            3: lambda: (dlg.steps.selection_set(kids[0]), root.update(), dlg.note.insert("1.0", "導覽"), dlg._note_changed()),
+            4: lambda: dlg.story.insert("1.0", "導覽測試的摘要"), 5: lambda: dlg.export(os.path.join(tmp, "tour.pptx"))}
+    while tour.i < len(tour.steps):
+        i = tour.i
+        if tour._was_done or i not in acts:
+            tour.next()
+        else:
+            acts[i]()
+            assert pump(lambda: tour.i == i + 1, 40), f"匯出 PPT 導覽：第 {i + 1} 步做完沒有自動到下一步（{tour.head.cget('text')}）"
+        root.update()
+    assert "完成" in tour.head.cget("text") and dlg._exported
+    tour.finish()
+    assert app._dlg_tour is None
+    dlg.destroy()
+    # ---- 頁面的導覽走到「匯出簡報」：打開匯出視窗 → 接著在視窗裡帶，關掉視窗再回到頁面的導覽
+    t = app.start_tour("Samples", demo=False)
+    while t.i < 3:
+        t.next()
+    dlg = pg.open_export()
+    assert pump(lambda: app._dlg_tour is not None, 3), "頁面的導覽走到匯出：打開視窗要接著帶"
+    dt = app._dlg_tour
+    assert dt.parent_tour is t and t.state() == "withdrawn", t.state()
+    dlg.destroy()
+    assert pump(lambda: app._dlg_tour is None and t.state() != "withdrawn", 3), "關掉匯出視窗要回到頁面的導覽"
+    t.finish()
+    # ---- 蝕刻精靈裡的導覽
+    ep = app.pages["Etching"]
+    app.segment.select("Etching")
+    pump(lambda: False, 0.3)
+    wz = ep.data.new_record()
+    pump(lambda: False, 0.6)
+    tour = wz.start_tour()
+    root.update()
+    _audit_window(tour, "蝕刻精靈的導覽", root)
+    assert tour.host is wz and wz.stage == 0
+    vals = {0: dict(material="hBN", line_width="200"), 1: dict(instrument="RIE", steps="3x20"),
+            2: dict(marker_before="50.2 50.0", marker_out="53.1, 52.9", sio2_step="2.9", sio2_before="300",
+                    sio2_after="297"),
+            3: dict(mat_before="80.1, 79.9, 80.3", mat_out="45.2, 45.8, 45.0", mat_step="40")}
+    stage_of = {0: 0, 1: 4, 2: 6, 3: 6}
+    while tour.i < len(tour.steps) - 1:
+        i = tour.i
+        assert wz.stage == stage_of[i], (i, wz.stage)
+        if tour._was_done:
+            tour.next()
+        else:
+            for k, v in vals[i].items():
+                wz.vars[k].set(v)
+            assert pump(lambda: tour.i == i + 1, 10), f"蝕刻精靈導覽：第 {i + 1} 步填好沒有自動到下一步（{wz.small.cget('text')}）"
+        root.update()
+    assert wz.result is not None and "寫入" in tour.head.cget("text")
+    wz.close()
+    assert pump(lambda: app._dlg_tour is None, 3), "精靈關掉，導覽要跟著結束"
 
 
 def _selftest_slow():

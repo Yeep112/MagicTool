@@ -125,3 +125,25 @@ def test_new_items(monkeypatch):
     assert not any(l == "💾 存檔" for _, _, l, _ in G.new_items(a, "PPMS"))
     a.state["used"].append(G.used_key("App", "🔎 我想要…"))
     assert not any(l == "🔎 我想要" for _, _, l, _ in G.new_items(a))
+
+
+def test_dialog_steps_are_well_formed():
+    for key, steps in G.DIALOG_STEPS.items():
+        assert key in G.DIALOG_PAGE and steps, key
+        for st in steps:
+            t, hint, done, targets = st[:4]
+            assert t and hint and callable(done) and targets, (key, t)
+            assert len(st) == 5 and (st[4] is None or callable(st[4])), (key, t)
+            for tg in targets:
+                assert tg.startswith("@") or G.lookup(tg, [key])[0], (key, tg)
+
+
+def test_resolve():
+    class W:
+        widgets = {"material": ("lab", "entry", "holder")}
+        t_entries = ["e0", "e1"]
+        slist = "listbox"
+    assert G.resolve(W, "@widgets.material.1") == "entry"
+    assert G.resolve(W, "@t_entries.0") == "e0" and G.resolve(W, "@slist") == "listbox"
+    assert G.resolve(W, "@widgets.nothing.1") is None and G.resolve(W, "@t_entries.9") is None
+    assert G.resolve(W, "寫入紀錄") is None

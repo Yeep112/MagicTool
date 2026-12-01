@@ -14,7 +14,12 @@ from pathlib import Path
 
 VERSION = 1
 _LOCK = threading.Lock()
-LABELS = {"flake": "Flake 定位的設計"}
+LABELS = {"flake": "Flake 定位的設計", "step": "樣品步驟（編輯到一半）", "result": "樣品結果（填到一半）"}
+
+
+def label(kind):
+    """暫存名稱 → 給人看的名稱（step-3f2a… → 樣品步驟（編輯到一半））。"""
+    return LABELS.get(kind) or LABELS.get(str(kind).split("-")[0]) or str(kind)
 
 
 def folder() -> Path:

@@ -110,6 +110,7 @@ TIPS = {
         "↶ 復原": "把剛剛「回到初始」的動作復原",
     },
     "EtchWizard": {
+        "▶ 帶我走一次": "一段一段帶你填這一筆：樣品 → 蝕刻製程 → SiO2 深度 → 材料深度 → 看結果、寫入",
         "寫入紀錄": "把這一筆存進蝕刻紀錄（本機 CSV，有設定時也寫進 Google Sheet）",
         "▶ 播放蝕刻": "播放蝕刻這一步的動畫（依算出來的速率）",
         "▶▶ 播放全流程": "從頭播放整個製程（轉移 → 曝光 → 蝕刻 → 去光阻）",
@@ -199,6 +200,7 @@ TIPS = {
         "建立": "建立這顆新樣品",
     },
     "ExportDialog": {
+        "▶ 帶我走一次": "一步一步帶你：選樣品 → 標題 → 每一步放不放、大照片 → 給教授的說明 → 匯出",
         "📤 匯出 PPT": "照目前的設定做成 .pptx（PowerPoint 開得起來）",
         "🌐 做成網頁簡報": "照目前的設定做成網頁簡報（瀏覽器打開就能全螢幕播放）",
         "儲存模板": "把標題、要放的內容、跳過的步驟、大照片等設定存進樣品，下次沿用",
@@ -484,6 +486,86 @@ STEPS = {
 }
 
 
+# ---- 小視窗裡的導覽（蝕刻精靈、匯出 PPT）：(標題, 要做什麼, 做完了沒 (視窗, app), 要指的元件, 顯示這一步之前要做的事)
+# 要指的元件："@屬性.鍵.索引"（例如 @widgets.material.1 = 精靈裡「要蝕刻的材料」的輸入框）或按鈕文字
+def _v(d, key):
+    try:
+        return str(d.vars[key].get()).strip()
+    except Exception:
+        return ""
+
+
+def _sio2_done(d):
+    try:
+        need = [k for k in d.sio2_rows.get(d.vars["sio2_method"].get(), []) if k != "marker_after_own"]
+    except Exception:
+        return False
+    return all(_v(d, k) for k in need)
+
+
+def _stage(i):
+    return lambda d: d.select_stage(i)
+
+
+def _tpl(d, key):
+    t = getattr(d, "tpl", None) or {}
+    return t.get(key) or {}
+
+
+DIALOG_STEPS = {
+    "EtchWizard": [
+        ("樣品", "① 選要蝕刻的材料、光阻，填 pattern 線寬（比較不同線寬時一定要填）；左邊的示意圖會跟著亮",
+         lambda d, a: bool(_v(d, "material") and _v(d, "line_width")), ["@widgets.material.1", "@widgets.line_width.1"],
+         _stage(0)),
+        ("蝕刻製程", "⑤ 機台、氣體流量、功率、蝕刻時間（分段可以寫 20+20+20 或 3x20）",
+         lambda d, a: bool(_v(d, "steps") and _v(d, "instrument")), ["@widgets.instrument.1", "@widgets.steps.1"],
+         _stage(4)),
+        ("SiO2 蝕刻深度", "⑦ 選量法（大部分用 AFM 台階），填量到的數字；好幾個點用空白分開會自動算平均 ± 標準差，"
+                        "📈 可以直接讀 AFM line profile 檔",
+         lambda d, a: _sio2_done(d), ["@widgets.sio2_step.1", "@widgets.marker_before.1", "@widgets.sio2_before.1"],
+         _stage(6)),
+        ("材料蝕刻深度", "⑦ 選量法、填數字；下面會即時算出蝕刻率 ± 誤差和選擇比",
+         lambda d, a: getattr(d, "result", None) is not None, ["@widgets.mat_out.1", "@widgets.mat_step.1"], _stage(6)),
+        ("看結果、寫入", "看下面的蝕刻率、檢查（有沒有蝕穿、marker 有沒有被吃掉）和代入數字的算式；沒問題就按「寫入紀錄」",
+         lambda d, a: False, ["寫入紀錄", "儲存修改"], None),
+    ],
+    "ExportDialog": [
+        ("選樣品", "左邊選一顆樣品；選好幾顆（Ctrl / Shift）= 同一份簡報裡比較",
+         lambda d, a: bool(d.selected()), ["@slist"], None),
+        ("標題、報告人", "可以空白（用預設：「材料 + 編號 樣品製程報告」、使用者名稱）；改了按「儲存模板」下次沿用",
+         lambda d, a: bool(d.t_title.get().strip() or d.t_rep.get().strip()), ["@t_entries.0"], None),
+        ("每一步放不放、大照片", "「每一步」分頁：點「放」那一欄切換要不要放進簡報；點「大照片」那一欄 = 這一步只放一張大的 OM 照片"
+                           "（投影時看得清楚）",
+         lambda d, a: bool(_tpl(d, "skip_steps") or _tpl(d, "big_photo")), ["@steps", "🖼 全部用大照片"], None),
+        ("給教授的說明", "在清單選一步，下面寫重點（會放在那一步的「備註 / 重點」）",
+         lambda d, a: any(str(v).strip() for v in dict(_tpl(d, "step_notes")).values()), ["@note"], None),
+        ("總覽、結果、問題、下一步", "（選填）第二個分頁：一句話摘要、目前結果、遇到的問題、下一步，一行一項",
+         lambda d, a: bool(d.story.get("1.0", "end-1c").strip()), ["@story"], None),
+        ("匯出", "按「📤 匯出 PPT」，或「🌐 做成網頁簡報」（投影用；可以先在「🎨 網頁簡報」分頁比較 3 種風格）",
+         lambda d, a: bool(getattr(d, "_exported", False)), ["📤 匯出 PPT", "🌐 做成網頁簡報"], None),
+    ],
+}
+DIALOG_PAGE = {"EtchWizard": "Etching", "ExportDialog": "Samples"}   # 從哪一頁的導覽接過來
+
+
+def resolve(host, target):
+    """要指的元件：按鈕文字以外的 "@屬性.鍵.索引" → 元件；找不到回傳 None。"""
+    if not str(target).startswith("@"):
+        return None
+    obj = host
+    for part in str(target)[1:].split("."):
+        try:
+            if isinstance(obj, dict):
+                obj = obj[part]
+            elif isinstance(obj, (list, tuple)):
+                obj = obj[int(part)]
+            else:
+                obj = getattr(obj, part)
+        except (KeyError, IndexError, ValueError, AttributeError, TypeError):
+            return None
+    return obj
+
+
 def progress(key, page, app):
     """(步驟清單 [(標題, 做完了沒)], 下一步的 index 或 None = 都做過了)。"""
     steps = STEPS.get(key) or []
@@ -523,6 +605,11 @@ EXTRA_SEARCH = [
 # ---------------------------------------------------------------------------------------------- 新功能
 # 版本 → [(頁面, 按鈕文字或功能標題, 一句話)]；更新後這些在提示列、搜尋結果標「新」，用過（按過）一次就不再標
 NEW = {
+    "0.12.1": [
+        ("EtchWizard", "▶ 帶我走一次", "新增蝕刻紀錄的精靈裡面也有導覽，一段一段帶你填"),
+        ("ExportDialog", "▶ 帶我走一次", "匯出 PPT 視窗裡面也有導覽：選樣品 → 標題 → 大照片 → 說明 → 匯出"),
+        ("Samples", "＋ 新增步驟", "步驟、結果的編輯視窗也會自動暫存：打到一半閃退、直接關掉，下次開啟問要不要復原"),
+    ],
     "0.12.0": [
         ("App", "🔎 我想要", "打幾個字找功能，點了直接帶你去（F1 / Ctrl+K）"),
         ("App", "▶ 帶我走一次", "每一頁都有導覽：用範例資料一步一步帶你按一次"),

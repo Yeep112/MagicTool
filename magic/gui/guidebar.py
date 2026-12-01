@@ -167,16 +167,25 @@ class GuideBar(tk.Frame):
         self.app.status("提示列收起來了：設定 → 介面可以再打開；F1 一樣可以找功能")
 
 
-def point_at(app, page, targets):
+def find_target(app, page, targets, frames=None):
+    """要指的第一個找得到的元件（"@屬性…" 或按鈕文字）。"""
     for t in targets or []:
         w = None
-        if t.startswith("@"):
-            w = getattr(page, t[1:], None)
+        if str(t).startswith("@"):
+            w = guide.resolve(page, t)
         else:
-            for f in _frames(app, page):
+            for f in frames if frames is not None else _frames(app, page):
                 w = tips.find_button(f, t)
                 if w is not None:
                     break
+        if isinstance(w, tk.Misc):
+            return w
+    return None
+
+
+def point_at(app, page, targets, frames=None):
+    for t in targets or []:
+        w = find_target(app, page, [t], frames)
         if w is None:
             continue
         if _ensure_visible(page, w) and tips.flash(w):
@@ -361,23 +370,31 @@ class Finder(tk.Toplevel):
 
 # ---------------------------------------------------------------------------------------------- 導覽
 class Tour(tk.Toplevel):
-    """▶ 帶我走一次：照這一頁的步驟，一步一步亮起要按的按鈕。那一步做完了自動到下一步。"""
+    """▶ 帶我走一次：照這一頁（或小視窗 host）的步驟，一步一步亮起要按的地方。那一步做完了自動到下一步。
 
-    def __init__(self, app, key):
-        super().__init__(app.root)
+    host = 小視窗（蝕刻精靈、匯出 PPT）：步驟用 guide.DIALOG_STEPS，導覽視窗掛在小視窗底下
+    （精靈會擋住其他視窗的點擊，掛在它底下才按得到），小視窗關掉導覽就結束。"""
+
+    def __init__(self, app, key, host=None, parent=None):
+        super().__init__(host if host is not None else app.root)
         self.app = app
         self.key = key
-        self.page = app.page(key)
-        self.steps = guide.STEPS.get(key) or []
+        self.host = host
+        self.parent_tour = parent
+        self.page = host if host is not None else app.page(key)
+        self.steps = (guide.DIALOG_STEPS if host is not None else guide.STEPS).get(key) or []
         self.i = 0
         self._job = None
         self._flash_job = None
+        self._was_done = False
+        self._finished = False
         self.title("帶我走一次")
+        acc_key = guide.DIALOG_PAGE.get(key, key) if host is not None else key
         self.configure(bg=T.CARD, padx=12, pady=10, highlightthickness=2,
-                       highlightbackground=T.accent(key)["main"])
-        self.transient(app.root)
+                       highlightbackground=T.accent(acc_key)["main"])
+        self.transient(host if host is not None else app.root)
         self.resizable(False, False)
-        a = T.accent(key)
+        a = T.accent(acc_key)
         self.head = tk.Label(self, text="", bg=T.CARD, fg=a["text"], font=T.font(10, "bold"), anchor="w")
         self.head.pack(fill="x")
         self.body = tk.Label(self, text="", bg=T.CARD, fg=T.TEXT, font=T.font(10), anchor="w", justify="left",
@@ -395,21 +412,31 @@ class Tour(tk.Toplevel):
         self.again_btn._tip_text = "再閃一次要按的地方"
         self.again_btn.pack(side="left")
         self.bind("<Escape>", lambda e: self.finish())
+        self.bind("<Destroy>", self._on_destroy)            # 小視窗關掉時導覽跟著被關：一樣要收尾
         self.protocol("WM_DELETE_WINDOW", self.finish)
-        tips.mark_used(app, scope="App", label="▶ 帶我走一次")
+        tips.mark_used(app, scope=key if host is not None else "App", label="▶ 帶我走一次")
         self.show(0)
+
+    def frames(self):
+        return [self.host] if self.host is not None else _frames(self.app, self.page)
 
     def show(self, i):
         self.i = i
         if i >= len(self.steps):
             self.head.configure(text="完成了 🎉")
-            self.body.configure(text="這一頁的基本流程走完了。之後滑鼠停在任何按鈕上會說明它做什麼；"
-                                     "想找功能按 F1（🔎 我想要…）。")
+            self.body.configure(text=("這個視窗的步驟走完了。" if self.host is not None else "這一頁的基本流程走完了。") +
+                                "之後滑鼠停在任何按鈕上會說明它做什麼；想找功能按 F1（🔎 我想要…）。")
             self.next_btn.configure(text="關閉", command=self.finish)
             self.again_btn.pack_forget()
             self._place(None)
             return
-        t, hint, done, targets = self.steps[i]
+        t, hint, done, targets = self.steps[i][:4]
+        before = self.steps[i][4] if len(self.steps[i]) > 4 else None
+        if before is not None:
+            try:
+                before(self.page)
+            except Exception:
+                pass
         try:
             self._was_done = bool(done(self.page, self.app))
         except Exception:
@@ -426,14 +453,9 @@ class Tour(tk.Toplevel):
         if self.i >= len(self.steps):
             return False
         targets = self.steps[self.i][3]
-        ok = point_at(self.app, self.page, targets)
-        w = None
-        for t in targets:
-            w = getattr(self.page, t[1:], None) if t.startswith("@") else next(
-                (b for f in _frames(self.app, self.page) for b in [tips.find_button(f, t)] if b is not None), None)
-            if w is not None:
-                break
-        self._place(w)
+        fr = self.frames()
+        ok = point_at(self.app, self.page, targets, fr)
+        self._place(find_target(self.app, self.page, targets, fr))
         return ok
 
     def _place(self, w):
@@ -451,6 +473,8 @@ class Tour(tk.Toplevel):
                 if y + th > sh - 40:
                     y = max(8, sh - th - 40)
             else:
+                if self.host is not None:
+                    r = self.host
                 x = r.winfo_rootx() + r.winfo_width() - tw - 30
                 y = r.winfo_rooty() + r.winfo_height() - th - 60
             self.geometry(f"+{max(0, x)}+{max(0, y)}")
@@ -468,6 +492,13 @@ class Tour(tk.Toplevel):
 
     def _check(self):
         self._job = None
+        try:
+            if self.host is not None and not self.host.winfo_exists():   # 小視窗關掉了（例如已經寫入）
+                self.finish()
+                return
+        except tk.TclError:
+            self.finish()
+            return
         if self.i >= len(self.steps) or not self.winfo_exists():
             return
         try:
@@ -483,14 +514,53 @@ class Tour(tk.Toplevel):
         self.show(self.i + 1)
 
     def finish(self):
+        self._cleanup()
+        try:
+            self.destroy()
+        except tk.TclError:
+            pass
+
+    def _on_destroy(self, e):
+        if e.widget is self:
+            self._cleanup()
+
+    def _cleanup(self):
+        if self._finished:
+            return
+        self._finished = True
         if self._job is not None:
             try:
                 self.after_cancel(self._job)
             except tk.TclError:
                 pass
-        self.destroy()
+            self._job = None
         if getattr(self.app, "_tour", None) is self:
             self.app._tour = None
+        if getattr(self.app, "_dlg_tour", None) is self:
+            self.app._dlg_tour = None
+        p = self.parent_tour                                  # 從頁面的導覽接過來的：回到頁面的導覽
+        if p is not None:
+            try:
+                self.app.root.after_idle(p.resume)
+            except tk.TclError:
+                pass
+
+    def resume(self):
+        """小視窗的導覽結束後回到頁面的導覽：這一步做完了就直接到下一步。"""
+        try:
+            if self._finished or not self.winfo_exists():
+                return
+            self.deiconify()
+        except tk.TclError:
+            return
+        i = self.i
+        if i < len(self.steps):
+            try:
+                if self.steps[i][2](self.page, self.app):
+                    i += 1
+            except Exception:
+                pass
+        self.show(i)
 
 
 def demo_for(app, key):

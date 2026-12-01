@@ -19,7 +19,7 @@ from ..etching.model import (GASES, INSTRUMENTS, MAT_METHODS, MATERIALS, RESISTS
 from . import theme as T
 from .etch_schematic import STAGES, Schematic
 from .params_panel import Tooltip
-from .widgets import Paned, ScrollFrame
+from .widgets import Paned, ScrollFrame, fit_label
 
 # 欄位 → 屬於第幾個製程步驟（0 起算）
 FIELD_STAGE = {
@@ -69,11 +69,14 @@ class EtchWizard(tk.Toplevel):
 
         head = tk.Frame(self, bg=a["main"], padx=16, pady=8)
         head.pack(fill="x")
+        self.tour_btn = ttk.Button(head, text="▶ 帶我走一次", style="Neutral.Small.TButton", command=self.start_tour)
+        self.tour_btn.pack(side="right")
         tk.Label(head, text=f"修改紀錄 #{edit['n']}" if edit else "新增蝕刻紀錄", bg=a["main"], fg="white",
                  font=T.font(13, "bold")).pack(side="left")
-        tk.Label(head, text="　改好後按「儲存修改」；修改前的值會留在修改歷史，可以還原" if edit else
-                 "　左邊看實驗流程與量測位置，右邊填數字；下面即時算出蝕刻率，按「寫入紀錄」才會存檔",
-                 bg=a["main"], fg=T.mix_color("#ffffff", a["main"], 0.25), font=T.font(9)).pack(side="left")
+        fit_label(tk.Label(head, text="　改好後按「儲存修改」；修改前的值會留在修改歷史，可以還原" if edit else
+                           "　左邊看實驗流程與量測位置，右邊填數字；下面即時算出蝕刻率，按「寫入紀錄」才會存檔",
+                           bg=a["main"], fg=T.mix_color("#ffffff", a["main"], 0.25), font=T.font(9), anchor="w",
+                           justify="left")).pack(side="left", fill="x", expand=True, padx=(0, 8))
 
         self._build_bottom()
         body = Paned(self, orient="horizontal", bg=T.CARD)
@@ -106,6 +109,12 @@ class EtchWizard(tk.Toplevel):
             self.grab_set()
         except tk.TclError:
             pass
+        # 頁面的導覽正走到「新增一筆」→ 接著在精靈裡帶；第一次打開 → 閃一下「▶ 帶我走一次」
+        self.after(400, lambda: self.winfo_exists() and self.app.dialog_opened(self, "EtchWizard", self.tour_btn))
+
+    def start_tour(self):
+        """▶ 帶我走一次：一段一段帶你填（guide.DIALOG_STEPS）。"""
+        return self.app.start_dialog_tour(self, "EtchWizard")
 
     # ================================================================== 左：流程與示意圖
     def _build_left(self, parent):

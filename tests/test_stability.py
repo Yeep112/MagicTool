@@ -98,3 +98,23 @@ def test_report_includes_stall_log(data):
     with zipfile.ZipFile(fp) as z:
         assert "logs/stall.log" in z.namelist()
         assert "電腦：CPU" in z.read("環境.txt").decode("utf-8")
+
+
+def test_autosave_labels_and_dialog_drafts(data):
+    from magic.core import autosave
+    assert autosave.label("flake") == "Flake 定位的設計"
+    assert autosave.label("step-3f2a9c01d4e5") == "樣品步驟（編輯到一半）"
+    assert autosave.label("result") == "樣品結果（填到一半）"
+    autosave.write("step-3f2a9c01d4e5", {"notes": "很長的備註" * 50}, {"dialog": "step", "sample": "901"})
+    autosave.write("result", {"v": {"note": "等再量"}}, {"dialog": "result", "sample": "901"})
+    kinds = sorted(r["kind"] for r in autosave.pending())
+    assert kinds == ["result", "step-3f2a9c01d4e5"]
+
+
+def test_draft_key_is_stable():
+    pytest.importorskip("tkinter")
+    from magic.gui.drafts import key_for
+    a = key_for("step", "901", "s3")
+    assert a == key_for("step", "901", "s3") and a.startswith("step-") and len(a) == 17
+    assert a != key_for("step", "901", "s4") and a != key_for("step", "902", "s3")
+    assert all(ch.isalnum() or ch == "-" for ch in a)                     # 檔名安全
