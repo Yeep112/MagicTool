@@ -47,7 +47,9 @@ def etch_trend(fig, items, p, data=None):
                         ax.annotate(str(n), (xi, yi), xytext=(4, 4), textcoords="offset points", fontsize=7,
                                     color="#6b7280")
     ax.set_xlabel(xlabel)
-    ax.set_ylabel(series[0][0] if len(series) == 1 else "蝕刻速率 (nm/s)（實心 = 材料、空心 = SiO2）")
+    ax.set_ylabel(series[0][0] if len(series) == 1 else "蝕刻速率 (nm/s)")   # 直的標籤太長會比圖還高
+    if len(series) > 1:
+        ax.set_title("實心 = 材料、空心 = SiO2", fontsize=9, loc="left")
     ax.legend(fontsize=8, title=p["group"] if p["group"] != GROUPS[0] else None)
     if p["x"] == "日期":
         fig.autofmt_xdate()

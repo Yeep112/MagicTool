@@ -124,9 +124,11 @@ def apply_style(fig, st=None):
         ax.tick_params(labelsize=st["ticks"])
         if ax.get_title():
             ax.title.set_size(st["title"])
+            ax.title.set_wrap(True)                 # 很長的標題（例如配方條件）在空白處換行，不會超出圖
         for t in (getattr(ax, "_left_title", None), getattr(ax, "_right_title", None)):
             if t is not None and t.get_text():
                 t.set_size(min(st["title"], st["title"] * 0.8 if "\n" in t.get_text() else st["title"]))
+                t.set_wrap(True)
         leg = ax.get_legend()
         if leg is not None:
             for t in leg.get_texts():

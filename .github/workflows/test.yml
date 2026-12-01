@@ -100,6 +100,18 @@ jobs:
             env HOME="$HOME" PATH="$PATH" PYTHONUTF8=1 PYTHONIOENCODING=utf-8 MAGIC_PERF_FACTOR=8 MAGIC_OLD_PC=1 \
             taskset -c 0 xvfb-run -a -s "-screen 0 1920x1080x24 -dpi 96" "$PY" -m magic selftest --release
 
+      - name: 沒過時的畫面（上傳，Claude 可以直接看；只有合成的範例資料）
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fail-shots-${{ strategy.job-index }}
+          path: |
+            ~/.magictool/logs/selftest_fail*
+            ~/Library/Application Support/MagicTool/logs/selftest_fail*
+            ~/AppData/Local/MagicTool/logs/selftest_fail*
+          if-no-files-found: ignore
+          retention-days: 7
+
       - name: 繁體中文 Windows 編碼（cp950 模擬）
         # 從捷徑直接開 MagicTool.pyw 時沒有 UTF-8 模式，讀寫檔案沒寫 encoding 就會用 cp950。
         # tests/cp950/sitecustomize.py 把預設編碼換成 cp950，再跑一次 pytest 與不開視窗的自我測試。

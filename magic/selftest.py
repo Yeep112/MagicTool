@@ -2061,8 +2061,26 @@ def _gui_hidpi(app, root, pump):
         root.update()
         ap.set_folder(os.path.dirname(p), select=p)
         assert pump(lambda: ap.z is not None, 20), "AFM 範例檔沒有打開"
+    from .gui.app import default_window
+    old_geo = root.geometry()
+    root.geometry("%dx%d" % default_window(root.winfo_screenwidth(), root.winfo_screenheight()))
+    root.update()
+    pump(lambda: False, 0.3)
     checked = []
     first = True
+    try:
+        _hidpi_pages(app, root, pump, mpl_dpi, bad, checked, first)
+    finally:
+        root.geometry(old_geo)
+        root.update()
+    assert "AFM" in checked, f"AFM 的圖沒有檢查到（{checked}）"
+    _LAYOUT_EXTRA.extend(bad)
+    return checked
+
+
+def _hidpi_pages(app, root, pump, mpl_dpi, bad, checked, first):
+    """每一頁的圖：模擬 matplotlib 3.10 把解析度調高 0.5 倍，圖要和畫布一樣大、要求的大小不變。
+    （只模擬圖的解析度、介面沒有跟著放大，所以不看刻度有沒有跑出去：那個在「排版」的各種縮放裡看）"""
     for key in list(app.pages):
         app.segment.select(key)
         root.update()
@@ -2092,12 +2110,9 @@ def _gui_hidpi(app, root, pump):
         pump(lambda: False, 0.35)
         where = f"{key}（螢幕縮放 {round(r1 * 100)}%）"
         bad += _figure_fits(cv, where)
-        bad += _axes_inside(cv, where)
         req = (str(w.cget("width")), str(w.cget("height")))
         if req != req0:
             bad.append(f"{where}：畫布要求的大小被放大 {req0} → {req}（會把旁邊的東西擠掉）")
-        for f in page.frames():
-            bad += _layout_audit(f, where)
         if key == "AFM" and page.z is not None:
             bad += _afm_axes_ok(page, where)
         mpl_dpi.simulate(cv, r0)
@@ -2107,9 +2122,6 @@ def _gui_hidpi(app, root, pump):
         if key == "AFM" and page.z is not None:
             bad += _afm_axes_ok(page, f"{key}（改回）")
         checked.append(key)
-    assert "AFM" in checked, f"AFM 的圖沒有檢查到（{checked}）"
-    _LAYOUT_EXTRA.extend(bad)
-    return checked
 
 
 def _afm_axes_ok(page, where):
@@ -2197,7 +2209,9 @@ def _gui_fail_shot(app, root, pump):
     """v0.13.0：排版沒過時會截一張那個視窗的畫面，被切掉的地方畫紅框（存在 logs，receive.log 旁邊）。"""
     global _SHOT_DIR
     import tkinter as tk
-    saved_dir, n0 = _SHOT_DIR, len(_SHOTS)
+    saved_dir, saved_shots = _SHOT_DIR, _SHOTS[:]
+    del _SHOTS[:]                                  # 前面已經截滿 6 張（別的項目沒過）時也要能測
+    n0 = 0
     folder = tempfile.mkdtemp(prefix="magic_shot_")
     _SHOT_DIR = folder
     win = tk.Toplevel(root)
@@ -2224,7 +2238,7 @@ def _gui_fail_shot(app, root, pump):
         assert red > 30, f"截圖上要有紅框標出被切掉的地方（紅色點 {red} 個）"
         return f"{os.path.basename(fp)} {im.size[0]}×{im.size[1]}，紅框 {red} 點"
     finally:
-        del _SHOTS[n0:]
+        _SHOTS[:] = saved_shots
         _FAIL_SRC.discard("_gui_fail_shot")
         _SHOT_DIR = saved_dir
         win.destroy()

@@ -655,6 +655,33 @@ class AfmPage:
         yi = bottom + (bh - ih) / 2
         self.ax_img.set_position([xi / W, yi / H, iw / W, ih / H])
         self.ax_cb.set_position([(xi + iw + gap) / W, yi / H, cbw / W, ih / H])
+        self._fit_title(W - xi - 0.08 * dpi)
+
+    def _fit_title(self, avail):
+        """檔名標題太長（視窗窄）：中間用「…」縮短，留下開頭和最後的編號、副檔名，不會超出圖。"""
+        full = getattr(self, "_title_full", "") if self.z is not None else ""
+        if not full:
+            return
+        t = self.ax_img._left_title
+        try:
+            r = self.canvas.get_renderer()
+            t.set_text(full)
+            if t.get_window_extent(r).width <= avail:
+                return
+
+            def cand(k):
+                return full[:(k + 1) // 2] + "…" + full[len(full) - k // 2:]
+            lo, hi, best = 2, len(full) - 1, cand(2)
+            while lo <= hi:
+                mid = (lo + hi) // 2
+                t.set_text(cand(mid))
+                if t.get_window_extent(r).width <= avail:
+                    best, lo = cand(mid), mid + 1
+                else:
+                    hi = mid - 1
+            t.set_text(best)
+        except Exception:
+            t.set_text(full)
 
     # ================================================================== 檔案
     def pick_folder(self):
@@ -850,7 +877,8 @@ class AfmPage:
         ax.set_xlabel("x (µm)", fontsize=8)
         ax.set_ylabel("y (µm)", fontsize=8)
         ax.tick_params(labelsize=7)
-        ax.set_title(os.path.basename(self.img.path), fontsize=8, loc="left")
+        self._title_full = os.path.basename(self.img.path)
+        ax.set_title(self._title_full, fontsize=8, loc="left")
         ax.set_xlim(0, self.img.xreal)
         ax.set_ylim(self.img.yreal, 0)
         view = getattr(self, "_img_view", None)

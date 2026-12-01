@@ -125,11 +125,15 @@ def fmt(v, nd=4):
     return "—" if v is None or not np.isfinite(v) else f"{v:.{nd}g}"
 
 
+MANY_BARS = 8                 # Tc 長條圖超過這麼多條：橫軸只寫編號（完整名稱在文字結果），圖才不會被擠扁
+
+
 def tc_text(rows, method_name):
     lines = [f"Tc 定義：{method_name}（90% / 50% / 10% 為正規化數值 (y − y_低溫) / (y_正常 − y_低溫)）", ""]
-    for r in rows:
+    numbered = len(rows) > MANY_BARS
+    for i, r in enumerate(rows):
         res = r["res"]
-        lines.append(f"{r['item'].label}｜{r['name']}")
+        lines.append((f"{i + 1}. " if numbered else "") + f"{r['item'].label}｜{r['name']}")
         if not res["ok"]:
             lines.append(f"  ✗ {res['reason']}")
             continue
@@ -208,13 +212,22 @@ def draw_tc(fig, rows, p, ylabel_hint=""):
     ax_d.tick_params(axis="y", colors="#9ca3af")
     ax_d.grid(False)
     ax.set_title("Tc 附近（▲90% ●50% ▼10%）")
-    ax.legend(fontsize=8, loc="best")
+    if len(rows) <= MANY_BARS:                     # 段數太多：圖例會比圖還大（名稱在文字結果）
+        ax.legend(fontsize=8, loc="best")
     ax.set_zorder(ax_d.get_zorder() + 1)
     ax.patch.set_visible(False)
     return list(dict.fromkeys(warns))
 
 
 NORMALIZE = ["除以正常態數值", "除以低溫端數值的絕對值", "不正規化"]
+
+
+def _short(label, n=16):
+    """長條圖橫軸的名稱：每一行最多 n 個字（太長的中間用「…」）。"""
+    out = []
+    for line in str(label).split("\n"):
+        out.append(line if len(line) <= n else line[:n // 2] + "…" + line[-(n - n // 2 - 1):])
+    return "\n".join(out)
 
 
 def draw_compare(fig, rows, p, value_name="R"):
@@ -232,7 +245,7 @@ def draw_compare(fig, rows, p, value_name="R"):
         elif norm == NORMALIZE[1] and np.isfinite(res["y_s"]) and res["y_s"] != 0:
             y = y / abs(res["y_s"])
         ls = LINESTYLES.get(r["seg"].direction, "-")
-        ax.plot(r["x"][m], y, ls, color=it.color, lw=1.2, label=f"{it.label}｜{r['name']}")
+        ax.plot(r["x"][m], y, ls, color=it.color, lw=1.2, label=_short(f"{it.label}｜{r['name']}", 30))   # 圖例比圖寬會蓋到標籤
         labels.append(f"{it.label}\n{r['name']}")
         tcs.append(r["tc"])
         colors.append(it.color)
@@ -247,14 +260,18 @@ def draw_compare(fig, rows, p, value_name="R"):
         ax.legend(fontsize=7)
     xs = np.arange(len(tcs))
     ax2.bar(xs, [t if np.isfinite(t) else 0 for t in tcs], color=colors, alpha=0.85)
+    many = len(tcs) > MANY_BARS
     for i, t in enumerate(tcs):
-        if np.isfinite(t):
+        if np.isfinite(t) and not many:
             ax2.text(i, t, fmt(t), ha="center", va="bottom", fontsize=8)
     ax2.set_xticks(xs)
-    ax2.set_xticklabels(labels, fontsize=7, rotation=30, ha="right")
-    ax2.set_ylabel(f"Tc（{p['method']}）(K)")
-    ax2.set_title("Tc 比較")
+    if many:                                       # 很多條：只寫編號（名稱在文字結果），斜的長名稱會把圖擠扁
+        ax2.set_xticklabels([str(i + 1) for i in xs], fontsize=7)
+    else:
+        ax2.set_xticklabels([_short(lb) for lb in labels], fontsize=7, rotation=30, ha="right")
+    ax2.set_ylabel("Tc (K)")                       # 定義寫在標題：直的標籤太長會比圖還高
+    ax2.set_title(f"Tc\u00a0比較（{p['method']}）" + ("\n編號 → 文字結果" if many else ""))   # 不在「Tc」後面斷行
     finite = [t for t in tcs if np.isfinite(t)]
     if finite:
-        ax2.set_ylim(min(finite) * 0.9, max(finite) * 1.06)
+        ax2.set_ylim(min(finite) * 0.9, max(finite) * 1.12)
     return list(dict.fromkeys(warns))
