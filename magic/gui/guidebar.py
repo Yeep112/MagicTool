@@ -476,8 +476,9 @@ class Tour(tk.Toplevel):
             sw, sh = self.winfo_screenwidth(), self.winfo_screenheight()
             if w is not None and w.winfo_ismapped():
                 wx, wy, ww, wh = w.winfo_rootx(), w.winfo_rooty(), w.winfo_width(), w.winfo_height()
+                lx = _column_left(w)                          # 放左邊時：放在整個欄位區的左邊（不蓋住欄位名稱）
                 # 依序試：右邊、左邊、下面、上面；放得下（不超出螢幕、不蓋住要按的地方）就用那個
-                spots = [(wx + ww + 16, wy - 10), (wx - tw - 16, wy - 10), (wx, wy + wh + 12), (wx, wy - th - 12)]
+                spots = [(wx + ww + 16, wy - 10), (lx - tw - 16, wy - 10), (wx, wy + wh + 12), (wx, wy - th - 12)]
                 x, y = next(((cx, cy) for cx, cy in spots if 8 <= cx <= sw - tw - 8 and 8 <= cy <= sh - th - 40),
                             spots[0])
                 x = max(8, min(x, sw - tw - 8))
@@ -571,6 +572,21 @@ class Tour(tk.Toplevel):
             except Exception:
                 pass
         self.show(i)
+
+
+def _column_left(w):
+    """元件所在的那一欄（可以捲動的區塊或分頁）的左邊；找不到就用元件自己的左邊。"""
+    from .widgets import ScrollFrame
+    left = w.winfo_rootx()
+    m = getattr(w, "master", None)
+    while m is not None and not isinstance(m, tk.Toplevel) and not isinstance(m, tk.Tk):
+        if isinstance(m, (ScrollFrame, ttk.Notebook)):
+            try:
+                return min(left, m.winfo_rootx())
+            except tk.TclError:
+                return left
+        m = getattr(m, "master", None)
+    return left
 
 
 def demo_for(app, key):
