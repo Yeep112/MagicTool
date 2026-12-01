@@ -2084,6 +2084,7 @@ def _hidpi_pages(app, root, pump, mpl_dpi, bad, checked, first):
     """每一頁的圖：模擬 matplotlib 3.10 把解析度調高 0.5 倍，圖要和畫布一樣大、要求的大小不變。
     （只模擬圖的解析度、介面沒有跟著放大，所以不看刻度有沒有跑出去：那個在「排版」的各種縮放裡看）"""
     for key in list(app.pages):
+        _PROBE["page"], _PROBE["geo"] = key, root.geometry()
         app.segment.select(key)
         root.update()
         pump(lambda: False, 0.3)
@@ -2221,12 +2222,33 @@ def _probe_install(root):
     _PROBE["ring"] = ring
     orig_call = tk.CallWrapper.__call__
 
-    def call(self, *args):
-        f = self.func
+    def fname(f):
         name = getattr(f, "__qualname__", None) or repr(f)
         mod = getattr(f, "__module__", "") or ""
-        ring.append(("cb", f"{mod.split('.')[-1]}.{name}"[:90], time.monotonic()))
+        if name.endswith("callit") and getattr(f, "__closure__", None):      # after() 包起來的：找裡面真正的函式
+            for c in f.__closure__:
+                try:
+                    v = c.cell_contents
+                except ValueError:
+                    continue
+                if callable(v) and not isinstance(v, type):
+                    return "after→" + fname(v)
+        if hasattr(f, "__self__") and hasattr(f, "__func__"):
+            return f"{type(f.__self__).__name__}.{f.__func__.__name__}"
+        return f"{mod.split('.')[-1]}.{name}"[:90]
+
+    def call(self, *args):
+        ring.append(("cb", fname(self.func)[:100], time.monotonic()))
         return orig_call(self, *args)
+    orig_after = tk.Misc.after
+
+    def after(self, ms, func=None, *args):
+        if func is not None:
+            import traceback
+            st = traceback.extract_stack(limit=4)[:-1]
+            ring.append(("sched", f"{ms} {fname(func)} ← " + " ← ".join(f"{os.path.basename(x.filename)}:{x.lineno} {x.name}" for x in reversed(st)), time.monotonic()))
+        return orig_after(self, ms, func, *args)
+    tk.Misc.after = after
     tk.CallWrapper.__call__ = call
 
     def cfg(e):
@@ -2244,10 +2266,13 @@ def _probe_install(root):
             t = _PROBE["t"]
             if t is not None and time.monotonic() - t > 90:
                 items = list(ring)
-                print(f"\n==== 卡住了：{_PROBE['name']}（{time.monotonic() - t:.0f} 秒），最近 {len(items)} 個事件 ====", flush=True)
+                print(f"\n==== 卡住了：{_PROBE['name']}　頁面 {_PROBE.get('page')}　視窗 {_PROBE.get('geo')}（{time.monotonic() - t:.0f} 秒），最近 {len(items)} 個事件 ====", flush=True)
                 last = [x for x in items if x[2] > time.monotonic() - 30]
                 print(f"最近 30 秒：{len(last)} 個", flush=True)
-                for k, n in C.Counter((a, b if a == "cb" else b.rsplit(' ', 1)[0]) for a, b, _ in last).most_common(40):
+                for k, n in C.Counter((a, b if a != "cfg" else b.rsplit(' ', 1)[0]) for a, b, _ in last if a != "cfg" or True).most_common(25):
+                    print(f"  {n:6d}  {k}", flush=True)
+                print("---- 只看 cb / sched ----", flush=True)
+                for k, n in C.Counter((a, b) for a, b, _ in last if a != "cfg" and "probe_install" not in b).most_common(25):
                     print(f"  {n:6d}  {k}", flush=True)
                 print("---- 最後 80 個 ----", flush=True)
                 for a, b, tt in items[-80:]:
