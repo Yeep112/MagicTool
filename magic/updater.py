@@ -753,11 +753,17 @@ def summarize_runs(runs, now=None):
 
 
 def _publish_subprocess(root, log=print, ask=None, test=True):
-    """用資料夾裡的「新」程式執行 publish（收更新後程式已經換新，不能用記憶體裡的舊版）。"""
+    """用資料夾裡的「新」程式執行 publish（收更新後程式已經換新，不能用記憶體裡的舊版）。
+    輸出一行一行接過來（畫面上照樣看得到），收更新的紀錄檔（logs\\receive.log）才有完整的自我測試結果。"""
     import sys as _sys
-    env = dict(os.environ, PYTHONUTF8="1", PYTHONIOENCODING="utf-8")
+    env = dict(os.environ, PYTHONUTF8="1", PYTHONIOENCODING="utf-8", PYTHONUNBUFFERED="1")
     env.pop("MAGIC_PERF_FACTOR", None)
-    return subprocess.call([_sys.executable, "-m", "magic", "publish"], cwd=root, env=env) == 0
+    proc = subprocess.Popen([_sys.executable, "-m", "magic", "publish"], cwd=root, env=env,
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
+                            errors="replace")
+    for line in proc.stdout:
+        log(line.rstrip("\r\n"))
+    return proc.wait() == 0
 
 
 RECEIVE_RESULT = "receive_result.json"
@@ -836,8 +842,12 @@ def receive(log=print, ask=input, root=None, test=True, ci=ci_status, do_publish
         ok = _receive(log=log, ask=ask, root=root, test=test, ci=ci, do_publish=do_publish,
                       pr_lookup=pending_pr if pr_lookup is None else pr_lookup, sleep=sleep, clock=clock,
                       notify=notify, wait=wait, progress=progress, state=state)
-        if not ok and lp:
-            log(f"（完整的紀錄存在 {lp}）")
+        if not ok:
+            shots = fail_shots(since=t0)
+            if shots:
+                log("（沒過時的畫面也存起來了，紅框 = 被切掉的地方：" + "、".join(shots) + "）")
+            if lp:
+                log(f"（完整的紀錄存在 {lp}）")
     finally:
         if fp[0] is not None:
             try:
@@ -863,6 +873,17 @@ def receive(log=print, ask=input, root=None, test=True, ci=ci_status, do_publish
         except Exception:
             pass
     return ok
+
+
+def fail_shots(since=0.0):
+    """自我測試沒過時存的截圖（logs\\selftest_fail_*.png），since 之後的。"""
+    try:
+        from .core.settings import log_dir
+        out = [os.path.join(str(log_dir()), n) for n in sorted(os.listdir(str(log_dir())))
+               if n.startswith("selftest_fail_") and n.endswith(".png")]
+    except OSError:
+        return []
+    return [p for p in out if os.path.getmtime(p) >= since - 1]
 
 
 def _notify(title, text, ok=True, popup=True):

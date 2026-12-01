@@ -86,6 +86,17 @@ def make_report(dest=None, note=""):
                 found.append(name)
         for old in sorted(logs.glob("*.log.*"))[-3:]:          # 輪替過的舊 log
             z.writestr(f"logs/{old.name}", _tail(old, 512 * 1024))
+        rl = logs / "receive.log"                            # 收更新的完整紀錄（含自我測試）
+        if rl.is_file() and rl.stat().st_size:
+            z.writestr("logs/receive.log", _tail(rl))
+            found.append("receive.log（收更新的紀錄）")
+        shots = sorted(logs.glob("selftest_fail_*.png"))[:6]  # 自我測試沒過時的畫面（範例資料，不是你的量測）
+        for p in shots:
+            z.write(p, f"logs/{p.name}")
+        if shots:
+            if (logs / "selftest_fail.txt").is_file():
+                z.write(logs / "selftest_fail.txt", "logs/selftest_fail.txt")
+            found.append(f"自我測試沒過時的畫面 {len(shots)} 張")
         ph = data_dir() / "perf_history.csv"
         if ph.is_file():                                   # 流暢度紀錄（最後 50 次）
             rows = ph.read_text(encoding="utf-8").splitlines()

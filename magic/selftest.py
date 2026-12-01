@@ -60,7 +60,9 @@ class Report:
     def __init__(self, log):
         self.log = log
         self.failed = []
+        self.fail_info = []          # [{"check": 名稱, "gui": [哪些 _gui_ 測試]}]：下次收更新先重跑這些
         self.n = 0
+        self.on_fail = None          # 沒過時呼叫（開著視窗時：截一張當時的畫面）
 
     def check(self, name, fn):
         self.n += 1
@@ -71,9 +73,146 @@ class Report:
             return True
         except Exception as e:
             self.failed.append(name)
+            self.fail_info.append({"check": name, "gui": _gui_in_traceback(e.__traceback__)})
             self.log(f"  ✗ {name}：{type(e).__name__}: {e}")
             self.log("    " + traceback.format_exc().strip().replace("\n", "\n    "))
+            if self.on_fail is not None:
+                try:
+                    fp = self.on_fail(name, e)
+                    if fp:
+                        self.log(f"    📷 當時的畫面：{fp}")
+                except Exception:
+                    pass
             return False
+
+
+# ---------------------------------------------------------------------------------------------- 沒過時的截圖、下次先重跑
+_SHOT_DIR = None             # 沒過時的截圖存在哪（真正的 logs 資料夾，receive.log 旁邊）；None = 不截
+_SHOTS = []                  # [(檔案, 說明)]
+_SHOT_MAX = 6
+_FAIL_SRC = set()            # 排版檢查找到問題的 _gui_ 測試（下次收更新先重跑）
+LAST_FILE = "selftest_last.json"
+
+
+def _rerunnable():
+    """可以單獨重跑的 GUI 測試：參數剛好是 (app, root, pump) 的 _gui_ 函式。"""
+    import inspect
+    out = set()
+    for n, f in globals().items():
+        if n.startswith("_gui_") and callable(f):
+            try:
+                if list(inspect.signature(f).parameters) == ["app", "root", "pump"]:
+                    out.add(n)
+            except (TypeError, ValueError):
+                pass
+    return out
+
+
+def _gui_in_traceback(tb):
+    names = []
+    ok = _rerunnable()
+    for fr, _ in traceback.walk_tb(tb):
+        n = fr.f_code.co_name
+        if n in ok and n not in names:
+            names.append(n)
+    return names
+
+
+def _caller_gui():
+    import inspect
+    ok = _rerunnable()
+    for fr in inspect.stack()[1:]:
+        if fr.function in ok:
+            return fr.function
+    return None
+
+
+def _fail_shot(win, title, rects=()):
+    """截一張沒過時的畫面（那個視窗），被切掉的地方畫紅框；存在 logs 資料夾。回傳檔案路徑或 None。"""
+    if _SHOT_DIR is None or len(_SHOTS) >= _SHOT_MAX:
+        return None
+    try:
+        from PIL import ImageDraw, ImageGrab
+        top = win.winfo_toplevel()
+        x, y, w, h = top.winfo_rootx(), top.winfo_rooty(), top.winfo_width(), top.winfo_height()
+        if w < 20 or h < 20 or not top.winfo_ismapped():
+            return None
+        try:
+            top.attributes("-topmost", True)                 # 截圖時放在最上面（不然可能被你正在用的視窗擋住）
+            top.lift()
+            top.update()
+            img = ImageGrab.grab(bbox=(x, y, x + w, y + h))
+        finally:
+            try:
+                top.attributes("-topmost", False)
+            except Exception:
+                pass
+        if rects:
+            d = ImageDraw.Draw(img)
+            for rx, ry, rw, rh in list(rects)[:12]:
+                d.rectangle([rx - x - 3, ry - y - 3, rx - x + rw + 3, ry - y + rh + 3], outline=(239, 68, 68), width=3)
+        os.makedirs(_SHOT_DIR, exist_ok=True)
+        fp = os.path.join(_SHOT_DIR, f"selftest_fail_{len(_SHOTS) + 1}.png")
+        img.save(fp)
+        _SHOTS.append((fp, title))
+        with open(os.path.join(_SHOT_DIR, "selftest_fail.txt"), "w", encoding="utf-8") as f:
+            f.write("自我測試沒過時的畫面（紅框 = 被切掉的地方）：\n" +
+                    "\n".join(f"{os.path.basename(a)}：{b}" for a, b in _SHOTS) + "\n")
+        return fp
+    except Exception:
+        return None
+
+
+def _clear_shots(folder):
+    import glob
+    for fp in glob.glob(os.path.join(folder, "selftest_fail_*.png")) + [os.path.join(folder, "selftest_fail.txt")]:
+        try:
+            os.remove(fp)
+        except OSError:
+            pass
+
+
+def _shot_windows(root, title):
+    """出錯時：截最上面那個小視窗（有的話）和主視窗。回傳第一張的路徑。"""
+    import tkinter as tk
+    wins = []
+    try:
+        for w in root.winfo_children():
+            if isinstance(w, tk.Toplevel) and w.winfo_ismapped() and not w.overrideredirect():
+                wins.append(w)
+    except Exception:
+        pass
+    first = None
+    for w in ([wins[-1]] if wins else []) + [root]:
+        fp = _fail_shot(w, title)
+        first = first or fp
+    return first
+
+
+def load_last(folder):
+    """上次發佈前檢查沒過的項目（{"failed": [{"check", "gui"}], …}）；沒有 → None。"""
+    import json
+    try:
+        with open(os.path.join(folder, LAST_FILE), encoding="utf-8") as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) and d.get("failed") else None
+    except (OSError, ValueError):
+        return None
+
+
+def save_last(folder, rep):
+    import json
+    fp = os.path.join(folder, LAST_FILE)
+    try:
+        if rep.failed:
+            from . import __version__
+            with open(fp, "w", encoding="utf-8") as f:
+                json.dump({"time": time.strftime("%Y-%m-%d %H:%M:%S"), "version": __version__,
+                           "failed": rep.fail_info}, f, ensure_ascii=False, indent=1)
+        elif os.path.exists(fp):
+            os.remove(fp)
+    except OSError:
+        pass
 
 
 def _near(v, target, tol, what):
@@ -1023,11 +1162,16 @@ def run_gui(rep, timeout=90):
         _gui_help_nav(app, root, pump)
         _gui_recent(app, root, pump)
         _gui_card_tours(app, root, pump)
+        _gui_fail_shot(app, root, pump)
         stats.update(results=results, switch_ms=switch_ms, switch_total=switch_total, bg_gaps=bg_gaps,
                      timings=list(app.timings), fixed_ok=fixed_ok)
         app.close()
 
-    ok = rep.check("軟體視窗：每台機台、每個功能實際畫一次", lambda: (go(), f"{len(stats['results'])} 個功能")[1])
+    rep.on_fail = lambda name, e: _shot_windows(root, f"{name}：{type(e).__name__}: {e}")
+    try:
+        ok = rep.check("軟體視窗：每台機台、每個功能實際畫一次", lambda: (go(), f"{len(stats['results'])} 個功能")[1])
+    finally:
+        rep.on_fail = None
     if not ok:
         try:
             root.destroy()
@@ -1042,14 +1186,16 @@ def run_gui(rep, timeout=90):
         if bad:
             raise AssertionError(f"{len(bad)} 個地方被切掉或超出視窗：\n      " + "\n      ".join(bad[:40]))
         return "小視窗與大視窗：每一頁、每個對話框都沒有被切掉"
-    rep.check("排版：文字、按鈕沒有被切掉，超出的內容可以捲動", layout)
+    if not rep.check("排版：文字、按鈕沒有被切掉，超出的內容可以捲動", layout):
+        rep.fail_info[-1]["gui"] = sorted(_FAIL_SRC)              # 哪些測試找到被切掉的（下次先重跑）
 
     def tipcheck():
         if _TIP_MISSING:
             raise AssertionError(f"{len(_TIP_MISSING)} 個按鈕沒有說明（在 magic/gui/guide.py 的 TIPS 加一行）：\n      " +
                                  "\n      ".join(_TIP_MISSING[:40]))
         return "每一頁、每個對話框的按鈕滑鼠停上去都有說明"
-    rep.check("提示：每個按鈕都有說明", tipcheck)
+    if not rep.check("提示：每個按鈕都有說明", tipcheck):
+        rep.fail_info[-1]["gui"] = sorted(_FAIL_SRC)
     sw = sorted(stats["switch_ms"])
     worst_draw = max(t[3] for t in stats["timings"]) if stats["timings"] else 0
     max_gap = stats["bg_gaps"][-1] if stats["bg_gaps"] else 0
@@ -1180,6 +1326,10 @@ def _missing_tips(container, name):
             continue
         if not tips.has_tip(w):
             out.append(f"{name}：「{label}」（{'、'.join(tips.scopes_of(w)[:3])}）")
+    if out:
+        src = _caller_gui()
+        if src:
+            _FAIL_SRC.add(src)
     for m in out:
         if m not in _TIP_MISSING:
             _TIP_MISSING.append(m)
@@ -1226,6 +1376,8 @@ def _layout_audit(widget, where=""):
     except Exception:
         return out
 
+    rects = []
+
     def walk(w):
         try:
             if not w.winfo_ismapped() or not w.winfo_viewable():
@@ -1240,17 +1392,25 @@ def _layout_audit(widget, where=""):
                     ww, wh, rw, rh = w.winfo_width(), w.winfo_height(), w.winfo_reqwidth(), w.winfo_reqheight()
                     t = text.replace("\n", " ")[:24]
                     scroll = _in_scroll(w)
+                    n0 = len(out)
                     if ww > 1 and ww + 3 < rw:
                         out.append(f"{where}：「{t}」被切掉（寬 {ww} < 需要 {rw}）")
                     elif wh > 1 and wh + 3 < rh and not scroll:
                         out.append(f"{where}：「{t}」被切掉（高 {wh} < 需要 {rh}）")
                     elif not scroll and (w.winfo_rootx() + ww > tx + tw + 3 or w.winfo_rooty() + wh > ty + th + 3):
                         out.append(f"{where}：「{t}」超出視窗")
+                    if len(out) > n0:
+                        rects.append((w.winfo_rootx(), w.winfo_rooty(), max(ww, 1), max(wh, 1)))
             for c in w.winfo_children():
                 walk(c)
         except Exception:
             pass
     walk(widget)
+    if out:                                               # 找到被切掉的：截一張當時的畫面（紅框標出來），記下是哪個測試找到的
+        src = _caller_gui()
+        if src:
+            _FAIL_SRC.add(src)
+        _fail_shot(widget, out[0] + (f"（等 {len(out)} 處）" if len(out) > 1 else ""), rects)
     return out
 
 
@@ -1823,6 +1983,44 @@ def _gui_dialog_tours(app, root, pump):
     assert wz.result is not None and "寫入" in tour.head.cget("text")
     wz.close()
     assert pump(lambda: app._dlg_tour is None, 3), "精靈關掉，導覽要跟著結束"
+
+
+def _gui_fail_shot(app, root, pump):
+    """v0.13.0：排版沒過時會截一張那個視窗的畫面，被切掉的地方畫紅框（存在 logs，receive.log 旁邊）。"""
+    global _SHOT_DIR
+    import tkinter as tk
+    saved_dir, n0 = _SHOT_DIR, len(_SHOTS)
+    folder = tempfile.mkdtemp(prefix="magic_shot_")
+    _SHOT_DIR = folder
+    win = tk.Toplevel(root)
+    try:
+        win.geometry("+40+40")
+        box = tk.Frame(win, width=60, height=30, bg="white")
+        box.pack(padx=20, pady=20)
+        box.pack_propagate(False)
+        tk.Label(box, text="這一行字很長一定會被切掉的標籤", bg="white").pack(side="left")
+        pump(lambda: win.winfo_ismapped(), 3)
+        pump(lambda: False, 0.3)
+        bad = _layout_audit(win, "截圖測試")
+        assert bad and "截圖測試" in bad[0], f"這個標籤應該被判定成被切掉：{bad}"
+        if len(_SHOTS) == n0:
+            if sys.platform in ("win32", "darwin"):
+                raise AssertionError("排版沒過時沒有截到畫面")
+            return "（這台電腦不能截圖，略過）"
+        fp, title = _SHOTS[-1]
+        assert os.path.dirname(fp) == folder and os.path.isfile(fp) and "截圖測試" in title, _SHOTS[-1]
+        assert os.path.isfile(os.path.join(folder, "selftest_fail.txt"))
+        from PIL import Image
+        im = Image.open(fp).convert("RGB")
+        red = sum(1 for px in im.getdata() if px[0] > 200 and 40 < px[1] < 100 and 40 < px[2] < 100)
+        assert red > 30, f"截圖上要有紅框標出被切掉的地方（紅色點 {red} 個）"
+        return f"{os.path.basename(fp)} {im.size[0]}×{im.size[1]}，紅框 {red} 點"
+    finally:
+        del _SHOTS[n0:]
+        _FAIL_SRC.discard("_gui_fail_shot")
+        _SHOT_DIR = saved_dir
+        win.destroy()
+        shutil.rmtree(folder, ignore_errors=True)
 
 
 def _gui_safe_destroy(root):
@@ -4043,13 +4241,156 @@ def check_flake_afm(tmp):
             f"AFM 厚度 {t:.2f} nm（正確 {TRUTH['afm_h']:g}）")
 
 
+def _nongui_checks(paths, tmp):
+    """不開視窗的檢查（名稱, 函式）：完整測試照這個順序跑；上次沒過的也從這裡找來先重跑。"""
+    out = []
+    if paths:
+        out += [("讀檔", lambda: check_readers(paths)),
+                ("分析功能（數值和正確答案比對）", lambda: check_analyses(paths)),
+                ("蝕刻速率", lambda: check_etching(paths)),
+                ("Raman 編修與峰標註", lambda: check_raman_tools(paths))]
+    out += [("Flake 定位與 AFM（不開視窗）", lambda: check_flake_afm(tmp)),
+            ("設定與工具", lambda: check_settings_and_tools(tmp)),
+            ("錯誤回報打包", lambda: check_report(tmp)),
+            ("macOS 支援（啟動檔、App）", lambda: check_mac_support(tmp)),
+            ("自動更新（本機模擬）", lambda: check_update(tmp))]
+    return out
+
+
+def _gui_title(name):
+    f = globals().get(name)
+    doc = (getattr(f, "__doc__", "") or name).strip().splitlines()[0]
+    doc = doc.split("：", 1)[-1] if doc[:2] == "v0" else doc
+    return doc[:40]
+
+
+def _quick_gui(funcs, qrep):
+    """開一次軟體（範例資料），只跑指定的 GUI 測試。沒辦法開視窗 → None。"""
+    try:
+        import tkinter as tk
+        root = tk.Tk()
+    except Exception:
+        return None
+    root.withdraw()
+    import matplotlib
+    matplotlib.use("TkAgg")
+    from .gui.app import App, all_keys, prepare
+    keys = [k for grp in all_keys() for k in grp]
+    app = None
+    try:
+        prepare(root)
+        app = App(root, check_updates=False)
+        root.deiconify()
+        root.geometry("1500x900+0+0")
+
+        def pump(cond, limit=30.0):
+            t0 = time.perf_counter()
+            while time.perf_counter() - t0 < limit:
+                root.update()
+                if cond():
+                    return True
+                time.sleep(0.005)
+            return False
+        pump(lambda: all(k in app.pages for k in keys), 15)
+        app.open_demo()
+        pump(lambda: all(p.data.files for k, p in app.pages.items()
+                         if getattr(p, "inst", None) and p.inst.source == "files"), 15)
+        pump(lambda: app.pages["Etching"].data.df is not None, 10)
+        for k in keys:                                              # 每一頁先建好、顯示過一次（和完整測試一樣）
+            app.segment.select(k)
+            root.update()
+        qrep.on_fail = lambda name, e: _shot_windows(root, f"{name}：{type(e).__name__}: {e}")
+        for fn_name in funcs:
+            fn = globals()[fn_name]
+
+            def one(fn=fn, fn_name=fn_name):
+                del _LAYOUT_EXTRA[:], _TIP_MISSING[:]
+                res = fn(app, root, pump)
+                bad = (list(res) if fn_name == "_gui_layout" and isinstance(res, list) else []) + list(_LAYOUT_EXTRA)
+                if bad:
+                    raise AssertionError(f"{len(bad)} 個地方被切掉或超出視窗：\n      " + "\n      ".join(bad[:20]))
+                if _TIP_MISSING:
+                    raise AssertionError(f"{len(_TIP_MISSING)} 個按鈕沒有說明：\n      " + "\n      ".join(_TIP_MISSING[:20]))
+            qrep.check(f"{_gui_title(fn_name)}（{fn_name}）", one)
+        return True
+    finally:
+        qrep.on_fail = None
+        try:
+            if app is not None:
+                app.close()
+        except Exception:
+            pass
+        try:
+            root.destroy()
+        except Exception:
+            pass
+        del _LAYOUT_EXTRA[:], _TIP_MISSING[:]
+        _FAIL_SRC.clear()
+
+
+def quick_rerun(rec, log, tmp):
+    """先重跑上次沒過的項目。回傳 (結果, 還是沒過的 fail_info)：
+    結果 True = 上次沒過的都過了（接著跑完整的）；False = 還是沒過（這次先停）；None = 沒辦法單獨重跑（直接跑完整的）。"""
+    from .testdata import write_all
+    failed = rec.get("failed") or []
+    names = [f.get("check", "") for f in failed]
+    log(f"\n--- 先重跑上次沒過的（{rec.get('time', '')}，v{rec.get('version', '?')}）：{'、'.join(names)} ---")
+    paths = {}
+    try:
+        paths.update(write_all(os.path.join(tmp, "quick_data")))
+    except Exception:
+        pass
+    ng = dict(_nongui_checks(paths, tmp))
+    ng["程式載入"] = check_imports
+    qrep = Report(lambda m: log(m))
+    ok_names = _rerunnable()
+    gui_funcs, skipped = [], []
+    todo = []
+    for f in failed:
+        c = f.get("check", "")
+        if c in ng:
+            todo.append(c)
+            continue
+        g = [n for n in f.get("gui") or [] if n in ok_names]
+        if g:
+            gui_funcs += [n for n in g if n not in gui_funcs]
+        else:
+            skipped.append(c)                                       # 例如流暢度：要整個跑完才量得出來
+    if not todo and not gui_funcs:
+        log("  （上次沒過的沒辦法單獨重跑，直接跑完整的測試）")
+        return None, failed
+    t0 = time.perf_counter()
+    for c in todo:
+        qrep.check(c, ng[c])
+    if gui_funcs and _quick_gui(gui_funcs, qrep) is None:
+        log("  （這台電腦開不了視窗，介面的部分直接跑完整的測試）")
+    if qrep.failed:
+        still = [{"check": i["check"], "gui": i["gui"] or gui_funcs} for i in qrep.fail_info]
+        return False, still
+    log(f"  ✓ 上次沒過的都過了（{time.perf_counter() - t0:.0f} 秒）" +
+        (f"；{'、'.join(skipped)} 要跑完整的測試才看得出來" if skipped else "") + "，接著跑完整的測試")
+    return True, failed
+
+
 def main(gui=True, log=print, require_gui=False):
-    """require_gui：發佈前用。一定要實際開視窗、量流暢度（切換、背景計算、動畫）才算通過。"""
+    """require_gui：發佈前用。一定要實際開視窗、量流暢度（切換、背景計算、動畫）才算通過。
+    發佈前檢查（不是雲端）：上次沒過的項目先重跑，還是沒過就先停（不用等完整測試）；沒過時把當時的畫面截圖存在 logs。"""
+    global _SHOT_DIR
     from .core.settings import TOOL_ROOT
     from .testdata import write_all
     tmp = tempfile.mkdtemp(prefix="magic_selftest_")
-    from .core.settings import data_dir
+    from .core.settings import data_dir, log_dir
     real_data = data_dir()                                          # 流暢度紀錄存在真正的設定資料夾
+    cloud = bool(os.environ.get("GITHUB_ACTIONS"))
+    _SHOTS.clear()
+    _FAIL_SRC.clear()
+    _SHOT_DIR = None
+    if require_gui:                                                 # 沒過時的截圖：放在 receive.log 旁邊（logs 資料夾）
+        try:
+            _SHOT_DIR = str(log_dir())
+            _clear_shots(_SHOT_DIR)
+        except Exception:
+            _SHOT_DIR = None
     old_env = os.environ.get("MAGIC_DATA")
     os.environ["MAGIC_DATA"] = os.path.join(tmp, "appdata")        # 設定與紀錄寫到暫存資料夾
     os.environ.setdefault("MPLBACKEND", "Agg")
@@ -4060,22 +4401,23 @@ def main(gui=True, log=print, require_gui=False):
         faulthandler.dump_traceback_later(1200, exit=True)
     rep.perf = None
     log(f"Magic Tool 自我測試（{TOOL_ROOT}）" + ("　［發佈前檢查：含實際開視窗與流暢度］" if require_gui else ""))
+    quick_fail = None
     try:
         from . import __version__
         log(f"版本 v{__version__}，Python {sys.version.split()[0]}")
+        last = load_last(real_data) if require_gui and gui and not cloud else None
+        if last:                                                    # 上次沒過的先重跑：還是沒過就先停，不用等完整測試
+            res, still = quick_rerun(last, log, tmp)
+            if res is False:
+                quick_fail = still
+                return False
         paths = {}
         rep.check("程式載入", check_imports)
         rep.check("產生合成資料", lambda: paths.update(write_all(os.path.join(tmp, "data"))) or f"{len(paths)} 個檔案")
-        if paths:
-            rep.check("讀檔", lambda: check_readers(paths))
-            rep.check("分析功能（數值和正確答案比對）", lambda: check_analyses(paths))
-            rep.check("蝕刻速率", lambda: check_etching(paths))
-            rep.check("Raman 編修與峰標註", lambda: check_raman_tools(paths))
-        rep.check("Flake 定位與 AFM（不開視窗）", lambda: check_flake_afm(tmp))
-        rep.check("設定與工具", lambda: check_settings_and_tools(tmp))
-        rep.check("錯誤回報打包", lambda: check_report(tmp))
-        rep.check("macOS 支援（啟動檔、App）", lambda: check_mac_support(tmp))
-        rep.check("自動更新（本機模擬）", lambda: check_update(tmp))
+        for name, fn in _nongui_checks(paths, tmp):
+            rep.check(name, fn)
+        if gui and require_gui and cloud:                          # 雲端：「先重跑上次沒過的」實際跑一次（你電腦上沒過時才會用到）
+            rep.check("先重跑上次沒過的（模擬一次）", lambda: _check_quick(tmp, log))
         if gui:
             run_gui(rep)
     finally:
@@ -4084,13 +4426,55 @@ def main(gui=True, log=print, require_gui=False):
         else:
             os.environ["MAGIC_DATA"] = old_env
         shutil.rmtree(tmp, ignore_errors=True)
+        if quick_fail is not None:
+            _report_shots(log)
+            rep.failed, rep.fail_info = [i["check"] for i in quick_fail], quick_fail
+            if require_gui and not cloud:
+                save_last(real_data, rep)
+            log(f"\n✗ 上次沒過的還是沒過：{'、'.join(rep.failed)}。這次先停在這裡（不用等完整測試）。")
+    if quick_fail is not None:
+        return False
     if require_gui and rep.perf and perf_factor() == 1:
         _record_perf(rep.perf, real_data, log)                      # 沒通過也記下來（才知道差多少）
+    if require_gui and gui and not cloud:
+        save_last(real_data, rep)                                   # 沒過的記下來：下次收更新先重跑
     if rep.failed:
+        _report_shots(log)
         log(f"\n✗ {len(rep.failed)} / {rep.n} 項沒有通過：{'、'.join(rep.failed)}")
         return False
     log(f"\n✓ 全部 {rep.n} 項通過")
     return True
+
+
+def _check_quick(tmp, log):
+    """假裝上次「說明卡片的滾輪」和「設定與工具」沒過：先重跑這兩項要能過；用自己的設定資料夾，不影響後面的完整測試。"""
+    rec = {"time": "模擬", "version": "test", "failed": [
+        {"check": "軟體視窗：每台機台、每個功能實際畫一次", "gui": ["_gui_wheel"]},
+        {"check": "設定與工具", "gui": []},
+        {"check": "介面流暢度", "gui": []}]}
+    lines = []
+    old = os.environ.get("MAGIC_DATA")
+    os.environ["MAGIC_DATA"] = os.path.join(tmp, "quick_appdata")
+    try:
+        res, still = quick_rerun(rec, lines.append, tmp)
+    finally:
+        if old is None:
+            os.environ.pop("MAGIC_DATA", None)
+        else:
+            os.environ["MAGIC_DATA"] = old
+    text = "\n".join(lines)
+    if res is not True:
+        raise AssertionError("先重跑上次沒過的沒有過：\n      " + text.replace("\n", "\n      "))
+    assert "_gui_wheel" in text and "設定與工具" in text and "流暢度 要跑完整的測試" in text, text
+    return "說明卡片的滾輪、設定與工具 先重跑過了；流暢度留給完整測試"
+
+
+def _report_shots(log):
+    if not _SHOTS:
+        return
+    log("\n📷 沒過時的畫面（紅框 = 被切掉的地方；連同上面的訊息一起貼給 Claude，一眼就知道是哪一塊）：")
+    for fp, title in _SHOTS:
+        log(f"  {fp}　{title[:80]}")
 
 
 if __name__ == "__main__":
