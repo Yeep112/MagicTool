@@ -382,7 +382,8 @@ class HelpCard(tk.Toplevel):
             self.cards.append((card, lab))
         self._cols = 0
         self._cw = 0
-        sf.body.bind("<Configure>", self._layout)
+        # add="+"：不能蓋掉 ScrollFrame 自己的（更新可以捲的範圍）。以前蓋掉了 → 說明卡片捲不動、看不到下面的卡片
+        sf.body.bind("<Configure>", self._layout, add="+")
         sf.canvas.bind("<Configure>", lambda e: self.after_idle(self._update_more), add="+")
         sf.sb.bind("<Configure>", lambda e: self.after_idle(self._update_more), add="+")
         # 鍵盤也可以捲：↑ ↓ 一點、PageUp / PageDown 一頁、Home / End 到最上 / 最下；Esc 關掉
