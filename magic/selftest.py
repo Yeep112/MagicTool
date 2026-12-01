@@ -2765,6 +2765,9 @@ def _gui_v0140(app, root, pump):
         for g in (f"{mw}x{mh}", geo):
             root.geometry(g)
             pump(lambda: False, 0.4)
+            # 卡片等視窗停下來 0.06 秒才重新排（舊電腦重排比較久）：等它排好再量
+            pump(lambda: card.winfo_width() <= card.host.winfo_width() + 2 and
+                 card.winfo_height() <= card.host.winfo_height() + 2, 4.0)
             host = card.host
             hx, hy, hw, hh = host.winfo_rootx(), host.winfo_rooty(), host.winfo_width(), host.winfo_height()
             cx, cy, cw, ch = card.winfo_rootx(), card.winfo_rooty(), card.winfo_width(), card.winfo_height()
