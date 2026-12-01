@@ -216,7 +216,134 @@ def main():
     print(f"redraw() + update 平均 {(time.perf_counter() - t) / 20 * 1e3:.1f} ms")
     print(top(prof, 30, "cumulative"))
     print(top(prof, 20, "tottime"))
+    try:
+        user_delays(app, root, pump)
+    except Exception:
+        import traceback
+        traceback.print_exc()
     app.close()
+
+
+def _ms(fn, n=1):
+    t = time.perf_counter()
+    for _ in range(n):
+        fn()
+    return (time.perf_counter() - t) / n * 1e3
+
+
+def user_delays(app, root, pump):
+    """v0.15：使用者實際會感覺到的延遲：第一次打開每一頁、改參數到圖更新、AFM 每種量法、拖線、
+    拉視窗大小、復原、整批時畫面有沒有停住。"""
+    import tkinter as tk  # noqa: F401
+    from magic.gui.app import default_window, min_window
+    print("=" * 70)
+    print("v0.15 使用者感覺得到的延遲（ms）")
+    # ---- 改參數 → 圖更新（自動重畫：含 350 ms 的等打字時間）
+    for key, name, k, vals in (("PPMS", "R–T 與 Tc", "T_range", ("2, 11", "2, 12")),
+                               ("Raman", "石墨烯 G / 2D 峰", "G_win", ("1540, 1620", "1550, 1620"))):
+        app.segment.select(key)
+        root.update()
+        pg = app.pages[key]
+        pg.features.select(name)
+        kids = pg.data.tree.get_children()
+        pg.data.tree.selection_set(list(kids)[:2])
+        pump(lambda: pg.busy is None, 20)
+        for v in vals:
+            g0 = pg.gen
+            t = time.perf_counter()
+            pg.panel().vars[k].set(v)
+            pump(lambda: pg.gen > g0 and pg.busy is None, 20)
+            print(f"  {key} 改「{k}」→ 圖更新：{(time.perf_counter() - t) * 1e3:.0f}（含等打字 350）")
+        t = _ms(lambda: (pg.undo(), root.update()))
+        print(f"  {key} Ctrl+Z：{t:.1f}")
+    # ---- AFM
+    from magic.testdata import afm_flake
+    p = afm_flake(os.path.join(tempfile.mkdtemp(prefix="magic_perf_afm_"), "afm"))
+    app.segment.select("AFM")
+    root.update()
+    ap = app.pages["AFM"]
+    t = time.perf_counter()
+    ap.set_folder(os.path.dirname(p), select=p)
+    pump(lambda: ap.z is not None, 20)
+    pump(lambda: False, 0.3)
+    print(f"  AFM 開檔到畫好：{(time.perf_counter() - t) * 1e3:.0f}")
+    prof = cProfile.Profile()
+    for mode in ("line", "boxes", "map", "rect", "rough", "line"):
+        ap.meas_var.set(mode)
+        prof.enable()
+        t = _ms(lambda: (ap._meas_changed(), root.update()))
+        prof.disable()
+        tm = _ms(ap.measure, 3)
+        print(f"  AFM 切到「{mode}」：{t:.0f}；之後每次重算 measure() {tm:.0f}")
+    print(top(prof, 18, "cumulative"))
+    print(f"  AFM draw_image()：{_ms(lambda: (ap.draw_image(), root.update()), 3):.0f}")
+    try:
+        from matplotlib.backend_bases import MouseEvent  # noqa: F401
+        (c0, r0), (c1, r1) = ap.line
+        ax = ap.ax_img
+
+        class E:
+            def __init__(self, c, r):
+                self.inaxes = ax
+                self.xdata, self.ydata = c * ap.img.dx, r * ap.img.dy
+                self.x, self.y = ax.transData.transform((self.xdata, self.ydata))
+                self.button = 1
+                self.key = None
+                self.dblclick = False
+        ap._press_ev(E(c1, r1))
+        ts = []
+        for i in range(20):
+            t = time.perf_counter()
+            ap._move_ev(E(c1 - i, r1 + i * 0.5))
+            root.update()
+            ts.append((time.perf_counter() - t) * 1e3)
+        ap._release_ev(E(c1 - 20, r1 + 10))
+        root.update()
+        print(f"  AFM 拖線每一格：中位數 {sorted(ts)[10]:.0f}、最慢 {max(ts):.0f}")
+    except Exception as e:
+        print("  AFM 拖線：量不到", e)
+    # ---- 拉視窗大小：每一頁從最小拉到預設（重排要多久、有沒有一直重排）
+    sw, sh = root.winfo_screenwidth(), root.winfo_screenheight()
+    mn, df = "%dx%d" % min_window(sw, sh), "%dx%d" % default_window(sw, sh)
+    for key in app.keys():
+        app.segment.select(key)
+        root.update()
+        out = []
+        for g in (mn, df):
+            t = time.perf_counter()
+            root.geometry(g)
+            root.update()
+            n = 0
+            t1 = time.perf_counter()
+            while root.tk.dooneevent(2) and n < 5000:          # 2 = DONT_WAIT：還有事件就一直做
+                n += 1
+                if time.perf_counter() - t1 > 3:
+                    break
+            out.append(f"{g} {(time.perf_counter() - t) * 1e3:.0f}（之後還有 {n} 個事件）")
+        print(f"  拉視窗 {key:8s} " + "　".join(out))
+    # ---- 整批：跑的時候畫面停多久
+    pg = app.pages["PPMS"]
+    app.segment.select("PPMS")
+    root.update()
+    pg.features.select("R–T 與 Tc")
+    from magic.gui.batch_dialog import BatchDialog
+    dlg = BatchDialog(pg)
+    dlg.scope.set("all")
+    dlg.figs.set(True)
+    gaps, last = [], [time.perf_counter()]
+
+    def beat():
+        now = time.perf_counter()
+        gaps.append((now - last[0]) * 1e3)
+        last[0] = now
+        if dlg.result is None:
+            root.after(10, beat)
+    root.after(10, beat)
+    t = time.perf_counter()
+    dlg.start()
+    pump(lambda: dlg.result is not None, 120)
+    print(f"  整批 {len(dlg.all_paths)} 個檔案：{(time.perf_counter() - t) * 1e3:.0f}；畫面最長停 {max(gaps or [0]):.0f}")
+    dlg.close()
 
 
 if __name__ == "__main__":

@@ -17,6 +17,7 @@ jobs:
           - {os: windows-latest, label: Windows}
           - {os: macos-latest, label: Mac}
           - {os: ubuntu-latest, label: Linux}
+          - {os: ubuntu-latest, label: Linux 150%, dpi: 144}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     env:
@@ -39,7 +40,7 @@ jobs:
       - name: 截圖
         shell: bash
         run: |
-          if [ "$RUNNER_OS" = "Linux" ]; then xvfb-run -a -s "-screen 0 1600x1000x24" python tools/screenshot.py shots; else python tools/screenshot.py shots; fi
+          if [ "$RUNNER_OS" = "Linux" ]; then xvfb-run -a -s "-screen 0 1920x1080x24 -dpi ${{ matrix.dpi || 96 }}" python tools/screenshot.py shots; else python tools/screenshot.py shots; fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -65,6 +65,8 @@ def main():
             print("==END==", flush=True)
 
     pump(lambda: "Samples" in app.pages, 10)
+    if os.environ.get("GITHUB_REF_NAME", "").endswith("v015") or os.environ.get("SHOTS") == "v015":
+        return v015(app, root, pump, shot)
     if os.environ.get("SHOTS") == "v010":
         return v010(app, root, pump, shot)
     pg = app.page("Samples")
@@ -445,3 +447,113 @@ def v010(app, root, pump, shot):
 
 if __name__ == "__main__":
     main()
+
+
+def v015(app, root, pump, shot):
+    """v0.14–v0.15：開始卡片、每一頁的分析（預設大小、最小視窗）、進階設定、AFM 粗糙度與固定區、整批、AI 連線。"""
+    from magic.gui.app import default_window, min_window
+    from magic.gui import ai_link as AL
+    from magic.gui.settings_dialog import SettingsDialog
+    sw, sh = root.winfo_screenwidth(), root.winfo_screenheight()
+    df = "%dx%d+0+0" % default_window(sw, sh)
+    mn = "%dx%d+0+0" % min_window(sw, sh)
+    root.geometry(df)
+    app.segment.select("PPMS")
+    pump(limit=1.0)
+    shot("60_ppms_start.png")
+    root.geometry(mn)
+    pump(limit=0.8)
+    shot("60b_ppms_start_min.png")
+    root.geometry(df)
+    app.open_demo()
+    pump(lambda: all(p.data.files for p in app.pages.values() if getattr(p, "inst", None) and
+                     p.inst.source == "files"), 15)
+
+    def plot(key, name, pick=None):
+        app.segment.select(key)
+        pump(limit=0.3)
+        pg = app.pages[key]
+        pg.features.select(name)
+        kids = list(pg.data.tree.get_children()) if pg.inst.source == "files" else []
+        if kids:
+            names = {pg.data.tree.set(i, "name"): i for i in kids}
+            sel = [i for n, i in names.items() if pick and pick in n.lower()] or kids[:2]
+            pg.data.tree.selection_set(sel)
+        g0 = pg.gen
+        pg.plot()
+        pump(lambda: pg.gen > g0 and pg.busy is None, 30)
+        pump(limit=0.6)
+        return pg
+    pg = plot("PPMS", "R–T 與 Tc")
+    shot("61_ppms_rt.png")
+    pg.panel().toggle_adv(True)
+    pump(limit=0.5)
+    shot("62_ppms_adv.png")
+    pg.panel().toggle_adv(False)
+    root.geometry(mn)
+    pump(limit=1.0)
+    shot("63_ppms_rt_min.png")
+    root.geometry(df)
+    plot("SQUID", "M–H 迴線", "mh")
+    shot("64_squid_mh.png")
+    plot("Raman", "石墨烯 G / 2D 峰")
+    shot("65_raman.png")
+    root.geometry(mn)
+    pump(limit=1.0)
+    shot("65b_raman_min.png")
+    root.geometry(df)
+    plot("Etching", "蝕刻速率趨勢")
+    shot("66_etching.png")
+    ap = app.pages["AFM"]
+    app.segment.select("AFM")
+    pump(limit=0.4)
+    shot("67_afm_start.png")
+    ap.open_demo()
+    pump(lambda: ap.z is not None, 20)
+    pump(limit=0.8)
+    shot("68_afm_line.png")
+    from magic.gui import afm_page as AP
+    ap.rough_region.set(AP.ROUGH_REGIONS[3])
+    ap.meas_var.set("rough")
+    ap._meas_changed()
+    pump(limit=0.8)
+    shot("69_afm_rough.png")
+    root.geometry(mn)
+    pump(limit=1.0)
+    shot("70_afm_rough_min.png")
+    ap.meas_var.set("line")
+    ap._meas_changed()
+    pump(limit=0.8)
+    shot("71_afm_line_min.png")
+    root.geometry(df)
+    pump(limit=0.6)
+    pg = plot("PPMS", "R–T 與 Tc")
+    bd = pg.open_batch()
+    bd.scope.set("all")
+    bd.start()
+    pump(lambda: bd.result is not None, 90)
+    pump(limit=0.5)
+    shot("72_batch_done.png", bd)
+    bd.close()
+    ai = app.ai
+    ai.owner = True
+    d = AL.AIConsentDialog(app, "operate")
+    pump(limit=0.6)
+    shot("73_ai_consent.png", d)
+    d.destroy()
+    app.state["ai_consent"] = True
+    ai.set_level("operate", ask=False)
+    pump(limit=0.4)
+    sd = SettingsDialog(app, "AI 連線")
+    pump(limit=0.8)
+    shot("74_settings_ai.png", sd)
+    sd.destroy()
+    shot("75_ai_statusbar.png")
+    ai.set_level("off")
+    app.segment.select("Samples")
+    pump(limit=0.8)
+    shot("76_samples.png")
+    app.segment.select("Flake")
+    pump(limit=0.8)
+    shot("77_flake.png")
+    app.close()
