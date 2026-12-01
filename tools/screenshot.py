@@ -215,6 +215,22 @@ def v010(app, root, pump, shot):
     ap.set_folder(os.path.dirname(p), select=p)
     pump(limit=1.2)
     shot("33_afm.png")
+    # v0.13.1：大螢幕放到最大、模擬 Windows 螢幕縮放（matplotlib 3.10）：AFM 的色條緊貼影像、profile 完整
+    geo = root.geometry()
+    sw, sh = root.winfo_screenwidth(), root.winfo_screenheight()
+    root.maxsize(4000, 3000)
+    root.geometry(f"{min(2550, sw)}x{min(1350, sh - 40)}+0+0")
+    pump(limit=1.2)
+    shot("33b_afm_big.png")
+    root.geometry(geo)
+    pump(limit=0.8)
+    from magic.gui import mpl_dpi
+    r0 = float(getattr(ap.canvas, "device_pixel_ratio", 1.0) or 1.0)
+    mpl_dpi.simulate(ap.canvas, r0 + 0.5)
+    pump(limit=1.0)
+    shot("33c_afm_hidpi.png")
+    mpl_dpi.simulate(ap.canvas, r0)
+    pump(limit=0.8)
     ny, nx = ap.z.shape
     ap.meas_var.set("boxes")
     ap._meas_changed()
