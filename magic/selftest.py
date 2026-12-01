@@ -2156,6 +2156,7 @@ def _gui_cjk_wrap(app, root, pump):
     try:
         wl = _T.px(300)
         lab = tk.Label(win, text=t, wraplength=wl, justify="left", anchor="w", font=_T.font(9))
+        lab._no_wrap = True                    # 小視窗會自動把長文字設成跟著寬度換行：這個標籤要自己控制寬度
         lab.pack(fill="x")
         root.update()
         spec = lab.cget("font")
@@ -4697,6 +4698,24 @@ def _report_shots(log):
     log("\n📷 沒過時的畫面（紅框 = 被切掉的地方；連同上面的訊息一起貼給 Claude，一眼就知道是哪一塊）：")
     for fp, title in _SHOTS:
         log(f"  {fp}　{title[:80]}")
+    if os.environ.get("CI"):                      # 雲端：把畫面印進紀錄（下載不了 artifact 的地方也看得到）
+        import base64
+        import io
+        for fp, _title in _SHOTS:
+            try:
+                from PIL import Image
+                im = Image.open(fp).convert("RGB")
+                if im.width > 1400:
+                    im = im.resize((1400, int(im.height * 1400 / im.width)))
+                buf = io.BytesIO()
+                im.save(buf, "JPEG", quality=82)
+                b = base64.b64encode(buf.getvalue()).decode()
+            except Exception:
+                continue
+            print(f"==SHOT {os.path.basename(fp)}==")
+            for k in range(0, len(b), 2000):
+                print(b[k:k + 2000])
+            print("==END==", flush=True)
 
 
 if __name__ == "__main__":
