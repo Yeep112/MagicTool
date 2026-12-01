@@ -350,7 +350,8 @@ def flash(w, times=3, color=None):
         x, y, ww, hh = g
         for b, (bx, by, bw, bh) in zip(bars, ((x, y, ww, th), (x, y + hh - th, ww, th),
                                               (x, y, th, hh), (x + ww - th, y, th, hh))):
-            b.place(x=bx, y=by, width=bw, height=bh)
+            # bordermode="outside"：座標從視窗外緣算（視窗有 padx / pady 時，預設的 inside 會讓框整個偏掉）
+            b.place(x=bx, y=by, width=bw, height=bh, bordermode="outside")
             b.lift()
     try:
         put()

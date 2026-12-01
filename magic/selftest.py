@@ -1716,7 +1716,7 @@ def _gui_drafts(app, root, pump):
 def _gui_dialog_tours(app, root, pump):
     """v0.12.1：小視窗裡的導覽（匯出 PPT、蝕刻精靈）；頁面的導覽走到那一步時自動接過去，走完再回來。"""
     import tempfile
-    from .gui import guide
+    from .gui import guide, tips
     pg = app.pages["Samples"]
     app.segment.select("Samples")
     pump(lambda: False, 0.3)
@@ -1731,6 +1731,16 @@ def _gui_dialog_tours(app, root, pump):
     root.update()
     _audit_window(tour, "匯出 PPT 的導覽", root)
     assert tour.host is dlg and tour.steps is guide.DIALOG_STEPS["ExportDialog"] and app._dlg_tour is tour
+    # 閃的框要圍住元件：匯出視窗有內距（padx / pady），框不能整個偏掉
+    e0 = dlg.t_entries[0]
+    tips.clear_flash()
+    assert tips.flash(e0)
+    root.update()
+    bar = tips._FLASHING[-1][0]
+    dx, dy = bar.winfo_rootx() - (e0.winfo_rootx() - 3), bar.winfo_rooty() - (e0.winfo_rooty() - 3)
+    assert abs(dx) <= 1 and abs(dy) <= 1, f"閃的框偏掉了（差 {dx}, {dy} px）"
+    tips.clear_flash()
+    assert not tips._FLASHING
     # v0.12.3：大螢幕放在視窗外面（不擋內容）；小螢幕縮成一行；可以自己縮小 / 展開
     sw_, sh_ = root.winfo_screenwidth(), root.winfo_screenheight()
     if sw_ - dlg.winfo_width() > 2 * tour.winfo_reqwidth() + 60:
