@@ -2745,6 +2745,9 @@ def _gui_v0140(app, root, pump):
         pg.toggle_calib(True)
         root.update()
         assert pg.calib_body.winfo_ismapped() and pg.st.get("calib_open") is True
+        from .gui import afm_page as AP
+        reg_old = pg.rough_region.get()
+        pg.rough_region.set(AP.ROUGH_REGIONS[3])             # 整張（預設是基板：乾淨的基板本來就沒有顆粒）
         pg.meas_var.set("rough")
         pg._meas_changed()
         root.update()
@@ -2779,6 +2782,10 @@ def _gui_v0140(app, root, pump):
         assert app.undo_key() == "break" and pg.line == l0, "AFM：Ctrl+Z 要退回上一條線"
     finally:
         pg.toggle_calib(calib_old)
+        try:
+            pg.rough_region.set(reg_old)
+        except NameError:
+            pass
         if pg.meas_var.get() != m_old:
             pg.meas_var.set(m_old)
             pg._meas_changed()
