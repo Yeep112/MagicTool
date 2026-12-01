@@ -1883,6 +1883,20 @@ def _walk_all(w):
         yield from _walk_all(c)
 
 
+def _settle(win, sf, limit=2.0):
+    """等說明卡片的版面排好：內容和視窗高度連續幾次都一樣。"""
+    t0, last, same = time.perf_counter(), None, 0
+    while time.perf_counter() - t0 < limit:
+        win.update()
+        h = (sf.body.winfo_height(), sf.canvas.winfo_height())
+        same = same + 1 if h == last else 0
+        last = h
+        if same >= 3:
+            return True
+        time.sleep(0.03)
+    return False
+
+
 def _gui_wheel(app, root, pump):
     """v0.12.4：說明卡片、功能搜尋這些小視窗，滑鼠指著轉滾輪就會捲（不用先點一下；焦點還在主視窗也可以）。"""
     import tkinter as tk
@@ -1931,13 +1945,19 @@ def _gui_wheel(app, root, pump):
         assert sf.canvas.yview()[0] > y0 or sf.canvas.yview()[1] >= 1, "滾輪事件送到主視窗時，說明卡片沒有跟著滑鼠捲"
     except tk.TclError:
         pass                                             # 這個平台不能產生 MouseWheel 事件：上面直接呼叫已經測過
-    win.event_generate("<End>")
+    # 鍵盤：直接叫綁定的處理（不用 event_generate：鍵盤事件只送到「有焦點」的視窗，
+    # 測試跑的時候你在用別的視窗，事件就送不到——你電腦上收更新時「按 End 要到最下面」就是這樣沒過的）
+    for seq in ("<End>", "<Home>", "<Next>", "<Prior>", "<Up>", "<Down>", "<Escape>"):
+        assert win.bind(seq), f"說明卡片沒有綁 {seq}"
+    _settle(win, sf)                                     # 等版面排好（字型比較慢的電腦，卡片會晚一點才長高）
+    win._key_end(1)
     win.update()
-    assert sf.canvas.yview()[1] >= 0.999 and win.more.cget("text") == "", "按 End 要到最下面，「還有 N 張」要消失"
-    win.event_generate("<Home>")
+    assert sf.canvas.yview()[1] >= 0.999 and win.more.cget("text") == "", \
+        f"按 End 要到最下面，「還有 N 張」要消失（{sf.canvas.yview()}，{win.more.cget('text')!r}）"
+    win._key_end(0)
     win.update()
     assert sf.canvas.yview()[0] <= 0.001, "按 Home 要回到最上面"
-    win.event_generate("<Next>")
+    win._key_scroll(1, "pages")
     win.update()
     assert sf.canvas.yview()[0] > 0, "PageDown 要往下捲一頁"
     win.destroy()
@@ -1984,7 +2004,7 @@ def _gui_help_nav(app, root, pump):
     win.search_var.set("不會有的字qqq")
     win.update()
     assert not win.visible and win.empty.winfo_ismapped() and "沒有卡片提到" in win.count.cget("text")
-    win.event_generate("<Escape>")                             # Esc：先清掉搜尋（不是關掉視窗）
+    win._escape()                                              # Esc：先清掉搜尋（不是關掉視窗）
     win.update()
     assert win.winfo_exists() and win.search_var.get() == "" and len(win.visible) == n
     win.destroy()
