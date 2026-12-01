@@ -749,10 +749,16 @@ class AfmPage:
         if not full:
             return
         t = self.ax_img._left_title
+        key = (full, int(avail), float(self.fig.dpi))
+        hit = getattr(self, "_title_fit", None)
+        if hit is not None and hit[0] == key:                  # 一樣的檔名、一樣的寬度：不用再量一次
+            t.set_text(hit[1])
+            return
         try:
             r = self.canvas.get_renderer()
             t.set_text(full)
             if t.get_window_extent(r).width <= avail:
+                self._title_fit = (key, full)
                 return
 
             def cand(k):
@@ -766,6 +772,7 @@ class AfmPage:
                 else:
                     hi = mid - 1
             t.set_text(best)
+            self._title_fit = (key, best)
         except Exception:
             t.set_text(full)
 
@@ -1653,7 +1660,7 @@ class AfmPage:
             mp = res["map"]
             if mp.get("ok"):
                 vals = mp["t"][mp["core"]]
-                ax.hist(vals, 100, color=self.a["main"], alpha=0.85)
+                ax.hist(vals, 100, color=self.a["main"], alpha=0.85, histtype="stepfilled")
                 for val, col, lab in ((mp["tmin"], "#2563eb", "最薄"), (mp["mean"], "#111827", "平均"),
                                       (mp["tmax"], "#dc2626", "最厚")):
                     ax.axvline(val, color=col, lw=1, ls="--")
@@ -1670,8 +1677,8 @@ class AfmPage:
                 zl = bx["zl"]
                 lo, hi = np.percentile(zl[bx["sub"] | bx["top"]], [0.5, 99.5])
                 bins = np.linspace(lo, hi, 120)
-                ax.hist(zl[bx["sub"]], bins, color="#3b82f6", alpha=0.7, label="基板框")
-                ax.hist(zl[bx["top"]], bins, color="#ef4444", alpha=0.7, label="flake 框")
+                ax.hist(zl[bx["sub"]], bins, color="#3b82f6", alpha=0.7, label="基板框", histtype="stepfilled")
+                ax.hist(zl[bx["top"]], bins, color="#ef4444", alpha=0.7, label="flake 框", histtype="stepfilled")
                 ax.axvline(0, color="#1e3a8a", lw=0.8, ls=":")
                 ax.axvline(bx["h"], color="#7f1d1d", lw=0.8, ls=":")
                 ax.legend(fontsize=7, loc="upper center")
@@ -1685,18 +1692,20 @@ class AfmPage:
             if v is not None and v.size:
                 sgn = -1.0 if g.get("pits") else 1.0
                 lo, hi = np.percentile(v, [0.1, 99.9])
-                ax.hist(v, bins=120, range=(lo, max(hi, lo + 1e-9)), color=self.a["main"], alpha=0.8)
+                ax.hist(v, bins=120, range=(lo, max(hi, lo + 1e-9)), color=self.a["main"], alpha=0.8,
+                        histtype="stepfilled", log=True)
                 if g.get("thr") is not None:
                     ax.axvline(sgn * g["thr"], color="#ca8a04", lw=1, ls="--", label=f"顆粒門檻 {sgn * g['thr']:+.2f}")
                     ax.legend(fontsize=7, loc="upper right")
-                ax.set_yscale("log")
+                from matplotlib.ticker import FuncFormatter, NullFormatter
+                ax.yaxis.set_major_formatter(FuncFormatter(lambda val, _: f"{val:g}"))    # 不用數學式排版（快很多）
+                ax.yaxis.set_minor_formatter(NullFormatter())
             ax.set_xlabel(f"高度（扣掉範圍內的平面，中位數 = 0）({unit})", fontsize=8)
             ax.set_ylabel("pixel 數（對數）", fontsize=8)
         else:
             ht = res["hist"]
             if ht.get("hist") is not None:
-                e = ht["edges"]
-                ax.bar((e[:-1] + e[1:]) / 2, ht["hist"], width=np.diff(e), color=self.a["main"], alpha=0.8)
+                ax.stairs(ht["hist"], ht["edges"], fill=True, color=self.a["main"], alpha=0.8)   # 一個形狀（bar 每格一個，很慢）
                 if ht["ok"]:
                     ax.axvline(ht["low"], color="#2563eb", lw=1)
                     ax.axvline(ht["high"], color="#dc2626", lw=1)
@@ -1990,6 +1999,7 @@ class AfmPage:
                 sx, sy = self._screen(c, r)
                 if np.hypot(e.x - sx, e.y - sy) < 10:
                     self._grab = ("three", i)
+                    self._bg_pending = True
                     return
         if mode == "boxes":
             hit = self._hit_box(q)
@@ -2001,6 +2011,7 @@ class AfmPage:
                 i, edges = hit
                 self._grab = ("bedge", i, edges, self.boxes[i]) if edges else ("bmove", i, self.boxes[i], q)
                 self._press = q
+                self._bg_pending = True
                 return
         if mode == "line" and self.line is not None:
             (c0, r0), (c1, r1) = self.line
@@ -2016,6 +2027,7 @@ class AfmPage:
                 if np.hypot(ex - (p0[0] + t * ab[0]), ey - (p0[1] + t * ab[1])) < 7:
                     self._grab = ("move", self.line, q)
         self._press = q
+        self._bg_pending = True              # 真的開始拖才存背景（只是點一下不用多畫一次）
 
     def _move_ev(self, e):
         if self._press is None:
@@ -2027,7 +2039,7 @@ class AfmPage:
         if self._grab and self._grab[0] == "three":
             self.three[self._grab[1]] = q
             self._draw_marks()
-            self.canvas.draw_idle()
+            self._refresh_marks()
             return
         if mode == "line":
             g = self._grab
@@ -2061,7 +2073,49 @@ class AfmPage:
         else:
             self.rect = (self._press[0], self._press[1], q[0], q[1])
         self._draw_marks()
-        self.canvas.draw_idle()
+        self._refresh_marks()
+
+    # ---- 拖曳時只重畫線、框（影像、色條、profile 不動）：舊電腦、Mac 拖起來也順
+    def _mark_artists(self):
+        ax = self.ax_img
+        return list(ax.lines) + list(ax.patches) + list(ax.texts) + \
+            [a for a in ax.collections if a.get_gid() == "grains"]
+
+    def _blit_begin(self):
+        """按下去準備拖：先畫一次沒有線、框的影像存起來。"""
+        self._bg = None
+        c = self.canvas
+        if not getattr(c, "supports_blit", False) or self.z is None:
+            return
+        marks = self._mark_artists()
+        try:
+            for a in marks:
+                a.set_visible(False)
+            c.draw()
+            self._bg = (c.copy_from_bbox(self.ax_img.bbox), tuple(self.ax_img.bbox.bounds))
+        except Exception:
+            self._bg = None
+        finally:
+            for a in marks:
+                a.set_visible(True)
+
+    def _refresh_marks(self):
+        if getattr(self, "_bg_pending", False) and self._press is not None:
+            self._bg_pending = False
+            self._blit_begin()
+        bg = getattr(self, "_bg", None)
+        if bg is None or tuple(self.ax_img.bbox.bounds) != bg[1] or self._press is None:
+            self.canvas.draw_idle()
+            return
+        c, ax = self.canvas, self.ax_img
+        try:
+            c.restore_region(bg[0])
+            for a in self._mark_artists():
+                ax.draw_artist(a)
+            c.blit(ax.bbox)
+        except Exception:
+            self._bg = None
+            c.draw_idle()
 
     def _release_ev(self, e):
         if getattr(self, "_span0", None) is not None:
@@ -2072,6 +2126,7 @@ class AfmPage:
             return
         if self._press is None:
             return
+        self._bg, self._bg_pending = None, False
         q = self._ev_px(e)
         p0 = self._press
         self._press = None

@@ -305,10 +305,13 @@ def user_delays(app, root, pump):
     # ---- 拉視窗大小：每一頁從最小拉到預設（重排要多久、有沒有一直重排）
     sw, sh = root.winfo_screenwidth(), root.winfo_screenheight()
     mn, df = "%dx%d" % min_window(sw, sh), "%dx%d" % default_window(sw, sh)
+    prof = cProfile.Profile()
     for key in app.keys():
         app.segment.select(key)
         root.update()
         out = []
+        if key == "PPMS":
+            prof.enable()
         for g in (mn, df):
             t = time.perf_counter()
             root.geometry(g)
@@ -320,7 +323,11 @@ def user_delays(app, root, pump):
                 if time.perf_counter() - t1 > 3:
                     break
             out.append(f"{g} {(time.perf_counter() - t) * 1e3:.0f}（之後還有 {n} 個事件）")
+        if key == "PPMS":
+            prof.disable()
         print(f"  拉視窗 {key:8s} " + "　".join(out))
+    print("  拉視窗（PPMS）最花時間的地方：")
+    print(top(prof, 22, "cumulative"))
     # ---- 整批：跑的時候畫面停多久
     pg = app.pages["PPMS"]
     app.segment.select("PPMS")

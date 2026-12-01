@@ -445,9 +445,6 @@ def v010(app, root, pump, shot):
     app.close()
 
 
-if __name__ == "__main__":
-    main()
-
 
 def v015(app, root, pump, shot):
     """v0.14–v0.15：開始卡片、每一頁的分析（預設大小、最小視窗）、進階設定、AFM 粗糙度與固定區、整批、AI 連線。"""
@@ -557,3 +554,7 @@ def v015(app, root, pump, shot):
     pump(limit=0.8)
     shot("77_flake.png")
     app.close()
+
+
+if __name__ == "__main__":
+    main()

@@ -259,7 +259,9 @@ class Page:
             self.app.status(f"「{a.name}」有參數格式不對（紅框），修正後才會重畫", "warn")
             return
         if a is self.current and self.auto_var.get():
-            self.schedule_plot(350)
+            q = panel.defs.get(key) if key else None
+            # 打字的格子等 0.35 秒（打完再畫）；下拉、勾選、復原、套用範本馬上畫
+            self.schedule_plot(350 if q is not None and q.kind not in ("bool", "choice", "column") else 30)
 
     def reset_params(self):
         if self.current:
