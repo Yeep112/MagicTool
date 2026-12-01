@@ -568,3 +568,177 @@ def auto_boxes(mask, gap=4, inset=3, width=None, grow=0, min_px=3):
     else:
         out["ok"] = True
     return out
+
+
+# ---------------------------------------------------------------- 面粗糙度（ISO 25178）與顆粒（氣泡、殘膠）
+def _region_values(z, region):
+    z = np.asarray(z, float)
+    m = np.isfinite(z) if region is None else (np.asarray(region, bool) & np.isfinite(z))
+    return z, m
+
+
+def level_region(z, region=None):
+    """區域裡的點擬合一個平面、扣掉（只看區域內的起伏）。回傳 (扣掉後的整張, 區域)。"""
+    z, m = _region_values(z, region)
+    out = np.full(z.shape, np.nan)
+    n = int(m.sum())
+    if n == 0:
+        return out, m
+    rr, cc = np.nonzero(m)
+    v = z[m]
+    if n >= 3:
+        A = np.c_[cc, rr, np.ones(n)]
+        coef, *_ = np.linalg.lstsq(A, v, rcond=None)
+        v = v - A @ coef
+    else:
+        v = v - v.mean()
+    out[m] = v
+    return out, m
+
+
+def iso_roughness(z, region=None, dx=1.0, dy=1.0, level=True):
+    """ISO 25178 面粗糙度（和 Gwyddion 的 Statistical Quantities 一樣，先扣掉區域內的平面）：
+        Sa 算術平均、Sq 均方根、Sp 最高峰、Sv 最深谷（正值）、Sz = Sp + Sv、Ssk 偏斜度、Sku 峰度。"""
+    zz, m = (level_region(z, region) if level else _region_values(z, region))
+    v = np.asarray(zz, float)[m]
+    n = int(v.size)
+    nan = float("nan")
+    out = {"Sa": nan, "Sq": nan, "Sp": nan, "Sv": nan, "Sz": nan, "Ssk": nan, "Sku": nan, "n": n,
+           "area": n * float(dx) * float(dy)}
+    if n < 3:
+        return out
+    d = v - v.mean()
+    sq = float(np.sqrt(np.mean(d ** 2)))
+    out.update(Sa=float(np.mean(np.abs(d))), Sq=sq, Sp=float(d.max()), Sv=float(-d.min()), Sz=float(d.max() - d.min()))
+    if sq > 0:
+        out.update(Ssk=float(np.mean(d ** 3) / sq ** 3), Sku=float(np.mean(d ** 4) / sq ** 4))
+    return out
+
+
+def _merge_shallow(lab, hs, dh):
+    """相鄰的兩塊：中間的鞍點只比矮的那個高點低一點點（< dh，雜訊造成的高點）→ 併成一塊。
+    每一輪每塊最多併一次、從最淺的開始（像 h-maxima：真的兩個顆粒中間有明顯的凹谷，不會被併掉）。"""
+    n = int(lab.max())
+    if n < 2:
+        return lab
+    peak = np.full(n + 1, -np.inf)
+    np.maximum.at(peak, lab.ravel(), hs.ravel())
+    pa, pb, ps = [], [], []
+    for a, b, ha, hb in ((lab[:, :-1], lab[:, 1:], hs[:, :-1], hs[:, 1:]),
+                         (lab[:-1, :], lab[1:, :], hs[:-1, :], hs[1:, :])):
+        sel = (a > 0) & (b > 0) & (a != b)
+        pa.append(a[sel])
+        pb.append(b[sel])
+        ps.append(np.minimum(ha, hb)[sel])
+    A, B, S = np.concatenate(pa), np.concatenate(pb), np.concatenate(ps)
+    if A.size == 0:
+        return lab
+    root = np.arange(n + 1)
+    for _ in range(n):
+        ra, rb = root[A], root[B]
+        d = ra != rb
+        if not d.any():
+            break
+        lo, hi, s_ = np.minimum(ra, rb)[d], np.maximum(ra, rb)[d], S[d]
+        key = lo.astype(np.int64) * (n + 1) + hi
+        o = np.lexsort((s_, key))
+        key, lo, hi, s_ = key[o], lo[o], hi[o], s_[o]
+        last = np.r_[key[1:] != key[:-1], True]               # 每一對的最高鞍點
+        lo, hi, s_ = lo[last], hi[last], s_[last]
+        gp = np.full(n + 1, -np.inf)
+        np.maximum.at(gp, root, peak)
+        depth = np.minimum(gp[lo], gp[hi]) - s_
+        cand = np.argsort(depth)
+        cand = cand[depth[cand] < dh]
+        if cand.size == 0:
+            break
+        used = set()
+        for j in cand:
+            x, y = int(lo[j]), int(hi[j])
+            if x in used or y in used:
+                continue
+            used.update((x, y))
+            root[root == y] = x
+    return root[lab]
+
+
+def _split_touching(m, h, sep=3, dh=0.0):
+    """黏在一起的顆粒分開：每個高點當種子，連在一起的區域裡每一點分給最近的種子（只在同一塊裡分）；
+    中間的凹谷比 dh 淺的（雜訊造成的高點，例如 flake 平平的頂面）再併回一塊。"""
+    comp, nc = ndimage.label(m)
+    if nc == 0:
+        return comp, 0
+    hs = ndimage.gaussian_filter(np.where(m, h, np.nanmin(h[m]) if m.any() else 0.0), 1.0)
+    size = max(3, 2 * int(sep) + 1)
+    seeds = (hs == ndimage.maximum_filter(hs, size=size)) & m
+    sl, ns = ndimage.label(seeds)
+    if ns < 2:
+        return comp, nc
+    per = np.bincount(comp[seeds], minlength=nc + 1)
+    _, idx = ndimage.distance_transform_edt(sl == 0, return_indices=True)
+    near, near_comp = sl[idx[0], idx[1]], comp[idx[0], idx[1]]
+    use = m & (per[comp] >= 2) & (near_comp == comp)
+    out = np.zeros(comp.shape, np.int64)
+    out[use] = near[use] + nc
+    keep = m & ~use
+    out[keep] = comp[keep]
+    if dh > 0:
+        out = _merge_shallow(out, hs, dh)
+    u, inv = np.unique(out, return_inverse=True)
+    out = inv.reshape(out.shape)
+    if u[0] != 0:                                    # 0 = 背景
+        out = out + 1
+    return out, int(out.max())
+
+
+def grains(z, region=None, method="otsu", thr=None, pits=False, split=False, min_px=4, dx=1.0, dy=1.0):
+    """標出顆粒（突起：氣泡、殘膠；pits=True 改找凹洞）。高度先扣掉區域內的平面、以中位數為 0。
+    method："otsu" 自動門檻（區域裡高度的 Otsu，雜訊太大時至少取 3σ）；"manual" 用 thr（nm，高於 0 的距離）。
+    split=True：黏在一起的分開（像 Gwyddion 的分水嶺）。回傳 dict(labels, items, thr, coverage, …)。"""
+    zz, m = level_region(z, region)
+    v = zz[m]
+    res = {"ok": False, "labels": np.zeros(np.shape(z), np.int64), "items": [], "thr": None, "n": 0,
+           "coverage": 0.0, "area": int(m.sum()) * float(dx) * float(dy), "reason": ""}
+    if v.size < 10:
+        res["reason"] = "範圍裡的點太少（框大一點）"
+        return res
+    med = float(np.median(v))
+    h = np.where(m, (zz - med) * (-1.0 if pits else 1.0), np.nan)
+    hv = h[m]
+    sig = float(1.4826 * np.median(np.abs(hv - np.median(hv))))      # 雜訊（用中位數絕對偏差，顆粒不影響）
+    if method == "manual" and thr is not None:
+        t = float(thr)
+    else:
+        t = max(otsu(hv), 3.0 * sig)
+    res["thr"], res["noise"] = t, sig
+    mk = m & np.isfinite(h) & (h > t)
+    if min_px > 1:
+        mk = ndimage.binary_opening(mk, iterations=1) if mk.sum() > 0 else mk
+    dh = max(2.0 * sig, 0.1 * abs(t))                # 分水嶺：凹谷至少這麼深才算兩個（雜訊的高點不算）
+    lab, n = (_split_touching(mk, np.where(mk, h, 0.0), dh=dh) if split else ndimage.label(mk))
+    items = []
+    keep = np.zeros(n + 1, bool)
+    if n:
+        idx = np.arange(1, n + 1)
+        cnt = ndimage.sum(np.ones_like(h), lab, idx)
+        hmax = ndimage.maximum(np.nan_to_num(h), lab, idx)
+        hmean = ndimage.mean(np.nan_to_num(h), lab, idx)
+        cen = ndimage.center_of_mass(np.ones_like(h), lab, idx)
+        for k, c, a_, b_, (cr, cc) in zip(idx, cnt, hmax, hmean, cen):
+            if c < min_px:
+                continue
+            keep[k] = True
+            area = float(c) * float(dx) * float(dy)
+            items.append({"i": len(items) + 1, "label": int(k), "px": int(c), "area": area,
+                          "diam": float(2 * np.sqrt(area / np.pi)), "hmax": float(a_), "hmean": float(b_),
+                          "c": float(cc), "r": float(cr)})
+    lab = np.where(keep[lab], lab, 0)
+    items.sort(key=lambda g: -g["area"])
+    for j, g in enumerate(items, 1):
+        g["i"] = j
+    covered = int((lab > 0).sum())
+    res.update(ok=True, labels=lab, items=items, n=len(items), coverage=covered / max(int(m.sum()), 1),
+               pits=bool(pits), split=bool(split), method=method)
+    if not items:
+        res["reason"] = f"沒有高於門檻 {t:.2f} 的{'凹洞' if pits else '顆粒'}（表面很乾淨，或門檻太高）"
+    return res

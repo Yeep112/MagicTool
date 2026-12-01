@@ -1,0 +1,141 @@
+"""還沒有資料時，圖區（整頁最大的一塊）放「開始」卡片：
+選資料夾、先用範例資料、最近開過的資料夾（點一下就開）、這一頁可以讀哪些檔案。
+
+最小視窗時一層一層省略（最近清單 → 例子 → 說明），不會切掉一半。
+"""
+from __future__ import annotations
+
+import os
+import tkinter as tk
+from tkinter import ttk
+
+from . import filehints as FH
+from . import recent as R
+from . import theme as T
+from .widgets import WrapRow
+
+N_RECENT = 5
+
+
+def short_path(p, n=46):
+    p = os.path.normpath(str(p))
+    return p if len(p) <= n else "…" + p[-(n - 1):]
+
+
+class StartCard(tk.Frame):
+    def __init__(self, host, app, key, on_folder, on_pick, on_demo, title="", hint_key=None):
+        super().__init__(host, bg=T.CARD, highlightthickness=1, highlightbackground=T.BORDER, padx=18, pady=14)
+        self.host, self.app, self.key = host, app, key
+        self.on_folder = on_folder
+        a = T.accent(key)
+        h = FH.get(hint_key or key)
+        self.title = tk.Label(self, text=title or f"開始：{key}", bg=T.CARD, fg=a["text"], font=T.font(13, "bold"),
+                              anchor="w")
+        self.title.pack(fill="x")
+        self.what = tk.Label(self, text=f"📂 可以讀：{h.what}", bg=T.CARD, fg=T.TEXT, font=T.font(9), anchor="w",
+                             justify="left")
+        self.what.pack(fill="x", pady=(4, 0))
+        self.btns = WrapRow(self, bg=T.CARD, padx=6)
+        self.btns.pack(fill="x", pady=(10, 0))
+        self.pick_btn = self.btns.add(FH.attach(ttk.Button(self.btns, text="📂 選資料夾", style=f"{key}.Accent.TButton",
+                                                           command=on_pick), hint_key or key, folder=True))
+        self.demo_btn = self.btns.add(ttk.Button(self.btns, text="🧪 先用範例資料試試看", style=f"{key}.Ghost.TButton",
+                                                 command=on_demo))
+        self.demo_btn._tip_text = "產生一份範例資料（程式合成的，不是真的量測），先試每個功能"
+        self.rec_title = tk.Label(self, text="🕘 最近開過的資料夾（點一下就開）", bg=T.CARD, fg=T.MUTED, font=T.font(9),
+                                  anchor="w")
+        self.rec_box = tk.Frame(self, bg=T.CARD)
+        self.rec_btns = []
+        self.example = tk.Label(self, text=f"例如：{h.example}" if h.example else "", bg=T.CARD, fg=T.FAINT,
+                                font=T.font(8), anchor="w", justify="left")
+        for lab in (self.what, self.example):
+            lab._no_wrap = True                   # 換行寬度由 _fit 依卡片寬度設定
+        self._level = None
+        self._shown = False
+        self._job = None
+        host.bind("<Configure>", lambda e: self._fit_soon(), add="+")
+
+    # ---------------------------------------------------------------- 顯示
+    def refresh(self):
+        for b in self.rec_btns:
+            b.destroy()
+        self.rec_btns = []
+        for p in R.items(self.app, self.key)[:N_RECENT]:
+            b = ttk.Button(self.rec_box, text="  " + short_path(p), style=f"{self.key}.Small.TButton",
+                           command=lambda p=p: self._open_recent(p))
+            b._tip_text = f"打開 {p}"
+            b._tip_label = "最近的資料夾"
+            b.pack(fill="x", pady=1)
+            self.rec_btns.append(b)
+        self._level = None
+
+    def _open_recent(self, p):
+        if not os.path.isdir(p):
+            self.app.status(f"找不到 {p}（搬走了、或隨身碟沒插），從清單拿掉", "warn")
+            R.remove(self.app, self.key, p)
+            self.refresh()
+            self._fit()
+            return
+        self.on_folder(p)
+
+    def show(self):
+        self.refresh()
+        self._shown = True
+        self.place(relx=0.5, rely=0.46, anchor="center")
+        self.lift()
+        self._fit()
+
+    def hide(self):
+        if self._shown:
+            self._shown = False
+            self.place_forget()
+
+    @property
+    def shown(self):
+        return self._shown
+
+    # ---------------------------------------------------------------- 依空間省略
+    def _fit_soon(self):
+        if not self._shown or self._job is not None:
+            return
+        self._job = self.after(60, self._fit)
+
+    def _fit(self):
+        self._job = None
+        if not self._shown:
+            return
+        try:
+            hw, hh = int(self.host.winfo_width()), int(self.host.winfo_height())
+        except tk.TclError:
+            return
+        if hw < 50 or hh < 50:
+            return
+        w = max(T.px(200), min(hw - T.px(24), T.px(560)))
+        inner = w - T.px(40)
+        for lab in (self.what, self.example):
+            lab.configure(wraplength=max(inner, T.px(120)))
+        self.place_configure(width=w)
+        has_rec = bool(self.rec_btns)
+
+        def need(level):
+            n = 0
+            for wdg, lv in ((self.title, 9), (self.what, 3), (self.btns, 9), (self.example, 2)):
+                if lv >= level:
+                    n += wdg.winfo_reqheight() + T.px(6)
+            if has_rec and level <= 1:
+                n += self.rec_title.winfo_reqheight() + self.rec_box.winfo_reqheight() + T.px(10)
+            return n + T.px(34)
+        self.update_idletasks()
+        level = next((lv for lv in (1, 2, 3, 4) if need(lv) <= hh - T.px(12)), 4)
+        if level == self._level:
+            return
+        self._level = level
+        for wdg in (self.what, self.rec_title, self.rec_box, self.example):
+            wdg.pack_forget()
+        if level <= 3:
+            self.what.pack(fill="x", pady=(4, 0), after=self.title)
+        if level <= 1 and has_rec:
+            self.rec_title.pack(fill="x", pady=(12, 2))
+            self.rec_box.pack(fill="x")
+        if level <= 2 and self.example.cget("text"):
+            self.example.pack(fill="x", pady=(8, 0))

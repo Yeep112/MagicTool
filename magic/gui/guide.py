@@ -109,6 +109,18 @@ TIPS = {
         "re:^⬇ 加到本機 CSV": "把只有 Google Sheet 才有的紀錄加到本機 CSV",
         "re:^⬆ 上傳到 Google Sheet": "把只有本機才有的紀錄上傳到 Google Sheet",
         "↶ 復原": "把剛剛「回到初始」的動作復原",
+        "📚 整批…": "同一個分析＋參數套到資料夾裡每個檔案，結果接成一張摘要表（每個檔案一列）",
+        "📚": "整批跑：同一個分析＋參數套到資料夾裡每個檔案 → 摘要表",
+        "★ 範本": "分析範本：把這個分析＋參數存起來，下次一鍵套用（整批跑也用得到）",
+        "📡 即時更新": "量測中：選的檔案有新的資料（.dat 變長）就自動重畫，每 4 秒看一次",
+        "📋 複製方法": "複製這次分析的方法敘述（英文一段可以直接貼進論文，附參數、檔案、軟體版本）",
+        "🧪 先用範例資料試試看": "產生一份範例資料（程式合成的，不是真的量測）讓你先試每個功能",
+        "📂 選資料夾": "選放量測檔的資料夾，裡面認得的檔案會列在下面",
+    },
+    "BatchDialog": {
+        "▶ 開始": "每個檔案分開跑一次（背景執行，畫面不會卡），結果接成一張摘要表",
+        "■ 停止": "這個檔案跑完就停，已經跑完的會留著",
+        "📂 開結果資料夾": "打開這次整批的資料夾：summary.csv、方法.txt、每個檔案的圖",
     },
     "EtchWizard": {
         "▶ 帶我走一次": "一段一段帶你填這一筆：樣品 → 蝕刻製程 → SiO2 深度 → 材料深度 → 看結果、寫入",
@@ -300,7 +312,11 @@ TIPS = {
         "✍ 寫入樣品": "把量到的厚度寫進樣品紀錄（AFM 那一步）",
         "→ 蝕刻精靈": "把台階高度送到 Etching 的新增紀錄精靈",
         "🖼 匯出 PNG": "存影像和 profile 的圖",
-        "📄 匯出 CSV": "存 profile 數值（距離、高度）",
+        "📄 匯出 CSV": "存 profile 數值（距離、高度）；粗糙度模式存 Sa、Sq…和每個顆粒的面積、高度",
+        "🖼": "匯出 PNG：存影像和 profile 的圖",
+        "📄": "匯出 CSV：存數值",
+        "re:^(▸ 展開|▾ 收起)$": "校正的每一步（平面、逐行、遮罩、去刮痕、歸零）：平常收起來只看摘要",
+        "re:^(▾ 全部|▴ 收起)": "結果的細節：平常只顯示前三行，按這裡看全部",
         "💾 存這次量測": "把檔案、方法、線或框的位置、結果存起來，之後可以比較、還原",
         "↺ 還原": "回到選取那一筆量測當時的線和框",
         "🗑 刪除": "刪掉選取的量測紀錄",
@@ -349,7 +365,8 @@ PARENT = {"PPMS": "_meas", "SQUID": "_meas", "Raman": "_meas", "Etching": "_meas
           "ExportDialog": "Samples", "SampleSettings": "Samples", "ImportDialog": "Samples", "ReviewDialog": "Samples",
           "StepEditor": "Samples", "StateDialog": "Samples", "ResultDialog": "Samples", "NewSampleDialog": "Samples",
           "SyncDialog": "Samples", "StageDialog": "Flake", "LayerDialog": "Flake", "RoutePreview": "Flake",
-          "TemplateDialog": "Flake", "AskText": "Flake", "WriteSampleDialog": "AFM", "SendEtchDialog": "AFM"}
+          "TemplateDialog": "Flake", "AskText": "Flake", "WriteSampleDialog": "AFM", "SendEtchDialog": "AFM",
+          "BatchDialog": "_meas"}
 
 _LEAD = re.compile(r"^[^\w（(]+")
 _TAIL = re.compile(r"[\s…▾▸→←.]+$")
@@ -665,6 +682,12 @@ EXTRA_SEARCH = [
 # ---------------------------------------------------------------------------------------------- 新功能
 # 版本 → [(頁面, 按鈕文字或功能標題, 一句話)]；更新後這些在提示列、搜尋結果標「新」，用過（按過）一次就不再標
 NEW = {
+    "0.14.0": [
+        ("PPMS", "📚 整批…", "整批跑：同一個分析＋參數套到資料夾裡每個檔案，結果接成一張摘要表（SQUID、Raman 也有）"),
+        ("PPMS", "★ 範本", "分析範本：分析＋參數存起來，一鍵套用；改參數可以 Ctrl+Z 復原、Ctrl+Y 重做"),
+        ("PPMS", "📋 複製方法", "複製處理方法：英文一段可以直接貼進論文；匯出結果、存圖也會附上方法"),
+        ("AFM", "📄 匯出 CSV", "AFM 新的量法「粗糙度、顆粒」：Sa、Sq、Sz…，自動標出氣泡、殘膠；結果固定在最上面、校正收起來"),
+    ],
     "0.12.9": [
         ("AFM", "?", "說明卡片的每一張都可以「▶ 帶我走一次」：一步一步亮起那個功能要按、要看的地方"),
     ],
@@ -714,7 +737,7 @@ DIALOG_OPEN = {"ExportDialog": ("Samples", "📤 匯出 PPT"), "SampleSettings":
                "LayerDialog": ("Flake", "▤ 圖層表…"), "RoutePreview": ("Flake", "🧭 建議路線…"),
                "WriteSampleDialog": ("AFM", "✍ 寫入樣品…"), "SendEtchDialog": ("AFM", "→ 蝕刻精靈…"),
                "SettingsDialog": ("App", "⚙ 設定"), "TeamCodePrompt": ("App", "⚙ 設定"),
-               "ScriptGuide": ("App", "⚙ 設定")}
+               "ScriptGuide": ("App", "⚙ 設定"), "BatchDialog": ("PPMS", "📚 整批…")}
 MEAS = ("PPMS", "SQUID", "Raman", "Etching")
 
 

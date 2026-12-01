@@ -39,8 +39,10 @@ ZEROS = [("substrate", "基板 = 0"), ("min", "最低點 = 0"), ("mean", "平均
 STEP_METHODS = [("baseline", "兩側基板拉成水平（推薦）"), ("common", "兩個平台 + 共同斜率"), ("manual", "自己選範圍")]
 MAP_REGIONS = ["遮罩裡最大的一片", "遮罩裡全部", "平台框選的紅框"]
 MAP_SUBS = ["flake 周圍一圈（自動）", "平台框選的藍框"]
-MODE_TEXT = {"line": "Line profile", "boxes": "平台框選", "map": "厚度分布", "rect": "直方圖"}
-MODE_SHORT = {"line": "線", "boxes": "框", "map": "分布圖", "rect": "直方圖"}
+ROUGH_REGIONS = ["框起來的區域", "基板（遮罩外）", "flake 上（遮罩內）", "整張"]
+GRAIN_METHODS = [("otsu", "自動門檻（Otsu）"), ("manual", "高於基準（nm）")]
+MODE_TEXT = {"line": "Line profile", "boxes": "平台框選", "map": "厚度分布", "rect": "直方圖", "rough": "粗糙度、顆粒"}
+MODE_SHORT = {"line": "線", "boxes": "框", "map": "分布圖", "rect": "直方圖", "rough": "粗糙度"}
 
 
 class _NoFigure:
@@ -115,6 +117,7 @@ class AfmPage:
         self._picking3 = False
         self.boxes = []              # 平台框選：[(種類, c0, r0, c1, r1)]
         self.spans = []              # 自己選的 profile 範圍：[(起 µm, 迄 µm, 種類)]
+        self._undo_reset()           # 復原（Ctrl+Z）：線、框、範圍
         self.pair = None
         self.info = {}
         self._hist = None            # 量測紀錄（第一次用到才讀檔）
@@ -199,11 +202,20 @@ class AfmPage:
 
         # ---------------- 中：處理與量測
         self.mid = tk.Frame(app.mid_host, bg=T.CARD)
+        # 結果固定在最上面（不會捲走）：量完馬上看到，不用往下捲
+        self.pin = tk.Frame(self.mid, bg=T.CARD)
+        self.pin.pack(side="top", fill="x", pady=(0, 6))
         sf = self.mid_sf = ScrollFrame(self.mid, bg=T.CARD)
         sf.pack(fill="both", expand=True)
         b = sf.body
         row2, _ = section_title(b, "校正（對照 Gwyddion）", "⚙", a["main"])
         row2.pack(fill="x")
+        # 校正平常收起來（只留下面那一行摘要），要改再展開
+        self.calib_btn = ttk.Button(row2, text="▸ 展開", style=f"{KEY}.Small.TButton", command=self.toggle_calib)
+        self.calib_btn._tip_text = "校正的每一步（平面、逐行、遮罩、去刮痕、歸零）：平常收起來只看摘要，要改再展開"
+        self.calib_btn.pack(side="right")
+        self.calib_body = tk.Frame(b, bg=T.CARD)
+        b_main, b = b, self.calib_body
         self.vars = {}
         self.combo_w = {}                                     # 校正的下拉選單（說明卡片的導覽要指）
         self._combo(b, "平面校正", "level", LEVELS)
@@ -263,17 +275,21 @@ class AfmPage:
         ttk.Checkbutton(b, text="去刮痕（Remove scars）", variable=self.scar_var, style=f"{KEY}.TCheckbutton",
                         command=self.reprocess).pack(anchor="w", pady=(4, 0))
         self._combo(b, "歸零", "zero", ZEROS)
+        b = b_main
         self.log_lab = fit_label(tk.Label(b, text="", bg=T.SUBTLE, fg=T.TEXT, font=T.font(9), anchor="w", justify="left",
-                                          padx=8, pady=4), 16)
-        self.log_lab.pack(fill="x", pady=(6, 0))
+                                          padx=8, pady=4, cursor="hand2"), 16)
+        self.log_lab.pack(fill="x", pady=(4, 0), after=row2)
+        self.log_lab.bind("<Button-1>", lambda e: self.toggle_calib(True))
+        self.log_lab._tip_text = "校正的摘要；點一下展開，改校正方式"
+        self.toggle_calib(bool(self.st.get("calib_open", False)), save=False)
         row3, _ = section_title(b, "量測", "📏", a["main"])
         row3.pack(fill="x", pady=(12, 0))
         self.meas_var = tk.StringVar(value=self.st.get("meas", "line")
-                                     if self.st.get("meas") in ("line", "boxes", "rect", "map") else "line")
+                                     if self.st.get("meas") in ("line", "boxes", "rect", "map", "rough") else "line")
         mr = WrapRow(b, bg=T.CARD, padx=4)
         mr.pack(fill="x")
         for k, t in (("line", "Line profile"), ("boxes", "平台框選（高度差）"), ("map", "厚度分布圖"),
-                     ("rect", "區域直方圖")):
+                     ("rect", "區域直方圖"), ("rough", "粗糙度、顆粒")):
             mr.add(ttk.Radiobutton(mr, text=t, value=k, variable=self.meas_var, style=f"{KEY}.TRadiobutton",
                                    command=self._meas_changed))
         self.meas_host = tk.Frame(b, bg=T.CARD)
@@ -434,31 +450,76 @@ class AfmPage:
         # ---- 區域直方圖
         rf = self.rect_frame = tk.Frame(self.meas_host, bg=T.CARD)
         self._hint(rf, "在影像上框一塊（同時有基板和 flake）：高度分成兩群，兩個峰相減 = 厚度；也會算基板的 Ra、Rq。")
+        # ---- 粗糙度、顆粒（像 Gwyddion 的 Statistical Quantities ＋ Mark Grains）
+        gf = self.rough_frame = tk.Frame(self.meas_host, bg=T.CARD)
+        self._hint(gf, "範圍裡的高度先扣掉平面，算 ISO 面粗糙度（Sa、Sq、Sz…）；高於門檻的一塊一塊標成顆粒"
+                       "（介面的氣泡、殘膠），列出個數、面積、高度。範圍選「框起來的區域」時在影像上拖拉畫框。")
+        gg = tk.Frame(gf, bg=T.CARD)
+        gg.pack(fill="x")
+        gg.columnconfigure(1, weight=1)
+        rs = self.st.get("rough") if isinstance(self.st.get("rough"), dict) else {}
+        self.rough_region = tk.StringVar(value=rs.get("region") if rs.get("region") in ROUGH_REGIONS else ROUGH_REGIONS[1])
+        self.grain_method = tk.StringVar(value=dict(GRAIN_METHODS).get(rs.get("method", "otsu"), GRAIN_METHODS[0][1]))
+        self.rough_cbs = []
+        for i, (t, var, vals) in enumerate((("範圍", self.rough_region, ROUGH_REGIONS),
+                                            ("顆粒門檻", self.grain_method, [x for _, x in GRAIN_METHODS]))):
+            tk.Label(gg, text=t, bg=T.CARD, font=T.font(9)).grid(row=i, column=0, sticky="w", padx=(0, 6), pady=1)
+            c_ = ttk.Combobox(gg, textvariable=var, values=vals, state="readonly", width=20)
+            c_.grid(row=i, column=1, sticky="we", pady=1)
+            c_.bind("<<ComboboxSelected>>", lambda e: self.measure())
+            self.rough_cbs.append(c_)
+        tr_ = tk.Frame(gg, bg=T.CARD)
+        tr_.grid(row=2, column=1, sticky="w")
+        self.grain_thr = tk.StringVar(value=str(rs.get("thr", "")))
+        e = ttk.Entry(tr_, textvariable=self.grain_thr, width=6)
+        e.pack(side="left")
+        e.bind("<Return>", lambda ev: self.measure())
+        e.bind("<FocusOut>", lambda ev: self.measure())
+        tk.Label(tr_, text="nm　最小", bg=T.CARD, font=T.font(9)).pack(side="left", padx=4)
+        self.grain_min = tk.IntVar(value=int(rs.get("min_px", 4)))
+        sb = ttk.Spinbox(tr_, from_=1, to=200, textvariable=self.grain_min, width=4, command=self.measure)
+        sb.pack(side="left")
+        sb.bind("<Return>", lambda ev: self.measure())
+        tk.Label(tr_, text="pixel", bg=T.CARD, fg=T.MUTED, font=T.font(9)).pack(side="left", padx=4)
+        self.grain_split = tk.BooleanVar(value=bool(rs.get("split", False)))
+        self.grain_pits = tk.BooleanVar(value=bool(rs.get("pits", False)))
+        ttk.Checkbutton(gf, text="分開黏在一起的顆粒（分水嶺）", variable=self.grain_split, style=f"{KEY}.TCheckbutton",
+                        command=self.measure).pack(anchor="w", pady=(2, 0))
+        ttk.Checkbutton(gf, text="找凹洞（低於基準的地方）", variable=self.grain_pits, style=f"{KEY}.TCheckbutton",
+                        command=self.measure).pack(anchor="w")
         # ---- 共同
         self.pair_var = tk.BooleanVar(value=bool(self.st.get("pair", True)))
         self.pair_chk = ttk.Checkbutton(b, text="同時量另一個方向（Forward / Backward）取平均", variable=self.pair_var,
                                         style=f"{KEY}.TCheckbutton", command=self.measure)
         self.pair_chk.pack(anchor="w", pady=(6, 0))
-        self.res_box = tk.Frame(b, bg=T.SUBTLE, padx=10, pady=8)
-        self.res_box.pack(fill="x", pady=(8, 0))
-        self.res_big = tk.Label(self.res_box, text="選一個 AFM 檔", bg=T.SUBTLE, fg=a["text"], font=T.font(16, "bold"),
+        pin = self.pin
+        self.res_box = tk.Frame(pin, bg=T.SUBTLE, padx=10, pady=6)
+        self.res_box.pack(fill="x")
+        rb = tk.Frame(self.res_box, bg=T.SUBTLE)
+        rb.pack(fill="x")
+        self.res_more = ttk.Button(rb, text="", style=f"{KEY}.Small.TButton", command=self.toggle_result)
+        self.res_more._tip_text = "結果的細節：平常只顯示前三行，按這裡看全部（再按一次收起來）"
+        self.res_big = tk.Label(rb, text="選一個 AFM 檔", bg=T.SUBTLE, fg=a["text"], font=T.font(16, "bold"),
                                 anchor="w")
-        self.res_big.pack(fill="x")
-        self.res_small = fit_label(tk.Label(self.res_box, text="", bg=T.SUBTLE, fg=T.TEXT, font=T.font(9), anchor="w",
+        self.res_big.pack(side="left", fill="x", expand=True)
+        self.res_brief = fit_label(tk.Label(self.res_box, text="", bg=T.SUBTLE, fg=T.TEXT, font=T.font(9), anchor="w",
                                             justify="left"), 16)
-        self.res_small.pack(fill="x")
+        self.res_brief.pack(fill="x")
+        self.res_small = fit_label(tk.Label(self.res_box, text="", bg=T.SUBTLE, fg=T.TEXT, font=T.font(9), anchor="w",
+                                            justify="left"), 16)       # 全部的細節（按「全部」才顯示）
         self.res_warn = fit_label(tk.Label(self.res_box, text="", bg=T.SUBTLE, fg=T.WARNING, font=T.font(9), anchor="w",
                                            justify="left"), 16)
         self.res_warn.pack(fill="x")
+        self._res_open = False
         self._show_meas_frame()
-        ob = WrapRow(b, bg=T.CARD, padx=4)
-        ob.pack(fill="x", pady=(10, 0))
+        ob = WrapRow(pin, bg=T.CARD, padx=4)
+        ob.pack(fill="x", pady=(6, 0))
         ob.add(ttk.Button(ob, text="✍ 寫入樣品…", style=f"{KEY}.Accent.TButton", command=self.write_sample))
         self.send_btn = ob.add(ttk.Button(ob, text="→ 蝕刻精靈…", style=f"{KEY}.Ghost.TButton", command=self.send_etching))
-        ob2 = WrapRow(b, bg=T.CARD, padx=4)
-        ob2.pack(fill="x", pady=(6, 0))
-        ob2.add(ttk.Button(ob2, text="🖼 匯出 PNG", style=f"{KEY}.Small.TButton", command=self.export_png))
-        ob2.add(ttk.Button(ob2, text="📄 匯出 CSV", style=f"{KEY}.Small.TButton", command=self.export_csv))
+        ob.add(ttk.Button(ob, text="🖼 匯出 PNG", style=f"{KEY}.Small.TButton", command=self.export_png), compact="🖼")
+        ob.add(ttk.Button(ob, text="📄 匯出 CSV", style=f"{KEY}.Small.TButton", command=self.export_csv), compact="📄")
+        self.undo_btn = ob.add(ttk.Button(ob, text="↶", width=3, style=f"{KEY}.Small.TButton", command=self.undo))
+        self.undo_btn._tip_text = "復原上一次的線、框、範圍（Ctrl+Z；Ctrl+Y 重做）"
         # ---- 量測紀錄
         row4, _ = section_title(b, "量測紀錄", "🗂", a["main"])
         row4.pack(fill="x", pady=(12, 0))
@@ -624,6 +685,31 @@ class AfmPage:
         self.ax_pr.set_visible(False)
         self._place_axes()
         self.canvas.draw_idle()
+        self.update_start()
+
+    def update_start(self):
+        """還沒有資料夾：圖區放「開始」卡片（選資料夾、範例、最近開過的、可以讀什麼）。"""
+        sc = getattr(self, "_start", None)
+        if self.files or self.img is not None:
+            if sc is not None:
+                sc.hide()
+            return False
+        if sc is None:
+            from .start_card import StartCard
+            sc = self._start = StartCard(self.canvas_w, self.app, KEY, self.set_folder, self.pick_folder,
+                                         self.open_demo, title="開始：AFM（影像、厚度）", hint_key="afm")
+        if not sc.shown:
+            sc.show()
+        return True
+
+    def open_demo(self):
+        """合成的 AFM 範例（傾斜的基板上一片 20 nm 的 flake），不是真的量測。"""
+        from ..core import settings as S
+        from ..testdata import afm_flake
+        p = afm_flake(str(S.data_dir() / "demo" / "AFM"))
+        self.set_folder(os.path.dirname(p), select=p)
+        self.app.status(f"已產生 AFM 範例資料（合成資料）：{os.path.dirname(p)}", "ok", open_path=os.path.dirname(p))
+        return p
 
     def _place_axes(self, event=None):
         """影像和色條排在一起、整組置中：視窗很寬時色條不會離影像很遠，也不會跑出畫布。
@@ -707,6 +793,7 @@ class AfmPage:
             n = AIO.parse_name(p)
             self.files.append({"path": p, "name": os.path.basename(p), "channel": n["channel"], "info": n})
         self.refresh_list(select)
+        self.update_start()
         self.app.save_state_soon()
 
     def refresh_list(self, select=None):
@@ -743,6 +830,7 @@ class AfmPage:
         self.st["file"] = path
         self.line = None
         self.rect = None
+        self._undo_reset()
         self.three = []
         self.spans = []
         self.pair = None
@@ -846,6 +934,8 @@ class AfmPage:
     def draw_image(self):
         if self.z is None:
             return self._empty()
+        if getattr(self, "_start", None) is not None:
+            self._start.hide()
         z = self.z
         ax = self.ax_img
         ax.clear()
@@ -899,6 +989,9 @@ class AfmPage:
         ax = self.ax_img
         for art in list(ax.lines) + list(ax.patches) + list(ax.texts):
             art.remove()
+        for art in list(ax.collections):            # 顆粒的外框（等高線）
+            if art.get_gid() == "grains":
+                art.remove()
         dx, dy = self.img.dx, self.img.dy
         mode = self.meas_var.get()
         if mode == "line" and self.line is not None and self._n_lines() > 1:
@@ -927,7 +1020,10 @@ class AfmPage:
                     m = st[key]
                     t = d[m] / L
                     ax.plot((c0 + (c1 - c0) * t) * dx, (r0 + (r1 - r0) * t) * dy, ".", color=col, ms=2.5)
-        if mode == "rect" and self.rect is not None:
+        if mode == "rough":
+            self._draw_grains(ax, dx, dy)
+        if mode in ("rect", "rough") and self.rect is not None and \
+                (mode == "rect" or self.rough_region.get() == ROUGH_REGIONS[0]):
             c0, r0, c1, r1 = self.rect
             ax.add_patch(Rectangle((min(c0, c1) * dx, min(r0, r1) * dy), abs(c1 - c0) * dx, abs(r1 - r0) * dy,
                                    fill=False, ec="#22d3ee", lw=1.5))
@@ -1002,9 +1098,16 @@ class AfmPage:
         return lab
 
     def reveal_for(self, w):
-        """要指的按鈕在別的量法面板裡（例如自動框在「平台框選」）→ 先切到那個量法。"""
+        """要指的按鈕在別的量法面板裡（例如自動框在「平台框選」）→ 先切到那個量法；在收起來的校正裡 → 先展開。"""
+        m = w
+        while m is not None:
+            if m is self.calib_body:
+                if not self.calib_body.winfo_ismapped():
+                    self.toggle_calib(True)
+                return True
+            m = getattr(m, "master", None)
         for k, f in (("line", self.line_frame), ("boxes", self.box_frame), ("map", self.map_frame),
-                     ("rect", self.rect_frame)):
+                     ("rect", self.rect_frame), ("rough", self.rough_frame)):
             m = w
             while m is not None:
                 if m is f:
@@ -1018,7 +1121,7 @@ class AfmPage:
     def _show_meas_frame(self):
         mode = self.meas_var.get()
         for k, f in (("line", self.line_frame), ("boxes", self.box_frame), ("map", self.map_frame),
-                     ("rect", self.rect_frame)):
+                     ("rect", self.rect_frame), ("rough", self.rough_frame)):
             if k == mode:
                 f.pack(fill="x")
             else:
@@ -1063,7 +1166,7 @@ class AfmPage:
     def _meas_changed(self):
         self.st["meas"] = self.meas_var.get()
         self._show_meas_frame()
-        if self.meas_var.get() == "rect" and self.rect is None and self.z is not None:
+        if self.meas_var.get() in ("rect", "rough") and self.rect is None and self.z is not None:
             ny, nx = self.z.shape
             self.rect = (0, 0, nx - 1, ny - 1)
         if self.meas_var.get() != "boxes":
@@ -1360,6 +1463,8 @@ class AfmPage:
                                         bool(self.box_level.get()), self._stat())}
         if mode == "map":
             return {"map": self._map(z, mask)}
+        if mode == "rough":
+            return self._rough(z, mask)
         region = None
         if self.rect is not None:
             c0, r0, c1, r1 = self.rect
@@ -1368,6 +1473,60 @@ class AfmPage:
         msk = mask if mask is not None else np.zeros(z.shape, bool)
         sub = (region & ~msk) if region is not None else ~msk
         return {"hist": ht, "rough": M.roughness(z, sub if sub.any() else region)}
+
+    def rough_opts(self):
+        thr = _num(self.grain_thr.get(), None)
+        try:
+            mn = max(1, min(200, int(self.grain_min.get() or 1)))
+        except (tk.TclError, ValueError):
+            mn = 4
+        return {"region": self.rough_region.get(), "split": bool(self.grain_split.get()),
+                "pits": bool(self.grain_pits.get()), "min_px": mn, "thr": "" if thr is None else thr,
+                "method": next((k for k, t in GRAIN_METHODS if t == self.grain_method.get()), "otsu")}
+
+    def _rough(self, z, mask):
+        """粗糙度（ISO 25178）＋ 顆粒：範圍 = 框、基板（遮罩外）、flake 上（遮罩內）或整張。"""
+        o = self.rough_opts()
+        self.st["rough"] = o
+        msk = mask if mask is not None else np.zeros(z.shape, bool)
+        reg, note = o["region"], ""
+        if reg == ROUGH_REGIONS[0]:
+            if self.rect is None:
+                region = None
+                note = "還沒有框：先用整張（在影像上拖拉畫框）"
+            else:
+                c0, r0, c1, r1 = self.rect
+                region = M.rect_mask(z.shape, c0 - 0.5, r0 - 0.5, c1 - 0.5, r1 - 0.5)
+        elif reg == ROUGH_REGIONS[1]:
+            region = ~msk if msk.any() else None
+            note = "" if msk.any() else "沒有遮罩：用整張（遮罩改成「自動」才分得出基板）"
+        elif reg == ROUGH_REGIONS[2]:
+            region = msk if msk.any() else None
+            note = "" if msk.any() else "遮罩裡沒有 flake：用整張"
+        else:
+            region = None
+        dx, dy = self.img.dx, self.img.dy
+        thr = o["thr"] if o["method"] == "manual" and o["thr"] != "" else None
+        g = M.grains(z, region, "manual" if thr is not None else "otsu", thr, o["pits"], o["split"], o["min_px"], dx, dy)
+        lev, m = M.level_region(z, region)
+        return {"rough": M.iso_roughness(z, region, dx, dy), "grains": g, "rough_note": note,
+                "rough_hist": lev[m] - (np.median(lev[m]) if m.any() else 0.0)}
+
+    def _draw_grains(self, ax, dx, dy):
+        g = (self.result or {}).get("grains") or {}
+        lab = g.get("labels")
+        if lab is None or not g.get("items"):
+            return
+        ny, nx = lab.shape
+        xs, ys = (np.arange(nx) + 0.5) * dx, (np.arange(ny) + 0.5) * dy
+        try:
+            cs = ax.contour(xs, ys, (lab > 0).astype(float), levels=[0.5], colors=["#facc15"], linewidths=0.9)
+            cs.set_gid("grains")
+        except Exception:
+            return
+        for it in g["items"][:20]:                 # 前 20 大標號碼（太多會擠在一起）
+            ax.text((it["c"] + 0.5) * dx, (it["r"] + 0.5) * dy, str(it["i"]), color="#fef08a", fontsize=6,
+                    ha="center", va="center", weight="bold")
 
     def _map(self, z, mask):
         reg, subk = self.map_region.get(), self.map_sub.get()
@@ -1434,7 +1593,7 @@ class AfmPage:
                        box_level=bool(self.box_level.get()), pair=bool(self.pair_var.get()),
                        nlines=self._n_lines())
         res = self._measure_z(self.z, self.mask)
-        pr = self._pair()
+        pr = self._pair() if self.meas_var.get() != "rough" else None     # 粗糙度不用另一個方向
         if pr is not None:
             res["pair"] = (pr[0], self._measure_z(pr[1], pr[2]))
         self.result = res
@@ -1447,6 +1606,7 @@ class AfmPage:
         self._show_result()
         self.canvas.draw_idle()
         self._remember()
+        self._undo_note()
         return res
 
     def _draw_bottom(self):
@@ -1520,6 +1680,18 @@ class AfmPage:
                         color="#6b7280")
             ax.set_xlabel(f"高度（扣掉基板平面）({unit})", fontsize=8)
             ax.set_ylabel("pixel 數", fontsize=8)
+        elif "grains" in res:
+            g, v = res["grains"], res.get("rough_hist")
+            if v is not None and v.size:
+                sgn = -1.0 if g.get("pits") else 1.0
+                lo, hi = np.percentile(v, [0.1, 99.9])
+                ax.hist(v, bins=120, range=(lo, max(hi, lo + 1e-9)), color=self.a["main"], alpha=0.8)
+                if g.get("thr") is not None:
+                    ax.axvline(sgn * g["thr"], color="#ca8a04", lw=1, ls="--", label=f"顆粒門檻 {sgn * g['thr']:+.2f}")
+                    ax.legend(fontsize=7, loc="upper right")
+                ax.set_yscale("log")
+            ax.set_xlabel(f"高度（扣掉範圍內的平面，中位數 = 0）({unit})", fontsize=8)
+            ax.set_ylabel("pixel 數（對數）", fontsize=8)
         else:
             ht = res["hist"]
             if ht.get("hist") is not None:
@@ -1642,6 +1814,29 @@ class AfmPage:
                     warn.append(f"基板框之間差 {bx['spread']:.2f} {unit}：基板不平或有殘膠，換一塊乾淨的基板框")
             if bx.get("reason"):
                 warn.append(bx["reason"])
+        elif "grains" in res:
+            ro, g = res.get("rough") or {}, res["grains"]
+            if ro.get("n"):
+                lines.append(f"Sa {ro['Sa']:.3f}、Sq {ro['Sq']:.3f} {unit}；Sp {ro['Sp']:.2f}、Sv {ro['Sv']:.2f}、"
+                             f"Sz {ro['Sz']:.2f} {unit}")
+                lines.append(f"Ssk {ro['Ssk']:+.2f}（> 0：有突起）、Sku {ro['Sku']:.2f}（高斯雜訊 ≈ 3）；"
+                             f"範圍 {ro['area']:.1f} µm²（{ro['n']} 點，已扣掉平面）")
+            if g.get("ok"):
+                what = "凹洞" if g.get("pits") else "顆粒"
+                lines.append(f"{what} {g['n']} 個（門檻 {g['thr']:.2f} {unit}，雜訊 {g.get('noise', 0):.2f}），"
+                             f"佔範圍 {g['coverage'] * 100:.1f}%")
+                for it in g["items"][:3]:
+                    lines.append(f"　#{it['i']}：{it['area']:.3f} µm²（等效直徑 {it['diam']:.2f} µm），"
+                                 f"最高 {it['hmax']:.2f}、平均 {it['hmean']:.2f} {unit}")
+                if g["n"] > 3:
+                    lines.append(f"　…其他 {g['n'] - 3} 個（匯出 CSV 有全部）")
+                if g["n"] and g["coverage"] > 0.3:
+                    warn.append(f"{what}佔了 {g['coverage'] * 100:.0f}%：範圍裡可能有另一層（不是氣泡），"
+                                "範圍改成「基板」或「flake 上」，或把門檻調高")
+            if g.get("reason"):
+                (warn if not g.get("ok") else lines).append(g["reason"])
+            if res.get("rough_note"):
+                warn.append(res["rough_note"])
         else:
             ht = res.get("hist") or {}
             if ht.get("ok"):
@@ -1661,9 +1856,105 @@ class AfmPage:
                 if abs(t1 - t2) > max(1.0, 0.03 * max(t1, t2)):
                     warn.append("正反方向差很多：可能是回饋太慢（掃描速度太快 / 增益太低），邊緣會被拖長")
         t, how = self.thickness()
-        self.res_big.configure(text=f"{t:.2f} {unit}" if t is not None else "—")
-        self.res_small.configure(text="\n".join(lines))
+        ro = res.get("rough") if "grains" in res else None
+        if ro is not None:                         # 粗糙度模式：大字是 Sq
+            big = f"Sq {ro['Sq']:.3f} {unit}" if ro.get("n") else "—"
+            g = res["grains"]
+            if g.get("ok"):
+                big += f"　{g['n']} 個{'凹洞' if g.get('pits') else '顆粒'}"
+            self.res_big.configure(text=big)
+        else:
+            self.res_big.configure(text=f"{t:.2f} {unit}" if t is not None else "—")
+        self._set_detail(lines)
         self.res_warn.configure(text="\n".join("⚠ " + w for w in warn))
+
+    BRIEF = 3
+
+    def _set_detail(self, lines):
+        """結果的細節：固定區只放前三行（不會把下面擠掉），按「全部」才展開。"""
+        self.res_small.configure(text="\n".join(lines))
+        brief = lines[:self.BRIEF]
+        self.res_brief.configure(text="\n".join(brief))
+        more = len(lines) - len(brief)
+        if more > 0:
+            self.res_more.configure(text="▴ 收起" if self._res_open else f"▾ 全部（還有 {more} 行）")
+            self.res_more.pack(side="right", before=self.res_big)
+        else:
+            self.res_more.pack_forget()
+            self._res_open = False
+        self._show_detail()
+
+    def _show_detail(self):
+        if self._res_open:
+            self.res_brief.pack_forget()
+            self.res_small.pack(fill="x", before=self.res_warn)
+        else:
+            self.res_small.pack_forget()
+            self.res_brief.pack(fill="x", before=self.res_warn)
+
+    def toggle_result(self):
+        self._res_open = not self._res_open
+        self._set_detail(str(self.res_small.cget("text")).split("\n") if self.res_small.cget("text") else [])
+
+    def toggle_calib(self, show=None, save=True):
+        """校正的設定：收起來只留摘要；展開才看到每一步。"""
+        show = (not self.calib_body.winfo_ismapped()) if show is None else bool(show)
+        if show:
+            self.calib_body.pack(fill="x", after=self.log_lab)
+        else:
+            self.calib_body.pack_forget()
+        self.calib_btn.configure(text="▾ 收起" if show else "▸ 展開")
+        if save:
+            self.st["calib_open"] = show
+            self.app.save_state_soon()
+
+    # ---- 復原（Ctrl+Z）：線、框、自己選的範圍、直方圖的框
+    def _geo(self):
+        return (self.line, tuple(self.boxes), tuple(self.spans), self.rect, tuple(tuple(q) for q in self.three))
+
+    def _undo_note(self):
+        g = self._geo()
+        last = getattr(self, "_geo_last", None)
+        if last is not None and g != last and not getattr(self, "_undoing", False):
+            self._undo_stack.append(last)
+            del self._undo_stack[:-60]
+            self._redo_stack.clear()
+        self._geo_last = g
+
+    def _undo_reset(self):
+        self._undo_stack, self._redo_stack = [], []
+        self._geo_last = None
+
+    def _apply_geo(self, g):
+        self.line, boxes, spans, self.rect, three = g
+        self.boxes, self.spans = list(boxes), list(spans)
+        self.three = [tuple(q) for q in three]
+        self._undoing = True
+        try:
+            self._geo_last = g
+            self._sel_box = None
+            self.draw_image()
+            self.measure()
+        finally:
+            self._undoing = False
+
+    def undo(self):
+        if self.z is None or not getattr(self, "_undo_stack", None):
+            self.app.status("沒有可以復原的（線、框、範圍）", "warn")
+            return False
+        self._redo_stack.append(self._geo())
+        self._apply_geo(self._undo_stack.pop())
+        self.app.status("↶ 已復原上一次的線、框", "ok")
+        return True
+
+    def redo(self):
+        if self.z is None or not getattr(self, "_redo_stack", None):
+            self.app.status("沒有可以重做的", "warn")
+            return False
+        self._undo_stack.append(self._geo())
+        self._apply_geo(self._redo_stack.pop())
+        self.app.status("↷ 已重做", "ok")
+        return True
 
     # ---- 滑鼠
     def _ev_px(self, e):
@@ -1881,6 +2172,7 @@ class AfmPage:
             "map": {"region": self.map_region.get(), "sub": self.map_sub.get(), "erode": self._map_erode(),
                     "smooth": self.map_smooth.get().strip()},
             "pair": bool(self.pair_var.get()),
+            "rough": self.rough_opts(),
         }
         return AH.jsonable(snap)
 
@@ -1929,6 +2221,15 @@ class AfmPage:
             self.map_erode.set(int(mp["erode"]))
         if mp.get("smooth") is not None:
             self.map_smooth.set(str(mp["smooth"]))
+        ro = snap.get("rough") or {}
+        if ro.get("region") in ROUGH_REGIONS:
+            self.rough_region.set(ro["region"])
+        if ro.get("method") in dict(GRAIN_METHODS):
+            self.grain_method.set(dict(GRAIN_METHODS)[ro["method"]])
+        for var, key, conv in ((self.grain_split, "split", bool), (self.grain_pits, "pits", bool),
+                               (self.grain_min, "min_px", int), (self.grain_thr, "thr", str)):
+            if ro.get(key) is not None:
+                var.set(conv(ro[key]))
         self._suggest = None
         self._sel_box = None
         self.sug_frame.pack_forget()
@@ -1958,6 +2259,9 @@ class AfmPage:
             err = float(res["boxes"]["s_h"])
         elif "map" in res and res["map"].get("ok"):
             err = float(res["map"]["std"])
+        elif "grains" in res and (res.get("rough") or {}).get("n"):
+            g = res["grains"]
+            return float(res["rough"]["Sq"]), None, f"粗糙度 Sq（{g.get('n', 0)} 個{'凹洞' if g.get('pits') else '顆粒'}）"
         return t, err, how
 
     def save_record(self, note=None, quiet=False):
@@ -2081,11 +2385,26 @@ class AfmPage:
         if self.img is None:
             self.app.status("先選一個 AFM 檔", "warn")
             return None
-        path = path or os.path.join(self._out_dir(), self._base() + "_profile.csv")
+        path = path or os.path.join(self._out_dir(), self._base() + ("_粗糙度.csv" if "grains" in (self.result or {})
+                                                                      else "_profile.csv"))
         with open(path, "w", encoding="utf-8-sig", newline="") as f:
             w = csv.writer(f)
             prof = self.result.get("profile")
-            if prof is not None:
+            g = self.result.get("grains")
+            if g is not None:
+                ro = self.result.get("rough") or {}
+                w.writerow(["粗糙度（ISO 25178，扣掉範圍內的平面）", f"單位 {self.img.unit}"])
+                for k in ("Sa", "Sq", "Sp", "Sv", "Sz", "Ssk", "Sku"):
+                    v = ro.get(k)
+                    w.writerow([k, "" if v is None or not np.isfinite(v) else f"{v:.5g}"])
+                w.writerow(["範圍面積 (µm²)", f"{ro.get('area', 0):.4g}"])
+                w.writerow([])
+                w.writerow(["#", "面積 (µm²)", "等效直徑 (µm)", f"最高 ({self.img.unit})", f"平均高度 ({self.img.unit})",
+                            "中心 x (µm)", "中心 y (µm)", "pixel 數"])
+                for it in g.get("items") or []:
+                    w.writerow([it["i"], f"{it['area']:.5g}", f"{it['diam']:.4g}", f"{it['hmax']:.4g}", f"{it['hmean']:.4g}",
+                                f"{(it['c'] + 0.5) * self.img.dx:.4f}", f"{(it['r'] + 0.5) * self.img.dy:.4f}", it["px"]])
+            elif prof is not None:
                 w.writerow([f"距離 (µm)", f"高度 ({self.img.unit})"])
                 for d, v in zip(*prof):
                     w.writerow([f"{d:.5f}", f"{v:.4f}"])

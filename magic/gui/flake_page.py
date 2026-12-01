@@ -535,8 +535,8 @@ class FlakePage:
         cv.bind("<BackSpace>", lambda e: self._backspace())
         cv.bind("<Delete>", lambda e: self.delete_selected())
         for mod in (("Control", "Command") if sys.platform == "darwin" else ("Control",)):
-            cv.bind(f"<{mod}-z>", lambda e: self.undo())
-            cv.bind(f"<{mod}-y>", lambda e: self.redo())
+            cv.bind(f"<{mod}-z>", lambda e: (self.undo(), "break")[1])     # break：不要再被整個視窗的 Ctrl+Z 做一次
+            cv.bind(f"<{mod}-y>", lambda e: (self.redo(), "break")[1])
         for k, (dx, dy) in (("Left", (-1, 0)), ("Right", (1, 0)), ("Up", (0, 1)), ("Down", (0, -1))):
             cv.bind(f"<{k}>", lambda e, dx=dx, dy=dy: self.nudge(dx, dy, 1.0))
             cv.bind(f"<Shift-{k}>", lambda e, dx=dx, dy=dy: self.nudge(dx, dy, 0.1))

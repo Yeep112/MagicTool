@@ -16,7 +16,9 @@ from ..core.plotstyle import PLOT_CYCLE
 from . import theme as T
 from .figure_panel import FigurePanel
 from .params_panel import ParamPanel
-from .widgets import set_if_changed, FeatureList, Paned, ScrollFrame, WrapRow
+from .widgets import set_if_changed, fit_label, FeatureList, Paned, ScrollFrame, WrapRow
+
+LIVE_MS = 4000             # 量測中即時看：多久看一次選的檔案有沒有變長
 
 
 class Cancelled(Exception):
@@ -40,6 +42,10 @@ class Page:
         self._columns = ()
         self.last = None
         self.busy = None
+        self._start = None                    # 沒有資料時的「開始」卡片
+        self._live_job = None
+        self._live_sig = None
+        self._live_busy = False
         self._build()
 
     # ================================================================== 版面
@@ -81,9 +87,16 @@ class Page:
         ph.pack(fill="x", pady=(8, 0))
         self.p_icon = tk.Label(ph, text="", bg=T.CARD, fg=a["main"], font=T.font(12, "bold"))
         self.p_icon.pack(side="left", padx=(0, 6))
-        self.p_title = tk.Label(ph, text="參數", bg=T.CARD, fg=T.TEXT, font=T.font(11, "bold"))
-        self.p_title.pack(side="left")
         ttk.Button(ph, text="恢復預設", style=f"{key}.Small.TButton", command=self.reset_params).pack(side="right")
+        ub = self.undo_btn = ttk.Button(ph, text="↶", width=3, style=f"{key}.Small.TButton", command=self.undo)
+        ub._tip_text = "復原上一次改的參數（Ctrl+Z；Ctrl+Y 重做）"
+        ub.pack(side="right", padx=(0, 4))
+        self.tpl_btn = ttk.Button(ph, text="★ 範本", style=f"{key}.Small.TButton", command=self.template_menu)
+        self.tpl_btn._tip_text = "分析範本：把這個分析＋參數存起來，下次一鍵套用（整批跑也用得到）"
+        self.tpl_btn.pack(side="right", padx=(0, 4))
+        self.p_title = fit_label(tk.Label(ph, text="參數", bg=T.CARD, fg=T.TEXT, font=T.font(11, "bold"), anchor="w",
+                                          justify="left"), 8)
+        self.p_title.pack(side="left", fill="x", expand=True)
         self.p_help = tk.Label(bottom, text="", bg=T.CARD, fg=T.MUTED, font=T.font(8), anchor="w", justify="left",
                                wraplength=T.px(420))
         self.p_help.pack(fill="x", pady=(2, 4))
@@ -95,6 +108,14 @@ class Page:
         if key in ("PPMS", "SQUID"):
             bf.add(ttk.Button(bf, text="📌 寫到樣品", style=f"{key}.Ghost.TButton", command=self.write_to_sample),
                    compact="📌")
+        if self.inst.source == "files":
+            bt = self.batch_btn = bf.add(ttk.Button(bf, text="📚 整批…", style=f"{key}.Ghost.TButton",
+                                                    command=self.open_batch), compact="📚")
+            bt._tip_text = "同一個分析＋參數套到資料夾裡每個檔案，結果接成一張摘要表（每個檔案一列）"
+        self.live_var = tk.BooleanVar(value=bool(self.st.get("live", False)))
+        if key in ("PPMS", "SQUID"):
+            self.live_chk = bf.add(ttk.Checkbutton(bf, text="📡 即時更新", variable=self.live_var,
+                                                   style=f"{key}.TCheckbutton", command=self.toggle_live), side="right")
         self.auto_var = tk.BooleanVar(value=self.st.get("auto", True))
         bf.add(ttk.Checkbutton(bf, text="自動重畫", variable=self.auto_var, style=f"{key}.TCheckbutton",
                                command=lambda: self.remember(auto=bool(self.auto_var.get()))), side="right")
@@ -118,6 +139,7 @@ class Page:
         tools.save = self.app.save_state_soon
         tools.status = self.app.status
         self.right.redraw_request = self.redraw
+        self.right.method_cb = self.copy_method
         tools.title_raw = lambda: self.title_effective(raw=True)[0]
         tools.title_ctx = self.title_context
         self.right.title_api = self
@@ -187,6 +209,9 @@ class Page:
         if folder and os.path.isdir(folder):
             sel = [os.path.normpath(os.path.join(folder, n)) for n in self.st.get("selected", [])]
             self.data.set_folder(folder, select=sel)
+        self.update_start()
+        if self.live_var.get():
+            self._live_schedule(1500)
 
     def remember(self, **kw):
         self.st.update(kw)
@@ -197,7 +222,9 @@ class Page:
         panel = self.param_panels.get(a.name)
         if panel is None:
             saved = self.st["params"].get(a.name, {})
-            panel = ParamPanel(self.p_host, a, f"{self.key}.", lambda k, ok, a=a: self.on_param(a, k, ok), saved)
+            panel = ParamPanel(self.p_host, a, f"{self.key}.", lambda k, ok, a=a: self.on_param(a, k, ok), saved,
+                               adv_open=bool(self.st.get("adv_open", False)),
+                               on_adv=lambda v: self.remember(adv_open=bool(v)))
             panel.grid(row=0, column=0, sticky="nsew")
             if self._columns:
                 panel.set_columns(self._columns)
@@ -239,6 +266,7 @@ class Page:
             self.panel().reset()
 
     def on_selection(self):
+        self._live_sig = None                     # 選的檔案換了：即時更新從現在的大小開始比
         if self.inst.source == "files":
             folder = self.data.folder
             sel = [os.path.relpath(p, folder) if folder else os.path.basename(p) for p in self.data.selected_paths()]
@@ -280,6 +308,10 @@ class Page:
         src = self._sources()
         if src is None or (hasattr(src, "__len__") and len(src) == 0):
             self.set_busy(None)
+            if self.update_start():
+                self.right.message("", "")           # 開始卡片蓋在圖區上：後面不要再有字
+                self.right.set_header(a.name, a.help.split("。")[0], n="")
+                return
             if self.inst.source == "records":
                 self.right.message("還沒有紀錄", "按中間的「＋ 新增紀錄」，或在 ⚙ 設定 → 蝕刻紀錄 指定 CSV")
             else:
@@ -287,6 +319,8 @@ class Page:
             self.right.set_header(a.name, a.help.split("。")[0], n="")
             return
         n = len(src)
+        if self._start is not None:
+            self._start.hide()
         self.set_busy((0, n, "讀取資料"))
         records = self.inst.source == "records"
         key = self.key
@@ -510,7 +544,14 @@ class Page:
                                                      ("SVG", "*.svg")])
         if not fp:
             return
-        self.right.fig.savefig(fp, dpi=int(self.app.settings.get("dpi", 200)), bbox_inches="tight")
+        from .. import __version__
+        from ..core import method as MT
+        last = self.last
+        md = MT.figure_metadata(self.key, last["analysis"].name, self._param_texts(last), __version__,
+                                [it.path for it in last["items"]] if self.inst.source == "files" else [],
+                                os.path.splitext(fp)[1])
+        self.right.fig.savefig(fp, dpi=int(self.app.settings.get("dpi", 200)), bbox_inches="tight",
+                               **({"metadata": md} if md else {}))
         self.app.status(f"已存圖：{fp}", "ok", open_path=os.path.dirname(fp))
 
     def export(self):
@@ -541,4 +582,218 @@ class Page:
             self.app.log(traceback.format_exc())
             self.app.status(f"匯出失敗：{e}", "error")
             return
-        self.app.status(f"已匯出：{out}", "ok", open_path=str(out))
+        try:
+            import json
+            from ..core import method as MT
+            srcs = json.loads((out / "result.json").read_text(encoding="utf-8")).get("sources", sources)
+            labels = {q.key: q.label for q in last["analysis"].params}
+            (out / "方法.txt").write_text(MT.method_text(self.key, last["analysis"].name, texts, __version__, srcs, labels),
+                                         encoding="utf-8")
+        except Exception:
+            self.app.log(traceback.format_exc())
+        self.app.status(f"已匯出：{out}（含方法.txt）", "ok", open_path=str(out))
+
+    # ================================================================== 處理方法
+    def _param_texts(self, last):
+        texts = self.panel().texts() if self.current is last["analysis"] else {}
+        return dict(texts or last["params"])
+
+    def method_text(self):
+        """這次分析的方法敘述（📋 複製方法）。"""
+        if self.last is None:
+            return ""
+        from .. import __version__
+        from ..core import method as MT
+        last = self.last
+        labels = {q.key: q.label for q in last["analysis"].params}
+        srcs = [it.path for it in last["items"]] if self.inst.source == "files" else \
+            [{"name": os.path.basename(str(last["items"][0].path)) + f"（{len(last['items'][0].data.df)} 筆紀錄）"}]
+        return MT.method_text(self.key, last["analysis"].name, self._param_texts(last), __version__, srcs, labels)
+
+    def copy_method(self):
+        txt = self.method_text()
+        if not txt:
+            self.app.status("還沒有結果（先繪圖）", "warn")
+            return None
+        self.app.root.clipboard_clear()
+        self.app.root.clipboard_append(txt)
+        self.app.status("已複製處理方法（英文一段可以直接貼進論文；下面附參數、檔案、版本）", "ok")
+        return txt
+
+    # ================================================================== 復原
+    def undo(self, redo=False):
+        if not self.current:
+            return False
+        panel = self.panel()
+        changed = panel.redo() if redo else panel.undo()
+        if changed is None:
+            self.app.status("沒有可以重做的參數" if redo else "沒有可以復原的參數", "warn")
+            return False
+        what = "、".join(f"「{x}」" for x in changed[:3]) + ("…" if len(changed) > 3 else "")
+        self.app.status(f"{'↷ 重做' if redo else '↶ 復原'}：{what or '參數'}", "ok")
+        return True
+
+    def redo(self):
+        return self.undo(redo=True)
+
+    # ================================================================== 分析範本
+    def templates(self):
+        t = self.app.state.setdefault("templates", {})
+        lst = t.get(self.key)
+        return [x for x in lst if isinstance(x, dict) and x.get("name")] if isinstance(lst, list) else []
+
+    def _set_templates(self, lst):
+        self.app.state.setdefault("templates", {})[self.key] = lst
+        self.app.save_state_soon()
+
+    def save_template(self, name=None):
+        from tkinter import simpledialog
+        from ..core import batch as B
+        if not self.current:
+            return None
+        if name is None:
+            name = simpledialog.askstring("存成分析範本", f"範本名稱（{self.current.name} ＋ 目前的參數）：",
+                                          initialvalue=self.current.name, parent=self.app.root)
+        if not name or not name.strip():
+            return None
+        tpl = B.make_template(name, self.current.name, self.panel().texts())
+        self._set_templates(B.upsert_template(self.templates(), tpl))
+        self.app.status(f"已存範本「{tpl['name']}」：在「★ 範本」裡一鍵套用", "ok")
+        return tpl
+
+    def apply_template(self, name):
+        tpl = next((t for t in self.templates() if t["name"] == name), None)
+        if tpl is None:
+            return False
+        if tpl.get("analysis") != (self.current.name if self.current else None):
+            if not any(a.name == tpl.get("analysis") for a in self.analyses):
+                self.app.status(f"範本「{name}」的分析「{tpl.get('analysis')}」不在這一頁", "error")
+                return False
+            self.features.select(tpl["analysis"])
+            self.select_analysis(tpl["analysis"])
+        changed = self.panel().set_texts(tpl.get("params") or {})
+        self.app.status(f"已套用範本「{name}」" + ("" if changed else "（參數本來就一樣）") + "；Ctrl+Z 可以退回", "ok")
+        if self.auto_var.get():
+            self.schedule_plot(0)
+        return True
+
+    def delete_template(self, name):
+        self._set_templates([t for t in self.templates() if t["name"] != name])
+        self.app.status(f"已刪除範本「{name}」", "ok")
+
+    def template_menu(self):
+        old = getattr(self, "_tpl_m", None)
+        if old is not None:
+            try:
+                old.destroy()                       # 上一次的選單（每次重建：範本清單可能變了）
+            except tk.TclError:
+                pass
+        m = self._tpl_m = self._template_menu()
+        b = self.tpl_btn
+        try:
+            m.tk_popup(b.winfo_rootx(), b.winfo_rooty() + b.winfo_height())
+        finally:
+            m.grab_release()
+        return m
+
+    def _template_menu(self):
+        """「★ 範本」的選單（自我測試直接看內容：Windows 的 tk_popup 會停住等人按）。"""
+        m = tk.Menu(self.app.root, tearoff=0)
+        m.add_command(label="＋ 存成範本（目前的分析＋參數）…", command=self.save_template)
+        tpls = self.templates()
+        if tpls:
+            m.add_separator()
+            for t in tpls:
+                m.add_command(label=f"套用：{t['name']}　（{t.get('analysis', '')}）",
+                              command=lambda n=t["name"]: self.apply_template(n))
+            dm = tk.Menu(m, tearoff=0)
+            for t in tpls:
+                dm.add_command(label=t["name"], command=lambda n=t["name"]: self.delete_template(n))
+            m.add_separator()
+            m.add_cascade(label="刪除範本", menu=dm)
+        return m
+
+    # ================================================================== 整批
+    def open_batch(self):
+        if self.inst.source != "files" or not self.current:
+            return None
+        if not self.data.files:
+            self.app.status("先選資料夾（或用範例資料），再整批跑", "warn")
+            return None
+        from .batch_dialog import BatchDialog
+        win = getattr(self, "_batch", None)
+        if win is not None and win.winfo_exists():
+            if getattr(win, "running", False):
+                win.lift()
+                return win
+            win.destroy()
+        self._batch = BatchDialog(self)
+        return self._batch
+
+    # ================================================================== 開始卡片
+    def update_start(self):
+        """沒有資料夾時，圖區放「開始」卡片（選資料夾、範例、最近開過的、可以讀什麼）。回傳有沒有顯示。"""
+        if self.inst.source != "files":
+            return False
+        if self.data.folder or self.data.files:
+            if self._start is not None:
+                self._start.hide()
+            return False
+        if self._start is None:
+            from .start_card import StartCard
+            self._start = StartCard(self.right.host, self.app, self.key, lambda p: self.data.set_folder(p),
+                                    self.data.pick_folder, self.app.open_demo,
+                                    title=f"開始：{self.inst.title}（{self.inst.sub}）")
+        if not self._start.shown:
+            self._start.show()
+        return True
+
+    # ================================================================== 量測中即時看
+    def toggle_live(self):
+        on = bool(self.live_var.get())
+        self.remember(live=on)
+        self._live_sig = None
+        if on:
+            self._live_schedule(300)
+            self.app.status(f"📡 即時更新：選的檔案有新的資料就自動重畫（每 {LIVE_MS // 1000} 秒看一次）", "ok")
+        else:
+            self.app.status("📡 即時更新已關閉", "ok")
+
+    def _live_schedule(self, ms=LIVE_MS):
+        if self._live_job is None and not self.app.dead:
+            self._live_job = self.app.root.after(ms, self._live_tick)
+
+    def _live_tick(self):
+        self._live_job = None
+        if self.app.dead or not self.live_var.get():
+            return
+        paths = self.data.selected_paths() if self.app.current is self else []
+        if paths and not self._live_busy:
+            self._live_busy = True
+
+            def work():
+                sig = []
+                for p in paths:                          # 網路磁碟可能慢：在背景看
+                    try:
+                        st = os.stat(p)
+                        sig.append((p, st.st_size, st.st_mtime_ns))
+                    except OSError:
+                        sig.append((p, None, None))
+                self.app.post(("call", lambda: self._live_result(tuple(sorted(sig)))))
+            self.app.submit(work)
+        self._live_schedule()
+
+    def _live_result(self, sig):
+        self._live_busy = False
+        old, self._live_sig = self._live_sig, sig
+        if old is None or sig == old or [x[0] for x in old] != [x[0] for x in sig]:
+            return []
+        grown = [os.path.basename(a[0]) for a, b in zip(old, sig) if a[1:] != b[1:]]
+        if not grown:
+            return []
+        if self.busy is not None or self.app.current is not self:
+            self._live_sig = old                    # 現在正在畫（或不在這一頁）：下一次再看，不要漏掉最後一段
+            return []
+        self.schedule_plot(0)
+        self.app.status(f"📡 {'、'.join(grown[:2])}{' 等' if len(grown) > 2 else ''} 有新的資料，已重畫", "ok")
+        return grown

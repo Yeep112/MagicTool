@@ -241,6 +241,10 @@ class App:
             root.bind(f"<{mod}-e>", lambda e: self._shortcut("匯出結果"))
             root.bind(f"<{mod}-k>", lambda e: self.open_finder())
         root.bind("<F1>", lambda e: self.open_finder())
+        for mod in mods:                                   # 復原 / 重做：交給現在這一頁（參數、AFM 的線和框、Flake 的設計）
+            root.bind(f"<{mod}-z>", lambda e: self.undo_key(e))
+            root.bind(f"<{mod}-y>", lambda e: self.undo_key(e, redo=True))
+            root.bind(f"<{mod}-Z>", lambda e: self.undo_key(e, redo=True))       # Ctrl+Shift+Z
         for i, k in enumerate(INSTRUMENTS, 1):
             for mod in mods:
                 root.bind(f"<{mod}-Key-{i}>", lambda e, k=k: self.segment.select(k))
@@ -264,6 +268,22 @@ class App:
         from .stallwatch import StallWatch               # 卡頓紀錄（畫面停住超過 1 秒 → logs/stall.log）
         self.stallwatch = StallWatch(root, S.log_dir() / "stall.log", page=lambda: self.state.get("instrument", ""),
                                      version=__version__)
+
+    def undo_key(self, e=None, redo=False):
+        """Ctrl+Z / Ctrl+Y：現在這一頁的復原、重做。打字框（文字區）自己的復原優先。"""
+        try:
+            w = self.root.focus_get()
+            if w is not None and w.winfo_class() == "Text" and str(w.cget("state")) != "disabled":
+                return None
+        except (tk.TclError, KeyError):
+            pass
+        page = self.current
+        fn = getattr(page, "redo" if redo else "undo", None)
+        if not callable(fn):
+            self.status("這一頁沒有可以復原的", "warn")
+            return "break"
+        fn()
+        return "break"
 
     # ================================================================== 提示：搜尋、導覽、提示列
     def open_finder(self, new=False):

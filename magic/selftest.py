@@ -1162,6 +1162,7 @@ def run_gui(rep, timeout=90):
         _gui_help_nav(app, root, pump)
         _gui_recent(app, root, pump)
         _gui_card_tours(app, root, pump)
+        _gui_v0140(app, root, pump)
         _gui_hidpi(app, root, pump)
         _gui_cjk_wrap(app, root, pump)
         _gui_fail_shot(app, root, pump)
@@ -1558,7 +1559,7 @@ def _gui_layout(app, root, pump):
                 from .gui import afm_page as _AP
                 app.segment.select("AFM")
                 root.update()
-                for mode in ("boxes", "map", "rect"):
+                for mode in ("boxes", "map", "rect", "rough"):
                     ap.meas_var.set(mode)
                     ap._meas_changed()
                     if mode == "boxes":
@@ -2519,6 +2520,269 @@ def _gui_card_tours(app, root, pump):
             root.update()
     assert not bad, f"這些導覽步驟找不到要指的地方（{len(bad)} / {n}）：\n" + "\n".join(bad)
     assert app._tour is None
+
+
+def _gui_v0140(app, root, pump):
+    """v0.14.0：開始卡片、參數「進階設定」＋復原（Ctrl+Z）、分析範本、處理方法、整批、即時更新；
+    AFM：粗糙度 / 顆粒、結果固定在上面、校正收起來、線的復原。"""
+    import glob
+    import json as _json
+    import shutil
+    import numpy as np
+    from . import __version__
+    from .gui import recent
+    from .gui.app import min_window
+    app.segment.select("PPMS")
+    root.update()
+    pp = app.pages["PPMS"]
+    pump(lambda: pp.busy is None, 15)
+    a = next(x for x in pp.analyses if x.name == "R–T 與 Tc")
+    pp.features.select(a.name)
+    root.update()
+    assert pp.current is a
+
+    def plot_now(what):
+        if not pp.data.selected_paths():
+            kids = pp.data.tree.get_children()
+            pp.data.tree.selection_set([i for i in kids if _wanted("PPMS", a, pp.data.tree.set(i, "name"))][:2]
+                                       or list(kids)[:1])
+        pump(lambda: pp.busy is None, 15)
+        g0 = pp.gen
+        pp.plot()
+        assert pump(lambda: pp.gen > g0 and pp.busy is None and pp.last is not None and pp.last["analysis"] is a, 30), \
+            f"{what}：沒有畫完（{pp.right.text.get('1.0', 'end').strip()[:200]}）"
+    plot_now("R–T 與 Tc")
+
+    # ---- 開始卡片：有資料夾就不顯示；沒有資料夾時放在圖區，最小視窗也放得下、按鈕都有說明
+    assert pp.update_start() is False and (pp._start is None or not pp._start.shown), "已經有資料夾了：開始卡片不要蓋住圖"
+    old = (pp.data.folder, pp.data.files)
+    geo = root.geometry()
+    try:
+        pp.data.folder, pp.data.files = "", []
+        assert pp.update_start() and pp._start.shown, "沒有資料夾時要顯示開始卡片"
+        card = pp._start
+        root.update()
+        assert card.winfo_ismapped() and card.pick_btn.winfo_ismapped() and card.demo_btn.winfo_ismapped()
+        assert getattr(card.pick_btn, "_file_hint", None), "開始卡片的「📂 選資料夾」要接上「可以讀什麼」的說明"
+        _missing_tips(card, "開始卡片")
+        mw, mh = min_window(root.winfo_screenwidth(), root.winfo_screenheight())
+        for g in (f"{mw}x{mh}", geo):
+            root.geometry(g)
+            pump(lambda: False, 0.4)
+            host = card.host
+            hx, hy, hw, hh = host.winfo_rootx(), host.winfo_rooty(), host.winfo_width(), host.winfo_height()
+            cx, cy, cw, ch = card.winfo_rootx(), card.winfo_rooty(), card.winfo_width(), card.winfo_height()
+            assert hx - 2 <= cx and cx + cw <= hx + hw + 2 and hy - 2 <= cy and cy + ch <= hy + hh + 2, \
+                f"開始卡片超出圖區（{g}：卡片 {cx},{cy} {cw}×{ch}，圖區 {hx},{hy} {hw}×{hh}）"
+            _LAYOUT_EXTRA.extend(_layout_audit(card, f"PPMS 開始卡片（{g}）"))
+    finally:
+        pp.data.folder, pp.data.files = old
+        root.geometry(geo)
+        root.update()
+    assert pp.update_start() is False and not pp._start.shown, "選了資料夾，開始卡片要收起來"
+    ap = app.pages["AFM"]
+    assert ap.img is not None and ap.update_start() is False
+
+    # ---- 參數：「進階設定」收起來（記住）；格式錯的在收起來的地方會自己展開
+    pan = pp.panel()
+    assert pan.adv_keys and pan.adv_btn is not None, "R–T 與 Tc 的參數應該分「常用」和「進階設定」"
+    k_adv = pan.adv_keys[0]
+    pan.toggle_adv(False)
+    root.update()
+    assert not pan.widgets[k_adv].winfo_ismapped() and pan.adv_btn.cget("text").startswith("▸"), "進階設定沒有收起來"
+    assert pp.st.get("adv_open") is False
+    pan.toggle_adv(True)
+    root.update()
+    assert pan.widgets[k_adv].winfo_ismapped() and pp.st.get("adv_open") is True, "進階設定沒有展開"
+    pan.toggle_adv(False)
+    t0, m0 = pan.vars["T_range"].get(), pan.vars["method"].get()
+    m1 = next(c for c in pan.defs["method"].choices if c != m0)
+    try:
+        if "smooth" in pan.adv_keys:
+            s0 = pan.vars["smooth"].get()
+            pan.vars["smooth"].set("abc")
+            root.update()
+            assert pan.adv_open and pan.widgets["smooth"].winfo_ismapped(), "格式錯的參數在「進階設定」裡：要自己展開"
+            assert "項改過" in pan.adv_btn.cget("text"), pan.adv_btn.cget("text")
+            assert pp.undo() and pan.vars["smooth"].get() == s0
+            pan.toggle_adv(False)
+        # ---- 復原（Ctrl+Z）／重做（Ctrl+Y）：每次改參數都記下來，連續打字算一次
+        pan._last_key = None
+        pan.vars["T_range"].set("3, 11")
+        pan.vars["method"].set(m1)
+        assert pp.undo() and pan.vars["method"].get() == m0 and pan.vars["T_range"].get() == "3, 11", "復原要先退回最後改的"
+        root.focus_set()
+        root.update()
+        assert app.undo_key() == "break" and pan.vars["T_range"].get() == t0, "Ctrl+Z 要退回上一次的參數"
+        assert app.undo_key(redo=True) == "break" and pan.vars["T_range"].get() == "3, 11", "Ctrl+Y 要重做"
+        assert pp.redo() and pan.vars["method"].get() == m1
+        assert pp.redo() is False, "沒有可以重做的時候要說一聲"
+        pan.vars["T_range"].set("3, 1")
+        pan.vars["T_range"].set("3, 12")                       # 同一格連續打字：復原一次就退回
+        assert pp.undo() and pan.vars["T_range"].get() == "3, 11", pan.vars["T_range"].get()
+        assert any(root.bind(f"<{m}-z>") for m in ("Control", "Command")), "Ctrl+Z 沒有接上"
+        assert getattr(pp, "undo_btn", None) is not None and pp.undo_btn.winfo_ismapped(), "上面要有「↶」按鈕"
+
+        # ---- 分析範本：存起來、從別的分析一鍵套用（換分析＋放參數）、可以復原、刪除
+        saved_tpl = _json.loads(_json.dumps(app.state.get("templates", {}).get("PPMS", [])))
+        try:
+            pan.set_texts({"T_range": "2.5, 11.5", "method": m0})
+            tpl = pp.save_template("自我測試範本")
+            assert tpl and tpl["analysis"] == a.name and tpl["params"]["T_range"] == "2.5, 11.5", tpl
+            pan.set_texts({"T_range": t0})
+            other = next(x for x in pp.analyses if x is not a)
+            pp.features.select(other.name)
+            root.update()
+            assert pp.current is other
+            assert pp.apply_template("自我測試範本"), "範本沒有套用"
+            assert pp.current is a and pp.panel().vars["T_range"].get() == "2.5, 11.5", "套用範本要換到範本的分析、放進參數"
+            assert pp.undo() and pp.panel().vars["T_range"].get() == t0, "套用範本要能 Ctrl+Z 退回"
+            m = pp._template_menu()
+            labs = [m.entrycget(i, "label") for i in range(int(m.index("end")) + 1) if m.type(i) == "command"]
+            m.destroy()
+            assert any("自我測試範本" in x for x in labs), labs
+            pp.delete_template("自我測試範本")
+            assert not any(t["name"] == "自我測試範本" for t in pp.templates())
+        finally:
+            app.state.setdefault("templates", {})["PPMS"] = saved_tpl
+    finally:
+        pp.panel().set_texts({"T_range": t0, "method": m0})
+        pump(lambda: pp.busy is None, 15)
+
+    # ---- 處理方法：複製（貼進論文）、匯出結果時附上 方法.txt
+    plot_now("處理方法")
+    txt = pp.method_text()
+    assert f"Magic Tool v{__version__}" in txt and a.name in txt, txt[:300]
+    assert pp.copy_method() == txt
+    t_exp = time.time() - 2
+    pp.export()
+    news = [f for f in glob.glob(os.path.join(app.settings["output_root"], "PPMS", "*", "方法.txt"))
+            if os.path.getmtime(f) >= t_exp]
+    assert news, "匯出結果要附上 方法.txt"
+    body = open(news[0], encoding="utf-8").read()
+    lab_t = next(q.label for q in a.params if q.key == "T_range")
+    assert f"Magic Tool v{__version__}" in body and f"{lab_t}：" in body and "資料檔：" in body, body[:400]
+
+    # ---- 整批：同一組參數跑資料夾裡每個檔案 → 摘要表、方法.txt、每個檔案的圖
+    dlg = pp.open_batch()
+    assert dlg is not None, "「📚 整批…」沒有打開"
+    try:
+        _audit_window(dlg, "整批跑")
+        dlg.scope.set("all")
+        dlg.figs.set(True)
+        assert len(dlg.all_paths) >= 2, dlg.all_paths
+        assert dlg.start()
+        assert pump(lambda: dlg.result is not None, 120), f"整批沒有跑完（{dlg.msg.cget('text')}）"
+        r = dlg.result
+        assert not r.get("error"), r.get("error")
+        assert r["n_ok"] >= 1 and len(dlg.tree.get_children()) >= 1, dlg.msg.cget("text")
+        for f in ("summary.csv", "方法.txt", "batch.json"):
+            assert os.path.isfile(os.path.join(str(r["out"]), f)), f"整批的資料夾裡沒有 {f}"
+        assert glob.glob(os.path.join(str(r["out"]), "figures", "*")), "整批要存每個檔案的圖"
+        assert str(dlg.open_btn.cget("state")) == "normal"
+        _audit_window(dlg, "整批跑（跑完）")
+    finally:
+        dlg.close()
+        root.update()
+
+    # ---- 即時更新：選的檔案變大（量測中）→ 自動重畫
+    tmp = tempfile.mkdtemp(prefix="magic_live_")
+    src = next(f["path"] for f in pp.data.files if f["path"].lower().endswith(".dat"))
+    dst = os.path.join(tmp, os.path.basename(src))
+    shutil.copyfile(src, dst)
+    old_folder = pp.data.folder
+    saved_recent = list(recent.items(app, "PPMS"))
+    try:
+        pp.data.set_folder(tmp, select=[os.path.normpath(dst)])
+        assert pump(lambda: pp.data.selected_paths() == [os.path.normpath(dst)], 10), "即時更新：檔案沒有選到"
+        plot_now("即時更新（開始）")
+        pp.live_var.set(True)
+        pp.toggle_live()
+        assert pump(lambda: pp._live_sig is not None, 10), "即時更新：沒有開始看檔案大小"
+        with open(dst, "rb") as f:
+            lines = f.read().rstrip(b"\r\n").splitlines()
+        with open(dst, "ab") as f:
+            f.write(b"\n" + lines[-1] + b"\n")              # 量測中：多一筆資料
+        g0, size = pp.gen, os.path.getsize(dst)
+        ok = False
+        for _ in range(3):                                   # 剛好在畫圖時：下一次再看（不會漏掉）
+            pump(lambda: pp.busy is None and not pp._live_busy, 10)
+            if pp._live_job is not None:
+                root.after_cancel(pp._live_job)
+                pp._live_job = None
+            pp._live_tick()
+            if pump(lambda: pp.gen > g0 and pp.busy is None and pp._live_sig[0][1] == size, 8):
+                ok = True
+                break
+        assert ok, "即時更新：檔案變大了，沒有自動重畫"
+        assert pp._live_result(pp._live_sig) == [], "檔案沒有變：不要重畫"
+    finally:
+        pp.live_var.set(False)
+        pp.toggle_live()
+        if pp._live_job is not None:
+            root.after_cancel(pp._live_job)
+            pp._live_job = None
+        app.state.setdefault("recent", {})["PPMS"] = saved_recent
+        if old_folder and os.path.isdir(old_folder):
+            pp.data.set_folder(old_folder, select=None)
+            pump(lambda: len(pp.data.files) > 1, 10)
+        pump(lambda: pp.busy is None, 15)
+
+    # ---- AFM：結果固定在上面（不會被捲走）、校正收起來只留摘要、粗糙度 / 顆粒、線的復原
+    app.segment.select("AFM")
+    root.update()
+    pg = app.pages["AFM"]
+    assert pg.img is not None and pg.z is not None
+    assert pg.pin.winfo_ismapped() and pg.res_box.winfo_ismapped() and not _in_scroll(pg.res_big), \
+        "AFM 的結果要固定在上面（不在捲動區裡）"
+    m_old, calib_old = pg.meas_var.get(), bool(pg.calib_body.winfo_ismapped())
+    try:
+        pg.toggle_calib(False)
+        root.update()
+        assert not pg.calib_body.winfo_ismapped() and pg.log_lab.winfo_ismapped() and pg.log_lab.cget("text").strip(), \
+            "校正收起來時要留一行摘要"
+        assert pg.calib_btn.cget("text").startswith("▸") and pg.st.get("calib_open") is False
+        pg.toggle_calib(True)
+        root.update()
+        assert pg.calib_body.winfo_ismapped() and pg.st.get("calib_open") is True
+        pg.meas_var.set("rough")
+        pg._meas_changed()
+        root.update()
+        res = pg.result
+        assert "rough" in res and "grains" in res, list(res)
+        sq = res["rough"]["Sq"]
+        assert np.isfinite(sq) and sq > 0, sq
+        assert res["grains"]["ok"] and res["grains"]["n"] >= 1, res["grains"].get("reason")
+        big = pg.res_big.cget("text")
+        assert "Sq" in big and "顆粒" in big, big
+        if pg.res_more.winfo_ismapped():
+            pg.toggle_result()
+            root.update()
+            assert pg.res_small.winfo_ismapped() and not pg.res_brief.winfo_ismapped(), "按「全部」要看到全部的結果"
+            pg.toggle_result()
+            root.update()
+            assert pg.res_brief.winfo_ismapped() and not pg.res_small.winfo_ismapped()
+        csvp = pg.export_csv(os.path.join(tmp, "rough.csv"))
+        ctext = open(csvp, encoding="utf-8-sig").read()
+        assert "Sq" in ctext and "等效直徑" in ctext, ctext[:200]
+        pg.meas_var.set("line")
+        pg._meas_changed()
+        root.update()
+        (c0, r0), (c1, r1) = l0 = pg.line
+        pg.set_line(((c0 + 5, r0 + 3), (c1 - 4, r1)))
+        l1 = pg.line
+        assert l1 != l0
+        assert pg.undo() and pg.line == l0, "AFM：復原要退回上一條線"
+        assert pg.redo() and pg.line == l1, "AFM：重做"
+        root.focus_set()
+        root.update()
+        assert app.undo_key() == "break" and pg.line == l0, "AFM：Ctrl+Z 要退回上一條線"
+    finally:
+        pg.toggle_calib(calib_old)
+        if pg.meas_var.get() != m_old:
+            pg.meas_var.set(m_old)
+            pg._meas_changed()
+        root.update()
 
 
 def _gui_recent(app, root, pump):

@@ -196,6 +196,11 @@ class FigurePanel(tk.Frame):
         th.pack(fill="x", pady=(6, 2))
         tk.Label(th, text="≡ 文字結果", bg=T.CARD, fg=T.MUTED, font=T.font(9, "bold")).pack(side="left")
         ttk.Button(th, text="複製", style=f"{key}.Small.TButton", command=self.copy_text).pack(side="right")
+        self.method_cb = None                 # 頁面給：複製這次的處理方法（可以貼進論文）
+        self.method_btn = ttk.Button(th, text="📋 複製方法", style=f"{key}.Small.TButton",
+                                     command=lambda: self.method_cb and self.method_cb())
+        self.method_btn._tip_text = "複製這次分析的方法敘述（英文一段可以直接貼進論文，下面附參數、檔案、軟體版本）"
+        self.method_btn.pack(side="right", padx=(0, 4))
         tf = tk.Frame(txtf, bg=T.CARD)
         tf.pack(fill="both", expand=True)
         self.text = tk.Text(tf, height=6, font=(T.MONO_FAMILY, 10), wrap="none", bg=T.TEXT_BG, fg=T.TEXT, bd=0,

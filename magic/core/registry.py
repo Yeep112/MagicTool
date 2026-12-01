@@ -63,6 +63,11 @@ register_instrument(Instrument("Etching", "Etching", "蝕刻速率紀錄", "reco
                                "#ea580c", "magic.etching", "AFM 量到的高度 → 蝕刻速率"))
 
 
+# 參數面板裡預設收在「進階設定」的參數（分析檔可以用 P(..., adv=True / False) 自己決定）
+ADV_KEYS = {"segments", "x_unit", "y_unit", "normal_range", "sc_range", "smooth", "points", "degree", "exclude",
+            "lam", "p", "legacy", "legacy_win", "hBN_win", "D_win", "offset", "weighted", "origin"}
+
+
 @dataclass
 class P:
     """一個參數。kind 沒寫時依 default 的型別判斷：
@@ -77,8 +82,11 @@ class P:
     choices: list | None = None
     tip: str = ""
     kind: str | None = None
+    adv: bool | None = None             # True = 放在「進階設定」（平常收起來）；None = 依 ADV_KEYS
 
     def __post_init__(self):
+        if self.adv is None:
+            self.adv = self.key in ADV_KEYS
         if self.kind is None:
             if self.choices:
                 self.kind = "choice"
