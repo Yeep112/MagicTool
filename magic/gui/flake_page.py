@@ -12,7 +12,7 @@ import sys
 import threading
 import time
 import tkinter as tk
-from tkinter import filedialog, messagebox, ttk
+from tkinter import messagebox, ttk
 
 import numpy as np
 
@@ -25,6 +25,7 @@ from ..layout import project as P
 from ..layout import router as R
 from ..layout.affine import Affine, worst
 from ..layout.layers import ROLES, LayerTable
+from . import filehints as FH
 from . import theme as T
 from .flake_canvas import LayoutCanvas, lighten
 from .help_cards import help_button
@@ -186,7 +187,8 @@ class FlakePage:
         fr = WrapRow(p, bg=T.CARD, padx=4)
         fr.pack(fill="x")
         fr.add(ttk.Button(fr, text="＋ 新設計", style=f"{KEY}.Small.TButton", command=self.new_design))
-        fr.add(ttk.Button(fr, text="📂 開啟", style=f"{KEY}.Small.TButton", command=self.open_design_dialog))
+        fr.add(FH.attach(ttk.Button(fr, text="📂 開啟", style=f"{KEY}.Small.TButton", command=self.open_design_dialog),
+                         "flake_design"))
         fr.add(ttk.Button(fr, text="💾 存檔", style=f"{KEY}.Small.TButton", command=self.save_design))
         # 步驟
         sb = tk.Frame(p, bg=T.CARD)
@@ -243,7 +245,8 @@ class FlakePage:
         self.tpl_lab.pack(fill="x")
         r = WrapRow(f, bg=T.CARD, padx=4)
         r.pack(fill="x", pady=(4, 0))
-        r.add(ttk.Button(r, text="選範本檔（DXF / GDS）", style=f"{KEY}.Ghost.TButton", command=self.pick_template))
+        r.add(FH.attach(ttk.Button(r, text="選範本檔（DXF / GDS）", style=f"{KEY}.Ghost.TButton",
+                                   command=self.pick_template), "flake_template"))
         self.tpl_layers_var = tk.StringVar(value="1/1")
         self._hint(f, "範本用哪些圖層（逗號分開，預設 1/1 = marker、pad、外圍引線）：")
         e = ttk.Entry(f, textvariable=self.tpl_layers_var)
@@ -289,7 +292,8 @@ class FlakePage:
         self._sec(f, "OM 照片", 4)
         r = WrapRow(f, bg=T.CARD, padx=4)
         r.pack(fill="x")
-        r.add(ttk.Button(r, text="＋ 開啟照片", style=f"{KEY}.Ghost.TButton", command=self.add_photo_dialog))
+        r.add(FH.attach(ttk.Button(r, text="＋ 開啟照片", style=f"{KEY}.Ghost.TButton", command=self.add_photo_dialog),
+                        "om_photo"))
         r.add(ttk.Button(r, text="移除", style=f"{KEY}.Small.TButton", command=self.remove_photo))
         self.photo_var = tk.StringVar()
         self.photo_cb = ttk.Combobox(f, textvariable=self.photo_var, state="readonly")
@@ -403,7 +407,8 @@ class FlakePage:
         r5.add(ttk.Button(r5, text="刪除", style=f"{KEY}.Small.TButton", command=self.delete_selected))
         r5.add(ttk.Button(r5, text="刪除全部外面的", style=f"{KEY}.Small.TButton", command=self.delete_others))
         r5.add(ttk.Button(r5, text="▤ 圖層表…", style=f"{KEY}.Small.TButton", command=self.open_layers))
-        r5.add(ttk.Button(r5, text="讀 CSV…", style=f"{KEY}.Small.TButton", command=self.import_csv))
+        r5.add(FH.attach(ttk.Button(r5, text="讀 CSV…", style=f"{KEY}.Small.TButton", command=self.import_csv),
+                         "engauge_csv"))
 
     # ---- 4 電極
     def _panel_electrode(self, f):
@@ -461,7 +466,8 @@ class FlakePage:
         self.dest_cb.bind("<<ComboboxSelected>>", lambda e: self._dest_changed())
         r = WrapRow(f, bg=T.CARD, padx=4)
         r.pack(fill="x", pady=(4, 0))
-        r.add(ttk.Button(r, text="選資料夾…", style=f"{KEY}.Small.TButton", command=self.pick_dest))
+        r.add(FH.attach(ttk.Button(r, text="選資料夾…", style=f"{KEY}.Small.TButton", command=self.pick_dest),
+                        "export_dest", folder=True))
         self.dest_lab = fit_label(tk.Label(f, text="", bg=T.CHIP, fg=T.MUTED, font=T.font(8), anchor="w",
                                            justify="left", padx=6, pady=3), 14)
         self.dest_lab.pack(fill="x", pady=(4, 0))
@@ -635,8 +641,7 @@ class FlakePage:
         if self.dirty and not messagebox.askyesno("開啟設計檔", "目前的設計還沒存檔，要放棄嗎？", parent=self.app.root):
             return
         init = os.path.dirname(self.path) if self.path else (self._sample_dir() or "")
-        p = filedialog.askopenfilename(parent=self.app.root, title="開啟 flake 設計檔", initialdir=init or None,
-                                       filetypes=[("Flake 設計檔", "*" + P.EXT), ("JSON", "*.json")])
+        p = FH.ask_open("flake_design", self.app.root, "開啟 flake 設計檔", multiple=False, initialdir=init or None)
         if p:
             self.open_design(p)
             autosave.clear("flake")
@@ -797,8 +802,7 @@ class FlakePage:
 
     # ================================================================== 1 版圖
     def pick_template(self):
-        p = filedialog.askopenfilename(parent=self.app.root, title="選 marker 範本（例如 208a.dxf）",
-                                       filetypes=[("版圖", "*.dxf *.gds *.gds2 *.gdsii"), ("所有檔案", "*.*")])
+        p = FH.ask_open("flake_template", self.app.root, "選 marker 範本", multiple=False)
         if p:
             self.load_template(p)
 
@@ -807,7 +811,7 @@ class FlakePage:
             tpl = P.Template(path)
         except Exception as e:
             if not quiet:
-                messagebox.showerror("範本", f"讀不了這個檔：{e}", parent=self.app.root)
+                messagebox.showerror("範本", f"讀不了這個檔：{e}\n\n{FH.explain('flake_template')}", parent=self.app.root)
             raise
         self.tpl = tpl
         t = self.d["template"]
@@ -931,8 +935,7 @@ class FlakePage:
     # ================================================================== 2 對位
     def add_photo_dialog(self):
         init = self._sample_dir() or None
-        ps = filedialog.askopenfilenames(parent=self.app.root, title="開啟 OM 照片", initialdir=init,
-                                         filetypes=[("照片", "*.jpg *.jpeg *.png *.tif *.tiff *.bmp"), ("所有檔案", "*.*")])
+        ps = FH.ask_open("om_photo", self.app.root, "開啟 OM 照片", multiple=True, initialdir=init)
         self.add_photos(list(ps))
 
     def add_photos(self, paths):
@@ -953,7 +956,7 @@ class FlakePage:
     def _photos_read(self, out):
         for p, im in out:
             if isinstance(im, Exception):
-                self.app.status(f"開不了照片：{im}", "error")
+                self.app.status(f"開不了照片 {os.path.basename(p)}：{im}。{FH.explain('om_photo')}", "error")
                 continue
             self._keep_img(p, im)
             self.add_photo(p)
@@ -1404,12 +1407,15 @@ class FlakePage:
         self.changed()
 
     def import_csv(self):
-        ps = filedialog.askopenfilenames(parent=self.app.root, title="讀 Engauge 的 CSV（µm 座標）",
-                                         filetypes=[("CSV", "*.csv"), ("所有檔案", "*.*")])
-        n = 0
+        ps = FH.ask_open("engauge_csv", self.app.root, "讀 flake 輪廓的 CSV（µm 座標）", multiple=True)
+        n, bad = 0, []
         for p in ps:
-            pts = P.read_engauge_csv(p)
+            try:
+                pts = P.read_engauge_csv(p)
+            except (OSError, UnicodeDecodeError, ValueError):
+                pts = None
             if pts is None:
+                bad.append(os.path.basename(p))
                 continue
             if n == 0:
                 self.snapshot()
@@ -1419,7 +1425,11 @@ class FlakePage:
         if n:
             self._fill_flakes()
             self.changed()
-            self.app.status(f"讀了 {n} 個輪廓（座標當成設計圖的 µm）", "ok")
+            self.app.status(f"讀了 {n} 個輪廓（座標當成設計圖的 µm）" + (f"；讀不了：{'、'.join(bad)}" if bad else ""),
+                            "warn" if bad else "ok")
+        elif bad:                                        # 以前讀不了時什麼都不說：現在說哪裡不對
+            self.app.status(f"讀不到輪廓：{'、'.join(bad)}。{FH.explain('engauge_csv')}（每一行「x, y」，至少 3 點）",
+                            "error")
 
     def _fill_flakes(self):
         t = self.flake_tree
@@ -1765,7 +1775,7 @@ class FlakePage:
         self._update_name()
 
     def pick_dest(self):
-        p = filedialog.askdirectory(parent=self.app.root, title="匯出到哪個資料夾")
+        p = FH.ask_dir("export_dest", self.app.root, "匯出到哪個資料夾", inside=False)
         if p:
             self.st["dest_custom"] = p
             self.dest_var.set("自己選的資料夾")

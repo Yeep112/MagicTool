@@ -9,6 +9,7 @@ import numpy as np
 
 from ..layout import electrodes as E, geom, stage
 from ..layout.layers import ROLES
+from . import filehints as FH
 from . import theme as T
 from .widgets import ScrollFrame, WrapRow, fit_label, fit_window
 
@@ -453,7 +454,8 @@ class TemplateDialog(tk.Toplevel):
             r.pack(fill="x")
             r.add(ttk.Button(r, text="＋ 把選的陣列存成樣板", style=f"{KEY}.Ghost.TButton", command=self.save_custom))
             r.add(ttk.Button(r, text="匯出…", style=f"{KEY}.Small.TButton", command=self.export_custom))
-            r.add(ttk.Button(r, text="匯入…", style=f"{KEY}.Small.TButton", command=self.import_custom))
+            r.add(FH.attach(ttk.Button(r, text="匯入…", style=f"{KEY}.Small.TButton", command=self.import_custom),
+                            "contact_template"))
             r.add(ttk.Button(r, text="刪除", style=f"{KEY}.Small.TButton", command=self.delete_custom))
             return
         fields = {
@@ -514,7 +516,7 @@ class TemplateDialog(tk.Toplevel):
                 json.dump(t, f, ensure_ascii=False, indent=1)
 
     def import_custom(self):
-        p = filedialog.askopenfilename(parent=self, filetypes=[("JSON", "*.json")])
+        p = FH.ask_open("contact_template", self, "匯入 contact 樣板", multiple=False)
         if not p:
             return
         try:
@@ -523,7 +525,7 @@ class TemplateDialog(tk.Toplevel):
             if not isinstance(t, dict) or "arrays" not in t:
                 raise ValueError("不是 contact 樣板檔")
         except Exception as e:
-            messagebox.showerror("匯入", f"讀不了：{e}", parent=self)
+            messagebox.showerror("匯入", f"讀不了：{e}\n\n{FH.explain('contact_template')}", parent=self)
             return
         lst = self.page.custom_templates()
         lst.append(t)

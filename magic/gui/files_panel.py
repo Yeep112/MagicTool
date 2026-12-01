@@ -6,10 +6,11 @@ import os
 import sys
 import time
 import tkinter as tk
-from tkinter import filedialog, ttk
+from tkinter import ttk
 
+from . import filehints as FH
 from . import theme as T
-from .widgets import Chip, section_title
+from .widgets import Chip, WrapRow, section_title
 
 KIND_NAMES = {"PPMS": "PPMS", "SQUID": "SQUID", "QD": "QD", "Raman": "光譜", "?": "?", "": "…"}
 
@@ -46,8 +47,10 @@ class FilePanel(tk.Frame):
         fr.pack(fill="x", pady=(8, 4))
         # 按鈕先放（優先拿到寬度，不會被長路徑擠扁）；路徑跟著寬度換行
         ttk.Button(fr, text="↻", width=3, style=f"{key}.Small.TButton", command=self.rescan).pack(side="right", padx=(4, 0))
-        ttk.Button(fr, text="選檔案", style=f"{key}.Small.TButton", command=self.pick_files).pack(side="right", padx=(4, 0))
-        ttk.Button(fr, text="選資料夾", style=f"{key}.Small.TButton", command=self.pick_folder).pack(side="right", padx=(4, 0))
+        FH.attach(ttk.Button(fr, text="選檔案", style=f"{key}.Small.TButton", command=self.pick_files),
+                  key).pack(side="right", padx=(4, 0))
+        FH.attach(ttk.Button(fr, text="選資料夾", style=f"{key}.Small.TButton", command=self.pick_folder),
+                  key, folder=True).pack(side="right", padx=(4, 0))
         # 路徑通常沒有空白、沒辦法換行：改成依實際寬度從前面省略（「…\資料夾\子資料夾」），滑鼠停上去看完整路徑
         self.folder_lab = tk.Label(fr, text="（還沒有選資料夾）", bg=T.CHIP, fg=T.MUTED, font=T.font(9), anchor="w",
                                    justify="left", padx=8, pady=4, width=1)
@@ -96,29 +99,74 @@ class FilePanel(tk.Frame):
             self.tree.bind("<Command-a>", lambda e: (self.select_all(), "break")[1])
         self._sort = ("mtime", True)
 
+        # 還沒有檔案時：標題 ＋ 可以讀什麼 ＋ 兩個按鈕。空間不夠（最小視窗）時一層一層省略，不會切掉一半
         self.empty = tk.Frame(tf, bg=T.CARD)
+        self.empty.pack_propagate(False)    # 裡面的內容不影響外面的大小（上下分割照原本的算法）
         self.empty_title = tk.Label(self.empty, text="選一個放資料檔的資料夾", bg=T.CARD, fg=T.TEXT,
                                     font=T.font(11, "bold"))
-        self.empty_title.pack(pady=(30, 4))
-        tk.Label(self.empty, text=f"{page.inst.help}（{'、'.join(page.inst.patterns)}）", bg=T.CARD, fg=T.MUTED,
-                 font=T.font(9), wraplength=T.px(320)).pack()
-        ttk.Button(self.empty, text="選資料夾", style=f"{key}.Accent.TButton", command=self.pick_folder).pack(pady=10)
-        ttk.Button(self.empty, text="先用範例資料試試看", style=f"{key}.Ghost.TButton",
-                   command=self.app.open_demo).pack()
+        h = FH.get(key)                      # 可以讀什麼（和開檔視窗、按鈕說明同一份）
+        self._hint_full = f"📂 可以讀：{h.what}" + (f"\n例如：{h.example}" if h.example else "")
+        self._hint_short = f"📂 可以讀：{h.what}"
+        self.empty_hint = tk.Label(self.empty, text=self._hint_full, bg=T.CARD, fg=T.MUTED, font=T.font(9),
+                                   wraplength=T.px(320), justify="center")
+        self.empty_hint._no_wrap = True
+        self.empty_btns = WrapRow(self.empty, bg=T.CARD)
+        self.empty_btns.add(FH.attach(ttk.Button(self.empty_btns, text="選資料夾", style=f"{key}.Accent.TButton",
+                                                 command=self.pick_folder), key, folder=True), side="left")
+        self.empty_btns.add(ttk.Button(self.empty_btns, text="先用範例資料試試看", style=f"{key}.Ghost.TButton",
+                                       command=self.app.open_demo), side="left")
+        self._empty_level = None
+        self.empty.bind("<Configure>", self._fit_empty, add="+")
+        self.empty_btns.bind("<Configure>", lambda e: self.after_idle(self._fit_empty), add="+")   # 按鈕換成兩行時
         self.empty.grid(row=0, column=0, sticky="nsew")
+        self._fit_empty()
+
+    def _fit_empty(self, e=None):
+        """依空間決定顯示多少：0 全部；1 上面不留白；2 不顯示例子；3 不顯示按鈕（上面一排也有「選資料夾」）；
+        4 只留標題。說明跟著寬度換行。"""
+        try:
+            w, h = self.empty.winfo_width(), self.empty.winfo_height()
+        except tk.TclError:
+            return
+        if w <= 1 or h <= 1:
+            w, h = T.px(340), T.px(400)
+        wl = max(T.px(120), w - T.px(24))
+        if int(float(self.empty_hint.cget("wraplength"))) != wl:
+            self.empty_hint.configure(wraplength=wl)
+        gap = T.px(6)
+
+        def need(level):
+            top = T.px(24) if level == 0 else T.px(4)
+            n = top + self.empty_title.winfo_reqheight() + gap
+            if level <= 3:
+                self.empty_hint.configure(text=self._hint_full if level <= 1 else self._hint_short)
+                n += self.empty_hint.winfo_reqheight() + gap
+            if level <= 2:
+                n += self.empty_btns.winfo_reqheight() + gap
+            return n
+        level = next((lv for lv in range(5) if lv == 4 or need(lv) <= h), 4)
+        need(level)                                      # 照選好的那一層設定說明的文字
+        if level == self._empty_level:
+            return
+        self._empty_level = level
+        for c in (self.empty_title, self.empty_hint, self.empty_btns):
+            c.pack_forget()
+        self.empty_title.pack(pady=(T.px(24) if level == 0 else T.px(4), gap))
+        if level <= 3:
+            self.empty_hint.pack(padx=8, pady=(0, gap))
+        if level <= 2:
+            self.empty_btns.pack(fill="x", padx=8, pady=(0, gap))
 
     # ------------------------------------------------------------------ 資料夾
     def pick_folder(self):
         start = self.folder or self.app.settings.get("folders", {}).get(self.key) or os.path.expanduser("~")
-        d = filedialog.askdirectory(title=f"選擇 {self.page.inst.title} 資料夾", initialdir=start, parent=self)
+        d = FH.ask_dir(self.key, self, f"選擇 {self.page.inst.title} 資料夾", initialdir=start)
         if d:
             self.set_folder(d)
 
     def pick_files(self):
         start = self.folder or os.path.expanduser("~")
-        pats = " ".join(self.page.inst.patterns)
-        fps = filedialog.askopenfilenames(title=f"選擇 {self.page.inst.title} 檔案", initialdir=start, parent=self,
-                                          filetypes=[(f"{self.page.inst.title} 檔案", pats), ("所有檔案", "*.*")])
+        fps = FH.ask_open(self.key, self, f"選擇 {self.page.inst.title} 檔案", multiple=True, initialdir=start)
         if fps:
             self.set_folder(os.path.dirname(fps[0]), select=[os.path.normpath(p) for p in fps])
 

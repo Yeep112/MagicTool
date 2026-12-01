@@ -402,6 +402,28 @@ def v010(app, root, pump, shot):
     app.segment.select("PPMS")
     pump(limit=1.0)
     shot("53_min_ppms.png")
+    # v0.12.4：開檔按鈕的「可以讀什麼」、還沒選資料夾時的提示
+    try:
+        b = tips.find_button(app.pages["PPMS"].data, "選檔案")
+        if b is not None:
+            tips.manager().show(b)
+        pump(limit=0.4)
+        shot("57_file_hint.png")
+        tips.manager().hide()
+        from magic.gui.app import default_window
+        root.geometry("%dx%d" % default_window(root.winfo_screenwidth(), root.winfo_screenheight()))
+        pump(limit=1.0)
+        shot("58_empty_hint.png")
+        b = tips.find_button(app.pages["Flake"].frames()[0], "選範本檔（DXF / GDS）")
+        app.segment.select("Flake")
+        pump(limit=0.8)
+        if b is not None and b.winfo_ismapped():
+            tips.manager().show(b)
+        pump(limit=0.4)
+        shot("59_flake_file_hint.png")
+        tips.manager().hide()
+    except Exception as e:
+        print("v0.12.4 截圖失敗：", repr(e))
     app.close()
 
 

@@ -22,6 +22,8 @@
 8. **提示**：新按鈕要在 `magic/gui/guide.py` 的 `TIPS` 加一句說明（GUI 自我測試會檢查每個按鈕都有說明）；
    改了流程要更新 `STEPS`（上方提示列、導覽用）、小視窗的 `DIALOG_STEPS`（蝕刻精靈、匯出 PPT 的導覽）；
    新功能加進 `NEW`（更新後標「🆕」）。
+   新的開檔、選資料夾：用 `magic/gui/filehints.py` 的 `ask_open` / `ask_dir`，按鈕用 `attach` 接上「可以讀什麼」的說明
+   （pytest 會檢查 `magic/gui` 裡沒有直接呼叫 `askopenfilename` / `askdirectory`）。
 9. **舊電腦**：大檔、大照片在背景讀；快取要有上限；沒存檔的工作要能自動暫存（`magic/core/autosave.py`；
    編輯視窗用 `magic/gui/drafts.py` 的 `DraftMixin`）。
    雲端的「Linux 舊電腦」那一台（1 顆 CPU、2 GB 記憶體）也要通過。

@@ -13,7 +13,7 @@ import shutil
 import subprocess
 import sys
 import tkinter as tk
-from tkinter import filedialog, messagebox, ttk
+from tkinter import messagebox, ttk
 
 import numpy as np
 from scipy import ndimage
@@ -23,6 +23,7 @@ from ..afm import io as AIO
 from ..afm import measure as M
 from ..afm import process as PR
 from ..core import settings as S
+from . import filehints as FH
 from . import theme as T
 from .help_cards import help_button
 from .widgets import Chip, ScrollFrame, WrapRow, fit_label, fit_window, section_title
@@ -162,8 +163,9 @@ class AfmPage:
         self.count.pack(side="right", padx=(0, 4))
         fr = WrapRow(self.left, bg=T.CARD, padx=4)
         fr.pack(fill="x", pady=(8, 4))
-        fr.add(ttk.Button(fr, text="選資料夾", style=f"{KEY}.Small.TButton", command=self.pick_folder))
-        fr.add(ttk.Button(fr, text="選檔案", style=f"{KEY}.Small.TButton", command=self.pick_files))
+        fr.add(FH.attach(ttk.Button(fr, text="選資料夾", style=f"{KEY}.Small.TButton", command=self.pick_folder),
+                         "afm", folder=True))
+        fr.add(FH.attach(ttk.Button(fr, text="選檔案", style=f"{KEY}.Small.TButton", command=self.pick_files), "afm"))
         fr.add(ttk.Button(fr, text="↻", width=3, style=f"{KEY}.Small.TButton", command=lambda: self.set_folder(self.folder)))
         self.folder_lab = fit_label(tk.Label(self.left, text="（還沒有選資料夾）", bg=T.CHIP, fg=T.MUTED, font=T.font(9),
                                              anchor="w", justify="left", padx=8, pady=4), 18)
@@ -602,7 +604,8 @@ class AfmPage:
     def _empty(self):
         for ax in (self.ax_img, self.ax_pr, self.ax_cb):
             ax.clear()
-        self.ax_img.text(0.5, 0.5, "選一個 AFM 檔（Park TIFF / .gwy）", ha="center", va="center",
+        self.ax_img.text(0.5, 0.5, "選一個 AFM 檔（Park 的 TIFF、Gwyddion 的 .gwy）\n"
+                                   f"例如：{FH.get('afm').example}", ha="center", va="center",
                          transform=self.ax_img.transAxes, color="#6b7280")
         self.ax_img.set_xticks([])
         self.ax_img.set_yticks([])
@@ -612,13 +615,12 @@ class AfmPage:
 
     # ================================================================== 檔案
     def pick_folder(self):
-        p = filedialog.askdirectory(parent=self.app.root, title="選 AFM 資料夾", initialdir=self.folder or None)
+        p = FH.ask_dir("afm", self.app.root, "選 AFM 資料夾", initialdir=self.folder or None)
         if p:
             self.set_folder(p)
 
     def pick_files(self):
-        ps = filedialog.askopenfilenames(parent=self.app.root, title="選 AFM 檔",
-                                         filetypes=[("AFM", "*.tif *.tiff *.gwy"), ("所有檔案", "*.*")])
+        ps = FH.ask_open("afm", self.app.root, "選 AFM 檔", multiple=True, initialdir=self.folder or None)
         if ps:
             self.set_folder(os.path.dirname(ps[0]), select=ps[0])
 
@@ -661,7 +663,7 @@ class AfmPage:
         try:
             img = AIO.read(path)
         except Exception as e:
-            self.app.status(f"讀不了 {os.path.basename(path)}：{e}", "error")
+            self.app.status(f"讀不了 {os.path.basename(path)}：{e}。{FH.explain('afm')}", "error")
             return None
         same = self.img is not None and self.img.shape == img.shape
         self.flush()
@@ -2042,7 +2044,7 @@ class AfmPage:
             if not messagebox.askyesno("在 Gwyddion 開啟", "找不到 Gwyddion。要自己指定程式位置嗎？\n"
                                                          "（Windows：gwyddion.exe；Mac：Gwyddion.app）", parent=self.app.root):
                 return None
-            exe = filedialog.askopenfilename(parent=self.app.root, title="選 Gwyddion 的程式")
+            exe = FH.ask_open("gwyddion", self.app.root, "選 Gwyddion 的程式", multiple=False)
             if not exe:
                 return None
             self.st["gwyddion"] = exe

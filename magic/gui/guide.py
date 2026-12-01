@@ -310,7 +310,7 @@ TIPS = {
     # ---- 設定
     "SettingsDialog": {
         "儲存": "存設定（有些設定重新開啟後才生效）",
-        "瀏覽": "選資料夾",
+        "瀏覽": "選一個資料夾或檔案",
         "開啟": "打開這個資料夾",
         "💾 存成團隊設定檔": "存成 team_sheet_secret.txt，放進同事的工具資料夾就自動接上（不要上傳到 GitHub）",
         "🧭 一步一步接 Apps Script": "一步一步帶你把試算表接上（打開試算表、貼程式碼、測試）",
@@ -660,6 +660,12 @@ EXTRA_SEARCH = [
 # ---------------------------------------------------------------------------------------------- 新功能
 # 版本 → [(頁面, 按鈕文字或功能標題, 一句話)]；更新後這些在提示列、搜尋結果標「新」，用過（按過）一次就不再標
 NEW = {
+    "0.12.4": [
+        ("PPMS", "選檔案", "開檔前就知道可以讀什麼：滑鼠停在「選檔案」「選資料夾」上，寫出可以讀哪種檔、長什麼樣子、例子"),
+        ("AFM", "選檔案", "滑鼠停在「選檔案」上：可以讀 Park 的 TIFF、Gwyddion 的 .gwy，還有例子和讀不了的"),
+        ("Flake", "選範本檔（DXF / GDS）", "每個開檔按鈕都寫出可以讀什麼；讀不了時也會說這裡可以讀哪種檔"),
+        ("Samples", "選資料夾", "樣品根目錄要選哪一層、樣品資料夾長什麼樣子，滑鼠停上去就看得到"),
+    ],
     "0.12.3": [
         ("Flake", "🎯 一步一步帶我對位", "Flake 對位一點一點帶：點 marker、填座標、計算對位、檢查誤差"),
         ("Etching", "＋ 新增紀錄", "蝕刻精靈填到一半也會自動暫存：閃退、直接關掉，下次開啟問要不要復原"),
@@ -759,6 +765,9 @@ def build_index(app):
             seen.add(k)
             out.append((title, where, tip, scope, ("button", label)))
     for title, page, desc, kw, act in EXTRA_SEARCH:
+        out.append((title, PAGE_NAMES.get(page, page), desc + "　" + kw, page, act))
+    from . import filehints                       # 打副檔名（dat、gwy、dxf、tiff…）找得到可以開它的地方
+    for title, page, desc, kw, act in filehints.search_items():
         out.append((title, PAGE_NAMES.get(page, page), desc + "　" + kw, page, act))
     return out
 

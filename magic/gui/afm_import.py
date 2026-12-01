@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import os
 import tkinter as tk
-from tkinter import filedialog, ttk
+from tkinter import ttk
 
 import numpy as np
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
@@ -17,6 +17,7 @@ from matplotlib.figure import Figure
 from matplotlib.widgets import SpanSelector
 
 from ..etching.afm import read_profiles, step_height
+from . import filehints as FH
 from . import theme as T
 from .widgets import fit_window
 
@@ -74,7 +75,8 @@ class AfmImportDialog(tk.Toplevel):
         left.pack_propagate(False)
         bar = tk.Frame(left, bg=T.CARD)
         bar.pack(fill="x")
-        ttk.Button(bar, text="選檔案…", style=f"{self.k}.Accent.TButton", command=self.choose).pack(side="left")
+        FH.attach(ttk.Button(bar, text="選檔案…", style=f"{self.k}.Accent.TButton", command=self.choose),
+                  "afm_profile").pack(side="left")
         ttk.Button(bar, text="清空", style=f"{self.k}.Small.TButton", command=self.clear).pack(side="left", padx=6)
         tk.Label(left, text="勾選 = 用這條（雙擊切換）", bg=T.CARD, fg=T.MUTED, font=T.font(8), anchor="w").pack(fill="x",
                                                                                                     pady=(6, 0))
@@ -149,8 +151,7 @@ class AfmImportDialog(tk.Toplevel):
     # ================================================================== 檔案
     def choose(self):
         init = self.app.state.get("afm_dir") or os.path.expanduser("~")
-        fps = filedialog.askopenfilenames(parent=self, title="選 AFM line profile 檔（可以多選）", initialdir=init,
-                                          filetypes=[("文字檔", "*.txt *.csv *.dat *.asc"), ("全部", "*.*")])
+        fps = FH.ask_open("afm_profile", self, "選 AFM line profile 檔", multiple=True, initialdir=init)
         if fps:
             self.app.state["afm_dir"] = os.path.dirname(fps[0])
             self.add_files(fps)
@@ -171,7 +172,7 @@ class AfmImportDialog(tk.Toplevel):
         if kids and not self.tree.selection():
             self.tree.selection_set(kids[0])
         if errors:
-            self.info.configure(text="讀不到：" + "；".join(errors), fg=T.ERROR)
+            self.info.configure(text="讀不到：" + "；".join(errors) + "\n" + FH.explain("afm_profile"), fg=T.ERROR)
 
     def clear(self):
         self.profiles = []

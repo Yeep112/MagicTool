@@ -9,12 +9,13 @@ from __future__ import annotations
 
 import os
 import tkinter as tk
-from tkinter import filedialog, ttk
+from tkinter import ttk
 
+from . import filehints as FH
 from . import theme as T
 from .widgets import fit_window
 
-FILETYPES = [("圖片", "*.png *.jpg *.jpeg *.tif *.tiff *.bmp *.gif"), ("全部", "*.*")]
+FILETYPES = FH.filetypes("om_slot")
 
 
 def open_image(path, max_side=None):
@@ -73,7 +74,7 @@ class OMSlot(tk.Frame):
         self.name.pack(fill="x")
         bf = tk.Frame(self, bg=T.CARD)
         bf.pack(fill="x", pady=(2, 0))
-        ttk.Button(bf, text="選圖…", style=f"{key}.Small.TButton", command=self.choose).pack(side="left")
+        FH.attach(ttk.Button(bf, text="選圖…", style=f"{key}.Small.TButton", command=self.choose), "om_slot").pack(side="left")
         self.rm = ttk.Button(bf, text="移除", style=f"{key}.Small.TButton", command=lambda: self.set(None))
         self.rm.pack(side="left", padx=4)
         self.set(None, notify=False)
@@ -81,8 +82,8 @@ class OMSlot(tk.Frame):
     def choose(self):
         app = getattr(self.winfo_toplevel(), "app", None)
         state = app.state if app is not None else {}
-        fp = filedialog.askopenfilename(parent=self, title=f"選 {self.title}", filetypes=FILETYPES,
-                                        initialdir=state.get("om_dir") or os.path.expanduser("~"))
+        fp = FH.ask_open("om_slot", self, f"選 {self.title}", multiple=False,
+                         initialdir=state.get("om_dir") or os.path.expanduser("~"))
         if fp:
             state["om_dir"] = os.path.dirname(fp)
             self.set(fp)

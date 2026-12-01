@@ -10,7 +10,7 @@ from __future__ import annotations
 import tkinter as tk
 from tkinter import ttk
 
-from . import guide
+from . import filehints, guide
 from . import theme as T
 
 DELAY = 500
@@ -50,7 +50,15 @@ def label_of(w):
 
 
 def tip_of(w):
-    """滑鼠停上去要顯示的字；沒有說明回傳 ""。"""
+    """滑鼠停上去要顯示的字；沒有說明回傳 ""。開檔、選資料夾的按鈕再加「📂 可以讀：…」（filehints）。"""
+    base = _base_tip(w)
+    fh = filehints.hint_of(w)
+    if fh:
+        return f"{base}\n{fh}" if base else fh
+    return base
+
+
+def _base_tip(w):
     t = getattr(w, "_tip_text", None)
     if t:
         return str(t)
@@ -81,7 +89,8 @@ def _disabled(w):
 
 
 def has_tip(w):
-    return bool(getattr(w, "_tip_text", None) or guide.lookup(label_of(w), scopes_of(w))[0])
+    return bool(getattr(w, "_tip_text", None) or getattr(w, "_file_hint", None)
+                or guide.lookup(label_of(w), scopes_of(w))[0])
 
 
 # ---------------------------------------------------------------------------------------------- 提示視窗
@@ -140,7 +149,7 @@ class _Manager:
                 self.lab = tk.Label(self.win, text="", bg="#111827", fg="white", font=T.font(9), justify="left",
                                     wraplength=T.px(340), padx=8, pady=5)
                 self.lab.pack()
-            self.lab.configure(text=text)
+            self.lab.configure(text=text, wraplength=T.px(420 if len(text) > 120 else 340))   # 開檔說明比較長：寬一點
             self.win.update_idletasks()
             tw, th = self.win.winfo_reqwidth(), self.win.winfo_reqheight()
             sw, sh = w.winfo_screenwidth(), w.winfo_screenheight()

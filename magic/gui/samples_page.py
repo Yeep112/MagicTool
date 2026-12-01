@@ -20,6 +20,7 @@ from ..fab import folders as F
 from ..fab import records as R
 from ..fab import sheet as SH
 from ..fab import steps as K
+from . import filehints as FH
 from . import theme as T
 from . import samples_edit as SE
 from .samples_edit import _Dialog
@@ -166,7 +167,8 @@ class SamplePage:
         self.root_lab.pack(fill="x", pady=(8, 4))
         br = WrapRow(self.left, bg=T.CARD)
         br.pack(fill="x")
-        br.add(ttk.Button(br, text="選資料夾", style=f"{KEY}.Small.TButton", command=self.pick_root))
+        br.add(FH.attach(ttk.Button(br, text="選資料夾", style=f"{KEY}.Small.TButton", command=self.pick_root),
+                         "samples_root", folder=True))
         br.add(ttk.Button(br, text="↻", width=3, style=f"{KEY}.Small.TButton", command=self.rescan))
         from .help_cards import help_button
         br.add(help_button(br, app, KEY), side="right")
@@ -206,7 +208,8 @@ class SamplePage:
         b0.add(ttk.Button(b0, text="＋ 新樣品", style=f"{KEY}.Ghost.TButton", command=self.open_new_sample), expand=True)
         self.sync_btn = b0.add(ttk.Button(b0, text="☁ 試算表", style=f"{KEY}.Ghost.TButton", command=self.open_sync),
                                compact="☁")
-        ttk.Button(bf, text="📥 從試算表匯入", style=f"{KEY}.Accent.TButton", command=self.open_import).pack(fill="x")
+        FH.attach(ttk.Button(bf, text="📥 從試算表匯入", style=f"{KEY}.Accent.TButton", command=self.open_import),
+                  "samples_sheet").pack(fill="x")
         b2 = WrapRow(bf, bg=T.CARD, padx=6)
         b2.pack(fill="x", pady=(6, 0))
         self.b2 = b2
@@ -827,8 +830,7 @@ class SamplePage:
                                                       f"（Windows：{'klayout_app.exe' if app == 'klayout' else 'acad.exe'}；"
                                                       f"Mac：{name}.app）", parent=self.app.root):
                 return None
-            exe = filedialog.askopenfilename(parent=self.app.root, title=f"選 {name} 的程式",
-                                             filetypes=[("程式", "*.exe *.app"), ("全部", "*.*")])
+            exe = FH.ask_open(app, self.app.root, f"選 {name} 的程式", multiple=False)
             if not exe:
                 return None
             self.save_cfg(rescan=False, **{key: os.path.normpath(exe)})
@@ -877,8 +879,8 @@ class SamplePage:
             open_external(self.sample["dir"])
 
     def pick_root(self):
-        d = filedialog.askdirectory(parent=self.app.root, title="選樣品根目錄（裡面是各個樣品資料夾，或專案資料夾）",
-                                    initialdir=self.cfg.get("root") or None)
+        d = FH.ask_dir("samples_root", self.app.root, "選樣品根目錄", inside=False,
+                       initialdir=self.cfg.get("root") or None)
         if d:
             self.save_cfg(root=os.path.normpath(d))
 
@@ -1721,11 +1723,11 @@ class SampleSettings(_Dialog):
                                                                                        pady=(6, 0))
             ttk.Entry(g, textvariable=self.vars[key], width=58).grid(row=2 * r, column=1, sticky="we", pady=(6, 0))
             if key == "root":
-                ttk.Button(g, text="選…", style=f"{KEY}.Small.TButton", command=self._pick_root).grid(
-                    row=2 * r, column=2, padx=(4, 0), pady=(6, 0))
-            if key in ("sheet", "service_account", "klayout_path", "autocad_path"):
-                ttk.Button(g, text="選…", style=f"{KEY}.Small.TButton",
-                           command=lambda k=key: self._pick_file(k)).grid(row=2 * r, column=2, padx=(4, 0), pady=(6, 0))
+                FH.attach(ttk.Button(g, text="選…", style=f"{KEY}.Small.TButton", command=self._pick_root),
+                          "samples_root", folder=True).grid(row=2 * r, column=2, padx=(4, 0), pady=(6, 0))
+            if key in self.FILE_KEYS:
+                FH.attach(ttk.Button(g, text="選…", style=f"{KEY}.Small.TButton", command=lambda k=key: self._pick_file(k)),
+                          self.FILE_KEYS[key]).grid(row=2 * r, column=2, padx=(4, 0), pady=(6, 0))
             tk.Label(g, text=hint, bg=T.CARD, fg=T.MUTED, font=T.font(8)).grid(row=2 * r + 1, column=1, sticky="w")
         r = 2 * len(rows)
         tk.Label(g, text="資料夾命名規則", bg=T.CARD, fg=T.TEXT, font=T.font(10, "bold")).grid(row=r, column=0,
@@ -1771,14 +1773,16 @@ class SampleSettings(_Dialog):
             self.rule_var.set(r)
 
     def _pick_root(self):
-        d = filedialog.askdirectory(parent=self, initialdir=self.vars["root"].get() or None)
+        d = FH.ask_dir("samples_root", self, "選樣品根目錄", inside=False, initialdir=self.vars["root"].get() or None)
         if d:
             self.vars["root"].set(os.path.normpath(d))
 
+    # 設定欄位 → 可以讀什麼（filehints）
+    FILE_KEYS = {"sheet": "samples_sheet", "service_account": "service_account", "klayout_path": "klayout",
+                 "autocad_path": "autocad"}
+
     def _pick_file(self, key):
-        types = ([("試算表", "*.xlsx *.csv *.tsv"), ("全部", "*.*")] if key == "sheet" else
-                 [("程式", "*.exe *.app"), ("全部", "*.*")] if key.endswith("_path") else [("JSON", "*.json")])
-        p = filedialog.askopenfilename(parent=self, filetypes=types)
+        p = FH.ask_open(self.FILE_KEYS.get(key, "folder"), self, "選檔案", multiple=False)
         if p:
             self.vars[key].set(os.path.normpath(p))
 
@@ -1819,7 +1823,8 @@ class ImportDialog(_Dialog):
         r.pack(fill="x")
         self.src = tk.StringVar(value=c.get("sheet", ""))
         ttk.Entry(r, textvariable=self.src, width=60).pack(side="left", fill="x", expand=True)
-        ttk.Button(r, text="選檔案", style=f"{KEY}.Small.TButton", command=self._pick).pack(side="left", padx=(4, 0))
+        FH.attach(ttk.Button(r, text="選檔案", style=f"{KEY}.Small.TButton", command=self._pick),
+                  "samples_sheet").pack(side="left", padx=(4, 0))
         ttk.Button(r, text="讀取", style=f"{KEY}.Accent.TButton", command=self.read).pack(side="left", padx=(4, 0))
         tk.Label(self, bg=T.CARD, fg=T.FAINT, font=T.font(8), anchor="w", justify="left", wraplength=T.px(560),
                  text=("Google Sheet：貼網址。試算表要共用給服務帳號（和蝕刻紀錄同一個金鑰），或「知道連結的人可以檢視」。"
@@ -1837,7 +1842,7 @@ class ImportDialog(_Dialog):
         fit_to_content(self, 0, T.px(120))
 
     def _pick(self):
-        p = filedialog.askopenfilename(parent=self, filetypes=[("試算表", "*.xlsx *.csv *.tsv"), ("全部", "*.*")])
+        p = FH.ask_open("samples_sheet", self, "選試算表", multiple=False)
         if p:
             self.src.set(os.path.normpath(p))
 

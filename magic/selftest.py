@@ -1016,6 +1016,7 @@ def run_gui(rep, timeout=90):
         _gui_drafts(app, root, pump)
         _gui_dialog_tours(app, root, pump)
         _gui_flake_align_tour(app, root, pump)
+        _gui_file_hints(app, root, pump)
         stats.update(results=results, switch_ms=switch_ms, switch_total=switch_total, bg_gaps=bg_gaps,
                      timings=list(app.timings), fixed_ok=fixed_ok)
         app.close()
@@ -1816,6 +1817,88 @@ def _gui_dialog_tours(app, root, pump):
     assert wz.result is not None and "寫入" in tour.head.cget("text")
     wz.close()
     assert pump(lambda: app._dlg_tour is None, 3), "精靈關掉，導覽要跟著結束"
+
+
+def _gui_file_hints(app, root, pump):
+    """v0.12.4：開檔、選資料夾的地方都說得出可以讀什麼（按鈕說明、開檔視窗標題、還沒有檔案時的提示、功能搜尋）。"""
+    import tkinter.filedialog as fd
+    from .gui import filehints as FH
+    from .gui import guide, tips
+    from .gui.app import min_window
+    # ---- 1. 滑鼠停在開檔按鈕上：寫出可以讀什麼
+    for key in ("PPMS", "SQUID", "Raman", "AFM", "Flake", "Samples"):
+        app.segment.select(key)
+        root.update()
+    found = {}
+    for w in tips.walk(root):
+        v = getattr(w, "_file_hint", None)
+        if v:
+            found.setdefault(v[0], w)
+    want = {"PPMS", "SQUID", "Raman", "afm", "flake_design", "flake_template", "om_photo", "engauge_csv",
+            "export_dest", "samples_root", "samples_sheet"}
+    assert want <= set(found), f"這些開檔的地方沒有「可以讀什麼」的說明：{sorted(want - set(found))}"
+    for k, w in found.items():
+        t = tips.tip_of(w)
+        assert "📂 可以讀：" in t and FH.get(k).what in t, f"{k}：滑鼠停上去沒有寫可以讀什麼（{t[:60]}）"
+    # ---- 2. 開檔視窗的標題、檔案類型
+    calls = []
+    saved = (fd.askopenfilename, fd.askopenfilenames, fd.askdirectory)
+
+    def rec(kind):
+        def f(**kw):
+            calls.append((kind, kw))
+            return () if kind == "many" else ""
+        return f
+    fd.askopenfilename, fd.askopenfilenames, fd.askdirectory = rec("one"), rec("many"), rec("dir")
+    try:
+        pp = app.pages["PPMS"]
+        pp.data.pick_files()
+        kind, kw = calls[-1]
+        assert kind == "many" and "可以讀" in kw["title"] and kw["filetypes"][0][1] == "*.dat", calls[-1]
+        assert kw["filetypes"][-1] == ("所有檔案", "*.*")
+        pp.data.pick_folder()
+        assert calls[-1][0] == "dir" and ".dat" in calls[-1][1]["title"], calls[-1]
+        app.pages["AFM"].pick_files()
+        assert calls[-1][1]["filetypes"][0][1] == "*.tif *.tiff *.gwy" and "可以讀" in calls[-1][1]["title"], calls[-1]
+        app.pages["Flake"].pick_template()
+        assert calls[-1][0] == "one" and "DXF" in calls[-1][1]["title"], calls[-1]
+        app.pages["Samples"].pick_root()
+        assert calls[-1][0] == "dir" and "樣品根目錄" in calls[-1][1]["title"], calls[-1]
+    finally:
+        fd.askopenfilename, fd.askopenfilenames, fd.askdirectory = saved
+    # ---- 3. 還沒有檔案時的提示：最小視窗也不會被切一半（放不下就省略例子、按鈕）
+    app.segment.select("PPMS")
+    fp = app.pages["PPMS"].data
+    had = bool(fp.files)
+    geo, old_min = root.geometry(), root.minsize()
+    sw_, sh_ = root.winfo_screenwidth(), root.winfo_screenheight()
+    mw_, mh_ = min_window(sw_, sh_)
+    try:
+        root.minsize(mw_, mh_ - 16)
+        for size in ("%dx%d" % (mw_, mh_ - 16), geo):
+            root.geometry(size)
+            fp.empty.grid()
+            fp.empty.tkraise()
+            pump(lambda: False, 0.3)
+            fp._fit_empty()
+            root.update()
+            eh = fp.empty.winfo_height()
+            for c in (fp.empty_title, fp.empty_hint, fp.empty_btns):
+                if c.winfo_ismapped():
+                    assert c.winfo_y() + c.winfo_height() <= eh + 1, \
+                        f"{size} PPMS 還沒有檔案時的提示被切掉（level {fp._empty_level}，高 {eh}）"
+            assert "可以讀" in fp.empty_hint.cget("text") or fp._empty_level == 4
+    finally:
+        root.minsize(*old_min)
+        root.geometry(geo)
+        if had:
+            fp.empty.grid_remove()
+        root.update()
+    # ---- 4. 功能搜尋：打副檔名找得到可以開它的地方
+    idx = guide.build_index(app)
+    for q, page in (("gwy", "AFM"), ("dxf", "Flake 定位"), ("dat", "PPMS"), ("xlsx", "樣品")):
+        hits = guide.search(idx, q)
+        assert any(h[1] == page and h[0].startswith(("開", "選")) for h in hits), f"功能搜尋「{q}」找不到 {page} 的開檔"
 
 
 def _gui_flake_align_tour(app, root, pump):

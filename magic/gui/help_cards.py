@@ -4,6 +4,7 @@ from __future__ import annotations
 import tkinter as tk
 from tkinter import ttk
 
+from . import filehints as FH
 from . import theme as T
 from .widgets import ScrollFrame, fit_window
 
@@ -308,6 +309,35 @@ HELP = {
         ("Ctrl + 滾輪放大", "按住 Ctrl（Mac 是 ⌘）在圖上轉滾輪，以滑鼠指的地方放大縮小；縮回原本大小就停。", _zoom),
     ]),
 }
+
+
+def _file_icons(keys):
+    """「可以讀的檔案」的小圖：幾個檔案圖示，寫上副檔名（資料夾就畫資料夾）。"""
+    exts = [e.lstrip(".").upper() for e in FH.exts_of(keys) if e not in (".jpeg", ".tiff", ".gds2", ".gdsii")][:4]
+
+    def draw(c, w, h, a):
+        c.create_polygon(12, 22, 40, 22, 48, 30, w - 12, 30, w - 12, h - 10, 12, h - 10, fill="#fef3c7",
+                         outline="#d97706", width=2)                      # 資料夾
+        if not exts:
+            c.create_text(w / 2, h / 2 + 8, text="樣品 → 01 Transfer、05 Lithography…", fill="#92400e",
+                          font=T.font(8, "bold"))
+            return
+        n = len(exts)
+        for i, e in enumerate(exts):
+            x = 24 + i * (w - 48) / max(n, 1)
+            c.create_rectangle(x, 38, x + 40, h - 18, fill="#ffffff", outline=a, width=2)
+            c.create_polygon(x + 28, 38, x + 40, 50, x + 28, 50, fill=a, outline=a)
+            c.create_text(x + 20, (38 + h - 18) / 2 + 4, text=e[:5], fill=a, font=T.font(8, "bold"))
+    return draw
+
+
+# 每一頁的「📂 可以讀的檔案」（內容在 filehints.py，和按鈕說明、開檔視窗同一份）
+FILE_CARDS = {"PPMS": ["PPMS"], "SQUID": ["SQUID"], "Raman": ["Raman"], "AFM": ["afm"],
+              "Flake": ["flake_template", "om_photo", "flake_design", "engauge_csv"],
+              "Samples": ["samples_root", "samples_sheet"], "Etching": ["afm_profile", "om_slot"]}
+for _k, _keys in FILE_CARDS.items():
+    if _k in HELP:
+        HELP[_k][1].insert(1, ("📂 可以讀的檔案", FH.card_text(_keys), _file_icons(_keys)))
 
 
 class HelpCard(tk.Toplevel):

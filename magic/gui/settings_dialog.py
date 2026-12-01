@@ -11,6 +11,7 @@ from tkinter import filedialog, messagebox, ttk
 
 from .. import __version__
 from ..core import settings as S
+from . import filehints as FH
 from . import theme as T
 from .widgets import ScrollFrame, WrapRow, auto_wrap, fit_label, fit_window
 
@@ -61,7 +62,8 @@ class SettingsDialog(tk.Toplevel):
         body.columnconfigure(1, weight=1)
         return body
 
-    def _row_path(self, body, r, label, key, value, folder=True, save=False, filetypes=None, hint=""):
+    def _row_path(self, body, r, label, key, value, folder=True, save=False, filetypes=None, hint="", fh=None):
+        """一列路徑設定。fh = filehints 的種類：「瀏覽…」的說明、開檔視窗的標題寫出可以選什麼。"""
         tk.Label(body, text=label, bg=T.CARD, fg=T.TEXT, font=T.font(10)).grid(row=r, column=0, sticky="w", pady=4,
                                                                              padx=(0, 8))
         var = tk.StringVar(value=value or "")
@@ -70,17 +72,23 @@ class SettingsDialog(tk.Toplevel):
         def browse():
             cur = var.get() or os.path.expanduser("~")
             if folder:
-                p = filedialog.askdirectory(parent=self, initialdir=cur if os.path.isdir(cur) else None)
+                p = (FH.ask_dir(fh, self, label, initialdir=cur if os.path.isdir(cur) else None) if fh else
+                     filedialog.askdirectory(parent=self, title=label, initialdir=cur if os.path.isdir(cur) else None))
             elif save:
-                p = filedialog.asksaveasfilename(parent=self, initialdir=os.path.dirname(cur) or None,
-                                                 initialfile=os.path.basename(cur) or "etch_rate_log.csv",
-                                                 defaultextension=".csv", filetypes=filetypes or [])
+                kw = dict(initialdir=os.path.dirname(cur) or None,
+                          initialfile=os.path.basename(cur) or "etch_rate_log.csv", defaultextension=".csv")
+                p = (FH.ask_save(fh, self, label, **kw) if fh else
+                     filedialog.asksaveasfilename(parent=self, filetypes=filetypes or [], **kw))
             else:
-                p = filedialog.askopenfilename(parent=self, initialdir=os.path.dirname(cur) or None,
-                                               filetypes=filetypes or [])
+                p = (FH.ask_open(fh, self, label, multiple=False, initialdir=os.path.dirname(cur) or None) if fh else
+                     filedialog.askopenfilename(parent=self, initialdir=os.path.dirname(cur) or None,
+                                                filetypes=filetypes or []))
             if p:
                 var.set(os.path.normpath(p))
-        ttk.Button(body, text="瀏覽…", style="Neutral.Small.TButton", command=browse).grid(row=r, column=2, padx=(6, 0))
+        btn = ttk.Button(body, text="瀏覽…", style="Neutral.Small.TButton", command=browse)
+        btn.grid(row=r, column=2, padx=(6, 0))
+        if fh:
+            FH.attach(btn, fh, folder=folder)
         if hint:
             tk.Label(body, text=hint, bg=T.CARD, fg=T.MUTED, font=T.font(8), wraplength=T.px(560), justify="left",
                      anchor="w").grid(row=r + 1, column=1, columnspan=2, sticky="w")
@@ -95,7 +103,7 @@ class SettingsDialog(tk.Toplevel):
                  font=T.font(9, "bold")).grid(row=r, column=0, columnspan=3, sticky="w", pady=(0, 6))
         r += 1
         for key in ("PPMS", "SQUID", "Raman"):
-            self._row_path(body, r, f"{key} 資料夾", f"folders.{key}", self.cfg["folders"].get(key, ""))
+            self._row_path(body, r, f"{key} 資料夾", f"folders.{key}", self.cfg["folders"].get(key, ""), fh=key)
             r += 1
         tk.Label(body, text="分析結果", bg=T.CARD, fg=T.FAINT, font=T.font(9, "bold")).grid(
             row=r, column=0, columnspan=3, sticky="w", pady=(14, 6))
@@ -131,7 +139,7 @@ class SettingsDialog(tk.Toplevel):
         et = self.cfg.get("etching", {})
         r = 0
         self._row_path(body, r, "紀錄 CSV", "etching.csv_path", et.get("csv_path", ""), folder=False, save=True,
-                       filetypes=[("CSV", "*.csv")],
+                       filetypes=[("CSV", "*.csv")], fh="etch_log",
                        hint=f"可以指向原本的 etch_rate_log.csv：舊格式會在第一次寫入前先備份、再把新欄位加在最後面。"
                             f"空白 = {S.etching_csv({})}")
         r += 2
@@ -203,7 +211,7 @@ class SettingsDialog(tk.Toplevel):
                  font=T.font(9, "bold")).grid(row=r, column=0, columnspan=3, sticky="w", pady=(12, 2))
         r += 1
         self._row_path(body, r, "金鑰檔", "etching.service_account", et.get("service_account", ""), folder=False,
-                       filetypes=[("JSON", "*.json")],
+                       filetypes=[("JSON", "*.json")], fh="service_account",
                        hint=f"服務帳號的 service_account.json。空白 = {S.secrets_dir() / 'service_account.json'}\n"
                             "金鑰不要放在工具資料夾或會同步、分享的資料夾。試算表要共用給金鑰裡的 client_email（編輯者）。")
         r += 2
