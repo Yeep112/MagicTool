@@ -10,6 +10,13 @@ from . import theme as T
 from .tips import Tooltip  # noqa: E402,F401（舊的地方 from .params_panel import Tooltip 還能用）
 
 
+def _wheel_not_value(e):
+    """下拉選單上轉滾輪：不要改到選項，改成捲外面的面板（滑鼠底下的那一塊）。"""
+    from .widgets import wheel_dispatch
+    wheel_dispatch(e)
+    return "break"
+
+
 class ParamPanel(tk.Frame):
     def __init__(self, parent, analysis, prefix, on_change, saved=None):
         super().__init__(parent, bg=T.CARD)
@@ -33,11 +40,11 @@ class ParamPanel(tk.Frame):
             elif q.kind == "choice":
                 var = tk.StringVar(value=raw if raw in q.choices else q.to_text(q.default))
                 w = ttk.Combobox(self, textvariable=var, values=q.choices, state="readonly", width=22)
-                w.bind("<MouseWheel>", lambda e: "break")          # 捲動參數面板時不要誤改選項
+                w.bind("<MouseWheel>", _wheel_not_value)           # 捲動參數面板時不要誤改選項（改成捲面板）
             elif q.kind == "column":
                 var = tk.StringVar(value=raw)
                 w = ttk.Combobox(self, textvariable=var, values=[], width=22)
-                w.bind("<MouseWheel>", lambda e: "break")
+                w.bind("<MouseWheel>", _wheel_not_value)
             else:
                 var = tk.StringVar(value=str(raw))
                 w = ttk.Entry(self, textvariable=var, width=24)

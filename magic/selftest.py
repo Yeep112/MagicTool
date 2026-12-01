@@ -1018,6 +1018,7 @@ def run_gui(rep, timeout=90):
         _gui_dialog_tours(app, root, pump)
         _gui_flake_align_tour(app, root, pump)
         _gui_file_hints(app, root, pump)
+        _gui_wheel(app, root, pump)
         stats.update(results=results, switch_ms=switch_ms, switch_total=switch_total, bg_gaps=bg_gaps,
                      timings=list(app.timings), fixed_ok=fixed_ok)
         app.close()
@@ -1855,6 +1856,77 @@ def _walk_all(w):
     yield w
     for c in w.winfo_children():
         yield from _walk_all(c)
+
+
+def _gui_wheel(app, root, pump):
+    """v0.12.4：說明卡片、功能搜尋這些小視窗，滑鼠指著轉滾輪就會捲（不用先點一下；焦點還在主視窗也可以）。"""
+    import tkinter as tk
+    from .gui.help_cards import open_help
+    from .gui import widgets as W
+
+    class _Wheel:
+        def __init__(self, widget, x, y, delta=-120, state=0):
+            self.widget, self.x_root, self.y_root, self.delta, self.state, self.num = widget, x, y, delta, state, None
+
+    def center(w):
+        return w.winfo_rootx() + w.winfo_width() // 2, w.winfo_rooty() + w.winfo_height() // 2
+
+    app.segment.select("PPMS")
+    root.update()
+    focus = app.pages["PPMS"].frames()[1]                # 焦點還在主視窗（Windows 的滾輪事件會送到這裡）
+    win = open_help(app, "Flake")
+    pump(lambda: False, 0.4)
+    win.update()
+    sf = win.sf
+    top0, bot0 = sf.canvas.yview()
+    assert bot0 < 1, f"Flake 說明卡片應該要比視窗長（{sf.canvas.yview()}）"
+    assert win.more.cget("text").startswith("還有"), "下面還有卡片時，標題列要寫「還有 N 張 ↓」"
+    card, lab = win.cards[1]
+    assert "\u00a0" in lab.cget("text") and " " not in lab.cget("text"), "說明卡片的文字要用不換行空白（換行才整齊）"
+    # 滑鼠在文字上、在小圖上：都要捲；Ctrl + 滾輪不捲（讓給圖縮放）
+    for target in (lab, [c for c in card.winfo_children() if c.winfo_class() == "Canvas"][0]):
+        sf.canvas.yview_moveto(0)
+        win.update()
+        assert W.wheel_dispatch(_Wheel(focus, *center(target))) == "break", \
+            f"說明卡片：滑鼠在 {target.winfo_class()} 上轉滾輪沒有被處理"
+        win.update()
+        assert sf.canvas.yview()[0] > 0, f"說明卡片：滑鼠在 {target.winfo_class()} 上轉滾輪沒有捲"
+    sf.canvas.yview_moveto(0)
+    win.update()
+    y = sf.canvas.yview()[0]
+    W.wheel_dispatch(_Wheel(focus, *center(lab), state=4))
+    assert sf.canvas.yview()[0] == y, "Ctrl + 滾輪不應該捲說明卡片"
+    # 真的送一個滾輪事件給主視窗（模擬 Windows：事件送到有焦點的元件），滑鼠在說明卡片上
+    try:
+        x, y_ = center(sf.canvas)
+        y0 = sf.canvas.yview()[0]
+        focus.event_generate("<MouseWheel>", delta=-120, x=x - focus.winfo_rootx(), y=y_ - focus.winfo_rooty(),
+                             rootx=x, rooty=y_, when="now")
+        win.update()
+        assert sf.canvas.yview()[0] > y0 or sf.canvas.yview()[1] >= 1, "滾輪事件送到主視窗時，說明卡片沒有跟著滑鼠捲"
+    except tk.TclError:
+        pass                                             # 這個平台不能產生 MouseWheel 事件：上面直接呼叫已經測過
+    win.event_generate("<End>")
+    win.update()
+    assert sf.canvas.yview()[1] >= 0.999 and win.more.cget("text") == "", "按 End 要到最下面，「還有 N 張」要消失"
+    win.event_generate("<Home>")
+    win.update()
+    assert sf.canvas.yview()[0] <= 0.001, "按 Home 要回到最上面"
+    win.event_generate("<Next>")
+    win.update()
+    assert sf.canvas.yview()[0] > 0, "PageDown 要往下捲一頁"
+    win.destroy()
+    # 功能搜尋的清單：滑鼠指著就捲
+    fd = app.open_finder()
+    fd.var.set("")
+    pump(lambda: False, 0.3)
+    fd.update()
+    t0 = fd.tree.yview()
+    if t0[1] < 1:
+        W.wheel_dispatch(_Wheel(focus, *center(fd.tree)))
+        fd.update()
+        assert fd.tree.yview()[0] > t0[0], "功能搜尋：滑鼠在清單上轉滾輪沒有捲"
+    fd.destroy()
 
 
 def _gui_file_hints(app, root, pump):

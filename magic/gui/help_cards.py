@@ -354,6 +354,9 @@ class HelpCard(tk.Toplevel):
         head.pack(fill="x")
         tk.Label(head, text=f"？ {title}", bg=a["main"], fg=a.get("on", "white"), font=T.font(14, "bold")).pack(side="left")
         ttk.Button(head, text="關閉", style="Header.TButton", command=self.destroy).pack(side="right")
+        self.more = tk.Label(head, text="", bg=a["main"], fg=a.get("on", "white"), font=T.font(9))
+        self.more.pack(side="right", padx=(0, 12))        # 「還有 N 張 ↓」：下面還有卡片時提醒可以捲（滾輪、PageDown）
+        self.more._no_wrap = True
         sf = ScrollFrame(self, bg=T.BG)
         sf.pack(fill="both", expand=True, padx=10, pady=10)
         self.sf = sf
@@ -371,21 +374,63 @@ class HelpCard(tk.Toplevel):
                 draw(c, cw, ch, a["main"])
             except Exception:
                 pass
-            lab = tk.Label(card, text=text, bg=T.CARD, fg=T.TEXT, font=T.font(9), justify="left", anchor="w",
-                           wraplength=T.px(260))
+            # 中文夾英文：一般空白換成不換行空白，換行照字數排（不然會在「0.5」這種空白後面提早斷行，一行長一行短）
+            lab = tk.Label(card, text=text.replace(" ", "\u00a0"), bg=T.CARD, fg=T.TEXT, font=T.font(9),
+                           justify="left", anchor="w", wraplength=T.px(260))
+            lab._no_wrap = True                           # 換行寬度由 _layout 依欄寬設定
             lab.pack(fill="x")
             self.cards.append((card, lab))
         self._cols = 0
+        self._cw = 0
         sf.body.bind("<Configure>", self._layout)
+        sf.canvas.bind("<Configure>", lambda e: self.after_idle(self._update_more), add="+")
+        sf.sb.bind("<Configure>", lambda e: self.after_idle(self._update_more), add="+")
+        # 鍵盤也可以捲：↑ ↓ 一點、PageUp / PageDown 一頁、Home / End 到最上 / 最下；Esc 關掉
+        for seq, (n, what) in {"<Up>": (-2, "units"), "<Down>": (2, "units"), "<Prior>": (-1, "pages"),
+                               "<Next>": (1, "pages")}.items():
+            self.bind(seq, lambda e, n=n, what=what: self._key_scroll(n, what))
+        self.bind("<Home>", lambda e: (self.sf.canvas.yview_moveto(0), self._update_more()))
+        self.bind("<End>", lambda e: (self.sf.canvas.yview_moveto(1), self._update_more()))
+        self.bind("<Escape>", lambda e: self.destroy())
+        self._yscroll = self.sf.sb.set
+        self.sf.canvas.configure(yscrollcommand=self._on_yscroll)
         self.after(50, self._layout)
+        self.after(80, lambda: self.winfo_exists() and self.focus_set())
+
+    def _on_yscroll(self, a, b):
+        self._yscroll(a, b)
+        self._update_more()
+
+    def _key_scroll(self, n, what):
+        top, bottom = self.sf.canvas.yview()
+        if not (top <= 0 and bottom >= 1):
+            self.sf.canvas.yview_scroll(n, what)
+        return "break"
+
+    def _update_more(self):
+        """標題列右邊：下面還有幾張卡片沒看到（「還有 3 張 ↓ 滾輪往下」）；都看到了就不顯示。"""
+        try:
+            ch = self.sf.canvas.winfo_height()
+            off = self.sf.canvas.canvasy(0)
+            below = sum(1 for card, _ in self.cards
+                        if card.winfo_ismapped() and card.winfo_y() + card.winfo_height() > off + ch + 4)
+        except tk.TclError:
+            return
+        txt = f"還有 {below} 張 ↓" if below else ""
+        if str(self.more.cget("text")) != txt:
+            self.more.configure(text=txt)
 
     def _layout(self, e=None):
         w = max(self.sf.canvas.winfo_width(), 200)
         cols = max(1, min(3, int(w // T.px(300))))
-        if cols == self._cols:
-            return
-        self._cols = cols
         cw = int(w / cols) - 16
+        if cols == self._cols:
+            if abs(cw - self._cw) > 8:                   # 欄數沒變、寬度變了：只改換行寬度
+                self._cw = cw
+                for _, lab in self.cards:
+                    lab.configure(wraplength=max(120, cw - 24))
+            return
+        self._cols, self._cw = cols, cw
         for i, (card, lab) in enumerate(self.cards):
             card.grid(row=i // cols, column=i % cols, padx=6, pady=6, sticky="nsew")
             lab.configure(wraplength=max(120, cw - 24))

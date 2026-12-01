@@ -102,6 +102,8 @@ def wheel_under_pointer(widget, handler):
         return "break"
     for seq in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
         top.bind(seq, on, add="+")
+    # 焦點在別的視窗時（toplevel 的綁定收不到）：全域的滾輪處理（widgets.wheel_dispatch）看到這個就交給它
+    widget._own_wheel = lambda e: handler(_Ev(e, widget))
     for seq in ("<MouseWheel>", "<Button-4>", "<Button-5>"):    # 焦點就在 widget 上時（或 X11 直接送到這裡）
         widget.bind(seq, lambda e: (handler(_Ev(e, widget)), "break")[1], add="+")
     return on

@@ -91,8 +91,86 @@ def _zoom_mod(e):
     return is_zoom_wheel(e)
 
 
+# ---------------------------------------------------------------------------------------------- 滾輪
+# 全部的捲動區塊共用一個滾輪處理（綁在 "all"，只綁一次）：捲「滑鼠底下」的那一塊。
+# 以前每個 ScrollFrame 滑鼠進來時 bind_all、離開時 unbind_all：開了說明卡片這類新視窗時，
+# 主視窗那一塊「離開」會把剛綁好的取消掉 → 說明卡片轉滾輪沒反應；Windows 的滾輪又只送給有焦點的元件。
+_SELF_SCROLL = ("Text", "Treeview", "Listbox")      # 自己會捲的元件：滑鼠在它上面而且還捲得動 → 捲它
+
+
+def wheel_units(e):
+    """滾輪 → 捲幾格（正 = 往下）。Windows 一格 delta = 120；Mac 是小的數字；Linux 是 Button-4 / 5。"""
+    num = getattr(e, "num", None)
+    if num == 4:
+        return -2
+    if num == 5:
+        return 2
+    d = getattr(e, "delta", 0) or 0
+    if abs(d) >= 120:
+        return int(-d / 120) * 2
+    return -1 if d > 0 else 1 if d < 0 else 0
+
+
+def _can_scroll(w):
+    try:
+        top, bottom = (float(v) for v in w.yview())
+    except (tk.TclError, AttributeError, ValueError, TypeError):
+        return False
+    return not (top <= 0 and bottom >= 1)
+
+
+def wheel_dispatch(e):
+    """滾輪：捲滑鼠底下的捲動區塊（說明卡片、設定、參數面板…），不用先點一下；
+    滑鼠在清單、文字框上而且它還捲得動 → 捲那個清單（有焦點的話它自己會捲）。Ctrl + 滾輪讓給圖縮放。"""
+    if _zoom_mod(e):
+        return None
+    try:
+        w = e.widget.winfo_containing(e.x_root, e.y_root)
+    except (tk.TclError, KeyError, AttributeError):      # KeyError：Tk 內部的元件（例如下拉選單）
+        return None
+    n = wheel_units(e)
+    if not n:
+        return None
+    while w is not None:
+        own = getattr(w, "_own_wheel", None)
+        if own:                                        # 自己處理滾輪的元件（照片、Flake 畫布的縮放）
+            if callable(own):
+                try:
+                    own(e)
+                except Exception:
+                    pass
+            return "break"
+        if isinstance(w, ScrollFrame):
+            if w._scroll(n):
+                return "break"
+        else:
+            try:
+                cls = w.winfo_class()
+            except tk.TclError:
+                return None
+            if cls in _SELF_SCROLL and _can_scroll(w):
+                if w is not e.widget:                  # 有焦點的就是它：它自己的綁定已經捲過了
+                    w.yview_scroll(n, "units")
+                return "break"
+        w = getattr(w, "master", None)
+    return None
+
+
+def install_wheel(widget):
+    """裝一次全域的滾輪處理（每個 Tk 只裝一次）。"""
+    try:
+        root = widget._root()
+    except AttributeError:
+        return
+    if getattr(root, "_magic_wheel", False):
+        return
+    root._magic_wheel = True
+    for seq in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
+        root.bind_all(seq, wheel_dispatch, add="+")
+
+
 class ScrollFrame(tk.Frame):
-    """可上下捲動的區塊；內容放在 self.body。"""
+    """可上下捲動的區塊；內容放在 self.body。滑鼠在裡面任何地方（文字、圖、按鈕上）轉滾輪都會捲。"""
 
     def __init__(self, parent, bg=None, **kw):
         bg = bg or T.CARD
@@ -108,9 +186,7 @@ class ScrollFrame(tk.Frame):
         self._bw = None
         self.body.bind("<Configure>", self._on_body)
         self.canvas.bind("<Configure>", self._on_canvas)
-        for w in (self.canvas, self.body):
-            w.bind("<Enter>", self._bind_wheel)
-            w.bind("<Leave>", self._unbind_wheel)
+        install_wheel(self)
 
     def _on_body(self, _=None):
         sr = self.canvas.bbox("all")
@@ -123,47 +199,20 @@ class ScrollFrame(tk.Frame):
             self._bw = e.width
             self.canvas.itemconfigure(self._win, width=e.width)
 
-    def _bind_wheel(self, _=None):
-        self.canvas.bind_all("<MouseWheel>", self._on_wheel)
-        self.canvas.bind_all("<Button-4>", lambda e: None if _zoom_mod(e) else self._scroll(-2))
-        self.canvas.bind_all("<Button-5>", lambda e: None if _zoom_mod(e) else self._scroll(2))
-
-    def _unbind_wheel(self, _=None):
-        """滑鼠移到裡面的元件上（例如圖、按鈕）也算還在裡面：真的離開才取消滾輪。"""
-        def check():
-            try:
-                w = self.winfo_containing(*self.winfo_pointerxy())
-            except Exception:
-                w = None
-            while w is not None:
-                if w is self:
-                    return
-                w = getattr(w, "master", None)
-            for ev in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
-                try:
-                    self.canvas.unbind_all(ev)
-                except tk.TclError:
-                    pass
-        try:
-            self.after_idle(check)
-        except tk.TclError:
-            pass
-
     def _scroll(self, n):
+        """捲 n 格；整個都看得到（捲不動）回傳 False，讓外面那一層捲。"""
         top, bottom = self.canvas.yview()
         if top <= 0 and bottom >= 1:
-            return
+            return False
         self.canvas.yview_scroll(n, "units")
+        return True
 
     def _on_wheel(self, e):
-        from .zoom import is_zoom_wheel
-        if is_zoom_wheel(e):                   # Ctrl + 滾輪 = 放大縮小圖，不捲動
+        if _zoom_mod(e):                       # Ctrl + 滾輪 = 放大縮小圖，不捲動
             return
-        d = getattr(e, "delta", 0)
-        if abs(d) >= 120:                      # Windows：一格 = 120
-            self._scroll(int(-d / 120) * 2)
-        elif d:                                # macOS：觸控板 / 滑鼠是小的數字（±1…±10）
-            self._scroll(-1 if d > 0 else 1)
+        n = wheel_units(e)
+        if n:
+            self._scroll(n)
 
     def to_top(self):
         self.canvas.yview_moveto(0)
