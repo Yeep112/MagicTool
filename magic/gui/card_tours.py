@@ -95,7 +95,7 @@ def _meas_tours(key):
     save = [_step("存圖（Ctrl+S）", "存成圖片到輸出資料夾（設定裡可以改格式）", ["存圖"], done=_click(key, "存圖")),
             _step("匯出結果（Ctrl+E）", "圖、表格 CSV、結果文字一起存（寫論文時可以重現）", ["匯出結果"],
                   done=_click(key, "匯出結果")),
-            _step("輸出資料夾", "存好的檔案都在這裡，按一下打開", ["📂 輸出資料夾"])]
+            _step("輸出資料夾", "存好的檔案都在這裡，按一下打開", ["@app.out_btn", "📂 輸出資料夾"])]
     if key == "Etching":
         return {
             "📂 可以讀的檔案": _file_steps([("afm_profile", ["＋ 新增紀錄"], None), ("om_slot", ["＋ 新增紀錄"], None)]),

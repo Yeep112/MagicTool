@@ -539,6 +539,8 @@ class App:
         self.out_btn = ttk.Button(h, text="📂 輸出資料夾", style="Header.TButton",
                                   command=lambda: self.open_folder(S.output_root(self.settings)))
         self.out_btn.pack(side="right")
+        self.out_btn._tip_label = "📂 輸出資料夾"              # 視窗窄時只顯示 📂：說明、導覽、功能搜尋還是認得完整的名字
+        self.set_btn._tip_label = "⚙ 設定"
         self.header = h
         self._head_compact = False
         h.bind("<Configure>", lambda e: self.root.after_idle(self._fit_header), add="+")
