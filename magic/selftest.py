@@ -2667,7 +2667,7 @@ def _gui_v0140(app, root, pump):
     dlg = pp.open_batch()
     assert dlg is not None, "「📚 整批…」沒有打開"
     try:
-        _audit_window(dlg, "整批跑")
+        _audit_window(dlg, "整批跑", root)
         dlg.scope.set("all")
         dlg.figs.set(True)
         assert len(dlg.all_paths) >= 2, dlg.all_paths
@@ -2680,7 +2680,7 @@ def _gui_v0140(app, root, pump):
             assert os.path.isfile(os.path.join(str(r["out"]), f)), f"整批的資料夾裡沒有 {f}"
         assert glob.glob(os.path.join(str(r["out"]), "figures", "*")), "整批要存每個檔案的圖"
         assert str(dlg.open_btn.cget("state")) == "normal"
-        _audit_window(dlg, "整批跑（跑完）")
+        _audit_window(dlg, "整批跑（跑完）", root)
     finally:
         dlg.close()
         root.update()
