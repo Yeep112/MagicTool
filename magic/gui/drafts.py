@@ -70,8 +70,8 @@ class DraftMixin:
         return s is not None and s != self._d_base
 
     def _d_schedule(self):
-        try:
-            self._d_job = self.after(DRAFT_MS, self._d_tick)
+        try:                                              # tk.Misc.after：編輯視窗自己有一個叫 after 的屬性（插在哪一步後面）
+            self._d_job = tk.Misc.after(self, DRAFT_MS, self._d_tick)
         except tk.TclError:
             self._d_job = None
 
@@ -116,7 +116,7 @@ class DraftMixin:
         self._d_gen += 1
         if self._d_job is not None:
             try:
-                self.after_cancel(self._d_job)
+                tk.Misc.after_cancel(self, self._d_job)
             except tk.TclError:
                 pass
             self._d_job = None
