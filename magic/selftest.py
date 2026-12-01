@@ -2772,7 +2772,8 @@ def _gui_v0140(app, root, pump):
             hx, hy, hw, hh = host.winfo_rootx(), host.winfo_rooty(), host.winfo_width(), host.winfo_height()
             cx, cy, cw, ch = card.winfo_rootx(), card.winfo_rooty(), card.winfo_width(), card.winfo_height()
             assert hx - 2 <= cx and cx + cw <= hx + hw + 2 and hy - 2 <= cy and cy + ch <= hy + hh + 2, \
-                f"開始卡片超出圖區（{g}：卡片 {cx},{cy} {cw}×{ch}，圖區 {hx},{hy} {hw}×{hh}）"
+                (f"開始卡片超出圖區（{g}：卡片 {cx},{cy} {cw}×{ch}，圖區 {hx},{hy} {hw}×{hh}；"
+                 f"排過的大小 {card._fitted}、排隊 {card._job}、位置 {card.place_info()}、視窗 {root.winfo_width()}×{root.winfo_height()}）")
             _LAYOUT_EXTRA.extend(_layout_audit(card, f"PPMS 開始卡片（{g}）"))
     finally:
         pp.data.folder, pp.data.files = old

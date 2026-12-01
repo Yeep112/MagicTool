@@ -100,6 +100,17 @@ class StartCard(tk.Frame):
                 pass
             self._watch_job = None
 
+    def _place(self, hw, hh, w):
+        """用圖區現在的大小算好位置（左上角座標），不靠相對位置自動更新（有的電腦會沒更新到）。"""
+        try:
+            self.update_idletasks()
+            h = int(self.winfo_reqheight())
+        except tk.TclError:
+            return
+        x = max(0, (hw - w) // 2)
+        y = max(0, min(int(hh * 0.46 - h / 2), hh - h))
+        self.place_configure(relx=0, rely=0, x=x, y=y, anchor="nw", width=w)
+
     def _watch(self):
         """顯示的時候每 0.4 秒看一次圖區大小：視窗拉大拉小時一定會重新排（有些電腦的大小改變通知會漏掉）。"""
         self._watch_job = None
@@ -164,7 +175,7 @@ class StartCard(tk.Frame):
         for lab in (self.what, self.example):
             lab.configure(wraplength=max(inner, T.px(120)))
         self._fit_paths(inner - T.px(24))
-        self.place_configure(relx=0.5, rely=0.46, anchor="center", width=w)   # 位置也重新算（圖區大小變了）
+        self._place(hw, hh, w)
         has_rec = bool(self.rec_btns)
 
         def need(level):
@@ -178,6 +189,7 @@ class StartCard(tk.Frame):
         self.update_idletasks()
         level = next((lv for lv in (1, 2, 3, 4) if need(lv) <= hh - T.px(12)), 4)
         if level == self._level:
+            self._place(hw, hh, w)
             return
         self._level = level
         for wdg in (self.what, self.rec_title, self.rec_box, self.example):
