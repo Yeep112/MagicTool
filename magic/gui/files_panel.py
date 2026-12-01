@@ -51,12 +51,7 @@ class FilePanel(tk.Frame):
                   key).pack(side="right", padx=(4, 0))
         FH.attach(ttk.Button(fr, text="選資料夾", style=f"{key}.Small.TButton", command=self.pick_folder),
                   key, folder=True).pack(side="right", padx=(4, 0))
-        from .recent import RecentButton                      # 最近開過的資料夾：點一下就開
-        self.recent_btn = RecentButton(fr, self.app, key, lambda p: self.set_folder(p), style=f"{key}.Small.TButton")
-        self.recent_btn._tip_label = "🕘 最近"
-        self.recent_btn.pack(side="right", padx=(4, 0))
-        # 欄位窄的時候只留圖示（路徑那一格才不會被擠到看不見）
-        fr.bind("<Configure>", lambda e: self._fit_recent(e.width), add="+")
+
         # 路徑通常沒有空白、沒辦法換行：改成依實際寬度從前面省略（「…\資料夾\子資料夾」），滑鼠停上去看完整路徑
         self.folder_lab = tk.Label(fr, text="（還沒有選資料夾）", bg=T.CHIP, fg=T.MUTED, font=T.font(9), anchor="w",
                                    justify="left", padx=8, pady=4, width=1)
@@ -79,8 +74,14 @@ class FilePanel(tk.Frame):
         self.filter_var.trace_add("write", lambda *a: self._schedule_filter())
         self._filter_job = None
         self.sub_var = tk.BooleanVar(value=False)
+        # 最近開過的資料夾：放在第二排最右邊（第一排已經滿了；這一排的搜尋框可以縮）；欄位窄的時候只留圖示
+        from .recent import RecentButton
+        self.recent_btn = RecentButton(ff, self.app, key, lambda p: self.set_folder(p), style=f"{key}.Small.TButton")
+        self.recent_btn._tip_label = "🕘 最近"
+        self.recent_btn.pack(side="right", padx=(6, 0), before=ent)        # 排在搜尋框前面：空間不夠時縮的是搜尋框
         ttk.Checkbutton(ff, text="含子資料夾", variable=self.sub_var, style=f"{key}.TCheckbutton",
-                        command=self.rescan).pack(side="left", padx=(8, 0))
+                        command=self.rescan).pack(side="right", padx=(8, 0), before=ent)
+        ff.bind("<Configure>", lambda e: self._fit_recent(e.width), add="+")
 
         tf = tk.Frame(self, bg=T.CARD)
         tf.pack(fill="both", expand=True)
