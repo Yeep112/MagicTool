@@ -292,7 +292,15 @@ class App:
         self._tour = Tour(self, key)
         return self._tour
 
-    def start_dialog_tour(self, host, key):
+    def start_align_tour(self):
+        """Flake 對位一點一點帶（🎯）：頁面的導覽正在走的話先收起來，對位走完再回來。"""
+        from . import guide
+        if getattr(self.current, "key", None) != FLAKE:
+            self.segment.select(FLAKE)
+        return self.start_dialog_tour(None, FLAKE, ctx=self.page(FLAKE), steps=guide.FLAKE_ALIGN_STEPS,
+                                      label="🎯 一步一步帶我對位")
+
+    def start_dialog_tour(self, host, key, ctx=None, steps=None, label="▶ 帶我走一次"):
         """小視窗（蝕刻精靈、匯出 PPT）裡面的導覽。頁面的導覽正在走的話：先收起來，小視窗的走完再回來。"""
         from .guidebar import Tour
         old = getattr(self, "_dlg_tour", None)
@@ -309,7 +317,7 @@ class App:
                 parent = None
         except tk.TclError:
             parent = None
-        self._dlg_tour = Tour(self, key, host=host, parent=parent)
+        self._dlg_tour = Tour(self, key, host=host, parent=parent, ctx=ctx, steps=steps, label=label)
         return self._dlg_tour
 
     def dialog_opened(self, host, key, button=None):
@@ -416,6 +424,9 @@ class App:
                     lines.append(f"備註 {m['notes_len']} 個字")
             elif m.get("dialog") == "result":
                 lines.append(f"樣品 {m.get('sample', '')}")
+            elif m.get("dialog") == "etch":
+                lines.append(m.get("title", "") + (f"　材料 {m['material']}" if m.get("material") else ""))
+                lines.append(f"填了 {m.get('filled', 0)} 個量測值")
             entries.append((autosave.label(r.get("kind")), f"自動暫存於 {r.get('saved_at', '')}", lines))
         dlg = NotesDialog(self.root, "復原沒存檔的工作", "上次沒有存檔就結束了（可能是閃退、停電或直接關掉視窗）。要把自動暫存的內容放回來嗎？",
                           entries, buttons=(("復原", "yes"), ("刪掉暫存", "no"), ("稍後再說", "later")),
@@ -436,6 +447,20 @@ class App:
                 self.page(FLAKE).recover(r)
             elif answer == "yes" and (r.get("meta") or {}).get("dialog") in ("step", "result"):
                 self._recover_dialog(r)
+            elif answer == "yes" and (r.get("meta") or {}).get("dialog") == "etch":
+                self._recover_etch(r)
+
+    def _recover_etch(self, r, tries=0):
+        """蝕刻紀錄填到一半：切到 Etching、等紀錄讀好（修改模式要找那一筆），再打開精靈放回數字。"""
+        if self.dead:
+            return None
+        if getattr(self.current, "key", None) != "Etching":
+            self.segment.select("Etching")
+        panel = self.page("Etching").data
+        if (r.get("meta") or {}).get("edit_rid") and panel.df is None and tries < 50:
+            self.root.after(300, lambda: self._recover_etch(r, tries + 1))
+            return None
+        return panel.recover_draft(r)
 
     def _recover_dialog(self, r, tries=0):
         """樣品步驟、結果的編輯視窗：等樣品清單讀好，再把視窗打開、放回暫存的內容。"""

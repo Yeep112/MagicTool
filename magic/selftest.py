@@ -1015,6 +1015,7 @@ def run_gui(rep, timeout=90):
         _gui_guide(app, root, pump)
         _gui_drafts(app, root, pump)
         _gui_dialog_tours(app, root, pump)
+        _gui_flake_align_tour(app, root, pump)
         stats.update(results=results, switch_ms=switch_ms, switch_total=switch_total, bg_gaps=bg_gaps,
                      timings=list(app.timings), fixed_ok=fixed_ok)
         app.close()
@@ -1669,8 +1670,47 @@ def _gui_drafts(app, root, pump):
     rd2 = editor(SE.ResultDialog)
     assert rd2.v["note"].get() == "等 PPMS 再量一次" and rd2.current() is s
     rd2.cancel(confirm=False)
-    left = [x["kind"] for x in autosave.pending() if (x.get("meta") or {}).get("dialog")]
+    left = [x["kind"] for x in autosave.pending() if (x.get("meta") or {}).get("dialog") in ("step", "result")]
     assert autosave.read("result") is None and not left, left
+    # ---- v0.12.3 蝕刻精靈：填到一半閃退 → 復原 → 數字回來；取消（確定放棄）→ 刪掉暫存
+    from tkinter import messagebox as _mb
+    from .gui import tips
+    from .gui.etch_wizard import EtchWizard
+    app.segment.select("Etching")
+    pump(lambda: False, 0.3)
+    ep = app.pages["Etching"]
+    wz = ep.data.new_record()
+    pump(lambda: False, 0.3)
+    assert not wz.draft_dirty(), "剛打開（帶入上次的條件）不算改過"
+    wz.vars["mat_before"].set("80.1, 79.9")
+    wz.vars["notes"].set("精靈暫存測試")
+    wz.gas_vars[1][0].set("O2")
+    wz.gas_vars[1][1].set("5")
+    assert wz.draft_dirty() and wz.write_draft(sync=True)
+    name = wz.draft_key()
+    assert autosave.read(name)["meta"]["dialog"] == "etch"
+    wz.close()                                            # 程式自己關掉（例如閃退）：暫存留著
+    root.update()
+    assert autosave.read(name) is not None
+    dlg = app.show_recover([autosave.read(name)])
+    _audit_window(dlg, "復原沒存檔的工作（蝕刻紀錄）", root)
+    assert "蝕刻紀錄" in dlg.text.get("1.0", "end")
+    dlg.buttons[0].invoke()
+
+    def wizard():
+        return next((w for w in tips.walk(root) if isinstance(w, EtchWizard) and w.winfo_exists()), None)
+    assert pump(lambda: wizard() is not None, 8), "復原後要打開蝕刻精靈"
+    wz2 = wizard()
+    assert wz2.vars["mat_before"].get() == "80.1, 79.9" and wz2.vars["notes"].get() == "精靈暫存測試"
+    assert (wz2.gas_vars[1][0].get(), wz2.gas_vars[1][1].get()) == ("O2", "5") and wz2.draft_dirty()
+    saved_ask = _mb.askyesno
+    asked = []
+    _mb.askyesno = lambda *a, **k: (asked.append(a), True)[1]
+    try:
+        assert wz2.cancel() and asked, "填了還沒寫入就取消：要先問"
+    finally:
+        _mb.askyesno = saved_ask
+    assert autosave.read(name) is None, "確定放棄：暫存要刪掉"
 
 
 def _gui_dialog_tours(app, root, pump):
@@ -1691,6 +1731,19 @@ def _gui_dialog_tours(app, root, pump):
     root.update()
     _audit_window(tour, "匯出 PPT 的導覽", root)
     assert tour.host is dlg and tour.steps is guide.DIALOG_STEPS["ExportDialog"] and app._dlg_tour is tour
+    # v0.12.3：大螢幕放在視窗外面（不擋內容）；小螢幕縮成一行；可以自己縮小 / 展開
+    sw_, sh_ = root.winfo_screenwidth(), root.winfo_screenheight()
+    if sw_ - dlg.winfo_width() > 2 * tour.winfo_reqwidth() + 60:
+        assert tour.outside, "螢幕夠寬：導覽要放在匯出視窗外面"
+    elif sh_ < 900:
+        assert tour.compact or tour.outside, "小螢幕：導覽要縮成一行（或放在視窗外面）"
+    tour.set_compact(True)
+    root.update()
+    _audit_window(tour, "匯出 PPT 的導覽（一行）", root)
+    assert not tour.body.winfo_ismapped() and tour.c_next.winfo_ismapped() and tour.head._tip_text
+    tour.toggle_compact()
+    root.update()
+    assert not tour.compact and tour.body.winfo_ismapped() and tour._user_compact is False
     kids = dlg.steps.get_children()
     acts = {1: lambda: dlg.t_rep.set("導覽測試"), 2: lambda: dlg.toggle_big(kids[-1]),
             3: lambda: (dlg.steps.selection_set(kids[0]), root.update(), dlg.note.insert("1.0", "導覽"), dlg._note_changed()),
@@ -1746,6 +1799,53 @@ def _gui_dialog_tours(app, root, pump):
     assert wz.result is not None and "寫入" in tour.head.cget("text")
     wz.close()
     assert pump(lambda: app._dlg_tour is None, 3), "精靈關掉，導覽要跟著結束"
+
+
+def _gui_flake_align_tour(app, root, pump):
+    """v0.12.3：Flake 對位一點一點帶（開照片 → 點 1 點選 → 點 1 座標 → 點 2 → 點 3 → 計算對位 → 檢查）。"""
+    import tempfile
+    from .gui import guide
+    from .testdata import flake_scene
+    app.segment.select("Flake")
+    pump(lambda: False, 0.3)
+    pg = app.pages["Flake"]
+    sc = flake_scene(tempfile.mkdtemp(prefix="magic_align_"))
+    n0, i0 = len(pg.d["photos"]), pg.photo_i
+    pg.show_step(3)
+    ph = pg.add_photo(sc["photo"])
+    assert ph is not None and pg.photo() is ph and not ph.get("affine")
+    tour = app.start_align_tour()
+    root.update()
+    _audit_window(tour, "Flake 對位導覽", root)
+    assert tour.steps is guide.FLAKE_ALIGN_STEPS and pg.step == 1, "對位導覽要切到第 2 步（對位）的面板"
+    assert tour.i == 0 and tour._was_done, "照片已經開了：第一步顯示已經做過"
+    tour.next()
+    (px0, um0), (px1, um1), (px2, um2), (px3, um3) = sc["markers"][:4]
+    ph["points"][0]["px"] = [float(px0[0]), float(px0[1])]
+    pg._fill_points()
+    assert pump(lambda: tour.i == 2, 3), f"點 1 點好了要自動到下一步（{tour.head.cget('text')}）"
+    _, vx, vy = pg.pt_rows[0]
+    vx.set(str(um0[0]))
+    assert not pump(lambda: tour.i == 3, 0.8), "只填了 x 不能算填好"
+    vy.set(str(um0[1]))
+    assert pump(lambda: tour.i == 3, 3), "點 1 的座標填好了要自動到下一步"
+    pg.set_point(1, px1, um1)
+    assert pump(lambda: tour.i == 4, 3)
+    pg.set_point(2, px2, um2)
+    assert pump(lambda: tour.i == 5, 3)
+    pg.set_point(3, px3, um3)
+    assert pg.solve_alignment() is not None
+    assert pump(lambda: tour.i == 6, 3), "計算對位之後要到「檢查」"
+    assert "檢查" in tour.head.cget("text")
+    tour.next()
+    assert "完成" in tour.head.cget("text")
+    tour.finish()
+    assert app._dlg_tour is None
+    pg.d["photos"] = pg.d["photos"][:n0]
+    pg.photo_i = i0
+    pg._fill_photos()
+    pg._sync_photos()
+    pg.save_design(quiet=True)
 
 
 def _selftest_slow():

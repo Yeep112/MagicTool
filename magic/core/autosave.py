@@ -14,7 +14,8 @@ from pathlib import Path
 
 VERSION = 1
 _LOCK = threading.Lock()
-LABELS = {"flake": "Flake 定位的設計", "step": "樣品步驟（編輯到一半）", "result": "樣品結果（填到一半）"}
+LABELS = {"flake": "Flake 定位的設計", "step": "樣品步驟（編輯到一半）", "result": "樣品結果（填到一半）",
+          "etch": "蝕刻紀錄（填到一半）"}
 
 
 def label(kind):

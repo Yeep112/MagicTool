@@ -299,7 +299,13 @@ class FlakePage:
         self._sec(f, "三個對位點（你自己決定是哪三個）")
         self._hint(f, "按「在照片上點選」→ 點 marker（左上角有放大鏡）→ 輸入它在設計圖上的座標（µm，到 1 nm），"
                       "或按「從設計圖」直接在範本上點那個 marker。")
+        tr = WrapRow(f, bg=T.CARD, padx=4)
+        tr.pack(fill="x", pady=(2, 2))
+        self.align_tour_btn = ttk.Button(tr, text="🎯 一步一步帶我對位", style=f"{KEY}.Small.TButton",
+                                         command=lambda: self.app.start_align_tour())
+        tr.add(self.align_tour_btn)
         self.pt_rows = []
+        self.pt_btns = []                  # 每一點：(在照片上點選, 從設計圖, x 欄, y 欄)（導覽要一個一個指）
         for i in range(4):
             box = tk.Frame(f, bg=T.SUBTLE if i < 3 else T.CARD, padx=6, pady=4)
             box.pack(fill="x", pady=2)
@@ -311,10 +317,12 @@ class FlakePage:
             pxl.pack(side="left", padx=6)
             br = WrapRow(box, bg=box.cget("bg"), padx=4)
             br.pack(fill="x", pady=(2, 0))
-            br.add(ttk.Button(br, text="📍 在照片上點選", style=f"{KEY}.Small.TButton",
-                              command=lambda i=i: self.start_mode("pt", i)))
-            br.add(ttk.Button(br, text="從設計圖", style=f"{KEY}.Small.TButton",
-                              command=lambda i=i: self.start_mode("pick_um", i)))
+            b_pt = ttk.Button(br, text="📍 在照片上點選", style=f"{KEY}.Small.TButton",
+                              command=lambda i=i: self.start_mode("pt", i))
+            br.add(b_pt)
+            b_um = ttk.Button(br, text="從設計圖", style=f"{KEY}.Small.TButton",
+                              command=lambda i=i: self.start_mode("pick_um", i))
+            br.add(b_um)
             vx, vy = tk.StringVar(), tk.StringVar()
             r2 = tk.Frame(box, bg=box.cget("bg"))
             r2.pack(fill="x", pady=(2, 0))
@@ -329,6 +337,7 @@ class FlakePage:
                 ent.bind("<FocusOut>", lambda ev, i=i: self.read_point_um(i))
                 ent.bind("<Return>", lambda ev, i=i: self.read_point_um(i))
             self.pt_rows.append((pxl, vx, vy))
+            self.pt_btns.append((b_pt, b_um, ex, ey))
         self.snap_var = tk.BooleanVar(value=False)
         ttk.Checkbutton(f, text="點選時吸附到最近的 marker 中心（金色）", variable=self.snap_var,
                         style=f"{KEY}.TCheckbutton").pack(anchor="w", pady=(4, 0))
@@ -340,7 +349,8 @@ class FlakePage:
         self.check_box.pack(fill="x", pady=(6, 0))
         self._sec(f, "照片顯示")
         self.alpha_var = tk.DoubleVar(value=1.0)
-        ttk.Scale(f, from_=0.15, to=1.0, variable=self.alpha_var, command=lambda v: self._set_alpha()).pack(fill="x")
+        self.alpha_scale = ttk.Scale(f, from_=0.15, to=1.0, variable=self.alpha_var, command=lambda v: self._set_alpha())
+        self.alpha_scale.pack(fill="x")
         self._hint(f, "照片透明度（看設計圖和照片對得準不準）")
 
     # ---- 3 描 flake

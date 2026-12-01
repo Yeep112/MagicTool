@@ -270,6 +270,7 @@ TIPS = {
         "－ 轉折點": "刪掉這條路線的一個轉折點",
         "刪除路線": "刪掉選取的路線",
         "重新點三點": "重新點三個對位點",
+        "🎯 一步一步帶我對位": "第一次對位？一點一點帶你：開照片 → 點第 1 個 marker → 填座標 → 第 2、3 個 → 計算對位 → 檢查",
     },
     "StageDialog": {"套用到版圖": "把算出來的樣品位置放到版圖上"},
     "LayerDialog": {"儲存這一層": "存這一層的名稱、編號和顏色", "刪除": "刪掉選取的圖層"},
@@ -465,8 +466,8 @@ STEPS = {
     "Flake": [
         ("版圖", "「選範本檔」選 marker 範本，再「📍 貼上平台座標表」放到樣品的位置",
          lambda p, a: _flake_done(p, 0), ["選範本檔（DXF / GDS）", "📍 貼上平台座標表…"]),
-        ("對位", "「＋ 開啟照片」開 OM 照片，在照片上點三個 marker，填它們在設計圖上的座標，再「✓ 計算對位」",
-         lambda p, a: _flake_done(p, 1), ["＋ 開啟照片", "✓ 計算對位"]),
+        ("對位", "第一次對位按「🎯 一步一步帶我對位」：開照片 → 在照片上點三個 marker、填它們在設計圖上的座標 → 「✓ 計算對位」",
+         lambda p, a: _flake_done(p, 1), ["🎯 一步一步帶我對位", "＋ 開啟照片", "✓ 計算對位"]),
         ("描 flake", "用「🪄 魔術棒」點 flake 一下自動長出外框，或「✏ 描多邊形」自己描",
          lambda p, a: _flake_done(p, 2), ["🪄 魔術棒", "✏ 描多邊形"]),
         ("電極", "「＋ contact 陣列」放 contact，再「🧭 建議路線」自動接到外圍引線",
@@ -548,6 +549,60 @@ DIALOG_STEPS = {
 DIALOG_PAGE = {"EtchWizard": "Etching", "ExportDialog": "Samples"}   # 從哪一頁的導覽接過來
 
 
+# ---- Flake 定位：對位一點一點帶（最多人卡住的地方）。要指的元件 @pt_btns.<第幾點>.<0 點選 / 1 從設計圖 / 2 x 欄 / 3 y 欄>
+def _photo(p):
+    try:
+        return p.photo()
+    except Exception:
+        return None
+
+
+def _pt_px(p, i):
+    ph = _photo(p)
+    return bool(ph and i < len(ph.get("points") or []) and ph["points"][i].get("px"))
+
+
+def _num_ok(t):
+    try:
+        float(str(t).strip().replace("，", ".").replace(",", "."))
+        return True
+    except ValueError:
+        return False
+
+
+def _pt_um(p, i):
+    """設計座標：欄位裡已經打好兩個數字（不用等離開欄位）。"""
+    try:
+        _, vx, vy = p.pt_rows[i]
+        return _num_ok(vx.get()) and _num_ok(vy.get())
+    except Exception:
+        return False
+
+
+def _fstep(i):
+    return lambda p: p.step != i and p.show_step(i)
+
+
+FLAKE_ALIGN_STEPS = [
+    ("開 OM 照片", "按「＋ 開啟照片」選這顆樣品的 OM 照片（可以一次選好幾張；大照片在背景讀，不會卡住）",
+     lambda p, a: _photo(p) is not None, ["＋ 開啟照片"], _fstep(1)),
+    ("點 1：在照片上點 marker", "按點 1 的「📍 在照片上點選」，再到照片上點一個 marker 的中心。"
+                           "左上角會出現放大 8 倍的放大鏡，可以點得很準；點錯就再按一次重點",
+     lambda p, a: _pt_px(p, 0), ["@pt_btns.0.0"], _fstep(1)),
+    ("點 1：填設計座標", "在點 1 的 x、y 填這個 marker 在設計圖上的座標（µm）。不知道座標：按「從設計圖」，在範本上點同一個 marker",
+     lambda p, a: _pt_um(p, 0), ["@pt_btns.0.2", "@pt_btns.0.1"], _fstep(1)),
+    ("點 2", "第二個 marker：一樣先「📍 在照片上點選」，再填座標（或「從設計圖」）。離點 1 遠一點，對位比較準",
+     lambda p, a: _pt_px(p, 1) and _pt_um(p, 1), ["@pt_btns.1.0", "@pt_btns.1.2"], _fstep(1)),
+    ("點 3", "第三個 marker：點選、填座標。三個點不要排成一直線（例如選三個角）",
+     lambda p, a: _pt_px(p, 2) and _pt_um(p, 2), ["@pt_btns.2.0", "@pt_btns.2.2"], _fstep(1)),
+    ("計算對位", "按「✓ 計算對位」：照片會疊到設計圖上。有第四個點（檢查點，選填）的話，會用它算誤差",
+     lambda p, a: bool(_photo(p) and _photo(p).get("affine")), ["✓ 計算對位"], _fstep(1)),
+    ("檢查對得準不準", "拉「照片透明度」看照片上的 marker 和設計圖有沒有重疊；下面的 ✓ / ! / ✗ 是誤差檢查。"
+                    "不準就重點那一點（或換一個 marker），再按一次「✓ 計算對位」",
+     lambda p, a: False, ["@alpha_scale", "✓ 計算對位"], _fstep(1)),
+]
+
+
 def resolve(host, target):
     """要指的元件：按鈕文字以外的 "@屬性.鍵.索引" → 元件；找不到回傳 None。"""
     if not str(target).startswith("@"):
@@ -605,6 +660,10 @@ EXTRA_SEARCH = [
 # ---------------------------------------------------------------------------------------------- 新功能
 # 版本 → [(頁面, 按鈕文字或功能標題, 一句話)]；更新後這些在提示列、搜尋結果標「新」，用過（按過）一次就不再標
 NEW = {
+    "0.12.3": [
+        ("Flake", "🎯 一步一步帶我對位", "Flake 對位一點一點帶：點 marker、填座標、計算對位、檢查誤差"),
+        ("Etching", "＋ 新增紀錄", "蝕刻精靈填到一半也會自動暫存：閃退、直接關掉，下次開啟問要不要復原"),
+    ],
     "0.12.1": [
         ("EtchWizard", "▶ 帶我走一次", "新增蝕刻紀錄的精靈裡面也有導覽，一段一段帶你填"),
         ("ExportDialog", "▶ 帶我走一次", "匯出 PPT 視窗裡面也有導覽：選樣品 → 標題 → 大照片 → 說明 → 匯出"),

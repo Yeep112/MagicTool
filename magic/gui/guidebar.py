@@ -375,14 +375,17 @@ class Tour(tk.Toplevel):
     host = 小視窗（蝕刻精靈、匯出 PPT）：步驟用 guide.DIALOG_STEPS，導覽視窗掛在小視窗底下
     （精靈會擋住其他視窗的點擊，掛在它底下才按得到），小視窗關掉導覽就結束。"""
 
-    def __init__(self, app, key, host=None, parent=None):
+    def __init__(self, app, key, host=None, parent=None, ctx=None, steps=None, label="▶ 帶我走一次"):
+        """ctx / steps：頁面裡一段比較細的導覽（例如 Flake 對位）：ctx = 那一頁、steps = 那一段的步驟。"""
         super().__init__(host if host is not None else app.root)
         self.app = app
         self.key = key
         self.host = host
         self.parent_tour = parent
-        self.page = host if host is not None else app.page(key)
-        self.steps = (guide.DIALOG_STEPS if host is not None else guide.STEPS).get(key) or []
+        self.page = ctx if ctx is not None else (host if host is not None else app.page(key))
+        self.steps = steps if steps is not None else (
+            (guide.DIALOG_STEPS if host is not None else guide.STEPS).get(key) or [])
+        self.sub = steps is not None
         self.i = 0
         self._job = None
         self._flash_job = None
@@ -395,8 +398,21 @@ class Tour(tk.Toplevel):
         self.transient(host if host is not None else app.root)
         self.resizable(False, False)
         a = T.accent(acc_key)
-        self.head = tk.Label(self, text="", bg=T.CARD, fg=a["text"], font=T.font(10, "bold"), anchor="w")
-        self.head.pack(fill="x")
+        hf = tk.Frame(self, bg=T.CARD)
+        hf.pack(fill="x")
+        self.hf = hf
+        self.size_btn = ttk.Button(hf, text="▴", width=3, style="Neutral.Ghost.TButton", command=self.toggle_compact)
+        self.size_btn._tip_text = "縮成一行（小螢幕不擋畫面）／展開看完整說明"
+        self.size_btn.pack(side="right", padx=(6, 0))
+        self.c_end = ttk.Button(hf, text="✕", width=3, style="Neutral.Ghost.TButton", command=self.finish)
+        self.c_end._tip_text = "結束導覽"
+        self.c_next = ttk.Button(hf, text="下一步 ▶", style="Neutral.Accent.TButton", command=self.next)
+        self.c_next._tip_text = "跳到下一步（做完這一步時也會自動跳過去）"
+        self.head = tk.Label(hf, text="", bg=T.CARD, fg=a["text"], font=T.font(10, "bold"), anchor="w")
+        self.head.pack(side="left", fill="x", expand=True)
+        self.compact = False
+        self.outside = False
+        self._user_compact = None            # 使用者自己按過縮小 / 展開：之後照他的
         self.body = tk.Label(self, text="", bg=T.CARD, fg=T.TEXT, font=T.font(10), anchor="w", justify="left",
                              wraplength=T.px(360))
         self.body.pack(fill="x", pady=(4, 8))
@@ -411,22 +427,56 @@ class Tour(tk.Toplevel):
         self.again_btn = ttk.Button(bf, text="再指一次", style="Neutral.Ghost.TButton", command=self.point)
         self.again_btn._tip_text = "再閃一次要按的地方"
         self.again_btn.pack(side="left")
+        self.bf = bf
         self.bind("<Escape>", lambda e: self.finish())
         self.bind("<Destroy>", self._on_destroy)            # 小視窗關掉時導覽跟著被關：一樣要收尾
         self.protocol("WM_DELETE_WINDOW", self.finish)
-        tips.mark_used(app, scope=key if host is not None else "App", label="▶ 帶我走一次")
+        tips.mark_used(app, scope=key if (host is not None or ctx is not None) else "App", label=label)
         self.show(0)
 
     def frames(self):
         return [self.host] if self.host is not None else _frames(self.app, self.page)
 
+    # ---------------------------------------------------------------- 小螢幕：縮成一行
+    def set_compact(self, on):
+        """一行：「第 3 / 5 步：標題」＋ 下一步 ＋ 展開 ＋ ✕（完整說明在滑鼠停上去的提示裡）。"""
+        on = bool(on)
+        if on == self.compact:
+            return
+        self.compact = on
+        if on:
+            self.body.pack_forget()
+            self.bf.pack_forget()
+            self.c_end.pack(side="right", padx=(4, 0), before=self.size_btn)
+            self.c_next.pack(side="right", padx=(6, 0), before=self.c_end)
+            self.size_btn.configure(text="▾")
+            self.head._tip_text = self.body.cget("text")
+        else:
+            self.c_next.pack_forget()
+            self.c_end.pack_forget()
+            self.body.pack(fill="x", pady=(4, 8))
+            self.bf.pack(fill="x")
+            self.size_btn.configure(text="▴")
+            self.head._tip_text = ""
+        done = self.i >= len(self.steps)
+        self.c_next.configure(text="關閉" if done else "下一步 ▶", command=self.finish if done else self.next)
+
+    def toggle_compact(self):
+        self._user_compact = not self.compact
+        self.set_compact(self._user_compact)
+        self.point()
+
     def show(self, i):
         self.i = i
         if i >= len(self.steps):
             self.head.configure(text="完成了 🎉")
-            self.body.configure(text=("這個視窗的步驟走完了。" if self.host is not None else "這一頁的基本流程走完了。") +
+            self.body.configure(text=("這個視窗的步驟走完了。" if self.host is not None else
+                                      "這一段的步驟走完了。" if self.sub else "這一頁的基本流程走完了。") +
                                 "之後滑鼠停在任何按鈕上會說明它做什麼；想找功能按 F1（🔎 我想要…）。")
             self.next_btn.configure(text="關閉", command=self.finish)
+            self.c_next.configure(text="關閉", command=self.finish)
+            if self.compact:
+                self.head._tip_text = self.body.cget("text")
             self.again_btn.pack_forget()
             self._place(None)
             return
@@ -444,6 +494,8 @@ class Tour(tk.Toplevel):
         self.head.configure(text=f"第 {i + 1} / {len(self.steps)} 步：{t}" + ("　✓ 已經做過" if self._was_done else ""))
         self.body.configure(text=hint + ("\n（這一步已經做過了，看一下位置，按「下一步」繼續）" if self._was_done else
                                          "\n（做完這一步會自動到下一步）"))
+        if self.compact:
+            self.head._tip_text = self.body.cget("text")
         self.update_idletasks()
         self.point()
         if not self._was_done:
@@ -468,12 +520,21 @@ class Tour(tk.Toplevel):
         return ok
 
     def _place(self, w):
-        """導覽視窗放在要按的按鈕旁邊（不擋住它）；找不到就放在主視窗右下角。"""
+        """導覽視窗放哪裡：
+        1. 小視窗的導覽：先試著放在小視窗「外面」（右、左、下、上），完全不擋內容；
+        2. 放不到外面（小視窗佔滿螢幕）而且是小螢幕（高度 < 900）→ 自動縮成一行，再放在要按的地方旁邊；
+        3. 要按的地方旁邊：右、左（整個欄位區的左邊）、下、上；找不到要按的地方就放在右下角。"""
         try:
             self.update_idletasks()
+            sw, sh = self.winfo_screenwidth(), self.winfo_screenheight()
+            self.outside = bool(self.host is not None and self._outside(sw, sh))
+            if self.outside:
+                return
+            if self._user_compact is None:
+                self.set_compact(sh < 900)
+                self.update_idletasks()
             tw, th = self.winfo_reqwidth(), self.winfo_reqheight()
             r = self.app.root
-            sw, sh = self.winfo_screenwidth(), self.winfo_screenheight()
             if w is not None and w.winfo_ismapped():
                 wx, wy, ww, wh = w.winfo_rootx(), w.winfo_rooty(), w.winfo_width(), w.winfo_height()
                 lx = _column_left(w)                          # 放左邊時：放在整個欄位區的左邊（不蓋住欄位名稱）
@@ -492,6 +553,22 @@ class Tour(tk.Toplevel):
             self.lift()
         except tk.TclError:
             pass
+
+    def _outside(self, sw, sh):
+        """放在小視窗外面（右、左、下、上；完整的說明）。放得下就放好、回傳 True。"""
+        if self._user_compact is None and self.compact:
+            self.set_compact(False)
+            self.update_idletasks()
+        tw, th = self.winfo_reqwidth(), self.winfo_reqheight()
+        h = self.host
+        hx, hy, hw, hh = h.winfo_rootx(), h.winfo_rooty(), h.winfo_width(), h.winfo_height()
+        title = 32                                            # 視窗標題列大約的高度
+        for x, y in ((hx + hw + 12, hy), (hx - tw - 12, hy), (hx, hy + hh + 12), (hx, hy - th - title - 12)):
+            if 4 <= x <= sw - tw - 4 and 4 <= y <= sh - th - 40:
+                self.geometry(f"+{int(x)}+{int(y)}")
+                self.lift()
+                return True
+        return False
 
     def _watch(self):
         if self._job is not None:

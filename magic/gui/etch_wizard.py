@@ -19,6 +19,7 @@ from ..etching.model import (GASES, INSTRUMENTS, MAT_METHODS, MATERIALS, RESISTS
 from . import theme as T
 from .etch_schematic import STAGES, Schematic
 from .params_panel import Tooltip
+from .drafts import DraftMixin, key_for
 from .widgets import Paned, ScrollFrame, fit_label
 
 # 欄位 → 屬於第幾個製程步驟（0 起算）
@@ -38,9 +39,10 @@ KEEP_FIELDS = ("material", "resist", "resist_thickness", "line_width", "sample_t
                "icp_power", "rf_power", "dc_bias", "pressure", "pressure_unit", "steps", "sio2_method", "mat_method")
 
 
-class EtchWizard(tk.Toplevel):
-    def __init__(self, panel, prefill=None, edit=None):
-        """edit = {"rid": Record ID, "row": 表格裡那一筆, "n": 編號} → 修改模式。"""
+class EtchWizard(DraftMixin, tk.Toplevel):
+    def __init__(self, panel, prefill=None, edit=None, draft=None, draft_kind=None):
+        """edit = {"rid": Record ID, "row": 表格裡那一筆, "n": 編號} → 修改模式。
+        填到一半每 8 秒自動暫存（drafts.py）：閃退、直接關掉，下次開啟問要不要復原（draft = 放回的內容）。"""
         super().__init__(panel)
         self.edit = edit
         self.panel = panel
@@ -101,8 +103,12 @@ class EtchWizard(tk.Toplevel):
         if prefill:
             self._load(prefill)
         self._method_changed()
-        self.protocol("WM_DELETE_WINDOW", self.close)
-        self.bind("<Escape>", lambda e: self.close())
+        self.protocol("WM_DELETE_WINDOW", self.cancel)
+        self.bind("<Escape>", lambda e: self.cancel())
+        self.start_draft(self.app, draft_kind)                 # 現在的內容（含上次的條件）當作「沒改過」
+        if draft:
+            self.apply_draft(draft)
+            self.app.status("已放回自動暫存的蝕刻紀錄：確認數字後按「寫入紀錄」", "ok")
         self.after(50, self.refresh)
         self.select_stage(0)
         try:
@@ -515,7 +521,7 @@ class EtchWizard(tk.Toplevel):
         self.explain.tag_configure("warn", foreground=T.WARNING)
         self.ok_btn = ttk.Button(right, text="寫入紀錄", style=f"{self.key}.Accent.TButton", command=self.save)
         self.ok_btn.pack(fill="x")
-        ttk.Button(right, text="取消", style=f"{self.key}.Ghost.TButton", command=self.close).pack(fill="x", pady=4)
+        ttk.Button(right, text="取消", style=f"{self.key}.Ghost.TButton", command=self.cancel).pack(fill="x", pady=4)
         self.keep_var = tk.BooleanVar(value=False)
         self.keep_box = ttk.Checkbutton(right, text="寫入後繼續新增", variable=self.keep_var,
                                         style=f"{self.key}.TCheckbutton")
@@ -708,11 +714,13 @@ class EtchWizard(tk.Toplevel):
         self.app.status("；".join(notes), "ok")
         self.panel.source_var.set("本機 CSV")
         self.panel.reload(select_last=True)
+        self.clear_draft()
         if self.keep_var.get():
             for k in (MULTI - {"resist_thickness"}) | {"notes"}:
                 self.vars[k].set("")
             for slot in self.om_slots.values():
                 slot.set(None, notify=False)
+            self.start_draft(self.app)                          # 下一筆重新開始暫存
         else:
             self.close()
 
@@ -779,7 +787,47 @@ class EtchWizard(tk.Toplevel):
             notes.append("Google Sheet 修改中…")
         self.app.status("；".join(notes), "ok")
         self.panel.reload(select_id=rid)
+        self.clear_draft()
         self.close()
+
+    # ---- 自動暫存（drafts.py）
+    def draft_key(self):
+        return key_for("etch", self.edit["rid"]) if self.edit else key_for("etch", "new")
+
+    def draft_meta(self):
+        mat = self.vars["material"].get().strip() if "material" in self.vars else ""
+        filled = sum(1 for k, v in self.vars.items() if not isinstance(v, tk.BooleanVar) and str(v.get()).strip()
+                     and k not in KEEP_FIELDS)
+        return {"dialog": "etch", "edit_rid": self.edit["rid"] if self.edit else "",
+                "n": self.edit["n"] if self.edit else "", "title": self.title(), "material": mat, "filled": filled}
+
+    def draft_payload(self):
+        return {"vars": {k: (bool(v.get()) if isinstance(v, tk.BooleanVar) else str(v.get())) for k, v in self.vars.items()},
+                "gases": [[g.get(), f.get()] for g, f in self.gas_vars],
+                "om": {w: s.value or "" for w, s in self.om_slots.items()}}
+
+    def apply_draft(self, p):
+        for k, v in (p.get("vars") or {}).items():
+            if k in self.vars:
+                self.vars[k].set(bool(v) if isinstance(self.vars[k], tk.BooleanVar) else str(v))
+        for i, (gv, fv) in enumerate(self.gas_vars):
+            g = (p.get("gases") or [])[i] if i < len(p.get("gases") or []) else ["", ""]
+            gv.set(g[0])
+            fv.set(g[1])
+        for w, path in (p.get("om") or {}).items():
+            if w in self.om_slots:
+                self.om_slots[w].set(path or None, notify=False)
+        self._method_changed()
+        self.schedule()
+
+    def cancel(self):
+        """取消 / 關掉 / Esc：填了還沒寫入的話先問（十幾個數字不會一按就不見）。"""
+        if self.draft_dirty() and not messagebox.askyesno(
+                "取消", "這一筆填了還沒寫入，要放棄嗎？\n（放棄就不會留暫存）", parent=self):
+            return False
+        self.clear_draft()
+        self.close()
+        return True
 
     def close(self):
         self.stop()

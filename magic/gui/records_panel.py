@@ -273,6 +273,20 @@ class RecordsPanel(tk.Frame):
         from .etch_wizard import EtchWizard
         return EtchWizard(self, prefill)
 
+    def recover_draft(self, r):
+        """上次填到一半的蝕刻紀錄：修改的那一筆找得到就用修改模式打開，不然用新增模式；放回暫存的數字。"""
+        from .etch_wizard import EtchWizard
+        m = r.get("meta") or {}
+        rid = m.get("edit_rid")
+        if rid and self.df is not None and "Record ID" in self.df.columns:
+            hit = self.df[self.df["Record ID"] == rid]
+            if len(hit):
+                row = hit.iloc[0].to_dict()
+                return EtchWizard(self, edit={"rid": rid, "row": row, "n": int(row.get("#", m.get("n") or 0))},
+                                  draft=r["payload"], draft_kind=r["kind"])
+            self.app.status("原本要修改的那一筆找不到了（可能被刪掉或換了紀錄檔）：改成新增一筆，放回暫存的數字", "warn")
+        return EtchWizard(self, draft=r["payload"], draft_kind=r["kind"])
+
     def new_from_selected(self):
         """以選取的那一筆的條件（材料、機台、氣體、功率…）開新紀錄，量測值留空。"""
         from .etch_wizard import prefill_from_record
