@@ -1101,8 +1101,15 @@ class FlakePage:
             pt["um"] = new
             self.changed()
 
+    def _commit_typed(self):
+        """座標欄位打好了、但還沒離開欄位（例如直接去照片上點下一個 marker）：先存起來，
+        不然重新顯示對位點時會被清掉（同一張照片才這樣做；換照片時欄位是上一張的）。"""
+        for i in range(len(self.pt_rows)):
+            self.read_point_um(i)
+
     def set_point(self, i, px=None, um=None):
         """程式用（自我測試）：直接設定對位點。"""
+        self._commit_typed()
         ph = self.photo()
         if px is not None:
             ph["points"][i]["px"] = [float(px[0]), float(px[1])]
@@ -1928,6 +1935,7 @@ class FlakePage:
             if ph is None or px is None:
                 return
             px = self._snap_px([float(px[0]), float(px[1])])
+            self._commit_typed()
             self.snapshot()
             i = self.mode_arg or 0
             ph["points"][i]["px"] = [round(float(px[0]), 2), round(float(px[1]), 2)]
@@ -1944,6 +1952,7 @@ class FlakePage:
             sx, sy = self._snap_design(x, y)
             ph = self.photo()
             if ph is not None:
+                self._commit_typed()
                 self.snapshot()
                 ph["points"][self.mode_arg or 0]["um"] = [round(sx, 3), round(sy, 3)]
                 self._fill_points()

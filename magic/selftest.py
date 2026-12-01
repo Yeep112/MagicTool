@@ -1829,6 +1829,13 @@ def _gui_flake_align_tour(app, root, pump):
     assert not pump(lambda: tour.i == 3, 0.8), "只填了 x 不能算填好"
     vy.set(str(um0[1]))
     assert pump(lambda: tour.i == 3, 3), "點 1 的座標填好了要自動到下一步"
+    d1 = pg.photo_to_um(px1)                           # 直接到照片上點下一個 marker（座標欄位沒有離開過）
+    assert d1 is not None
+    pg.mode, pg.mode_arg = "pt", 1
+    pg._click(None, float(d1[0]), float(d1[1]))
+    pg.cancel_mode()
+    assert pg.photo()["points"][0]["um"] == [round(float(um0[0]), 3), round(float(um0[1]), 3)], \
+        "點 1 打好的座標（還沒離開欄位）去照片上點下一個 marker 後不能被清掉"
     pg.set_point(1, px1, um1)
     assert pump(lambda: tour.i == 4, 3)
     pg.set_point(2, px2, um2)
