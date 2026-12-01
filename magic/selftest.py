@@ -1811,7 +1811,7 @@ def _gui_dialog_tours(app, root, pump):
 def _gui_flake_align_tour(app, root, pump):
     """v0.12.3：Flake 對位一點一點帶（開照片 → 點 1 點選 → 點 1 座標 → 點 2 → 點 3 → 計算對位 → 檢查）。"""
     import tempfile
-    from .gui import guide
+    from .gui import guide, tips
     from .testdata import flake_scene
     app.segment.select("Flake")
     pump(lambda: False, 0.3)
@@ -1827,6 +1827,7 @@ def _gui_flake_align_tour(app, root, pump):
     assert tour.steps is guide.FLAKE_ALIGN_STEPS and pg.step == 1, "對位導覽要切到第 2 步（對位）的面板"
     assert tour.i == 0 and tour._was_done, "照片已經開了：第一步顯示已經做過"
     tour.next()
+    assert len(tips._FLASHING) <= 1, f"換步驟時上一步閃的框要先收掉（現在有 {len(tips._FLASHING)} 圈）"
     (px0, um0), (px1, um1), (px2, um2), (px3, um3) = sc["markers"][:4]
     ph["points"][0]["px"] = [float(px0[0]), float(px0[1])]
     pg._fill_points()

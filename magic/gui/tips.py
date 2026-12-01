@@ -305,6 +305,20 @@ def reveal(w):
                 pass
 
 
+_FLASHING = []            # 目前閃著的框（換到下一個要指的地方時先收掉舊的，不會同時留好幾圈）
+
+
+def clear_flash():
+    """收掉所有還在閃的框（導覽換步驟時用）。"""
+    while _FLASHING:
+        bars = _FLASHING.pop()
+        for b in bars:
+            try:
+                b.destroy()
+            except tk.TclError:
+                pass
+
+
 def flash(w, times=3, color=None):
     """閃一下：在元件四周畫一圈粗框（不改元件本身），大約 1.5 秒。"""
     try:
@@ -320,29 +334,46 @@ def flash(w, times=3, color=None):
     color = color or "#f59e0b"
     pad, th = 3, 3
     bars = [tk.Frame(top, bg=color, highlightthickness=0, bd=0) for _ in range(4)]
-    try:
+    last = [None]
+
+    def geo():
         x = w.winfo_rootx() - top.winfo_rootx() - pad
         y = w.winfo_rooty() - top.winfo_rooty() - pad
-        ww, hh = w.winfo_width() + 2 * pad, w.winfo_height() + 2 * pad
+        return x, y, w.winfo_width() + 2 * pad, w.winfo_height() + 2 * pad
+
+    def put():
+        """框跟著元件：視窗剛開好、版面還在調整時元件會移動；位置沒變就不動（很輕）。"""
+        g = geo()
+        if g == last[0]:
+            return
+        last[0] = g
+        x, y, ww, hh = g
+        for b, (bx, by, bw, bh) in zip(bars, ((x, y, ww, th), (x, y + hh - th, ww, th),
+                                              (x, y, th, hh), (x + ww - th, y, th, hh))):
+            b.place(x=bx, y=by, width=bw, height=bh)
+            b.lift()
+    try:
+        put()
     except tk.TclError:
         return False
-    for b, (bx, by, bw, bh) in zip(bars, ((x, y, ww, th), (x, y + hh - th, ww, th),
-                                          (x, y, th, hh), (x + ww - th, y, th, hh))):
-        b.place(x=bx, y=by, width=bw, height=bh)
-        b.lift()
+    _FLASHING.append(bars)
     other = color if color != "#f59e0b" else "#fde68a"
 
     def step(k):
-        """只換顏色（不重新排版、不搬動），很輕：舊電腦、動畫進行中也不會卡。"""
+        """換顏色；元件搬動了才重新放框（不重新排版）：舊電腦、動畫進行中也不會卡。"""
         try:
-            if k >= times * 2:
+            if k >= times * 2 or not bars[0].winfo_exists() or not w.winfo_ismapped():
                 for b in bars:
                     b.destroy()
+                if bars in _FLASHING:
+                    _FLASHING.remove(bars)
                 return
+            put()
             for b in bars:
                 b.configure(bg=color if k % 2 == 0 else other)
             top.after(260, lambda: step(k + 1))
         except tk.TclError:
-            pass
+            if bars in _FLASHING:
+                _FLASHING.remove(bars)
     step(0)
     return True

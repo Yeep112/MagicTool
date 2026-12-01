@@ -508,6 +508,7 @@ class Tour(tk.Toplevel):
             return False
         targets = self.steps[self.i][3]
         fr = self.frames()
+        tips.clear_flash()                                    # 上一步的框先收掉（很快按「下一步」時不會留好幾圈）
         ok = point_at(self.app, self.page, targets, fr)
         w = None
         for t in targets:                                     # 放在「看得到的」那一個旁邊（例如沒選到的量法欄位是藏起來的）
@@ -618,6 +619,7 @@ class Tour(tk.Toplevel):
         if self._finished:
             return
         self._finished = True
+        tips.clear_flash()
         if self._job is not None:
             try:
                 self.after_cancel(self._job)
