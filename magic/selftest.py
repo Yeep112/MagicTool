@@ -2752,8 +2752,10 @@ def _gui_v0140(app, root, pump):
     pump(lambda: pp._plot_job is None and pp.busy is None, 10)    # 排隊中的重畫先做完（重畫時會收起卡片）
     assert pp.update_start() is False and (pp._start is None or not pp._start.shown), "已經有資料夾了：開始卡片不要蓋住圖"
     old = (pp.data.folder, pp.data.files)
+    old_sel = tuple(pp.data.tree.selection())
     geo = root.geometry()
     try:
+        pp.data.tree.selection_set(())                  # 和真的沒有資料夾一樣：沒有選檔案（不然中途重畫會收起卡片）
         pp.data.folder, pp.data.files = "", []
         assert pp.update_start() and pp._start.shown, "沒有資料夾時要顯示開始卡片"
         card = pp._start
@@ -2768,6 +2770,7 @@ def _gui_v0140(app, root, pump):
             # 卡片等視窗停下來 0.06 秒才重新排（舊電腦重排比較久）：等它排好再量
             pump(lambda: card.winfo_width() <= card.host.winfo_width() + 2 and
                  card.winfo_height() <= card.host.winfo_height() + 2, 4.0)
+            assert card.shown and card.place_info(), f"開始卡片不見了（{g}）"
             host = card.host
             hx, hy, hw, hh = host.winfo_rootx(), host.winfo_rooty(), host.winfo_width(), host.winfo_height()
             cx, cy, cw, ch = card.winfo_rootx(), card.winfo_rooty(), card.winfo_width(), card.winfo_height()
@@ -2777,6 +2780,8 @@ def _gui_v0140(app, root, pump):
             _LAYOUT_EXTRA.extend(_layout_audit(card, f"PPMS 開始卡片（{g}）"))
     finally:
         pp.data.folder, pp.data.files = old
+        if old_sel:
+            pp.data.tree.selection_set(old_sel)
         root.geometry(geo)
         root.update()
     assert pp.update_start() is False and not pp._start.shown, "選了資料夾，開始卡片要收起來"
