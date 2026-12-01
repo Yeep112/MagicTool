@@ -1162,6 +1162,8 @@ def run_gui(rep, timeout=90):
         _gui_help_nav(app, root, pump)
         _gui_recent(app, root, pump)
         _gui_card_tours(app, root, pump)
+        _probe_install(root)
+        _gui_hidpi_probe(app, root, pump)
         _gui_hidpi(app, root, pump)
         _gui_cjk_wrap(app, root, pump)
         _gui_fail_shot(app, root, pump)
@@ -2205,6 +2207,63 @@ def _gui_cjk_wrap(app, root, pump):
     finally:
         win.destroy()
 
+
+
+# ---------------------------------------------------------------- 暫時：找 Mac 卡住的原因（不會進 pending）
+_PROBE = {"t": None, "name": ""}
+
+
+def _probe_install(root):
+    import collections
+    import threading
+    import tkinter as tk
+    ring = collections.deque(maxlen=20000)
+    _PROBE["ring"] = ring
+    orig_call = tk.CallWrapper.__call__
+
+    def call(self, *args):
+        f = self.func
+        name = getattr(f, "__qualname__", None) or repr(f)
+        mod = getattr(f, "__module__", "") or ""
+        ring.append(("cb", f"{mod.split('.')[-1]}.{name}"[:90], time.monotonic()))
+        return orig_call(self, *args)
+    tk.CallWrapper.__call__ = call
+
+    def cfg(e):
+        try:
+            ring.append(("cfg", f"{e.widget.winfo_class()} {str(e.widget)[-50:]} {e.width}x{e.height}", time.monotonic()))
+        except Exception:
+            pass
+    root.bind_all("<Configure>", cfg, add="+")
+
+    def watch():
+        import collections as C
+        import faulthandler
+        while True:
+            time.sleep(2)
+            t = _PROBE["t"]
+            if t is not None and time.monotonic() - t > 90:
+                items = list(ring)
+                print(f"\n==== 卡住了：{_PROBE['name']}（{time.monotonic() - t:.0f} 秒），最近 {len(items)} 個事件 ====", flush=True)
+                last = [x for x in items if x[2] > time.monotonic() - 30]
+                print(f"最近 30 秒：{len(last)} 個", flush=True)
+                for k, n in C.Counter((a, b if a == "cb" else b.rsplit(' ', 1)[0]) for a, b, _ in last).most_common(40):
+                    print(f"  {n:6d}  {k}", flush=True)
+                print("---- 最後 80 個 ----", flush=True)
+                for a, b, tt in items[-80:]:
+                    print(f"  {tt - t:8.2f} {a} {b}", flush=True)
+                faulthandler.dump_traceback(all_threads=True)
+                os._exit(3)
+    threading.Thread(target=watch, daemon=True).start()
+
+
+def _gui_hidpi_probe(app, root, pump):
+    for i in range(10):
+        _PROBE["t"], _PROBE["name"] = time.monotonic(), f"_gui_hidpi 第 {i + 1} 次"
+        print(f"[probe] _gui_hidpi 第 {i + 1} 次", flush=True)
+        _gui_hidpi(app, root, pump)
+        del _LAYOUT_EXTRA[:]
+    _PROBE["t"] = None
 
 def _gui_fail_shot(app, root, pump):
     """v0.13.0：排版沒過時會截一張那個視窗的畫面，被切掉的地方畫紅框（存在 logs，receive.log 旁邊）。"""
