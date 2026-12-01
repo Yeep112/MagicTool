@@ -1162,6 +1162,8 @@ def run_gui(rep, timeout=90):
         _gui_help_nav(app, root, pump)
         _gui_recent(app, root, pump)
         _gui_card_tours(app, root, pump)
+        _gui_hidpi(app, root, pump)
+        _gui_cjk_wrap(app, root, pump)
         _gui_fail_shot(app, root, pump)
         stats.update(results=results, switch_ms=switch_ms, switch_total=switch_total, bg_gaps=bg_gaps,
                      timings=list(app.timings), fixed_ok=fixed_ok)
@@ -1414,8 +1416,21 @@ def _layout_audit(widget, where=""):
     return out
 
 
-def _figure_fits(canvas, where):
-    """matplotlib 的圖和畫布一樣大（不然下面會被切掉）。"""
+def _figure_problem(out, canvas):
+    """圖的檢查找到問題：記下是哪個測試、截一張當時的畫面（紅框是那張圖）。"""
+    src = _caller_gui()
+    if src:
+        _FAIL_SRC.add(src)
+    try:
+        w = canvas.get_tk_widget()
+        _fail_shot(w, out[0], [(w.winfo_rootx(), w.winfo_rooty(), max(w.winfo_width(), 1), max(w.winfo_height(), 1))])
+    except Exception:
+        pass
+
+
+def _figure_fits(canvas, where, quiet=False):
+    """matplotlib 的圖和畫布一樣大（不然右邊、下面會被切掉）。"""
+    out = []
     try:
         w = canvas.get_tk_widget()
         if not w.winfo_ismapped():
@@ -1426,10 +1441,48 @@ def _figure_fits(canvas, where):
             fw, fh = (int(v) for v in canvas.figure.bbox.size)
         ww, wh = w.winfo_width(), w.winfo_height()
         if ww > 20 and (abs(fw - ww) > 2 or abs(fh - wh) > 2):
-            return [f"{where}：圖 {fw}×{fh} 和畫布 {ww}×{wh} 不一樣大（會被切掉）"]
+            out.append(f"{where}：圖 {fw}×{fh} 和畫布 {ww}×{wh} 不一樣大（右邊、下面會被切掉）")
     except Exception:
         pass
-    return []
+    if out and not quiet:
+        _figure_problem(out, canvas)
+    return out
+
+
+def _axes_inside(canvas, where):
+    """每個子圖（含刻度、標籤、色條）都在圖裡面，沒有跑出去被切掉。"""
+    out = []
+    try:
+        w = canvas.get_tk_widget()
+        if not w.winfo_ismapped():
+            return []
+        fig = canvas.figure
+        W, H = fig.bbox.width, fig.bbox.height
+        r = canvas.get_renderer()
+        for i, ax in enumerate(fig.axes):
+            if not ax.get_visible():
+                continue
+            bb = ax.get_tightbbox(r)
+            if bb is None:
+                continue
+            tol = 3
+            if bb.x0 < -tol or bb.y0 < -tol or bb.x1 > W + tol or bb.y1 > H + tol:
+                name = ax.get_label() or ax.get_title(loc="left") or ax.get_ylabel() or f"第 {i + 1} 個子圖"
+                out.append(f"{where}：「{str(name)[:20]}」跑出圖外（{bb.x0:.0f},{bb.y0:.0f}–{bb.x1:.0f},{bb.y1:.0f}，"
+                           f"圖 {W:.0f}×{H:.0f}）")
+    except Exception:
+        pass
+    if out:
+        _figure_problem(out, canvas)
+    return out
+
+
+def _page_canvas(page):
+    """這一頁的主要圖（共用圖區的、AFM 自己的）。"""
+    cv = getattr(getattr(page, "right", None), "canvas", None)
+    if cv is None:
+        cv = getattr(page, "canvas", None)
+    return cv if hasattr(cv, "get_tk_widget") else None
 
 
 def _gui_layout(app, root, pump):
@@ -1473,8 +1526,12 @@ def _gui_layout(app, root, pump):
         sw_, sh_ = root.winfo_screenwidth(), root.winfo_screenheight()
         mw_, mh_ = min_window(sw_, sh_)
         tight = "%dx%d" % (mw_, mh_ - 16)        # 再矮 16 px：每台電腦字型高度不一樣（你電腦的 Windows 字型比雲端高）
-        sizes = ["%dx%d" % (mw_, mh_), tight, "%dx%d" % default_window(sw_, sh_)]   # 最小視窗、再矮一點、開啟時的大小
+        from .gui import theme as _T
+        big = "%dx%d" % (_T.px(2550), _T.px(1350))       # 大螢幕放到最大（你的 4K 螢幕 150%：圖的位置、色條要對）
+        sizes = ["%dx%d" % (mw_, mh_), tight, "%dx%d" % default_window(sw_, sh_), big]   # 最小、再矮一點、開啟時、最大
         old_min = root.minsize()
+        old_max = root.maxsize()
+        root.maxsize(max(old_max[0], _T.px(2600)), max(old_max[1], _T.px(1400)))
         root.minsize(mw_, mh_ - 16)
         for size in dict.fromkeys(sizes):
             root.geometry(size)
@@ -1491,9 +1548,11 @@ def _gui_layout(app, root, pump):
                     app.guide_bar._fit()
                     root.update()
                     bad += _layout_audit(app.guide_bar, f"{size} {key} 提示列")
-                cv = getattr(getattr(page, "right", None), "canvas", None)
+                cv = _page_canvas(page)                    # AFM 的圖也要看（以前只看共用圖區的）
                 if cv is not None:
+                    pump(lambda: False, 0.2)
                     bad += _figure_fits(cv, f"{size} {key}")
+                    bad += _axes_inside(cv, f"{size} {key}")
             ap = app.pages.get("AFM")
             if ap is not None and getattr(ap, "z", None) is not None:      # AFM 的每一種量測面板（含自動框的建議）
                 from .gui import afm_page as _AP
@@ -1539,7 +1598,7 @@ def _gui_layout(app, root, pump):
                        ("樣品結果", pg.open_results), ("擱置", lambda: SE.StateDialog(pg, s, "hold")),
                        ("試算表", pg.open_sync), ("設定", lambda: SettingsDialog(app)),
                        ("貼上團隊設定碼", lambda: SS.TeamCodePrompt(app)), ("一步一步接 Apps Script", lambda: SS.ScriptGuide(app))]
-            for name, make in dialogs:
+            for name, make in (dialogs if size != big else []):     # 對話框跟主視窗大小無關：最大那次不用再看
                 d = make()
                 root.update()
                 pump(lambda: False, 0.25)
@@ -1559,6 +1618,7 @@ def _gui_layout(app, root, pump):
         messagebox.askyesno = saved
         try:
             root.minsize(*old_min)
+            root.maxsize(*old_max)
         except NameError:
             pass
         root.geometry(old_geo)
@@ -1983,6 +2043,154 @@ def _gui_dialog_tours(app, root, pump):
     assert wz.result is not None and "寫入" in tour.head.cget("text")
     wz.close()
     assert pump(lambda: app._dlg_tour is None, 3), "精靈關掉，導覽要跟著結束"
+
+
+def _gui_hidpi(app, root, pump):
+    """v0.13.1：螢幕縮放（Windows 150%）：每一頁的圖和畫布一樣大，AFM 的色條、profile 不會被切掉。
+
+    matplotlib 3.10 在 Windows 開了螢幕縮放時，第一次顯示圖會把解析度調高、卻不照畫布大小重排（你電腦上 AFM 的色條、
+    profile 被切掉）。雲端的 Windows 是 100%、Linux 的 matplotlib 比較新，都碰不到，所以這裡照 3.10 的做法模擬一次。"""
+    from .gui import mpl_dpi
+    assert mpl_dpi.installed(), "螢幕縮放的修正沒有裝上（App 一開始要呼叫 mpl_dpi.install()）"
+    bad = []
+    ap = app.pages.get("AFM")
+    if ap is not None and ap.z is None:                     # 單獨重跑時：先開一個 AFM 範例檔（合成資料）
+        from .testdata import afm_flake
+        p = afm_flake(os.path.join(tempfile.mkdtemp(prefix="magic_hidpi_"), "afm"))
+        app.segment.select("AFM")
+        root.update()
+        ap.set_folder(os.path.dirname(p), select=p)
+        assert pump(lambda: ap.z is not None, 20), "AFM 範例檔沒有打開"
+    checked = []
+    first = True
+    for key in list(app.pages):
+        app.segment.select(key)
+        root.update()
+        pump(lambda: False, 0.3)
+        page = app.pages[key]
+        cv = _page_canvas(page)
+        if cv is None or not cv.get_tk_widget().winfo_ismapped():
+            continue
+        w = cv.get_tk_widget()
+        r0 = float(getattr(cv, "device_pixel_ratio", 1.0) or 1.0)
+        r1 = round(r0 + 0.5, 2)
+        req0 = (str(w.cget("width")), str(w.cget("height")))
+        if first:                                           # 先確定檢查有效：不修正的話一定抓得到
+            first = False
+            snap = mpl_dpi._snapshot(cv)
+            mpl_dpi.simulate(cv, r1, fix=False)
+            root.update()
+            if not _figure_fits(cv, key, quiet=True):
+                bad.append(f"{key}：模擬 matplotlib 3.10 的螢幕縮放，圖和畫布應該不一樣大（檢查沒有效）")
+            mpl_dpi._after(cv, snap)
+            root.update()
+            mpl_dpi.simulate(cv, r0)
+            root.update()
+            pump(lambda: False, 0.2)
+        assert mpl_dpi.simulate(cv, r1), f"{key}：解析度沒有變（{r0} → {r1}）"
+        root.update()
+        pump(lambda: False, 0.35)
+        where = f"{key}（螢幕縮放 {round(r1 * 100)}%）"
+        bad += _figure_fits(cv, where)
+        bad += _axes_inside(cv, where)
+        req = (str(w.cget("width")), str(w.cget("height")))
+        if req != req0:
+            bad.append(f"{where}：畫布要求的大小被放大 {req0} → {req}（會把旁邊的東西擠掉）")
+        for f in page.frames():
+            bad += _layout_audit(f, where)
+        if key == "AFM" and page.z is not None:
+            bad += _afm_axes_ok(page, where)
+        mpl_dpi.simulate(cv, r0)
+        root.update()
+        pump(lambda: False, 0.3)
+        bad += _figure_fits(cv, f"{key}（改回 {round(r0 * 100)}%）")
+        if key == "AFM" and page.z is not None:
+            bad += _afm_axes_ok(page, f"{key}（改回）")
+        checked.append(key)
+    assert "AFM" in checked, f"AFM 的圖沒有檢查到（{checked}）"
+    _LAYOUT_EXTRA.extend(bad)
+    return checked
+
+
+def _afm_axes_ok(page, where):
+    """AFM：色條緊貼在影像右邊、影像和 profile 都在圖裡面。"""
+    out = []
+    fig = page.fig
+    W = fig.bbox.width
+    a, c = page.ax_img.get_position(), page.ax_cb.get_position()
+    gap = (c.x0 - a.x1) * W
+    if not (0 <= gap <= 0.3 * fig.dpi):
+        out.append(f"{where}：AFM 的色條離影像 {gap:.0f} px（應該緊貼在右邊）")
+    for name, ax in (("影像", page.ax_img), ("色條", page.ax_cb), ("profile", page.ax_pr)):
+        if not ax.get_visible():
+            continue
+        p = ax.get_position()
+        if p.x0 < -0.001 or p.y0 < -0.001 or p.x1 > 1.001 or p.y1 > 1.001:
+            out.append(f"{where}：AFM 的{name}跑出圖外 {tuple(round(v, 3) for v in p.bounds)}")
+    if out:
+        _figure_problem(out, page.canvas)
+    return out
+
+
+def _gui_cjk_wrap(app, root, pump):
+    """v0.13.1：中英混排換行：不會在空白處斷開、第一行只剩幾個字；「，」「）」不放行首；讀文字拿到原本的。"""
+    import tkinter as tk
+    from .gui import cjk_wrap
+    from .gui import theme as _T
+    assert cjk_wrap._installed, "中英混排的換行沒有裝上（App 一開始要呼叫 cjk_wrap.install_tk()）"
+    t = ("⚠ 左右邊緣差 3.54 nm：頂面不平（可能是楔形、氣泡、殘膠，或校正沒有去乾淨），可以換位置、或用平台框選比較；"
+         "像 Gwyddion 的 Three Point Level：在影像上拖綠色十字移動（或打座標）")
+    win = tk.Toplevel(root)
+    try:
+        wl = _T.px(300)
+        lab = tk.Label(win, text=t, wraplength=wl, justify="left", anchor="w", font=_T.font(9))
+        lab.pack(fill="x")
+        root.update()
+        spec = lab.cget("font")
+
+        def meas(x):
+            return int(lab.tk.call("font", "measure", spec, "-displayof", lab, x))
+
+        def check(src, width, what):
+            shown = str(lab.tk.call(lab._w, "cget", "-text"))
+            assert lab.cget("text") == src, f"{what}：cget 應該拿到原本的文字"
+            lines = shown.split("\n")
+            assert shown.replace("\n", "").replace(" ", "") == src.replace(" ", ""), f"{what}：換行時字被改掉了"
+            assert len(lines) >= 2, f"{what}：應該換行（{len(lines)} 行）"
+            for ln in lines:
+                assert meas(ln) <= width + 1, f"{what}：「{ln}」比換行寬度 {width} 寬（{meas(ln)}）"
+            for ln in lines[:-1]:
+                assert meas(ln) >= 0.7 * width, f"{what}：「{ln}」太短（{meas(ln)} / {width}）：在空白處斷開了"
+            for ln in lines[1:]:
+                assert ln[:1] not in cjk_wrap.CLOSE, f"{what}：「{ln[:6]}…」標點在行首"
+            for ln in lines[:-1]:
+                assert ln[-1:] not in cjk_wrap.OPEN, f"{what}：「…{ln[-6:]}」括號在行尾"
+        check(t, wl, "建立時")
+        t2 = t + "，再多一點字看看會不會重排"
+        lab.configure(text=t2)
+        root.update()
+        check(t2, wl, "改文字")
+        lab["wraplength"] = _T.px(220)
+        root.update()
+        check(t2, _T.px(220), "改寬度")
+        lab.configure(wraplength=0)
+        root.update()
+        assert str(lab.tk.call(lab._w, "cget", "-text")) == t2, "不換行時應該顯示原本的文字"
+        # fit_label 的元件（跟著欄位寬度換行）也一樣
+        from .gui.widgets import fit_label
+        lab2 = fit_label(tk.Label(win, text=t, justify="left", anchor="w", font=_T.font(9)))
+        lab2.pack(fill="x")
+        win.geometry(f"{_T.px(320)}x{_T.px(300)}")
+        root.update()
+        pump(lambda: False, 0.3)
+        shown = str(lab2.tk.call(lab2._w, "cget", "-text"))
+        assert lab2.cget("text") == t
+        wl2 = int(float(str(lab2.tk.call(lab2._w, "cget", "-wraplength")) or 0))
+        assert wl2 > 0 and "\n" in shown, f"fit_label 的元件應該換行（寬 {wl2}）"
+        for ln in shown.split("\n")[:-1]:
+            assert meas(ln) >= 0.6 * wl2, f"fit_label：「{ln}」太短（{meas(ln)} / {wl2}）"
+    finally:
+        win.destroy()
 
 
 def _gui_fail_shot(app, root, pump):

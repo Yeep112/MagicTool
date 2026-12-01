@@ -513,6 +513,7 @@ class AfmPage:
         self.ax_img = self.fig.add_axes([0.11, 0.43, 0.68, 0.53])
         self.ax_cb = self.fig.add_axes([0.82, 0.43, 0.03, 0.53])
         self.ax_pr = self.fig.add_axes([0.13, 0.08, 0.82, 0.26])
+        self.canvas.mpl_connect("resize_event", self._place_axes)   # 視窗變大變小、螢幕縮放：色條跟著影像
         self.canvas.mpl_connect("button_press_event", self._press_ev)
         self.canvas.mpl_connect("motion_notify_event", self._move_ev)
         self.canvas.mpl_connect("button_release_event", self._release_ev)
@@ -621,7 +622,39 @@ class AfmPage:
         self.ax_img.set_yticks([])
         self.ax_cb.set_visible(False)
         self.ax_pr.set_visible(False)
+        self._place_axes()
         self.canvas.draw_idle()
+
+    def _place_axes(self, event=None):
+        """影像和色條排在一起、整組置中：視窗很寬時色條不會離影像很遠，也不會跑出畫布。
+        上面 53% 給影像（和以前一樣），下面是 profile；邊界照字的大小（螢幕縮放時跟著放大）。"""
+        fig = self.fig
+        W, H = float(fig.bbox.width), float(fig.bbox.height)
+        if W < 60 or H < 60:
+            return
+        dpi = float(fig.dpi)
+        a = 1.0                                           # 影像的高 / 寬（放大時是看到的那一塊）
+        if self.z is not None:
+            try:
+                (x0, x1), (y0, y1) = self.ax_img.get_xlim(), self.ax_img.get_ylim()
+                r = abs(y1 - y0) / abs(x1 - x0)
+                if np.isfinite(r) and 0.02 < r < 50:
+                    a = r
+            except (ZeroDivisionError, ValueError, TypeError):
+                pass
+        left, gap, cbw, right = 0.62 * dpi, 0.12 * dpi, 0.15 * dpi, 0.85 * dpi   # y 刻度、間隔、色條、色條刻度與標籤
+        bottom, top = 0.43 * H, min(0.965 * H, H - 0.3 * dpi)      # 上面留檔名標題的位置
+        bh, bw = top - bottom, W - left - gap - cbw - right
+        if bw < 30 or bh < 30:                            # 小到放不下：用以前的比例
+            self.ax_img.set_position([0.11, 0.43, 0.68, 0.53])
+            self.ax_cb.set_position([0.82, 0.43, 0.03, 0.53])
+            return
+        iw = min(bw, bh / a)
+        ih = iw * a
+        xi = (W - (left + iw + gap + cbw + right)) / 2 + left
+        yi = bottom + (bh - ih) / 2
+        self.ax_img.set_position([xi / W, yi / H, iw / W, ih / H])
+        self.ax_cb.set_position([(xi + iw + gap) / W, yi / H, cbw / W, ih / H])
 
     # ================================================================== 檔案
     def pick_folder(self):
@@ -824,12 +857,14 @@ class AfmPage:
         if view is not None and view[0] == self.img.path:          # 放大中：重畫後還是看同一塊
             ax.set_xlim(view[1])
             ax.set_ylim(view[2])
+        self._place_axes()
         self._draw_marks()
         self.canvas.draw_idle()
 
     def _zoomed(self, ax, at_home):
         if ax is self.ax_img and self.img is not None:
             self._img_view = None if at_home else (self.img.path, ax.get_xlim(), ax.get_ylim())
+            self._place_axes()
 
     def _draw_marks(self):
         from matplotlib.patches import Rectangle

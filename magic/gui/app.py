@@ -174,6 +174,10 @@ class App:
     def __init__(self, root, open_path=None, check_updates=True):
         _install_safe_variable_del()
         _install_safe_destroy()
+        from . import mpl_dpi                         # 螢幕縮放 125%、150%：圖跟畫布一樣大（不會右邊、下面被切掉）
+        mpl_dpi.install()
+        from . import cjk_wrap                        # 中英混排的換行：不會在空白處斷開、第一行只剩幾個字
+        cjk_wrap.install_tk()
         self.root = root
         self.prompts = check_updates                 # 一般使用（不是自我測試）：可以跳出「接上蝕刻紀錄表單」之類的提示
         self._sheet_prompted = False
@@ -1237,6 +1241,9 @@ def prepare(root):
     T.pick_fonts(tkfont)
     T.apply_scaling(root, S.load_gui_state().get("ui_scale", "auto"))
     plotstyle.apply()
+    from . import cjk_wrap, mpl_dpi
+    mpl_dpi.install()
+    cjk_wrap.install_tk()
 
 
 def run_gui(path=None):
