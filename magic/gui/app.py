@@ -301,6 +301,32 @@ class App:
         self._tour = Tour(self, key)
         return self._tour
 
+    def start_card_tour(self, key, title):
+        """說明卡片的「▶ 帶我走一次」：一步一步亮起這張卡片講的功能要按、要看的地方（說明視窗先關掉，不擋畫面）。"""
+        from .card_tours import steps_for
+        from .guidebar import Tour
+        steps = steps_for(key, title)
+        if not steps:
+            self.status(f"「{title}」還沒有導覽", "warn")
+            return None
+        win = getattr(self, "_help_win", None)
+        try:
+            if win is not None and win.winfo_exists():
+                win.destroy()
+        except tk.TclError:
+            pass
+        if getattr(self.current, "key", None) != key:
+            self.segment.select(key)
+        for t in (self._dlg_tour, self._tour):
+            try:
+                if t is not None:
+                    t.finish()
+            except tk.TclError:
+                pass
+        self._dlg_tour = None
+        self._tour = Tour(self, key, ctx=self.page(key), steps=list(steps), label=f"▶ {title}")
+        return self._tour
+
     def start_align_tour(self):
         """Flake 對位一點一點帶（🎯）：頁面的導覽正在走的話先收起來，對位走完再回來。"""
         from . import guide

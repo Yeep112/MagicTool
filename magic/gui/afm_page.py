@@ -205,6 +205,7 @@ class AfmPage:
         row2, _ = section_title(b, "校正（對照 Gwyddion）", "⚙", a["main"])
         row2.pack(fill="x")
         self.vars = {}
+        self.combo_w = {}                                     # 校正的下拉選單（說明卡片的導覽要指）
         self._combo(b, "平面校正", "level", LEVELS)
         self.three_host = tk.Frame(b, bg=T.CARD)
         self.three_host.pack(fill="x")
@@ -285,13 +286,14 @@ class AfmPage:
         wr.pack(fill="x", pady=(2, 0))
         tk.Label(wr, text="線寬（取平均）", bg=T.CARD, font=T.font(9)).pack(side="left")
         self.width_var = tk.IntVar(value=int(self.st.get("width", 5)))
-        ttk.Spinbox(wr, from_=1, to=51, textvariable=self.width_var, width=4, command=self.measure).pack(side="left", padx=4)
+        self.width_spin = ttk.Spinbox(wr, from_=1, to=51, textvariable=self.width_var, width=4, command=self.measure)
+        self.width_spin.pack(side="left", padx=4)
         tk.Label(wr, text="pixel", bg=T.CARD, fg=T.MUTED, font=T.font(9)).pack(side="left")
         pl = tk.Frame(lf, bg=T.CARD)
         pl.pack(fill="x", pady=(2, 0))
         tk.Label(pl, text="平行線", bg=T.CARD, font=T.font(9)).pack(side="left")
         self.nlines = tk.IntVar(value=int(self.st.get("nlines", 1)))
-        sb = ttk.Spinbox(pl, from_=1, to=15, textvariable=self.nlines, width=4, command=self.measure)
+        sb = self.nlines_spin = ttk.Spinbox(pl, from_=1, to=15, textvariable=self.nlines, width=4, command=self.measure)
         sb.pack(side="left", padx=4)
         sb.bind("<Return>", lambda ev: self.measure())
         sb.bind("<FocusOut>", lambda ev: self.measure())
@@ -326,7 +328,8 @@ class AfmPage:
         tk.Label(g, text="台階判斷", bg=T.CARD, font=T.font(9)).grid(row=0, column=0, sticky="w", padx=(0, 6))
         self.step_method = tk.StringVar(value=dict(STEP_METHODS).get(self.st.get("step_method", "baseline"),
                                                                      STEP_METHODS[0][1]))
-        cb = ttk.Combobox(g, textvariable=self.step_method, values=[t for _, t in STEP_METHODS], state="readonly", width=22)
+        cb = self.step_cb = ttk.Combobox(g, textvariable=self.step_method, values=[t for _, t in STEP_METHODS],
+                                         state="readonly", width=22)
         cb.grid(row=0, column=1, sticky="we")
         cb.bind("<<ComboboxSelected>>", lambda e: self._method_changed())
         tk.Label(g, text="邊緣不算", bg=T.CARD, font=T.font(9)).grid(row=1, column=0, sticky="w", padx=(0, 6))
@@ -368,8 +371,10 @@ class AfmPage:
         br.pack(fill="x")
         br.add(tk.Label(br, text="下一個框：", bg=T.CARD, font=T.font(9)))
         self.box_kind = tk.StringVar(value="sub")
+        self.box_radios = {}
         for k, t in (("sub", "基板"), ("top", "flake")):
-            br.add(ttk.Radiobutton(br, text=t, value=k, variable=self.box_kind, style=f"{KEY}.TRadiobutton"))
+            self.box_radios[k] = br.add(ttk.Radiobutton(br, text=t, value=k, variable=self.box_kind,
+                                                       style=f"{KEY}.TRadiobutton"))
         br2 = WrapRow(bf, bg=T.CARD, padx=4)
         br2.pack(fill="x", pady=(2, 0))
         br2.add(ttk.Button(br2, text="刪掉選取的", style=f"{KEY}.Small.TButton", command=self.delete_box))
@@ -449,7 +454,7 @@ class AfmPage:
         ob = WrapRow(b, bg=T.CARD, padx=4)
         ob.pack(fill="x", pady=(10, 0))
         ob.add(ttk.Button(ob, text="✍ 寫入樣品…", style=f"{KEY}.Accent.TButton", command=self.write_sample))
-        ob.add(ttk.Button(ob, text="→ 蝕刻精靈…", style=f"{KEY}.Ghost.TButton", command=self.send_etching))
+        self.send_btn = ob.add(ttk.Button(ob, text="→ 蝕刻精靈…", style=f"{KEY}.Ghost.TButton", command=self.send_etching))
         ob2 = WrapRow(b, bg=T.CARD, padx=4)
         ob2.pack(fill="x", pady=(6, 0))
         ob2.add(ttk.Button(ob2, text="🖼 匯出 PNG", style=f"{KEY}.Small.TButton", command=self.export_png))
@@ -501,6 +506,7 @@ class AfmPage:
         self.rightf = tk.Frame(app.right_host, bg=T.CARD)
         self.fig = Figure(figsize=(6, 7), dpi=100)
         self.canvas = FigureCanvasTkAgg(self.fig, self.rightf)
+        self.canvas_w = self.canvas.get_tk_widget()           # 說明卡片的導覽要指影像
         self.canvas.get_tk_widget().pack(fill="both", expand=True)
         from .zoom import install_mpl_zoom
         install_mpl_zoom(self.canvas, self._zoomed)   # Ctrl + 滾輪放大縮小；影像放大後重畫時保持放大
@@ -530,6 +536,7 @@ class AfmPage:
         cb.pack(side="left", fill="x", expand=True)
         cb.bind("<<ComboboxSelected>>", lambda e, k=key: self._combo_changed(k))
         self.vars[key] = (v, options)
+        self.combo_w[key] = cb
 
     def _combo_changed(self, key):
         if key == "level":

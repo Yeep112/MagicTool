@@ -49,6 +49,7 @@ class RecordsPanel(tk.Frame):
         bar.add(ttk.Button(bar, text="↻", width=3, style=f"{key}.Small.TButton", command=self.reload))
         self.source_var = tk.StringVar(value=SOURCES[0])
         cb = ttk.Combobox(bar, textvariable=self.source_var, values=SOURCES, state="readonly", width=10)
+        self.source_cb = cb                                   # 說明卡片的「帶我走一次」要指這個
         bar.add(cb)
         cb.bind("<<ComboboxSelected>>", lambda e: self.reload())
         sync_b = ttk.Button(bar, text="☁ 同步", style=f"{key}.Small.TButton", command=self.sync_dialog)

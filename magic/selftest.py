@@ -1022,6 +1022,7 @@ def run_gui(rep, timeout=90):
         _gui_wheel(app, root, pump)
         _gui_help_nav(app, root, pump)
         _gui_recent(app, root, pump)
+        _gui_card_tours(app, root, pump)
         stats.update(results=results, switch_ms=switch_ms, switch_total=switch_total, bg_gaps=bg_gaps,
                      timings=list(app.timings), fixed_ok=fixed_ok)
         app.close()
@@ -2017,6 +2018,44 @@ def _gui_help_nav(app, root, pump):
     root.update()
     assert fd.help_btn.instate(["disabled"]), "沒有說明卡片的功能，「📖 看說明」不能按"
     fd.destroy()
+
+
+def _gui_card_tours(app, root, pump):
+    """v0.12.9：說明卡片的每一張都可以「▶ 帶我走一次」；每一步都找得到要指的地方。"""
+    from .gui.card_tours import tours
+    from .gui.guidebar import find_target
+    from .gui.help_cards import HELP, open_help
+    # 說明卡片上的按鈕：關掉說明視窗、開始那一張的導覽
+    win = open_help(app, "AFM")
+    pump(lambda: False, 0.4)
+    k = next(j for j, c in enumerate(HELP["AFM"][1]) if c[0] == "自動框")
+    assert len(win.tour_btns) == len(HELP["AFM"][1]), "每一張說明卡片都要有「▶ 帶我走一次」"
+    btn = [b for b in win.tour_btns if b.master is win.cards[k][0]][0]
+    btn.invoke()
+    pump(lambda: False, 0.3)
+    assert not win.winfo_exists(), "按卡片的「▶ 帶我走一次」要先關掉說明視窗（不擋畫面）"
+    t = app._tour
+    assert t is not None and t.sub and t.key == "AFM" and t.steps[0][0] == "選平台框選", "要開始「自動框」那一段的導覽"
+    t.finish()
+    # 每一頁、每一張、每一步：要指的地方都找得到
+    bad = []
+    n = 0
+    for key, cards in tours().items():
+        for title, steps in cards.items():
+            tour = app.start_card_tour(key, title)
+            assert tour is not None, (key, title)
+            try:
+                for i, st in enumerate(steps):
+                    tour.show(i)
+                    root.update_idletasks()
+                    n += 1
+                    if find_target(app, tour.page, st[3], tour.frames()) is None:
+                        bad.append(f"{key}「{title}」第 {i + 1} 步「{st[0]}」：{st[3]}")
+            finally:
+                tour.finish()
+            root.update()
+    assert not bad, f"這些導覽步驟找不到要指的地方（{len(bad)} / {n}）：\n" + "\n".join(bad)
+    assert app._tour is None
 
 
 def _gui_recent(app, root, pump):

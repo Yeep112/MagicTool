@@ -170,6 +170,7 @@ class FigurePanel(tk.Frame):
         self._layout_job = None
         self.host.bind("<Configure>", lambda e: self.schedule_layout())
         w = self.canvas.get_tk_widget()
+        self.canvas_w = w                                     # 說明卡片的「帶我走一次」要指圖
         w.bind("<MouseWheel>", self._wheel, add="+")
         w.bind("<Shift-MouseWheel>", lambda e: self._wheel(e, horizontal=True), add="+")
         w.bind("<Button-4>", lambda e: self._wheel(e, delta=120), add="+")

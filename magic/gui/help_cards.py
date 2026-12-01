@@ -222,7 +222,7 @@ def _hints(c, w, h, a):
 
 HINT_CARD = ("找不到功能？", "滑鼠停在按鈕上 0.5 秒會說明它做什麼；上方提示列寫下一步要做什麼（「指給我看」會閃一下，"
              "「📖 看說明」直接翻到那一張說明）；F1 或 Ctrl+K（🔎 我想要…）打幾個字找功能；「▶ 帶我走一次」用範例一步一步帶你。"
-             "這個視窗上面的目錄點了直接跳到那一張，也可以打字搜尋（Ctrl+F）。", _hints)
+             "這個視窗上面的目錄點了直接跳到那一張，也可以打字搜尋（Ctrl+F）；每一張下面的「▶ 帶我走一次」一步一步帶你按。", _hints)
 
 
 HELP = {
@@ -489,6 +489,8 @@ class HelpCard(tk.Toplevel):
         self.sf = sf
         self.cards = []
         self.texts = []
+        self.tour_btns = []
+        from .card_tours import steps_for
         for i, (t, text, draw) in enumerate(cards, 1):
             card = tk.Frame(sf.body, bg=T.CARD, highlightthickness=1, highlightbackground=T.BORDER, padx=10, pady=8)
             top = tk.Frame(card, bg=T.CARD)
@@ -507,6 +509,13 @@ class HelpCard(tk.Toplevel):
                            justify="left", anchor="w", wraplength=T.px(260))
             lab._no_wrap = True                           # 換行寬度由 _layout 依欄寬設定
             lab.pack(fill="x")
+            steps = steps_for(key, t)
+            if steps:                                     # 這張卡片講的功能：一步一步帶你按一次
+                tb = ttk.Button(card, text=f"▶ 帶我走一次（{len(steps)} 步）", style="Neutral.Small.TButton",
+                                command=lambda t=t: self.app.start_card_tour(self.key, t))
+                tb._tip_text = "一步一步亮起這個功能要按、要看的地方（說明視窗會先關掉，不擋畫面）"
+                tb.pack(anchor="w", pady=(6, 0))
+                self.tour_btns.append(tb)
             self.cards.append((card, lab))
             self.texts.append(f"{t} {text}".lower())
         self.empty = tk.Label(sf.body, text="", bg=T.BG, fg=T.MUTED, font=T.font(10), justify="left")

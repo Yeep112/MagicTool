@@ -225,7 +225,8 @@ def _frames(app, page):
         fr = list(page.frames())
     except Exception:
         pass
-    return fr + [app.header]
+    gb = getattr(app, "guide_bar", None)
+    return fr + [app.header] + ([gb] if gb is not None else [])
 
 
 def _ensure_visible(page, w):

@@ -1,0 +1,288 @@
+"""說明卡片的「▶ 帶我走一次」：每一張卡片講的功能，都可以一步一步亮起要按、要看的地方。
+
+CARD_TOURS[頁面][卡片標題] = [步驟, …]；步驟和 guide.STEPS 一樣：(標題, 說明, 做完了沒(page, app), 要指的地方, 先做什麼(page))。
+‧ 要指的地方：按鈕、勾選框、選項的文字（比對時去掉圖示），或 "@屬性.鍵.索引"（例如 "@data.tree"）。
+‧ 做完了沒：按過那個按鈕就算（tips.mark_used 記的「用過的功能」）；看的、說明的步驟按「下一步」。
+‧ 走到要打開小視窗（蝕刻精靈、匯出 PPT）的那一步：小視窗打開時自動接著在裡面帶（app.dialog_opened）。
+‧ 這個模組不碰 Tk（pytest 可以直接檢查每一張卡片都有導覽）。
+"""
+from __future__ import annotations
+
+from . import filehints as FH
+from .guide import FLAKE_ALIGN_STEPS, _used
+
+
+def _never(p, a):
+    return False
+
+
+def _click(scope, *labels):
+    return lambda p, a: _used(a, scope, *labels)
+
+
+def _step(title, hint, targets, done=_never, before=None):
+    return (title, hint, done, list(targets), before)
+
+
+def _flake_step(i):
+    def before(p):
+        try:
+            if getattr(p, "step", None) != i:
+                p.show_step(i)
+        except Exception:
+            pass
+    return before
+
+
+def _afm_meas(mode):
+    def before(p):
+        try:
+            if p.meas_var.get() != mode:
+                p.meas_var.set(mode)
+                p._meas_changed()
+        except Exception:
+            pass
+    return before
+
+
+def _sample_view(view):
+    def before(p):
+        try:
+            p.set_view(view)
+        except Exception:
+            pass
+    return before
+
+
+def _to_page(key):
+    def before(p):
+        try:
+            if getattr(p.app.current, "key", None) != key:
+                p.app.segment.select(key)
+        except Exception:
+            pass
+    return before
+
+
+# ---------------------------------------------------------------------------------------------- 每一頁都有的
+def _hint_card(key):
+    return [
+        _step("滑鼠停在按鈕上", "任何按鈕停 0.5 秒會說明它做什麼；還不能按時會說要先做什麼", ["指給我看", "📖 看說明"]),
+        _step("提示列：下一步", "上面這一列寫著下一步要做什麼；「指給我看」閃一下要按的地方", ["指給我看", "📖 看說明"]),
+        _step("📖 看說明", "直接翻到下一步那一張說明卡片（有圖、有例子）", ["📖 看說明"]),
+        _step("🔎 我想要…", "打幾個字（例如「厚度」「DXF」）找功能，點了直接帶你去（F1 或 Ctrl+K）",
+              ["🔎 我想要"], done=_click("App", "🔎 我想要")),
+        _step("▶ 帶我走一次", "用範例資料把這一頁的基本流程走一次", ["▶ 帶我走一次"]),
+    ]
+
+
+def _file_steps(items):
+    """「📂 可以讀的檔案」：一個開檔的地方一步。items = [(filehints 種類, 要指的地方, 先做什麼)]"""
+    out = []
+    for kind, targets, before in items:
+        h = FH.get(kind)
+        hint = h.what + (f"；例如 {h.example}" if h.example else "") + (f"。{h.cant}" if h.cant else "")
+        out.append(_step(FH.name(kind), hint, targets, before=before))
+    return out
+
+
+# ---------------------------------------------------------------------------------------------- 量測頁
+def _meas_tours(key):
+    file_kind = key if key in FH.HINTS else "PPMS"
+    zoom = [_step("在圖上放大", "滑鼠移到圖上，按住 Ctrl（Mac 是 ⌘）轉滾輪：以滑鼠指的地方放大縮小；縮回原本大小就停",
+                  ["@right.canvas_w"]),
+            _step("回到初始", "放大、拖過圖例之後想回到原本的樣子：按「↺ 回到初始」", ["↺ 回到初始"])]
+    save = [_step("存圖（Ctrl+S）", "存成圖片到輸出資料夾（設定裡可以改格式）", ["存圖"], done=_click(key, "存圖")),
+            _step("匯出結果（Ctrl+E）", "圖、表格 CSV、結果文字一起存（寫論文時可以重現）", ["匯出結果"],
+                  done=_click(key, "匯出結果")),
+            _step("輸出資料夾", "存好的檔案都在這裡，按一下打開", ["📂 輸出資料夾"])]
+    if key == "Etching":
+        return {
+            "📂 可以讀的檔案": _file_steps([("afm_profile", ["＋ 新增紀錄"], None), ("om_slot", ["＋ 新增紀錄"], None)]),
+            "新增紀錄": [_step("＋ 新增紀錄", "打開精靈：蝕刻前後的高度、時間一步一步填，速率自動算；打開後會接著在精靈裡帶",
+                               ["＋ 新增紀錄"], done=_click(key, "＋ 新增紀錄"))],
+            "精靈的導覽": [_step("打開精靈", "按「＋ 新增紀錄」；精靈右上角也有「▶ 帶我走一次」（這次會自動接著帶）",
+                                 ["＋ 新增紀錄"], done=_click(key, "＋ 新增紀錄"))],
+            "自動暫存": [_step("精靈會自動暫存", "填到一半每 8 秒自動暫存；閃退或直接關掉，下次開啟按「復原」數字就回來（不用做什麼）",
+                               ["＋ 新增紀錄"])],
+            "AFM 台階": [_step("到 AFM 頁量台階", "AFM 頁量好厚度後按「→ 蝕刻精靈…」，台階高度自動填進精靈的欄位",
+                               ["@app.pages.AFM.send_btn"], before=_to_page("AFM"))],
+            "看紀錄": [_step("紀錄表", "中間是所有蝕刻紀錄；點一筆看細節、修改", ["@data.tree"]),
+                       _step("資料來源", "選本機 CSV、Google Sheet，或範例資料（唯讀）", ["@data.source_cb"]),
+                       _step("重新讀", "別人剛新增紀錄：按「↻」重新讀一次", ["↻"])],
+            "看趨勢": [_step("左邊選分析", "蝕刻速率趨勢、多時間線性擬合、條件比較（平均 ± 標準差）", ["@features"]),
+                       _step("出圖", "選好按「▶ 繪圖」（勾了自動重畫就會自己畫）", ["▶ 繪圖"], done=_click(key, "▶ 繪圖"))],
+        }
+    return {
+        "📂 可以讀的檔案": _file_steps([(file_kind, ["選資料夾"], None), (file_kind, ["選檔案"], None)]),
+        "選資料": [_step("選資料夾", "選放量測檔的資料夾，裡面認得的檔案會列在下面", ["選資料夾"],
+                         done=_click(key, "選資料夾", "先用範例資料試試看")),
+                   _step("🕘 最近", "最近開過的資料夾點一下就開", ["@data.recent_btn"]),
+                   _step("選檔案", "清單裡點一個檔；按住 Ctrl / Shift 可以選好幾個疊在一起比", ["@data.tree"])],
+        "選分析": [_step("左邊選功能", "快速檢視、參數萃取、批次比較：點一個，右邊就出圖", ["@features"]),
+                   _step("調參數、出圖", "中間下面是這個功能的參數，改了按「▶ 繪圖」（勾了自動重畫就會自己畫）", ["▶ 繪圖"],
+                         done=_click(key, "▶ 繪圖"))],
+        "存圖、匯出": save,
+        "Ctrl + 滾輪放大": zoom,
+    }
+
+
+# ---------------------------------------------------------------------------------------------- AFM
+def _afm_tours():
+    k = "AFM"
+    return {
+        "📂 可以讀的檔案": _file_steps([("afm", ["選資料夾"], None), ("afm", ["選檔案"], None)]),
+        "開啟 TIFF": [_step("選資料夾 / 選檔案", "選放 AFM 檔的資料夾（或只選幾個檔）", ["選資料夾", "選檔案"],
+                            done=_click(k, "選資料夾", "選檔案")),
+                      _step("點一個檔", "清單裡點一個檔就開；檔名 202_261014_… 會自動讀出樣品、日期", ["@tree"],
+                            done=lambda p, a: getattr(p, "img", None) is not None),
+                      _step("只看高度", "勾著就只列高度通道（Z Height）", ["只顯示高度（Z Height）"])],
+        "校正": [_step("平面校正", "平面、三點、多項式…和 Gwyddion 一樣", ["@combo_w.level"]),
+                 _step("逐行校正", "去掉每一列的高低差（中位數最常用）", ["@combo_w.rows"]),
+                 _step("遮罩", "遮罩 = flake 的範圍，不參與校正；可以調門檻、外擴", ["@combo_w.mask"]),
+                 _step("去刮痕、歸零", "去掉掃描的刮痕；歸零選基板 = 0", ["去刮痕（Remove scars）", "@combo_w.zero"])],
+        "line profile 與台階": [
+            _step("選 Line profile", "量測方法選「Line profile」", ["Line profile"],
+                  done=lambda p, a: p.meas_var.get() == "line"),
+            _step("拉一條線", "在影像上拖一條線；拖兩端圓點拉長、轉方向，拖中間平移", ["@canvas_w"], before=_afm_meas("line")),
+            _step("線寬、台階判斷", "線寬 = 取平均的寬度；台階判斷選「兩側基板拉成水平」最穩", ["@width_spin", "@step_cb"],
+                  before=_afm_meas("line")),
+            _step("扣掉基準線", "左右基板拉平再看 profile", ["profile 扣掉基準線（左右基板拉平再看）"], before=_afm_meas("line"))],
+        "平台框選（最準）": [
+            _step("選平台框選", "量測方法選「平台框選（高度差）」", ["平台框選（高度差）"],
+                  done=lambda p, a: p.meas_var.get() == "boxes"),
+            _step("框基板（藍）", "下一個框選「基板」，在 flake 旁邊框幾塊乾淨的基板", ["@box_radios.sub"], before=_afm_meas("boxes")),
+            _step("框 flake（紅）", "下一個框選「flake」，框在要量的那一層上；高度 = 紅框 − 藍框", ["@box_radios.top"],
+                  before=_afm_meas("boxes")),
+            _step("去傾斜", "兩個以上基板框時，用它們擬合平面去傾斜", ["用基板框擬合平面（去傾斜；要兩個以上基板框）"],
+                  before=_afm_meas("boxes")),
+            _step("整理框", "點一下選取；可以刪掉、基板 ↔ flake 對調、全部清除", ["刪掉選取的", "選取的：基板 ↔ flake"],
+                  before=_afm_meas("boxes"))],
+        "自動框": [_step("選平台框選", "量測方法選「平台框選（高度差）」", ["平台框選（高度差）"],
+                         done=lambda p, a: p.meas_var.get() == "boxes"),
+                   _step("🪄 自動框…", "依遮罩自動框基板和 flake，先畫虛線、列出預估高度", ["🪄 自動框…"],
+                         done=_click(k, "🪄 自動框…"), before=_afm_meas("boxes")),
+                   _step("套用", "看預估高度，按「✓ 套用」（或「＋ 加到現有的框」）；套用後還可以拖", ["✓ 套用", "🪄 自動框…"],
+                         before=_afm_meas("boxes"))],
+        "量測紀錄": [_step("💾 存這次量測", "把檔案、方法、線或框、校正參數和結果存起來", ["💾 存這次量測"],
+                           done=_click(k, "💾 存這次量測")),
+                     _step("比較、還原", "選一筆按「↺ 還原」（或連點兩下）", ["@htree", "↺ 還原"]),
+                     _step("自動還原", "重開同一個檔案時，自動還原上次的線和框", ["重開同一個檔案時還原上次的線和框"])],
+        "正反方向平均": [_step("勾這個", "有同一次掃描的 Forward / Backward 時，同樣的線或框兩個都量、取平均",
+                               ["同時量另一個方向（Forward / Backward）取平均"])],
+        "平行線": [_step("平行線條數", "設成 5：一次拉 5 條平行線；間距空白 = 自動", ["@nlines_spin"], before=_afm_meas("line")),
+                   _step("看結果", "每條一個值，給出平均 ± 標準差", ["@res_box"], before=_afm_meas("line"))],
+        "Ctrl + 滾輪放大": [_step("在影像上放大", "按住 Ctrl（Mac 是 ⌘）轉滾輪：以滑鼠指的地方放大縮小；縮回原本大小就停",
+                                  ["@canvas_w"])],
+        "厚度分布圖": [_step("選厚度分布圖", "量測方法選「厚度分布圖」", ["厚度分布圖"], done=lambda p, a: p.meas_var.get() == "map"),
+                       _step("看圖", "最厚 ▲、最薄 ▼、最接近平均 ●：頂面不平時看哪裡最適合量", ["@canvas_w"], before=_afm_meas("map"))],
+        "三點校正": [_step("平面校正選三點", "平面校正選「三點」", ["@combo_w.level"],
+                           done=lambda p, a: p._val("level") == "three"),
+                     _step("拖綠色十字", "在影像上拖三個綠色十字（或在表格打座標）；每一點取平均半徑內的平均", ["重新點三點", "@canvas_w"])],
+        "寫入樣品、送到蝕刻": [_step("✍ 寫入樣品…", "量到的厚度寫進樣品紀錄（AFM 那一步）", ["✍ 寫入樣品…"],
+                                     done=_click(k, "✍ 寫入樣品…")),
+                               _step("→ 蝕刻精靈…", "台階高度送到 Etching 的精靈", ["→ 蝕刻精靈…"]),
+                               _step("匯出", "影像和 profile 存成 PNG、數字存成 CSV", ["🖼 匯出 PNG", "📄 匯出 CSV"]),
+                               _step("在 Gwyddion 開啟", "想用 Gwyddion 再處理：直接打開（也可以開處理後的）", ["在 Gwyddion 開啟"])],
+    }
+
+
+# ---------------------------------------------------------------------------------------------- Flake 定位
+def _flake_tours():
+    k = "Flake"
+    return {
+        "📂 可以讀的檔案": _file_steps([("flake_template", ["選範本檔（DXF / GDS）"], _flake_step(0)),
+                                        ("om_photo", ["＋ 開啟照片"], _flake_step(1)),
+                                        ("flake_design", ["📂 開啟"], None),
+                                        ("engauge_csv", ["讀 CSV…"], _flake_step(2))]),
+        "版圖：放好範本": [
+            _step("貼上平台座標表", "顯微鏡平台的座標表（晶片左下角、樣品），會算出樣品在晶片上的位置", ["📍 貼上平台座標表…"],
+                  before=_flake_step(0)),
+            _step("選範本檔", "選 208a 之類的 marker 範本（DXF / GDS）", ["選範本檔（DXF / GDS）"],
+                  done=_click(k, "選範本檔（DXF / GDS）"), before=_flake_step(0)),
+            _step("範本中心", "預設是 500 µm 視野框中心；不對就按「用視野框中心」或自己打", ["用視野框中心"], before=_flake_step(0))],
+        "對位：點三個點": list(FLAKE_ALIGN_STEPS),
+        "放大鏡": [_step("📍 在照片上點選", "點對位點時，左上角會出現放大 8 倍的照片和十字線，點得更準", ["@pt_btns.0.0"],
+                         before=_flake_step(1)),
+                   _step("吸附 marker", "要自動吸到最近的 marker 中心就勾這個（預設關閉）", ["點選時吸附到最近的 marker 中心（金色）"],
+                         before=_flake_step(1))],
+        "Ctrl + 滾輪放大": [_step("在畫布上放大", "按住 Ctrl（Mac 是 ⌘）轉滾輪：以滑鼠指的地方放大縮小", ["@canvas"]),
+                            _step("⤢ 全部 / ◎ 樣品", "看整張設計圖 / 跳到樣品", ["⤢ 全部", "◎ 樣品"])],
+        "描 flake": [_step("✏ 描多邊形", "一點一點描，雙擊或 Enter 結束", ["✏ 描多邊形"], before=_flake_step(2)),
+                     _step("🪄 魔術棒", "點一下自動長出同顏色的區域", ["🪄 魔術棒"], before=_flake_step(2)),
+                     _step("目標 / 上下層 / 外面", "分開標：外面的 flake 繞線時會避開", ["@flake_tree"], before=_flake_step(2)),
+                     _step("🔍 自動找", "這張照片上其他的 flake 自動找出來（標成外面的）", ["🔍 自動找（這張照片）"],
+                           before=_flake_step(2))],
+        "contact 陣列": [_step("＋ contact 陣列", "加一組等寬、等距的 contact", ["＋ contact 陣列"],
+                               done=_click(k, "＋ contact 陣列"), before=_flake_step(3)),
+                         _step("打數字", "數量、寬度、間距、長度、角度、中心 x / y 都可以打（右邊）", ["@prop_host"], before=_flake_step(3)),
+                         _step("✂ 裁到 flake 邊緣", "一次把每條 contact 的內端對齊 flake 邊緣", ["✂ 裁到 flake 邊緣", "＋ contact 陣列"],
+                               before=_flake_step(3)),
+                         _step("▦ 樣板", "Hall bar / 四點 / 兩點，也可以存自己的樣板", ["▦ 樣板…"], before=_flake_step(3))],
+        "建議路線": [_step("🧭 建議路線…", "引線往外漸寬、避開外面的 flake；套用前先讓你看", ["🧭 建議路線…"],
+                           done=_click(k, "🧭 建議路線…"), before=_flake_step(3)),
+                     _step("清除路線", "不滿意可以清掉重來", ["清除路線"], before=_flake_step(3))],
+        "對位導覽": [_step("🎯 一步一步帶我對位", "第一次對位按這個：開照片 → 點 marker → 填座標 → 計算對位 → 檢查",
+                           ["🎯 一步一步帶我對位"], done=_click(k, "🎯 一步一步帶我對位"), before=_flake_step(1))],
+        "自動暫存": [_step("💾 存檔", "沒存檔時每 15 秒自動暫存；確定沒問題後按「💾 存檔」", ["💾 存檔"], done=_click(k, "💾 存檔")),
+                     _step("🕘 最近", "最近開過的設計檔點一下就開", ["@recent_btn"])],
+        "匯出": [_step("要輸出的", "flake 輪廓 CSV（給樣品頁）、每種金屬分開、外面的 flake", ["flake 輪廓 CSV（Engauge 格式，給樣品頁）"],
+                       before=_flake_step(4)),
+                 _step("選資料夾", "預設 = 樣品資料夾裡的 flake_design", ["選資料夾…"], before=_flake_step(4)),
+                 _step("📤 匯出", "DXF（R12）＋ GDS（1 nm）＋ 設計檔", ["📤 匯出"], done=_click(k, "📤 匯出"), before=_flake_step(4)),
+                 _step("在 KLayout 開啟", "匯出後直接打開看", ["在 KLayout 開啟"], before=_flake_step(4))],
+    }
+
+
+# ---------------------------------------------------------------------------------------------- 樣品
+def _sample_tours():
+    k = "Samples"
+    export = _step("📤 匯出 PPT", "打開匯出視窗；打開後會接著在視窗裡帶（選樣品 → 標題 → 大照片 → 說明 → 匯出）",
+                   ["📤 匯出 PPT"], done=_click(k, "📤 匯出 PPT"))
+    return {
+        "📂 可以讀的檔案": _file_steps([("samples_root", ["選資料夾"], None), ("samples_sheet", ["📥 從試算表匯入"], None)]),
+        "選樣品": [_step("樣品清單", "點一顆樣品，中間會出現它的時間軸", ["@tree"],
+                         done=lambda p, a: getattr(p, "sample", None) is not None),
+                   _step("搜尋、篩選", "打編號、材料搜尋；右邊選狀態（進行中、擱置…）", ["@filter_entry"]),
+                   _step("🕘 最近", "最近用過的樣品根目錄點一下就換過去", ["@recent_btn"])],
+        "時間軸": [_step("時間軸", "每一步（轉移、AFM、contact…）的日期、資料夾、內容", ["@tl"], before=_sample_view("detail")),
+                   _step("＋ 新增步驟", "新增一步（日期、參數、照片資料夾、備註）", ["＋ 新增步驟"], done=_click(k, "＋ 新增步驟")),
+                   _step("✎ 編輯", "選一步按「✎ 編輯」（或連點兩下）", ["✎ 編輯"])],
+        "flake 設計": [_step("🎞 示意圖", "俯視圖會畫出 Flake 定位匯出的 flake 輪廓", ["🎞 示意圖（剖面 / 俯視）"]),
+                       _step("🔬 Flake 定位", "到 Flake 定位頁設計這顆樣品（設計檔存在 flake_design）", ["🔬 Flake 定位"])],
+        "匯出 PPT / 網頁簡報": [export],
+        "自動暫存": [_step("編輯視窗會自動暫存", "步驟、結果的編輯視窗打到一半每 8 秒自動暫存；閃退下次開啟按「復原」（不用做什麼）",
+                           ["✎ 編輯", "＋ 新增步驟"])],
+        "匯出的導覽": [export],
+        "大照片（投影用）": [_step("📤 匯出 PPT", "打開匯出視窗，在步驟清單點「大照片」欄（出現 🖼）；打開後會接著帶",
+                                   ["📤 匯出 PPT"], done=_click(k, "📤 匯出 PPT"))],
+        "Ctrl + 滾輪放大": [_step("🎞 示意圖", "切到示意圖", ["🎞 示意圖（剖面 / 俯視）"]),
+                            _step("放大", "按住 Ctrl（Mac 是 ⌘）轉滾輪放大；也可以按「放大剖面」「放大俯視」",
+                                  ["放大剖面", "放大俯視"], before=_sample_view("visual"))],
+    }
+
+
+HINT_TITLE = "找不到功能？"          # = help_cards.HINT_CARD 的標題（pytest 會檢查一樣）
+
+
+def build():
+    tours = {k: _meas_tours(k) for k in ("PPMS", "SQUID", "Raman", "Etching")}
+    tours["AFM"] = _afm_tours()
+    tours["Flake"] = _flake_tours()
+    tours["Samples"] = _sample_tours()
+    for k in tours:
+        tours[k][HINT_TITLE] = _hint_card(k)
+    return tours
+
+
+_CACHE = {}
+
+
+def tours():
+    if not _CACHE:
+        _CACHE.update(build())
+    return _CACHE
+
+
+def steps_for(key, title):
+    return tours().get(key, {}).get(title)
