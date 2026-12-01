@@ -107,25 +107,34 @@ def _install_safe_destroy():
     orig = tk.Misc.destroy
 
     def destroy(self):
-        cmds = self._tclCommands
-        if cmds:
-            try:
-                pending = self.tk.splitlist(self.tk.call("after", "info"))
-            except tk.TclError:
-                pending = ()
-            if pending:
-                names = set(cmds)
-                for aid in pending:
-                    try:
-                        script = self.tk.splitlist(self.tk.call("after", "info", aid))[0]
-                    except (tk.TclError, IndexError):
-                        continue
-                    if script in names:
-                        try:
-                            self.tk.call("after", "cancel", aid)
-                        except tk.TclError:
-                            pass
+        try:
+            _cancel_own_afters(self)
+        except Exception:                 # 取消 after 只是保險：任何意外都不能讓「刪元件」本身失敗
+            pass
         orig(self)
+
+    def _cancel_own_afters(self):
+        cmds = self._tclCommands
+        if not cmds:
+            return
+        try:
+            pending = self.tk.splitlist(self.tk.call("after", "info"))
+        except tk.TclError:
+            return
+        if not pending:
+            return
+        names = {str(c) for c in cmds}
+        for aid in pending:
+            try:
+                # 別的程式（例如 matplotlib 的提示框）排的 after，script 可能是 Tcl 物件（不能放進 set 比對）→ 先轉成字
+                script = str(self.tk.splitlist(self.tk.call("after", "info", aid))[0])
+            except (tk.TclError, IndexError, TypeError):
+                continue
+            if script in names:
+                try:
+                    self.tk.call("after", "cancel", aid)
+                except tk.TclError:
+                    pass
 
     tk.Misc.destroy = destroy
     tk.Misc._magic_safe_destroy = True

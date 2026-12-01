@@ -795,6 +795,7 @@ def run_gui(rep, timeout=90):
         app = App(root, check_updates=False)
         root.deiconify()
         root.geometry("1500x900+0+0")
+        _gui_safe_destroy(root)
         gaps = []
         last = [time.perf_counter()]
 
@@ -1821,6 +1822,27 @@ def _gui_dialog_tours(app, root, pump):
     assert wz.result is not None and "寫入" in tour.head.cget("text")
     wz.close()
     assert pump(lambda: app._dlg_tour is None, 3), "精靈關掉，導覽要跟著結束"
+
+
+def _gui_safe_destroy(root):
+    """v0.12.8：別的程式排了「script 是 Tcl 物件」的 after（例如 matplotlib 工具列的提示框）時，
+    刪掉元件不能出錯（你電腦上：unhashable type: '_tkinter.Tcl_Obj'，滑鼠移過 Raman 圖的工具列時跳出來）。"""
+    import tkinter as tk
+    aid = root.tk.call("after", 600000, ("set", "magic_selftest_x", "1"))      # tuple → Tcl 的 list 物件
+    try:
+        script = root.tk.splitlist(root.tk.call("after", "info", aid))[0]
+        w = tk.Frame(root)
+        w.bind("<Configure>", lambda e: None)                                  # 有註冊 Tcl 指令的元件
+        w.after(600000, lambda: None)                                          # 自己的 after：刪掉時要一起取消
+        mine = [a_ for a_ in root.tk.splitlist(root.tk.call("after", "info"))
+                if str(root.tk.splitlist(root.tk.call("after", "info", a_))[0]) in {str(c) for c in w._tclCommands}]
+        w.destroy()                                                            # 以前這裡會 TypeError
+        left = [str(a_) for a_ in root.tk.splitlist(root.tk.call("after", "info"))]
+        assert all(str(a_) not in left for a_ in mine), "刪掉元件時，它自己的 after 要一起取消"
+        assert str(aid) in left, "別人的 after 不能被取消"
+        del script
+    finally:
+        root.tk.call("after", "cancel", aid)
 
 
 def _gui_samples_left_fit(app, root, pump):
