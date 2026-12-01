@@ -1573,11 +1573,17 @@ def _gui_guide(app, root, pump):
     assert gb.winfo_ismapped()
 
 
-def _sample_with_steps(pg):
-    """樣品頁目前清單裡，有紀錄檔、有步驟的第一顆（優先 901）。"""
-    allx = [x for x in (pg.lib.samples if pg.lib else []) if x.get("has_folder") and (pg.record(x) or {}).get("steps")]
-    cands = [x for x in allx if x.get("rec") is not None] or allx
-    s = next((x for x in cands if x["label"] == "901"), None) or (cands[0] if cands else None)
+def _sample_with_steps(pg, pump=None):
+    """樣品頁清單裡有步驟的第一顆（優先 901、有紀錄檔的）。前面的測試把暫存的樣品資料夾清掉了 → 先產生範例樣品。"""
+    def pick():
+        allx = [x for x in (pg.lib.samples if pg.lib else []) if x.get("has_folder") and (pg.record(x) or {}).get("steps")]
+        cands = [x for x in allx if x.get("rec") is not None] or allx
+        return next((x for x in cands if x["label"] == "901"), None) or (cands[0] if cands else None)
+    s = pick()
+    if s is None and pump is not None:
+        pg.open_demo()
+        pump(lambda: pick() is not None, 30)
+        s = pick()
     assert s is not None, f"樣品頁沒有有步驟的樣品：{[x['label'] for x in (pg.lib.samples if pg.lib else [])][:10]}"
     return s
 
@@ -1590,7 +1596,7 @@ def _gui_drafts(app, root, pump):
     app.segment.select("Samples")
     pump(lambda: False, 0.3)
     pg = app.pages["Samples"]
-    s = _sample_with_steps(pg)
+    s = _sample_with_steps(pg, pump)
     pg.refresh_list(select=s["key"])
     assert pump(lambda: pg.sample is s, 5), f"選不到 {s['label']}"
     rec = pg.record(s)
@@ -1666,7 +1672,7 @@ def _gui_dialog_tours(app, root, pump):
     pg = app.pages["Samples"]
     app.segment.select("Samples")
     pump(lambda: False, 0.3)
-    s = _sample_with_steps(pg)
+    s = _sample_with_steps(pg, pump)
     pg.refresh_list(select=s["key"])
     pump(lambda: pg.sample is s, 5)
     tmp = tempfile.mkdtemp(prefix="magic_tour_")
