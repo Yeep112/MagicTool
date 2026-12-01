@@ -748,6 +748,8 @@ class Paned(tk.PanedWindow):
     def _fit_first(self):
         self._fit_job = None
         try:
+            if not self.winfo_ismapped():                     # 被蓋住的頁面：輪到它顯示時再算
+                return
             H = self.winfo_height() if not self._horizontal else self.winfo_width()
         except tk.TclError:
             return
@@ -758,10 +760,13 @@ class Paned(tk.PanedWindow):
         sash = self.get_sash(0)
         if sash is None:
             return
-        try:
-            self.paneconfigure(self.panes()[0], minsize=min(need, max(H - second_min - T.px(8), 40)))
-        except tk.TclError:
-            pass
+        mn = min(need, max(H - second_min - T.px(8), 40))
+        if mn != getattr(self, "_fit_min", None):             # 一樣就不要再設（每次設都會讓整欄重新排版）
+            self._fit_min = mn
+            try:
+                self.paneconfigure(self.panes()[0], minsize=mn)
+            except tk.TclError:
+                pass
         if sash + 2 < need:
             self.set_sash(0, min(need, max(H - second_min - T.px(8), sash)))
 
