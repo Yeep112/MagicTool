@@ -576,6 +576,47 @@ def wait_ci(repo, sha, log=print, ci=None, timeout=None, interval=None, sleep=No
         sleep(interval)
 
 
+def wait_cloud(repo, sha, log=print, ci=None, sleep=None, clock=None, progress=None, timeout=None, interval=None,
+               first=None, moved=None):
+    """收更新用：等雲端測試跑完。每 interval 秒問一次，畫面顯示「還剩 Windows（約 2 分鐘）」。
+    回傳 (狀態, 說明, sha)：success / failure / none（一直沒有紀錄）/ error（一直讀不到）/ timeout（等太久）。
+    moved()：pending 換成新的一版時回傳新的 sha（改等新的、重新計時）。只有 success 才會往下發佈。"""
+    ci = ci or ci_status
+    sleep = sleep or time.sleep
+    clock = clock or time.time
+    timeout = RECEIVE_WAIT if timeout is None else timeout
+    interval = CI_INTERVAL if interval is None else interval
+    progress = progress or (lambda text, changed=True: log(text) if text is not None and changed else None)
+    t0, last, errors = clock(), None, 0
+    state, msg = first if first is not None else ci(repo, sha)
+    log(f"→ 雲端測試還沒跑完：每 {interval} 秒查一次，跑完自動往下（最多等 {timeout // 60} 分鐘）。"
+        "可以先把這個視窗縮到工作列，跑完會響一聲、把視窗叫回來。")
+    try:
+        while True:
+            if state in ("success", "failure"):
+                return state, msg, sha
+            errors = errors + 1 if state == "error" else 0
+            if errors >= 4:                                  # 連續 2 分鐘讀不到：網路可能斷了
+                return state, msg, sha
+            mins = (clock() - t0) / 60
+            shown = msg if state != "none" else "GitHub 還在排隊，還沒開始跑…"
+            key = (state, shown.split("（")[0])
+            progress(f"  {time.strftime('%H:%M:%S')}　{shown}　（已等 {mins:.0f} 分鐘）", key != last)
+            last = key
+            if clock() - t0 >= timeout:
+                return "timeout", msg, sha
+            sleep(interval)
+            if moved is not None:
+                new = moved()
+                if new and new != sha:
+                    progress(None)
+                    log(f"Claude 推了新的一版到 pending（{new[:7]}），改等新的那一版的雲端測試。")
+                    sha, t0, last = new, clock(), None
+            state, msg = ci(repo, sha)
+    finally:
+        progress(None)
+
+
 def cloud_check(run, repo, sha, log=print, ci=None, sleep=None, clock=None):
     """這一版（commit）有沒有通過雲端測試；還沒測過就推到 check 分支、等它跑完。通過才回傳 True。"""
     ci = ci or ci_status
@@ -635,7 +676,8 @@ def pending_pr(repo, get_json=None, timeout=10):
 
 def ci_status(repo, sha, timeout=10):
     """GitHub Actions 雲端測試（真的 Windows / Mac）對這個 commit 的結果。
-    回傳 (狀態, 說明)；狀態：success / running / failure / none（沒有測試紀錄）/ error（讀不到）。"""
+    回傳 (狀態, 說明)；狀態：success / running / failure / none（沒有測試紀錄）/ error（讀不到）。
+    一次只問 GitHub 一次（沒登入的 API 一小時只能問 60 次），還剩多久也從同一份資料算。"""
     try:
         req = urllib.request.Request(
             f"https://api.github.com/repos/{repo}/commits/{sha}/check-runs?per_page=100",
@@ -644,15 +686,69 @@ def ci_status(repo, sha, timeout=10):
             runs = json.loads(r.read().decode("utf-8")).get("check_runs", [])
     except Exception as e:
         return "error", f"讀不到雲端測試結果（{e}）"
+    return summarize_runs(runs)
+
+
+# 每一台平常要跑多久（分鐘）：同一版在別的分支已經跑過時用實際的時間，沒有才用這個
+TYPICAL_MINUTES = {"Windows": 5.0, "Mac": 4.0, "*": 2.5}
+
+
+def _ts(s):
+    """GitHub 的時間（2026-12-01T05:49:59Z）→ 秒；沒有 → None。"""
+    if not s:
+        return None
+    try:
+        from datetime import datetime
+        return datetime.fromisoformat(str(s).replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
+
+
+def eta_minutes(runs, waiting, now=None):
+    """還在跑的那幾台，最慢的那一台大約還要幾分鐘（可能是負的 = 超過平常的時間）。"""
+    now = time.time() if now is None else now
+    done = {}
+    for r in runs:
+        if r.get("status") == "completed":
+            a, b = _ts(r.get("started_at")), _ts(r.get("completed_at"))
+            if a and b and b > a:
+                done.setdefault(r.get("name", ""), []).append((b - a) / 60)
+    rem = None
+    for r in waiting:
+        n = r.get("name", "")
+        ds = sorted(done.get(n, []))
+        typ = ds[len(ds) // 2] if ds else TYPICAL_MINUTES.get(n, TYPICAL_MINUTES["*"])
+        a = _ts(r.get("started_at"))
+        if r.get("status") == "in_progress" and a:
+            left = typ - (now - a) / 60
+        else:                                          # 還在排隊：平常的時間再多一點
+            left = typ + 0.5
+        rem = left if rem is None else max(rem, left)
+    return 0.0 if rem is None else rem
+
+
+def eta_text(minutes):
+    if minutes <= 0.25:
+        return "快好了"
+    if minutes < 1:
+        return "不到 1 分鐘"
+    import math
+    return f"約 {math.ceil(minutes)} 分鐘"
+
+
+def summarize_runs(runs, now=None):
+    """check-runs → (狀態, 說明)。還在跑：「還剩 Windows、Mac（約 2 分鐘）」；
+    已經有一台沒通過 → 馬上回報 failure（不用等其他台跑完，反正不會發佈）。"""
     if not runs:
         return "none", "這個版本沒有雲端測試紀錄"
     names = lambda rs: "、".join(sorted({x.get("name", "?") for x in rs}))
     waiting = [x for x in runs if x.get("status") != "completed"]
-    if waiting:
-        return "running", f"還在跑：{names(waiting)}"
-    bad = [x for x in runs if x.get("conclusion") not in ("success", "skipped", "neutral")]
+    bad = [x for x in runs if x.get("status") == "completed"
+           and x.get("conclusion") not in ("success", "skipped", "neutral")]
     if bad:
-        return "failure", f"沒有通過：{names(bad)}"
+        return "failure", f"沒有通過：{names(bad)}" + ("（其他台還在跑，不用等了）" if waiting else "")
+    if waiting:
+        return "running", f"還剩 {names(waiting)}（{eta_text(eta_minutes(runs, waiting, now))}）"
     return "success", f"全部通過：{names(runs)}"
 
 
@@ -680,53 +776,109 @@ def read_receive_result():
         return None
 
 
-def receive(log=print, ask=input, root=None, test=True, ci=ci_status, do_publish=_publish_subprocess, pr_lookup=None):
+RECEIVE_WAIT = 15 * 60          # 收更新時雲端測試還在跑：最多等 15 分鐘（平常 5 分鐘左右）
+NOTIFY_AFTER = 60               # 收更新跑超過這麼久（你可能去做別的事了）：結束時響一聲、跳提醒
+
+
+def receive(log=print, ask=input, root=None, test=True, ci=ci_status, do_publish=_publish_subprocess, pr_lookup=None,
+            sleep=None, clock=None, notify=None, wait=None):
     """收更新（見 _receive）。結束時把結果寫到設定資料夾的 receive_result.json，
-    讓開著的 Magic Tool 知道收完了（成功 → 提示重新開啟）。"""
+    讓開著的 Magic Tool 知道收完了（成功 → 提示重新開啟）；跑比較久時響一聲、跳提醒叫你回來。"""
+    import sys as _sys
     root = root or TOOL_ROOT
-    t0 = time.time()
+    clock = clock or time.time
+    t0 = clock()
     ok = False
-    log_fp = None
+    screen = log
+    fp = [None]
     try:                                          # 整段輸出也存一份（設定資料夾的 logs\receive.log），出問題時可以整份給 Claude 看
         from .core.settings import log_dir
         lp = os.path.join(str(log_dir()), "receive.log")
-        log_fp = open(lp, "w", encoding="utf-8")
-        log_fp.write(f"收更新 {time.strftime('%Y-%m-%d %H:%M:%S')}\n")
-        screen = log
-
-        def log(*a, **k):
-            screen(*a, **k)
-            try:
-                log_fp.write(" ".join(str(x) for x in a) + "\n")
-                log_fp.flush()
-            except (OSError, ValueError):
-                pass
+        fp[0] = open(lp, "w", encoding="utf-8")
+        fp[0].write(f"收更新 {time.strftime('%Y-%m-%d %H:%M:%S')}\n")
     except OSError:
         lp = None
+
+    def to_file(*a):
+        if fp[0] is None:
+            return
+        try:
+            fp[0].write(" ".join(str(x) for x in a) + "\n")
+            fp[0].flush()
+        except (OSError, ValueError):
+            pass
+
+    def log(*a, **k):
+        screen(*a, **k)
+        to_file(*a)
+
+    # 等雲端測試時的進度：命令列視窗裡同一行一直更新（不會洗版）；紀錄檔只記有變的
+    tty = screen is print and getattr(_sys.stdout, "isatty", lambda: False)()
+    shown = [False]
+
+    def progress(text, changed=True):
+        if text is None:                          # 等完了：換行
+            if tty and shown[0]:
+                _sys.stdout.write("\n")
+                _sys.stdout.flush()
+            shown[0] = False
+            return
+        if tty:
+            _sys.stdout.write("\r" + text + " " * 10)
+            _sys.stdout.flush()
+            shown[0] = True
+        elif changed:
+            screen(text)
+        if changed:
+            to_file(text)
+    state = {}
     try:
         ok = _receive(log=log, ask=ask, root=root, test=test, ci=ci, do_publish=do_publish,
-                      pr_lookup=pending_pr if pr_lookup is None else pr_lookup)
+                      pr_lookup=pending_pr if pr_lookup is None else pr_lookup, sleep=sleep, clock=clock,
+                      notify=notify, wait=wait, progress=progress, state=state)
         if not ok and lp:
             log(f"（完整的紀錄存在 {lp}）")
-        return ok
     finally:
-        if log_fp is not None:
+        if fp[0] is not None:
             try:
-                log_fp.close()
+                fp[0].close()
             except OSError:
                 pass
+            fp[0] = None
         try:
             with open(receive_result_path(), "w", encoding="utf-8") as f:
                 json.dump({"ok": bool(ok), "version": disk_version(root), "started": t0, "finished": time.time()}, f)
         except OSError:
             pass
+    # 跑了比較久（等雲端測試、在你電腦上開視窗測試）：叫你回來看結果
+    if state.get("applied") or state.get("waited") or clock() - t0 > NOTIFY_AFTER:
+        if ok and state.get("applied"):
+            title, text = "收更新完成 ✓", f"已發佈 v{disk_version(root)}，同事會收到更新。"
+        elif ok:
+            title, text = "收更新", "不需要收：目前沒有待發佈的更新，或已經發佈過了。"
+        else:
+            title, text = "收更新沒有完成", "這次沒有發佈（同事那邊沒有影響）。看命令列視窗裡 ✗ 的訊息，貼給 Claude。"
+        try:
+            (notify or _notify)(title, text, ok=ok, popup=True)
+        except Exception:
+            pass
+    return ok
 
 
-def _receive(log=print, ask=input, root=None, test=True, ci=ci_status, do_publish=_publish_subprocess, pr_lookup=None):
+def _notify(title, text, ok=True, popup=True):
+    from .notify import attention
+    return attention(title, text, ok=ok, popup=popup)
+
+
+def _receive(log=print, ask=input, root=None, test=True, ci=ci_status, do_publish=_publish_subprocess, pr_lookup=None,
+             sleep=None, clock=None, notify=None, wait=None, progress=None, state=None):
     """收更新：抓 GitHub 上的 pending 分支 → 確認雲端測試（Windows + Mac + Linux）全部通過 → 套用到 main →
     在你的電腦上實際開視窗測流暢度（publish 的發佈前檢查）→ 發佈。任何一步沒過就停下來，資料夾恢復原狀。
-    雲端測試沒有通過、還在跑、沒有紀錄、讀不到，一律不發佈。"""
+    雲端測試還在跑：每 30 秒查一次、跑完自動往下（最多等 15 分鐘）；
+    沒有通過、等太久、一直沒有紀錄、讀不到，一律不發佈。"""
     root = root or TOOL_ROOT
+    state = {} if state is None else state
+    progress = progress or (lambda text, changed=True: log(text) if text is not None and changed else None)
     if not os.path.isdir(os.path.join(root, ".git")):
         log("這個資料夾不是用 GitHub Desktop 複製（Clone）下來的開發資料夾，沒辦法收更新。")
         log("請在 D:\\Yeep\\MagicTool（GitHub Desktop Clone 的那一份）裡執行 收更新.bat。")
@@ -788,23 +940,48 @@ def _receive(log=print, ask=input, root=None, test=True, ci=ci_status, do_publis
         log("→ 跟 Claude 說：「pending 要重新接在最新的 main 上」。你的資料夾沒有改變。")
         return False
 
-    # ---- 雲端測試（真的 Windows + Mac）要先通過 ----
-    state, msg = ci(repo, pend)
+    # ---- 雲端測試（真的 Windows + Mac）要先通過；還在跑就等（每 30 秒查一次，最多 15 分鐘）----
+    cstate, msg = ci(repo, pend)
     log(f"雲端測試（Windows + Mac + Linux）：{msg}")
     pr = pr_lookup(repo) if pr_lookup else None
     if pr and pr.get("url"):
         log(f"AI 審查意見和測試結果：{pr['url']}")
-    if state == "running":
-        log(f"→ 測試還沒跑完（通常 5–10 分鐘），等一下再按一次 收更新。進度：{actions_url(repo)}")
-        return False
-    if state == "failure":
+    limit = RECEIVE_WAIT if wait is None else wait
+    if cstate in ("running", "none", "error"):
+        state["waited"] = True
+
+        def moved():
+            """等的時候 Claude 又推了新的一版到 pending：改等新的那一版（新的也要接在你的資料夾後面）。"""
+            out = run("ls-remote", "origin", f"refs/heads/{PENDING_BRANCH}", check=False)
+            sha = (out.stdout.split() or [""])[0] if out.returncode == 0 else ""
+            if not sha or sha == pend_now[0]:
+                return None
+            if not ok("fetch", "origin", PENDING_BRANCH) or not ok("merge-base", "--is-ancestor", "HEAD", pend_ref):
+                return None
+            pend_now[0] = run("rev-parse", pend_ref).stdout.strip()
+            return pend_now[0]
+        pend_now = [pend]
+        cstate, msg, pend = wait_cloud(repo, pend, log=log, ci=ci, sleep=sleep, clock=clock, progress=progress,
+                                       timeout=limit, first=(cstate, msg), moved=moved)
+        if cstate != "timeout":
+            log(f"雲端測試：{msg}")
+        if cstate == "success":
+            try:                                                  # 等完了：響一聲、把視窗叫回前面（不跳提醒，馬上要開視窗測試）
+                (notify or _notify)("雲端測試通過", "接著在你的電腦上開視窗測試（約 3 分鐘）", ok=True, popup=False)
+            except Exception:
+                pass
+        elif cstate == "timeout":
+            log(f"\n→ 等了 {limit // 60} 分鐘雲端測試還沒跑完（{msg}），這次先不發佈（資料夾沒有改變）。"
+                f"等一下再按一次 收更新。進度：{actions_url(repo)}")
+            return False
+    if cstate == "failure":
         log(f"→ 沒有通過，所以不會發佈。詳細：{actions_url(repo)}（把這段訊息貼給 Claude 就可以修正）")
         return False
-    if state == "none":
-        log(f"→ 這一版還沒有雲端測試紀錄（GitHub 可能還在排隊），所以不會發佈。等幾分鐘再按一次 收更新。"
+    if cstate == "none":
+        log(f"→ 這一版一直沒有雲端測試紀錄（GitHub 可能還在排隊），所以不會發佈。等幾分鐘再按一次 收更新。"
             f"進度：{actions_url(repo)}")
         return False
-    if state != "success":
+    if cstate != "success":
         log("→ 讀不到雲端測試結果，沒辦法確認 Windows 和 Mac 都通過，所以這次不發佈（資料夾沒有改變）。"
             "確認網路後再按一次 收更新。")
         return False
@@ -818,7 +995,8 @@ def _receive(log=print, ask=input, root=None, test=True, ci=ci_status, do_publis
         log(f"  · {n}")
 
     old = run("rev-parse", "HEAD").stdout.strip()
-    run("merge", "--ff-only", pend_ref)
+    run("merge", "--ff-only", pend)
+    state["applied"] = True
     log("\n已套用到你的資料夾。接下來在你的電腦上實際開視窗測試，通過才會發佈給同事：\n")
     done = do_publish(root, log=log, ask=ask, test=test)
     if done:

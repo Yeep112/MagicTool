@@ -75,12 +75,19 @@ def fake_publish(ok=True):
     return run
 
 
-def receive(mine, ci=("success", "全部通過"), publish_ok=True, answer=""):
+def receive(mine, ci=("success", "全部通過"), publish_ok=True, answer="", ci_fn=None, notes=None):
+    """ci：雲端測試每次都回答一樣的；ci_fn(repo, sha)：自己決定每次的回答。時間是假的（sleep 只是把鐘往前撥）。"""
     from magic import updater
     logs = []
+    t = [1000.0]
+
+    def sleep(s):
+        t[0] += s
+    notes = [] if notes is None else notes
     ok = updater.receive(log=logs.append, ask=lambda q: answer, root=mine,
-                         ci=lambda repo, sha: ci, do_publish=fake_publish(publish_ok),
-                         pr_lookup=lambda repo: {"number": 7, "url": "https://github.com/o/r/pull/7"})
+                         ci=ci_fn or (lambda repo, sha: ci), do_publish=fake_publish(publish_ok),
+                         pr_lookup=lambda repo: {"number": 7, "url": "https://github.com/o/r/pull/7"},
+                         sleep=sleep, clock=lambda: t[0], notify=lambda *a, **k: notes.append((a, k)))
     return ok, "\n".join(logs)
 
 
@@ -111,6 +118,98 @@ def test_ci_not_green_keeps_folder(repos, state):
     assert not ok
     assert git(mine, "rev-parse", "HEAD") == before
     assert git(origin, "rev-parse", "main") == before
+
+
+def sequence(*answers):
+    """雲端測試依序回答（最後一個一直重複）；記下每次問的是哪一版。"""
+    asked = []
+
+    def ci(repo, sha):
+        asked.append(sha)
+        return answers[min(len(asked) - 1, len(answers) - 1)]
+    ci.asked = asked
+    return ci
+
+
+def test_waits_for_cloud_then_publishes(repos):
+    """雲端測試還在跑：不用再按一次，每 30 秒查一次，跑完自動往下發佈；跑完響一聲、最後跳提醒。"""
+    origin, mine, claude = repos
+    sha = push_pending(claude)
+    notes = []
+    ci = sequence(("running", "還剩 Windows、Mac（約 3 分鐘）"), ("running", "還剩 Windows（約 1 分鐘）"),
+                  ("success", "全部通過：Linux、Mac、Windows"))
+    ok, log = receive(mine, ci_fn=ci, notes=notes)
+    assert ok, log
+    assert "每 30 秒查一次" in log and "還剩 Windows、Mac（約 3 分鐘）" in log and "還剩 Windows（約 1 分鐘）" in log
+    assert git(origin, "rev-parse", "main") == sha and len(ci.asked) == 3
+    titles = [a[0] for a, k in notes]
+    assert titles[0] == "雲端測試通過" and notes[0][1]["popup"] is False        # 等完：響一聲，不跳提醒
+    assert titles[-1].startswith("收更新完成") and notes[-1][1]["ok"] is True and notes[-1][1]["popup"] is True
+
+
+def test_wait_stops_on_failure(repos):
+    origin, mine, claude = repos
+    before = git(mine, "rev-parse", "HEAD")
+    push_pending(claude)
+    notes = []
+    ok, log = receive(mine, ci_fn=sequence(("running", "還剩 Mac（約 2 分鐘）"), ("failure", "沒有通過：Mac")),
+                      notes=notes)
+    assert not ok and "沒有通過：Mac" in log and "不會發佈" in log
+    assert git(mine, "rev-parse", "HEAD") == before and git(origin, "rev-parse", "main") == before
+    assert notes and notes[-1][0][0] == "收更新沒有完成" and notes[-1][1]["ok"] is False
+
+
+def test_wait_timeout_keeps_folder(repos):
+    origin, mine, claude = repos
+    before = git(mine, "rev-parse", "HEAD")
+    push_pending(claude)
+    ci = sequence(("running", "還剩 Windows（快好了）"))
+    ok, log = receive(mine, ci_fn=ci)
+    assert not ok and "等了 15 分鐘" in log and git(origin, "rev-parse", "main") == before
+    assert 25 <= len(ci.asked) <= 35                                 # 每 30 秒問一次，15 分鐘大約 30 次
+
+
+def test_wait_switches_to_new_pending(repos):
+    """等的時候 Claude 又推了新的一版：改等新的那一版，發佈的是新的。"""
+    origin, mine, claude = repos
+    old = push_pending(claude)
+    new = []
+
+    def ci(repo, sha):
+        if sha == old:
+            if not new:
+                new.append(push_pending(claude, "1.0.2"))
+            return "running", "還剩 Windows（約 2 分鐘）"
+        return "success", "全部通過"
+    ok, log = receive(mine, ci_fn=ci)
+    assert ok, log
+    assert "改等新的那一版" in log and "v1.0.2" in log
+    assert git(origin, "rev-parse", "main") == new[0] != old
+
+
+def test_summarize_runs_eta():
+    from magic import updater as U
+    t = U._ts("2026-12-01T06:00:00Z")
+    done = [{"name": "Windows", "status": "completed", "conclusion": "success",
+             "started_at": "2026-12-01T05:00:00Z", "completed_at": "2026-12-01T05:06:00Z"},
+            {"name": "Linux", "status": "completed", "conclusion": "success",
+             "started_at": "2026-12-01T05:00:00Z", "completed_at": "2026-12-01T05:02:00Z"}]
+    run = [{"name": "Windows", "status": "in_progress", "started_at": "2026-12-01T05:58:00Z"},
+           {"name": "Linux", "status": "completed", "conclusion": "success",
+            "started_at": "2026-12-01T05:58:00Z", "completed_at": "2026-12-01T05:59:50Z"}]
+    st, msg = U.summarize_runs(done + run, now=t)
+    assert st == "running" and msg == "還剩 Windows（約 4 分鐘）", msg          # 同一版別的分支跑了 6 分鐘，已經跑 2 分鐘
+    st, msg = U.summarize_runs(run, now=t)
+    assert msg == "還剩 Windows（約 3 分鐘）", msg                              # 沒有參考：平常 5 分鐘
+    late = [{"name": "Mac", "status": "in_progress", "started_at": "2026-12-01T05:50:00Z"}]
+    assert U.summarize_runs(late, now=t)[1] == "還剩 Mac（快好了）"
+    queued = [{"name": "Linux 舊電腦", "status": "queued", "started_at": None}]
+    assert U.summarize_runs(queued, now=t)[1] == "還剩 Linux 舊電腦（約 3 分鐘）"
+    bad = run + [{"name": "Mac", "status": "completed", "conclusion": "failure"}]
+    st, msg = U.summarize_runs(bad, now=t)
+    assert st == "failure" and "Mac" in msg and "不用等了" in msg               # 已經有一台沒過：不用等其他台
+    assert U.summarize_runs([], now=t)[0] == "none"
+    assert U.summarize_runs(done, now=t) == ("success", "全部通過：Linux、Windows")
 
 
 @pytest.mark.parametrize("state", ["none", "error"])
@@ -369,3 +468,18 @@ def test_own_commits_are_kept(repos):
     ok, log = receive(mine)
     assert not ok and "重新接在最新的 main" in log
     assert git(mine, "rev-parse", "HEAD") == mine_head
+
+
+def test_quick_runs_do_not_notify(repos):
+    """沒有待發佈、馬上就結束：不響、不跳提醒（你就在電腦前面）。"""
+    _, mine, _ = repos
+    notes = []
+    ok, log = receive(mine, notes=notes)
+    assert ok and not notes
+
+
+def test_notify_quiet_in_tests():
+    from magic import notify
+    assert not notify.enabled()                                     # pytest / 雲端：不響、不跳
+    assert notify.attention("t", "x") is False
+    notify.beep(True)                                               # 不會出錯

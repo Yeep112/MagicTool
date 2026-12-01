@@ -1049,8 +1049,8 @@ class App:
         bar.configure(highlightbackground=edge, highlightcolor=edge)
         ver = info.get("version")
         status = {"success": "雲端測試（Windows + Mac + Linux）全部通過，可以收",
-                  "running": "雲端測試還在跑，跑完會自動更新這裡",
-                  "none": "雲端測試還沒開始（GitHub 排隊中），跑完會自動更新這裡",
+                  "running": f"雲端測試{msg or '還在跑'}；現在按「收更新」會等它跑完再往下",
+                  "none": "雲端測試還沒開始（GitHub 排隊中）；現在按「收更新」會等它跑完再往下",
                   "failure": "雲端測試沒有通過，先不要收（把訊息貼給 Claude）"}.get(state, msg or "讀不到雲端測試結果")
         self.pend_icon.configure(text={"success": "🚀", "running": "⏳", "failure": "⚠"}.get(state, "📦"))
         wrap = max(self.root.winfo_width() - T.px(460), 360)          # 右邊三個按鈕的寬度先扣掉
@@ -1061,8 +1061,8 @@ class App:
         if len(notes) > 3:
             sub += f"；…共 {len(notes)} 項"
         self.pend_sub.configure(text=sub or f"pending 比 main 多 {info.get('ahead', 0)} 個修改", wraplength=wrap)
-        # 雲端測試全部通過才能按（還在跑、沒有紀錄、沒通過、讀不到：收更新也不會發佈）
-        self.pend_btn.configure(state="normal" if state == "success" else "disabled")
+        # 通過、還在跑、還沒開始：可以按（收更新會等雲端測試跑完，通過才發佈）；沒通過、讀不到：不能按
+        self.pend_btn.configure(state="normal" if state in ("success", "running", "none") else "disabled")
         if not bar.winfo_ismapped():
             bar.pack(fill="x", padx=10, pady=(8, 0), before=self.body)
 

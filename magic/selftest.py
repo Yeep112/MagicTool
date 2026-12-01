@@ -3690,13 +3690,17 @@ def _gui_03(app, root, pump, ep):
         app._on_pending_info({**info, "ci": ("failure", "沒有通過：Mac")})
         root.update()
         assert str(app.pend_btn.cget("state")) == "disabled", "雲端測試沒過時不能按收更新"
-        app._on_pending_info({**info, "ci": ("running", "還在跑")})
+        app._on_pending_info({**info, "ci": ("running", "還剩 Windows（約 2 分鐘）")})
         root.update()
-        assert "還在跑" in app.pend_title.cget("text") and str(app.pend_btn.cget("state")) == "disabled", \
-            "雲端測試還在跑時不能按收更新"
+        assert "還剩 Windows（約 2 分鐘）" in app.pend_title.cget("text") and "會等它跑完" in app.pend_title.cget("text")
+        assert str(app.pend_btn.cget("state")) == "normal", "雲端測試還在跑時也可以按收更新（收更新會等它跑完）"
+        _LAYOUT_EXTRA.extend(_layout_audit(app.pend_bar, "待發佈提示列（還在跑）"))
         app._on_pending_info({**info, "ci": ("none", "")})
         root.update()
-        assert "還沒開始" in app.pend_title.cget("text") and str(app.pend_btn.cget("state")) == "disabled"
+        assert "還沒開始" in app.pend_title.cget("text") and str(app.pend_btn.cget("state")) == "normal"
+        app._on_pending_info({**info, "ci": ("error", "讀不到")})
+        root.update()
+        assert str(app.pend_btn.cget("state")) == "disabled", "讀不到雲端測試結果時不能按收更新"
         app._dismiss_pending()
         root.update()
         assert not app.pend_bar.winfo_ismapped(), "按「稍後」後應該隱藏"
