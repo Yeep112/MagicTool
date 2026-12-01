@@ -1573,6 +1573,15 @@ def _gui_guide(app, root, pump):
     assert gb.winfo_ismapped()
 
 
+def _sample_with_steps(pg):
+    """樣品頁目前清單裡，有紀錄檔、有步驟的第一顆（優先 901）。"""
+    allx = [x for x in (pg.lib.samples if pg.lib else []) if x.get("has_folder") and (pg.record(x) or {}).get("steps")]
+    cands = [x for x in allx if x.get("rec") is not None] or allx
+    s = next((x for x in cands if x["label"] == "901"), None) or (cands[0] if cands else None)
+    assert s is not None, f"樣品頁沒有有步驟的樣品：{[x['label'] for x in (pg.lib.samples if pg.lib else [])][:10]}"
+    return s
+
+
 def _gui_drafts(app, root, pump):
     """v0.12.1：樣品步驟、結果的編輯視窗自動暫存 → 閃退、直接關掉後，下次開啟問要不要復原。"""
     from .core import autosave
@@ -1581,9 +1590,9 @@ def _gui_drafts(app, root, pump):
     app.segment.select("Samples")
     pump(lambda: False, 0.3)
     pg = app.pages["Samples"]
-    s = pg.find("901")
+    s = _sample_with_steps(pg)
     pg.refresh_list(select=s["key"])
-    assert pump(lambda: pg.sample is s, 5), "選不到 901"
+    assert pump(lambda: pg.sample is s, 5), f"選不到 {s['label']}"
     rec = pg.record(s)
     step = rec["steps"][0]
     ed = pg.open_step_editor(s, rec, step)
@@ -1657,7 +1666,7 @@ def _gui_dialog_tours(app, root, pump):
     pg = app.pages["Samples"]
     app.segment.select("Samples")
     pump(lambda: False, 0.3)
-    s = pg.find("901")
+    s = _sample_with_steps(pg)
     pg.refresh_list(select=s["key"])
     pump(lambda: pg.sample is s, 5)
     tmp = tempfile.mkdtemp(prefix="magic_tour_")
