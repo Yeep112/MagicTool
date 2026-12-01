@@ -53,7 +53,10 @@ class FilePanel(tk.Frame):
                   key, folder=True).pack(side="right", padx=(4, 0))
         from .recent import RecentButton                      # 最近開過的資料夾：點一下就開
         self.recent_btn = RecentButton(fr, self.app, key, lambda p: self.set_folder(p), style=f"{key}.Small.TButton")
+        self.recent_btn._tip_label = "🕘 最近"
         self.recent_btn.pack(side="right", padx=(4, 0))
+        # 欄位窄的時候只留圖示（路徑那一格才不會被擠到看不見）
+        fr.bind("<Configure>", lambda e: self._fit_recent(e.width), add="+")
         # 路徑通常沒有空白、沒辦法換行：改成依實際寬度從前面省略（「…\資料夾\子資料夾」），滑鼠停上去看完整路徑
         self.folder_lab = tk.Label(fr, text="（還沒有選資料夾）", bg=T.CHIP, fg=T.MUTED, font=T.font(9), anchor="w",
                                    justify="left", padx=8, pady=4, width=1)
@@ -159,6 +162,11 @@ class FilePanel(tk.Frame):
             self.empty_hint.pack(padx=8, pady=(0, gap))
         if level <= 2:
             self.empty_btns.pack(fill="x", padx=8, pady=(0, gap))
+
+    def _fit_recent(self, width):
+        txt = "🕘" if width < T.px(470) else "🕘 最近"
+        if str(self.recent_btn.cget("text")) != txt:
+            self.recent_btn.configure(text=txt)
 
     # ------------------------------------------------------------------ 資料夾
     def pick_folder(self):

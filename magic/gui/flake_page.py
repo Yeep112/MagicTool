@@ -189,10 +189,10 @@ class FlakePage:
         fr.add(ttk.Button(fr, text="＋ 新設計", style=f"{KEY}.Small.TButton", command=self.new_design))
         fr.add(FH.attach(ttk.Button(fr, text="📂 開啟", style=f"{KEY}.Small.TButton", command=self.open_design_dialog),
                          "flake_design"))
-        from .recent import RecentButton                      # 最近開過的設計檔：點一下就開
-        self.recent_btn = fr.add(RecentButton(fr, self.app, "Flake", self.open_recent, style=f"{KEY}.Small.TButton",
-                                              what="設計檔", exists=os.path.isfile), compact="🕘")
         fr.add(ttk.Button(fr, text="💾 存檔", style=f"{KEY}.Small.TButton", command=self.save_design))
+        from .recent import RecentButton                      # 最近開過的設計檔：點一下就開（放最後：窄的時候換到下一行的是它）
+        self.recent_btn = fr.add(RecentButton(fr, self.app, "Flake", self.open_recent, style=f"{KEY}.Small.TButton",
+                                              what="設計檔", exists=os.path.isfile))
         # 步驟
         sb = tk.Frame(p, bg=T.CARD)
         sb.pack(fill="x", pady=(8, 6))
