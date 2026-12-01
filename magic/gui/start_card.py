@@ -53,6 +53,8 @@ class StartCard(tk.Frame):
         self._level = None
         self._shown = False
         self._job = None
+        self._watch_job = None
+        self._fitted = None
         host.bind("<Configure>", lambda e: self._fit_soon(), add="+")
 
     # ---------------------------------------------------------------- 顯示
@@ -85,11 +87,31 @@ class StartCard(tk.Frame):
         self.place(relx=0.5, rely=0.46, anchor="center")
         self.lift()
         self._fit()
+        self._watch()
 
     def hide(self):
         if self._shown:
             self._shown = False
             self.place_forget()
+        if self._watch_job is not None:
+            try:
+                self.after_cancel(self._watch_job)
+            except tk.TclError:
+                pass
+            self._watch_job = None
+
+    def _watch(self):
+        """顯示的時候每 0.4 秒看一次圖區大小：視窗拉大拉小時一定會重新排（有些電腦的大小改變通知會漏掉）。"""
+        self._watch_job = None
+        if not self._shown:
+            return
+        try:
+            size = (int(self.host.winfo_width()), int(self.host.winfo_height()))
+        except tk.TclError:
+            return
+        if size != self._fitted and self._job is None:
+            self._fit()
+        self._watch_job = self.after(400, self._watch)
 
     @property
     def shown(self):
@@ -136,12 +158,13 @@ class StartCard(tk.Frame):
             return
         if hw < 50 or hh < 50:
             return
+        self._fitted = (hw, hh)
         w = max(T.px(200), min(hw - T.px(24), T.px(560)))
         inner = w - T.px(40)
         for lab in (self.what, self.example):
             lab.configure(wraplength=max(inner, T.px(120)))
         self._fit_paths(inner - T.px(24))
-        self.place_configure(width=w)
+        self.place_configure(relx=0.5, rely=0.46, anchor="center", width=w)   # 位置也重新算（圖區大小變了）
         has_rec = bool(self.rec_btns)
 
         def need(level):
