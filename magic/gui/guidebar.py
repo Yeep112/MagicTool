@@ -455,7 +455,16 @@ class Tour(tk.Toplevel):
         targets = self.steps[self.i][3]
         fr = self.frames()
         ok = point_at(self.app, self.page, targets, fr)
-        self._place(find_target(self.app, self.page, targets, fr))
+        w = None
+        for t in targets:                                     # 放在「看得到的」那一個旁邊（例如沒選到的量法欄位是藏起來的）
+            c = find_target(self.app, self.page, [t], fr)
+            try:
+                if c is not None and c.winfo_ismapped():
+                    w = c
+                    break
+            except tk.TclError:
+                continue
+        self._place(w)
         return ok
 
     def _place(self, w):
@@ -466,12 +475,13 @@ class Tour(tk.Toplevel):
             r = self.app.root
             sw, sh = self.winfo_screenwidth(), self.winfo_screenheight()
             if w is not None and w.winfo_ismapped():
-                x = w.winfo_rootx() + w.winfo_width() + 16
-                y = w.winfo_rooty() - 10
-                if x + tw > sw - 8:
-                    x = max(8, w.winfo_rootx() - tw - 16)
-                if y + th > sh - 40:
-                    y = max(8, sh - th - 40)
+                wx, wy, ww, wh = w.winfo_rootx(), w.winfo_rooty(), w.winfo_width(), w.winfo_height()
+                # 依序試：右邊、左邊、下面、上面；放得下（不超出螢幕、不蓋住要按的地方）就用那個
+                spots = [(wx + ww + 16, wy - 10), (wx - tw - 16, wy - 10), (wx, wy + wh + 12), (wx, wy - th - 12)]
+                x, y = next(((cx, cy) for cx, cy in spots if 8 <= cx <= sw - tw - 8 and 8 <= cy <= sh - th - 40),
+                            spots[0])
+                x = max(8, min(x, sw - tw - 8))
+                y = max(8, min(y, sh - th - 40))
             else:
                 if self.host is not None:
                     r = self.host
