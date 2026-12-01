@@ -407,6 +407,30 @@ def my_analysis(fig, items, p, data=None):
 - **私人的分析或機台**：放在 `%LOCALAPPDATA%\MagicTool\plugins\`（⚙ 設定 → 資料夾 有按鈕開啟），不會被上傳。
   新機台用 `register_instrument(Instrument(...))` 登錄，介面上方就會多一個分頁。
 
+## AI 連線（v0.15，MCP）
+
+讓 Claude 等支援 MCP 的 AI 程式（Claude Desktop、Claude Code…）連進 Magic Tool：看畫面、參數和結果，回答問題、給建議。
+
+- **預設關閉**。在 **⚙ 設定 → AI 連線** 打開；第一次會說明會分享什麼（畫面截圖、參數、結果、選的資料檔內容和檔名會傳給你接的 AI 服務），
+  勾「我了解」才打開。「下次開軟體時自動打開」不勾的話，只有這次開著的時候有效。
+- **權限**
+  | | 擁有者的電腦（開發資料夾，有 `.git`） | 其他人的電腦 |
+  |---|---|---|
+  | 看（截圖、頁面、參數、結果、選的資料） | ✓ | ✓ |
+  | 操作（切換頁面、選分析、改參數、選檔案、繪圖、匯出結果、AFM 量測） | ✓（選「可以操作」） | ✗ |
+  | 雲端測試結果、PR 上收到的審查建議、診斷紀錄（error / crash / 卡頓 / 收更新） | ✓ | ✗ |
+  | 發佈更新 | ✗（只有你按「收更新」） | ✗ |
+- AI 不會刪檔、不會改原始資料、不會寫進樣品紀錄或試算表；匯出只寫到輸出資料夾。AI 改的參數可以 **Ctrl+Z** 退回。
+- 狀態列會顯示「🤖 AI 只能看 / 可以操作 / 正在操作：…」，按 **■ 停止 AI** 馬上關掉。每個動作（包含被拒絕的）記在 `logs\ai.log`（「📜 AI 操作紀錄」）。
+- 只在這台電腦上連（127.0.0.1），每次打開產生新的密碼（存在使用者資料夾的 `ai_link.json`，關掉就刪掉）。
+  送給 AI 的診斷紀錄會先遮掉試算表網址、token 和金鑰樣子的長字串。
+- **接上 Claude Desktop**：設定裡按「➕ 加到 Claude Desktop」（原本的設定留著，先備份成 `.magictool.bak`；
+  Windows 的 Claude Desktop 兩個可能的設定檔都會寫），再把 Claude Desktop 完全關掉重開。
+  **Claude Code**：「📋 複製 Claude Code 指令」貼到命令列執行一次。其他程式：指令 `python -m magic mcp`，環境變數 `PYTHONPATH` = 工具資料夾。
+- AI 可以用的工具：`get_state`、`screenshot`、`list_analyses`、`get_data`（大家都有）；
+  `switch_page`、`select_analysis`、`set_params`、`select_files`、`run_analysis`、`export_result`、`open_demo_data`、`afm_measure`、
+  `get_ci_results`、`get_diagnostics`（只有擁有者的電腦）。
+
 ## 設定與紀錄放在哪裡
 
 `%LOCALAPPDATA%\MagicTool\`（每台電腦各自一份，更新和上傳 GitHub 都不會碰到）：

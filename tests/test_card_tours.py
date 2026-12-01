@@ -21,7 +21,7 @@ def test_steps_well_formed():
 def test_every_help_card_has_a_tour():
     pytest.importorskip("tkinter")
     from magic.gui import help_cards as H
-    assert H.HINT_CARD[0] == C.HINT_TITLE
+    assert H.HINT_CARD[0] == C.HINT_TITLE and H.AI_CARD[0] == C.AI_TITLE
     for key, (_, cards) in H.HELP.items():
         for c in cards:
             assert C.steps_for(key, c[0]), f"{key}「{c[0]}」沒有「帶我走一次」（card_tours.py 加一段）"

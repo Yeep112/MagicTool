@@ -9,12 +9,18 @@
   python -m magic update               檢查並安裝新版
   python -m magic demo [資料夾]        產生範例資料（合成資料）
   python -m magic strip-notebooks      清掉 notebooks\\ 的輸出
+  python -m magic mcp                  AI 連線（MCP，stdio）：給 Claude Desktop / Claude Code 等 AI 程式啟動
   python -m magic list                 列出所有分析功能
   python -m magic diag                 顯示診斷資訊
 """
 from __future__ import annotations
 
 import sys
+
+# AI 連線（MCP）：stdout 只能放協定的訊息，最先處理、什麼都不印
+if __name__ == "__main__" and len(sys.argv) > 1 and sys.argv[1] == "mcp":
+    from .ai.mcp import main as _mcp
+    sys.exit(_mcp())
 
 # 軟體模式：先出現載入畫面，再載入其他東西
 if __name__ == "__main__" and len(sys.argv) > 1 and sys.argv[1] in ("app", "gui"):
@@ -29,6 +35,9 @@ def main(argv=None):
     if cmd in ("app", "gui"):
         from .gui.launcher import main as launch
         return launch(rest[0] if rest else None)
+    if cmd == "mcp":
+        from .ai.mcp import main as mcp
+        return mcp()
     if cmd == "selftest":
         from .selftest import main as st
         return 0 if st(gui="--no-gui" not in rest, require_gui="--release" in rest) else 1

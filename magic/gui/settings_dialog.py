@@ -41,6 +41,7 @@ class SettingsDialog(tk.Toplevel):
         self._folders_tab(nb)
         self._etching_tab(nb)
         self._look_tab(nb)
+        self._ai_tab(nb)
         self._update_tab(nb)
         ttk.Button(bf, text="儲存", style="Neutral.Accent.TButton", command=self.save).pack(side="right")
         ttk.Button(bf, text="取消", style="Neutral.Ghost.TButton", command=self.destroy).pack(side="right", padx=6)
@@ -261,6 +262,13 @@ class SettingsDialog(tk.Toplevel):
         tk.Label(body, text="開了以後：背景工作少開一條、Flake 定位的照片在畫面上用小一點的版本（對位還是用原尺寸）、"
                             "滑鼠移到圖上的讀值少更新幾次、照片縮圖少留一些。",
                  bg=T.CARD, fg=T.MUTED, font=T.font(8), justify="left", anchor="w").grid(row=7, column=1, sticky="w")
+
+    def _ai_tab(self, nb):
+        """🤖 AI 連線：權限（馬上生效）、操作紀錄、接上 Claude Desktop / Claude Code。"""
+        from .ai_link import build_settings_tab
+        body = self._tab(nb, "AI 連線")
+        if getattr(self.app, "ai", None) is not None:
+            build_settings_tab(self, body)
 
     def _update_tab(self, nb):
         from .. import updater

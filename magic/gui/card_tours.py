@@ -288,6 +288,12 @@ def _sample_tours():
 
 
 HINT_TITLE = "找不到功能？"          # = help_cards.HINT_CARD 的標題（pytest 會檢查一樣）
+AI_TITLE = "🤖 AI 連線"               # = help_cards.AI_CARD 的標題
+
+
+def _ai_card():
+    return [_step("⚙ 設定", "打開設定，選「AI 連線」分頁：權限（預設關閉）、AI 操作紀錄、接上 Claude Desktop / Claude Code",
+                  ["⚙ 設定", "⚙"], done=_click("App", "⚙ 設定", "⚙"))]
 
 
 def build():
@@ -297,6 +303,7 @@ def build():
     tours["Samples"] = _sample_tours()
     for k in tours:
         tours[k][HINT_TITLE] = _hint_card(k)
+        tours[k][AI_TITLE] = _ai_card()
     return tours
 
 

@@ -592,6 +592,7 @@ class Page:
         except Exception:
             self.app.log(traceback.format_exc())
         self.app.status(f"已匯出：{out}（含方法.txt）", "ok", open_path=str(out))
+        return out
 
     # ================================================================== 處理方法
     def _param_texts(self, last):

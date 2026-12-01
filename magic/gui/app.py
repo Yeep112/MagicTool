@@ -228,6 +228,9 @@ class App:
         root.minsize(*min_window(sw, sh))           # 介面縮放（125%、150%）時最小視窗跟著放大，版面比例不變
         root.configure(bg=T.BG)
         self._build()
+        from .ai_link import AILink                      # 🤖 AI 連線（預設關閉；勾了「下次自動打開」才會打開）
+        self.ai = AILink(self)
+        root.after(1200, self.ai.restore)
         keys = self.keys()
         key = self.state.get("instrument") if self.state.get("instrument") in keys else next(iter(INSTRUMENTS))
         self.switch(key)
@@ -598,7 +601,7 @@ class App:
         self.left_host, self.mid_host, self.right_host = hosts
         self.root.after(300, self._restore_sash)
 
-        sb = tk.Frame(self.root, bg=T.BG)
+        sb = self.status_bar = tk.Frame(self.root, bg=T.BG)
         sb.pack(side="bottom", fill="x", padx=12, pady=(0, 6), before=body)   # 先排：視窗再矮狀態列也不會被擠掉
         self.status_dot = tk.Label(sb, text="●", bg=T.BG, fg=T.SUCCESS, font=T.font(9))
         self.status_dot.pack(side="left")
@@ -1239,6 +1242,9 @@ class App:
                     fl()
                 except Exception:
                     pass
+        ai = getattr(self, "ai", None)
+        if ai is not None:
+            ai.close()                                   # AI 連線：關掉、刪掉連線資訊
         self.save_state()
         self.dead = True
         sw = getattr(self, "stallwatch", None)

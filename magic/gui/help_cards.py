@@ -220,6 +220,26 @@ def _hints(c, w, h, a):
     c.create_text(76, h * .5 + 39, text="用勾選的檔案畫圖…", anchor="w", font=T.font(7), fill="#ffffff")
 
 
+def _ai(c, w, h, a):
+    """AI 連線：Magic Tool 的視窗 ⇄ AI 程式；狀態列有「■ 停止 AI」。"""
+    c.create_rectangle(10, 10, w * .56, h - 12, fill="#ffffff", outline="#9ca3af", width=2)
+    c.create_rectangle(10, 10, w * .56, 24, fill=a, outline="")
+    c.create_text(16, 17, text="Magic Tool", anchor="w", font=T.font(7, "bold"), fill="#ffffff")
+    c.create_line(20, h * .62, w * .25, h * .42, w * .5, h * .5, fill=a, width=2)
+    c.create_rectangle(14, h - 30, w * .56 - 4, h - 16, fill="#f3f4f6", outline="")
+    c.create_text(w * .56 - 8, h - 23, text="🤖 只能看  ■ 停止 AI", anchor="e", font=T.font(6), fill="#111827")
+    c.create_text(w * .66, h * .45, text="⇄", font=T.font(14, "bold"), fill=a)
+    c.create_oval(w * .76, h * .22, w - 14, h * .72, fill="#fef3c7", outline="#d97706", width=2)
+    c.create_text((w * .76 + w - 14) / 2, h * .47, text="🤖", font=T.font(16))
+    c.create_text((w * .76 + w - 14) / 2, h * .84, text="Claude", font=T.font(7, "bold"), fill="#92400e")
+
+
+AI_CARD = ("🤖 AI 連線", "⚙ 設定 → AI 連線：讓 Claude 等支援 MCP 的 AI 程式（Claude Desktop、Claude Code…）看畫面、參數和結果，"
+           "回答問題、給建議。預設關閉，第一次會先問你、說明會分享什麼。擁有者的電腦（開發資料夾）可以讓 AI 操作（改參數、繪圖、"
+           "匯出，Ctrl+Z 可以退回），也能讀雲端測試、審查建議和診斷紀錄；其他人的電腦只能看、不能改。狀態列「■ 停止 AI」隨時關掉，"
+           "AI 做的每件事都記在「📜 AI 操作紀錄」。", _ai)
+
+
 HINT_CARD = ("找不到功能？", "滑鼠停在按鈕上 0.5 秒會說明它做什麼；上方提示列寫下一步要做什麼（「指給我看」會閃一下，"
              "「📖 看說明」直接翻到那一張說明）；F1 或 Ctrl+K（🔎 我想要…）打幾個字找功能；「▶ 帶我走一次」用範例一步一步帶你。"
              "這個視窗上面的目錄點了直接跳到那一張，也可以打字搜尋（Ctrl+F）；每一張下面的「▶ 帶我走一次」一步一步帶你按。", _hints)
@@ -374,6 +394,8 @@ FILE_CARDS = {"PPMS": ["PPMS"], "SQUID": ["SQUID"], "Raman": ["Raman"], "AFM": [
 for _k, _keys in FILE_CARDS.items():
     if _k in HELP:
         HELP[_k][1].insert(1, ("📂 可以讀的檔案", FH.card_text(_keys), _file_icons(_keys)))
+for _k in HELP:                                          # 每一頁的最後一張：AI 連線
+    HELP[_k][1].append(AI_CARD)
 
 
 # ---------------------------------------------------------------------------

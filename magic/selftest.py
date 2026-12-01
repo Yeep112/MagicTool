@@ -1163,6 +1163,7 @@ def run_gui(rep, timeout=90):
         _gui_recent(app, root, pump)
         _gui_card_tours(app, root, pump)
         _gui_v0140(app, root, pump)
+        _gui_ai_link(app, root, pump)
         _gui_hidpi(app, root, pump)
         _gui_cjk_wrap(app, root, pump)
         _gui_fail_shot(app, root, pump)
@@ -2520,6 +2521,144 @@ def _gui_card_tours(app, root, pump):
             root.update()
     assert not bad, f"這些導覽步驟找不到要指的地方（{len(bad)} / {n}）：\n" + "\n".join(bad)
     assert app._tour is None
+
+
+def _gui_ai_link(app, root, pump):
+    """v0.15.0 AI 連線（MCP）：預設關閉、同意視窗、權限（擁有者可以操作；其他人的電腦只能看）、
+    每個工具實際跑一次（截圖、狀態、改參數、繪圖、匯出、AFM）、Ctrl+Z 退回 AI 改的參數、■ 停止 AI、操作紀錄。"""
+    import base64
+    import threading
+    from .ai import link, spec
+    from .core import settings as S
+    from .gui import ai_link as AL
+    from .gui.settings_dialog import SettingsDialog
+    ai = app.ai
+    assert ai.level == spec.OFF and link.read_conn() is None, "AI 連線預設要關閉"
+    assert ai.lab is None or not ai.lab.winfo_ismapped()
+    owner0 = ai.owner
+
+    def ask(tool, args=None, timeout=90):
+        box = {}
+
+        def run():
+            try:
+                box["r"] = link.call(tool, args or {}, timeout=timeout)
+            except Exception as e:
+                box["e"] = e
+        th = threading.Thread(target=run, daemon=True)
+        th.start()
+        assert pump(lambda: not th.is_alive(), timeout + 10), f"AI 工具「{tool}」沒有回應"
+        return box
+
+    def ok(tool, args=None, timeout=90):
+        b = ask(tool, args, timeout)
+        assert "e" not in b, f"AI 工具「{tool}」失敗：{b.get('e')}"
+        return b["r"]
+
+    def png(img):
+        raw = base64.b64decode(img["data"])
+        assert raw[:8] == b"\x89PNG\r\n\x1a\n" and len(raw) > 2000, "截圖不是 PNG"
+        return raw
+    saved = {k: app.state.get(k) for k in ("ai_consent", "ai_autostart", "ai_level")}
+    try:
+        # ---- 同意視窗：沒勾「我了解」不能打開；其他人的電腦沒有「可以操作」
+        for own in (True, False):
+            ai.owner = own
+            d = AL.AIConsentDialog(app, spec.OPERATE)
+            _audit_window(d, f"AI 連線：同意視窗（{'擁有者' if own else '其他人'}的電腦）", root)
+            radios = [w for w in _walk(d) if w.winfo_class() == "TRadiobutton"]
+            assert len(radios) == (2 if own else 1), f"同意視窗的權限選項不對（{len(radios)} 個）"
+            assert str(d.ok_btn.cget("state")) == "disabled", "沒勾「我了解」不能打開"
+            d.agree.set(True)
+            d._sync()
+            d.ok()
+            assert d.result == (spec.OPERATE if own else spec.READ) and app.state.get("ai_consent")
+        # ---- 其他人的電腦：最多只能看；操作和擁有者的工具都被拒絕
+        ai.owner = False
+        assert ai.set_level(spec.OPERATE, ask=False) and ai.level == spec.READ, "其他人的電腦最多只能看"
+        root.update()
+        assert ai.lab.winfo_ismapped() and ai.stop_btn.winfo_ismapped(), "狀態列要顯示 AI 連線和「■ 停止 AI」"
+        st = ok("get_state")
+        assert st["page"] == app.state.get("instrument") and st["owner_computer"] is False
+        b = ask("set_params", {"params": {"T_range": "1, 2"}})
+        assert "e" in b and "擁有者" in str(b["e"]), b
+        b = ask("get_diagnostics")
+        assert "e" in b and "擁有者" in str(b["e"]), b
+        ai.set_level(spec.OFF)
+        # ---- 擁有者：可以操作
+        ai.owner = True
+        assert ai.set_level(spec.OPERATE, ask=False) and ai.level == spec.OPERATE
+        d = link.read_conn()
+        assert d and d["level"] == spec.OPERATE
+        assert ok("switch_page", {"page": "ppms"})["page"] == "PPMS"
+        root.update()
+        pp = app.pages["PPMS"]
+        r = ok("select_analysis", {"name": "R–T 與 Tc"})
+        assert r["analysis"] == "R–T 與 Tc" and "T_range" in r["params"]
+        st = ok("get_state")
+        names = [f["name"] for f in st["files"] if f["kind"] in ("PPMS", "")]
+        assert names, st["files"][:5]
+        assert ok("select_files", {"names": names[:1]})["selected"] == names[:1]
+        t0 = pp.panel().vars["T_range"].get()
+        tx = "2, 11.5" if t0 != "2, 11.5" else "2, 11"
+        r = ok("set_params", {"params": {"T_range": tx, "溫度欄位": "Temperature (K)", "nope": 1}})
+        assert pp.panel().vars["T_range"].get() == tx and r["unknown"] == ["nope"], r
+        assert any(v["to"] == tx for v in r["changed"].values()), r
+        root.focus_set()
+        assert app.undo_key() == "break" and pp.panel().vars["T_range"].get() == t0, "AI 改的參數要能 Ctrl+Z 退回"
+        ok("set_params", {"params": {"T_range": "2, 12"}})
+        b = ask("set_params", {"params": {"method": "不存在的選項"}})
+        assert "e" not in b and "method" in b["r"]["invalid"], b
+        r = ok("run_analysis", {}, timeout=120)
+        assert "Tc" in r["text"] and r.get("images"), r.get("text", "")[:300]
+        png(r["images"][0])
+        data = ok("get_data", {"max_rows": 10})["data"]
+        assert data and data[0]["rows"] > 10 and any("Temperature" in c for c in data[0]["columns"]), data
+        assert len(data[0]["sample_rows"]) <= 10
+        r = ok("export_result")
+        assert os.path.isfile(os.path.join(r["folder"], "方法.txt")), r
+        shot = ok("screenshot", {"target": "figure"})
+        png(shot["images"][0])
+        shot = ok("screenshot", {"target": "window"})
+        png(shot["images"][0])
+        if sys.platform.startswith("win"):                      # Windows：視窗被擋住也拍得到（PrintWindow）
+            img = AL.grab_windows(root)
+            assert img.width >= root.winfo_width() * 0.9, (img.size, root.winfo_width())
+            assert "截不到" not in shot["text"], shot["text"]
+        la = ok("list_analyses", {"page": "PPMS"})
+        assert any(a["name"] == "R–T 與 Tc" for a in la["PPMS"])
+        r = ok("afm_measure", {"mode": "rough"})
+        assert "Sq" in r["result"] and app.state.get("instrument") == "AFM", r.get("result")
+        r = ok("afm_measure", {"mode": "line"})
+        assert r["line_um"], r
+        dg = ok("get_diagnostics")
+        assert "Magic Tool" in dg["environment"]
+        # ---- 改成只能看：操作被拒絕，看還可以
+        ai.set_level(spec.READ, ask=False)
+        b = ask("set_params", {"params": {"T_range": "1, 2"}})
+        assert "e" in b and "可以操作" in str(b["e"]), b
+        assert ok("get_state")["access"] == spec.LEVEL_TEXT[spec.READ]
+        # ---- 設定的「AI 連線」分頁
+        dlg = SettingsDialog(app, "AI 連線")
+        root.update()
+        _missing_tips(dlg, "設定（AI 連線）")
+        assert dlg.ai_level_var.get() == spec.READ
+        dlg.destroy()
+        # ---- ■ 停止 AI：馬上關掉，連不上
+        ai.stop()
+        root.update()
+        assert ai.level == spec.OFF and link.read_conn() is None and not ai.stop_btn.winfo_ismapped()
+        b = ask("get_state")
+        assert isinstance(b.get("e"), link.NotRunning), b
+        log = (S.log_dir() / "ai.log").read_text(encoding="utf-8")
+        assert "set_params" in log and "拒絕" in log and "權限：" in log, "AI 做的事要記在 ai.log"
+    finally:
+        ai.owner = owner0
+        if ai.level != spec.OFF:
+            ai.set_level(spec.OFF)
+        app.state.update(saved)
+        root.update()
+
 
 
 def _gui_v0140(app, root, pump):
