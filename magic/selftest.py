@@ -2336,8 +2336,20 @@ def _gui_wheel(app, root, pump):
     focus = app.pages["PPMS"].frames()[1]                # 焦點還在主視窗（Windows 的滾輪事件會送到這裡）
     win = open_help(app, "Flake")
     pump(lambda: False, 0.4)
+    _raise_for_check(win, True)       # 要看「滑鼠底下是哪個元件」：先放到最上層（收更新的命令列視窗常常蓋在上面）
     win.update()
     sf = win.sf
+
+    def vis_center(w):
+        """w 在說明卡片看得到的範圍裡那一塊的中心（文字比可見範圍高時，整個的中心可能在視窗外面）。"""
+        x0, y0 = w.winfo_rootx(), w.winfo_rooty()
+        c = sf.canvas
+        cx0, cy0 = c.winfo_rootx(), c.winfo_rooty()
+        ax0, ay0 = max(x0, cx0), max(y0, cy0)
+        ax1, ay1 = min(x0 + w.winfo_width(), cx0 + c.winfo_width()), min(y0 + w.winfo_height(), cy0 + c.winfo_height())
+        if ax1 - ax0 < 4 or ay1 - ay0 < 4:
+            return center(w)
+        return (ax0 + ax1) // 2, (ay0 + ay1) // 2
     top0, bot0 = sf.canvas.yview()
     assert bot0 < 1, f"Flake 說明卡片應該要比視窗長（{sf.canvas.yview()}）"
     assert win.more.cget("text").startswith("還有"), "下面還有卡片時，標題列要寫「還有 N 張 ↓」"
@@ -2347,19 +2359,26 @@ def _gui_wheel(app, root, pump):
     for target in (lab, [c for c in card.winfo_children() if c.winfo_class() == "Canvas"][0]):
         sf.canvas.yview_moveto(0)
         win.update()
-        assert W.wheel_dispatch(_Wheel(focus, *center(target))) == "break", \
-            f"說明卡片：滑鼠在 {target.winfo_class()} 上轉滾輪沒有被處理"
+        pt = vis_center(target)
+        hit = win.winfo_containing(*pt)
+        if hit is None:                  # 放到最上層了還是被別的程式蓋住（或在螢幕外面）：沒辦法用螢幕位置測這一個
+            print(f"（說明卡片的{target.winfo_class()}被別的視窗蓋住，這一個滾輪位置測試跳過）", flush=True)
+            continue
+        assert W.wheel_dispatch(_Wheel(focus, *pt)) == "break", \
+            f"說明卡片：滑鼠在 {target.winfo_class()} 上轉滾輪沒有被處理（滑鼠底下是 {hit.winfo_class()} {str(hit)[-40:]}）"
         win.update()
         assert sf.canvas.yview()[0] > 0, f"說明卡片：滑鼠在 {target.winfo_class()} 上轉滾輪沒有捲"
     sf.canvas.yview_moveto(0)
     win.update()
     y = sf.canvas.yview()[0]
-    W.wheel_dispatch(_Wheel(focus, *center(lab), state=4))
+    W.wheel_dispatch(_Wheel(focus, *vis_center(lab), state=4))
     assert sf.canvas.yview()[0] == y, "Ctrl + 滾輪不應該捲說明卡片"
     # 真的送一個滾輪事件給主視窗（模擬 Windows：事件送到有焦點的元件），滑鼠在說明卡片上
     try:
         x, y_ = center(sf.canvas)
         y0 = sf.canvas.yview()[0]
+        if win.winfo_containing(x, y_) is None:          # 被別的程式蓋住：螢幕位置的測試沒辦法做
+            raise tk.TclError("covered")
         focus.event_generate("<MouseWheel>", delta=-120, x=x - focus.winfo_rootx(), y=y_ - focus.winfo_rooty(),
                              rootx=x, rooty=y_, when="now")
         win.update()
@@ -2381,17 +2400,20 @@ def _gui_wheel(app, root, pump):
     win._key_scroll(1, "pages")
     win.update()
     assert sf.canvas.yview()[0] > 0, "PageDown 要往下捲一頁"
+    _raise_for_check(win, False)
     win.destroy()
     # 功能搜尋的清單：滑鼠指著就捲
     fd = app.open_finder()
     fd.var.set("")
     pump(lambda: False, 0.3)
+    _raise_for_check(fd, True)
     fd.update()
     t0 = fd.tree.yview()
-    if t0[1] < 1:
+    if t0[1] < 1 and fd.winfo_containing(*center(fd.tree)) is not None:
         W.wheel_dispatch(_Wheel(focus, *center(fd.tree)))
         fd.update()
         assert fd.tree.yview()[0] > t0[0], "功能搜尋：滑鼠在清單上轉滾輪沒有捲"
+    _raise_for_check(fd, False)
     fd.destroy()
 
 
