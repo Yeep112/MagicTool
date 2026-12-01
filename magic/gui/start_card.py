@@ -201,3 +201,4 @@ class StartCard(tk.Frame):
             self.rec_box.pack(fill="x")
         if level <= 2 and self.example.cget("text"):
             self.example.pack(fill="x", pady=(8, 0))
+        self._place(hw, hh, w)                       # 內容變了（高度不一樣）：位置再算一次
