@@ -499,8 +499,8 @@ class AfmPage:
         rb.pack(fill="x")
         self.res_more = ttk.Button(rb, text="", style=f"{KEY}.Small.TButton", command=self.toggle_result)
         self.res_more._tip_text = "結果的細節：平常只顯示前三行，按這裡看全部（再按一次收起來）"
-        self.res_big = tk.Label(rb, text="選一個 AFM 檔", bg=T.SUBTLE, fg=a["text"], font=T.font(16, "bold"),
-                                anchor="w")
+        self.res_big = fit_label(tk.Label(rb, text="選一個 AFM 檔", bg=T.SUBTLE, fg=a["text"], font=T.font(16, "bold"),
+                                          anchor="w", justify="left"), 4)       # 面板很窄時換行（不會被切掉）
         self.res_big.pack(side="left", fill="x", expand=True)
         self.res_brief = fit_label(tk.Label(self.res_box, text="", bg=T.SUBTLE, fg=T.TEXT, font=T.font(9), anchor="w",
                                             justify="left"), 16)

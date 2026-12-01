@@ -63,6 +63,7 @@ class StartCard(tk.Frame):
         for p in R.items(self.app, self.key)[:N_RECENT]:
             b = ttk.Button(self.rec_box, text="  " + short_path(p), style=f"{self.key}.Small.TButton",
                            command=lambda p=p: self._open_recent(p))
+            b._full = os.path.normpath(str(p))
             b._tip_text = f"打開 {p}"
             b._tip_label = "最近的資料夾"
             b.pack(fill="x", pady=1)
@@ -94,6 +95,31 @@ class StartCard(tk.Frame):
     def shown(self):
         return self._shown
 
+    def _fit_paths(self, avail):
+        """最近的資料夾：路徑太長就省略前面（留最後面的資料夾名稱），按鈕不會被切掉。"""
+        if not self.rec_btns:
+            return
+        import tkinter.font as tkfont
+        try:
+            spec = ttk.Style(self).lookup(str(self.rec_btns[0].cget("style")), "font") or "TkDefaultFont"
+            f = tkfont.Font(root=self, font=spec)
+        except tk.TclError:
+            return
+        avail = max(int(avail), 60)
+        for b in self.rec_btns:
+            full = getattr(b, "_full", "")
+            text = "  " + full
+            if f.measure(text) > avail:
+                lo, hi = 1, len(full)                       # 二分搜尋：尾巴留最多字
+                while lo < hi:
+                    mid = (lo + hi + 1) // 2
+                    if f.measure("  …" + full[-mid:]) <= avail:
+                        lo = mid
+                    else:
+                        hi = mid - 1
+                text = "  …" + full[-lo:]
+            b.configure(text=text)
+
     # ---------------------------------------------------------------- 依空間省略
     def _fit_soon(self):
         if not self._shown or self._job is not None:
@@ -114,6 +140,7 @@ class StartCard(tk.Frame):
         inner = w - T.px(40)
         for lab in (self.what, self.example):
             lab.configure(wraplength=max(inner, T.px(120)))
+        self._fit_paths(inner - T.px(24))
         self.place_configure(width=w)
         has_rec = bool(self.rec_btns)
 
