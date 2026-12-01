@@ -199,10 +199,13 @@ class SamplePage:
         self.tree.pack(side="left", fill="both", expand=True)
         sb.pack(side="right", fill="y")
         self.tree.bind("<<TreeviewSelect>>", lambda e: self._on_pick_sample())
-        fit_label(tk.Label(self.left, text="灰色 = 放棄　「·」= 沒有資料夾（紀錄存在這台電腦）", bg=T.CARD, fg=T.FAINT,
-                           font=T.font(8), anchor="w", justify="left")).pack(fill="x", pady=(2, 0))
+        legend = fit_label(tk.Label(self.left, text="灰色 = 放棄　「·」= 沒有資料夾（紀錄存在這台電腦）", bg=T.CARD,
+                                    fg=T.FAINT, font=T.font(8), anchor="w", justify="left"))
         bf = tk.Frame(self.left, bg=T.CARD)
-        bf.pack(fill="x", pady=(8, 0))
+        # 下面的按鈕先排（side="bottom" 而且排在清單前面）：視窗矮、字型比較高時，縮的是樣品清單（可以捲動），
+        # 不是「⚠ 待確認」「範例樣品」這些按鈕（以前最後排的會被切掉）
+        bf.pack(side="bottom", fill="x", pady=(8, 0), before=lf)
+        legend.pack(side="bottom", fill="x", pady=(2, 0), before=lf)
         b0 = WrapRow(bf, bg=T.CARD, padx=6)
         b0.pack(fill="x", pady=(0, 6))
         b0.add(ttk.Button(b0, text="＋ 新樣品", style=f"{KEY}.Ghost.TButton", command=self.open_new_sample), expand=True)

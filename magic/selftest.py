@@ -1011,6 +1011,7 @@ def run_gui(rep, timeout=90):
         stats["flake"] = _gui_flake(app, root, pump)
         stats["afm"] = _gui_afm(app, root, pump)
         stats["layout"] = _gui_layout(app, root, pump)
+        _gui_samples_left_fit(app, root, pump)
         _gui_stall(app, root, pump)
         _gui_guide(app, root, pump)
         _gui_drafts(app, root, pump)
@@ -1817,6 +1818,43 @@ def _gui_dialog_tours(app, root, pump):
     assert wz.result is not None and "寫入" in tour.head.cget("text")
     wz.close()
     assert pump(lambda: app._dlg_tour is None, 3), "精靈關掉，導覽要跟著結束"
+
+
+def _gui_samples_left_fit(app, root, pump):
+    """v0.12.4：樣品頁左欄很擠時（字型比較高的 Windows、視窗最小再矮一點），縮的是樣品清單，
+    下面的「⚠ 待確認」「範例樣品」「📥 從試算表匯入」不能被切掉（你電腦上 1101x664 出現過「✓ 沒有待確認」被切掉）。
+    雲端的字型比較矮、看不出來：這裡讓清單「要」很高來模擬。"""
+    from .gui.app import min_window
+    pg = app.pages["Samples"]
+    app.segment.select("Samples")
+    geo, old_min = root.geometry(), root.minsize()
+    mw_, mh_ = min_window(root.winfo_screenwidth(), root.winfo_screenheight())
+    old_h = pg.tree.cget("height")
+    try:
+        root.minsize(mw_, mh_ - 16)
+        root.geometry("%dx%d" % (mw_, mh_ - 16))
+        pg.tree.configure(height=40)
+        pump(lambda: False, 0.4)
+        root.update()
+        bottom = pg.left.winfo_rooty() + pg.left.winfo_height()
+        for b in [pg.review_btn, pg.demo_btn] + [w for w in _walk_all(pg.left) if getattr(w, "_file_hint", None)
+                                                  and w.winfo_class() == "TButton" and w.winfo_ismapped()]:
+            t = b.cget("text")
+            assert b.winfo_ismapped(), f"樣品頁左欄很擠時「{t}」不見了"
+            assert b.winfo_height() + 3 >= b.winfo_reqheight(), \
+                f"樣品頁左欄很擠時「{t}」被切掉（高 {b.winfo_height()} < 需要 {b.winfo_reqheight()}）"
+            assert b.winfo_rooty() + b.winfo_height() <= bottom + 1, f"樣品頁左欄很擠時「{t}」超出左欄"
+    finally:
+        pg.tree.configure(height=old_h)
+        root.minsize(*old_min)
+        root.geometry(geo)
+        root.update()
+
+
+def _walk_all(w):
+    yield w
+    for c in w.winfo_children():
+        yield from _walk_all(c)
 
 
 def _gui_file_hints(app, root, pump):
