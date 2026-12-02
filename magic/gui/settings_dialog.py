@@ -130,10 +130,11 @@ class SettingsDialog(tk.Toplevel):
         from ..core.registry import plugin_dir
         pd = plugin_dir()
         row = tk.Frame(body, bg=T.CARD)
-        row.grid(row=r, column=0, columnspan=3, sticky="w")
-        tk.Label(row, text=pd, bg=T.CHIP, fg=T.TEXT, font=T.font(9), padx=6).pack(side="left")
+        row.grid(row=r, column=0, columnspan=3, sticky="ew")
         ttk.Button(row, text="開啟", style="Neutral.Small.TButton", command=lambda: self.app.open_folder(pd)).pack(
-            side="left", padx=6)
+            side="left", padx=(0, 6))                          # 按鈕放前面：路徑很長（Mac）時只換行路徑，按鈕不會被擠掉
+        fit_label(tk.Label(row, text=pd, bg=T.CHIP, fg=T.TEXT, font=T.font(9), padx=6, anchor="w",
+                           justify="left")).pack(side="left", fill="x", expand=True)
 
     def _etching_tab(self, nb):
         body = self._tab(nb, "蝕刻紀錄")
