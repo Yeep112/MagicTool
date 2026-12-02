@@ -3873,7 +3873,7 @@ def _gui_v0190(app, root, pump):
     assert not fd.res["calibrated"] and "0 個校正點" in fd.head.cget("text"), fd.head.cget("text")
     big = max(range(len(fd.res["flakes"])), key=lambda k: fd.res["flakes"][k]["area_px"])
     assert fd.add_cal(idx=big, t_nm=10) and not fd.res["calibrated"], "1 個校正點還不夠"
-    assert fp._find_hi is not None and "AFM 10 nm" in fd.sf.body.winfo_children()[big].cget("text")
+    assert fp._find_hi is not None and "AFM 10 nm" in fd.row_labels[big].cget("text")
     d = OM.load()
     OM.add_point(d, "graphene", 20, list(np.array(fd.res["flakes"][big]["C"]) * 1.6), setup=setup, source="selftest")
     OM.save(d)

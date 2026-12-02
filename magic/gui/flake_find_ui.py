@@ -326,6 +326,7 @@ class FindFlakeDialog(tk.Toplevel):
                     "，所以還不知道厚度：用下面那一列把 AFM 量過的加進校正。")
         self.head.configure(text=head)
         self.vars = []
+        self.row_labels = []
         for i, f in enumerate(res["flakes"]):
             if first or self._refresh_checks or i >= len(old):
                 on = bool(f["in_range"]) if f["in_range"] is not None else False
@@ -340,9 +341,14 @@ class FindFlakeDialog(tk.Toplevel):
                 t, tag = "厚度不明", f"顏色 {', '.join(f'{c:+.2f}' for c in f['C'])}"
             if i in self.afm:
                 tag += f"　📏 AFM {self.afm[i]:g} nm（已加入校正）"
-            txt = f"{i + 1}. {t}　{area:.1f} µm²　{tag}" + (f"　⚠ {f['note'][:24]}…" if f.get("note") else "")
-            ttk.Checkbutton(self.sf.body, text=txt, variable=v, style=f"{KEY}.TCheckbutton",
-                            command=self._preview).pack(anchor="w", pady=1)
+            detail = f"{area:.1f} µm²　{tag}" + (f"　⚠ {f['note'][:24]}…" if f.get("note") else "")
+            row = tk.Frame(self.sf.body, bg=T.CARD)              # 勾選框只放編號和厚度，其他字放旁邊會換行（小視窗不會被切掉）
+            row.pack(fill="x", pady=1)
+            ttk.Checkbutton(row, text=f"{i + 1}. {t}", variable=v, style=f"{KEY}.TCheckbutton",
+                            command=self._preview).pack(side="left", anchor="n")
+            lab = fit_label(tk.Label(row, text=detail, bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w", justify="left"))
+            lab.pack(side="left", fill="x", expand=True, padx=(6, 0))
+            self.row_labels.append(lab)
             self.vars.append(v)
         nums = [str(i + 1) for i in range(len(res["flakes"]))]
         cur = self.cal_pick.get()
