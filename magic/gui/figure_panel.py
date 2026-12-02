@@ -232,12 +232,16 @@ class FigurePanel(tk.Frame):
                 self.style_head.pack_forget()
                 self.style_bar.pack_forget()
                 self.toolbar.pack_forget()
+                h = self._txtf.winfo_height()
+                if h > T.px(60):
+                    self._txt_h = h                     # 使用者拉過文字結果的高度：再出現時一樣高
                 self.vpaned.forget(self._txtf)
             else:
                 self.style_head.pack(fill="x", pady=(6, 0), before=self.vpaned)
                 self.sync_style_open()
                 self.toolbar.pack(side="top", fill="x", before=self._host_frame)
-                self.vpaned.add_pane(self._txtf, stretch=False, size=T.px(150), minsize=T.px(60))
+                self.vpaned.add_pane(self._txtf, stretch=False, size=getattr(self, "_txt_h", None) or T.px(150),
+                                     minsize=T.px(60))
         except tk.TclError:
             pass
 

@@ -289,6 +289,12 @@ def _sample_tours():
 
 HINT_TITLE = "找不到功能？"          # = help_cards.HINT_CARD 的標題（pytest 會檢查一樣）
 AI_TITLE = "🤖 AI 連線"               # = help_cards.AI_CARD 的標題
+NOTES_TITLE = "📝 分析筆記"           # = help_cards.NOTES_CARD 的標題
+
+
+def _notes_card():
+    return [_step("📝 筆記", "打開這個資料夾的分析筆記：寫下想法，會一起記下分析、檔案和參數；AI 的建議也可以存在這裡",
+                  ["📝 筆記", "📝"], done=_click("App", "📝 筆記", "📝"))]
 
 
 def _ai_card():
@@ -303,6 +309,7 @@ def build():
     tours["Samples"] = _sample_tours()
     for k in tours:
         tours[k][HINT_TITLE] = _hint_card(k)
+        tours[k][NOTES_TITLE] = _notes_card()
         tours[k][AI_TITLE] = _ai_card()
     return tours
 

@@ -225,6 +225,14 @@ class AILink:
             return "AFM：" + "，".join(x for x in parts if x)
         if name == "export_result":
             return "匯出目前的結果到輸出資料夾（圖、表格、方法.txt）"
+        if name == "add_note":
+            from . import analysis_notes as AN
+            ctx = AN.context(self.app)
+            text = str(args.get("text") or "").strip()
+            if len(text) > 600:
+                text = text[:600] + "…"
+            fig = "，附上目前的圖" if args.get("attach_figure") else ""
+            return f"寫一筆「🤖 AI」筆記到「{AN.book_title(ctx)}」的分析筆記{fig}：\n\n{text}"
         return t["title"]
 
     def confirm(self, t, args):
@@ -631,6 +639,47 @@ class AILink:
             return self._afm_state(pg)
         return self.main(go, need=spec.OPERATE)
 
+    # ============================================================================================ 工具：分析筆記
+    def _note_ctx(self):
+        from . import analysis_notes as AN
+        ctx = AN.context(self.app)
+        return ctx, AN.where(ctx)
+
+    def t_get_notes(self, args):
+        from ..core import notebook as NB
+        ctx, path = self.main(self._note_ctx)
+        try:
+            limit = max(1, min(200, int(args.get("limit") or 30)))
+        except (TypeError, ValueError):
+            limit = 30
+        ents = sorted(NB.load(path), key=lambda e: e.time, reverse=True)
+        out = [{"time": e.time, "author": e.author, "by_ai": e.by_ai, "page": e.page, "analysis": e.analysis,
+                "files": e.files[:30], "params": e.params, "figure": bool(e.figure), "text": _cut(e.text, 3000)}
+               for e in ents[:limit]]
+        return {"page": ctx["key"], "folder": ctx["folder"] or "（沒有資料夾：存在使用者資料夾）",
+                "notes_file": os.path.basename(str(path)), "total": len(ents), "notes": out}
+
+    def t_add_note(self, args):
+        from . import analysis_notes as AN
+        from ..core import notebook as NB
+        text = str(args.get("text") or "").strip()
+        if not text:
+            raise ValueError("text 不能是空的")
+        if len(text) > 4000:
+            raise ValueError("text 太長（最多 4000 字）：請寫重點")
+
+        def grab():
+            ctx, path = self._note_ctx()
+            rgba = AN.snapshot(ctx.get("fig")) if args.get("attach_figure") else None
+            return ctx, path, rgba
+        ctx, path, rgba = self.main(grab, need=spec.OPERATE)
+        entry = AN.write_entry(path, AN.make_entry(ctx, text, NB.AI), AN.book_title(ctx), rgba)
+        self.app.post(("call", lambda: AN.refresh_open(self.app, path)))
+        return {"saved": True, "time": entry.time, "notes_file": os.path.basename(str(path)),
+                "folder": ctx["folder"] or "（沒有資料夾：存在使用者資料夾）", "author": entry.author,
+                "figure": entry.figure or None,
+                "note": "已標成 AI 寫的；使用者可以在 Magic Tool 的「📝 筆記」看到、刪掉"}
+
     # ============================================================================================ 工具：擁有者的開發資訊
     def t_get_ci_results(self, args):
         from ..ai import devinfo
@@ -748,8 +797,8 @@ def grab_windows(root):
 
 LEVEL_HELP = {
     spec.OFF: "AI 連不上 Magic Tool",
-    spec.READ: "看畫面、參數、結果和選的資料，回答問題、給建議；不能改任何東西",
-    spec.ASK: "AI 要修改時（改參數、繪圖、匯出…）先跳視窗問你，按「允許」才做",
+    spec.READ: "看畫面、參數、結果、選的資料和分析筆記，回答問題、給建議；不能改任何東西",
+    spec.ASK: "AI 要修改時（改參數、繪圖、匯出、寫筆記…）先跳視窗問你，按「允許」才做",
     spec.OPERATE: "AI 直接操作，狀態列會顯示它在做什麼，改參數可以 Ctrl+Z 退回；重開軟體後會變回「每次先問我」",
 }
 

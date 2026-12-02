@@ -1171,6 +1171,8 @@ def run_gui(rep, timeout=90):
         _gui_card_tours(app, root, pump)
         _gui_v0140(app, root, pump)
         _gui_ai_link(app, root, pump)
+        _gui_notes(app, root, pump)
+        _gui_warm(app, root, pump)
         _gui_hidpi(app, root, pump)
         _gui_cjk_wrap(app, root, pump)
         _gui_stuck_diag(app, root, pump)
@@ -2840,6 +2842,158 @@ def _gui_ai_link(app, root, pump):
 
 
 
+def _gui_notes(app, root, pump):
+    """v0.16.0 分析筆記：寫一筆（記下分析、檔案、參數、圖）→ 存在資料夾的「Magic Tool 筆記.md」；
+    貼上的 AI 建議標成「🤖 AI」；刪除、放回；寫到一半閃退 → 復原；AI 的 get_notes / add_note（其他人的電腦只能看）。"""
+    import threading
+    from pathlib import Path
+    from tkinter import messagebox as _mb
+    from .ai import link, spec
+    from .core import autosave
+    from .core import notebook as NB
+    from .gui import analysis_notes as AN
+    app.segment.select("PPMS")
+    _upd(root)
+    pp = app.pages["PPMS"]
+    if pp.last is None:
+        pp.plot()
+    assert pump(lambda: pp.busy is None and pp.last is not None, 30), "PPMS 要先有圖"
+    ctx = AN.context(app)
+    path = AN.where(ctx)
+    assert ctx["folder"] and path.parent == Path(ctx["folder"]) and path.name == NB.NAME, path
+    assert ctx["analysis"] and ctx["files"] and ctx["params"] and ctx["fig"] is not None, ctx
+    if path.exists():
+        path.unlink()
+    dlg = app.open_notes()
+    _upd(root)
+    assert pump(lambda: "還沒有筆記" in dlg.text.get("1.0", "end"), 10), "空的筆記要寫怎麼用"
+    _audit_window(dlg, "分析筆記", root)
+    assert app.open_notes() is dlg, "同一份筆記再按一次：叫到前面，不要開第二個"
+    assert "disabled" not in dlg.fig_cb.state() and dlg.info_var.get(), "有圖、有參數：可以附上"
+    # ---- 寫一筆貼上的 AI 建議，附圖
+    txt = "Tc 附近的資料點太少，建議把溫度範圍改成 2, 11。\n## 這行不是新的一筆"
+    dlg.editor.insert("1.0", txt)
+    dlg.ai_var.set(True)
+    dlg.fig_var.set(True)
+    assert dlg.add() is not None
+    assert pump(lambda: len(dlg.entries) == 1 and not dlg._busy, 10), f"加入筆記沒有出現：{dlg.msg.cget('text')}"
+    e = NB.load(path)[0]
+    assert e.by_ai and e.text == txt and e.page == "PPMS" and e.analysis == ctx["analysis"], e
+    assert e.files and e.params and e.figure and (path.parent / e.figure).is_file(), e
+    shown = dlg.text.get("1.0", "end")
+    assert "🤖 AI" in shown and "這行不是新的一筆" in shown and "已加入" in dlg.msg.cget("text")
+    assert not dlg.editor.get("1.0", "end-1c") and not dlg.ai_var.get(), "加入之後框要清空、AI 的勾要拿掉"
+    # ---- 寫到一半閃退 → 下次開啟復原
+    dlg.editor.insert("1.0", "下次量 R–H 要先確認接觸電阻")
+    assert dlg.draft_dirty() and dlg.write_draft(sync=True)
+    name = dlg.draft_key()
+    assert autosave.read(name)["meta"]["dialog"] == "note"
+    dlg.destroy()
+    _upd(root)
+    rd = app.show_recover([autosave.read(name)])
+    _audit_window(rd, "復原沒存檔的工作（分析筆記）", root)
+    assert "分析筆記" in rd.text.get("1.0", "end"), rd.text.get("1.0", "end")
+    rd.buttons[0].invoke()
+    assert pump(lambda: app._notes_dlgs.get(os.path.normcase(str(path))) is not None, 8), "復原後要打開筆記"
+    dlg = app._notes_dlgs[os.path.normcase(str(path))]
+    assert dlg.editor.get("1.0", "end-1c") == "下次量 R–H 要先確認接觸電阻" and "已放回" in dlg.msg.cget("text")
+    dlg.add()
+    assert pump(lambda: len(dlg.entries) == 2 and not dlg._busy, 10)
+    assert autosave.read(name) is None, "加入之後暫存要刪掉"
+    me = sorted(dlg.entries, key=lambda x: x.time)[-1]
+    assert not me.by_ai and me.author == NB.ME
+    # ---- 刪除、放回（Ctrl+Z）
+    saved_ask = _mb.askyesno
+    _mb.askyesno = lambda *a, **k: True
+    try:
+        dlg.delete(me.time)
+        assert pump(lambda: len(dlg.entries) == 1 and not dlg._busy, 10), "刪除沒有生效"
+        _upd(root)
+        assert dlg.undo_btn.winfo_ismapped(), "刪掉之後要有「↶ 放回刪掉的」"
+        _missing_tips(dlg, "分析筆記")
+        dlg.text.focus_set()
+        dlg.event_generate("<Control-z>")
+        assert pump(lambda: len(dlg.entries) == 2 and not dlg._busy, 10), "Ctrl+Z 沒有放回刪掉的那一筆"
+    finally:
+        _mb.askyesno = saved_ask
+    # ---- 最小視窗也放得下（按鈕在下面不會被擠掉）
+    geo = dlg.geometry()
+    mw, mh = dlg.minsize()
+    dlg.geometry(f"{mw}x{mh}")
+    pump(lambda: False, 0.3)
+    _audit_window(dlg, "分析筆記（最小視窗）", root)
+    assert dlg.add_btn.winfo_ismapped() and dlg.editor.winfo_ismapped()
+    dlg.geometry(geo)
+    # ---- AI：其他人的電腦只能看；擁有者「每次先問我」會把要寫的內容給使用者看
+    ai = app.ai
+    owner0, saved = ai.owner, {k: app.state.get(k) for k in ("ai_consent", "ai_autostart", "ai_level")}
+
+    def call(tool, args=None, timeout=60):
+        box = {}
+
+        def run():
+            try:
+                box["r"] = link.call(tool, args or {}, timeout=timeout)
+            except Exception as ex:
+                box["e"] = ex
+        th = threading.Thread(target=run, daemon=True)
+        th.start()
+        return th, box
+    try:
+        ai.owner = False
+        ai.set_level(spec.READ, ask=False)
+        th, box = call("get_notes", {"limit": 5})
+        assert pump(lambda: not th.is_alive(), 30) and "e" not in box, box
+        r = box["r"]
+        assert r["total"] == 2 and r["notes_file"] == NB.NAME and any(n["by_ai"] for n in r["notes"]), r
+        th, box = call("add_note", {"text": "不該寫進去"})
+        assert pump(lambda: not th.is_alive(), 30) and "擁有者" in str(box.get("e")), box
+        ai.set_level(spec.OFF)
+        ai.owner = True
+        ai.set_level(spec.ASK, ask=False)
+        for allow in (False, True):
+            th, box = call("add_note", {"text": f"AI 測試建議（{allow}）", "attach_figure": True})
+            assert pump(lambda: ai._ask is not None, 15), "每次先問我：AI 要寫筆記時要先問"
+            d = ai._ask
+            assert f"AI 測試建議（{allow}）" in d.desc.cget("text") and "🤖 AI" in d.desc.cget("text"), d.desc.cget("text")
+            d.answer(allow)
+            assert pump(lambda: not th.is_alive(), 30)
+            assert ("e" not in box) == allow, box
+        assert box["r"]["author"] == NB.AI and box["r"]["figure"], box
+        assert pump(lambda: len(dlg.entries) == 3, 10), "AI 加的筆記：開著的筆記視窗要自己更新"
+        assert sum(1 for x in NB.load(path) if x.by_ai) == 2
+    finally:
+        ai.owner = owner0
+        if ai.level != spec.OFF:
+            ai.set_level(spec.OFF)
+        app.state.update(saved)
+    assert dlg.close(confirm=False)
+    _upd(root)
+    assert not app._notes_dlgs, "關掉的筆記視窗要從清單拿掉"
+
+
+def _gui_warm(app, root, pump):
+    """v0.16.0：空檔先把還沒顯示過的頁面排版、建好（藏在現在這一頁下面）；使用者正在用時不做；做完不能露出來。"""
+    cur = app.current
+    others = [p for k, p in app.pages.items() if p is not cur]
+    assert others, "要有別的頁面"
+    full = next((p for p in others if getattr(p, "full", False)), None)
+    p = full or others[0]
+    assert pump(lambda: all(getattr(x, "busy", None) is None for x in app.pages.values()), 20)
+    p._warmed = False
+    app._last_input = time.monotonic()                    # 剛按過鍵盤：晚一點再暖身
+    app._warm_pages()
+    assert not p._warmed, "使用者正在用：不要暖身"
+    app._last_input = 0
+    app._warm_pages()
+    assert p._warmed, "空檔要暖身還沒顯示過的頁面"
+    _upd(root)
+    assert all(not f.winfo_ismapped() for f in p.frames()), "暖身完的頁面要收起來（不能蓋住現在這一頁）"
+    assert all(f.winfo_ismapped() for f in cur.frames()), "現在這一頁要一直看得到"
+    if full is not None and not getattr(cur, "full", False):
+        assert not app.full_host.winfo_ismapped(), "整頁寬的頁面暖身完要收起來"
+
+
 def _gui_v0140(app, root, pump):
     """v0.14.0：開始卡片、參數「進階設定」＋復原（Ctrl+Z）、分析範本、處理方法、整批、即時更新；
     AFM：粗糙度 / 顆粒、結果固定在上面、校正收起來、線的復原。"""
@@ -2883,6 +3037,9 @@ def _gui_v0140(app, root, pump):
         assert pp.update_start() and pp._start.shown, "沒有資料夾時要顯示開始卡片"
         card = pp._start
         _upd(root)
+        fp = pp.right                                   # v0.16：還沒有圖時收起圖的工具列、圖標題與樣式、文字結果
+        assert fp._empty and not fp.toolbar.winfo_ismapped() and not fp.style_head.winfo_ismapped() and \
+            str(fp._txtf) not in [str(x) for x in fp.vpaned.panes()], "還沒有圖：圖的工具列、圖標題與樣式、文字結果要收起來"
         assert card.winfo_ismapped() and card.pick_btn.winfo_ismapped() and card.demo_btn.winfo_ismapped()
         assert getattr(card.pick_btn, "_file_hint", None), "開始卡片的「📂 選資料夾」要接上「可以讀什麼」的說明"
         _missing_tips(card, "開始卡片")
@@ -2908,6 +3065,9 @@ def _gui_v0140(app, root, pump):
         root.geometry(geo)
         _upd(root)
     assert pp.update_start() is False and not pp._start.shown, "選了資料夾，開始卡片要收起來"
+    _upd(root)
+    assert not fp._empty and fp.toolbar.winfo_ismapped() and fp.style_head.winfo_ismapped() and \
+        str(fp._txtf) in [str(x) for x in fp.vpaned.panes()], "有資料夾了：圖的工具列、圖標題與樣式、文字結果要再出現"
     ap = app.pages["AFM"]
     assert ap.img is not None and ap.update_start() is False
 

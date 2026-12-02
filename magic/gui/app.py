@@ -494,6 +494,10 @@ class App:
             elif m.get("dialog") == "etch":
                 lines.append(m.get("title", "") + (f"　材料 {m['material']}" if m.get("material") else ""))
                 lines.append(f"填了 {m.get('filled', 0)} 個量測值")
+            elif m.get("dialog") == "note":
+                lines.append(f"{m.get('page', '')}　{m.get('title', '')}")
+                if m.get("notes_len"):
+                    lines.append(f"寫了 {m['notes_len']} 個字")
             entries.append((autosave.label(r.get("kind")), f"自動暫存於 {r.get('saved_at', '')}", lines))
         dlg = NotesDialog(self.root, "復原沒存檔的工作", "上次沒有存檔就結束了（可能是閃退、停電或直接關掉視窗）。要把自動暫存的內容放回來嗎？",
                           entries, buttons=(("復原", "yes"), ("刪掉暫存", "no"), ("稍後再說", "later")),
@@ -516,6 +520,22 @@ class App:
                 self._recover_dialog(r)
             elif answer == "yes" and (r.get("meta") or {}).get("dialog") == "etch":
                 self._recover_etch(r)
+            elif answer == "yes" and (r.get("meta") or {}).get("dialog") == "note":
+                self._recover_note(r)
+
+    def _recover_note(self, r):
+        """分析筆記寫到一半：打開同一份筆記，放回寫的內容（還要按「加入筆記」才會存）。"""
+        from .analysis_notes import open_notes, page_title
+        m = r.get("meta") or {}
+        key = m.get("page") or ""
+        ctx = {"key": key, "title": page_title(key) if key else "", "folder": m.get("folder", ""), "analysis": "",
+               "files": [], "params": {}, "fig": None}
+        return open_notes(self, ctx, draft=r.get("payload"), draft_kind=r.get("kind"))
+
+    def open_notes(self):
+        """📝 筆記：這個資料夾（這一頁）的分析筆記。"""
+        from .analysis_notes import open_notes
+        return open_notes(self)
 
     def _recover_etch(self, r, tries=0):
         """蝕刻紀錄填到一半：切到 Etching、等紀錄讀好（修改模式要找那一筆），再打開精靈放回數字。"""
@@ -571,8 +591,11 @@ class App:
         self.out_btn = ttk.Button(h, text="📂 輸出資料夾", style="Header.TButton",
                                   command=lambda: self.open_folder(S.output_root(self.settings)))
         self.out_btn.pack(side="right")
+        self.note_btn = ttk.Button(h, text="📝 筆記", style="Header.TButton", command=self.open_notes)
+        self.note_btn.pack(side="right", padx=(0, 6))
         self.out_btn._tip_label = "📂 輸出資料夾"              # 視窗窄時只顯示 📂：說明、導覽、功能搜尋還是認得完整的名字
         self.set_btn._tip_label = "⚙ 設定"
+        self.note_btn._tip_label = "📝 筆記"
         self.header = h
         self._head_compact = False
         h.bind("<Configure>", lambda e: self.root.after_idle(self._fit_header), add="+")
@@ -643,11 +666,13 @@ class App:
             self.segment.compact(True)
             self.set_btn.configure(text="⚙")
             self.out_btn.configure(text="📂")
+            self.note_btn.configure(text="📝")
         elif self._head_compact and w >= getattr(self, "_full_need", 10 ** 6):
             self._head_compact = False
             self.segment.compact(False)
             self.set_btn.configure(text="⚙ 設定")
             self.out_btn.configure(text="📂 輸出資料夾")
+            self.note_btn.configure(text="📝 筆記")
 
     def _show_full(self, on):
         """整頁寬的頁面：蓋在三欄上面（三欄不收起來：切回來時不用重新排整個三欄，比較快；

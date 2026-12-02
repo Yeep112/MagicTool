@@ -236,8 +236,26 @@ def _ai(c, w, h, a):
 
 AI_CARD = ("🤖 AI 連線", "⚙ 設定 → AI 連線：讓 Claude 等支援 MCP 的 AI 程式（Claude Desktop、Claude Code…）看畫面、參數和結果，"
            "回答問題、給建議。預設關閉，第一次會先問你、說明會分享什麼。擁有者的電腦（開發資料夾）可以讓 AI 修改（改參數、繪圖、"
-           "匯出；可以選「每次先問我」，Ctrl+Z 可以退回），也能讀雲端測試、審查建議和診斷紀錄；其他人的電腦只能看、不能改。狀態列「■ 停止 AI」隨時關掉，"
+           "匯出、寫分析筆記；可以選「每次先問我」，Ctrl+Z 可以退回），也能讀雲端測試、審查建議和診斷紀錄；其他人的電腦只能看、不能改。狀態列「■ 停止 AI」隨時關掉，"
            "AI 做的每件事都記在「📜 AI 操作紀錄」。", _ai)
+
+
+def _notes(c, w, h, a):
+    """分析筆記：資料夾裡的「Magic Tool 筆記.md」，自己寫的和 AI 寫的分開標。"""
+    c.create_rectangle(w * .08, 10, w * .92, h - 10, fill="#ffffff", outline="#9ca3af", width=2)
+    c.create_text(w * .12, 22, text="📝 Magic Tool 筆記.md", anchor="w", font=T.font(7, "bold"), fill="#111827")
+    rows = ((" 我 ", a, "#ffffff", "Tc 用 10–90%，溫度範圍 2, 12"), (" 🤖 AI ", "#6d28d9", "#f3e8ff", "建議改成 2, 11（資料點太少）"))
+    for i, (who, fg, bg, txt) in enumerate(rows):
+        y = h * (.42 + .3 * i)
+        c.create_rectangle(w * .12, y - 9, w * .12 + 44, y + 9, fill=bg, outline=fg)
+        c.create_text(w * .12 + 22, y, text=who.strip(), font=T.font(6, "bold"), fill=fg)
+        c.create_text(w * .12 + 52, y, text=txt, anchor="w", font=T.font(6), fill="#374151")
+
+
+NOTES_CARD = ("📝 分析筆記", "上面的「📝 筆記」：每個資料夾一份筆記（資料夾裡的「Magic Tool 筆記.md」，跟著資料走；資料夾不能寫入時存在使用者資料夾）。"
+              "寫下這次分析的想法、參數為什麼這樣設、下一步要量什麼，會一起記下時間、分析、檔案和參數，也可以附上目前的圖。"
+              "AI 的建議貼進來時勾「這段是 AI 的建議」，會標成「🤖 AI」；擁有者的電腦可以讓 AI 自己寫進來（一樣標成 AI）。"
+              "刪錯了按「↶ 放回刪掉的」或 Ctrl+Z；寫到一半閃退，下次開啟會問要不要復原。", _notes)
 
 
 HINT_CARD = ("找不到功能？", "滑鼠停在按鈕上 0.5 秒會說明它做什麼；上方提示列寫下一步要做什麼（「指給我看」會閃一下，"
@@ -394,7 +412,8 @@ FILE_CARDS = {"PPMS": ["PPMS"], "SQUID": ["SQUID"], "Raman": ["Raman"], "AFM": [
 for _k, _keys in FILE_CARDS.items():
     if _k in HELP:
         HELP[_k][1].insert(1, ("📂 可以讀的檔案", FH.card_text(_keys), _file_icons(_keys)))
-for _k in HELP:                                          # 每一頁的最後一張：AI 連線
+for _k in HELP:                                          # 每一頁的最後兩張：分析筆記、AI 連線
+    HELP[_k][1].append(NOTES_CARD)
     HELP[_k][1].append(AI_CARD)
 
 

@@ -27,11 +27,11 @@ def test_permissions_owner_and_others():
     assert spec.cap(spec.ASK, owner=False) == spec.READ
     assert spec.levels_for(False) == (spec.OFF, spec.READ)
     assert spec.levels_for(True) == (spec.OFF, spec.READ, spec.ASK, spec.OPERATE)
-    for t in ("get_state", "screenshot", "list_analyses", "get_data"):
+    for t in ("get_state", "screenshot", "list_analyses", "get_data", "get_notes"):
         assert spec.allowed(t, spec.READ, owner=False)
         assert not spec.allowed(t, spec.OFF, owner=False)
     for t in ("set_params", "run_analysis", "export_result", "switch_page", "afm_measure", "get_ci_results",
-              "get_diagnostics"):
+              "get_diagnostics", "add_note"):
         assert not spec.allowed(t, spec.OPERATE, owner=False), t
     # 擁有者：只能看 → 看得到 CI、診斷；可以操作 → 都可以
     assert spec.allowed("get_ci_results", spec.READ, owner=True)
@@ -42,7 +42,8 @@ def test_permissions_owner_and_others():
     assert not spec.allowed("set_params", spec.ASK, owner=False)
     assert not spec.allowed("nope", spec.OPERATE, owner=True)
     names = {t["name"] for t in spec.mcp_tools(owner=False)}
-    assert names == {"get_state", "screenshot", "list_analyses", "get_data"}
+    assert names == {"get_state", "screenshot", "list_analyses", "get_data", "get_notes"}   # 筆記：其他人只能看
+    assert not spec.allowed("add_note", spec.READ, owner=True) and spec.allowed("add_note", spec.ASK, owner=True)
     assert len(spec.mcp_tools(owner=True)) == len(spec.TOOLS)
     for t in spec.mcp_tools(owner=True):
         assert t["inputSchema"]["type"] == "object" and t["description"]

@@ -407,6 +407,17 @@ def my_analysis(fig, items, p, data=None):
 - **私人的分析或機台**：放在 `%LOCALAPPDATA%\MagicTool\plugins\`（⚙ 設定 → 資料夾 有按鈕開啟），不會被上傳。
   新機台用 `register_instrument(Instrument(...))` 登錄，介面上方就會多一個分頁。
 
+## 分析筆記（v0.16）
+
+上面的 **📝 筆記**：每個資料夾一份筆記，記下這次分析的想法、參數為什麼這樣設、下一步要量什麼。
+
+- 存在資料夾裡的 **`Magic Tool 筆記.md`**（Markdown，記事本就能看、也可以自己改），跟著資料走；附的圖存在旁邊的 `筆記圖/`。
+  原始資料檔不會被改到。資料夾不能寫入（唯讀的共用資料夾）、或是沒有資料夾的頁面（蝕刻紀錄、樣品、Flake）→ 存在使用者資料夾的 `notes\`。
+- 每一筆自動記下時間、頁面、分析、選的檔案和參數（可以不勾），也可以「附上目前的圖」。
+- **AI 寫的會標成「🤖 AI」**：AI 的建議貼進來時勾「這段是 AI 的建議」；擁有者的電腦可以讓 AI 用 `add_note` 自己寫進來
+  （「每次先問我」會先給你看要寫的內容）。AI 用 `get_notes` 讀筆記，知道之前試過什麼。
+- 刪錯了按「↶ 放回刪掉的」或 Ctrl+Z；寫到一半閃退、直接關掉，下次開啟會問要不要復原。
+
 ## AI 連線（v0.15，MCP）
 
 讓 Claude 等支援 MCP 的 AI 程式（Claude Desktop、Claude Code…）連進 Magic Tool：看畫面、參數和結果，回答問題、給建議。
@@ -422,7 +433,8 @@ def my_analysis(fig, items, p, data=None):
   | 發佈更新 | ✗（只有你按「收更新」） | ✗ |
 - 權限四級：**關閉 / 只能看 / 可以修改（每次先問我）/ 可以修改（不用問）**。「每次先問我」：AI 每個修改都先跳視窗寫出要改什麼
   （例如「溫度範圍：2, 11 → 2, 12」），預設按鈕是「拒絕」，2 分鐘沒回答也算拒絕。「不用問」不會延續到下一次開軟體（重開後變回「每次先問我」）。
-- AI 不會刪檔、不會改原始資料、不會寫進樣品紀錄或試算表；匯出只寫到輸出資料夾。AI 改的參數可以 **Ctrl+Z** 退回。
+- AI 不會刪檔、不會改原始資料、不會寫進樣品紀錄或試算表；匯出只寫到輸出資料夾，寫筆記只加進資料夾的 `Magic Tool 筆記.md`（標成 AI 寫的）。
+  AI 改的參數可以 **Ctrl+Z** 退回。
   設定的「AI 連線」分頁列出這次開軟體以來 AI 做過的動作（含被拒絕的）。
 - 狀態列會顯示「🤖 AI 只能看 / 可以操作 / 正在操作：…」，按 **■ 停止 AI** 馬上關掉。每個動作（包含被拒絕的）記在 `logs\ai.log`（「📜 AI 操作紀錄」）。
 - 只在這台電腦上連（127.0.0.1），每次打開產生新的密碼（存在使用者資料夾的 `ai_link.json`，關掉就刪掉）。
@@ -430,9 +442,9 @@ def my_analysis(fig, items, p, data=None):
 - **接上 Claude Desktop**：設定裡按「➕ 加到 Claude Desktop」（原本的設定留著，先備份成 `.magictool.bak`；
   Windows 的 Claude Desktop 兩個可能的設定檔都會寫），再把 Claude Desktop 完全關掉重開。
   **Claude Code**：「📋 複製 Claude Code 指令」貼到命令列執行一次。其他程式：指令 `python -m magic mcp`，環境變數 `PYTHONPATH` = 工具資料夾。
-- AI 可以用的工具：`get_state`、`screenshot`、`list_analyses`、`get_data`（大家都有）；
+- AI 可以用的工具：`get_state`、`screenshot`、`list_analyses`、`get_data`、`get_notes`（大家都有）；
   `switch_page`、`select_analysis`、`set_params`、`select_files`、`run_analysis`、`export_result`、`open_demo_data`、`afm_measure`、
-  `get_ci_results`、`get_diagnostics`（只有擁有者的電腦）。
+  `add_note`、`get_ci_results`、`get_diagnostics`（只有擁有者的電腦）。
 
 ## 設定與紀錄放在哪裡
 
