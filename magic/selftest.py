@@ -2291,6 +2291,20 @@ def _hidpi_pages(app, root, pump, mpl_dpi, bad, checked, first):
         if os.environ.get("CI"):                    # 雲端：Mac 偶爾卡在 Tk 裡面，記下是哪一頁
             print(f"    （高解析度檢查：切到 {key}，{_winsys(root)}，視窗 {root.winfo_width()}×{root.winfo_height()}）", flush=True)
         app.segment.select(key)
+        if os.environ.get("CI") and key == "Etching":
+            pg = app.pages[key]
+            tr = getattr(getattr(pg, "data", None), "tree", None)
+            print("    （探測：update_idletasks 前）", flush=True)
+            root.update_idletasks()
+            def geo(w):
+                try:
+                    return f"{w.winfo_class()} {w.winfo_width()}×{w.winfo_height()} req {w.winfo_reqwidth()}×{w.winfo_reqheight()}"
+                except Exception as e:
+                    return str(e)
+            print(f"    （探測：tree {geo(tr)}；外框 {geo(tr.master) if tr else ''}；資料欄 {geo(pg.data)}；"
+                  f"筆數 {len(tr.get_children()) if tr else ''}）", flush=True)
+            for ch in pg.data.winfo_children():
+                print(f"      子元件 {geo(ch)} 管理 {ch.winfo_manager()}", flush=True)
         upd(f"切到 {key}")
         pump(lambda: False, 0.3)
         page = app.pages[key]

@@ -21,14 +21,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-latest
-            label: Linux 1024x768
-            python: "3.11"
-            dpi: 96
-          - os: ubuntu-latest
-            label: Linux 1024x768 125%
-            python: "3.11"
-            dpi: 120
+          - os: macos-latest
+            label: Mac
+            python: "3.12"
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     env:
