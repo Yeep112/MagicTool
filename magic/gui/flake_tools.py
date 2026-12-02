@@ -165,7 +165,8 @@ class DrcDialog(tk.Toplevel):
         sf.pack(fill="both", expand=True, pady=(8, 0))
         for r in issues[:200]:
             mark, col = ("✗", T.ERROR) if r["level"] == "error" else ("⚠", T.WARNING)
-            x, y = r.get("at", (np.nan, np.nan))
+            at = r.get("at")
+            x, y = (float(at[0]), float(at[1])) if at is not None and len(at) >= 2 else (np.nan, np.nan)
             fit_label(tk.Label(sf.body, text=f"{mark} {r['kind']}：{r['text']}（約 x {x:.1f}, y {y:.1f} µm）",
                                bg=T.CARD, fg=col, font=T.font(9), anchor="w", justify="left")).pack(fill="x", pady=1)
         if len(issues) > 200:

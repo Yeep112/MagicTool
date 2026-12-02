@@ -40,6 +40,9 @@ def fit_step(d, v, two_sided=False):
     d, v = d[ok], v[ok]
     if d.size < 12:
         return dict(ok=False, note="剖面點太少")
+    if d.size > 400:                                # 在主執行緒跑（拉線時每次都算）：點太多先抽樣，時間有上限
+        k = int(np.ceil(d.size / 400))
+        d, v = d[::k], v[::k]
     n = max(3, d.size // 6)
     span = float(d[-1] - d[0]) or 1.0
     lo_b = [-np.inf, -np.inf, -np.inf, float(d[0]), span / 2000]
@@ -65,7 +68,7 @@ def fit_step(d, v, two_sided=False):
         p0 = [lo, 0.0, hi - lo, float(d[i]), span / 50]
         bounds = (lo_b, hi_b)
     try:
-        popt, pcov = curve_fit(f, d, v, p0=p0, bounds=bounds, maxfev=20000)
+        popt, pcov = curve_fit(f, d, v, p0=p0, bounds=bounds, maxfev=3000)
     except Exception as e:
         return dict(ok=False, note=f"擬合失敗：{e}")
     s = float(np.sqrt(np.diag(pcov))[2]) if np.all(np.isfinite(pcov)) else np.nan

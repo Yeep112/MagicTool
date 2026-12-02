@@ -500,16 +500,17 @@ class FlakePage:
         self._hint(f, "一定會輸出：整張設計圖 DXF（R12，和 208a 一樣的圖層名稱）＋ GDS（1 nm）＋ 設計檔（之後可以再開來改）。")
         # v0.17：設計規則檢查（匯出前自動跑；有錯誤會先問）
         self._sec(f, "設計規則檢查")
-        dr = tk.Frame(f, bg=T.CARD)
-        dr.pack(fill="x")
+        from .widgets import Flow
         from ..layout.drc import DEFAULTS
+        dr = Flow(f, bg=T.CARD, padx=2)                    # 窄的時候兩組自動換行（不會被切掉）
+        dr.pack(fill="x")
         self.drc_w_var = tk.StringVar(value=str(self.st.get("drc_w", DEFAULTS["min_width"])))
         self.drc_s_var = tk.StringVar(value=str(self.st.get("drc_s", DEFAULTS["min_space"])))
-        tk.Label(dr, text="最小線寬", bg=T.CARD, font=T.font(9)).pack(side="left")
-        ttk.Entry(dr, textvariable=self.drc_w_var, width=5).pack(side="left", padx=(2, 6))
-        tk.Label(dr, text="間距", bg=T.CARD, font=T.font(9)).pack(side="left")
-        ttk.Entry(dr, textvariable=self.drc_s_var, width=5).pack(side="left", padx=(2, 2))
-        tk.Label(dr, text="µm", bg=T.CARD, fg=T.MUTED, font=T.font(9)).pack(side="left")
+        for text, var in (("最小線寬", self.drc_w_var), ("最小間距", self.drc_s_var)):
+            g = dr.group()
+            tk.Label(g, text=text, bg=T.CARD, font=T.font(9)).pack(side="left")
+            ttk.Entry(g, textvariable=var, width=5).pack(side="left", padx=(2, 2))
+            tk.Label(g, text="µm", bg=T.CARD, fg=T.MUTED, font=T.font(9)).pack(side="left", padx=(0, 6))
         r1 = WrapRow(f, bg=T.CARD, padx=4)
         r1.pack(fill="x", pady=(4, 0))
         self.drc_btn = ttk.Button(r1, text="🔍 檢查", style=f"{KEY}.Small.TButton", command=self.run_drc)

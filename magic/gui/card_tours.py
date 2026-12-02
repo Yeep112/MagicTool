@@ -174,7 +174,7 @@ def _meas_tours(key):
         out["量測中即時看"] = [_step("📡 即時更新", "勾起來：選的 .dat 檔有新的資料就自動重畫（每 4 秒看一次）", ["@live_chk"])]
     out["期刊尺寸、結果卡片"] = [
         _step("🎨 圖標題與樣式", "打開圖的樣式列（圖的大小、字體在這裡）", ["@right.style_btn"]),
-        _step("圖的大小", "選「期刊單欄 89 mm」「1.5 欄 120 mm」「雙欄 183 mm」：字自動換成 7 pt，存圖就是實際大小",
+        _step("圖的大小", "選「期刊單欄 89 mm」「期刊 1.5 欄」（120 mm）「期刊雙欄 183 mm」：字自動換成 7 pt，存圖就是實際大小",
               ["@right.size_cb"], done=lambda p, a: p.right.journal() is not None, before=_style_open),
         _step("結果卡片", "圖上面列出這次最重要的幾個數字（畫好圖才會出現）", ["@right.card_row", "@right.canvas_w"])]
     out.update(_extra_meas(key))

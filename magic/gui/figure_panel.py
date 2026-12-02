@@ -11,7 +11,7 @@ from . import theme as T
 from .hover import Hover
 from .widgets import Chip, Paned
 
-SIZE_MODES = ["填滿視窗", "固定大小", "期刊單欄 89 mm", "期刊 1.5 欄 120 mm", "期刊雙欄 183 mm"]
+SIZE_MODES = ["填滿視窗", "固定大小", "期刊單欄 89 mm", "期刊 1.5 欄", "期刊雙欄 183 mm"]
 # 期刊尺寸（Nature：單欄 89 mm、雙欄 183 mm，字 5–7 pt）：(寬, 高) mm；存圖就是這個大小，不用再縮放
 JOURNAL = {SIZE_MODES[2]: (89.0, 66.0), SIZE_MODES[3]: (120.0, 80.0), SIZE_MODES[4]: (183.0, 100.0)}
 JOURNAL_FONT = "期刊 7 pt"
@@ -234,6 +234,7 @@ class FigurePanel(tk.Frame):
         """結果卡片：[(名稱, 數值, 補充)]；空的 = 收起來。"""
         items = [tuple(x) + ("",) * (3 - len(x)) for x in (items or [])][:6]
         if items == self._card_items:
+            self._show_card()
             return
         self._card_items = items
         self.card_row.clear()
@@ -248,8 +249,18 @@ class FigurePanel(tk.Frame):
             tk.Label(g, text=str(value), bg=a["soft"], fg=a["text"], font=T.font(13, "bold"), anchor="w").pack(anchor="w")
             if note:
                 tk.Label(g, text=str(note), bg=a["soft"], fg=T.FAINT, font=T.font(8), anchor="w").pack(anchor="w")
-        if not self.card_row.winfo_manager():
-            self.card_row.pack(fill="x", pady=(4, 0), after=self._head)
+        self._show_card()
+
+    def _show_card(self):
+        """有卡片、也有圖時才顯示（還沒有圖的畫面收起來）。"""
+        try:
+            on = bool(self._card_items) and not self._empty
+            if on and not self.card_row.winfo_manager():
+                self.card_row.pack(fill="x", pady=(4, 0), after=self._head)
+            elif not on and self.card_row.winfo_manager():
+                self.card_row.pack_forget()
+        except tk.TclError:
+            pass
 
     def journal(self):
         """期刊尺寸模式：回傳 (寬 mm, 高 mm)；不是 → None。"""
@@ -273,6 +284,7 @@ class FigurePanel(tk.Frame):
                 self.vpaned.forget(self._txtf)
             else:
                 self.style_head.pack(fill="x", pady=(6, 0), before=self.vpaned)
+                self._show_card()
                 self.sync_style_open()
                 self.toolbar.pack(side="top", fill="x", before=self._host_frame)
                 self.vpaned.add_pane(self._txtf, stretch=False, size=getattr(self, "_txt_h", None) or T.px(150),
@@ -315,7 +327,7 @@ class FigurePanel(tk.Frame):
         g = r1.group()
         lab(g, "圖的大小", True, (2, 6))
         self.size_var = tk.StringVar(value=self.view.get("size_mode", SIZE_MODES[0]))
-        self.size_cb = ttk.Combobox(g, textvariable=self.size_var, values=SIZE_MODES, state="readonly", width=18)
+        self.size_cb = ttk.Combobox(g, textvariable=self.size_var, values=SIZE_MODES, state="readonly", width=15)
         self.size_cb.pack(side="left", pady=3)
         self.w_var = tk.StringVar(value=str(self.view.get("fig_w", 1100)))
         self.h_var = tk.StringVar(value=str(self.view.get("fig_h", 650)))
@@ -330,6 +342,8 @@ class FigurePanel(tk.Frame):
         self._size_entries = (ew, eh)
         self.journal_lab = tk.Label(r1.group(), text="", bg=T.SUBTLE, fg=T.accent(self.key)["text"], font=T.font(9))
         self.journal_lab.pack(side="left", pady=3)
+        from .tips import Tooltip
+        Tooltip(self.journal_lab, "期刊尺寸：存圖就是這個實際大小（600 dpi 以上、不裁邊），字的 pt 就是印出來的大小，放進論文不用再縮放")
         g = r1.group()
         lab(g, "字體一鍵設定")
         self.font_var = tk.StringVar(value=self.view.get("font", "中"))
@@ -525,7 +539,7 @@ class FigurePanel(tk.Frame):
     def _sync_journal_lab(self):
         mm = JOURNAL.get(self.size_var.get())
         try:
-            self.journal_lab.configure(text=f"存圖就是 {mm[0]:g} × {mm[1]:g} mm（字 pt 照實際大小）" if mm else "")
+            self.journal_lab.configure(text=f"＝ {mm[0]:g} × {mm[1]:g} mm" if mm else "")      # 窄的右欄也放得下
             for e in self._size_entries:
                 e.state(["disabled"] if mm else ["!disabled"])
         except (tk.TclError, AttributeError):

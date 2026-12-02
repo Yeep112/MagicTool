@@ -477,7 +477,8 @@ def candidates_from(page_obj):
             desc = f"{r['item'].label}｜{r.get('name', '')}：" + "、".join(
                 ([f"Tc {vals['tc_k']:g} K"] if "tc_k" in vals else []) +
                 ([f"低溫端 {vals['r_ohm']:g} Ω"] if "r_ohm" in vals else []))
-            out.append((desc, vals, r["item"].path, (getattr(r["item"].data, "header", None) or {}).get("info", {})))
+            ds = getattr(r["item"], "data", None)             # 檔頭（樣品名稱、備註）：猜是哪一顆樣品用
+            out.append((desc, vals, getattr(r["item"], "path", ""), (getattr(ds, "header", None) or {}).get("info", {})))
     return out
 
 

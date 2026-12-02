@@ -95,15 +95,16 @@ class KanbanDialog(tk.Toplevel):
             box = tk.Frame(self.cols, bg=T.CARD, highlightthickness=1, highlightbackground=T.BORDER)
             box.grid(row=0, column=i, sticky="nsew", padx=3)
             self.cols.rowconfigure(0, weight=1)
-            tk.Label(box, text=f"{zh}（{len(by.get(st, []))}）", bg=col, fg="white", font=T.font(10, "bold"),
-                     anchor="w", padx=8, pady=4).pack(fill="x")
+            fit_label(tk.Label(box, text=f"{zh}（{len(by.get(st, []))}）", bg=col, fg="white", font=T.font(10, "bold"),
+                               anchor="w", justify="left", padx=6, pady=4)).pack(fill="x")      # 窄的時候換行
             sf = ScrollFrame(box, bg=T.CARD)
             sf.pack(fill="both", expand=True)
             for s in by.get(st, []):
                 rec = s.get("rec") or s.get("rec_preview") or {}
                 c = tk.Frame(sf.body, bg=T.SUBTLE, padx=6, pady=4, cursor="hand2")
                 c.pack(fill="x", padx=4, pady=3)
-                t1 = tk.Label(c, text=s["label"], bg=T.SUBTLE, fg=T.TEXT, font=T.font(10, "bold"), anchor="w")
+                t1 = fit_label(tk.Label(c, text=s["label"], bg=T.SUBTLE, fg=T.TEXT, font=T.font(10, "bold"), anchor="w",
+                                        justify="left"))
                 t1.pack(fill="x")
                 sub = " · ".join(x for x in (rec.get("type") or "", (rec.get("start") or "").replace("-", "/")) if x)
                 t2 = fit_label(tk.Label(c, text=sub or " ", bg=T.SUBTLE, fg=T.MUTED, font=T.font(8), anchor="w",
