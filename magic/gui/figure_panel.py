@@ -111,6 +111,18 @@ class SmoothCanvas(FigureCanvasTkAgg):
         except Exception:
             pass
         self._pending = None
+        try:                                         # 排隊中的舊 <Configure>（Mac 常晚到）：用元件現在真正的大小，不要把圖改回舊的大小
+            cw, ch = int(w.winfo_width()), int(w.winfo_height())
+            if cw > 1 and ch > 1 and (cw, ch) != (event.width, event.height):
+                if (cw, ch) == self._last_size:
+                    return
+
+                class _Event:
+                    pass
+                event = _Event()
+                event.width, event.height = cw, ch
+        except Exception:
+            pass
         self._last_size = (event.width, event.height)
         self.relayout()
         try:
