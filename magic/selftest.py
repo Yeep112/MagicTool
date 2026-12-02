@@ -5515,7 +5515,10 @@ def _gui_03(app, root, pump, ep):
         pg = app.pages["Raman"]
         app.segment.select("Raman")
         pg.features.select("光譜檢視")
-        pg.data.tree.selection_set(pg.data.tree.get_children()[:3])
+        three = [i for i in pg.data.tree.get_children()
+                 if any(k in pg.data.tree.set(i, "name").lower() for k in ("monolayer", "multilayer", "hbn_graphene"))]
+        assert len(three) == 3, three
+        pg.data.tree.selection_set(three)
         g0 = pg.gen
         pg.plot()
         assert pump(lambda: pg.gen > g0 and pg.busy is None and pg.last and pg.last["analysis"].name == "光譜檢視", 20)

@@ -533,6 +533,8 @@ class RamanEditor(tk.Toplevel):
 
     def _release(self, event):
         if self.stroke is not None:
+            if event.inaxes is self.stroke["ax"] and event.x is not None:
+                self._brush_at(event)                       # 滑鼠很快放開：最後一段也要擦到
             st, self.stroke = self.stroke, None
             if st["n"]:
                 done = self.ed
