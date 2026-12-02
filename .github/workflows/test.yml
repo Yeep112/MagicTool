@@ -22,14 +22,24 @@ jobs:
       matrix:
         include:
           - os: macos-latest
-            label: Mac
+            label: Mac empty
             python: "3.12"
+            probe: empty
+          - os: macos-latest
+            label: Mac rows3
+            python: "3.12"
+            probe: rows3
+          - os: macos-latest
+            label: Mac nostretch
+            python: "3.12"
+            probe: stretch
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     env:
       PYTHONUTF8: "1"
       PYTHONIOENCODING: utf-8
-      MAGIC_PERF_FACTOR: "4"        # 雲端虛擬機時間抖動大：流暢度門檻放寬；真正的門檻在你電腦上檢查
+      MAGIC_PERF_FACTOR: "4"
+      MAGIC_PROBE: ${{ matrix.probe }}        # 雲端虛擬機時間抖動大：流暢度門檻放寬；真正的門檻在你電腦上檢查
     steps:
       - uses: actions/checkout@v5
 

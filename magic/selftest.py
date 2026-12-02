@@ -2294,6 +2294,19 @@ def _hidpi_pages(app, root, pump, mpl_dpi, bad, checked, first):
         if os.environ.get("CI") and key == "Etching":
             pg = app.pages[key]
             tr = getattr(getattr(pg, "data", None), "tree", None)
+            pr = os.environ.get("MAGIC_PROBE", "")
+            n0 = len(tr.get_children()) if tr else -1
+            print(f"    （探測 {pr}：筆數 {n0}、欄數 {len(tr['columns']) if tr else ''}、"
+                  f"req {tr.winfo_reqwidth()}×{tr.winfo_reqheight()}、資料欄 req {pg.data.winfo_reqwidth()}×{pg.data.winfo_reqheight()}）", flush=True)
+            for ch in pg.data.winfo_children():
+                print(f"      子元件 {ch.winfo_class()} req {ch.winfo_reqwidth()}×{ch.winfo_reqheight()} 管理 {ch.winfo_manager()}", flush=True)
+            if pr == "empty":
+                tr.delete(*tr.get_children())
+            elif pr == "rows3":
+                tr.configure(height=3)
+            elif pr == "stretch":
+                for c in tr["columns"]:
+                    tr.column(c, stretch=True)
             print("    （探測：update_idletasks 前）", flush=True)
             root.update_idletasks()
             def geo(w):
