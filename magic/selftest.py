@@ -2300,13 +2300,6 @@ def _hidpi_pages(app, root, pump, mpl_dpi, bad, checked, first):
                   f"req {tr.winfo_reqwidth()}×{tr.winfo_reqheight()}、資料欄 req {pg.data.winfo_reqwidth()}×{pg.data.winfo_reqheight()}）", flush=True)
             for ch in pg.data.winfo_children():
                 print(f"      子元件 {ch.winfo_class()} req {ch.winfo_reqwidth()}×{ch.winfo_reqheight()} 管理 {ch.winfo_manager()}", flush=True)
-            if pr == "empty":
-                tr.delete(*tr.get_children())
-            elif pr == "rows3":
-                tr.configure(height=3)
-            elif pr == "stretch":
-                for c in tr["columns"]:
-                    tr.column(c, stretch=True)
             print("    （探測：update_idletasks 前）", flush=True)
             root.update_idletasks()
             def geo(w):

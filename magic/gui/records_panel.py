@@ -12,7 +12,20 @@ from tkinter import filedialog, messagebox, ttk
 from ..core import settings as S
 from ..etching import gsync, store
 from . import theme as T
-from .widgets import Chip, WrapRow, fit_label, fit_window, section_title
+import os as _os
+from .widgets import Chip, WrapRow, fit_window, section_title
+from .widgets import fit_label as _fit_label
+_PR = _os.environ.get("MAGIC_PROBE", "")
+
+
+def fit_label(w, *a, **k):
+    return w if _PR == "nofit" else _fit_label(w, *a, **k)
+
+
+class _PlainRow(tk.Frame):
+    def add(self, w, side="left", expand=False, padx=None, compact=None):
+        w.pack(side=side, padx=4)
+        return w
 
 COLS = [("#", "#", 40, "e"), ("DateTime", "日期", 142, "w"), ("Material", "材料", 56, "w"),
         ("Method", "機台", 62, "w"), ("Gas", "氣體", 70, "w"), ("Power", "功率", 110, "w"),
@@ -43,7 +56,7 @@ class RecordsPanel(tk.Frame):
         self.count = Chip(head, "")
         self.count.pack(side="right", padx=(0, 4))
 
-        bar = WrapRow(self, bg=T.CARD, padx=6)                     # 欄位窄的時候自動換行（按鈕不會被擠扁）
+        bar = _PlainRow(self, bg=T.CARD) if _PR == "nowrap" else WrapRow(self, bg=T.CARD, padx=6)                     # 欄位窄的時候自動換行（按鈕不會被擠扁）
         bar.pack(fill="x", pady=(8, 4))
         bar.add(ttk.Button(bar, text="＋ 新增紀錄", style=f"{key}.Accent.TButton", command=self.new_record))
         bar.add(ttk.Button(bar, text="↻", width=3, style=f"{key}.Small.TButton", command=self.reload))
@@ -56,8 +69,8 @@ class RecordsPanel(tk.Frame):
         from .params_panel import Tooltip
         Tooltip(sync_b, "☁ 同步：比對本機 CSV 和 Google Sheet：把 Google Sheet 的舊紀錄加到本機，或把本機的紀錄補上傳")
         sync_b._has_tip = True
-        bar.add(sync_b, compact="☁")
-        bar2 = WrapRow(self, bg=T.CARD, padx=4)
+        bar.add(sync_b, compact=None if _PR == "nocompact" else "☁")
+        bar2 = _PlainRow(self, bg=T.CARD) if _PR == "nowrap" else WrapRow(self, bg=T.CARD, padx=4)
         bar2.pack(fill="x", pady=(0, 4))
         for text, cmd, tip in (("✎ 修改", self.edit_selected, "修改選取的那一筆（也可以在表格上雙擊）；修改前的值會留在修改歷史"),
                                ("🗑 刪除", self.delete_selected, "刪除選取的紀錄；刪掉的紀錄會留在修改歷史，可以還原"),
@@ -70,7 +83,7 @@ class RecordsPanel(tk.Frame):
                 Tooltip(b, f"{text}：{tip}")
                 b._has_tip = True
             icon = text.split(" ")[0]
-            bar2.add(b, compact=icon if icon != text else None)       # 很窄時只顯示圖示，滑鼠停上去看說明
+            bar2.add(b, compact=icon if icon != text and _PR != "nocompact" else None)       # 很窄時只顯示圖示，滑鼠停上去看說明
 
         self.path_lab = tk.Label(self, text="", bg=T.CHIP, fg=T.MUTED, font=T.font(9), anchor="w", justify="left",
                                  padx=8, pady=3)
@@ -94,8 +107,10 @@ class RecordsPanel(tk.Frame):
 
         tf = tk.Frame(self, bg=T.CARD)
         tf.pack(fill="both", expand=True, pady=(4, 0))
+        # height=3：只是「要求」的高度（有空間時照樣撐滿）。預設 10 列在小螢幕（Mac 1024×768）中間欄只剩 256 px 高時，
+        # macOS 的 Tk 會一直重畫表格、整個程式卡住；要求小一點就不會。
         self.tree = ttk.Treeview(tf, columns=[c[0] for c in COLS], show="headings", selectmode="extended",
-                                 style=f"{key}.Treeview")
+                                 style=f"{key}.Treeview", height=3)
         for c, title, w, anchor in COLS:
             self.tree.heading(c, text=title)
             self.tree.column(c, width=T.px(w), anchor=anchor, stretch=False)

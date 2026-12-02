@@ -22,17 +22,21 @@ jobs:
       matrix:
         include:
           - os: macos-latest
-            label: Mac empty
+            label: Mac nocompact
             python: "3.12"
-            probe: empty
+            probe: nocompact
           - os: macos-latest
-            label: Mac rows3
+            label: Mac nowrap
             python: "3.12"
-            probe: rows3
+            probe: nowrap
           - os: macos-latest
-            label: Mac nostretch
+            label: Mac nofit
             python: "3.12"
-            probe: stretch
+            probe: nofit
+          - os: macos-latest
+            label: Mac base
+            python: "3.12"
+            probe: base
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     env:
