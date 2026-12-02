@@ -274,7 +274,9 @@ class FindFlakeDialog(tk.Toplevel):
         bf.pack(side="bottom", fill="x", pady=(8, 0))
         ttk.Button(bf, text="關閉", style=f"{KEY}.Ghost.TButton", command=self.close).pack(side="right")
         ttk.Button(bf, text="✓ 加入勾選的", style=f"{KEY}.Accent.TButton", command=self.add).pack(side="right", padx=(0, 6))
-        ttk.Button(bf, text="全部勾 / 全部不勾", style=f"{KEY}.Small.TButton", command=self.toggle_all).pack(side="left")
+        tf = tk.Frame(self, bg=T.CARD)                       # 自己一行：最小視窗也放得下
+        tf.pack(side="bottom", fill="x", pady=(6, 0))
+        ttk.Button(tf, text="全部勾 / 全部不勾", style=f"{KEY}.Small.TButton", command=self.toggle_all).pack(side="left")
         rng = "" if tmin is None and tmax is None else f"目標 {tmin if tmin is not None else '…'}–{tmax if tmax is not None else '…'} nm；"
         if res["calibrated"]:
             head = f"{material}（{setup}）：找到 {len(res['flakes'])} 片。{rng}在範圍裡的已經勾好。"

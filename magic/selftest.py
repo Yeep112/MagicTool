@@ -3637,6 +3637,11 @@ def _gui_v0180(app, root, pump):
     assert readers.cache_stats()[0] > 0, "讀過的檔案要留在快取（每一頁共用）"
     sd = SettingsDialog(app, "外觀")
     _upd(root)
+    for title, tab in sd._tabs.items():                  # 每一頁都縮到最小看一次
+        if title != "外觀":
+            sd.nb.select(tab)
+            _audit_window(sd, f"設定（{title}）", root)
+    sd.nb.select(sd._tabs["外觀"])
     _audit_window(sd, "設定（外觀：配色、快取）", root)
     assert "快取" in sd.cache_lab.cget("text")
     sd.vars["_palette"].set("鮮豔（舊版）")

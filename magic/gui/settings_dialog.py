@@ -198,14 +198,14 @@ class SettingsDialog(tk.Toplevel):
         r += 1
         tk.Label(body, text="通行碼", bg=T.CARD, fg=T.TEXT, font=T.font(10)).grid(row=r, column=0, sticky="w", pady=4)
         tv = tk.StringVar(value=et.get("gsheet_token", ""))
-        row = tk.Frame(body, bg=T.CARD)
-        row.grid(row=r, column=1, columnspan=2, sticky="w", pady=4)
+        row = WrapRow(body, bg=T.CARD, padx=4)                # 視窗窄時按鈕換到下一行
+        row.grid(row=r, column=1, columnspan=2, sticky="ew", pady=4)
         tok = ttk.Entry(row, textvariable=tv, width=30, show="•")
-        tok.pack(side="left")
-        ttk.Button(row, text="👁", width=3, style="Neutral.Small.TButton",
-                   command=lambda: tok.configure(show="" if tok.cget("show") else "•")).pack(side="left", padx=4)
-        ttk.Button(row, text="📋 複製 Apps Script 程式碼", style="Neutral.Small.TButton",
-                   command=self.copy_script).pack(side="left", padx=(8, 0))
+        row.add(tok, padx=0)
+        row.add(ttk.Button(row, text="👁", width=3, style="Neutral.Small.TButton",
+                           command=lambda: tok.configure(show="" if tok.cget("show") else "•")))
+        row.add(ttk.Button(row, text="📋 複製 Apps Script 程式碼", style="Neutral.Small.TButton",
+                           command=self.copy_script))
         self.vars["etching.gsheet_token"] = tv
         r += 1
         tk.Label(body, text="寫入 ②　服務帳號金鑰（沒有填 Apps Script 時才用）", bg=T.CARD, fg=T.FAINT,
@@ -244,8 +244,11 @@ class SettingsDialog(tk.Toplevel):
             row=2, column=1, sticky="w", pady=(12, 0))
         self.vars["_auto_update"] = av
         gv = tk.BooleanVar(value=self.app.state.get("guide_bar", True))
-        ttk.Checkbutton(body, text="顯示上方的「下一步」提示列（每一頁的流程、🔎 我想要…、▶ 帶我走一次）", variable=gv,
-                        style="Neutral.TCheckbutton").grid(row=3, column=1, sticky="w", pady=(8, 0))
+        gf = tk.Frame(body, bg=T.CARD)                       # 勾選框的字不會換行：說明另外放一行（小視窗才不會被切掉）
+        gf.grid(row=3, column=1, sticky="ew", pady=(8, 0))
+        ttk.Checkbutton(gf, text="顯示上方的「下一步」提示列", variable=gv, style="Neutral.TCheckbutton").pack(anchor="w")
+        tk.Label(gf, text="每一頁的流程、🔎 我想要…、▶ 帶我走一次", bg=T.CARD, fg=T.MUTED, font=T.font(8), justify="left",
+                 anchor="w").pack(anchor="w", fill="x", padx=(T.px(22), 0))
         self.vars["_guide_bar"] = gv
         # 多條曲線的配色（預設色盲友善）
         from ..core import plotstyle as PS
@@ -284,11 +287,10 @@ class SettingsDialog(tk.Toplevel):
         tk.Label(body, text="開了以後：背景工作少開一條、Flake 定位的照片在畫面上用小一點的版本（對位還是用原尺寸）、"
                             "滑鼠移到圖上的讀值少更新幾次、照片縮圖少留一些、讀過的檔案快取上限 100 MB。",
                  bg=T.CARD, fg=T.MUTED, font=T.font(8), justify="left", anchor="w").grid(row=9, column=1, sticky="w")
-        cf = tk.Frame(body, bg=T.CARD)
-        cf.grid(row=10, column=1, sticky="w", pady=(8, 0))
-        self.cache_lab = tk.Label(cf, text="", bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w")
-        self.cache_lab.pack(side="left")
-        ttk.Button(cf, text="清除快取", style="Neutral.TButton", command=self.clear_cache).pack(side="left", padx=(8, 0))
+        self.cache_lab = tk.Label(body, text="", bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w", justify="left")
+        self.cache_lab.grid(row=10, column=1, sticky="ew", pady=(8, 0))
+        ttk.Button(body, text="清除快取", style="Neutral.Small.TButton", command=self.clear_cache).grid(
+            row=11, column=1, sticky="w", pady=(4, 0))
         self._show_cache()
 
     def _show_cache(self):
