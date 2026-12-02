@@ -56,7 +56,7 @@ class RecordsPanel(tk.Frame):
         from .params_panel import Tooltip
         Tooltip(sync_b, "☁ 同步：比對本機 CSV 和 Google Sheet：把 Google Sheet 的舊紀錄加到本機，或把本機的紀錄補上傳")
         sync_b._has_tip = True
-        bar.add(sync_b)                                       # 不縮成圖示：和旁邊自動換行的文字互相影響，Mac 會卡住（換行就好）
+        bar.add(sync_b, compact="☁")
         bar2 = WrapRow(self, bg=T.CARD, padx=4)
         bar2.pack(fill="x", pady=(0, 4))
         for text, cmd, tip in (("✎ 修改", self.edit_selected, "修改選取的那一筆（也可以在表格上雙擊）；修改前的值會留在修改歷史"),
@@ -69,7 +69,8 @@ class RecordsPanel(tk.Frame):
             if tip:
                 Tooltip(b, f"{text}：{tip}")
                 b._has_tip = True
-            bar2.add(b)                                       # 窄的時候換行（不縮成圖示：Mac 小螢幕會和自動換行的文字互相影響、卡住）
+            icon = text.split(" ")[0]
+            bar2.add(b, compact=icon if icon != text else None)       # 很窄時只顯示圖示，滑鼠停上去看說明
 
         self.path_lab = tk.Label(self, text="", bg=T.CHIP, fg=T.MUTED, font=T.font(9), anchor="w", justify="left",
                                  padx=8, pady=3)
@@ -93,10 +94,8 @@ class RecordsPanel(tk.Frame):
 
         tf = tk.Frame(self, bg=T.CARD)
         tf.pack(fill="both", expand=True, pady=(4, 0))
-        # height=3：只是「要求」的高度（有空間時照樣撐滿）。預設 10 列在小螢幕（Mac 1024×768）中間欄只剩 256 px 高時，
-        # macOS 的 Tk 會一直重畫表格、整個程式卡住；要求小一點就不會。
         self.tree = ttk.Treeview(tf, columns=[c[0] for c in COLS], show="headings", selectmode="extended",
-                                 style=f"{key}.Treeview", height=3)
+                                 style=f"{key}.Treeview")
         for c, title, w, anchor in COLS:
             self.tree.heading(c, text=title)
             self.tree.column(c, width=T.px(w), anchor=anchor, stretch=False)
