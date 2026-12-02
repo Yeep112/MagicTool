@@ -331,8 +331,7 @@ class FigurePanel(tk.Frame):
         self.style_bar = wrap                          # 打開 / 收起的是外面這一層
         self._style_inner = bar
         self._style_h = None
-        bar.bind("<Configure>", lambda e: self._fit_style_h(), add="+")
-        self.bind("<Configure>", lambda e: self._fit_style_h(), add="+")
+        bar.bind("<Configure>", lambda e: self._fit_style_h(), add="+")   # 視窗大小改變時由 layout() 再算一次
         rows = []
         for _ in range(3):                    # 三列：圖標題 / 圖的大小 / 圖表樣式；窄視窗時每列自動換行
             r = Flow(bar, bg=T.SUBTLE)
@@ -401,10 +400,11 @@ class FigurePanel(tk.Frame):
         self._sync_journal_lab()
 
     def _fit_style_h(self):
-        """樣式列的高度 = 需要的高度，但最多右欄的 4 成（多的用捲的）。"""
+        """樣式列的高度 = 需要的高度，但最多視窗高度的 3 成（多的用捲的）。
+        用整個視窗的高度（由系統決定）而不是右欄自己的高度：右欄的高度會跟著內容變，拿來算會互相影響、停不下來。"""
         try:
             need = self._style_inner.winfo_reqheight()
-            cap = max(T.px(72), int(self.winfo_height() * 0.4))
+            cap = max(T.px(72), int(self.winfo_toplevel().winfo_height() * 0.3))
         except tk.TclError:
             return
         h = max(1, min(need, cap))
@@ -716,6 +716,8 @@ class FigurePanel(tk.Frame):
             aw, ah = int(self.host.winfo_width()), int(self.host.winfo_height())
         except (tk.TclError, ValueError):
             return
+        if self.style_bar.winfo_manager():
+            self._fit_style_h()
         if (aw < 20 or ah < 20) and not self.fixed():
             return                                    # 固定 / 期刊尺寸：圖區再小也要把圖設成那個大小（用捲的看）
         nw, nh = self.need
