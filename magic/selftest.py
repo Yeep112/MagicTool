@@ -2181,11 +2181,25 @@ t0 = last = time.time()
 seen = False
 def say(t):
     sys.stdout.write(t + "\n"); sys.stdout.flush()
+def alive():
+    if os.name != "nt":
+        try:
+            os.kill(pid, 0)
+            return True
+        except OSError:
+            return False
+    import ctypes                      # Windows：os.kill(pid, 0) 會送 Ctrl+C（CTRL_C_EVENT = 0）給整個主控台，不能用
+    k = ctypes.windll.kernel32
+    h = k.OpenProcess(0x1000, False, pid)
+    if not h:
+        return False
+    code = ctypes.c_ulong()
+    ok = k.GetExitCodeProcess(h, ctypes.byref(code))
+    k.CloseHandle(h)
+    return bool(ok) and code.value == 259
 while True:
     time.sleep(3)
-    try:
-        os.kill(pid, 0)
-    except OSError:
+    if not alive():
         break
     try:
         idle = time.time() - os.path.getmtime(hb)
@@ -2210,11 +2224,15 @@ while True:
             say("== Mac：主執行緒卡在哪裡（sample）==\n" + "\n".join(x.rstrip() for x in lines[i:i + 140]))
         except Exception as e:
             say(f"（sample 跑不起來：{e}）")
-    say("== 每個執行緒的 Python 呼叫堆疊（faulthandler）==")
     try:
-        os.kill(pid, signal.SIGABRT)
-        time.sleep(15)
-        os.kill(pid, signal.SIGKILL)
+        if os.name == "nt":            # Windows 沒有 SIGABRT 可以讓 faulthandler 印堆疊：直接結束（判定沒通過）
+            os.kill(pid, signal.SIGTERM)
+        else:
+            say("== 每個執行緒的 Python 呼叫堆疊（faulthandler）==")
+            os.kill(pid, signal.SIGABRT)
+            time.sleep(15)
+            if alive():
+                os.kill(pid, signal.SIGKILL)
     except OSError:
         pass
     break
@@ -2248,7 +2266,8 @@ def _start_supervisor(log):
         f = os.path.join(tempfile.gettempdir(), f"magic_selftest_hb_{os.getpid()}")
         if os.path.exists(f):
             os.remove(f)
-        subprocess.Popen([sys.executable, "-I", "-c", _SUPERVISOR, str(os.getpid()), f, str(HANG_LIMIT)])
+        kw = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" else {}
+        subprocess.Popen([sys.executable, "-I", "-c", _SUPERVISOR, str(os.getpid()), f, str(HANG_LIMIT)], **kw)
         _HB["file"] = f                                       # 第一次等畫面時才建立心跳檔（之前的檢查沒有視窗）
     except Exception as e:
         log(f"（卡住監看員開不起來：{e}）")
@@ -2441,14 +2460,19 @@ def _gui_cjk_wrap(app, root, pump):
 
 
 def _gui_stuck_diag(app, root, pump):
-    """畫面卡住時的說明：故意做一個停不下來的事件（after_idle 一直排自己），等畫面的函式要在時間內停下、
-    判定沒通過，並說出是哪個函式一直被叫、畫面當時的狀態（以前 Mac 會整個卡 20 分鐘，什麼都看不到）。"""
+    """畫面卡住時的說明：故意做一個停不下來的事件（after(0) 一直排自己），等畫面的函式要在時間內停下、
+    判定沒通過，並說出是哪個函式一直被叫、畫面當時的狀態（以前 Mac 會整個卡 20 分鐘，什麼都看不到）。
+
+    不能用 after_idle：Mac 的 Tk 在系統叫它重畫時（drawRect → generateExposeEvents）會在裡面把 idle 工作做到
+    一個都不剩才回來，after_idle 一直排自己 = 那一次呼叫永遠不會回來，Python 拿不回控制權（雲端 sample 看到的）。
+    這也是 Mac 偶爾卡住的機制：idle 工作一直產生新的 idle 工作（例如排版 → 大小變了 → 又排一次）。"""
     stop = {"v": False}
+    t_end = time.perf_counter() + 20                       # 保險：最多 20 秒一定停
 
     def magic_storm():
-        if not stop["v"]:
-            root.after_idle(magic_storm)
-    root.after_idle(magic_storm)
+        if not stop["v"] and time.perf_counter() < t_end:
+            root.after(0, magic_storm)
+    root.after(0, magic_storm)
     t0 = time.perf_counter()
     msg = ""
     try:
