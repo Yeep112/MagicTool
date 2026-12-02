@@ -399,7 +399,8 @@ class AILink:
         x, y, w, h = root.winfo_rootx(), root.winfo_rooty(), root.winfo_width(), root.winfo_height()
         try:
             root.attributes("-topmost", True)            # 被擋住會拍到別的視窗：拍的那一下放到最上面
-            root.update()
+            from .tkpump import pump_events
+            pump_events(root, 0.3)
             return ImageGrab.grab(bbox=(x, y, x + w, y + h))
         finally:
             try:

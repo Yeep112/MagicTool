@@ -178,7 +178,8 @@ class Splash:
         self.msg = c.create_text(207, 214, text="啟動中…", anchor="w", fill="#cdd6ee", font=(fam, 10))
         c.create_rectangle(207, 236, 520, 240, fill="#2a3760", width=0)
         self.bar = c.create_rectangle(207, 236, 207, 240, fill="#5eead4", width=0)
-        win.update()
+        from .tkpump import pump_events
+        pump_events(win, 0.3)                       # 先把載入畫面畫出來（不用 update()：Mac 偶爾停不下來）
 
     def _font_family(self):
         try:
@@ -194,7 +195,8 @@ class Splash:
     def step(self, text, frac):
         self.c.itemconfigure(self.msg, text=text)
         self.c.coords(self.bar, 207, 236, 207 + int(313 * frac), 240)
-        self.win.update()
+        from .tkpump import pump_events
+        pump_events(self.win, 0.1)
 
     def close(self):
         try:
