@@ -2288,6 +2288,8 @@ def _hidpi_pages(app, root, pump, mpl_dpi, bad, checked, first):
         except TkStuck as e:                        # 說出是哪一頁
             raise TkStuck(f"{what}：{e}") from None
     for key in list(app.pages):
+        if os.environ.get("CI"):                    # 雲端：Mac 偶爾卡在 Tk 裡面，記下是哪一頁
+            print(f"    （高解析度檢查：切到 {key}，{_winsys(root)}，視窗 {root.winfo_width()}×{root.winfo_height()}）", flush=True)
         app.segment.select(key)
         upd(f"切到 {key}")
         pump(lambda: False, 0.3)
