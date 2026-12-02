@@ -436,17 +436,17 @@ def _interp0(ts, rs, t):
 
 
 def cal_check(d, material, setup, tol=0.3):
-    """每個校正點和「用其他（正常的）點內插」比：差太多的可能是量錯（或厚的地方干涉）。
-    一次標一個最離譜的、再用剩下的重算（一個壞點不會連帶讓旁邊的點也被標）。
-    回傳 [dict(i (在 d["points"] 的位置), t, ratio, pred, dev (相對差), flag)]，依厚度排好。正常的點不到 2 個時不再標。"""
+    """每個校正點和「用同一組其他（正常的）點內插」比，差太多的可能是量錯。
+    要標哪一點：拿掉它之後其他點最一致的那一點（一個壞點會讓旁邊的點也看起來怪，不能只看誰差最多）；
+    拿掉任何一點都沒有明顯變好（例如厚的地方干涉讓比值往回走）就不標。正常的點少於 3 個時不再標。
+    回傳 [dict(i (在 d["points"] 的位置), t, ratio, pred, dev (相對差), flag)]，依厚度排好。"""
     idx = [i for i, p in enumerate(d.get("points", []))
            if p["material"] == material and (p.get("setup") or "預設") == (setup or "預設")]
     idx.sort(key=lambda i: d["points"][i]["t_nm"])
-    bad = set()
 
-    def loo(i):
+    def loo(i, excl):
         q = d["points"][i]
-        others = sorted((d["points"][k]["t_nm"], d["points"][k]["ratio"]) for k in idx if k != i and k not in bad)
+        others = sorted((d["points"][k]["t_nm"], d["points"][k]["ratio"]) for k in idx if k != i and k not in excl)
         if not others:
             return np.nan, np.nan, 0
         ts, rs = zip(*others)
@@ -454,21 +454,31 @@ def cal_check(d, material, setup, tol=0.3):
         dev = (q["ratio"] - pred) / pred if pred > 0 else np.nan
         return pred, dev, len(others)
 
-    while True:
-        worst, wdev = None, tol
+    def spread(excl):
+        """其他點彼此一不一致：每一點用剩下的內插的相對差，平方加起來。"""
+        tot = 0.0
         for i in idx:
-            if i in bad:
+            if i in excl:
                 continue
-            _, dev, n = loo(i)
-            if n >= 2 and np.isfinite(dev) and abs(dev) > wdev:
-                worst, wdev = i, abs(dev)
-        if worst is None:
+            _, dev, n = loo(i, excl)
+            tot += dev * dev if n and np.isfinite(dev) else 1.0
+        return tot
+
+    bad = set()
+    while len(idx) - len(bad) >= 3:
+        worst = max((abs(dev) for i in idx if i not in bad for _, dev, n in [loo(i, bad)] if n >= 2 and np.isfinite(dev)),
+                    default=0.0)
+        if worst <= tol:
             break
-        bad.add(worst)
+        s0 = spread(bad)
+        c, s1 = min(((c, spread(bad | {c})) for c in idx if c not in bad), key=lambda q: q[1])
+        if s1 > 0.35 * s0:
+            break
+        bad.add(c)
     out = []
     for i in idx:
         q = d["points"][i]
-        pred, dev, _ = loo(i)
+        pred, dev, _ = loo(i, bad)
         out.append(dict(i=i, t=float(q["t_nm"]), ratio=float(q["ratio"]), pred=float(pred), dev=float(dev),
                         flag=i in bad))
     return out

@@ -18,6 +18,14 @@ def test_cal_check_flags_only_the_bad_point():
     bad = cs[2]
     assert bad["i"] == 3 and abs(bad["pred"] - 0.108) < 1e-9 and bad["dev"] > 1.0
     assert M.cal_groups(d) == [("hBN", "A"), ("hBN", "B")]
+    def flags(pts):
+        dd = {"points": []}
+        for t, r in pts:
+            M.add_cal(dd, "hBN", "A", t, r)
+        return [c["t"] for c in M.cal_check(dd, "hBN", "A") if c["flag"]]
+    assert flags([(5, 0.03), (25, 0.15), (40, 0.072)]) == [40]             # 只有 3 點：標填錯的那點，不是旁邊的
+    assert flags([(5, .03), (10, .06), (15, .09), (20, .24), (25, .15), (30, .18), (35, .12), (40, .24)]) == [20, 35]
+    assert flags([(10, .06), (30, .18), (60, .30), (90, .2), (120, .1)]) == []    # 干涉讓比值往回走：不是量錯
     two = {"points": []}
     for t, r in ((5, 0.03), (25, 0.3)):
         M.add_cal(two, "hBN", "A", t, r)
