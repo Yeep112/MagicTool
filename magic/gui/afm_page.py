@@ -199,20 +199,6 @@ class AfmPage:
         gb.pack(fill="x", pady=(6, 0))
         gb.add(ttk.Button(gb, text="在 Gwyddion 開啟", style=f"{KEY}.Ghost.TButton", command=self.open_gwyddion))
         gb.add(ttk.Button(gb, text="（處理後的）", style=f"{KEY}.Small.TButton", command=lambda: self.open_gwyddion(True)))
-        # v0.17：色盤、PSD / 自相關、3D、整批
-        from .afm_tools import CMAPS
-        cr = tk.Frame(self.left, bg=T.CARD)
-        cr.pack(fill="x", pady=(6, 0))
-        tk.Label(cr, text="色盤", bg=T.CARD, font=T.font(9)).pack(side="left")
-        self.cmap_var = tk.StringVar(value=self.st.get("cmap", "afmhot"))
-        cmb = self.cmap_cb = ttk.Combobox(cr, textvariable=self.cmap_var, values=CMAPS, state="readonly", width=9)
-        cmb.pack(side="left", padx=(4, 0))
-        cmb.bind("<<ComboboxSelected>>", lambda e: self._cmap_changed())
-        tb = WrapRow(self.left, bg=T.CARD, padx=4)
-        tb.pack(fill="x", pady=(4, 0))
-        tb.add(ttk.Button(tb, text="📈 PSD / 自相關", style=f"{KEY}.Small.TButton", command=self.open_psd))
-        tb.add(ttk.Button(tb, text="🧊 3D", style=f"{KEY}.Small.TButton", command=self.open_3d))
-        tb.add(ttk.Button(tb, text="📚 整批粗糙度", style=f"{KEY}.Small.TButton", command=self.run_batch))
 
         # ---------------- 中：處理與量測
         self.mid = tk.Frame(app.mid_host, bg=T.CARD)
@@ -535,6 +521,24 @@ class AfmPage:
         ob.add(ttk.Button(ob, text="📄 匯出 CSV", style=f"{KEY}.Small.TButton", command=self.export_csv), compact="📄")
         self.undo_btn = ob.add(ttk.Button(ob, text="↶", width=3, style=f"{KEY}.Small.TButton", command=self.undo))
         self.undo_btn._tip_text = "復原上一次的線、框、範圍（Ctrl+Z；Ctrl+Y 重做）"
+        # ---- v0.17：色盤、PSD / 自相關、3D、整批（放在可以捲動的中間欄：左欄在小視窗放不下）
+        from .afm_tools import CMAPS
+        row5, _ = section_title(b, "顯示與其他工具", "🎨", a["main"])
+        row5.pack(fill="x", pady=(12, 0))
+        tb = WrapRow(b, bg=T.CARD, padx=4)
+        tb.pack(fill="x", pady=(4, 0))
+        cr = tk.Frame(tb, bg=T.CARD)
+        tk.Label(cr, text="色盤", bg=T.CARD, font=T.font(9)).pack(side="left")
+        self.cmap_var = tk.StringVar(value=self.st.get("cmap", "afmhot"))
+        cmb = self.cmap_cb = ttk.Combobox(cr, textvariable=self.cmap_var, values=CMAPS, state="readonly", width=9)
+        cmb.pack(side="left", padx=(4, 0))
+        cmb.bind("<<ComboboxSelected>>", lambda e: self._cmap_changed())
+        from .params_panel import _wheel_not_value
+        cmb.bind("<MouseWheel>", _wheel_not_value)            # 捲動中間欄時不要誤改色盤（改成捲面板）
+        tb.add(cr)
+        tb.add(ttk.Button(tb, text="📈 PSD / 自相關", style=f"{KEY}.Small.TButton", command=self.open_psd))
+        tb.add(ttk.Button(tb, text="🧊 3D", style=f"{KEY}.Small.TButton", command=self.open_3d))
+        tb.add(ttk.Button(tb, text="📚 整批粗糙度", style=f"{KEY}.Small.TButton", command=self.run_batch))
         # ---- 量測紀錄
         row4, _ = section_title(b, "量測紀錄", "🗂", a["main"])
         row4.pack(fill="x", pady=(12, 0))

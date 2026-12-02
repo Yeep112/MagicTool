@@ -3211,7 +3211,8 @@ def _gui_v0170(app, root, pump):
     pp = app.pages["PPMS"]
     res = plot_with(pp, "R–H：磁阻與 Hall", lambda n: "xhall" in n)
     assert res.card and res.card[0][0] == "n", res.card
-    assert pp.right.card_row.winfo_manager() and pp.right._card_items, "結果卡片沒有出現"
+    assert pp.right._card_items and (pp.right.card_row.winfo_manager() or getattr(pp.right, "_card_squeezed", False)), \
+        "結果卡片沒有出現（圖區夠高時要顯示）"
     txt = "\n".join(_texts(pp.right.card_row))
     assert "5.00×10¹²" in txt, txt
     _LAYOUT_EXTRA.extend(_layout_audit(pp.right.card_row, "PPMS 結果卡片"))

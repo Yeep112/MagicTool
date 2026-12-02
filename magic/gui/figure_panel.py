@@ -242,19 +242,19 @@ class FigurePanel(tk.Frame):
             self.card_row.pack_forget()
             return
         a = T.accent(self.key)
-        for name, value, note in items:
+        for name, value, note in items:                 # 一張卡片一行（名稱 數值 補充）：小視窗不會把圖擠得太矮
             g = self.card_row.group()
-            g.configure(bg=a["soft"], padx=8, pady=3)
-            tk.Label(g, text=str(name), bg=a["soft"], fg=T.MUTED, font=T.font(8), anchor="w").pack(anchor="w")
-            tk.Label(g, text=str(value), bg=a["soft"], fg=a["text"], font=T.font(13, "bold"), anchor="w").pack(anchor="w")
+            g.configure(bg=a["soft"], padx=6, pady=1)
+            tk.Label(g, text=str(name), bg=a["soft"], fg=T.MUTED, font=T.font(8)).pack(side="left")
+            tk.Label(g, text=str(value), bg=a["soft"], fg=a["text"], font=T.font(11, "bold")).pack(side="left", padx=(4, 0))
             if note:
-                tk.Label(g, text=str(note), bg=a["soft"], fg=T.FAINT, font=T.font(8), anchor="w").pack(anchor="w")
+                tk.Label(g, text=str(note), bg=a["soft"], fg=T.FAINT, font=T.font(8)).pack(side="left", padx=(4, 0))
         self._show_card()
 
     def _show_card(self):
         """有卡片、也有圖時才顯示（還沒有圖的畫面收起來）。"""
         try:
-            on = bool(self._card_items) and not self._empty
+            on = bool(self._card_items) and not self._empty and not getattr(self, "_card_squeezed", False)
             if on and not self.card_row.winfo_manager():
                 self.card_row.pack(fill="x", pady=(4, 0), after=self._head)
             elif not on and self.card_row.winfo_manager():
@@ -340,6 +340,7 @@ class FigurePanel(tk.Frame):
         eh.pack(side="left")
         tk.Label(g, text="px", bg=T.SUBTLE, fg=T.FAINT, font=T.font(9)).pack(side="left", padx=(2, 0))
         self._size_entries = (ew, eh)
+        self._size_flow = r1
         self.journal_lab = tk.Label(r1.group(), text="", bg=T.SUBTLE, fg=T.accent(self.key)["text"], font=T.font(9))
         self.journal_lab.pack(side="left", pady=3)
         from .tips import Tooltip
@@ -539,7 +540,10 @@ class FigurePanel(tk.Frame):
     def _sync_journal_lab(self):
         mm = JOURNAL.get(self.size_var.get())
         try:
-            self.journal_lab.configure(text=f"＝ {mm[0]:g} × {mm[1]:g} mm" if mm else "")      # 窄的右欄也放得下
+            txt = f"＝ {mm[0]:g} × {mm[1]:g} mm" if mm else ""                 # 窄的右欄也放得下
+            if self.journal_lab.cget("text") != txt:
+                self.journal_lab.configure(text=txt)
+                self._size_flow.schedule()                 # 這一組變寬了：重新排（放不下就換到下一行）
             for e in self._size_entries:
                 e.state(["disabled"] if mm else ["!disabled"])
         except (tk.TclError, AttributeError):
@@ -681,6 +685,15 @@ class FigurePanel(tk.Frame):
         if aw < 20 or ah < 20:
             return
         nw, nh = self.need
+        if self._card_items and not self._empty:
+            # 結果卡片佔掉的高度會讓圖變矮：圖區不夠放最小大小時先收起卡片（數字在下面的文字結果裡也有）。
+            # 收起後要「加回卡片的高度也放得下」才再顯示，不會一直開開關關。固定大小、期刊尺寸的圖本來就用捲的，不用收。
+            ch = self.card_row.winfo_reqheight() + T.px(4)
+            shown = bool(self.card_row.winfo_manager())
+            squeeze = (ah < nh if shown else ah - ch < nh) and not self.fixed()
+            if squeeze != getattr(self, "_card_squeezed", False):
+                self._card_squeezed = squeeze
+                self._show_card()
         if self.fixed():
             W, H = nw, nh                 # 固定大小：不拉伸、不壓縮，放不下就捲動
         else:
