@@ -85,9 +85,20 @@ def tc_compute(items, p, progress, ycol_key="y"):
     """每個檔案、每一段算 Tc。回傳 [{item, seg, name, res, tc, xcol, ycol, warn}]。"""
     out = []
     n = len(items)
+    fac, geo_warn = 1.0, ""
+    if p.get("geom"):
+        from .transport import geo_factor
+        try:
+            fac, _ = geo_factor(p["geom"], p.get("w_um"), p.get("l_um"), p.get("t_nm"))
+        except ValueError as e:
+            geo_warn = f"{e}：先畫電阻 R"
     for k, it in enumerate(items):
-        warns = []
+        warns = [geo_warn] if geo_warn else []
         xc, yc, x, y = get_xy(it.data, p["x"], p[ycol_key], warn=warns.append)
+        y = y * fac
+        if p.get("norm"):
+            from .magnet import normalize
+            y, _ = normalize(it.data, y, p, warns.append)
         for seg, name in segments(it.data, x, p["segments"], "T"):
             xs, ys = x[seg.slice], y[seg.slice]
             rng = p["T_range"]
@@ -123,6 +134,27 @@ def tc_table(rows, method_name, value_label="y_n"):
 
 def fmt(v, nd=4):
     return "—" if v is None or not np.isfinite(v) else f"{v:.{nd}g}"
+
+
+_SUP = str.maketrans("-0123456789", "⁻⁰¹²³⁴⁵⁶⁷⁸⁹")
+
+
+def nice(v, nd=3):
+    """給人看的數字：2000（不是 2e+03）、5.0×10¹²、0.0123。"""
+    try:
+        v = float(v)
+    except (TypeError, ValueError):
+        return "—"
+    if not np.isfinite(v):
+        return "—"
+    if v == 0:
+        return "0"
+    e = int(np.floor(np.log10(abs(v))))
+    if -3 <= e < 6:
+        r = float(f"{v:.{nd}g}")
+        return f"{r:.{max(0, nd - 1 - e)}f}".rstrip("0").rstrip(".") if e < nd - 1 else f"{r:.0f}"
+    m = v / 10 ** e
+    return f"{m:.{max(nd - 1, 0)}f}×10{str(e).translate(_SUP)}"
 
 
 MANY_BARS = 8                 # Tc 長條圖超過這麼多條：橫軸只寫編號（完整名稱在文字結果），圖才不會被擠扁
@@ -171,6 +203,14 @@ def draw_tc(fig, rows, p, ylabel_hint=""):
     ylabel, fac = ylabel_hint, 1.0
     if rows:
         _, ylabel, fac = scaled(np.concatenate([r["y"] for r in rows]), rows[0]["ycol"], p.get("y_unit", "自動"))
+        ylabel = geo_label(ylabel, p, fac)
+        if "Ω·cm" in ylabel:
+            fac = 1.0
+        if p.get("norm") and not str(p["norm"]).startswith("原始"):
+            from .magnet import NORMS, norm_label
+            unit = {NORMS[1]: "emu/g", NORMS[2]: "emu/cm³", NORMS[3]: "emu/g/Oe", NORMS[4]: "emu/cm³/Oe"}.get(p["norm"])
+            if unit:
+                ylabel, fac = norm_label(unit), 1.0
     f = 1.0 / fac
     multi_file = len({id(r["item"]) for r in rows}) > 1
     for i, r in enumerate(rows):
@@ -219,6 +259,30 @@ def draw_tc(fig, rows, p, ylabel_hint=""):
     ax.set_zorder(ax_d.get_zorder() + 1)
     ax.patch.set_visible(False)
     return list(dict.fromkeys(warns))
+
+
+def geo_label(ylabel, p, fac=1.0):
+    """換算成片電阻 / 電阻率時的軸標籤。"""
+    g = p.get("geom") or ""
+    if g.startswith("片電阻"):
+        unit = ylabel[ylabel.rfind("(") + 1: ylabel.rfind(")")] if "(" in ylabel else "Ω"
+        return f"R□ ({unit}/□)"
+    if g.startswith("電阻率"):
+        return "ρ (Ω·cm)"
+    return ylabel
+
+
+def tc_card(rows, method_name):
+    """結果卡片：每一段的 Tc（最多 4 個）。"""
+    out = []
+    multi = len({id(r["item"]) for r in rows}) > 1
+    for r in rows:
+        if len(out) >= 4:
+            break
+        if r["res"]["ok"] and np.isfinite(r["tc"]):
+            who = f"{_short(r['item'].label, 12)}｜{seg_short(r['name'])}" if multi else seg_short(r["name"])
+            out.append((f"Tc {who}", f"{r['tc']:.4g} K", method_name.split("（")[0]))
+    return out
 
 
 NORMALIZE = ["除以正常態數值", "除以低溫端數值的絕對值", "不正規化"]
@@ -286,3 +350,10 @@ def draw_compare(fig, rows, p, value_name="R"):
     if finite:
         ax2.set_ylim(min(finite) * 0.9, max(finite) * 1.12)
     return list(dict.fromkeys(warns))
+
+
+def legend(ax, **kw):
+    """有標籤的線才畫圖例（沒有時 matplotlib 會印警告、畫一個空框）。"""
+    h, labels = ax.get_legend_handles_labels()
+    if h:
+        ax.legend(**kw)

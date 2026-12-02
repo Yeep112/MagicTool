@@ -199,6 +199,20 @@ class AfmPage:
         gb.pack(fill="x", pady=(6, 0))
         gb.add(ttk.Button(gb, text="在 Gwyddion 開啟", style=f"{KEY}.Ghost.TButton", command=self.open_gwyddion))
         gb.add(ttk.Button(gb, text="（處理後的）", style=f"{KEY}.Small.TButton", command=lambda: self.open_gwyddion(True)))
+        # v0.17：色盤、PSD / 自相關、3D、整批
+        from .afm_tools import CMAPS
+        cr = tk.Frame(self.left, bg=T.CARD)
+        cr.pack(fill="x", pady=(6, 0))
+        tk.Label(cr, text="色盤", bg=T.CARD, font=T.font(9)).pack(side="left")
+        self.cmap_var = tk.StringVar(value=self.st.get("cmap", "afmhot"))
+        cmb = self.cmap_cb = ttk.Combobox(cr, textvariable=self.cmap_var, values=CMAPS, state="readonly", width=9)
+        cmb.pack(side="left", padx=(4, 0))
+        cmb.bind("<<ComboboxSelected>>", lambda e: self._cmap_changed())
+        tb = WrapRow(self.left, bg=T.CARD, padx=4)
+        tb.pack(fill="x", pady=(4, 0))
+        tb.add(ttk.Button(tb, text="📈 PSD / 自相關", style=f"{KEY}.Small.TButton", command=self.open_psd))
+        tb.add(ttk.Button(tb, text="🧊 3D", style=f"{KEY}.Small.TButton", command=self.open_3d))
+        tb.add(ttk.Button(tb, text="📚 整批粗糙度", style=f"{KEY}.Small.TButton", command=self.run_batch))
 
         # ---------------- 中：處理與量測
         self.mid = tk.Frame(app.mid_host, bg=T.CARD)
@@ -517,6 +531,7 @@ class AfmPage:
         ob.add(ttk.Button(ob, text="✍ 寫入樣品…", style=f"{KEY}.Accent.TButton", command=self.write_sample))
         self.send_btn = ob.add(ttk.Button(ob, text="→ 蝕刻精靈…", style=f"{KEY}.Ghost.TButton", command=self.send_etching))
         ob.add(ttk.Button(ob, text="🖼 匯出 PNG", style=f"{KEY}.Small.TButton", command=self.export_png), compact="🖼")
+        ob.add(ttk.Button(ob, text="📰 論文用圖", style=f"{KEY}.Small.TButton", command=self.export_paper), compact="📰")
         ob.add(ttk.Button(ob, text="📄 匯出 CSV", style=f"{KEY}.Small.TButton", command=self.export_csv), compact="📄")
         self.undo_btn = ob.add(ttk.Button(ob, text="↶", width=3, style=f"{KEY}.Small.TButton", command=self.undo))
         self.undo_btn._tip_text = "復原上一次的線、框、範圍（Ctrl+Z；Ctrl+Y 重做）"
@@ -965,7 +980,8 @@ class AfmPage:
                 pass
             im = None
         else:
-            im = ax.imshow(z, cmap="afmhot", origin="upper", extent=ext, vmin=lo, vmax=hi, interpolation="nearest")
+            im = ax.imshow(z, cmap=self.st.get("cmap", "afmhot"), origin="upper", extent=ext, vmin=lo, vmax=hi,
+                           interpolation="nearest")
         if self.mask is not None and self.mask.any() and im is not None:
             ax.contour(np.linspace(0, self.img.xreal, z.shape[1]), np.linspace(0, self.img.yreal, z.shape[0]),
                        self.mask.astype(float), [0.5], colors=["#22d3ee"], linewidths=0.6, alpha=0.7)
@@ -1880,6 +1896,21 @@ class AfmPage:
                 if abs(t1 - t2) > max(1.0, 0.03 * max(t1, t2)):
                     warn.append("正反方向差很多：可能是回饋太慢（掃描速度太快 / 增益太低），邊緣會被拖長")
         t, how = self.thickness()
+        if t is not None and "grains" not in res:
+            from ..afm.extras import fit_step, layer_text
+            lt = layer_text(t, unit)
+            if lt:
+                lines.insert(min(1, len(lines)), lt)
+            st = res.get("step")
+            if st and st.get("ok") and len(st.get("d", [])) >= 12:
+                fs = fit_step(st["d"], st["v"], bool(st.get("two_sided")))
+                if fs["ok"]:
+                    self._stepfit = fs
+                    lines.append(f"台階函數擬合（對照用，Gwyddion 的方法）：{abs(fs['H']):.2f} ± {fs['s_H']:.2f} {unit}"
+                                 f"（邊緣寬 {fs['w'] * 1000:.0f} nm）")
+                    if abs(abs(fs["H"]) - abs(st["h"])) > max(3 * st.get("s_h", 0), 0.1 * abs(st["h"]), 0.5):
+                        warn.append(f"台階函數擬合和平台法差 {abs(abs(fs['H']) - abs(st['h'])):.2f} {unit}："
+                                    "頂面不平或線經過別的東西，換位置或用平台框選確認")
         ro = res.get("rough") if "grains" in res else None
         if ro is not None:                         # 粗糙度模式：大字是 Sq
             self.res_big.configure(text=f"Sq {ro['Sq']:.3f} {unit}" if ro.get("n") else "—")   # 顆粒數在下面第三行
@@ -2446,6 +2477,29 @@ class AfmPage:
         self.fig.savefig(path, dpi=200)
         self.app.status(f"已存圖：{path}", "ok", open_path=os.path.dirname(path))
         return path
+
+    # ---------------------------------------------------------------- v0.17 工具
+    def _cmap_changed(self):
+        self.st["cmap"] = self.cmap_var.get()
+        self.app.save_state_soon()
+        if self.z is not None:
+            self.draw_image()
+
+    def export_paper(self, folder=None, on_done=None):
+        from .afm_tools import export_paper
+        return export_paper(self, folder, on_done)
+
+    def open_psd(self):
+        from .afm_tools import PsdWindow, _need
+        return PsdWindow(self) if _need(self) else None
+
+    def open_3d(self):
+        from .afm_tools import View3D, _need
+        return View3D(self) if _need(self) else None
+
+    def run_batch(self, on_done=None):
+        from .afm_tools import run_batch
+        return run_batch(self, on_done)
 
     def export_csv(self, path=None):
         if self.img is None:

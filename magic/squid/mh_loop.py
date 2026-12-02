@@ -3,6 +3,7 @@ import numpy as np
 import pandas as pd
 
 from ..core import qd
+from ..core.magnet import norm_label, norm_params, normalize
 from ..core.registry import P, Result, analysis
 from ..core.units import in_range
 
@@ -26,6 +27,7 @@ def _compute(items, p, progress):
     for k, it in enumerate(items):
         warns = []
         xc, yc, H, M = qd.get_xy(it.data, p["x"], p["y"], warn=warns.append)
+        M, unit = normalize(it.data, M, p, warns.append)
         ok = np.isfinite(H) & np.isfinite(M)
         slope = 0.0
         if p["bg_field"] is not None:
@@ -43,7 +45,7 @@ def _compute(items, p, progress):
             pos = _side(hs, ms, +1)
             neg = _side(hs, ms, -1)
             segs.append(dict(seg=seg, name=name, H=hs, M=ms, pos=pos, neg=neg))
-        out.append(dict(item=it, segs=segs, slope=slope, xcol=xc, ycol=yc, warn=warns))
+        out.append(dict(item=it, segs=segs, slope=slope, xcol=xc, ycol=yc, warn=warns, unit=unit))
         progress(k + 1, len(items), it.label)
     return out
 
@@ -59,6 +61,7 @@ def _compute(items, p, progress):
                 tip="用 |H| 大於這個值的點擬合直線（順磁 / 抗磁背景）後扣除；空白 = 不扣"),
               P("x_unit", "磁場單位", "自動", choices=["自動", "原始單位"]),
               P("y_unit", "磁矩單位", "自動", choices=["自動", "原始單位"]),
+              *norm_params(),
           ],
           compute=_compute,
           help="依掃描方向分段畫 M–H。每一段在 H > 0、H < 0 各找 |M| 最大的磁場（H_peak），"
@@ -73,6 +76,8 @@ def squid_mh(fig, items, p, data=None):
     allM = np.concatenate([s["M"] for r in rows for s in r["segs"]] or [np.array([1.0])])
     _, xl, fx = qd.scaled(allH, rows[0]["xcol"], p["x_unit"])
     _, yl, fy = qd.scaled(allM, rows[0]["ycol"], p["y_unit"])
+    if rows[0].get("unit", "emu") != "emu":
+        yl, fy = norm_label(rows[0]["unit"]), 1.0
     multi = len(rows) > 1
     for r in rows:
         it = r["item"]
@@ -99,6 +104,8 @@ def squid_mh(fig, items, p, data=None):
     ax.set_ylabel(yl + ("（已扣背景）" if p["bg_field"] is not None else ""))
     if len(ax.lines) <= 40:
         ax.legend(fontsize=8)
-    return Result(text="\n".join(lines), tables={"MH_fields": pd.DataFrame(recs)},
+    hcs = [abs(r["H_c,10% (Oe)"]) for r in recs if np.isfinite(r["H_c,10% (Oe)"])]
+    card = [("H_c,10%", f"{np.median(hcs):.4g} Oe", f"{len(hcs)} 個的中位數")] if hcs else []
+    return Result(text="\n".join(lines), tables={"MH_fields": pd.DataFrame(recs)}, card=card,
                   summary={"rows": recs}, warnings=list(dict.fromkeys(warns)),
                   hint="○ = |M| 最大處；虛線 = |M| 回到 10% 的磁場")

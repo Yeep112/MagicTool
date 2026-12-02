@@ -1,0 +1,124 @@
+"""設計規則檢查（DRC）：匯出 DXF / GDS 前先看電極會不會做壞。
+
+和 KLayout 的 DRC 一樣檢查最基本的幾條：
+  ‧ 線寬：contact、引線最細的地方 ≥ 最小線寬（曝光、lift-off 做得出來）
+  ‧ 間距：不同電極之間 ≥ 最小間距；碰在一起 = 短路
+  ‧ 外面的 flake：電極壓到（不是要量的那片）→ 可能經過它短路
+  ‧ 晶片外框：電極超出破片
+"""
+from __future__ import annotations
+
+import numpy as np
+
+from . import electrodes as E
+from . import geom
+from . import project as P
+
+DEFAULTS = {"min_width": 0.3, "min_space": 0.3}
+
+
+def check(d, tpl=None, min_width=0.3, min_space=0.3):
+    """回傳 [dict(level='error'|'warn', kind, text, at=(x, y))]（依嚴重程度排序）。"""
+    out = []
+    shapes = P.electrode_shapes(d, P.placed_tips(d, tpl))
+    names = {}
+    for s in shapes:
+        m = s.meta or {}
+        names[id(s)] = f"電極 {m.get('array', '')[-4:]}-{m.get('i', 0) + 1}" if "array" in m else "自己畫的形狀"
+    # 線寬：參數化的 contact 寬度、引線起點寬度（漸寬只會變寬）
+    for a in d.get("arrays", []):
+        for i, w in enumerate(E.widths(a)):
+            if w < min_width - 1e-9:
+                c = E.segment(a, i)
+                out.append(dict(level="error", kind="線寬", at=_mid(c),
+                                text=f"contact {i + 1}（陣列 {a['id'][-4:]}）寬 {w:g} µm < 最小線寬 {min_width:g} µm"))
+    for s in shapes:
+        if s.tag == "free":
+            w = _min_width_estimate(s.pts)
+            if np.isfinite(w) and w < min_width - 1e-9:
+                out.append(dict(level="warn", kind="線寬", at=tuple(geom.centroid(s.pts)),
+                                text=f"自己畫的形狀最細約 {w:.2f} µm < {min_width:g} µm（估計）"))
+    # 間距 / 短路
+    n = len(shapes)
+    boxes = [geom.bbox(s.pts) for s in shapes]
+    for i in range(n):
+        for j in range(i + 1, n):
+            bi, bj = boxes[i], boxes[j]
+            if bi[0] - min_space > bj[2] or bj[0] - min_space > bi[2] or bi[1] - min_space > bj[3] or bj[1] - min_space > bi[3]:
+                continue
+            dist = geom.poly_dist(shapes[i].pts, shapes[j].pts)
+            if dist <= 1e-9:
+                out.append(dict(level="error", kind="短路", at=_between(shapes[i].pts, shapes[j].pts),
+                                text=f"{names[id(shapes[i])]} 和 {names[id(shapes[j])]} 碰在一起（短路）"))
+            elif dist < min_space - 1e-9:
+                out.append(dict(level="error", kind="間距", at=_between(shapes[i].pts, shapes[j].pts),
+                                text=f"{names[id(shapes[i])]} 和 {names[id(shapes[j])]} 只差 {dist:.3f} µm < 最小間距 {min_space:g} µm"))
+    # 外面的 flake
+    others = [f for f in d.get("flakes", []) if f.get("role") == "other"]
+    for f in others:
+        fb = geom.bbox(f["pts"])
+        for s, b in zip(shapes, boxes):
+            if b[0] > fb[2] or fb[0] > b[2] or b[1] > fb[3] or fb[1] > b[3]:
+                continue
+            if geom.poly_dist(s.pts, f["pts"]) <= 1e-9:
+                out.append(dict(level="warn", kind="外面的 flake", at=tuple(geom.centroid(f["pts"])),
+                                text=f"{names[id(s)]} 壓到外面的 flake（{f.get('name', '')}）：可能經過它短路"))
+    # 晶片外框
+    try:
+        wb = geom.bbox(P.wafer_shape(d).pts)
+        for s, b in zip(shapes, boxes):
+            if b[0] < wb[0] or b[1] < wb[1] or b[2] > wb[2] or b[3] > wb[3]:
+                out.append(dict(level="warn", kind="超出晶片", at=tuple(geom.centroid(s.pts)),
+                                text=f"{names[id(s)]} 超出晶片外框"))
+    except Exception:
+        pass
+    order = {"error": 0, "warn": 1}
+    out.sort(key=lambda r: order.get(r["level"], 2))
+    return out
+
+
+def _mid(seg):
+    a, b = (np.asarray(p, float) for p in seg)
+    return tuple((a + b) / 2)
+
+
+def _between(P_, Q_):
+    a, b = geom.arr(P_), geom.arr(Q_)
+    ca, cb = a.mean(axis=0), b.mean(axis=0)
+    return tuple((ca + cb) / 2)
+
+
+def _min_width_estimate(pts, res=None):
+    """多邊形最細的地方（估計）：柵格化後距離轉換，取骨架附近的最小值 × 2。"""
+    from scipy import ndimage
+    a = geom.arr(pts)
+    if len(a) < 3:
+        return np.nan
+    x0, y0, x1, y1 = geom.bbox(a)
+    span = max(x1 - x0, y1 - y0)
+    res = res or max(span / 400, 0.01)
+    nx, ny = int((x1 - x0) / res) + 3, int((y1 - y0) / res) + 3
+    if nx * ny > 2_000_000:
+        return np.nan
+    xs = x0 - res + np.arange(nx) * res
+    ys = y0 - res + np.arange(ny) * res
+    X, Y = np.meshgrid(xs, ys)
+    m = geom.inside(a, X.ravel(), Y.ravel()).reshape(ny, nx)
+    if m.sum() < 4:
+        return np.nan
+    dt = ndimage.distance_transform_edt(m) * res
+    ridge = (dt == ndimage.maximum_filter(dt, size=3)) & m & (dt > res)
+    if not ridge.any():
+        return float(2 * dt.max())
+    # 角落的骨架很短、距離很小：只看距離 ≥ 骨架上中位數 30% 的點，避免角落誤判
+    vals = dt[ridge]
+    vals = vals[vals >= 0.3 * np.median(vals)]
+    return float(2 * vals.min()) if vals.size else float(2 * dt.max())
+
+
+def summary(issues):
+    ne = sum(1 for r in issues if r["level"] == "error")
+    nw = len(issues) - ne
+    if not issues:
+        return "設計規則檢查：沒有問題"
+    return f"設計規則檢查：{ne} 個錯誤、{nw} 個提醒"

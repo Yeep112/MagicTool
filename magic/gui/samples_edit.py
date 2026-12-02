@@ -477,7 +477,7 @@ def candidates_from(page_obj):
             desc = f"{r['item'].label}｜{r.get('name', '')}：" + "、".join(
                 ([f"Tc {vals['tc_k']:g} K"] if "tc_k" in vals else []) +
                 ([f"低溫端 {vals['r_ohm']:g} Ω"] if "r_ohm" in vals else []))
-            out.append((desc, vals, r["item"].path))
+            out.append((desc, vals, r["item"].path, (getattr(r["item"].data, "header", None) or {}).get("info", {})))
     return out
 
 
@@ -544,6 +544,8 @@ class ResultDialog(DraftMixin, _Dialog):
         guess = s or self._guess()
         if guess is not None and guess in self.samples:
             self.sample_var.set(self.labels[self.samples.index(guess)])
+            if getattr(self, "_guessed", None):
+                self.err.configure(text=f"依量測檔的檔名 / 檔頭認出樣品 {self._guessed}（不對可以換）", fg=T.SUCCESS)
         self._load()
         if self.cands:
             self._apply_cand()
@@ -584,11 +586,17 @@ class ResultDialog(DraftMixin, _Dialog):
 
     def _guess(self):
         """量測檔案在哪個樣品資料夾裡 → 預設選那個樣品；不然選目前在樣品頁選的。"""
-        for _, _, path in self.cands:
-            ap = os.path.normcase(os.path.abspath(path))
+        for c in self.cands:
+            ap = os.path.normcase(os.path.abspath(c[2]))
             for x in self.samples:
                 if x.get("dir") and ap.startswith(os.path.normcase(os.path.abspath(x["dir"])) + os.sep):
                     return x
+        from ..fab.query import guess_sample                 # v0.17：檔名或 .dat 檔頭有樣品編號
+        for c in self.cands:
+            x = guess_sample(c[2], c[3] if len(c) > 3 else {}, self.samples)
+            if x is not None:
+                self._guessed = x["label"]
+                return x
         return self.page.sample
 
     def current(self):

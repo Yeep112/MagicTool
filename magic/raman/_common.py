@@ -5,13 +5,68 @@ import re
 
 import numpy as np
 
-from ..core.peaks import BASELINES, baseline, fit_peak, width_at_mean
+from ..core.peaks import BASELINES, PROFILES, baseline, fit_peak, width_at_mean
 from ..core.registry import P
 from ..core.units import in_range
 from ..readers.raman_txt import xy
 
 PEAKS = [("G", "G_win", True), ("2D", "D2_win", True), ("hBN", "hBN_win", "hbn"), ("D", "D_win", "D")]
 LAYER_NOTE = "參考：單層石墨烯通常 2D 是單一 Lorentzian、FWHM ≈ 24–35 cm⁻¹，且 I(2D)/I(G) > 2；多層的 2D 較寬、比值較小。"
+SI_REF = 520.7
+HBN_BULK = 1366.0
+
+
+def prep_params():
+    """前處理（每個用到光譜的分析共用）：自動去宇宙射線、用 Si 峰校正位移。"""
+    return [
+        P("despike", "自動去除宇宙射線", False,
+          tip="又窄（1–3 點）又高的尖峰用旁邊的點內插補掉；真峰很窄時可能被誤刪，結果會列出刪了幾個"),
+        P("si_cal", "用 Si 520.7 cm⁻¹ 校正位移", False,
+          tip="光譜裡有基板的 Si 峰時：找出 Si 峰的位置，把整條光譜平移到 520.7 cm⁻¹（儀器漂移、不同天量的才比得了）"),
+    ]
+
+
+def prep(ds, p):
+    """讀光譜並做前處理。回傳 (x, y, notes)。"""
+    x, y = xy(ds)
+    notes = []
+    if p.get("despike"):
+        from .spikes import find_spikes
+        sp = find_spikes(y)
+        if sp:
+            y = np.array(y, float)
+            bad = np.zeros(y.size, bool)
+            for a, b in sp:
+                bad[a:b + 1] = True
+            idx = np.arange(y.size)
+            y[bad] = np.interp(idx[bad], idx[~bad], y[~bad])
+            notes.append(f"去除宇宙射線 {len(sp)} 個（{', '.join(f'{x[a]:.0f}' for a, _ in sp[:6])} cm⁻¹）")
+    if p.get("si_cal"):
+        f = fit_peak(x, y, (505.0, 535.0), fit=True)
+        if f["ok"] and abs(f["pos"] - SI_REF) < 12:
+            shift = SI_REF - f["pos"]
+            x = np.asarray(x, float) + shift
+            notes.append(f"已用 Si 峰校正：{f['pos']:.2f} → 520.7 cm⁻¹（全部平移 {shift:+.2f}）")
+        else:
+            notes.append("⚠ 找不到 Si 峰（505–535 cm⁻¹），沒有校正")
+    return np.asarray(x, float), np.asarray(y, float), notes
+
+
+def layer_hint(r):
+    """依 2D 峰形與比值、hBN 位移給層數的參考（不是判定）。"""
+    out = []
+    f2, fg = r["fits"].get("2D"), r["fits"].get("G")
+    if f2 and f2["ok"] and np.isfinite(f2["fwhm"]):
+        single = f2["fwhm"] <= 35 and (not np.isfinite(r["ratio"]) or r["ratio"] >= 1.5)
+        out.append(("石墨烯", "可能是單層" if single else "多層或有應力 / 摻雜",
+                    f"2D FWHM {f2['fwhm']:.1f} cm⁻¹、I(2D)/I(G) {fmt(r['ratio'], 2)}"))
+    fh = r["fits"].get("hBN")
+    if fh and fh["ok"] and np.isfinite(fh["pos"]):
+        d = fh["pos"] - HBN_BULK
+        tag = "可能是單層" if d >= 2.5 else ("可能是雙層" if d >= 0.8 else "多層（接近塊材）")
+        out.append(("hBN", tag, f"峰位 {fh['pos']:.1f}（塊材 ~1366，單層最多 +4、雙層 +1）"))
+    _ = fg
+    return out
 
 
 def parse_windows(text):
@@ -35,6 +90,9 @@ def peak_params():
         P("D", "也找 D 峰（缺陷）", False, tip="D 峰（~1350）和 hBN（~1366）很接近，有 hBN 時通常不要開"),
         P("D_win", "D 峰範圍 (cm⁻¹)", "1320, 1365", kind="range"),
         P("fit", "Lorentzian 擬合", True, tip="關掉 = 直接取範圍內最大值（和以前一樣）"),
+        P("profile", "峰形", PROFILES[0], choices=PROFILES, adv=True,
+          tip="Voigt：儀器展寬（Gaussian）和本身的展寬（Lorentzian）混在一起時比較準；結果會列出 η（1 = 純 Lorentzian）"),
+        *prep_params(),
         P("legacy", "也算舊方法 Δ（平均強度交點）", True, tip="和以前的紀錄比較用；這個寬度會隨範圍改變，不是 FWHM"),
         P("legacy_win", "舊方法範圍 (cm⁻¹)", "2660, 2720", kind="range"),
     ]
@@ -55,21 +113,21 @@ def exclude_windows(p):
 
 
 def analyze(ds, p):
-    x, y = xy(ds)
+    x, y, pre = prep(ds, p)
     bg = baseline(x, y, p["baseline"], degree=int(p.get("degree", 3)), exclude=exclude_windows(p), **anchor_kw(ds))
     corr = y - bg
     fits = {}
     for name, win_key, enabled in PEAKS:
         on = enabled is True or bool(p.get(enabled))
         if on:
-            fits[name] = fit_peak(x, corr, p[win_key], fit=p.get("fit", True))
+            fits[name] = fit_peak(x, corr, p[win_key], fit=p.get("fit", True), profile=p.get("profile", PROFILES[0]))
     G, D2 = fits.get("G"), fits.get("2D")
     ratio = D2["height"] / G["height"] if (G and D2 and G["ok"] and D2["ok"] and G["height"] > 0) else np.nan
     area_ratio = D2["area"] / G["area"] if (G and D2 and np.isfinite(G.get("area", np.nan))
                                              and G["area"] > 0) else np.nan
     legacy = width_at_mean(x, y, p["legacy_win"]) if p.get("legacy") else None
     return dict(x=x, y=y, bg=bg, corr=corr, fits=fits, ratio=ratio, area_ratio=area_ratio, legacy=legacy,
-                notes=list(ds.notes))
+                notes=list(ds.notes) + pre)
 
 
 def compute(items, p, progress):
@@ -118,6 +176,8 @@ def text_rows(rows):
         lines.append(f"  I(2D)/I(G) = {fmt(r['ratio'], 3)}　A(2D)/A(G) = {fmt(r['area_ratio'], 3)}")
         if r["legacy"] is not None:
             lines.append(f"  舊方法 Δ（平均強度交點）= {fmt(r['legacy']['delta'], 2)} cm⁻¹")
+        for mat, tag, why in layer_hint(r):
+            lines.append(f"  層數參考（{mat}）：{tag}（{why}）")
         for n in r["notes"]:
             lines.append(f"  ‧ {n}")
     lines.append("")

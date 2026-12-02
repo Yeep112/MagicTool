@@ -4,8 +4,7 @@ import numpy as np
 from ..core.peaks import BASELINES, baseline
 from ..core.registry import P, Result, analysis
 from ..core.units import decimate, in_range
-from ..readers.raman_txt import xy
-from ._common import anchor_kw, parse_windows
+from ._common import anchor_kw, parse_windows, prep, prep_params
 
 
 @analysis("Raman", "光譜檢視", group="快速檢視", icon="∿", order=10,
@@ -18,6 +17,7 @@ from ._common import anchor_kw, parse_windows
               P("stack", "疊圖方式", "疊在一起", choices=["疊在一起", "自動往上平移（不重疊）", "固定平移量"],
                 tip="點圖例可以隱藏 / 顯示某一條；圖例可以拖曳移動"),
               P("offset", "固定平移量", 0.0, tip="「固定平移量」時每條曲線往上移多少（正規化後的單位）"),
+              *prep_params(),
           ],
           help="一次看好幾條光譜。可以扣背景、正規化、平移疊圖。")
 def raman_spectrum(fig, items, p, data=None):
@@ -25,7 +25,9 @@ def raman_spectrum(fig, items, p, data=None):
     lines, warns = [], []
     shift, drawn, prev_top, span = 0.0, 0, 0.0, 1.0
     for k, it in enumerate(items):
-        x, y = xy(it.data)
+        x, y, pre = prep(it.data, p)
+        warns += [f"{it.label}：{n}" for n in pre if n.startswith("⚠")]
+        lines += [f"{it.label}：{n}" for n in pre if not n.startswith("⚠")]
         if p["baseline"] != BASELINES[0]:
             try:
                 y = y - baseline(x, y, p["baseline"], degree=int(p["degree"]), exclude=parse_windows(p["exclude"]),

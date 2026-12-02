@@ -11,11 +11,15 @@ from . import theme as T
 from .hover import Hover
 from .widgets import Chip, Paned
 
-SIZE_MODES = ["填滿視窗", "固定大小"]
+SIZE_MODES = ["填滿視窗", "固定大小", "期刊單欄 89 mm", "期刊 1.5 欄 120 mm", "期刊雙欄 183 mm"]
+# 期刊尺寸（Nature：單欄 89 mm、雙欄 183 mm，字 5–7 pt）：(寬, 高) mm；存圖就是這個大小，不用再縮放
+JOURNAL = {SIZE_MODES[2]: (89.0, 66.0), SIZE_MODES[3]: (120.0, 80.0), SIZE_MODES[4]: (183.0, 100.0)}
+JOURNAL_FONT = "期刊 7 pt"
 FONT_SIZES = {"小": dict(xlabel=10, ylabel=10, cbar=10, ticks=9, legend=7, title=10, suptitle=13),
               "中": dict(xlabel=12, ylabel=12, cbar=12, ticks=10, legend=8, title=11, suptitle=15),
               "大": dict(xlabel=14, ylabel=14, cbar=14, ticks=12, legend=10, title=13, suptitle=18),
-              "特大": dict(xlabel=18, ylabel=18, cbar=16, ticks=15, legend=13, title=16, suptitle=22)}
+              "特大": dict(xlabel=18, ylabel=18, cbar=16, ticks=15, legend=13, title=16, suptitle=22),
+              "期刊 7 pt": dict(xlabel=7, ylabel=7, cbar=6, ticks=6, legend=5.5, title=7, suptitle=8)}
 STYLE_FIELDS = [("xlabel", "X 標籤"), ("ylabel", "Y 標籤"), ("cbar", "色條"), ("ticks", "刻度"),
                 ("legend", "圖例"), ("title", "標題")]
 PANEL_MIN = (380, 300)            # 每個子圖的最小大小（100% 介面），不夠放就出現捲軸
@@ -143,6 +147,11 @@ class FigurePanel(tk.Frame):
         self.hint.pack(fill="x")
         self.n_chip = Chip(head, "")
         self.n_chip.pack(side="right")
+        self._head = head
+        # 結果卡片：Tc、n、μ、ξ… 大字放在圖的上面（窄的時候自動換行）
+        from .widgets import Flow
+        self.card_row = Flow(self, bg=T.CARD, padx=4, pady=3)
+        self._card_items = []
 
         self._build_style_bar()
         vp = Paned(self, orient="vertical", bg=T.CARD)
@@ -221,6 +230,31 @@ class FigurePanel(tk.Frame):
         self.text.tag_configure("error", foreground=T.ERROR)
         self.message("還沒有選資料", "在中間選一個或多個檔案（可以按住 Ctrl / Shift 多選）")
 
+    def set_card(self, items):
+        """結果卡片：[(名稱, 數值, 補充)]；空的 = 收起來。"""
+        items = [tuple(x) + ("",) * (3 - len(x)) for x in (items or [])][:6]
+        if items == self._card_items:
+            return
+        self._card_items = items
+        self.card_row.clear()
+        if not items or self._empty:
+            self.card_row.pack_forget()
+            return
+        a = T.accent(self.key)
+        for name, value, note in items:
+            g = self.card_row.group()
+            g.configure(bg=a["soft"], padx=8, pady=3)
+            tk.Label(g, text=str(name), bg=a["soft"], fg=T.MUTED, font=T.font(8), anchor="w").pack(anchor="w")
+            tk.Label(g, text=str(value), bg=a["soft"], fg=a["text"], font=T.font(13, "bold"), anchor="w").pack(anchor="w")
+            if note:
+                tk.Label(g, text=str(note), bg=a["soft"], fg=T.FAINT, font=T.font(8), anchor="w").pack(anchor="w")
+        if not self.card_row.winfo_manager():
+            self.card_row.pack(fill="x", pady=(4, 0), after=self._head)
+
+    def journal(self):
+        """期刊尺寸模式：回傳 (寬 mm, 高 mm)；不是 → None。"""
+        return JOURNAL.get(self.view.get("size_mode"))
+
     def set_empty(self, empty):
         """還沒有圖（開始卡片顯示時）：收起圖的工具列、「圖標題與樣式」、文字結果，畫面比較乾淨；有圖了再出現。"""
         empty = bool(empty)
@@ -229,6 +263,7 @@ class FigurePanel(tk.Frame):
         self._empty = empty
         try:
             if empty:
+                self.card_row.pack_forget()
                 self.style_head.pack_forget()
                 self.style_bar.pack_forget()
                 self.toolbar.pack_forget()
@@ -280,8 +315,8 @@ class FigurePanel(tk.Frame):
         g = r1.group()
         lab(g, "圖的大小", True, (2, 6))
         self.size_var = tk.StringVar(value=self.view.get("size_mode", SIZE_MODES[0]))
-        ttk.Combobox(g, textvariable=self.size_var, values=SIZE_MODES, state="readonly", width=9).pack(side="left",
-                                                                                                    pady=3)
+        self.size_cb = ttk.Combobox(g, textvariable=self.size_var, values=SIZE_MODES, state="readonly", width=18)
+        self.size_cb.pack(side="left", pady=3)
         self.w_var = tk.StringVar(value=str(self.view.get("fig_w", 1100)))
         self.h_var = tk.StringVar(value=str(self.view.get("fig_h", 650)))
         g = r1.group()
@@ -292,10 +327,13 @@ class FigurePanel(tk.Frame):
         eh = ttk.Entry(g, textvariable=self.h_var, width=6)
         eh.pack(side="left")
         tk.Label(g, text="px", bg=T.SUBTLE, fg=T.FAINT, font=T.font(9)).pack(side="left", padx=(2, 0))
+        self._size_entries = (ew, eh)
+        self.journal_lab = tk.Label(r1.group(), text="", bg=T.SUBTLE, fg=T.accent(self.key)["text"], font=T.font(9))
+        self.journal_lab.pack(side="left", pady=3)
         g = r1.group()
         lab(g, "字體一鍵設定")
         self.font_var = tk.StringVar(value=self.view.get("font", "中"))
-        fc = ttk.Combobox(g, textvariable=self.font_var, values=list(FONT_SIZES), state="readonly", width=4)
+        fc = ttk.Combobox(g, textvariable=self.font_var, values=list(FONT_SIZES), state="readonly", width=9)
         fc.pack(side="left", pady=3)
         fc.bind("<<ComboboxSelected>>", lambda e: self._preset())
         g = r1.group()
@@ -324,6 +362,7 @@ class FigurePanel(tk.Frame):
             e.bind("<Return>", lambda ev: self._style_changed())
             e.bind("<FocusOut>", lambda ev: self._style_changed())
         self.sync_style_open()
+        self._sync_journal_lab()
 
     def toggle_style(self):
         self.view["style_open"] = not self.view.get("style_open", False)
@@ -469,12 +508,28 @@ class FigurePanel(tk.Frame):
             except ValueError:
                 sizes[k] = self.view.get(k, FONT_SIZES["中"][k])
         sizes["suptitle_bold"] = bool(self.bold_var.get())
-        new = dict(size_mode=self.size_var.get(), fig_w=w, fig_h=h, grid=bool(self.grid_var.get()),
+        mode = self.size_var.get()
+        if mode in JOURNAL and self.view.get("size_mode") not in JOURNAL and self.font_var.get() != JOURNAL_FONT:
+            self.font_var.set(JOURNAL_FONT)                # 換成期刊尺寸：字體跟著換成 7 pt（還是可以自己改）
+            self.view["size_mode"] = mode
+            self._sync_journal_lab()
+            return self._preset()
+        new = dict(size_mode=mode, fig_w=w, fig_h=h, grid=bool(self.grid_var.get()),
                    font=self.font_var.get(), **sizes)
+        self._sync_journal_lab()
         if all(self.view.get(k) == v for k, v in new.items()):
             return
         self.view.update(new)
         self.on_view_change()
+
+    def _sync_journal_lab(self):
+        mm = JOURNAL.get(self.size_var.get())
+        try:
+            self.journal_lab.configure(text=f"存圖就是 {mm[0]:g} × {mm[1]:g} mm（字 pt 照實際大小）" if mm else "")
+            for e in self._size_entries:
+                e.state(["disabled"] if mm else ["!disabled"])
+        except (tk.TclError, AttributeError):
+            pass
 
     def sync_view(self):
         """另一台機台改了圖的設定 → 這頁跟著更新（不觸發重畫）。"""
@@ -495,6 +550,7 @@ class FigurePanel(tk.Frame):
             if bool(self.bold_var.get()) != bool(self.view.get("suptitle_bold", True)):
                 self.bold_var.set(bool(self.view.get("suptitle_bold", True)))
             self.sync_title()
+            self._sync_journal_lab()
         finally:
             self._syncing = False
 
@@ -562,9 +618,14 @@ class FigurePanel(tk.Frame):
 
     # ------------------------------------------------------------------ 版面
     def fixed(self):
-        return self.view.get("size_mode") == SIZE_MODES[1]
+        return self.view.get("size_mode") == SIZE_MODES[1] or self.journal() is not None
 
     def compute_need(self):
+        mm = self.journal()
+        if mm:                                          # 實際尺寸：英寸 × 圖的 dpi（存圖時英寸不變，pt 就是印出來的大小）
+            dpi = float(self.fig.dpi)
+            self.need = (int(round(mm[0] / 25.4 * dpi)), int(round(mm[1] / 25.4 * dpi)))
+            return
         if self.fixed():
             self.need = (T.px(self.view.get("fig_w", 1100)), T.px(self.view.get("fig_h", 650)))
             return

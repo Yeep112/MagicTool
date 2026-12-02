@@ -108,9 +108,11 @@ def test_search_index_and_new():
     assert res and all("厚度" in (e[0] + e[1] + e[2]) for e in res)
     assert GB.search(idx, "大照片")[0][0] == "大照片（投影用）"
     assert GB.search(idx, "自動框")[0][0] == "自動框"
+    from magic.core.registry import load_analyses
+    names = {(k, a.name) for k, v in load_analyses().items() for a in v}
     for ver, items in G.NEW.items():
-        for scope, label, desc in items:
-            assert desc and G.lookup(label, [scope])[0], (ver, label)
+        for scope, label, desc in items:                     # 按鈕（有說明）或分析功能的名稱
+            assert desc and (G.lookup(label, [scope])[0] or (scope, label) in names), (ver, label)
 
 
 def test_new_items(monkeypatch):

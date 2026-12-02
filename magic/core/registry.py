@@ -152,6 +152,7 @@ class Result:
     title: str = ""
     hint: str = ""                                  # 操作提示（顯示在圖的上方）
     warnings: list = field(default_factory=list)
+    card: list = field(default_factory=list)       # 重要結果的大字卡片：[(名稱, 數值文字, 補充)]，顯示在圖的上方
 
 
 @dataclass

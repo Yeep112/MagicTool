@@ -266,6 +266,83 @@ def check_readers(paths):
     return "QD / Raman / 編碼"
 
 
+V0170 = {"R–H：磁阻與 Hall", "Hc2(T) 相圖與 GL 擬合", "BKT 轉變（2D 超導）", "扣基板背景", "超導體積分率（ZFC / FC）",
+         "Curie–Weiss 擬合", "應變 / 摻雜分解（ωG–ω2D）", "管制圖（製程穩定度）", "反推蝕刻時間"}
+
+
+def _check_v0170(paths):
+    """v0.17 新分析：用合成資料（正確答案在 TRUTH）比對數值。"""
+    import numpy as np
+    from .core.magnet import demag_prism
+    from .runner import run
+    from .testdata import TRUTH
+    # R–H：對稱化後 n、μ（混進來的 Rxx / Rxy 要被去掉）；有磁滯的分開處理也要一樣
+    for br in ("全部一起（沒有磁滯）", "上升 / 下降支分開"):
+        _, res = run("PPMS", "R–H：磁阻與 Hall", [paths["ppms_hall"]], w_um=TRUTH["hall_W"], l_um=TRUTH["hall_L"],
+                     branch=br)
+        row = res.tables["RH"].iloc[0]
+        assert abs(row["n (cm⁻²)"] / TRUTH["hall_n"] - 1) < 0.02, f"Hall n = {row['n (cm⁻²)']:.3g}（{br}）"
+        assert abs(row["μ (cm²/Vs)"] / TRUTH["hall_mu"] - 1) < 0.03, f"μ = {row['μ (cm²/Vs)']:.4g}（{br}）"
+        assert row["類型"] == "電洞", row["類型"]
+    _, res = run("PPMS", "R–H：磁阻與 Hall", [paths["ppms_hall"]], geom="片電阻 R□（填寬、長）")
+    assert any("寬" in w for w in res.warnings), "片電阻沒有填寬、長要提醒"
+    # Hc2：ξ(0)、Tc
+    _, res = run("PPMS", "Hc2(T) 相圖與 GL 擬合", [paths["ppms_hc2"]])
+    _near(res.summary["xi_nm"], TRUTH["hc2_xi"], 0.3, "GL ξ(0)")
+    _near(res.summary["Tc"], TRUTH["hc2_Tc"], 0.05, "Hc2 外插 Tc")
+    assert len(res.summary["points"]) >= 4
+    # BKT：R–T（Halperin–Nelson 直線法）、I–V（α = 3）
+    _, res = run("PPMS", "BKT 轉變（2D 超導）", [paths["ppms_bkt_rt"]])
+    _near(res.summary["rows"][0]["T_BKT 直線法 (K)"], TRUTH["bkt_T"], 0.05, "BKT（R–T 直線法）")
+    _, res = run("PPMS", "BKT 轉變（2D 超導）", [paths["ppms_bkt_iv"]], source="I–V（V ∝ I^α）")
+    ts = [r for r in res.card if r[0] == "T_BKT"]
+    assert ts, res.text
+    _near(float(ts[0][1].split()[0]), TRUTH["bkt_T"], 0.03, "BKT（I–V α = 3）")
+    # R–T 換算片電阻：Tc 不變、數值乘上 W/L
+    _, res = run("PPMS", "R–T 與 Tc", [paths["ppms"]], T_range="2, 12", geom="片電阻 R□（填寬、長）", w_um=2.0, l_um=6.0)
+    _near(res.tables["Tc"].iloc[0, 2], TRUTH["ppms_Tc_cool"], TOL["Tc"], "片電阻的 Tc")
+    assert res.card, "R–T 要有結果卡片"
+    # SQUID：檔頭質量換算（emu/g）
+    _, res = run("SQUID", "M–T 與 Tc", [paths["squid_mt"]], norm="emu/g（除以質量）")
+    assert any("12.3 mg" in w for w in res.warnings), res.warnings
+    # 扣基板背景 → Tc 回來
+    _, res = run("SQUID", "扣基板背景", [paths["squid_flake"], paths["squid_bg"]])
+    tcs = [v for v in res.summary["Tc"].values() if np.isfinite(v)]
+    assert tcs, res.text
+    _near(tcs[0], TRUTH["squid_Tc"], 0.05, "扣背景後的 Tc")
+    # 退磁因子：立方體 = 1/3、三軸加總 = 1；分率公式
+    _near(demag_prism(1, 1, 1), 1 / 3, 1e-9, "立方體退磁因子")
+    _near(demag_prism(2, 1, 0.5) + demag_prism(1, 0.5, 2) + demag_prism(0.5, 2, 1), 1.0, 1e-9, "退磁因子加總")
+    _, res = run("SQUID", "超導體積分率（ZFC / FC）", [paths["squid_mt"]], a_mm=1.0, b_mm=1.0, c_mm=1.0)
+    zfc = [r for r in res.summary["rows"] if "ZFC" in r["段落"]][0]
+    expect = -4 * np.pi * zfc["M (emu)"] / (1e-3 * zfc["H (Oe)"]) * (2 / 3) * 100
+    _near(zfc["分率 (%)"], expect, 1e-6, "超導體積分率")
+    # Curie–Weiss：基板的 Curie 尾巴 C、χ0
+    _, res = run("SQUID", "Curie–Weiss 擬合", [paths["squid_bg"]])
+    row = res.summary["rows"][0]
+    assert abs(row["C (emu·K/Oe)"] / TRUTH["si_curie"] - 1) < 0.15, row
+    assert abs(row["χ0 (emu/Oe)"] / TRUTH["si_chi"] - 1) < 0.05, row
+    # Raman：應變 / 摻雜分解（構造一個已知的點）、Voigt、Si 校正
+    from .raman.strain_doping import decompose
+    eps, n = decompose(1581.6 - 69.1 * 0.2 + 1.04 * 3, 2676.9 - 69.1 * 2.2 * 0.2 + 1.04 * 0.7 * 3, (1581.6, 2676.9))
+    _near(float(eps), 0.2, 1e-9, "應變分解")
+    _near(float(n), 3.0, 1e-9, "摻雜分解")
+    _, res = run("Raman", "應變 / 摻雜分解（ωG–ω2D）", [paths["raman_mono"], paths["raman_hybrid"]])
+    assert len(res.summary["rows"]) == 2
+    _, res = run("Raman", "石墨烯 G / 2D 峰", [paths["raman_mono"]], profile="Voigt（pseudo-Voigt）")
+    _near(list(res.summary.values())[0]["2D_pos"], TRUTH["raman_2D"], TOL["peak"], "Voigt 2D 位置")
+    assert any(c[0].endswith("層數參考") for c in res.card), res.card
+    # 蝕刻：反推時間（2 µm 線寬：蝕刻率、延遲）、管制圖
+    _, res = run("Etching", "反推蝕刻時間", [paths["etching"]], depth=20.0)
+    wide = [r for r in res.summary["rows"] if r["配方"].endswith("2000 nm") and "ICP" in r["配方"]][0]
+    _near(wide["r (nm/s)"], TRUTH["etch_r_inf"], 0.03, "反推：蝕刻率")
+    _near(wide["t0 (s)"], TRUTH["etch_delay"], 0.5, "反推：延遲")
+    _near(wide["建議時間 (s)"], 20 / wide["r (nm/s)"] + wide["t0 (s)"], 1e-9, "反推：時間")
+    _, res = run("Etching", "管制圖（製程穩定度）", [paths["etching"]], min_n=3)
+    assert "flagged" in res.summary
+    return f"Hall n {TRUTH['hall_n']:.0e}、ξ {TRUTH['hc2_xi']:g} nm、T_BKT {TRUTH['bkt_T']:g} K"
+
+
 def check_analyses(paths):
     from .runner import run
     from .testdata import TRUTH
@@ -321,6 +398,9 @@ def check_analyses(paths):
     _, res = run("Etching", "線寬比較", [paths["etching"]])
     t = res.tables["linewidth"]
     assert t["配方"].nunique() == 2 and not t["含蝕穿（下限）"].any(), t
+    # v0.17：R–H（Hall、MR、遷移率）、Hc2(T) + GL、BKT、SQUID 換算 / 背景 / 分率 / Curie–Weiss、Raman 應變 / 摻雜、蝕刻
+    if "ppms_hall" in paths:
+        out.append(_check_v0170(paths))
     # 其他功能：能算、能畫
     others = [("PPMS", "曲線檢視", [paths["ppms"], paths["ppms2"]], {}),
               ("PPMS", "多樣品 R–T 比較", [paths["ppms"], paths["ppms2"]], {}),
@@ -338,7 +418,7 @@ def check_analyses(paths):
         assert fig.axes, f"{inst}「{name}」沒有畫出任何圖"
     from .core.registry import load_analyses
     n_all = sum(len(v) for v in load_analyses().values())
-    tested = {"R–T 與 Tc", "M–T 與 Tc", "M–H 迴線", "石墨烯 G / 2D 峰", "多時間線性擬合"} | {o[1] for o in others}
+    tested = {"R–T 與 Tc", "M–T 與 Tc", "M–H 迴線", "石墨烯 G / 2D 峰", "多時間線性擬合"} | {o[1] for o in others} | V0170
     missing = [f"{k}:{a.name}" for k, v in load_analyses().items() for a in v if a.name not in tested]
     if missing:
         raise AssertionError(f"這些功能還沒有測試：{missing}")
@@ -1173,6 +1253,7 @@ def run_gui(rep, timeout=90):
         _gui_v0140(app, root, pump)
         _gui_ai_link(app, root, pump)
         _gui_notes(app, root, pump)
+        _gui_v0170(app, root, pump)
         _gui_warm(app, root, pump)
         _gui_hidpi(app, root, pump)
         _gui_cjk_wrap(app, root, pump)
@@ -3095,6 +3176,234 @@ def _gui_notes(app, root, pump):
     assert dlg.close(confirm=False)
     _upd(root)
     assert not app._notes_dlgs, "關掉的筆記視窗要從清單拿掉"
+
+
+def _gui_v0170(app, root, pump):
+    """v0.17.0：期刊尺寸的圖（存實際大小）、結果卡片；AFM 色盤、PSD / 3D、論文用圖、整批；
+    Flake 用 OM 顏色估厚度、設計規則檢查（匯出前）；樣品 QR 標籤、看板、進階搜尋、相關量測檔。"""
+    import numpy as np
+    from tkinter import messagebox as _mb
+    from PIL import Image
+    from .gui import figure_panel as FP
+    from .gui import page as PG
+    from .layout import om_thickness as OM
+    from .testdata import afm_flake, flake_scene
+    tmp = tempfile.mkdtemp(prefix="magic_v0170_")
+
+    def plot_with(page, name, want):
+        page.features.select(name)
+        _upd(root)
+        kids = page.data.tree.get_children()
+        pick = [i for i in kids if want(page.data.tree.set(i, "name").lower())]
+        assert pick, f"{page.key}「{name}」找不到要用的範例檔"
+        page.data.tree.selection_set(pick)
+        pump(lambda: page.busy is None, 15)
+        g0 = page.gen
+        page.plot()
+        assert pump(lambda: page.gen > g0 and page.busy is None and page.last is not None
+                    and page.last["analysis"].name == name, 30), f"{page.key}「{name}」沒有畫完"
+        _upd(root)
+        return page.last["result"]
+
+    # ---- 結果卡片：R–H 算出 n；卡片在圖上面、看得到
+    app.segment.select("PPMS")
+    _upd(root)
+    pp = app.pages["PPMS"]
+    res = plot_with(pp, "R–H：磁阻與 Hall", lambda n: "xhall" in n)
+    assert res.card and res.card[0][0] == "n", res.card
+    assert pp.right.card_row.winfo_manager() and pp.right._card_items, "結果卡片沒有出現"
+    txt = "\n".join(_texts(pp.right.card_row))
+    assert "5.00×10¹²" in txt, txt
+    _LAYOUT_EXTRA.extend(_layout_audit(pp.right.card_row, "PPMS 結果卡片"))
+    res = plot_with(pp, "R–T 與 Tc", lambda n: not any(k in n for k in ("xhall", "xhc2", "xbkt")))
+    assert pp.right._card_items, "R–T 與 Tc 也要有結果卡片"
+    # ---- 期刊尺寸：圖的大小 = mm / 25.4 × dpi；字自動換成 7 pt；存圖 600 dpi 不裁邊
+    rp = pp.right
+    mode0, font0 = rp.size_var.get(), rp.font_var.get()
+    open0 = bool(rp.view.get("style_open", False))
+    if not open0:
+        rp.toggle_style()
+    _upd(root)
+    try:
+        rp.size_var.set(FP.SIZE_MODES[2])
+        assert pump(lambda: rp.font_var.get() == FP.JOURNAL_FONT, 5), "換成期刊尺寸：字體要自動換成 7 pt"
+        assert pump(lambda: pp._plot_job is None and pp.busy is None, 20)
+        _upd(root)
+        rp.compute_need()
+        want = int(round(89 / 25.4 * rp.fig.dpi))
+        assert abs(rp.need[0] - want) <= 1, (rp.need, want)
+        assert "89" in rp.journal_lab.cget("text") and "disabled" in rp._size_entries[0].state()
+        assert pump(lambda: abs(rp.fig.get_size_inches()[0] * 25.4 - 89) < 0.6, 10), \
+            f"期刊單欄：圖寬 {rp.fig.get_size_inches()[0] * 25.4:.1f} mm（應該是 89）"
+        _LAYOUT_EXTRA.extend(_layout_audit(rp.style_bar, "PPMS 圖的樣式（期刊尺寸）"))
+        out = os.path.join(tmp, "journal.png")
+        saved = PG.filedialog.asksaveasfilename
+        PG.filedialog.asksaveasfilename = lambda *a, **k: out
+        try:
+            pp.save_figure()
+        finally:
+            PG.filedialog.asksaveasfilename = saved
+        w_px = Image.open(out).size[0]
+        dpi = max(600, int(app.settings.get("dpi", 200)))
+        assert abs(w_px - 89 / 25.4 * dpi) <= 3, f"期刊單欄存出來 {w_px} px（應該是 {89 / 25.4 * dpi:.0f}）"
+    finally:
+        rp.size_var.set(mode0)
+        rp.font_var.set(font0)
+        rp._preset()
+        if not open0 and rp.view.get("style_open", False):
+            rp.toggle_style()
+        pump(lambda: pp._plot_job is None and pp.busy is None, 20)
+        _upd(root)
+
+    # ---- AFM：色盤、PSD / 自相關、3D、論文用圖、整批粗糙度
+    p = afm_flake(os.path.join(tmp, "afm"))
+    app.segment.select("AFM")
+    _upd(root)
+    ap = app.pages["AFM"]
+    ap.set_folder(os.path.dirname(p), select=p)
+    assert pump(lambda: ap.img is not None and ap.z is not None, 20), "AFM 檔沒有打開"
+    cm0 = ap.cmap_var.get()
+    ap.cmap_var.set("viridis")
+    ap._cmap_changed()
+    assert ap.st["cmap"] == "viridis" and ap.ax_img.images and ap.ax_img.images[0].get_cmap().name == "viridis"
+    if ap.meas_var.get() != "line":
+        ap.meas_var.set("line")
+        ap._meas_changed()
+    pump(lambda: "層 hBN" in ap.res_small.cget("text") and "台階函數擬合" in ap.res_small.cget("text"), 10)
+    rtxt = ap.res_small.cget("text")
+    assert "層 hBN" in rtxt and "台階函數擬合" in rtxt, f"line profile 的結果要有層數換算、台階函數擬合：{rtxt}"
+    w = ap.open_psd()
+    assert w is not None and np.isfinite(w.result["corr_um"]), "PSD / 自相關沒有算出相關長度"
+    _audit_window(w, "AFM：PSD / 自相關", root)
+    w.destroy()
+    t0 = time.perf_counter()
+    w = ap.open_3d()
+    _upd(root)
+    w.canvas.draw()
+    assert (time.perf_counter() - t0) < 4 * perf_factor(), "3D 視窗開太久"
+    _audit_window(w, "AFM：3D", root)
+    w.zvar.set("5")
+    w.draw()
+    w.destroy()
+    got = {}
+    path = ap.export_paper(folder=tmp, on_done=lambda r: got.update(paper=r))
+    assert path and pump(lambda: "paper" in got, 30), "論文用圖沒有存好"
+    assert got["paper"] == path and os.path.exists(path[:-4] + ".pdf")
+    wp = Image.open(path).size[0]
+    assert abs(wp - 89 / 25.4 * 600) <= 4, f"論文用圖寬 {wp} px（單欄 89 mm、600 dpi 應該是 2102）"
+    out = ap.run_batch(on_done=lambda recs, o: got.update(batch=(recs, o)))
+    assert out and pump(lambda: "batch" in got, 60), "整批粗糙度沒有做完"
+    recs, o = got["batch"]
+    assert o == out and os.path.isfile(os.path.join(out, "summary.csv")) and len(recs) == len(ap.files), recs
+    assert any(r.get("Sq") for r in recs), recs
+    ap.cmap_var.set(cm0)
+    ap._cmap_changed()
+
+    # ---- Flake：OM 顏色估厚度（校正點）、設計規則檢查、匯出前檢查
+    sc = flake_scene(os.path.join(tmp, "scene"))
+    app.segment.select("Flake")
+    _upd(root)
+    fp = app.pages["Flake"]
+    fp.new_design(ask=False)
+    fp.load_template(sc["template"])
+    fp.set_sample_pos(6000.0, 4000.0)
+    fp.show_step(1)
+    assert fp.add_photo(sc["photo"]) is not None
+    for i, (px, um) in enumerate(sc["markers"][:4]):
+        fp.set_point(i, px, um)
+    assert fp.solve_alignment() is not None
+    fp.show_step(2)
+    fp.mat_var.set("graphene")
+    fp.role_var.set(pg_roles()["target"])
+    f = fp.wand_at(*sc["flake_center"])
+    assert f is not None
+    _upd(root)
+    assert fp.om_btn.winfo_ismapped(), "「🎨 估厚度」要在描 flake 那一步看得到"
+    got = {}
+    assert fp.om_estimate(done=lambda r: got.update(e0=r))
+    assert pump(lambda: "e0" in got, 20) and got["e0"]["ok"], got
+    assert not got["e0"]["est"]["ok"] and "不到 2 個" in fp.om_lab.cget("text"), fp.om_lab.cget("text")
+    assert fp.om_add_point(t_nm=1.0, done=lambda r: got.update(a1=r))
+    assert pump(lambda: "a1" in got, 20) and got["a1"]["ok"] and got["a1"]["n"] == 1, got.get("a1")
+    d = OM.load()
+    c = np.asarray(got["a1"]["C"], float)
+    OM.add_point(d, got["a1"]["material"], 10.0, list(c * 3 + 0.05), source="selftest")
+    OM.save(d)
+    assert fp.om_estimate(done=lambda r: got.update(e1=r))
+    assert pump(lambda: "e1" in got, 20) and got["e1"]["est"]["ok"], got.get("e1")
+    assert abs(got["e1"]["est"]["t_nm"] - 1.0) < 0.5, got["e1"]["est"]
+    assert "nm" in fp.om_lab.cget("text")
+    _LAYOUT_EXTRA.extend(_layout_audit(fp.panels[2], "Flake 描 flake（估厚度）"))
+    fp.show_step(3)
+    fp.add_array(n=2, w=0.15, s=3.0, angle=0.0)
+    fp.show_step(4)
+    _upd(root)
+    assert fp.drc_btn.winfo_ismapped(), "「🔍 檢查」要在匯出那一步看得到"
+    issues, dlg = fp.run_drc()
+    assert any(r["kind"] == "線寬" for r in issues), issues
+    assert "線寬" in fp.drc_lab.cget("text") or "錯誤" in fp.drc_lab.cget("text"), fp.drc_lab.cget("text")
+    _audit_window(dlg, "Flake：設計規則檢查", root)
+    dlg.answer(None)
+    _upd(root)
+    out = os.path.join(tmp, "flake_export")
+    fp.base_var.set("v0170_selftest")
+    dlg = fp.export_checked(out)
+    assert dlg is not None and dlg.winfo_exists(), "有問題時匯出前要先問"
+    _audit_window(dlg, "Flake：匯出前的設計規則檢查", root)
+    dlg.answer(False)
+    _upd(root)
+    assert not os.path.exists(os.path.join(out, "v0170_selftest.dxf")), "選「先不要匯出」就不能匯出"
+    dlg = fp.export_checked(out)
+    dlg.answer(True)
+    assert pump(lambda: os.path.exists(os.path.join(out, "v0170_selftest.dxf")), 20), "選「還是要匯出」要匯出"
+    fp.dirty = False
+
+    # ---- 樣品：進階搜尋、QR 標籤、看板、相關量測檔
+    sp = app.page("Samples")
+    app.segment.select("Samples")
+    _upd(root)
+    if sp.lib is None or not sp.lib.samples:
+        from .testdata import write_samples
+        ps = write_samples(tempfile.mkdtemp(prefix="magic_fab_"))
+        sp.save_cfg(root=ps["root"], sheet="", user="tester")
+        assert pump(lambda: not sp.scanning and sp.lib is not None, 20)
+    n_all = len(sp._filtered())
+    sp.filter_var.set("狀態:擱置")
+    _upd(root)
+    assert len(sp._filtered()) < n_all, "「狀態:擱置」沒有篩掉別的"
+    sp.filter_var.set("")
+    _upd(root)
+    s0 = next(s for s in sp.lib.samples if s["label"] == "901")
+    rel = os.path.join(tmp, "PPMS_data")
+    os.makedirs(rel)
+    for n in ("901_RT_2K.dat", "9010_RT.dat"):
+        with open(os.path.join(rel, n), "w", encoding="utf-8") as fh:
+            fh.write("x")
+    kb = sp.open_kanban()
+    _upd(root)
+    _audit_window(kb, "樣品看板", root)
+    assert s0["key"] in kb.cards, "看板上要有每一顆樣品"
+    folders0 = dict(app.settings.get("folders") or {})
+    app.settings["folders"] = dict(folders0, selftest=rel)
+    try:
+        sp.step_id = None
+        sp.related = None
+        kb.pick(s0)                                           # 看板點一張卡片 = 在樣品頁選那顆
+        kb.destroy()
+        _upd(root)
+        assert sp.sample is not None and sp.sample["key"] == s0["key"], "看板點卡片沒有選到那顆樣品"
+        assert pump(lambda: sp.related is not None, 20), "相關量測檔沒有找完"
+        names = [os.path.basename(x) for _, x in sp.related]
+        assert "901_RT_2K.dat" in names and "9010_RT.dat" not in names, names
+        txt = "\n".join(_texts(sp.body))
+        assert "相關量測檔" in txt and "901_RT_2K.dat" in txt
+    finally:
+        app.settings["folders"] = folders0
+    assert "disabled" not in sp.qr_btn.state(), "選了樣品：「🏷 QR 標籤」要可以按"
+    got = {}
+    path = sp.make_labels("selected", os.path.join(tmp, "labels.pdf"), on_done=lambda r: got.update(lab=r))
+    assert pump(lambda: "lab" in got, 30) and got["lab"] == path and os.path.getsize(path) > 2000, got
+    shutil.rmtree(tmp, ignore_errors=True)
 
 
 def _gui_warm(app, root, pump):
@@ -5307,9 +5616,19 @@ def _gui_values(key, name, res):
 def _wanted(key, a, name):
     n = name.lower()
     if key == "SQUID":
+        if a.name == "扣基板背景":
+            return "flake_on_si" in n or "substrate_bg" in n
+        if a.name == "Curie–Weiss 擬合":
+            return "substrate_bg" in n
         return "mh" in n if "M–H" in a.name else "mt" in n
     if key == "PPMS":
-        return True
+        if a.name.startswith("R–H"):
+            return "hall" in n
+        if a.name.startswith("Hc2"):
+            return "hc2" in n
+        if a.name.startswith("BKT"):
+            return "bkt_rt" in n
+        return not any(k in n for k in ("xhall", "xhc2", "xbkt"))
     if key == "Raman":
         return "hbn" in n or "mono" in n if a.group == "參數萃取" else True
     return True

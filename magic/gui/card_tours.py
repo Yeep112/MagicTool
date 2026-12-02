@@ -64,6 +64,37 @@ def _to_page(key):
     return before
 
 
+def _style_open(p):
+    """打開圖的樣式列（圖的大小、字體在裡面）。"""
+    try:
+        if not p.right.view.get("style_open", False):
+            p.right.toggle_style()
+    except Exception:
+        pass
+
+
+def _pick(name):
+    """「做完了沒」：左邊選了這個分析；「先做什麼」：幫你選好。"""
+    def done(p, a):
+        return getattr(getattr(p, "current", None), "name", None) == name
+
+    def before(p):
+        try:
+            if getattr(getattr(p, "current", None), "name", None) != name:
+                p.features.select(name)
+        except Exception:
+            pass
+    return done, before
+
+
+def _analysis_steps(name, hint, param_hint, params_target="@p_scroll"):
+    done, before = _pick(name)
+    return [_step(name, hint, [f"@features.cards.{name}.frame", "@features"], done=done),
+            _step("參數", param_hint, [params_target], before=before),
+            _step("看結果", "圖上面的結果卡片是最重要的幾個數字；下面的結果文字有細節、警告", ["@right.card_row", "@right.canvas_w"],
+                  before=before)]
+
+
 # ---------------------------------------------------------------------------------------------- 每一頁都有的
 def _hint_card(key):
     return [
@@ -112,6 +143,10 @@ def _meas_tours(key):
                        _step("重新讀", "別人剛新增紀錄：按「↻」重新讀一次", ["↻"])],
             "看趨勢": [_step("左邊選分析", "蝕刻速率趨勢、多時間線性擬合、條件比較（平均 ± 標準差）", ["@features"]),
                        _step("出圖", "選好按「▶ 繪圖」（勾了自動重畫就會自己畫）", ["▶ 繪圖"], done=_click(key, "▶ 繪圖"))],
+            "管制圖": _analysis_steps("管制圖（製程穩定度）", "左邊選「管制圖（製程穩定度）」，紀錄表選同一個配方的紀錄",
+                                      "用前幾筆當基準算 ±3σ、每組至少幾筆"),
+            "反推蝕刻時間": _analysis_steps("反推蝕刻時間", "左邊選「反推蝕刻時間」，紀錄表選同一個配方的紀錄",
+                                            "目標深度 (nm)、只用最近幾筆、起始延遲 t₀（空白 = 自動）"),
         }
     out = {
         "📂 可以讀的檔案": _file_steps([(file_kind, ["選資料夾"], None), (file_kind, ["選檔案"], None)]),
@@ -137,7 +172,67 @@ def _meas_tours(key):
     }
     if key in ("PPMS", "SQUID"):
         out["量測中即時看"] = [_step("📡 即時更新", "勾起來：選的 .dat 檔有新的資料就自動重畫（每 4 秒看一次）", ["@live_chk"])]
+    out["期刊尺寸、結果卡片"] = [
+        _step("🎨 圖標題與樣式", "打開圖的樣式列（圖的大小、字體在這裡）", ["@right.style_btn"]),
+        _step("圖的大小", "選「期刊單欄 89 mm」「1.5 欄 120 mm」「雙欄 183 mm」：字自動換成 7 pt，存圖就是實際大小",
+              ["@right.size_cb"], done=lambda p, a: p.right.journal() is not None, before=_style_open),
+        _step("結果卡片", "圖上面列出這次最重要的幾個數字（畫好圖才會出現）", ["@right.card_row", "@right.canvas_w"])]
+    out.update(_extra_meas(key))
     return out
+
+
+def _geom_set(p, a):
+    try:
+        return p.panel().values().get("geom", "電阻 R") != "電阻 R"
+    except Exception:
+        return False
+
+
+def _extra_meas(key):
+    """0.17 的分析：每一張卡片 = 選那個分析 → 參數 → 看結果。"""
+    if key == "PPMS":
+        return {
+            "R–H：磁阻與 Hall": _analysis_steps("R–H：磁阻與 Hall", "左邊選「R–H：磁阻與 Hall」（來回掃的 R–H 檔）",
+                                                 "選 Rxx、Rxy 欄位；有磁滯選「上升 / 下降支分開」；填寬 W、長 L 算遷移率"),
+            "Hc2 相圖、GL 擬合": _analysis_steps("Hc2(T) 相圖與 GL 擬合", "左邊選「Hc2(T) 相圖與 GL 擬合」，選好幾條不同磁場的 R–T",
+                                                  "資料是 R–T 或 R–H、判斷標準 50 / 90 / 10% Rn、磁場方向（垂直 / 平行）"),
+            "BKT 轉變": _analysis_steps("BKT 轉變（2D 超導）", "左邊選「BKT 轉變（2D 超導）」",
+                                        "用 R–T（Halperin–Nelson）或 I–V（V ∝ I^α）；R–T 的擬合範圍用 R/Rn 設"),
+            "片電阻、電阻率": [_step("R–T 與 Tc", "左邊選「R–T 與 Tc」（R–H 也有一樣的設定）",
+                                     ["@features.cards.R–T 與 Tc.frame", "@features"], done=_pick("R–T 與 Tc")[0]),
+                               _step("幾何", "「幾何」選片電阻 R□ 或電阻率 ρ，下面填寬、長（電阻率再填厚度）", ["@p_scroll"],
+                                     before=_pick("R–T 與 Tc")[1], done=_geom_set)],
+        }
+    if key == "SQUID":
+        return {
+            "換算 emu/g、χ": [_step("M–T 與 Tc", "左邊選「M–T 與 Tc」（M–H 迴線也有一樣的設定）",
+                                    ["@features.cards.M–T 與 Tc.frame", "@features"], done=_pick("M–T 與 Tc")[0]),
+                              _step("換算", "「換算」選 emu/g、emu/cm³ 或 χ；質量自動讀檔頭，沒有就填質量 (mg)", ["@p_scroll"],
+                                    before=_pick("M–T 與 Tc")[1])],
+            "扣基板背景": _analysis_steps("扣基板背景", "左邊選「扣基板背景」，樣品和基板兩個檔一起選（按住 Ctrl）",
+                                          "背景檔名的關鍵字（預設 bg、substrate、基板）、背景要不要縮放、扣完要不要找 Tc"),
+            "超導體積分率": _analysis_steps("超導體積分率（ZFC / FC）", "左邊選「超導體積分率（ZFC / FC）」",
+                                            "樣品形狀、長 × 寬 × 高（mm，磁場沿著高）；退磁因子 N 自動算"),
+            "Curie–Weiss 擬合": _analysis_steps("Curie–Weiss 擬合", "左邊選「Curie–Weiss 擬合」",
+                                                "擬合的溫度範圍（避開低溫的磁有序）、要不要加 χ0、莫耳質量"),
+        }
+    if key == "Raman":
+        return {
+            "前處理：校正、去宇宙射線": [
+                _step("石墨烯 G / 2D 峰", "左邊選「石墨烯 G / 2D 峰」（找峰、背景扣除也有一樣的設定）",
+                      ["@features.cards.石墨烯 G / 2D 峰.frame", "@features"], done=_pick("石墨烯 G / 2D 峰")[0]),
+                _step("前處理", "勾「自動去除宇宙射線」「用 Si 520.7 cm⁻¹ 校正位移」", ["@p_scroll"],
+                      before=_pick("石墨烯 G / 2D 峰")[1])],
+            "應變 / 摻雜分解": _analysis_steps("應變 / 摻雜分解（ωG–ω2D）", "左邊選「應變 / 摻雜分解（ωG–ω2D）」，選好幾條光譜",
+                                               "雷射波長（原點自動換算）；係數在進階設定可以改"),
+            "Voigt、層數參考": [
+                _step("石墨烯 G / 2D 峰", "左邊選「石墨烯 G / 2D 峰」", ["@features.cards.石墨烯 G / 2D 峰.frame", "@features"],
+                      done=_pick("石墨烯 G / 2D 峰")[0]),
+                _step("峰形", "「峰形」選 Voigt（pseudo-Voigt）", ["@p_scroll"], before=_pick("石墨烯 G / 2D 峰")[1]),
+                _step("層數參考", "結果卡片、結果文字附層數參考（只是參考）", ["@right.card_row", "@right.canvas_w"],
+                      before=_pick("石墨烯 G / 2D 峰")[1])],
+        }
+    return {}
 
 
 # ---------------------------------------------------------------------------------------------- AFM
@@ -205,6 +300,21 @@ def _afm_tours():
                   before=_afm_meas("rough")),
             _step("看結果", "Sq 和顆粒數在最上面；影像上黃色外框 = 顆粒；匯出 CSV 有每個顆粒的面積、高度",
                   ["@res_box"], before=_afm_meas("rough"))],
+        "論文用圖、色盤": [
+            _step("色盤", "afmhot、gray、cividis、viridis…（cividis、viridis 色盲也看得清楚）", ["@cmap_cb"]),
+            _step("📰 論文用圖", "存一張有比例尺、色條、pt 字的影像（600 dpi PNG ＋ PDF）", ["📰 論文用圖"],
+                  done=_click(k, "📰 論文用圖"))],
+        "PSD / 自相關、3D": [
+            _step("📈 PSD / 自相關", "功率譜密度、自相關函數：看表面起伏的特徵長度（另外開一個視窗）", ["📈 PSD / 自相關"],
+                  done=_click(k, "📈 PSD / 自相關")),
+            _step("🧊 3D", "立體看表面，Z 可以放大", ["🧊 3D"], done=_click(k, "🧊 3D"))],
+        "整批粗糙度": [_step("📚 整批粗糙度", "目前資料夾裡的每個檔案都用現在的校正算 Sa、Sq、Sz（背景跑），存成 summary.csv ＋ 縮圖",
+                             ["📚 整批粗糙度"], done=_click(k, "📚 整批粗糙度"))],
+        "層數、台階擬合": [
+            _step("選 Line profile", "量測方法選「Line profile」，拉一條跨過台階的線", ["Line profile"],
+                  done=lambda p, a: p.meas_var.get() == "line"),
+            _step("看結果", "結果多了層數換算（hBN 0.333 nm、石墨烯 0.335 nm 一層）和台階函數擬合的高度", ["@res_box"],
+                  before=_afm_meas("line"))],
         "結果在最上面、復原": [
             _step("結果", "量到的結果固定在最上面，「▾ 全部」看細節", ["@res_box"]),
             _step("校正摘要", "校正平常收起來；點這一行（或「▸ 展開」）看每一步", ["@log_lab"]),
@@ -251,6 +361,16 @@ def _flake_tours():
                            ["🎯 一步一步帶我對位"], done=_click(k, "🎯 一步一步帶我對位"), before=_flake_step(1))],
         "自動暫存": [_step("💾 存檔", "沒存檔時每 15 秒自動暫存；確定沒問題後按「💾 存檔」", ["💾 存檔"], done=_click(k, "💾 存檔")),
                      _step("🕘 最近", "最近開過的設計檔點一下就開", ["@recent_btn"])],
+        "OM 顏色估厚度": [
+            _step("選一片 flake", "在「已經描好的」清單點一片", ["@flake_tree"], before=_flake_step(2)),
+            _step("🎨 估厚度", "比較 flake 和旁邊基板的顏色對比，用校正點估厚度", ["@om_btn"], done=_click(k, "🎨 估厚度"),
+                  before=_flake_step(2)),
+            _step("＋ 加入校正…", "AFM 量過的 flake：按這個填厚度當校正點（同一種材料至少 2 點）", ["＋ 加入校正…"],
+                  before=_flake_step(2))],
+        "設計規則檢查": [
+            _step("最小線寬、間距", "填你們製程做得出來的最小線寬、間距（µm）", ["@drc_btn"], before=_flake_step(4)),
+            _step("🔍 檢查", "找太細、太近（短路）、碰到外面的 flake、超出晶片；按「📤 匯出」時也會自動檢查", ["@drc_btn"],
+                  done=_click(k, "🔍 檢查"), before=_flake_step(4))],
         "匯出": [_step("要輸出的", "flake 輪廓 CSV（給樣品頁）、每種金屬分開、外面的 flake", ["flake 輪廓 CSV（Engauge 格式，給樣品頁）"],
                        before=_flake_step(4)),
                  _step("選資料夾", "預設 = 樣品資料夾裡的 flake_design", ["選資料夾…"], before=_flake_step(4)),
@@ -281,6 +401,16 @@ def _sample_tours():
         "匯出的導覽": [export],
         "大照片（投影用）": [_step("📤 匯出 PPT", "打開匯出視窗，在步驟清單點「大照片」欄（出現 🖼）；打開後會接著帶",
                                    ["📤 匯出 PPT"], done=_click(k, "📤 匯出 PPT"))],
+        "QR 標籤": [_step("🏷 QR 標籤", "選的樣品或清單裡全部，做成 A4 貼紙（PDF / PNG）", ["@qr_btn", "🏷 QR 標籤"],
+                          done=_click(k, "🏷 QR 標籤"))],
+        "看板": [_step("📋 看板", "依狀態分欄看所有樣品；點一張卡片跳到那顆", ["@kanban_btn", "📋 看板"],
+                       done=_click(k, "📋 看板"))],
+        "進階搜尋": [_step("搜尋框", "打 hbn<20、tc>5、有:afm、狀態:量測中…（空白隔開 = 而且）", ["@filter_entry"],
+                           done=lambda p, a: any(ch in (getattr(p, "filter_var", None).get() if getattr(p, "filter_var", None)
+                                                        else "") for ch in "<>:"))],
+        "相關量測檔": [_step("選一顆樣品", "點一顆樣品", ["@tree"], done=lambda p, a: getattr(p, "sample", None) is not None),
+                       _step("相關量測檔", "概覽最下面：各機台資料夾裡檔名有這個編號的檔案；按「在 Magic Tool 開啟」",
+                             ["@body", "@tree"], before=_sample_view("detail"))],
         "Ctrl + 滾輪放大": [_step("🎞 示意圖", "切到示意圖", ["🎞 示意圖（剖面 / 俯視）"]),
                             _step("放大", "按住 Ctrl（Mac 是 ⌘）轉滾輪放大；也可以按「放大剖面」「放大俯視」",
                                   ["放大剖面", "放大俯視"], before=_sample_view("visual"))],

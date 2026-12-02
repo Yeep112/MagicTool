@@ -90,4 +90,13 @@ def raman_graphene(fig, items, p, data=None):
     summary = {r["item"].label: {"ratio_2D_G": r["ratio"],
                                  **{f"{n}_pos": f["pos"] for n, f in r["fits"].items()},
                                  **{f"{n}_fwhm": f["fwhm"] for n, f in r["fits"].items()}} for r in rows}
-    return Result(text=C.text_rows(rows), tables={"peaks": table}, summary=summary, warnings=warns)
+    card = []
+    for r in rows[:2]:
+        pre = f"{r['item'].label[:12]}：" if len(rows) > 1 else ""
+        card.append((pre + "I(2D)/I(G)", C.fmt(r["ratio"], 2), ""))
+        f2 = r["fits"].get("2D")
+        if f2 and f2["ok"]:
+            card.append((pre + "2D FWHM", f"{f2['fwhm']:.1f} cm⁻¹", ""))
+        for mat, tag, why in C.layer_hint(r)[:1]:
+            card.append((pre + "層數參考", tag, mat))
+    return Result(text=C.text_rows(rows), tables={"peaks": table}, summary=summary, warnings=warns, card=card[:6])

@@ -252,6 +252,324 @@ def _notes(c, w, h, a):
         c.create_text(w * .12 + 52, y, text=txt, anchor="w", font=T.font(6), fill="#374151")
 
 
+# ---- 0.17 的小圖 ------------------------------------------------------------------------------
+def _axes(c, w, h, xl="", yl=""):
+    """左下角的座標軸；回傳 (x0, y0, x1, y1) 畫圖的範圍。"""
+    x0, y0, x1, y1 = 26, 10, w - 12, h - 18
+    c.create_line(x0, y1, x1, y1, fill="#6b7280")
+    c.create_line(x0, y1, x0, y0, fill="#6b7280")
+    if xl:
+        c.create_text(x1, y1 + 9, text=xl, anchor="e", font=T.font(7), fill="#6b7280")
+    if yl:
+        c.create_text(x0 - 4, y0, text=yl, anchor="ne", font=T.font(7), fill="#6b7280")
+    return x0, y0, x1, y1
+
+
+def _curve(c, box, f, n=40, **kw):
+    x0, y0, x1, y1 = box
+    pts = []
+    for i in range(n + 1):
+        u = i / n
+        pts += [x0 + u * (x1 - x0), y1 - f(u) * (y1 - y0)]
+    c.create_line(pts, smooth=True, width=kw.pop("width", 2), **kw)
+
+
+def _journal(c, w, h, a):
+    """期刊尺寸：89 / 120 / 183 mm 三種寬度；結果卡片。"""
+    for i, (mm, lab) in enumerate(((89, "單欄 89 mm"), (120, "1.5 欄"), (183, "雙欄 183 mm"))):
+        y = 12 + i * 20
+        ww = (w * .62) * mm / 183
+        c.create_rectangle(12, y, 12 + ww, y + 14, fill="#f8fafc", outline=a)
+        c.create_text(16, y + 7, text=lab, anchor="w", font=T.font(6, "bold"), fill="#111827")
+    c.create_text(12, h - 30, text="字 7 pt、600 dpi、不裁邊", anchor="w", font=T.font(7), fill="#6b7280")
+    for i, (k, v) in enumerate((("Tc", "7.2 K"), ("μ", "2000"))):
+        x = w * .7 + i * 0
+        y = 14 + i * 36
+        c.create_rectangle(x, y, w - 10, y + 30, fill="#eef2ff", outline="")
+        c.create_text(x + 6, y + 8, text=k, anchor="w", font=T.font(6), fill="#6b7280")
+        c.create_text(x + 6, y + 20, text=v, anchor="w", font=T.font(9, "bold"), fill=a)
+
+
+def _rh(c, w, h, a):
+    """R–H：Rxx 拋物線（對稱）、Rxy 直線（反對稱）。"""
+    box = _axes(c, w, h, "B", "R")
+    _curve(c, box, lambda u: .25 + .6 * (2 * u - 1) ** 2, fill=a)
+    _curve(c, box, lambda u: .1 + .55 * u, fill="#dc2626", dash=(4, 2))
+    c.create_text(box[2] - 4, box[1] + 6, text="Rxx（對稱）", anchor="ne", font=T.font(7), fill=a)
+    c.create_text(box[2] - 4, box[3] - 30, text="Rxy → n、μ", anchor="e", font=T.font(7, "bold"), fill="#dc2626")
+
+
+def _hc2(c, w, h, a):
+    """Hc2(T) 相圖：點 + GL 直線。"""
+    box = _axes(c, w, h, "T", "Hc2")
+    x0, y0, x1, y1 = box
+    c.create_line(x0, y0 + 6, x1 - 18, y1, fill=a, width=2)
+    for u in (.15, .35, .55, .72):
+        x = x0 + u * (x1 - 18 - x0)
+        y = y0 + 6 + u * (y1 - y0 - 6)
+        c.create_oval(x - 3, y - 3, x + 3, y + 3, fill="#111827", outline="")
+    c.create_text(x1 - 18, y1 - 6, text="Tc", anchor="se", font=T.font(7), fill="#6b7280")
+    c.create_text(x0 + 30, y0 + 4, text="ξ = 10 nm", anchor="nw", font=T.font(8, "bold"), fill=a)
+
+
+def _bkt(c, w, h, a):
+    """BKT：R 指數下降；I–V 的 α = 3。"""
+    box = _axes(c, w * .55, h, "T", "R")
+    _curve(c, box, lambda u: max(0.0, min(1.0, (u - .3) * 2.5)) ** 2 * .85, fill=a)
+    c.create_text(box[0] + 22, box[3] - 8, text="T_BKT", anchor="s", font=T.font(6), fill="#6b7280")
+    x0, y0, x1, y1 = w * .62, 14, w - 10, h - 18
+    c.create_line(x0, y1, x1, y1, fill="#6b7280")
+    c.create_line(x0, y1, x0, y0, fill="#6b7280")
+    for k, s in enumerate((1, 2, 3, 5)):
+        c.create_line(x0, y1, x1, y1 - (y1 - y0) * min(1, s / 5), fill="#dc2626" if s == 3 else "#9ca3af",
+                      width=2 if s == 3 else 1)
+    c.create_text(x1, y0, text="α = 3", anchor="ne", font=T.font(8, "bold"), fill="#dc2626")
+    c.create_text(x1, y1 + 9, text="log I", anchor="e", font=T.font(6), fill="#6b7280")
+
+
+def _sheet(c, w, h, a):
+    """片電阻：通道寬 W、長 L（厚度 t）。"""
+    c.create_rectangle(w * .2, h * .35, w * .8, h * .62, fill="#bae6fd", outline="#0369a1", width=2)
+    for x in (w * .2, w * .8):
+        c.create_rectangle(x - 8, h * .3, x + 8, h * .67, fill=GOLD, outline="")
+    c.create_line(w * .2, h * .78, w * .8, h * .78, arrow="both", fill="#111827")
+    c.create_text(w * .5, h * .88, text="L", font=T.font(8, "bold"), fill="#111827")
+    c.create_line(w * .86, h * .35, w * .86, h * .62, arrow="both", fill="#111827")
+    c.create_text(w * .91, h * .49, text="W", font=T.font(8, "bold"), fill="#111827")
+    c.create_text(w * .5, h * .16, text="R□ = R·W/L　ρ = R□·t", font=T.font(8, "bold"), fill=a)
+
+
+def _norm(c, w, h, a):
+    """emu → emu/g、χ：質量從檔頭讀。"""
+    c.create_rectangle(12, 14, w * .42, h - 14, fill="#f8fafc", outline="#9ca3af")
+    c.create_text(18, 24, text="[Header]", anchor="w", font=T.font(6), fill="#6b7280")
+    c.create_text(18, 40, text="MASS 12.3 mg", anchor="w", font=T.font(7, "bold"), fill=a)
+    c.create_line(w * .46, h / 2, w * .56, h / 2, arrow="last", fill="#111827", width=2)
+    for i, t in enumerate(("emu/g", "emu/cm³", "χ（emu/g/Oe）")):
+        c.create_text(w * .6, 26 + i * 22, text=t, anchor="w", font=T.font(8, "bold"), fill="#111827")
+
+
+def _squid_bg(c, w, h, a):
+    """樣品 − 基板 = 只有 flake。"""
+    box = _axes(c, w, h, "T", "M")
+    _curve(c, box, lambda u: .75 - .2 * u - (.35 if u < .3 else 0) * (1 - u / .3), fill="#9ca3af")
+    _curve(c, box, lambda u: .78 - .2 * u, fill="#9ca3af", dash=(3, 2))
+    _curve(c, box, lambda u: .35 - (.3 if u < .3 else 0) * (1 - u / .3), fill=a)
+    c.create_text(box[2], box[1] + 4, text="樣品、基板（虛線）", anchor="ne", font=T.font(6), fill="#6b7280")
+    c.create_text(box[2], box[3] - 34, text="相減 → flake", anchor="e", font=T.font(7, "bold"), fill=a)
+
+
+def _shield(c, w, h, a):
+    """ZFC / FC：體積分率、退磁因子。"""
+    box = _axes(c, w, h, "T", "−4πχ")
+    _curve(c, box, lambda u: .9 * (1 - min(1, u / .7) ** 3), fill=a)
+    _curve(c, box, lambda u: .3 * (1 - min(1, u / .7) ** 3), fill="#dc2626", dash=(4, 2))
+    c.create_text(box[0] + 6, box[1] + 2, text="ZFC 92 %", anchor="nw", font=T.font(7, "bold"), fill=a)
+    c.create_text(box[0] + 6, box[3] - 30, text="FC", anchor="w", font=T.font(7), fill="#dc2626")
+    c.create_text(box[2], box[3] - 6, text="(1 − N)", anchor="e", font=T.font(7), fill="#6b7280")
+
+
+def _cw(c, w, h, a):
+    """1/χ 對 T 是直線，和 T 軸交在 θ。"""
+    box = _axes(c, w, h, "T", "1/χ")
+    x0, y0, x1, y1 = box
+    c.create_line(x0 + 24, y1, x1, y0 + 6, fill=a, width=2)
+    for u in (.25, .45, .65, .85):
+        x = x0 + 24 + u * (x1 - x0 - 24)
+        y = y1 - u * (y1 - y0 - 6)
+        c.create_oval(x - 3, y - 3, x + 3, y + 3, fill="#111827", outline="")
+    c.create_text(x0 + 24, y1 - 4, text="θ", anchor="s", font=T.font(8, "bold"), fill="#dc2626")
+    c.create_text(x0 + 6, y0 + 2, text="C、θ、μ_eff", anchor="nw", font=T.font(7, "bold"), fill=a)
+
+
+def _raman_prep(c, w, h, a):
+    """去宇宙射線（尖刺）＋ Si 520.7 校正。"""
+    box = _axes(c, w, h, "cm⁻¹", "")
+    x0, y0, x1, y1 = box
+    _curve(c, box, lambda u: .1 + .7 * 2.718 ** (-((u - .5) / .06) ** 2), fill=a)
+    c.create_line(x0 + .2 * (x1 - x0), y1 - 4, x0 + .2 * (x1 - x0), y0 + 4, fill="#dc2626", width=2)
+    c.create_text(x0 + .2 * (x1 - x0) + 4, y0 + 4, text="✕ 宇宙射線", anchor="nw", font=T.font(6), fill="#dc2626")
+    c.create_text(x0 + .5 * (x1 - x0), y0 + 2, text="Si 520.7", anchor="n", font=T.font(7, "bold"), fill=a)
+
+
+def _strain(c, w, h, a):
+    """ωG–ω2D：應變軸、摻雜軸。"""
+    box = _axes(c, w, h, "ωG", "ω2D")
+    x0, y0, x1, y1 = box
+    ox, oy = x0 + (x1 - x0) * .35, y0 + (y1 - y0) * .5
+    c.create_line(ox - 30, oy + 66 * .6, ox + 30, oy - 66 * .6, fill="#dc2626", width=2)
+    c.create_line(ox - 10, oy + 7, ox + 60, oy - 21 * 1.4, fill=a, width=2)
+    c.create_oval(ox - 3, oy - 3, ox + 3, oy + 3, fill="#111827", outline="")
+    c.create_text(ox + 26, oy - 40, text="應變", anchor="w", font=T.font(7, "bold"), fill="#dc2626")
+    c.create_text(ox + 62, oy - 30, text="摻雜", anchor="w", font=T.font(7, "bold"), fill=a)
+    c.create_oval(ox + 30, oy - 6, ox + 36, oy, fill=a, outline="")
+
+
+def _voigt(c, w, h, a):
+    """Voigt（pseudo-Voigt）比 Lorentzian 尾巴合；1L / 2L 參考。"""
+    box = _axes(c, w, h, "cm⁻¹", "")
+    _curve(c, box, lambda u: .85 * 2.718 ** (-((u - .5) / .12) ** 2), fill="#9ca3af", dash=(3, 2))
+    _curve(c, box, lambda u: .85 / (1 + ((u - .5) / .1) ** 2), fill=a)
+    c.create_text(box[2], box[1] + 2, text="Voigt", anchor="ne", font=T.font(7, "bold"), fill=a)
+    c.create_text(box[0] + 4, box[1] + 2, text="I2D/IG ≈ 2 → 1L", anchor="nw", font=T.font(7), fill="#111827")
+
+
+def _control(c, w, h, a):
+    """管制圖：中心線、±3σ，超出的標紅。"""
+    x0, x1 = 14, w - 12
+    for k, (y, col, d) in enumerate(((h * .2, "#dc2626", (4, 2)), (h * .5, "#111827", ()), (h * .8, "#dc2626", (4, 2)))):
+        c.create_line(x0, y, x1, y, fill=col, dash=d)
+    ys = (.52, .45, .58, .4, .55, .5, .1, .47, .6)
+    pts = []
+    for i, u in enumerate(ys):
+        x = x0 + 8 + i * (x1 - x0 - 16) / (len(ys) - 1)
+        pts += [x, h * u]
+    c.create_line(pts, fill=a, width=1.5)
+    for i in range(0, len(pts), 2):
+        bad = ys[i // 2] < .2
+        c.create_oval(pts[i] - 3, pts[i + 1] - 3, pts[i] + 3, pts[i + 1] + 3, fill="#dc2626" if bad else a, outline="")
+    c.create_text(x1, h * .2 - 6, text="+3σ", anchor="e", font=T.font(6), fill="#dc2626")
+
+
+def _reverse(c, w, h, a):
+    """目標深度 → 建議時間。"""
+    c.create_rectangle(14, h * .62, w * .55, h - 12, fill="#c7d2fe", outline="")
+    c.create_rectangle(w * .2, h * .3, w * .45, h * .62, fill="#fbbf24", outline="")
+    c.create_line(w * .5, h * .3, w * .5, h * .62, arrow="both", fill="#dc2626", width=2)
+    c.create_text(w * .52, h * .46, text="50 nm", anchor="w", font=T.font(7, "bold"), fill="#dc2626")
+    c.create_text(w * .78, h * .3, text="⏱", font=T.font(16))
+    c.create_text(w * .78, h * .62, text="62 ± 4 s", font=T.font(9, "bold"), fill=a)
+
+
+def _paper(c, w, h, a):
+    """論文用圖：比例尺、色條、pt 字。"""
+    c.create_rectangle(14, 10, w * .6, h - 10, fill="#7c2d12", outline="")
+    c.create_polygon(w * .2, h * .3, w * .45, h * .25, w * .5, h * .65, w * .25, h * .7, fill="#fbbf24", outline="")
+    c.create_line(w * .38, h - 20, w * .55, h - 20, fill="#ffffff", width=3)
+    c.create_text(w * .465, h - 28, text="2 µm", font=T.font(6, "bold"), fill="#ffffff")
+    for i in range(10):
+        y = 12 + i * (h - 24) / 10
+        col = ("#fff7ed", "#fed7aa", "#fdba74", "#fb923c", "#f97316", "#ea580c", "#c2410c", "#9a3412", "#7c2d12",
+               "#431407")[i]
+        c.create_rectangle(w * .64, y, w * .69, y + (h - 24) / 10, fill=col, outline="")
+    c.create_text(w * .72, h * .3, text="afmhot", anchor="w", font=T.font(7), fill="#111827")
+    c.create_text(w * .72, h * .55, text="600 dpi", anchor="w", font=T.font(7, "bold"), fill=a)
+    c.create_text(w * .72, h * .75, text="＋ PDF", anchor="w", font=T.font(7), fill="#111827")
+
+
+def _psd(c, w, h, a):
+    """PSD（log–log）與 3D。"""
+    x0, y0, x1, y1 = 20, 10, w * .5, h - 16
+    c.create_line(x0, y1, x1, y1, fill="#6b7280")
+    c.create_line(x0, y1, x0, y0, fill="#6b7280")
+    c.create_line(x0 + 2, y0 + 8, x0 + 30, y0 + 14, x1 - 6, y1 - 6, fill=a, width=2)
+    c.create_text(x1, y1 + 8, text="log k", anchor="e", font=T.font(6), fill="#6b7280")
+    pts = [w * .58, h * .7, w * .78, h * .82, w - 10, h * .6, w * .8, h * .48]
+    c.create_polygon(pts, fill="#fed7aa", outline="#9a3412")
+    c.create_polygon(w * .7, h * .62, w * .78, h * .56, w * .84, h * .3, w * .76, h * .34, fill="#f97316", outline="#9a3412")
+    c.create_text(w * .78, h * .18, text="🧊 3D", font=T.font(8, "bold"), fill=a)
+
+
+def _batch(c, w, h, a):
+    """整批：很多個檔 → summary.csv ＋ 縮圖。"""
+    for i in range(4):
+        c.create_rectangle(14 + i * 8, 14 + i * 8, 54 + i * 8, 50 + i * 8, fill="#fed7aa", outline="#9a3412")
+    c.create_line(w * .38, h / 2, w * .5, h / 2, arrow="last", fill="#111827", width=2)
+    c.create_rectangle(w * .54, 14, w - 12, h - 14, fill="#ffffff", outline=a)
+    for i, t in enumerate(("檔案  Sa  Sq", "01  0.21  0.27", "02  0.35  0.44")):
+        c.create_text(w * .57, 26 + i * 18, text=t, anchor="w", font=T.font(6, "bold" if i == 0 else "normal"),
+                      fill="#111827")
+    c.create_text(w * .57, h - 22, text="summary.csv", anchor="w", font=T.font(7, "bold"), fill=a)
+
+
+def _layers(c, w, h, a):
+    """台階 → 層數；台階函數擬合。"""
+    box = _axes(c, w, h, "距離", "高度")
+    x0, y0, x1, y1 = box
+    c.create_line(x0 + 4, y1 - 12, x0 + (x1 - x0) * .45, y1 - 12, x0 + (x1 - x0) * .55, y0 + 18, x1 - 4, y0 + 18,
+                  fill="#9ca3af", width=1)
+    _curve(c, box, lambda u: (12 / (y1 - y0)) + (1 - 30 / (y1 - y0)) / (1 + 2.718 ** (-(u - .5) / .03)), fill=a)
+    c.create_text(x0 + (x1 - x0) * .6, y1 - 30, text="3.4 nm ≈ 10 層", anchor="w", font=T.font(8, "bold"), fill=a)
+
+
+def _omthick(c, w, h, a):
+    """OM 對比 → 厚度（用實驗室自己 AFM 量過的校正點）。"""
+    c.create_rectangle(12, 10, w * .45, h - 10, fill=SIO2, outline="")
+    for i, col in enumerate(("#a78bfa", "#60a5fa", "#34d399")):
+        c.create_rectangle(22 + i * 22, h * .3 + i * 6, 38 + i * 22, h * .62, fill=col, outline="")
+    c.create_line(w * .5, h / 2, w * .58, h / 2, arrow="last", fill="#111827", width=2)
+    box = (w * .64, 12, w - 10, h - 18)
+    c.create_line(box[0], box[3], box[2], box[3], fill="#6b7280")
+    c.create_line(box[0], box[3], box[0], box[1], fill="#6b7280")
+    pts = []
+    for i, (u, v) in enumerate(((.1, .2), (.35, .45), (.65, .55), (.9, .85))):
+        x, y = box[0] + u * (box[2] - box[0]), box[3] - v * (box[3] - box[1])
+        pts += [x, y]
+        c.create_oval(x - 3, y - 3, x + 3, y + 3, fill="#111827", outline="")
+    c.create_line(pts, fill=a, width=1.5)
+    c.create_text(box[2], box[3] + 9, text="厚度 nm", anchor="e", font=T.font(6), fill="#6b7280")
+
+
+def _drc(c, w, h, a):
+    """設計規則檢查：太細、太近、碰到外面的 flake。"""
+    c.create_rectangle(10, 8, w - 10, h - 8, fill="#f8fafc", outline="")
+    c.create_rectangle(w * .2, 16, w * .26, h - 16, fill=GOLD, outline="")
+    c.create_rectangle(w * .3, 16, w * .36, h - 16, fill=GOLD, outline="")
+    c.create_oval(w * .23, h * .4, w * .33, h * .6, outline="#dc2626", width=2)
+    c.create_text(w * .28, h * .7, text="太近", font=T.font(7, "bold"), fill="#dc2626")
+    c.create_rectangle(w * .55, 16, w * .565, h - 16, fill=GOLD, outline="")
+    c.create_text(w * .6, h * .3, text="太細", anchor="w", font=T.font(7, "bold"), fill="#dc2626")
+    c.create_polygon(w * .72, h * .55, w * .85, h * .5, w * .88, h * .78, w * .74, h * .8, fill="#f87171", outline="")
+    c.create_text(w * .8, h * .3, text="🔍 檢查", font=T.font(8, "bold"), fill=a)
+
+
+def _qr(c, w, h, a):
+    """QR 標籤：一張 A4 貼紙（3 × 8）。"""
+    import random
+    rnd = random.Random(7)
+    for k in range(3):
+        x = 14 + k * (w - 20) / 3
+        c.create_rectangle(x, 14, x + (w - 32) / 3, h - 14, fill="#ffffff", outline="#9ca3af")
+        s = 4
+        for i in range(7):
+            for j in range(7):
+                if rnd.random() < .5 or (i in (0, 6) or j in (0, 6)) and (i < 3 or j < 3):
+                    c.create_rectangle(x + 6 + i * s, 22 + j * s, x + 6 + (i + 1) * s, 22 + (j + 1) * s,
+                                       fill="#111827", outline="")
+        c.create_text(x + 6, h - 26, text=f"S20{k + 1}", anchor="w", font=T.font(7, "bold"), fill=a)
+
+
+def _kanban(c, w, h, a):
+    """看板：依狀態分欄。"""
+    for k, t in enumerate(("進行中", "量測", "完成")):
+        x = 12 + k * (w - 18) / 3
+        c.create_rectangle(x, 10, x + (w - 30) / 3, h - 10, fill="#f1f5f9", outline="")
+        c.create_text(x + 6, 20, text=t, anchor="w", font=T.font(7, "bold"), fill="#111827")
+        for j in range(3 - k):
+            c.create_rectangle(x + 4, 30 + j * 20, x + (w - 30) / 3 - 4, 46 + j * 20, fill="#ffffff", outline=a)
+
+
+def _search(c, w, h, a):
+    """進階搜尋：hbn<20 tc>5 有:afm。"""
+    c.create_rectangle(12, 12, w - 12, 32, fill="#ffffff", outline=a, width=2)
+    c.create_text(18, 22, text="🔎 hbn<20 tc>5 有:afm", anchor="w", font=T.font(8, "bold"), fill="#111827")
+    for i in range(3):
+        y = 42 + i * 18
+        c.create_rectangle(12, y, w - 12, y + 14, fill=a if i == 0 else "#f1f5f9", outline="")
+    c.create_text(18, 49, text="S202　hBN 15 nm　Tc 6.8 K", anchor="w", font=T.font(7), fill="#ffffff")
+
+
+def _related(c, w, h, a):
+    """相關量測檔：依檔名、檔頭自動配對樣品。"""
+    c.create_oval(w * .38, h * .3, w * .62, h * .7, fill=a, outline="")
+    c.create_text(w * .5, h * .5, text="S202", font=T.font(8, "bold"), fill="#ffffff")
+    for k, (t, x, y) in enumerate((("PPMS", .14, .2), ("SQUID", .86, .2), ("Raman", .14, .8), ("AFM", .86, .8))):
+        c.create_line(w * .5, h * .5, w * x, h * y, fill="#9ca3af", dash=(3, 2))
+        c.create_rectangle(w * x - 24, h * y - 9, w * x + 24, h * y + 9, fill="#ffffff", outline="#9ca3af")
+        c.create_text(w * x, h * y, text=t, font=T.font(7, "bold"), fill="#111827")
+
+
+
 NOTES_CARD = ("📝 分析筆記", "上面的「📝 筆記」：每個資料夾一份筆記（資料夾裡的「Magic Tool 筆記.md」，跟著資料走；資料夾不能寫入時存在使用者資料夾）。"
               "寫下這次分析的想法、參數為什麼這樣設、下一步要量什麼，會一起記下時間、分析、檔案和參數，也可以附上目前的圖。"
               "AI 的建議貼進來時勾「這段是 AI 的建議」，會標成「🤖 AI」；擁有者的電腦可以讓 AI 自己寫進來（一樣標成 AI）。"
@@ -284,6 +602,10 @@ HELP = {
          "確定沒問題後記得按「💾 存檔」。", _files),
         ("匯出", "整張設計圖存成 DXF（R12，和 208a 一樣的圖層名稱）和 GDS（1 nm），flake 輪廓存成 CSV 給樣品頁的俯視圖用；"
          "可以直接在 KLayout 開啟。", _files),
+        ("OM 顏色估厚度", "描好 flake 後按「🎨 估厚度」：比較 flake 和旁邊基板的 OM 顏色對比，用實驗室自己的校正點估厚度。"
+         "校正：AFM 量過的 flake 描好，按「＋ 加入校正…」填厚度；同一種材料至少 2 點。換顯微鏡、光源、相機設定要重新校正。", _omthick),
+        ("設計規則檢查", "「設計規則檢查」填最小線寬、最小間距，按「🔍 檢查」：找太細的引線、靠太近（或短路）的引線、"
+         "碰到外面的 flake、超出晶片。按「📤 匯出」時也會自動檢查，有問題會先問你。", _drc),
     ]),
     "AFM": ("AFM 影像分析", [
         HINT_CARD,
@@ -311,6 +633,14 @@ HELP = {
          "匯出 CSV 有每個顆粒的面積、等效直徑、高度、位置。", _afm_hist),
         ("結果在最上面、復原", "量到的結果固定在中間欄最上面（不會捲走），平常只顯示前三行，「▾ 全部」看細節。"
          "校正平常收起來，只留一行摘要，點摘要或「▸ 展開」才看到每一步。拉錯線、框錯了按 Ctrl+Z（或 ↶）退回，Ctrl+Y 重做。", _afm_profile),
+        ("論文用圖、色盤", "左邊「色盤」可以換 afmhot、gray、cividis、viridis…（cividis、viridis 色盲也看得清楚）。"
+         "「📰 論文用圖」存一張有比例尺、色條、pt 字的影像：600 dpi PNG ＋ PDF，直接放進論文。", _paper),
+        ("PSD / 自相關、3D", "「📈 PSD / 自相關」：功率譜密度和自相關函數，看表面起伏的特徵長度（相關長度）；"
+         "「🧊 3D」：立體看表面，Z 可以放大（台階、皺褶比較明顯）。都是另外開一個視窗，可以存圖。", _psd),
+        ("整批粗糙度", "「📚 整批粗糙度」：目前資料夾裡的每個檔案都用現在的校正和範圍算 Sa、Sq、Sz（在背景跑），"
+         "存成 summary.csv，順便每張存一張縮圖，放在輸出資料夾的「整批_日期時間」裡。", _batch),
+        ("層數、台階擬合", "量到台階時結果會多一行層數換算（hBN 一層 0.333 nm、石墨烯 0.335 nm）；"
+         "也會用台階函數（erf）擬合 profile 得到另一個高度，和原本的方法差很多時會提醒你檢查。", _layers),
     ]),
     "Samples": ("樣品（製程紀錄）", [
         HINT_CARD,
@@ -324,6 +654,13 @@ HELP = {
         ("大照片（投影用）", "匯出視窗的步驟清單點「大照片」欄（出現 🖼）：那一步只放一張大的 OM 照片，右邊放剖面、參數和備註。"
          "PPT 和網頁簡報都一樣，頁數不變。", _bigphoto),
         ("Ctrl + 滾輪放大", "示意圖和 OM 照片檢視都可以按住 Ctrl（Mac 是 ⌘）轉滾輪，以滑鼠指的地方放大縮小；照片可以拖曳、連點兩下回到整張。", _zoom),
+        ("QR 標籤", "「🏷 QR 標籤」：選的樣品（或清單裡全部）做成 A4 貼紙（3 × 8 張），每張左邊 QR code、右邊編號和類型；"
+         "存成 PDF 或 PNG，印出來貼在樣品盒上；手機掃了看得到編號、類型、開始日期、專案。", _qr),
+        ("看板", "「📋 看板」：依狀態（製作中、擱置、量測中、已量測、放棄）分欄看所有樣品，一眼看出哪些卡住了；點一張卡片跳到那顆樣品。", _kanban),
+        ("進階搜尋", "搜尋框可以打條件：hbn<20（hBN 厚度小於 20 nm）、tc>5、r<1000、有:afm、沒有:contact、狀態:量測中，"
+         "可以一起打（空白隔開 = 而且）。滑鼠停在搜尋框上有完整說明。", _search),
+        ("相關量測檔", "選一顆樣品，概覽會在背景找各機台資料夾（PPMS、SQUID、Raman、AFM 目前開的資料夾）裡檔名有這顆樣品編號的檔案，"
+         "按「在 Magic Tool 開啟」直接到那一頁打開。新增結果時也會依檔名、檔頭猜是哪一顆樣品。", _related),
     ]),
     "Etching": ("蝕刻速率紀錄", [
         HINT_CARD,
@@ -335,6 +672,10 @@ HELP = {
         ("看紀錄", "中間是蝕刻紀錄的表格；上面可以選來源：本機 CSV、Google Sheet，或範例資料（唯讀）。"
                 "第一次用可以先選範例資料看看。", _list_pick),
         ("看趨勢", "左邊選分析：蝕刻速率趨勢、多時間線性擬合、條件比較（平均 ± 標準差），右邊就會出圖。", _features),
+        ("管制圖", "選「管制圖（製程穩定度）」：同一個配方的蝕刻率依時間排，畫中心線和 ±3σ；"
+         "超出 3σ 或連續好幾筆偏同一邊會標紅列出來（腔體狀況變了、或量測出問題）。不同線寬的紀錄分開算。", _control),
+        ("反推蝕刻時間", "選「反推蝕刻時間」，填目標深度：用選好的紀錄（同一個配方）算建議蝕刻時間 ± 不確定度；"
+         "有好幾個不同時間的紀錄時會擬合起始延遲 t₀。腔體狀況會慢慢變：參數「只用最近幾筆」可以只用最近的紀錄。", _reverse),
     ]),
     "PPMS": ("PPMS 電阻量測", [
         HINT_CARD,
@@ -351,6 +692,17 @@ HELP = {
          "下面附參數、檔案和軟體版本。「匯出結果」會多一個方法.txt，存的圖檔裡也寫了方法（PNG / PDF / SVG）。", _export),
         ("量測中即時看", "勾「📡 即時更新」：選的 .dat 檔有新的資料（量測中檔案一直變長）就自動重畫，每 4 秒看一次；"
          "在辦公室就能看降溫曲線跑到哪了。", _features),
+        ("期刊尺寸、結果卡片", "圖的樣式 →「圖的大小」選「期刊單欄 89 mm」「1.5 欄 120 mm」「雙欄 183 mm」：字自動換成 7 pt，"
+         "存圖就是那個實際大小（600 dpi 以上、不裁邊），放進論文不用再縮放、字也不會變小。"
+         "圖上面的結果卡片列出這次最重要的幾個數字（Tc、n、μ、ξ…），不用往下找結果文字。", _journal),
+        ("R–H：磁阻與 Hall", "選「R–H：磁阻與 Hall」：來回掃的 R–H 自動對稱化（Rxx）、反對稱化（Rxy），算 MR (%)、"
+         "Hall 斜率 → 載子濃度 n、電子或電洞；填通道寬 W、長 L 還會算遷移率 μ。有磁滯時選「上升 / 下降支分開」。", _rh),
+        ("Hc2 相圖、GL 擬合", "選「Hc2(T) 相圖與 GL 擬合」：每條 R–T（不同磁場）或 R–H（不同溫度）找 50% / 90% / 10% Rn 的點，"
+         "畫 Hc2(T)。垂直場擬合 GL 直線得到相干長度 ξ(0)、WHH 估 Hc2(0)；平行場配合 ξ 算超導層厚度。", _hc2),
+        ("BKT 轉變", "選「BKT 轉變（2D 超導）」：R–T 用 Halperin–Nelson 擬合 T_BKT，也畫 (d lnR/dT)^(−2/3) 的直線；"
+         "或選 I–V，每個溫度擬合 V ∝ I^α，α = 3 的溫度就是 T_BKT。兩種一起看比較可靠。", _bkt),
+        ("片電阻、電阻率", "R–T、R–H 的「幾何」選片電阻 R□ 或電阻率 ρ，填通道寬、長（電阻率再填厚度），"
+         "圖和結果直接用 Ω/□ 或 Ω·cm，不同樣品可以直接比。W、L 可以從 Flake 定位頁的電極設計看。", _sheet),
     ]),
     "SQUID": ("SQUID 磁矩量測", [
         HINT_CARD,
@@ -367,6 +719,17 @@ HELP = {
          "下面附參數、檔案和軟體版本。「匯出結果」會多一個方法.txt，存的圖檔裡也寫了方法（PNG / PDF / SVG）。", _export),
         ("量測中即時看", "勾「📡 即時更新」：選的 .dat 檔有新的資料（量測中檔案一直變長）就自動重畫，每 4 秒看一次；"
          "在辦公室就能看降溫曲線跑到哪了。", _features),
+        ("期刊尺寸、結果卡片", "圖的樣式 →「圖的大小」選「期刊單欄 89 mm」「1.5 欄 120 mm」「雙欄 183 mm」：字自動換成 7 pt，"
+         "存圖就是那個實際大小（600 dpi 以上、不裁邊），放進論文不用再縮放、字也不會變小。"
+         "圖上面的結果卡片列出這次最重要的幾個數字（Tc、n、μ、ξ…），不用往下找結果文字。", _journal),
+        ("換算 emu/g、χ", "M–T、M–H 的「換算」選 emu/g、emu/cm³ 或 χ：質量自動從 .dat 檔頭讀（MPMS3 的 SAMPLE_MASS），"
+         "沒有就自己填；體積換算填 mm³。結果會寫用了多少質量，不會不知不覺用錯。", _norm),
+        ("扣基板背景", "選「扣基板背景」：flake 放在 Si 上時基板的背景常比樣品大。另外量一片只有基板的（同樣的磁場、溫度），"
+         "兩個檔一起選（檔名有 bg、substrate、基板 的當背景）：內插到樣品的溫度或磁場再相減，扣完再找 Tc。", _squid_bg),
+        ("超導體積分率", "選「超導體積分率（ZFC / FC）」：最低溫的磁矩換成 −4πχ，填樣品大小（長 × 寬 × 高，磁場沿著高）"
+         "自動算退磁因子 N（Aharoni），給出 ZFC（屏蔽）和 FC（Meissner）的體積分率。", _shield),
+        ("Curie–Weiss 擬合", "選「Curie–Weiss 擬合」：χ = C/(T − θ) + χ0，給出 C、θ（< 0 偏反鐵磁、> 0 偏鐵磁）；"
+         "換算成每克並填莫耳質量時算有效磁矩 μ_eff。右圖 1/(χ − χ0) 對 T 應該是直線，彎了就縮小擬合範圍。", _cw),
     ]),
     "Raman": ("Raman 光譜", [
         HINT_CARD,
@@ -381,6 +744,15 @@ HELP = {
          "比較少改的參數（單位、平滑、擬合範圍…）收在「▸ 進階設定」裡，改過幾項會寫在標題上。", _features),
         ("處理方法（論文用）", "「📋 複製方法」複製一段英文方法敘述（Tc 怎麼定義、背景怎麼扣…），可以直接貼進論文；"
          "下面附參數、檔案和軟體版本。「匯出結果」會多一個方法.txt，存的圖檔裡也寫了方法（PNG / PDF / SVG）。", _export),
+        ("期刊尺寸、結果卡片", "圖的樣式 →「圖的大小」選「期刊單欄 89 mm」「1.5 欄 120 mm」「雙欄 183 mm」：字自動換成 7 pt，"
+         "存圖就是那個實際大小（600 dpi 以上、不裁邊），放進論文不用再縮放、字也不會變小。"
+         "圖上面的結果卡片列出這次最重要的幾個數字（Tc、n、μ、ξ…），不用往下找結果文字。", _journal),
+        ("前處理：校正、去宇宙射線", "找峰、G / 2D 峰、背景扣除的參數：勾「自動去除宇宙射線」去掉只有一兩點的尖刺（結果會寫刪了幾個）；"
+         "勾「用 Si 520.7 cm⁻¹ 校正位移」用同一條光譜裡基板的 Si 峰把整條平移到 520.7 cm⁻¹（儀器漂移、不同天量的才比得了）。", _raman_prep),
+        ("應變 / 摻雜分解", "選「應變 / 摻雜分解（ωG–ω2D）」：好幾條石墨烯光譜的 G、2D 峰位畫在 ωG–ω2D 圖上，"
+         "分解成應變 ε (%) 和電洞摻雜 n (10¹² cm⁻²)。預設是 Lee 2012 的係數，原點依雷射波長換算，進階設定可以改。", _strain),
+        ("Voigt、層數參考", "峰形可以選 Voigt（pseudo-Voigt），儀器展寬明顯時比 Lorentzian 合；"
+         "G / 2D 峰的結果會附層數參考（I2D/IG、2D 寬度）—— 只是參考，還是要對照 OM 和 AFM。", _voigt),
     ]),
 }
 

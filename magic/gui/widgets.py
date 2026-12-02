@@ -892,6 +892,15 @@ class Flow(tk.Frame):
         self.schedule()
         return f
 
+    def clear(self):
+        for f in self._items:
+            try:
+                f.destroy()
+            except tk.TclError:
+                pass
+        self._items = []
+        self.schedule()
+
     def _on_configure(self, e):
         if e.width != self._lastw:
             self._lastw = e.width

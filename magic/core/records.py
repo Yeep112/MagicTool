@@ -51,7 +51,7 @@ def _jsonable(v):
 
 
 def export_result(out_root, instrument, analysis_name, fig, result, params, sources, version,
-                  fig_format="png", dpi=200, extra=None):
+                  fig_format="png", dpi=200, extra=None, tight=True):
     """回傳輸出資料夾。sources：來源檔路徑清單（或 dict 描述，例如 Etching 的紀錄）。"""
     stamp = time.strftime("%Y%m%d_%H%M%S")
     out = Path(out_root) / safe_name(instrument) / f"{stamp}_{safe_name(analysis_name, 40)}"
@@ -63,7 +63,7 @@ def export_result(out_root, instrument, analysis_name, fig, result, params, sour
     files = []
     if fig is not None:
         fp = out / f"figure.{fig_format}"
-        fig.savefig(fp, dpi=dpi, bbox_inches="tight")
+        fig.savefig(fp, dpi=dpi, **({"bbox_inches": "tight"} if tight else {}))
         files.append(fp.name)
     for name, df in (getattr(result, "tables", None) or {}).items():
         fp = out / f"{safe_name(name)}.csv"

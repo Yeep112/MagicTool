@@ -21,7 +21,17 @@ def lorentzian(x, A, x0, fwhm, c):
     return A * g * g / ((x - x0) ** 2 + g * g) + c
 
 
-def fit_peak(x, y, window, min_points=7, fit=True):
+def pseudo_voigt(x, A, x0, fwhm, eta, c):
+    """pseudo-Voigt：η·Lorentzian + (1 − η)·Gaussian（同樣的 FWHM、峰高 A）。"""
+    g = np.exp(-4 * np.log(2) * ((x - x0) / fwhm) ** 2)
+    lz = 1.0 / (1 + 4 * ((x - x0) / fwhm) ** 2)
+    return A * (eta * lz + (1 - eta) * g) + c
+
+
+PROFILES = ["Lorentzian", "Voigt（pseudo-Voigt）"]
+
+
+def fit_peak(x, y, window, min_points=7, fit=True, profile="Lorentzian"):
     """在 window=(lo, hi) 內找一個峰。回傳 dict：
         ok, method（'Lorentzian' / '最大值'）, pos, height（扣掉擬合常數後的高度）, peak（原始最高點）,
         fwhm, area, offset, r2, x_fit, y_fit, reason"""
@@ -56,24 +66,35 @@ def fit_peak(x, y, window, min_points=7, fit=True):
     try:
         from scipy.optimize import curve_fit
         lo, hi = float(xs[0]), float(xs[-1])
-        p0 = [A0, float(xs[i]), min(w0, hi - lo), c0]
-        bounds = ([0, lo, step * 0.5, -np.inf], [A0 * 5 + abs(c0), hi, (hi - lo) * 2, np.inf])
-        popt, _ = curve_fit(lorentzian, xs, ys, p0=p0, bounds=bounds, maxfev=20000)
-        A, x0, fw, c = (float(v) for v in popt)
-        yf = lorentzian(xs, *popt)
+        voigt = str(profile).startswith("Voigt")
+        if voigt:
+            p0 = [A0, float(xs[i]), min(w0, hi - lo), 0.5, c0]
+            bounds = ([0, lo, step * 0.5, 0.0, -np.inf], [A0 * 5 + abs(c0), hi, (hi - lo) * 2, 1.0, np.inf])
+            popt, _ = curve_fit(pseudo_voigt, xs, ys, p0=p0, bounds=bounds, maxfev=20000)
+            A, x0, fw, eta, c = (float(v) for v in popt)
+            func, method = pseudo_voigt, f"Voigt（η = {eta:.2f}）"
+            area = float(A * abs(fw) * (eta * np.pi / 2 + (1 - eta) * np.sqrt(np.pi / (4 * np.log(2)))))
+        else:
+            p0 = [A0, float(xs[i]), min(w0, hi - lo), c0]
+            bounds = ([0, lo, step * 0.5, -np.inf], [A0 * 5 + abs(c0), hi, (hi - lo) * 2, np.inf])
+            popt, _ = curve_fit(lorentzian, xs, ys, p0=p0, bounds=bounds, maxfev=20000)
+            A, x0, fw, c = (float(v) for v in popt)
+            func, method = lorentzian, "Lorentzian"
+            area = float(np.pi * A * abs(fw) / 2)
+        yf = func(xs, *popt)
         ss_res = float(np.sum((ys - yf) ** 2))
         ss_tot = float(np.sum((ys - ys.mean()) ** 2)) or 1.0
         r2 = 1 - ss_res / ss_tot
         xf = np.linspace(lo, hi, 400)
-        out.update(ok=True, method="Lorentzian", pos=x0, height=A, fwhm=abs(fw), offset=c,
-                   area=float(np.pi * A * abs(fw) / 2), r2=r2, x_fit=xf, y_fit=lorentzian(xf, *popt))
+        out.update(ok=True, method=method, pos=x0, height=A, fwhm=abs(fw), offset=c,
+                   area=area, r2=r2, x_fit=xf, y_fit=func(xf, *popt))
         noise = float(np.std(np.diff(ys - yf)) / np.sqrt(2)) if ys.size > 3 else 0.0
         if A < 5 * noise or abs(fw) < 1.5 * step or r2 < 0.5:
             out.update(ok=False, reason=f"範圍內沒有明顯的峰（高度 {A:.3g}、雜訊約 {noise:.2g}、R² = {r2:.2f}）")
         elif r2 < 0.8:
             out["reason"] = f"擬合品質偏低（R² = {r2:.2f}），請確認範圍或背景"
     except Exception as e:          # 擬合失敗 → 保留最大值的結果
-        out["reason"] = f"Lorentzian 擬合失敗，改用最大值：{e}"
+        out["reason"] = f"{profile} 擬合失敗，改用最大值：{e}"
     return out
 
 

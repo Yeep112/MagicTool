@@ -5,8 +5,7 @@ import pandas as pd
 from ..core.peaks import BASELINES, MANUAL, baseline
 from ..core.registry import P, Result, analysis
 from ..core.units import decimate, in_range
-from ..readers.raman_txt import xy
-from ._common import anchor_kw, parse_windows
+from ._common import anchor_kw, parse_windows, prep, prep_params
 
 
 def _compute(items, p, progress):
@@ -14,7 +13,7 @@ def _compute(items, p, progress):
     excl = parse_windows(p["exclude"])
     methods = BASELINES[1:]
     for k, it in enumerate(items):
-        x, y = xy(it.data)
+        x, y, pre = prep(it.data, p)
         bgs = {}
         for mth in methods:
             if mth == MANUAL and not it.data.header.get("anchors") and p["method"] != MANUAL:
@@ -25,7 +24,7 @@ def _compute(items, p, progress):
             except Exception as e:                      # 某個方法失敗不影響其他方法
                 bgs[mth] = np.full_like(y, np.nan)
                 bgs[mth + "（失敗）"] = str(e)
-        out.append(dict(item=it, x=x, y=y, bgs=bgs))
+        out.append(dict(item=it, x=x, y=y, bgs=bgs, pre=pre))
         progress(k + 1, len(items), it.label)
     return out
 
@@ -38,6 +37,7 @@ def _compute(items, p, progress):
               P("lam", "ALS 平滑度 λ", 1e5, tip="越大越平滑（10⁴–10⁷）"),
               P("p", "ALS 不對稱 p", 0.01, tip="越小越貼近底部（0.001–0.05）"),
               P("compare", "同時畫出其他方法", True),
+              *prep_params(),
               P("x_range", "顯示範圍 (cm⁻¹)", "", kind="range"),
           ],
           compute=_compute,
@@ -71,6 +71,8 @@ def raman_background(fig, items, p, data=None):
             {"Raman shift (cm-1)": x, "Intensity raw": y, "Baseline": bg, "Intensity corrected": corr})
         neg = float(np.mean(corr < -3 * np.std(np.diff(y)) / np.sqrt(2)))
         lines.append(f"{r['item'].label}：{p['method']}，扣除後低於 0 的點約 {neg * 100:.1f}%")
+        lines += [f"  ‧ {n}" for n in r.get("pre", []) if not n.startswith("⚠")]
+        warns += [f"{r['item'].label}：{n}" for n in r.get("pre", []) if n.startswith("⚠")]
     ax1.set_ylabel("Intensity")
     ax1.legend(fontsize=8)
     ax2.axhline(0, color="#9ca3af", lw=0.8)

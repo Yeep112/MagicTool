@@ -187,6 +187,9 @@ class SamplePage:
         cb = ttk.Combobox(fr, textvariable=self.state_var, values=[x[0] for x in STATE_FILTERS], state="readonly", width=6)
         cb.pack(side="left", padx=(4, 0))
         self.filter_var.trace_add("write", lambda *x: self.refresh_list())
+        from ..fab.query import HELP as QHELP
+        from .params_panel import Tooltip
+        Tooltip(self.filter_entry, "打編號、類型、專案名稱找樣品。\n" + QHELP)
         cb.bind("<<ComboboxSelected>>", lambda e: self.refresh_list())
         lf = tk.Frame(self.left, bg=T.CARD)
         lf.pack(fill="both", expand=True)
@@ -223,6 +226,7 @@ class SamplePage:
         self.review_btn = b2.add(ttk.Button(b2, text="⚠ 待確認", style=f"{KEY}.Ghost.TButton", command=self.open_reviews),
                                  expand=True)
         self.demo_btn = b2.add(ttk.Button(b2, text="範例樣品", style=f"{KEY}.Small.TButton", command=self.open_demo))
+        self.kanban_btn = b2.add(ttk.Button(b2, text="📋 看板", style=f"{KEY}.Small.TButton", command=self.open_kanban))
 
         # ---------------- 中：樣品資訊 + 時間軸
         self.mid = tk.Frame(app.mid_host, bg=T.CARD)
@@ -248,6 +252,8 @@ class SamplePage:
                                 compact="📤 PPT")
         self.flake_btn = cbtn.add(ttk.Button(cbtn, text="🔬 Flake 定位", style=f"{KEY}.Small.TButton",
                                              command=lambda: self.app.open_flake(self.sample)), compact="🔬")
+        self.qr_btn = cbtn.add(ttk.Button(cbtn, text="🏷 QR 標籤", style=f"{KEY}.Small.TButton",
+                                          command=self.labels_menu), compact="🏷")
         self.make_btn = cbtn.add(ttk.Button(cbtn, text="建立紀錄檔", style=f"{KEY}.Small.TButton", command=self.create_record))
         cbtn.set_visible(self.make_btn, False)
         self.hold_btn = cbtn.add(ttk.Button(cbtn, text="⏸ 擱置", style=f"{KEY}.Small.TButton",
@@ -374,17 +380,22 @@ class SamplePage:
     def _filtered(self):
         if not self.lib:
             return []
-        q = self.filter_var.get().strip().lower()
+        from ..fab import query as Q
+        q = self.filter_var.get().strip()
+        conds, words = Q.parse(q)
         want = dict(STATE_FILTERS).get(self.state_var.get())
         out = []
         for s in self.lib.samples:
-            if want and R.state_of(s) != want:
+            st = R.state_of(s)
+            if want and st != want:
                 continue
             if q:
                 sh = s.get("sheet") or {}
-                rec = s.get("rec") or {}
-                hay = " ".join([s["label"], s.get("project", ""), sh.get("type", ""), rec.get("type", "")]).lower()
-                if q not in hay:
+                rec = s.get("rec") or s.get("rec_preview") or {}
+                hay = " ".join([s["label"], s.get("project", ""), sh.get("type", ""), rec.get("type", "")])
+                if conds and s.get("rec") is None and s.get("rec_preview") is None:
+                    rec = self.record(s) or {}           # 有數值條件：沒讀過紀錄的先讀（只讀預覽，很快）
+                if not Q.match(hay, rec, st, conds, words):
                     continue
             out.append(s)
         return out
@@ -439,7 +450,7 @@ class SamplePage:
         self.rv_list.delete(0, "end")
         self.cbtn.set_visible(self.make_btn, False)
         on = ["!disabled"] if s is not None else ["disabled"]
-        for b in [self.hold_btn, self.ab_btn, self.res_btn, self.ppt_btn] + self.tl_btns:
+        for b in [self.hold_btn, self.ab_btn, self.res_btn, self.ppt_btn, self.qr_btn] + self.tl_btns:
             b.state(on)
         if s is None:
             self.s_title.configure(text="選一個樣品")
@@ -620,6 +631,36 @@ class SamplePage:
             if loose:
                 self._h("樣品資料夾裡的檔案")
                 self._file_rows(loose)
+        # v0.17：相關量測檔（各機台資料夾裡檔名有這個編號的，背景找）
+        self._h("相關量測檔（自動找）")
+        rel_box = tk.Frame(self.body, bg=T.CARD)
+        rel_box.pack(fill="x")
+        self._rel_box = rel_box
+        wait = tk.Label(rel_box, text="找檔名有這個編號的量測檔…", bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w")
+        wait.pack(fill="x")
+        from .sample_tools import find_related
+        key = s["key"]
+
+        def got(res, box=rel_box):
+            if not (self.sample and self.sample["key"] == key) or not box.winfo_exists():
+                return
+            for w in box.winfo_children():
+                w.destroy()
+            self.related = res
+            if not res:
+                fit_label(tk.Label(box, text="各機台的資料夾裡沒有檔名有這個編號的檔案（檔名用 202_… 這樣開頭就找得到）",
+                                   bg=T.CARD, fg=T.FAINT, font=T.font(9), anchor="w", justify="left")).pack(fill="x")
+                return
+            body, self.body = self.body, box
+            try:
+                self._file_rows([p for _, p in res[:40]])
+            finally:
+                self.body = body
+            if len(res) > 40:
+                tk.Label(box, text=f"…還有 {len(res) - 40} 個", bg=T.CARD, fg=T.MUTED, font=T.font(9)).pack(anchor="w")
+            self._wrap_body()
+        self.related = None
+        find_related(self, s, got)
         sh = rec.get("sheet") or {}
         if sh:
             self._h("試算表原文")
@@ -1451,6 +1492,27 @@ class SamplePage:
         rec = copy.deepcopy(self.lib.preview(s))
         E.set_results(rec, source=source, user=self.user(), **vals)
         self.commit(s, rec, f"{s['label']}：已更新結果")
+
+    # ---------------------------------------------------------------- v0.17 工具
+    def make_labels(self, which="selected", path=None, on_done=None):
+        from .sample_tools import make_labels
+        return make_labels(self, which, path, on_done)
+
+    def labels_menu(self):
+        n = len(self._filtered())
+        m = tk.Menu(self.qr_btn, tearoff=0)
+        m.add_command(label=f"這一顆（{self.sample['label'] if self.sample else '—'}）",
+                      command=lambda: self.make_labels("selected"))
+        m.add_command(label=f"清單上列出來的全部（{n} 顆，A4 每張 24 格）", command=lambda: self.make_labels("list"))
+        try:
+            m.tk_popup(self.qr_btn.winfo_rootx(), self.qr_btn.winfo_rooty() + self.qr_btn.winfo_height())
+        finally:
+            m.grab_release()
+        return m
+
+    def open_kanban(self):
+        from .sample_tools import KanbanDialog
+        return KanbanDialog(self)
 
     def open_new_sample(self):
         return SE.NewSampleDialog(self)

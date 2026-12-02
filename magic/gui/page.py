@@ -247,6 +247,11 @@ class Page:
         self._show_params(a)
         self.remember(analysis=a.name)
         self.schedule_plot(0)
+        try:                                       # 選過的分析：新功能不再標「新」
+            from . import tips
+            tips.mark_used(self.app, scope=self.key, label=name)
+        except Exception:
+            pass
 
     def panel(self):
         return self.param_panels[self.current.name]
@@ -418,6 +423,7 @@ class Page:
             for it in items:
                 notes += [f"{it.label}：{x}" for x in it.data.notes if "略過" not in x and "保留為文字" not in x]
         self.right.set_text(res.text, list(res.warnings) + notes)
+        self.right.set_card(getattr(res, "card", None))
         self.last = dict(analysis=a, items=items, params=p, result=res, data=data)
         self.app.status(f"{a.name}：完成（計算 {seconds:.2f} 秒、繪圖 {draw_t:.2f} 秒）", "ok")
         self.app.timings.append((self.key, a.name, seconds, draw_t))
@@ -553,8 +559,10 @@ class Page:
         md = MT.figure_metadata(self.key, last["analysis"].name, self._param_texts(last), __version__,
                                 [it.path for it in last["items"]] if self.inst.source == "files" else [],
                                 os.path.splitext(fp)[1])
-        self.right.fig.savefig(fp, dpi=int(self.app.settings.get("dpi", 200)), bbox_inches="tight",
-                               **({"metadata": md} if md else {}))
+        jm = self.right.journal()
+        kw = {"dpi": max(600, int(self.app.settings.get("dpi", 200)))} if jm else \
+            {"dpi": int(self.app.settings.get("dpi", 200)), "bbox_inches": "tight"}   # 期刊尺寸：不裁切，大小剛好
+        self.right.fig.savefig(fp, **kw, **({"metadata": md} if md else {}))
         self.app.status(f"已存圖：{fp}", "ok", open_path=os.path.dirname(fp))
 
     def export(self):
@@ -580,7 +588,8 @@ class Page:
             out = export_result(self._out_dir().parent, self.key, last["analysis"].name, self.right.fig,
                                 last["result"], texts, sources, __version__,
                                 fig_format=self.app.settings.get("fig_format", "png"),
-                                dpi=int(self.app.settings.get("dpi", 200)))
+                                dpi=max(600, int(self.app.settings.get("dpi", 200))) if self.right.journal()
+                                else int(self.app.settings.get("dpi", 200)), tight=not self.right.journal())
         except Exception as e:
             self.app.log(traceback.format_exc())
             self.app.status(f"匯出失敗：{e}", "error")

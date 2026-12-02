@@ -412,6 +412,17 @@ class FlakePage:
         r5.add(ttk.Button(r5, text="▤ 圖層表…", style=f"{KEY}.Small.TButton", command=self.open_layers))
         r5.add(FH.attach(ttk.Button(r5, text="讀 CSV…", style=f"{KEY}.Small.TButton", command=self.import_csv),
                          "engauge_csv"))
+        # v0.17：OM 顏色估厚度（實驗室自己的校正：OM 對比 + AFM 厚度）
+        self._sec(f, "厚度（OM 顏色）")
+        r6 = WrapRow(f, bg=T.CARD, padx=4)
+        r6.pack(fill="x")
+        self.om_btn = ttk.Button(r6, text="🎨 估厚度", style=f"{KEY}.Ghost.TButton", command=self.om_estimate)
+        r6.add(self.om_btn)
+        r6.add(ttk.Button(r6, text="＋ 加入校正…", style=f"{KEY}.Small.TButton", command=self.om_add_point))
+        self.om_lab = fit_label(tk.Label(f, text="選一片描好的 flake 按「🎨 估厚度」。第一次用：先拿幾片 AFM 量過的，"
+                                                 "按「＋ 加入校正」填 AFM 厚度。", bg=T.CARD, fg=T.MUTED, font=T.font(9),
+                                         anchor="w", justify="left"), 14)
+        self.om_lab.pack(fill="x", pady=(4, 0))
 
     # ---- 4 電極
     def _panel_electrode(self, f):
@@ -487,9 +498,28 @@ class FlakePage:
             ttk.Checkbutton(f, text=t, variable=v, style=f"{KEY}.TCheckbutton").pack(anchor="w")
             self.opt_vars[k] = v
         self._hint(f, "一定會輸出：整張設計圖 DXF（R12，和 208a 一樣的圖層名稱）＋ GDS（1 nm）＋ 設計檔（之後可以再開來改）。")
+        # v0.17：設計規則檢查（匯出前自動跑；有錯誤會先問）
+        self._sec(f, "設計規則檢查")
+        dr = tk.Frame(f, bg=T.CARD)
+        dr.pack(fill="x")
+        from ..layout.drc import DEFAULTS
+        self.drc_w_var = tk.StringVar(value=str(self.st.get("drc_w", DEFAULTS["min_width"])))
+        self.drc_s_var = tk.StringVar(value=str(self.st.get("drc_s", DEFAULTS["min_space"])))
+        tk.Label(dr, text="最小線寬", bg=T.CARD, font=T.font(9)).pack(side="left")
+        ttk.Entry(dr, textvariable=self.drc_w_var, width=5).pack(side="left", padx=(2, 6))
+        tk.Label(dr, text="間距", bg=T.CARD, font=T.font(9)).pack(side="left")
+        ttk.Entry(dr, textvariable=self.drc_s_var, width=5).pack(side="left", padx=(2, 2))
+        tk.Label(dr, text="µm", bg=T.CARD, fg=T.MUTED, font=T.font(9)).pack(side="left")
+        r1 = WrapRow(f, bg=T.CARD, padx=4)
+        r1.pack(fill="x", pady=(4, 0))
+        self.drc_btn = ttk.Button(r1, text="🔍 檢查", style=f"{KEY}.Small.TButton", command=self.run_drc)
+        r1.add(self.drc_btn)
+        self.drc_lab = fit_label(tk.Label(f, text="匯出前會自動檢查：線太細、間距太小、短路、壓到外面的 flake、超出晶片。",
+                                          bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w", justify="left"), 14)
+        self.drc_lab.pack(fill="x", pady=(2, 0))
         r2 = WrapRow(f, bg=T.CARD, padx=4)
         r2.pack(fill="x", pady=(8, 0))
-        r2.add(ttk.Button(r2, text="📤 匯出", style=f"{KEY}.Accent.TButton", command=self.export_design))
+        r2.add(ttk.Button(r2, text="📤 匯出", style=f"{KEY}.Accent.TButton", command=self.export_checked))
         r2.add(ttk.Button(r2, text="在 KLayout 開啟", style=f"{KEY}.Ghost.TButton", command=self.open_klayout))
         self.export_lab = fit_label(tk.Label(f, text="", bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w",
                                              justify="left"), 14)
@@ -1819,6 +1849,27 @@ class FlakePage:
     def _default_base(self):
         smp = self.d.get("sample") or self._guess_sample() or "flake"
         return f"{smp}_{time.strftime('%y%m%d')}_design"
+
+    # ---------------------------------------------------------------- v0.17 工具
+    def om_estimate(self, done=None):
+        from .flake_tools import om_estimate
+        return om_estimate(self, done)
+
+    def om_add_point(self, t_nm=None, done=None):
+        from .flake_tools import om_add_point
+        return om_add_point(self, t_nm, done)
+
+    def run_drc(self, for_export=False, on_answer=None):
+        from .flake_tools import run_drc
+        return run_drc(self, for_export, on_answer)
+
+    def export_checked(self, folder=None):
+        """📤 匯出：先做設計規則檢查，有問題先問要不要繼續。"""
+        def go(ok):
+            if ok:
+                self.export_design(folder)
+        issues, dlg = self.run_drc(for_export=True, on_answer=go)
+        return dlg
 
     def export_design(self, folder=None):
         if folder is None:
