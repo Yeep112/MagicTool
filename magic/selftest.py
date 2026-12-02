@@ -2195,6 +2195,12 @@ def _hidpi_pages(app, root, pump, mpl_dpi, bad, checked, first):
         req0 = (str(w.cget("width")), str(w.cget("height")))
         if first:                                           # 先確定檢查有效：不修正的話一定抓得到
             first = False
+
+            def quiet():                                    # 沒有排隊中的重排（不然模擬到一半圖被重排、量不準）
+                return getattr(page.right, "_layout_job", None) is None and getattr(cv, "_resize_job", None) is None
+            pump(quiet, 3)
+            pump(lambda: False, 0.2)
+            was_quiet = quiet()
             snap = mpl_dpi._snapshot(cv)
             mpl_dpi.simulate(cv, r1, fix=False)
             upd(f"{key} 模擬縮放")
@@ -2202,7 +2208,7 @@ def _hidpi_pages(app, root, pump, mpl_dpi, bad, checked, first):
                 try:                                        # 為什麼沒抓到：圖、畫布的大小，有沒有排隊中的重排
                     fw, fh = cv.get_width_height(physical=True)
                     why = (f"圖 {fw}×{fh}、畫布 {w.winfo_width()}×{w.winfo_height()}、"
-                           f"重排排隊 {getattr(page.right, '_layout_job', None) is not None}、"
+                           f"重排排隊 {getattr(page.right, '_layout_job', None) is not None}（模擬前 {not was_quiet}）、"
                            f"卡片 {bool(getattr(page.right, '_card_items', None))}／收起 {getattr(page.right, '_card_squeezed', None)}")
                 except Exception as e:
                     why = str(e)
