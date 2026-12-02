@@ -68,6 +68,7 @@ class Report:
     def check(self, name, fn):
         self.n += 1
         t0 = time.perf_counter()
+        _beat()
         try:
             extra = fn()
             self.log(f"  ✓ {name}" + (f"　{extra}" if extra else "") + f"（{time.perf_counter() - t0:.2f} 秒）")
@@ -2155,11 +2156,111 @@ def _drain(root, limit=UPD_LIMIT):
     import _tkinter
     t0 = time.perf_counter()
     n = 0
+    _beat()
     while root.tk.dooneevent(_tkinter.DONT_WAIT):
         n += 1
+        if not n % 50:
+            _beat()
         if time.perf_counter() - t0 > limit:
             return False, n
+    _beat()
     return True, n
+
+
+# 「一個事件做不完」（Tk 卡在系統裡面，Python 拿不回控制權）時 _upd 的時間上限沒用：
+# 雲端另外開一個小程式（監看員）看主程式多久沒有「等畫面」，超過 HANG_LIMIT 秒就：Mac 用 sample 記下 Tk / 系統內部
+# 卡在哪裡，再送 SIGABRT（faulthandler 印出每個執行緒的 Python 呼叫堆疊）結束主程式 = 判定沒通過，不用等到被取消。
+# 監看員是另一個程式：主程式卡住時拿著 GIL 也沒關係。每 60 秒也印一行「還在跑」。
+HANG_LIMIT = 150.0
+_HB = {"file": None, "w": 0.0}
+
+_SUPERVISOR = r"""
+import os, signal, subprocess, sys, tempfile, time
+pid, hb, limit = int(sys.argv[1]), sys.argv[2], float(sys.argv[3])
+t0 = last = time.time()
+seen = False
+def say(t):
+    sys.stdout.write(t + "\n"); sys.stdout.flush()
+while True:
+    time.sleep(3)
+    try:
+        os.kill(pid, 0)
+    except OSError:
+        break
+    try:
+        idle = time.time() - os.path.getmtime(hb)
+        seen = True
+    except OSError:
+        if seen:
+            break
+        continue
+    if time.time() - last >= 60:
+        last = time.time()
+        say(f"  ⏱ 自我測試還在跑（{(last - t0) / 60:.1f} 分鐘）：上一次等畫面是 {idle:.0f} 秒前")
+    if idle < limit:
+        continue
+    say(f"\n‼ 卡住了：主程式 {idle:.0f} 秒沒有回來等畫面（卡在一個 Tk 或系統呼叫裡面）。")
+    if sys.platform == "darwin":
+        out = os.path.join(tempfile.gettempdir(), f"magic_hang_{pid}.txt")
+        try:
+            subprocess.run(["sample", str(pid), "3", "-mayDie", "-file", out], timeout=90,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            lines = open(out, encoding="utf-8", errors="replace").read().splitlines()
+            i = next((k for k, x in enumerate(lines) if x.lstrip().startswith("Call graph")), 0)
+            say("== Mac：主執行緒卡在哪裡（sample）==\n" + "\n".join(x.rstrip() for x in lines[i:i + 140]))
+        except Exception as e:
+            say(f"（sample 跑不起來：{e}）")
+    say("== 每個執行緒的 Python 呼叫堆疊（faulthandler）==")
+    try:
+        os.kill(pid, signal.SIGABRT)
+        time.sleep(15)
+        os.kill(pid, signal.SIGKILL)
+    except OSError:
+        pass
+    break
+"""
+
+
+def _beat():
+    """主程式還活著：最多每秒碰一下心跳檔（監看員看它多久沒更新）。"""
+    f = _HB["file"]
+    if f is None:
+        return
+    now = time.monotonic()
+    if now - _HB["w"] < 1.0:
+        return
+    _HB["w"] = now
+    try:
+        with open(f, "a", encoding="utf-8"):
+            pass
+        os.utime(f, None)
+    except OSError:
+        pass
+
+
+def _start_supervisor(log):
+    import faulthandler
+    import subprocess
+    if _HB["file"] is not None:
+        return
+    try:
+        faulthandler.enable(all_threads=True)                 # 監看員送 SIGABRT 時印出每個執行緒在做什麼
+        f = os.path.join(tempfile.gettempdir(), f"magic_selftest_hb_{os.getpid()}")
+        if os.path.exists(f):
+            os.remove(f)
+        subprocess.Popen([sys.executable, "-I", "-c", _SUPERVISOR, str(os.getpid()), f, str(HANG_LIMIT)])
+        _HB["file"] = f                                       # 第一次等畫面時才建立心跳檔（之前的檢查沒有視窗）
+    except Exception as e:
+        log(f"（卡住監看員開不起來：{e}）")
+
+
+def _stop_supervisor():
+    f, _HB["file"] = _HB["file"], None
+    if f:
+        try:
+            os.remove(f)
+        except OSError:
+            pass
 
 
 def _upd(w, limit=UPD_LIMIT):
@@ -5405,6 +5506,12 @@ def main(gui=True, log=print, require_gui=False):
     if os.environ.get("GITHUB_ACTIONS"):                           # 雲端：卡住 20 分鐘就印出卡在哪裡
         import faulthandler
         faulthandler.dump_traceback_later(1200, exit=True)
+        try:
+            sys.stdout.reconfigure(line_buffering=True)             # 被取消時也看得到跑到哪裡（不然全部留在緩衝區）
+        except Exception:
+            pass
+        if gui:
+            _start_supervisor(log)                                  # 卡在一個 Tk 呼叫裡面：2 分半就印出卡在哪裡
     rep.perf = None
     log(f"Magic Tool 自我測試（{TOOL_ROOT}）" + ("　［發佈前檢查：含實際開視窗與流暢度］" if require_gui else ""))
     quick_fail = None
@@ -5427,6 +5534,7 @@ def main(gui=True, log=print, require_gui=False):
         if gui:
             run_gui(rep)
     finally:
+        _stop_supervisor()
         if old_env is None:
             os.environ.pop("MAGIC_DATA", None)
         else:
