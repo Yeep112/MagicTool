@@ -288,7 +288,7 @@ class FigurePanel(tk.Frame):
             if empty:
                 self.card_row.pack_forget()
                 self.style_head.pack_forget()
-                self.style_wrap.pack_forget()
+                self.style_bar.pack_forget()
                 self.toolbar.pack_forget()
                 h = self._txtf.winfo_height()
                 if h > T.px(60):
@@ -328,8 +328,8 @@ class FigurePanel(tk.Frame):
         wrap.canvas.configure(height=1)
         bar = tk.Frame(wrap.body, bg=T.SUBTLE, highlightthickness=1, highlightbackground=T.BORDER)
         bar.pack(fill="x")
-        self.style_wrap = wrap
-        self.style_bar = bar
+        self.style_bar = wrap                          # 打開 / 收起的是外面這一層
+        self._style_inner = bar
         self._style_h = None
         bar.bind("<Configure>", lambda e: self._fit_style_h(), add="+")
         self.bind("<Configure>", lambda e: self._fit_style_h(), add="+")
@@ -403,14 +403,14 @@ class FigurePanel(tk.Frame):
     def _fit_style_h(self):
         """樣式列的高度 = 需要的高度，但最多右欄的 4 成（多的用捲的）。"""
         try:
-            need = self.style_bar.winfo_reqheight()
+            need = self._style_inner.winfo_reqheight()
             cap = max(T.px(72), int(self.winfo_height() * 0.4))
         except tk.TclError:
             return
         h = max(1, min(need, cap))
         if h != self._style_h:
             self._style_h = h
-            self.style_wrap.canvas.configure(height=h)
+            self.style_bar.canvas.configure(height=h)
 
     def toggle_style(self):
         self.view["style_open"] = not self.view.get("style_open", False)
@@ -426,11 +426,11 @@ class FigurePanel(tk.Frame):
         """樣式列打開 / 收起（所有機台共用同一個設定；其他頁面切換過來時才跟著改）。"""
         is_open = bool(self.view.get("style_open", False))
         self.style_btn.configure(text="▾ 收起圖標題與樣式" if is_open else "🎨 圖標題與樣式（圖的大小、字體、格線）▸")
-        if is_open and not self.style_wrap.winfo_manager():
-            self.style_wrap.pack(fill="x", pady=(4, 0), after=self.style_head)
+        if is_open and not self.style_bar.winfo_manager():
+            self.style_bar.pack(fill="x", pady=(4, 0), after=self.style_head)
             self._fit_style_h()
-        elif not is_open and self.style_wrap.winfo_manager():
-            self.style_wrap.pack_forget()
+        elif not is_open and self.style_bar.winfo_manager():
+            self.style_bar.pack_forget()
 
     def _build_title_row(self, row, lab):
         """圖標題：新增 / 修改 / 移除；可以用 {日期}{機台}{功能}{檔名}；套用範圍：這個功能 / 這台機台 / 所有圖。"""
