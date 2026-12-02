@@ -3354,7 +3354,10 @@ def _gui_v0170(app, root, pump):
         assert abs(rp.need[0] - want) <= 1, (rp.need, want)
         assert "89" in rp.journal_lab.cget("text") and "disabled" in rp._size_entries[0].state()
         assert pump(lambda: abs(rp.fig.get_size_inches()[0] * 25.4 - 89) < 0.6, 10), \
-            f"期刊單欄：圖寬 {rp.fig.get_size_inches()[0] * 25.4:.1f} mm（應該是 89）"
+            (f"期刊單欄：圖寬 {rp.fig.get_size_inches()[0] * 25.4:.1f} mm（應該是 89）；need {rp.need}、dpi {rp.fig.dpi:g}、"
+             f"上次設的 {rp.canvas._last_size}、圖區 {rp.host.winfo_width()}×{rp.host.winfo_height()}、"
+             f"畫布 {rp.canvas.get_tk_widget().winfo_width()}×{rp.canvas.get_tk_widget().winfo_height()}、"
+             f"fixed {rp.fixed()}、active {rp.is_active()}、排版排隊 {rp._layout_job is not None}")
         _LAYOUT_EXTRA.extend(_layout_audit(rp.style_bar, "PPMS 圖的樣式（期刊尺寸）"))
         out = os.path.join(tmp, "journal.png")
         saved = PG.filedialog.asksaveasfilename

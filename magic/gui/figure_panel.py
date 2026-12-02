@@ -717,9 +717,10 @@ class FigurePanel(tk.Frame):
             H = ah if ah >= nh * SOFT_MIN else max(ah, nh)
         self.host.itemconfigure(self._win, width=W, height=H)
         self.host.configure(scrollregion=(0, 0, W, H))
+        if self._fig_off(W, H):                           # 圖實際的大小被別的事件改掉了（例如解析度調整）：
+            self.canvas._last_size = None                 # 不能因為「上次已經設成這個大小」就略過
         self.canvas.resize_to(W, H)
         if self.fixed():                                  # 固定 / 期刊尺寸：之後被別的事件改掉（Mac 偶爾）就改回來
-            self._want_size = (W, H, tuple(float(v) for v in self.fig.get_size_inches()))
             for job in getattr(self, "_size_jobs", []):
                 try:
                     self.after_cancel(job)
@@ -737,15 +738,23 @@ class FigurePanel(tk.Frame):
         if H <= ah:
             self.host.yview_moveto(0)
 
+    def _fig_off(self, W, H):
+        """圖現在的大小（英寸 × dpi）和要的 W × H pixel 差超過 2 pixel？"""
+        try:
+            w, h = self.fig.get_size_inches()
+            dpi = float(self.fig.dpi)
+            return abs(w * dpi - W) > 2 or abs(h * dpi - H) > 2
+        except Exception:
+            return False
+
     def _recheck_size(self):
-        want = getattr(self, "_want_size", None)
-        if not want or not self.fixed():
+        if not self.fixed() or not self.is_active():
             return
-        W, H, inch = want
-        cur = self.fig.get_size_inches()
-        if max(abs(float(a) - b) for a, b in zip(cur, inch)) > 0.01:
+        self.compute_need()
+        W, H = self.need
+        if self._fig_off(W, H):
             self.canvas._last_size = None
-            self.canvas.resize_to(W, H)
+            self.layout()
             self.canvas.draw_idle()
 
     def _wheel(self, event, horizontal=False, delta=None):
