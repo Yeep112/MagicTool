@@ -718,6 +718,14 @@ class FigurePanel(tk.Frame):
         self.host.itemconfigure(self._win, width=W, height=H)
         self.host.configure(scrollregion=(0, 0, W, H))
         self.canvas.resize_to(W, H)
+        if self.fixed():                                  # 固定 / 期刊尺寸：之後被別的事件改掉（Mac 偶爾）就改回來
+            self._want_size = (W, H, tuple(float(v) for v in self.fig.get_size_inches()))
+            for job in getattr(self, "_size_jobs", []):
+                try:
+                    self.after_cancel(job)
+                except tk.TclError:
+                    pass
+            self._size_jobs = [self.after(ms, self._recheck_size) for ms in (300, 1200)]
         for sb, need, kw in ((self.hsb, W > aw, dict(row=1, column=0, sticky="ew")),
                              (self.vsb, H > ah, dict(row=0, column=1, sticky="ns"))):
             if need:
@@ -728,6 +736,17 @@ class FigurePanel(tk.Frame):
             self.host.xview_moveto(0)
         if H <= ah:
             self.host.yview_moveto(0)
+
+    def _recheck_size(self):
+        want = getattr(self, "_want_size", None)
+        if not want or not self.fixed():
+            return
+        W, H, inch = want
+        cur = self.fig.get_size_inches()
+        if max(abs(float(a) - b) for a, b in zip(cur, inch)) > 0.01:
+            self.canvas._last_size = None
+            self.canvas.resize_to(W, H)
+            self.canvas.draw_idle()
 
     def _wheel(self, event, horizontal=False, delta=None):
         from .zoom import is_zoom_wheel
