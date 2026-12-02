@@ -230,6 +230,122 @@ def raman(path, kind="monolayer", seed=5, header=True, sep=" "):
     return path
 
 
+# ---- v0.18：其他材料的 Raman、偏振、mapping（合成）
+TMD_SPECS = {
+    # 名稱: [(峰位, FWHM, 高度)]；Si 520.7 另外加
+    "MoS2_1L": [(385.0, 3.5, 800), (404.0, 5.0, 1000)],          # A1g − E2g = 19.0 → 1 層
+    "MoS2_bulk": [(382.5, 3.2, 1500), (408.0, 4.6, 2200)],       # 25.5 → 塊材
+    "MoSe2_1L": [(241.0, 4.0, 900), (287.0, 5.0, 150)],          # 沒有 B2g
+    "MoSe2_2L": [(242.0, 4.0, 1100), (286.5, 5.0, 180), (353.0, 4.0, 260)],
+    "NbSe2": [(180.0, 40.0, 300), (229.0, 6.0, 600), (240.0, 10.0, 500)],
+}
+TRUTH.update(tmd_mos2_1l_diff=19.0, tmd_mos2_bulk_diff=25.5, bn_k=0.006, pol_theta=30.0,
+             map_eps_max=0.20, map_n_max=4.0)
+
+
+def raman_tmd(path, spec, seed=11, si=4000.0):
+    rng = np.random.default_rng(seed)
+    x = np.arange(100.0, 1000.0, 0.5)
+    y = 300 + 0.08 * x + _lor(x, 520.7, 4.0, si)
+    for pos, w, a in TMD_SPECS[spec]:
+        y += _lor(x, pos, w, a)
+    y += rng.normal(0, 6, x.size)
+    _write(path, "# synthetic " + spec + "\n" + "\n".join(f"{a:.2f}\t{b:.2f}" for a, b in zip(x, y)) + "\n")
+    return path
+
+
+def raman_bn(path, t_nm, seed=12):
+    """hBN flake：E2g 面積 / Si 面積 = bn_k × 厚度（合成的校正關係）。"""
+    rng = np.random.default_rng(seed + int(t_nm))
+    x = np.arange(400.0, 1500.0, 0.5)
+    a_si = 20000.0 * np.exp(-t_nm / 200.0)
+    w_si, w_bn = 4.0, 9.0
+    ratio = TRUTH["bn_k"] * t_nm
+    a_bn = ratio * a_si * w_si / w_bn                      # 面積比（Lorentzian 面積 ∝ 高度 × 寬度）
+    y = 400 + _lor(x, 520.7, w_si, a_si) + _lor(x, 1366.0, w_bn, a_bn) + rng.normal(0, 5, x.size)
+    _write(path, "\n".join(f"{a:.2f} {b:.2f}" for a, b in zip(x, y)) + "\n")
+    return path
+
+
+def raman_pol(folder, angles=(0, 30, 60, 90, 120, 150), seed=13):
+    """黑磷角度掃描（A2g ∝ 0.15 + cos²(θ − 30°)）＋ MoS₂ 的 XX / XY 一對。回傳 (角度檔案們, xx, xy)。"""
+    rng = np.random.default_rng(seed)
+    x = np.arange(300.0, 560.0, 0.5)
+    th0 = np.radians(TRUTH["pol_theta"])
+    files = []
+    for ang in angles:
+        th = np.radians(ang)
+        a2 = 1500 * (0.15 + np.cos(th - th0) ** 2)
+        a1 = 900 * (0.4 + 0.6 * np.cos(th - th0 - np.pi / 2) ** 2)
+        b2 = 500 * (0.1 + np.sin(2 * (th - th0)) ** 2)
+        y = 200 + _lor(x, 362, 4, a1) + _lor(x, 439, 4, b2) + _lor(x, 467, 4, a2) + _lor(x, 520.7, 4, 3000)
+        y += rng.normal(0, 5, x.size)
+        fp = os.path.join(folder, f"synthetic_pol_BP_{ang:03d}deg.txt")
+        _write(fp, "\n".join(f"{a:.2f}\t{b:.2f}" for a, b in zip(x, y)) + "\n")
+        files.append(fp)
+    out = []
+    for tag, a1g in (("XX", 1000.0), ("XY", 30.0)):
+        y = 200 + _lor(x, 385.0, 3.5, 800) + _lor(x, 404.0, 5.0, a1g) + _lor(x, 520.7, 4, 3000 if tag == "XX" else 1500)
+        y += rng.normal(0, 5, x.size)
+        fp = os.path.join(folder, f"synthetic_pol_MoS2_{tag}.txt")
+        _write(fp, "\n".join(f"{a:.2f}\t{b:.2f}" for a, b in zip(x, y)) + "\n")
+        out.append(fp)
+    return files, out[0], out[1]
+
+
+def map_truth(nx=24, ny=16):
+    """石墨烯 mapping 的應變 / 摻雜（x < 3 是基板，沒有石墨烯）。回傳 (xs, ys, eps, n, on)。"""
+    xs = np.arange(nx, dtype=float)
+    ys = np.arange(ny, dtype=float)
+    X, Y = np.meshgrid(xs, ys)
+    eps = TRUTH["map_eps_max"] * (X / (nx - 1))
+    n = TRUTH["map_n_max"] * np.exp(-((X - 14) ** 2 + (Y - 8) ** 2) / 18.0)
+    on = X >= 3
+    return xs, ys, eps, n, on
+
+
+def raman_map(path, fmt="wide", seed=14):
+    """石墨烯 mapping（合成）：fmt = wide（第一列波數，每列 x y 強度…，LabSpec）或 long（X Y 波數 強度，WiRE）。"""
+    rng = np.random.default_rng(seed)
+    xs, ys, eps, n, on = map_truth()
+    w = np.arange(1450.0, 2800.0, 3.0)
+    oG, o2D = 1581.6, 2676.9 + 100.0 * (2.331 - 2.410)
+    g_eps, g_n, k_eps, k_n = -69.1, 1.04, 2.2, 0.7
+    rows = []
+    for j, yv in enumerate(ys):
+        for i, xv in enumerate(xs):
+            sp = 800 + 0.1 * (w - 1450) + rng.normal(0, 8, w.size)
+            if on[j, i]:
+                wG = oG + g_eps * eps[j, i] + g_n * n[j, i]
+                w2D = o2D + g_eps * k_eps * eps[j, i] + g_n * k_n * n[j, i]
+                sp += _lor(w, wG, 14, 600) + _lor(w, w2D, 30, 1500)
+            rows.append((xv, yv, sp))
+    if fmt == "wide":
+        lines = ["\t\t" + "\t".join(f"{v:.2f}" for v in w)]
+        lines += [f"{xv:.2f}\t{yv:.2f}\t" + "\t".join(f"{v:.1f}" for v in sp) for xv, yv, sp in rows]
+    else:
+        lines = ["#X\t#Y\t#Wave\t#Intensity"]
+        for xv, yv, sp in rows:
+            lines += [f"{xv:.2f}\t{yv:.2f}\t{wv:.2f}\t{v:.1f}" for wv, v in zip(w[::-1], sp[::-1])]
+    _write(path, "\n".join(lines) + "\n")
+    return path
+
+
+def raman_map_mos2(path, seed=15):
+    """MoS₂ mapping（長格式）：x < 6 是 1 層（A1g − E2g = 19.0）、其他是 2 層（21.6）。"""
+    rng = np.random.default_rng(seed)
+    w = np.arange(340.0, 560.0, 1.0)
+    lines = ["X,Y,Wave,Intensity"]
+    for yv in range(8):
+        for xv in range(12):
+            one = xv < 6
+            e2, a1 = (385.0, 404.0) if one else (383.6, 405.2)
+            sp = 300 + _lor(w, e2, 3.5, 800) + _lor(w, a1, 5.0, 1000) + _lor(w, 520.7, 4, 3000) + rng.normal(0, 6, w.size)
+            lines += [f"{xv},{yv},{wv:.1f},{v:.1f}" for wv, v in zip(w, sp)]
+    _write(path, "\n".join(lines) + "\n")
+    return path
+
+
 ETCH_ROWS = [
     # method, power, bias, pressure, type, name, gas, hBN_b, hBN_a, mk_b, mk_a, t
     ("ICP", "60W", "5V", "1Pa", "direct", "Tester", "SF6", 122.8, 92.7, 59.3, 59.3, 30),
@@ -338,6 +454,13 @@ def write_all(folder):
                                                       j(folder, "PPMS", "synthetic_xBKT_IV.dat"))
     out["squid_flake"], out["squid_bg"] = squid_bg(j(folder, "SQUID", "synthetic_flake_on_Si.dat"),
                                                    j(folder, "SQUID", "synthetic_Si_substrate_bg.dat"))
+    # v0.18：其他材料、hBN 厚度、偏振、mapping
+    for spec in ("MoS2_1L", "MoS2_bulk", "MoSe2_1L", "MoSe2_2L", "NbSe2"):
+        out["tmd_" + spec] = raman_tmd(j(folder, "Raman", f"synthetic_tmd_{spec}.txt"), spec)
+    out["bn"] = [raman_bn(j(folder, "Raman", f"synthetic_bn_flake_{t:02d}nm.txt"), t) for t in (5, 12, 25)]
+    out["pol"], out["pol_xx"], out["pol_xy"] = raman_pol(j(folder, "Raman"))
+    out["map_wide"] = raman_map(j(folder, "Raman", "synthetic_map_graphene.txt"), "wide")
+    out["map_long"] = raman_map_mos2(j(folder, "Raman", "synthetic_map_MoS2_long.csv"))
     return out
 
 

@@ -13,6 +13,7 @@ from tkinter import filedialog, ttk
 
 from ..core.registry import Item
 from ..core.plotstyle import PLOT_CYCLE
+from . import filehints as FH
 from . import theme as T
 from .figure_panel import FigurePanel
 from .params_panel import ParamPanel
@@ -105,6 +106,8 @@ class Page:
         bf.add(ttk.Button(bf, text="▶ 繪圖", style=f"{key}.Accent.TButton", command=self.plot))
         bf.add(ttk.Button(bf, text="存圖", style=f"{key}.Ghost.TButton", command=self.save_figure))
         bf.add(ttk.Button(bf, text="匯出結果", style=f"{key}.Ghost.TButton", command=self.export))
+        self.repro_btn = bf.add(FH.attach(ttk.Button(bf, text="↻ 重現…", style=f"{key}.Ghost.TButton",
+                                                     command=self.reproduce), "result_json"), compact="↻")
         if key in ("PPMS", "SQUID"):
             bf.add(ttk.Button(bf, text="📌 寫到樣品", style=f"{key}.Ghost.TButton", command=self.write_to_sample),
                    compact="📌")
@@ -125,6 +128,10 @@ class Page:
             tf.add(ttk.Button(tf, text="✎ 編修光譜（橡皮擦 / 手動背景）", style=f"{key}.Ghost.TButton",
                               command=self.open_raman_editor))
             tf.add(ttk.Button(tf, text="🏷 峰標註", style=f"{key}.Ghost.TButton", command=self.open_peak_labels))
+            tf.add(ttk.Button(tf, text="📚 材料資料庫", style=f"{key}.Ghost.TButton", command=self.open_material_db),
+                   compact="📚")
+            tf.add(ttk.Button(tf, text="📏 厚度校正", style=f"{key}.Ghost.TButton", command=self.open_thickness_cal),
+                   compact="📏")
         self.p_scroll = ScrollFrame(bottom)
         self.p_scroll.pack(fill="both", expand=True)
         self.p_host = self.p_scroll.body
@@ -673,6 +680,128 @@ class Page:
         self._set_templates(B.upsert_template(self.templates(), tpl))
         self.app.status(f"已存範本「{tpl['name']}」：在「★ 範本」裡一鍵套用", "ok")
         return tpl
+
+    # ================================================================== v0.18：Raman 材料資料庫、厚度校正
+    def open_material_db(self, draft=None, draft_kind=None):
+        from .raman_tools import MaterialDBDialog
+        win = getattr(self, "_matdb", None)
+        try:
+            if win is not None and win.winfo_exists():
+                win.lift()
+                if draft:
+                    win.apply_draft(draft)
+                return win
+        except tk.TclError:
+            pass
+        self._matdb = MaterialDBDialog(self, draft, draft_kind)
+        return self._matdb
+
+    def open_thickness_cal(self):
+        from .raman_tools import ThicknessCalDialog
+        win = getattr(self, "_thcal", None)
+        try:
+            if win is not None and win.winfo_exists():
+                win.fill()
+                win.lift()
+                return win
+        except tk.TclError:
+            pass
+        self._thcal = ThicknessCalDialog(self)
+        return self._thcal
+
+    # ================================================================== v0.18：從 result.json 重現
+    def reproduce(self, path=None, done=None):
+        """讀匯出的 result.json：切到那一頁、選同樣的檔案、分析、參數，重畫一次。
+        檔案搬過家時會在 result.json 旁邊、目前的資料夾找同名的；內容和當時不一樣（sha256）會提醒。"""
+        from ..core import reproduce as RP
+        if path is None:
+            init = str(self._out_dir().parent) if self.inst.source == "files" else None
+            path = FH.ask_open("result_json", self.app.root, "選匯出結果裡的 result.json", initialdir=init)
+            if not path:
+                return None
+        try:
+            rec = RP.load(path)
+        except (OSError, ValueError) as e:
+            self.app.status(f"讀不了 result.json：{e}", "error")
+            return None
+        key = rec.get("instrument")
+        page = self.app.pages.get(key)
+        if page is None or not hasattr(page, "analyses"):
+            self.app.status(f"result.json 是「{key}」的，這個版本沒有這一頁", "error")
+            return None
+        if page is not self:
+            self.app.segment.select(key)
+            return page.reproduce(path, done)
+        if not any(a.name == rec.get("analysis") for a in self.analyses):
+            self.app.status(f"這一頁沒有「{rec.get('analysis')}」這個分析（可能是更新的版本做的）", "error")
+            return None
+        app = self.app
+        folder = getattr(self.data, "folder", None) if self.inst.source == "files" else None
+
+        def work():
+            try:
+                plan = RP.locate(rec, path, folder)
+                err = None
+            except Exception as e:
+                plan, err = None, e
+            app.post(("call", lambda: self._reproduce_apply(rec, plan, err, done)))
+        app.submit(work)
+        app.status("讀 result.json、找來源檔…", "info")
+        return rec
+
+    def _reproduce_apply(self, rec, plan, err, done):
+        if err is not None:
+            self.app.status(f"重現失敗：{err}", "error")
+            return done and done(None)
+        if self.inst.source == "files":
+            if not plan["found"]:
+                self.app.status("找不到當時的檔案（搬走或刪掉了）：" + "、".join(plan["missing"][:3]), "error")
+                return done and done(plan)
+            folder = plan["folder"]
+            if os.path.normcase(os.path.normpath(folder)) != os.path.normcase(os.path.normpath(self.data.folder or "")):
+                self.data.set_folder(folder, select=plan["found"])
+            else:
+                self.data.populate(select=plan["found"])
+            return self._reproduce_wait(rec, plan, done, 0)
+        return self._reproduce_finish(rec, plan, done)
+
+    def _reproduce_wait(self, rec, plan, done, tries):
+        """換資料夾要先掃描完，檔案選好了才套分析、重畫。"""
+        want = {os.path.normcase(p) for p in plan["found"]}
+        have = {os.path.normcase(p) for p in self.data.selected_paths()}
+        if not want <= have:
+            if self.data.tree.exists(plan["found"][0]):
+                self.data.tree.selection_set([p for p in plan["found"] if self.data.tree.exists(p)])
+                have = {os.path.normcase(p) for p in self.data.selected_paths()}
+        if not want <= have and tries < 60:
+            self.app.root.after(100, lambda: self._reproduce_wait(rec, plan, done, tries + 1))
+            return None
+        return self._reproduce_finish(rec, plan, done)
+
+    def _reproduce_finish(self, rec, plan, done):
+        name = rec["analysis"]
+        if not self.current or self.current.name != name:
+            self.features.select(name)
+            self.select_analysis(name)
+        self.panel().set_texts({k: v for k, v in (rec.get("params") or {}).items() if not str(k).startswith("_")})
+        self.schedule_plot(0)
+        msg = f"已重現 {rec.get('time', '')} 的「{name}」"
+        if plan.get("found") is not None and self.inst.source == "files":
+            msg += f"：{len(plan['found'])} 個檔案"
+        warn = []
+        if plan.get("missing"):
+            warn.append(f"{len(plan['missing'])} 個找不到")
+        if plan.get("changed"):
+            warn.append(f"{len(plan['changed'])} 個內容和當時不一樣（{'、'.join(plan['changed'][:2])}）")
+        if plan.get("moved"):
+            warn.append(f"{len(plan['moved'])} 個在別的資料夾找到")
+        if rec.get("version") and rec.get("version") != __import__("magic").__version__:
+            warn.append(f"當時是 v{rec['version']}（結果可能有一點不同）")
+        self.app.status(msg + ("；" + "；".join(warn) if warn else ""), "warn" if warn else "ok")
+        self._repro_last = dict(rec=rec, plan=plan, warn=warn)
+        if done:
+            done(plan)
+        return plan
 
     def apply_template(self, name):
         tpl = next((t for t in self.templates() if t["name"] == name), None)

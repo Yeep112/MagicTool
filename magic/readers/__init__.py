@@ -54,9 +54,51 @@ def detect(path, head_bytes=8192):
     return "Raman" if looks_like_spectrum(text) else "?"
 
 
+# 讀過的檔案快取（每一頁共用：PPMS、SQUID、Raman 開同一個檔不會重讀；檔案改過就重讀）。
+# 上限用記憶體算（大的 mapping 一個就幾十 MB）：一般 300 MB、舊電腦模式 100 MB；最多 64 個檔。
 _CACHE: "OrderedDict[tuple, Dataset]" = OrderedDict()
+_SIZES: dict = {}
 _LOCK = threading.Lock()
 CACHE_SIZE = 64
+CACHE_BYTES = 300 * 1024 * 1024
+_STATS = {"hit": 0, "miss": 0}
+
+
+def set_budget(mb):
+    """快取上限（MB）；舊電腦模式用小一點。"""
+    global CACHE_BYTES
+    CACHE_BYTES = int(max(16, mb) * 1024 * 1024)
+    with _LOCK:
+        _trim()
+
+
+def nbytes(ds):
+    """一個 Dataset 大約佔多少記憶體。"""
+    n = 0
+    try:
+        n += int(ds.df.memory_usage(index=True, deep=False).sum())
+    except Exception:
+        pass
+    mp = (ds.header or {}).get("map") if isinstance(ds.header, dict) else None
+    if mp is not None:
+        try:
+            n += int(mp["cube"].nbytes)
+        except Exception:
+            pass
+    return n + 2048
+
+
+def _trim():
+    total = sum(_SIZES.values())
+    while _CACHE and (len(_CACHE) > CACHE_SIZE or total > CACHE_BYTES):
+        k, _ = _CACHE.popitem(last=False)
+        total -= _SIZES.pop(k, 0)
+
+
+def cache_stats():
+    """(檔案數, 佔用 bytes, 上限 bytes, 命中次數, 重讀次數)"""
+    with _LOCK:
+        return len(_CACHE), sum(_SIZES.values()), CACHE_BYTES, _STATS["hit"], _STATS["miss"]
 
 
 def _key(path):
@@ -75,7 +117,9 @@ def load(path, use_cache=True) -> Dataset:
         with _LOCK:
             if key in _CACHE:
                 _CACHE.move_to_end(key)
+                _STATS["hit"] += 1
                 return _CACHE[key]
+            _STATS["miss"] += 1
     last = None
     for attempt in range(3):
         try:
@@ -87,10 +131,12 @@ def load(path, use_cache=True) -> Dataset:
     else:
         raise PermissionError(f"檔案正在被其他程式使用，稍後再試：{path}（{last}）")
     if use_cache:
+        size = nbytes(ds)
         with _LOCK:
-            _CACHE[key] = ds
-            while len(_CACHE) > CACHE_SIZE:
-                _CACHE.popitem(last=False)
+            if size <= CACHE_BYTES:                     # 比整個上限還大的就不留（每次重讀）
+                _CACHE[key] = ds
+                _SIZES[key] = size
+                _trim()
     return ds
 
 
@@ -107,3 +153,4 @@ def _read(path):
 def clear_cache():
     with _LOCK:
         _CACHE.clear()
+        _SIZES.clear()

@@ -247,21 +247,61 @@ class SettingsDialog(tk.Toplevel):
         ttk.Checkbutton(body, text="顯示上方的「下一步」提示列（每一頁的流程、🔎 我想要…、▶ 帶我走一次）", variable=gv,
                         style="Neutral.TCheckbutton").grid(row=3, column=1, sticky="w", pady=(8, 0))
         self.vars["_guide_bar"] = gv
+        # 多條曲線的配色（預設色盲友善）
+        from ..core import plotstyle as PS
+        tk.Label(body, text="曲線配色", bg=T.CARD, fg=T.TEXT, font=T.font(10)).grid(row=4, column=0, sticky="w",
+                                                                                 pady=(12, 0))
+        pf = tk.Frame(body, bg=T.CARD)
+        pf.grid(row=4, column=1, sticky="w", pady=(12, 0))
+        pv = tk.StringVar(value=self.app.state.get("palette") or PS.DEFAULT_PALETTE)
+        self.palette_cb = ttk.Combobox(pf, textvariable=pv, values=list(PS.PALETTES), state="readonly", width=20)
+        self.palette_cb.pack(side="left")
+        sw = tk.Frame(pf, bg=T.CARD)
+        sw.pack(side="left", padx=(8, 0))
+
+        def swatch(*_):
+            for w in sw.winfo_children():
+                w.destroy()
+            for c in PS.PALETTES.get(pv.get(), [])[:8]:
+                tk.Frame(sw, bg=c, width=T.px(12), height=T.px(12)).pack(side="left", padx=1)
+        pv.trace_add("write", swatch)
+        swatch()
+        self.vars["_palette"] = pv
+        tk.Label(body, text="好幾條曲線疊在一起時的顏色；色盲友善的配色紅綠色盲也分得出來（印成黑白也比較好認）。",
+                 bg=T.CARD, fg=T.MUTED, font=T.font(8), justify="left", anchor="w").grid(row=5, column=1, sticky="w")
         tk.Label(body, text="效能", bg=T.CARD, fg=T.FAINT, font=T.font(9, "bold")).grid(
-            row=4, column=0, columnspan=2, sticky="w", pady=(16, 4))
+            row=6, column=0, columnspan=2, sticky="w", pady=(16, 4))
         from ..core import machine
         inf = machine.info()
         why = machine.is_old_pc(inf, getattr(self.app, "last_switch_ms", None))
         lv = tk.BooleanVar(value=bool(self.app.state.get("low_power")))
         ttk.Checkbutton(body, text="舊電腦模式（比較省資源；重新開啟後完全生效）", variable=lv, style="Neutral.TCheckbutton").grid(
-            row=5, column=1, sticky="w")
+            row=7, column=1, sticky="w")
         self.vars["_low_power"] = lv
         tk.Label(body, text=f"這台電腦：{machine.describe(inf)}" + ("　→ 建議開啟（" + "、".join(why) + "）" if why else ""),
                  bg=T.CARD, fg=T.WARNING if why else T.MUTED, font=T.font(9), justify="left", anchor="w").grid(
-            row=6, column=1, sticky="w")
+            row=8, column=1, sticky="w")
         tk.Label(body, text="開了以後：背景工作少開一條、Flake 定位的照片在畫面上用小一點的版本（對位還是用原尺寸）、"
-                            "滑鼠移到圖上的讀值少更新幾次、照片縮圖少留一些。",
-                 bg=T.CARD, fg=T.MUTED, font=T.font(8), justify="left", anchor="w").grid(row=7, column=1, sticky="w")
+                            "滑鼠移到圖上的讀值少更新幾次、照片縮圖少留一些、讀過的檔案快取上限 100 MB。",
+                 bg=T.CARD, fg=T.MUTED, font=T.font(8), justify="left", anchor="w").grid(row=9, column=1, sticky="w")
+        cf = tk.Frame(body, bg=T.CARD)
+        cf.grid(row=10, column=1, sticky="w", pady=(8, 0))
+        self.cache_lab = tk.Label(cf, text="", bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w")
+        self.cache_lab.pack(side="left")
+        ttk.Button(cf, text="清除快取", style="Neutral.TButton", command=self.clear_cache).pack(side="left", padx=(8, 0))
+        self._show_cache()
+
+    def _show_cache(self):
+        from .. import readers
+        n, used, cap, hit, miss = readers.cache_stats()
+        self.cache_lab.configure(text=f"讀過的檔案快取（每一頁共用）：{n} 個檔、{used / 1e6:.0f} / {cap / 1e6:.0f} MB；"
+                                      f"沒有重讀 {hit} 次")
+
+    def clear_cache(self):
+        from .. import readers
+        readers.clear_cache()
+        self._show_cache()
+        self.app.status("已清除讀過的檔案快取（下次會重讀檔案）", "ok")
 
     def _ai_tab(self, nb):
         """🤖 AI 連線：權限（馬上生效）、操作紀錄、接上 Claude Desktop / Claude Code。"""
@@ -336,6 +376,13 @@ class SettingsDialog(tk.Toplevel):
             restart_needed = True
         st["low_power"] = low
         st["low_power_asked"] = True
+        from ..core import plotstyle as PS
+        pal = self.vars["_palette"].get()
+        if pal != (st.get("palette") or PS.DEFAULT_PALETTE):
+            st["palette"] = PS.set_palette(pal)
+            cur = getattr(self.app, "current", None)
+            if cur is not None and hasattr(cur, "schedule_plot") and getattr(cur, "last", None) is not None:
+                cur.schedule_plot(0)                       # 換配色：目前的圖重畫一次
         self.app.show_guide_bar(bool(self.vars["_guide_bar"].get()))
         self.app.save_state_soon()
         self.app.apply_settings(cfg)

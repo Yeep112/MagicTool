@@ -61,12 +61,14 @@ def om_estimate(page, done=None):
         if not res["ok"]:
             page.om_lab.configure(text=f"⚠ {res['note']}", fg=T.WARNING)
             return done and done(res)
-        est = OM.estimate(OM.load(), res["material"], res["C"])
+        from .flake_find_ui import current_setup
+        setup = current_setup(page)
+        est = OM.estimate(OM.load(), res["material"], res["C"], setup)
         c = res["C"]
         txt = f"對比 R {c[0]:+.3f}、G {c[1]:+.3f}、B {c[2]:+.3f}"
         if est["ok"]:
             sp = f"（± {est['spread']:.1f}）" if np.isfinite(est.get("spread", np.nan)) and est["spread"] > 0 else ""
-            txt = f"{res['material']} 約 {est['t_nm']:.1f} nm{sp}，用 {est['n']} 個校正點\n" + txt
+            txt = f"{res['material']} 約 {est['t_nm']:.1f} nm{sp}，用「{setup}」的 {est['n']} 個校正點\n" + txt
             if est["note"]:
                 txt += "\n⚠ " + est["note"]
             page.app.status(f"OM 顏色估厚度：{res['material']} 約 {est['t_nm']:.1f} nm（參考，最後請用 AFM 確認）", "ok")
@@ -91,14 +93,17 @@ def om_add_point(page, t_nm=None, done=None):
             page.om_lab.configure(text=f"⚠ {res['note']}", fg=T.WARNING)
             return done and done(res)
         d = OM.load()
-        OM.add_point(d, res["material"], t_nm, res["C"], source=page.d.get("name", ""), sub_rgb=res["sub"])
+        from .flake_find_ui import current_setup
+        OM.add_point(d, res["material"], t_nm, res["C"], setup=current_setup(page), source=page.d.get("name", ""),
+                     sub_rgb=res["sub"])
         try:
             OM.save(d)
         except OSError as e:
             page.om_lab.configure(text=f"⚠ 存不了校正檔：{e}", fg=T.ERROR)
             return done and done(dict(res, ok=False))
-        n = sum(1 for p in d["points"] if p["material"] == res["material"])
-        page.om_lab.configure(text=f"已加入校正點：{res['material']} {t_nm:g} nm（這個材料共 {n} 個）", fg=T.SUCCESS)
+        n = len(OM.points_for(d, res["material"], current_setup(page)))
+        page.om_lab.configure(text=f"已加入校正點：{res['material']} {t_nm:g} nm（「{current_setup(page)}」這個材料共 {n} 個）",
+                              fg=T.SUCCESS)
         page.app.status(f"OM 厚度校正點已加入（{OM.path()}）", "ok")
         if done:
             done(dict(res, n=n))

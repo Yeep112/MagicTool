@@ -100,6 +100,7 @@ class FlakePage:
         self._save_gen = 0            # 存檔 / 放棄修改時加一：背景還沒寫完的暫存就不寫了
         self.photo_i = 0
         self.sel = None               # ("array", id) / ("flake", id) / ("lead", key) / ("free", id)
+        self.sel_vertex = None        # (flake id, 第幾個頂點)：選了 flake 的一個頂點（Delete 只刪那一點）
         self.multi = []               # Shift 多選的陣列
         self.mode = "select"
         self.mode_arg = None
@@ -298,6 +299,8 @@ class FlakePage:
         r.add(FH.attach(ttk.Button(r, text="＋ 開啟照片", style=f"{KEY}.Ghost.TButton", command=self.add_photo_dialog),
                         "om_photo"))
         r.add(ttk.Button(r, text="移除", style=f"{KEY}.Small.TButton", command=self.remove_photo))
+        r.add(FH.attach(ttk.Button(r, text="🧩 拼接照片…", style=f"{KEY}.Small.TButton", command=self.stitch_dialog),
+                        "om_tiles"))
         self.photo_var = tk.StringVar()
         self.photo_cb = ttk.Combobox(f, textvariable=self.photo_var, state="readonly")
         self.photo_cb.pack(fill="x", pady=(4, 0))
@@ -390,6 +393,27 @@ class FlakePage:
         self.tol_lab.pack(side="left")
         self.tol_var.trace_add("write", lambda *x: self.tol_lab.configure(text=f"{self.tol_var.get():.0f}"))
         self.tol_lab.configure(text=f"{self.tol_var.get():.0f}")
+        # v0.18：框選一塊範圍 → 自動找 flake、用 OM 顏色校正挑目標厚度
+        self._sec(f, "框選找 flake")
+        from .widgets import Flow
+        fr = Flow(f, bg=T.CARD, padx=2)
+        fr.pack(fill="x")
+        g = fr.group()
+        tk.Label(g, text="目標厚度", bg=T.CARD, font=T.font(9)).pack(side="left")
+        self.find_min_var = tk.StringVar(value=str(self.st.get("find_min", "")))
+        self.find_max_var = tk.StringVar(value=str(self.st.get("find_max", "")))
+        ttk.Entry(g, textvariable=self.find_min_var, width=5).pack(side="left", padx=(4, 2))
+        tk.Label(g, text="–", bg=T.CARD).pack(side="left")
+        ttk.Entry(g, textvariable=self.find_max_var, width=5).pack(side="left", padx=(2, 2))
+        tk.Label(g, text="nm", bg=T.CARD, fg=T.MUTED, font=T.font(9)).pack(side="left")
+        rf = WrapRow(f, bg=T.CARD, padx=4)
+        rf.pack(fill="x", pady=(4, 0))
+        self.find_btn = rf.add(ttk.Button(rf, text="⬚ 框選找 flake", style=f"{KEY}.Ghost.TButton",
+                                          command=lambda: self.start_mode("boxfind")))
+        self._hint(f, "在照片上拖一個框：框裡和基板顏色不一樣的區域自動描好、用下面的 OM 校正估厚度，"
+                      "在目標厚度裡的先勾好，確認後加入（之後可以拖頂點調整）。空白 = 不限厚度。")
+        self._find_preview = []
+        self._box = None
         self._sec(f, "外面的 flake")
         r4 = WrapRow(f, bg=T.CARD, padx=4)
         r4.pack(fill="x")
@@ -414,6 +438,15 @@ class FlakePage:
                          "engauge_csv"))
         # v0.17：OM 顏色估厚度（實驗室自己的校正：OM 對比 + AFM 厚度）
         self._sec(f, "厚度（OM 顏色）")
+        from .flake_find_ui import setup_values
+        sr = tk.Frame(f, bg=T.CARD)
+        sr.pack(fill="x", pady=(0, 4))
+        tk.Label(sr, text="顯微鏡設定", bg=T.CARD, font=T.font(9)).pack(side="left")
+        self.setup_var = tk.StringVar(value=self.st.get("om_setup", "預設"))
+        self.setup_cb = ttk.Combobox(sr, textvariable=self.setup_var, values=setup_values(self.st.get("om_setups", [])),
+                                     state="readonly", width=12)
+        self.setup_cb.pack(side="left", fill="x", expand=True, padx=(6, 0))
+        self.setup_cb.bind("<<ComboboxSelected>>", lambda e: self.setup_changed())
         r6 = WrapRow(f, bg=T.CARD, padx=4)
         r6.pack(fill="x")
         self.om_btn = ttk.Button(r6, text="🎨 估厚度", style=f"{KEY}.Ghost.TButton", command=self.om_estimate)
@@ -1852,6 +1885,20 @@ class FlakePage:
         return f"{smp}_{time.strftime('%y%m%d')}_design"
 
     # ---------------------------------------------------------------- v0.17 工具
+    # ---------------------------------------------------------------- v0.18：拼接、框選找 flake、顯微鏡設定
+    def stitch_dialog(self, paths=None):
+        from .flake_find_ui import StitchDialog
+        return StitchDialog(self, paths)
+
+    def setup_changed(self):
+        from .flake_find_ui import setup_changed
+        return setup_changed(self)
+
+    def find_in_box(self, box_um, done=None):
+        from .flake_find_ui import run_find
+        self.st["find_min"], self.st["find_max"] = self.find_min_var.get(), self.find_max_var.get()
+        return run_find(self, box_um, done)
+
     def om_estimate(self, done=None):
         from .flake_tools import om_estimate
         return om_estimate(self, done)
@@ -1943,10 +1990,10 @@ class FlakePage:
         if mode in ("pt", "pick_um", "scalebar") and self.photo() is None and mode != "pick_um":
             self.app.status("先開一張 OM 照片", "warn")
             return
-        if mode == "wand":
+        if mode in ("wand", "boxfind"):
             ph = self.photo()
             if ph is None or not ph.get("affine"):
-                self.app.status("魔術棒要先有已對位的照片（第 2 步）", "warn")
+                self.app.status(("魔術棒" if mode == "wand" else "框選找 flake") + "要先有已對位的照片（第 2 步）", "warn")
                 return
         self.mode = mode
         self.mode_arg = arg
@@ -1955,7 +2002,8 @@ class FlakePage:
         self.canvas.pan_tool = mode == "pan"
         self.canvas.loupe_on = mode in ("pt", "scalebar", "wand")
         self.canvas.cv.configure(cursor="fleur" if mode == "pan" else "crosshair")
-        if mode in ("pt", "scalebar", "wand") and not self.show["photo"]:
+        self._box = None
+        if mode in ("pt", "scalebar", "wand", "boxfind") and not self.show["photo"]:
             self.show["photo"] = True
             self.vis_vars["photo"].set(True)
             self._sync_photos()
@@ -1973,6 +2021,7 @@ class FlakePage:
     def cancel_mode(self):
         self.mode = "select"
         self.mode_arg = None
+        self._box = None
         self.poly_pts = []
         self.measure = []
         self.canvas.pan_tool = False
@@ -1984,7 +2033,8 @@ class FlakePage:
 
     def _update_mode_label(self):
         txt = {
-            "select": "選取：點物件選它，拖曳移動；方向鍵微調（Shift = 0.1 µm）；Delete 刪除",
+            "select": "選取：點物件選它，拖曳移動；flake 的頂點可以拖、雙擊邊加點、點頂點按 Delete 刪點；Delete 刪除",
+            "boxfind": "框選找 flake：在照片上拖一個框（框裡的 flake 會自動描好）；Esc 取消",
             "pan": "平移：拖曳移動畫面（滾輪縮放）",
             "pt": f"點選對位點 {((self.mode_arg or 0) + 1)}：在照片上點 marker（左上角是放大鏡）；Esc 取消",
             "pick_um": f"從設計圖點選點 {((self.mode_arg or 0) + 1)} 的座標：點範本上的 marker（會吸附到頂點或中心）",
@@ -2052,6 +2102,10 @@ class FlakePage:
         if m == "wand":
             self.wand_at(x, y)
             return
+        if m == "boxfind":
+            self._box = [(x, y), (x, y)]
+            self.canvas.redraw_soon()
+            return
         if m in ("scalebar", "measure"):
             self.measure.append((x, y))
             if len(self.measure) == 2:
@@ -2061,11 +2115,15 @@ class FlakePage:
         # 選取
         shift = bool(e.state & 0x0001)
         hit = self._hit_handle(e.x, e.y)
+        self.sel_vertex = hit[1] if (hit is not None and hit[0] == "fv") else None
         if hit is not None:
             self.snapshot()
             self.drag = {"kind": "handle", "hit": hit, "x0": x, "y0": y, "orig": self._orig_of(hit), "moved": False}
+            self.canvas.redraw_soon()
             return
         obj = self._hit_object(x, y)
+        if obj is None and self._near_sel_edge(e.x, e.y):
+            obj = self.sel                        # 點在選取的 flake 邊上（稍微在外面）：不要取消選取（雙擊加點用）
         if obj is None:
             self.sel = None
             self.multi = []
@@ -2090,6 +2148,10 @@ class FlakePage:
         self.canvas.redraw_soon()
 
     def _drag(self, e, x, y):
+        if self.mode == "boxfind" and self._box:
+            self._box[1] = (x, y)
+            self.canvas.redraw_soon(20)
+            return
         dr = self.drag
         if dr is None:
             return
@@ -2106,6 +2168,16 @@ class FlakePage:
             self._fill_array_fields()
 
     def _release(self, e, x, y):
+        if self.mode == "boxfind" and self._box:
+            (x0, y0), _ = self._box
+            self._box = None
+            box = (min(x0, x), min(y0, y), max(x0, x), max(y0, y))
+            self.cancel_mode()
+            if (box[2] - box[0]) * self.canvas.s < 8 or (box[3] - box[1]) * self.canvas.s < 8:
+                self.app.status("框太小：按住滑鼠拖一個框", "warn")
+                return
+            self.find_in_box(box)
+            return
         dr = self.drag
         self.drag = None
         if dr is None:
@@ -2120,6 +2192,71 @@ class FlakePage:
             if self.poly_pts:
                 self.poly_pts.pop()               # 雙擊的第二下會多加一點
             self.finish_poly()
+            return
+        if self.mode == "select" and self.sel and self.sel[0] == "flake":
+            self.insert_vertex(e.x, e.y, x, y)
+
+    def _near_sel_edge(self, u, v, tol_px=8):
+        if not self.sel or self.sel[0] != "flake":
+            return False
+        f = self.flake(self.sel[1])
+        if f is None:
+            return False
+        sp = self.canvas.pts2s(f["pts"])
+        p = np.array([u, v], float)
+        for i in range(len(sp)):
+            a, b = sp[i], sp[(i + 1) % len(sp)]
+            ab = b - a
+            t = float(np.clip(np.dot(p - a, ab) / max(float(ab @ ab), 1e-12), 0, 1))
+            if np.hypot(*(a + t * ab - p)) <= tol_px:
+                return True
+        return False
+
+    def insert_vertex(self, u, v, x, y, tol_px=8):
+        """選取的 flake：在滑鼠指的邊上加一個頂點（畫面上 tol_px 以內）。回傳新頂點的編號或 None。"""
+        f = self.flake(self.sel[1]) if self.sel and self.sel[0] == "flake" else None
+        if f is None:
+            return None
+        pts = np.asarray(f["pts"], float)
+        best, bi, bq = None, None, None
+        for i in range(len(pts)):
+            a, b = pts[i], pts[(i + 1) % len(pts)]
+            ab = b - a
+            t = float(np.clip(np.dot(np.array([x, y]) - a, ab) / max(float(ab @ ab), 1e-12), 0, 1))
+            q = a + t * ab
+            qu, qv = self.canvas.w2s(*q)
+            d = math.hypot(qu - u, qv - v)
+            if best is None or d < best:
+                best, bi, bq = d, i, q
+        if best is None or best > tol_px:
+            return None
+        if self.drag is not None and self.undo_stack and not self.drag.get("moved"):
+            self.undo_stack.pop()                 # 雙擊的第一下記的復原（沒有拖）不要留
+        self.drag = None
+        self.snapshot()
+        f["pts"].insert(bi + 1, [round(float(bq[0]), 3), round(float(bq[1]), 3)])
+        self.sel_vertex = (f["id"], bi + 1)
+        self.changed()
+        self.app.status(f"加了一個頂點（共 {len(f['pts'])} 個）：可以拖；選頂點按 Delete 刪掉", "ok")
+        return bi + 1
+
+    def delete_vertex(self):
+        """刪掉選取的 flake 頂點（至少留 3 個）。"""
+        sv = getattr(self, "sel_vertex", None)
+        if not sv or not self.sel or self.sel[0] != "flake" or self.sel[1] != sv[0]:
+            return False
+        f = self.flake(sv[0])
+        if f is None or not (0 <= sv[1] < len(f["pts"])):
+            return False
+        if len(f["pts"]) <= 3:
+            self.app.status("至少要留 3 個頂點（要刪整片請先點 flake 本身再按 Delete）", "warn")
+            return True
+        self.snapshot()
+        del f["pts"][sv[1]]
+        self.sel_vertex = None
+        self.changed()
+        self.app.status(f"刪掉一個頂點（剩 {len(f['pts'])} 個）", "ok")
+        return True
 
     def _motion(self, e, x, y):
         if self.mode in ("poly", "measure", "scalebar") and (self.poly_pts or self.measure):
@@ -2319,6 +2456,8 @@ class FlakePage:
     def delete_selected(self):
         if not self.sel:
             return
+        if self.delete_vertex():                  # 選的是 flake 的一個頂點：只刪那一點
+            return
         k, oid = self.sel
         self.snapshot()
         if k == "array":
@@ -2423,6 +2562,20 @@ class FlakePage:
             for hnd in self._handles():
                 cv.handle(hnd[2], hnd[3], r=5 if hnd[4] == "circle" else 4,
                           fill="#ffffff" if hnd[0] != "rot" else "#fed7aa", outline="#c2410c", shape=hnd[4])
+        sv = getattr(self, "sel_vertex", None)
+        if sv and self.sel and self.sel[0] == "flake" and self.sel[1] == sv[0]:
+            f = self.flake(sv[0])
+            if f is not None and 0 <= sv[1] < len(f["pts"]):
+                q = f["pts"][sv[1]]
+                cv.handle(q[0], q[1], r=6, fill="#f97316", outline="#7c2d12")
+        # 框選找 flake：拖的框、找到的預覽（虛線；勾起來的實線）
+        if getattr(self, "_box", None):
+            (bx0, by0), (bx1, by1) = self._box
+            cv.poly([(bx0, by0), (bx1, by0), (bx1, by1), (bx0, by1)], outline="#0ea5e9", width=2, dash=(5, 3))
+        for pts, on, num in getattr(self, "_find_preview", None) or []:
+            cv.poly(pts, outline="#16a34a" if on else "#9ca3af", width=2 if on else 1, dash=None if on else (4, 3))
+            c = geom.centroid(np.asarray(pts, float))
+            cv.text(c[0], c[1], str(num), "#14532d" if on else "#4b5563", 9)
         # 描到一半的多邊形
         rub = getattr(self, "_rubber", None)
         if self.mode == "poly" and self.poly_pts:

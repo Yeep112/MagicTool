@@ -570,6 +570,130 @@ def _related(c, w, h, a):
 
 
 
+# ---- 0.18 的小圖 ------------------------------------------------------------------------------
+def _matdb(c, w, h, a):
+    """材料資料庫：材料清單 ＋ 特徵峰。"""
+    for i, t in enumerate(("MoS₂", "WSe₂", "NbSe₂", "hBN")):
+        y = 12 + i * 22
+        c.create_rectangle(10, y, w * .34, y + 18, fill=a if i == 0 else "#f1f5f9", outline="")
+        c.create_text(16, y + 9, text=t, anchor="w", font=T.font(8, "bold"), fill="#ffffff" if i == 0 else "#111827")
+    box = (w * .42, 12, w - 10, h - 18)
+    c.create_line(box[0], box[3], box[2], box[3], fill="#6b7280")
+    for x0, hh, nm in ((.3, .55, "E2g"), (.62, .8, "A1g")):
+        x = box[0] + x0 * (box[2] - box[0])
+        pts = []
+        for k in range(30):
+            u = (k - 15) / 3.0
+            pts += [x + u * 3, box[3] - hh * (box[3] - box[1]) / (1 + u * u)]
+        c.create_line(pts, fill=a, width=2, smooth=True)
+        c.create_text(x, box[1] + 2, text=nm, anchor="n", font=T.font(7, "bold"), fill=a)
+    c.create_text((box[0] + box[2]) / 2, h - 8, text="A1g − E2g = 19 → 1 層", font=T.font(7), fill="#111827")
+
+
+def _thick_ratio(c, w, h, a):
+    """強度比 → 厚度（AFM 校正點）。"""
+    box = _axes(c, w, h, "厚度 nm", "E2g/Si")
+    x0, y0, x1, y1 = box
+    for u in (.15, .4, .75):
+        x, y = x0 + u * (x1 - x0), y1 - u * .85 * (y1 - y0)
+        c.create_oval(x - 3, y - 3, x + 3, y + 3, fill="#111827", outline="")
+    c.create_line(x0, y1, x1, y1 - .85 * (y1 - y0) * 1.0, fill=a, width=2)
+    c.create_text(x0 + 6, y0 + 2, text="AFM 校正點", anchor="nw", font=T.font(7, "bold"), fill=a)
+
+
+def _ramanmap(c, w, h, a):
+    """mapping：分布圖 ＋ 一點的光譜。"""
+    cols = ("#0d0887", "#5302a3", "#8b0aa5", "#b83289", "#db5c68", "#f48849", "#febd2a", "#f0f921")
+    n = 8
+    for i in range(n):
+        for j in range(6):
+            v = (i + j * 0.6) / (n + 3.6)
+            c.create_rectangle(10 + i * 14, 10 + j * 14, 24 + i * 14, 24 + j * 14, fill=cols[min(7, int(v * 8))], outline="")
+    c.create_rectangle(10 + 5 * 14, 10 + 2 * 14, 24 + 5 * 14, 24 + 2 * 14, outline="#ffffff", width=2)
+    box = (w * .62, 14, w - 10, h - 18)
+    c.create_line(box[0], box[3], box[2], box[3], fill="#6b7280")
+    pts = []
+    for k in range(40):
+        u = (k - 20) / 4.0
+        pts += [box[0] + k * (box[2] - box[0]) / 39, box[3] - .8 * (box[3] - box[1]) / (1 + u * u)]
+    c.create_line(pts, fill=a, width=2, smooth=True)
+    c.create_text((box[0] + box[2]) / 2, h - 8, text="點一下看光譜", font=T.font(7), fill="#111827")
+
+
+def _polar(c, w, h, a):
+    """偏振：極座標的 cos² 花瓣。"""
+    import math
+    cx, cy, r = w * .32, h / 2, min(w, h) * .36
+    c.create_oval(cx - r, cy - r, cx + r, cy + r, outline="#d1d5db")
+    pts = []
+    for k in range(73):
+        t = math.radians(k * 5)
+        rr = r * (0.15 + math.cos(t - math.radians(30)) ** 2) / 1.15
+        pts += [cx + rr * math.cos(t), cy - rr * math.sin(t)]
+    c.create_line(pts, fill=a, width=2, smooth=True)
+    c.create_line(cx, cy, cx + r * math.cos(math.radians(30)), cy - r * math.sin(math.radians(30)), fill="#dc2626",
+                  dash=(3, 2))
+    c.create_text(w * .7, h * .35, text="主軸 30°", font=T.font(8, "bold"), fill="#dc2626")
+    c.create_text(w * .7, h * .6, text="XY/XX < 0.25 → A 模", font=T.font(7), fill="#111827")
+
+
+def _stitch(c, w, h, a):
+    """拼接：幾張重疊的照片 → 一張。"""
+    for k, (x, y) in enumerate(((12, 12), (52, 20), (24, 46), (64, 52))):
+        c.create_rectangle(x, y, x + 56, y + 40, fill=SIO2, outline="#f59e0b", dash=(3, 2))
+        c.create_text(x + 4, y + 3, text=str(k + 1), anchor="nw", font=T.font(7, "bold"), fill="#92400e")
+    c.create_line(w * .58, h / 2, w * .66, h / 2, arrow="last", fill="#111827", width=2)
+    c.create_rectangle(w * .7, 16, w - 10, h - 16, fill=SIO2, outline="#111827")
+    c.create_polygon(w * .76, h * .4, w * .86, h * .34, w * .9, h * .62, w * .79, h * .66, fill=FLAKE, outline="")
+
+
+def _boxfind(c, w, h, a):
+    """框選找 flake：框 → 自動描好、標厚度。"""
+    c.create_rectangle(10, 8, w - 10, h - 8, fill=SIO2, outline="")
+    c.create_polygon(w * .2, h * .35, w * .4, h * .28, w * .45, h * .62, w * .25, h * .7, fill="#5eead4", outline="#16a34a",
+                     width=2)
+    c.create_polygon(w * .55, h * .3, w * .72, h * .32, w * .7, h * .6, w * .57, h * .58, fill="#c4b5fd", outline="#9ca3af",
+                     dash=(3, 2))
+    c.create_rectangle(w * .12, h * .18, w * .82, h * .82, outline="#0ea5e9", width=2, dash=(5, 3))
+    c.create_text(w * .32, h * .5, text="≈ 9 nm ✓", font=T.font(8, "bold"), fill="#14532d")
+    c.create_text(w * .64, h * .45, text="25 nm", font=T.font(7), fill="#4b5563")
+
+
+def _vertex(c, w, h, a):
+    """編輯邊框：拖頂點、雙擊邊加點、Delete 刪點。"""
+    pts = [w * .2, h * .3, w * .55, h * .2, w * .75, h * .55, w * .45, h * .8, w * .18, h * .62]
+    c.create_polygon(pts, fill=FLAKE, outline="#f97316", width=2)
+    for i in range(0, len(pts), 2):
+        c.create_rectangle(pts[i] - 4, pts[i + 1] - 4, pts[i] + 4, pts[i + 1] + 4, fill="#ffffff", outline="#c2410c")
+    c.create_rectangle(w * .75 - 6, h * .55 - 6, w * .75 + 6, h * .55 + 6, fill="#f97316", outline="#7c2d12")
+    c.create_text(w * .82, h * .42, text="拖", font=T.font(8, "bold"), fill="#7c2d12")
+    c.create_oval(w * .63 - 4, h * .38 - 4, w * .63 + 4, h * .38 + 4, outline="#0ea5e9", width=2)
+    c.create_text(w * .5, h * .1, text="雙擊邊 ＋ 點　Delete − 點", font=T.font(7), fill="#111827")
+
+
+def _repro(c, w, h, a):
+    """result.json → 同一張圖。"""
+    c.create_rectangle(12, 16, w * .38, h - 16, fill="#ffffff", outline="#9ca3af")
+    for i, t in enumerate(('"analysis"', '"params"', '"sources"', '"sha256"')):
+        c.create_text(18, 28 + i * 16, text=t, anchor="w", font=(T.MONO_FAMILY, 7), fill="#374151")
+    c.create_line(w * .42, h / 2, w * .52, h / 2, arrow="last", fill="#111827", width=2)
+    c.create_text(w * .47, h / 2 - 12, text="↻", font=T.font(12, "bold"), fill=a)
+    c.create_rectangle(w * .56, 16, w - 10, h - 16, fill="#ffffff", outline="#9ca3af")
+    c.create_line(w * .6, h - 26, w * .7, h * .5, w * .8, h * .35, w - 16, h * .3, fill=a, width=2)
+
+
+def _palette(c, w, h, a):
+    """色盲友善配色。"""
+    cols = ("#0072B2", "#D55E00", "#009E73", "#CC79A7", "#E69F00", "#56B4E9")
+    for i, col in enumerate(cols):
+        y = 14 + i * 14
+        c.create_line(14, y, w * .55, y + (i % 2) * 6, fill=col, width=3)
+    for i, col in enumerate(cols):
+        c.create_rectangle(w * .62 + i * 14, h * .4, w * .62 + i * 14 + 12, h * .4 + 12, fill=col, outline="")
+    c.create_text(w * .8, h * .75, text="Okabe–Ito", font=T.font(8, "bold"), fill="#111827")
+
+
+
 NOTES_CARD = ("📝 分析筆記", "上面的「📝 筆記」：每個資料夾一份筆記（資料夾裡的「Magic Tool 筆記.md」，跟著資料走；資料夾不能寫入時存在使用者資料夾）。"
               "寫下這次分析的想法、參數為什麼這樣設、下一步要量什麼，會一起記下時間、分析、檔案和參數，也可以附上目前的圖。"
               "AI 的建議貼進來時勾「這段是 AI 的建議」，會標成「🤖 AI」；擁有者的電腦可以讓 AI 自己寫進來（一樣標成 AI）。"
@@ -606,6 +730,14 @@ HELP = {
          "校正：AFM 量過的 flake 描好，按「＋ 加入校正…」填厚度；同一種材料至少 2 點。換顯微鏡、光源、相機設定要重新校正。", _omthick),
         ("設計規則檢查", "「設計規則檢查」填最小線寬、最小間距，按「🔍 檢查」：找太細的引線、靠太近（或短路）的引線、"
          "碰到外面的 flake、超出晶片。按「📤 匯出」時也會自動檢查，有問題會先問你。", _drc),
+        ("拼接照片", "第 2 步「🧩 拼接照片…」：選好幾張互相有重疊的 OM 照片（同一個倍率，順序不重要），自動找哪張接哪張、"
+         "拼成一張（重疊的地方漸層，看不出接縫）；找不到重疊的照片會列出來。存好後加進設計，接著照一般的方式對位。", _stitch),
+        ("框選找 flake", "第 3 步「⬚ 框選找 flake」：在照片上拖一個框，框裡和基板顏色不一樣的區域自動描好；有 OM 校正點時每片估厚度，"
+         "在「目標厚度」範圍裡的先勾好（畫布上綠色實線），確認後「✓ 加入勾選的」。薄的、較厚的一階也會分開列出來。", _boxfind),
+        ("編輯邊框", "選一片 flake 後：拖白色方塊（頂點）改形狀；在邊上雙擊加一個頂點；點一個頂點（變橘色）再按 Delete 只刪那一點"
+         "（至少留 3 點）；Ctrl+Z 可以退回。", _vertex),
+        ("顯微鏡設定", "OM 的顏色會因顯微鏡、物鏡、光源、相機設定而不同：「厚度（OM 顏色）」上面的「顯微鏡設定」選目前用的那一台"
+         "（「＋ 新增設定…」加一台）。加校正點、估厚度、框選找 flake 都只用那個設定的校正點，不會混在一起。", _omthick),
     ]),
     "AFM": ("AFM 影像分析", [
         HINT_CARD,
@@ -676,6 +808,9 @@ HELP = {
          "超出 3σ 或連續好幾筆偏同一邊會標紅列出來（腔體狀況變了、或量測出問題）。不同線寬的紀錄分開算。", _control),
         ("反推蝕刻時間", "選「反推蝕刻時間」，填目標深度：用選好的紀錄（同一個配方）算建議蝕刻時間 ± 不確定度；"
          "有好幾個不同時間的紀錄時會擬合起始延遲 t₀。腔體狀況會慢慢變：參數「只用最近幾筆」可以只用最近的紀錄。", _reverse),
+        ("重現以前的圖", "「↻ 重現…」選以前「匯出結果」資料夾裡的 result.json：自動切到那一頁、選同樣的檔案、"
+         "分析和參數，重畫同一張圖。檔案搬過家會在 result.json 旁邊、目前的資料夾找同名的；內容和當時不一樣、"
+         "或當時是別的版本會提醒你。", _repro),
     ]),
     "PPMS": ("PPMS 電阻量測", [
         HINT_CARD,
@@ -703,6 +838,11 @@ HELP = {
          "或選 I–V，每個溫度擬合 V ∝ I^α，α = 3 的溫度就是 T_BKT。兩種一起看比較可靠。", _bkt),
         ("片電阻、電阻率", "R–T、R–H 的「幾何」選片電阻 R□ 或電阻率 ρ，填通道寬、長（電阻率再填厚度），"
          "圖和結果直接用 Ω/□ 或 Ω·cm，不同樣品可以直接比。W、L 可以從 Flake 定位頁的電極設計看。", _sheet),
+        ("重現以前的圖", "「↻ 重現…」選以前「匯出結果」資料夾裡的 result.json：自動切到那一頁、選同樣的檔案、"
+         "分析和參數，重畫同一張圖。檔案搬過家會在 result.json 旁邊、目前的資料夾找同名的；內容和當時不一樣、"
+         "或當時是別的版本會提醒你。", _repro),
+        ("色盲友善配色", "好幾條曲線疊在一起時，預設用色盲友善的配色（Okabe–Ito：紅綠色盲也分得出來，印成黑白也比較好認）。"
+         "⚙ 設定 → 外觀 →「曲線配色」可以換（也有 Tol bright、舊版的鮮豔配色）。", _palette),
     ]),
     "SQUID": ("SQUID 磁矩量測", [
         HINT_CARD,
@@ -730,6 +870,11 @@ HELP = {
          "自動算退磁因子 N（Aharoni），給出 ZFC（屏蔽）和 FC（Meissner）的體積分率。", _shield),
         ("Curie–Weiss 擬合", "選「Curie–Weiss 擬合」：χ = C/(T − θ) + χ0，給出 C、θ（< 0 偏反鐵磁、> 0 偏鐵磁）；"
          "換算成每克並填莫耳質量時算有效磁矩 μ_eff。右圖 1/(χ − χ0) 對 T 應該是直線，彎了就縮小擬合範圍。", _cw),
+        ("重現以前的圖", "「↻ 重現…」選以前「匯出結果」資料夾裡的 result.json：自動切到那一頁、選同樣的檔案、"
+         "分析和參數，重畫同一張圖。檔案搬過家會在 result.json 旁邊、目前的資料夾找同名的；內容和當時不一樣、"
+         "或當時是別的版本會提醒你。", _repro),
+        ("色盲友善配色", "好幾條曲線疊在一起時，預設用色盲友善的配色（Okabe–Ito：紅綠色盲也分得出來，印成黑白也比較好認）。"
+         "⚙ 設定 → 外觀 →「曲線配色」可以換（也有 Tol bright、舊版的鮮豔配色）。", _palette),
     ]),
     "Raman": ("Raman 光譜", [
         HINT_CARD,
@@ -753,6 +898,23 @@ HELP = {
          "分解成應變 ε (%) 和電洞摻雜 n (10¹² cm⁻²)。預設是 Lee 2012 的係數，原點依雷射波長換算，進階設定可以改。", _strain),
         ("Voigt、層數參考", "峰形可以選 Voigt（pseudo-Voigt），儀器展寬明顯時比 Lorentzian 合；"
          "G / 2D 峰的結果會附層數參考（I2D/IG、2D 寬度）—— 只是參考，還是要對照 OM 和 AFM。", _voigt),
+        ("重現以前的圖", "「↻ 重現…」選以前「匯出結果」資料夾裡的 result.json：自動切到那一頁、選同樣的檔案、"
+         "分析和參數，重畫同一張圖。檔案搬過家會在 result.json 旁邊、目前的資料夾找同名的；內容和當時不一樣、"
+         "或當時是別的版本會提醒你。", _repro),
+        ("色盲友善配色", "好幾條曲線疊在一起時，預設用色盲友善的配色（Okabe–Ito：紅綠色盲也分得出來，印成黑白也比較好認）。"
+         "⚙ 設定 → 外觀 →「曲線配色」可以換（也有 Tol bright、舊版的鮮豔配色）。", _palette),
+        ("材料資料庫、層數", "選「材料峰分析（選材料）」：材料選 MoS₂、WS₂、MoSe₂、WSe₂、MoTe₂、NbSe₂、TaS₂、hBN、石墨烯…"
+         "自動擬合那個材料的特徵峰（重疊的一起擬合），依規則給層數參考：MoS₂ 看 A1g − E2g（1L 18–20、2L 21–22.3）、"
+         "MoSe₂ / WSe₂ / MoTe₂ 看 B2g 有沒有出現、石墨烯看 2D、hBN 看位移。「📚 材料資料庫」可以加自己的材料、改峰位。", _matdb),
+        ("厚度（強度比）", "主峰 / Si 520.7 的面積比會隨厚度變。「📏 厚度校正」用幾片 AFM 量過的 flake 光譜加校正點"
+         "（同一台 Raman、同樣的雷射和物鏡算一個「量測設定」），之後的光譜、mapping 就會換算厚度。"
+         "厚的 flake 有干涉，比值不一定一路變大，會列出所有可能。", _thick_ratio),
+        ("Raman mapping", "選 mapping 檔（LabSpec 寬格式、WiRE 長格式的文字檔）和「Raman mapping（分布圖）」："
+         "畫峰位、峰寬、強度、兩峰間距 / 比值、層數、石墨烯的應變 / 摻雜、厚度的分布圖，右邊是直方圖和一點的光譜，"
+         "在分布圖上點一下換點。逐點找峰在背景做；要更準選「Lorentz 擬合」（慢）。", _ramanmap),
+        ("偏振", "選「偏振（XX / XY、角度）」：XX / XY 一對（檔名有 XX、XY 或平行、垂直）算每個峰的 I(XY)/I(XX)，"
+         "接近 0 的是 A 模；角度掃描（檔名有 30deg、30°、pol30）每個峰的強度對角度擬合，給主軸方向、異向比，畫極座標圖"
+         "（黑磷的扶手椅方向）。", _polar),
     ]),
 }
 

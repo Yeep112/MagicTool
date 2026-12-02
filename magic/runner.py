@@ -12,8 +12,7 @@ from __future__ import annotations
 
 import os
 
-PLOT_CYCLE = ["#2563eb", "#e4572e", "#17a398", "#f2a541", "#7c3aed", "#ef476f",
-              "#118ab2", "#8d6a9f", "#06d6a0", "#5c6b73"]
+from .core.plotstyle import PLOT_CYCLE  # noqa: E402（和介面同一份配色）
 
 
 def list_analyses(instrument=None):

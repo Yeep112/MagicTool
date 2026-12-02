@@ -11,8 +11,8 @@ GROUPS = ["不分組", "Material", "Method", "Gas", "Power", "ICP power (W)", "R
           "Line width (nm)", "Resist", "Name", "Type"]
 X_CHOICES = ["紀錄編號 #", "日期", "T (sec)", "Line width (nm)", "ICP power (W)", "RF power (W)", "Pressure (Pa)",
              "Power（文字取數字）"]
-PALETTE = ["#2563eb", "#e4572e", "#17a398", "#f2a541", "#7c3aed", "#ef476f", "#118ab2", "#8d6a9f",
-           "#06d6a0", "#5c6b73"]
+PALETTE = ["#0072B2", "#D55E00", "#009E73", "#CC79A7", "#E69F00", "#56B4E9", "#000000", "#8C564B", "#7F7F7F",
+           "#F0E442"]                  # 色盲友善（Okabe–Ito）；設定裡換配色時 plotstyle.set_palette 就地改
 # 「其他參數固定」：這些欄位都一樣才算同一個配方（線寬、時間另外看）
 RECIPE_COLS = ["Material", "Method", "Gas", "Flow 1 (sccm)", "Flow 2 (sccm)", "Flow 3 (sccm)", "ICP power (W)",
                "RF power (W)", "Power", "DC bias (V)", "Bias", "Pressure (Pa)", "Pressure", "Resist"]

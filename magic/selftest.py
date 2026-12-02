@@ -270,6 +270,84 @@ V0170 = {"R–H：磁阻與 Hall", "Hc2(T) 相圖與 GL 擬合", "BKT 轉變（2
          "Curie–Weiss 擬合", "應變 / 摻雜分解（ωG–ω2D）", "管制圖（製程穩定度）", "反推蝕刻時間"}
 
 
+V0180 = {"材料峰分析（選材料）", "Raman mapping（分布圖）", "偏振（XX / XY、角度）"}
+
+
+def _check_v0180(paths):
+    """v0.18：Raman 材料資料庫（層數規則）、強度比 → 厚度、mapping（應變 / 摻雜、層數）、偏振；
+    OM 拼接、框選找 flake（合成資料，正確答案在 TRUTH）。"""
+    import tempfile
+    import numpy as np
+    from .raman import materials as M
+    from .runner import run
+    from .testdata import TRUTH, map_truth
+    out = []
+    # ---- 材料峰分析：MoS₂ 1 層 / 塊材（A1g − E2g）、MoSe₂ 看 B2g
+    for key, mat, want, diff in (("tmd_MoS2_1L", "MoS₂", "1 層", TRUTH["tmd_mos2_1l_diff"]),
+                                 ("tmd_MoS2_bulk", "MoS₂", "5 層以上", TRUTH["tmd_mos2_bulk_diff"]),
+                                 ("tmd_MoSe2_1L", "MoSe₂", "可能是 1 層", None), ("tmd_MoSe2_2L", "MoSe₂", "2 層以上", None)):
+        _, res = run("Raman", "材料峰分析（選材料）", [paths[key]], material=mat)
+        row = res.summary["rows"][0]
+        assert row["層數"].startswith(want), f"{key}：層數判斷 {row['層數']}（應該是 {want}）"
+        if diff is not None:
+            d = row["A1g_pos"] - row["E2g_pos"]
+            assert abs(d - diff) < 0.3, f"{key}：A1g − E2g = {d:.2f}（應該是 {diff}）"
+    out.append("MoS₂ 1L / 塊材、MoSe₂ 1L / 2L 判斷正確")
+    _, res = run("Raman", "材料峰分析（選材料）", [paths["tmd_NbSe2"]], material="NbSe₂（2H）")
+    r0 = res.summary["rows"][0]
+    assert abs(r0["A1g_pos"] - 229.0) < 0.5 and abs(r0["E2g_pos"] - 240.0) < 1.0, r0
+    # ---- 強度比 → 厚度（校正檔用暫存的，不碰使用者的）
+    tmp = tempfile.mkdtemp(prefix="magic_cal_")
+    old = M.cal_path
+    M.cal_path = lambda: os.path.join(tmp, M.CAL_FILE)
+    try:
+        _, res = run("Raman", "材料峰分析（選材料）", paths["bn"], material="hBN")
+        ratios = [r["ratio"] for r in res.summary["rows"]]
+        for t, r in zip((5, 12, 25), ratios):
+            assert abs(r / (TRUTH["bn_k"] * t) - 1) < 0.05, f"hBN {t} nm 的 E2g / Si = {r:.4g}（應該是 {TRUTH['bn_k'] * t:.4g}）"
+        d = M.load_cal()
+        M.add_cal(d, "hBN", "預設", 5, ratios[0])
+        M.add_cal(d, "hBN", "預設", 25, ratios[2])
+        M.save_cal(d)
+        _, res = run("Raman", "材料峰分析（選材料）", [paths["bn"][1]], material="hBN")
+        t12 = res.summary["rows"][0]["t_nm"]
+        assert t12 is not None and abs(t12 - 12) < 1.0, f"hBN 12 nm 換算成 {t12}"
+        assert any("厚度" in c[0] for c in res.card), res.card
+        _, res = run("Raman", "材料峰分析（選材料）", [paths["bn"][1]], material="hBN", setup="別台")
+        assert res.summary["rows"][0]["t_nm"] is None, "別的量測設定不能用這個校正"
+        out.append(f"hBN 強度比換算 12 nm → {t12:.1f}")
+    finally:
+        M.cal_path = old
+    # ---- mapping：石墨烯應變 / 摻雜（寬格式）、MoS₂ 層數（長格式）
+    xs, ys, eps, n, on = map_truth()
+    _, res = run("Raman", "Raman mapping（分布圖）", [paths["map_wide"]], material="石墨烯 / 石墨", qty="應變 ε（石墨烯）")
+    t = res.tables["map"]
+    v = t["應變 ε（石墨烯）"].to_numpy().reshape(eps.shape)
+    err = np.nanmax(np.abs(v[on] - eps[on]))
+    assert err < 0.03 and np.isfinite(v[on]).mean() > 0.97, f"mapping 應變誤差 {err:.3f}"
+    _, res = run("Raman", "Raman mapping（分布圖）", [paths["map_wide"]], material="石墨烯 / 石墨", qty="摻雜 n（石墨烯）")
+    v = res.tables["map"]["摻雜 n（石墨烯）"].to_numpy().reshape(n.shape)
+    assert np.nanmean(np.abs(v[on] - n[on])) < 0.4, f"mapping 摻雜平均誤差 {np.nanmean(np.abs(v[on] - n[on])):.2f}"
+    _, res = run("Raman", "Raman mapping（分布圖）", [paths["map_long"]], material="MoS₂", qty="層數（依材料規則）")
+    c = res.summary["counts"]
+    assert c["1 層"] == 48 and c["2 層"] == 48, c
+    _, res = run("Raman", "Raman mapping（分布圖）", [paths["map_long"]], material="MoS₂", qty="兩峰間距",
+                 method="Lorentz 擬合（慢）")
+    assert abs(res.summary["median"] - 20.3) < 1.5, res.summary
+    out.append(f"mapping 應變誤差 {err:.3f}%、MoS₂ 1L / 2L 各 48 點")
+    # ---- 偏振：黑磷主軸、MoS₂ XX / XY
+    _, res = run("Raman", "偏振（XX / XY、角度）", paths["pol"])
+    by = {r["峰"]: r for r in res.summary["rows"]}
+    axis = by["A2g"]["θ2 (°)"]
+    assert abs(axis - TRUTH["pol_theta"]) < 3, by["A2g"]
+    assert abs(by["A1g"]["θ2 (°)"] - (TRUTH["pol_theta"] + 90)) < 3, by["A1g"]
+    _, res = run("Raman", "偏振（XX / XY、角度）", [paths["pol_xx"], paths["pol_xy"]], material="MoS₂")
+    by = {r["峰"]: r for r in res.summary["rows"]}
+    assert by["A1g"]["XY/XX"] < 0.25 and by["E2g"]["XY/XX"] > 0.6, by
+    out.append(f"黑磷偏振主軸 {axis:.1f}°（正確 {TRUTH['pol_theta']:g}°）")
+    return "；".join(out)
+
+
 def _check_v0170(paths):
     """v0.17 新分析：用合成資料（正確答案在 TRUTH）比對數值。"""
     import numpy as np
@@ -401,6 +479,8 @@ def check_analyses(paths):
     # v0.17：R–H（Hall、MR、遷移率）、Hc2(T) + GL、BKT、SQUID 換算 / 背景 / 分率 / Curie–Weiss、Raman 應變 / 摻雜、蝕刻
     if "ppms_hall" in paths:
         out.append(_check_v0170(paths))
+    if "tmd_MoS2_1L" in paths:
+        out.append(_check_v0180(paths))
     # 其他功能：能算、能畫
     others = [("PPMS", "曲線檢視", [paths["ppms"], paths["ppms2"]], {}),
               ("PPMS", "多樣品 R–T 比較", [paths["ppms"], paths["ppms2"]], {}),
@@ -418,7 +498,8 @@ def check_analyses(paths):
         assert fig.axes, f"{inst}「{name}」沒有畫出任何圖"
     from .core.registry import load_analyses
     n_all = sum(len(v) for v in load_analyses().values())
-    tested = {"R–T 與 Tc", "M–T 與 Tc", "M–H 迴線", "石墨烯 G / 2D 峰", "多時間線性擬合"} | {o[1] for o in others} | V0170
+    tested = ({"R–T 與 Tc", "M–T 與 Tc", "M–H 迴線", "石墨烯 G / 2D 峰", "多時間線性擬合"} | {o[1] for o in others} | V0170
+              | V0180)
     missing = [f"{k}:{a.name}" for k, v in load_analyses().items() for a in v if a.name not in tested]
     if missing:
         raise AssertionError(f"這些功能還沒有測試：{missing}")
@@ -1254,6 +1335,7 @@ def run_gui(rep, timeout=90):
         _gui_ai_link(app, root, pump)
         _gui_notes(app, root, pump)
         _gui_v0170(app, root, pump)
+        _gui_v0180(app, root, pump)
         _gui_warm(app, root, pump)
         _gui_hidpi(app, root, pump)
         _gui_cjk_wrap(app, root, pump)
@@ -3421,6 +3503,231 @@ def _gui_v0170(app, root, pump):
     got = {}
     path = sp.make_labels("selected", os.path.join(tmp, "labels.pdf"), on_done=lambda r: got.update(lab=r))
     assert pump(lambda: "lab" in got, 30) and got["lab"] == path and os.path.getsize(path) > 2000, got
+    shutil.rmtree(tmp, ignore_errors=True)
+
+
+def _gui_v0180(app, root, pump):
+    """v0.18.0：Raman 材料資料庫（加材料、暫存復原）、厚度校正、mapping（點地圖換點）、偏振；result.json 重現；
+    配色、快取；Flake 拼接照片、框選找 flake（顯微鏡設定、目標厚度）、頂點加 / 刪。"""
+    import numpy as np
+    from matplotlib.backend_bases import MouseEvent
+    from PIL import Image
+    from .core import autosave
+    from .core import plotstyle as PS
+    from .layout import geom
+    from .layout import om_thickness as OM
+    from .raman import materials as M
+    from .testdata import flake_scene
+    tmp = tempfile.mkdtemp(prefix="magic_v0180_")
+
+    def plot_with(page, name, want, params=None):
+        page.features.select(name)
+        _upd(root)
+        if params:
+            page.panel().set_texts(params)
+        kids = page.data.tree.get_children()
+        pick = [i for i in kids if want(page.data.tree.set(i, "name").lower())]
+        assert pick, f"{page.key}「{name}」找不到要用的範例檔"
+        page.data.tree.selection_set(pick)
+        pump(lambda: page.busy is None, 15)
+        g0 = page.gen
+        page.plot()
+        assert pump(lambda: page.gen > g0 and page.busy is None and page.last is not None
+                    and page.last["analysis"].name == name, 60), f"{page.key}「{name}」沒有畫完"
+        _upd(root)
+        return page.last["result"]
+
+    # ---- Raman：材料峰分析（MoS₂ 1 層）
+    app.segment.select("Raman")
+    _upd(root)
+    rp = app.pages["Raman"]
+    res = plot_with(rp, "材料峰分析（選材料）", lambda n: "tmd_mos2_1l" in n, {"material": "MoS₂"})
+    assert ("層數參考", "1 層") in [c[:2] for c in res.card], res.card
+    # ---- 材料資料庫：加一個材料 → 分析的選單更新；寫到一半閃退 → 復原；刪掉
+    dlg = rp.open_material_db()
+    _upd(root)
+    _audit_window(dlg, "Raman 材料資料庫", root)
+    dlg.new()
+    dlg.name_var.set("自我測試材料")
+    dlg.main_var.set("X1")
+    dlg.txt.delete("1.0", "end")
+    dlg.txt.insert("1.0", "X1 300 8 測試\nX2 450 6\n")
+    assert dlg.save(), dlg.msg.cget("text")
+    vals = list(rp.param_panels["材料峰分析（選材料）"].widgets["material"].cget("values"))
+    assert "自我測試材料" in M.NAMES and "自我測試材料" in vals, "加了材料：分析的「材料」選單要馬上更新"
+    dlg.name_var.set("寫到一半的材料")
+    assert dlg.draft_dirty() and dlg.write_draft(sync=True)
+    name = dlg._draft_name()
+    assert autosave.read(name)["meta"]["dialog"] == "raman_material"
+    dlg.destroy()
+    _upd(root)
+    rd = app.show_recover([autosave.read(name)])
+    _audit_window(rd, "復原沒存檔的工作（Raman 材料）", root)
+    rd.buttons[0].invoke()
+    assert pump(lambda: getattr(rp, "_matdb", None) is not None and rp._matdb.winfo_exists()
+                and rp._matdb.name_var.get() == "寫到一半的材料", 8), "復原後要打開材料資料庫、放回打到一半的內容"
+    dlg = rp._matdb
+    assert dlg.draft_dirty(), "放回來的內容還沒存：要算「改過」（之後繼續暫存）"
+    assert dlg.close(confirm=False) and autosave.read(name) is None, "確定關掉：暫存要刪掉"
+    _upd(root)
+    dlg = rp.open_material_db()
+    _upd(root)
+    names = list(dlg.mats)
+    for nm in ("MoS₂", "自我測試材料"):                  # 只是點來看：不能產生暫存
+        dlg.lst.selection_clear(0, "end")
+        dlg.lst.selection_set(names.index(nm))
+        dlg.show()
+        assert not dlg.draft_dirty(), f"點「{nm}」來看不算修改"
+    assert dlg.name_var.get() == "自我測試材料" and dlg.delete(confirm=False) and "自我測試材料" not in M.NAMES
+    assert dlg.close() and not [x for x in autosave.pending() if (x.get("meta") or {}).get("dialog") == "raman_material"]
+    _upd(root)
+    # ---- 厚度校正（hBN E2g / Si）：5、25 nm 當校正點 → 12 nm 換算出來
+    res = plot_with(rp, "材料峰分析（選材料）", lambda n: "bn_flake" in n, {"material": "hBN", "setup": "selftest"})
+    cal = rp.open_thickness_cal()
+    _upd(root)
+    _audit_window(cal, "Raman 厚度校正", root)
+    labels = [r[0] for r in cal._rows]
+    assert len(labels) == 3, labels
+    for tag, t in (("05nm", 5), ("25nm", 25)):
+        cal.src_cb.current(next(i for i, lb in enumerate(labels) if tag in lb))
+        assert cal.add(t_nm=t)
+    cal.destroy()
+    res = plot_with(rp, "材料峰分析（選材料）", lambda n: "bn_flake_12" in n, {"material": "hBN", "setup": "selftest"})
+    th = [c for c in res.card if c[0].startswith("厚度")]
+    assert th and abs(float(th[0][1].split()[0]) - 12) < 1.0, res.card
+    # ---- mapping：石墨烯應變；點地圖換點
+    res = plot_with(rp, "Raman mapping（分布圖）", lambda n: "map_graphene" in n,
+                    {"material": "石墨烯 / 石墨", "qty": "應變 ε（石墨烯）"})
+    assert res.summary["n"] > 300 and abs(res.summary["mean"] - 0.11) < 0.03, res.summary
+    fig = rp.right.fig
+    ax = fig.axes[0]
+    axs = next(a for a in fig.axes if a.get_title().startswith("("))
+    sx, sy = ax.transData.transform((10.0, 5.0))
+    ev = MouseEvent("button_press_event", fig.canvas, sx, sy, button=1)
+    fig.canvas.callbacks.process("button_press_event", ev)
+    assert axs.get_title().startswith("(10, 5)"), axs.get_title()
+    _LAYOUT_EXTRA.extend(_layout_audit(rp.right.card_row, "Raman mapping 結果卡片"))
+    # ---- 偏振：黑磷角度掃描
+    res = plot_with(rp, "偏振（XX / XY、角度）", lambda n: "pol_bp" in n, {"material": "黑磷（BP）"})
+    axis = next(c for c in res.card if c[0] == "A2g 主軸")
+    assert abs(float(axis[1].rstrip("°")) - 30) <= 3, res.card
+    # ---- result.json 重現：PPMS 匯出 → 換分析 → 從 Raman 頁重現（自動切到 PPMS、選同樣的檔、同樣的分析）
+    app.segment.select("PPMS")
+    _upd(root)
+    pp = app.pages["PPMS"]
+    plot_with(pp, "R–T 與 Tc", lambda n: not any(k in n for k in ("xhall", "xhc2", "xbkt")), {"T_range": "2, 12"})
+    sel0 = sorted(pp.data.selected_paths())
+    out = pp.export()
+    assert out and os.path.isfile(os.path.join(str(out), "result.json")), out
+    plot_with(pp, "曲線檢視", lambda n: "xhall" in n)
+    got = {}
+    app.segment.select("Raman")
+    _upd(root)
+    rp.reproduce(os.path.join(str(out), "result.json"), done=lambda plan: got.update(plan=plan))
+    assert pump(lambda: "plan" in got, 20), "重現沒有完成"
+    assert app.current is pp and pp.current.name == "R–T 與 Tc", "重現要切到 PPMS、選回 R–T 與 Tc"
+    assert sorted(pp.data.selected_paths()) == sel0, "重現要選回同樣的檔案"
+    assert pp.panel().texts()["T_range"] == "2, 12"
+    assert pump(lambda: pp.busy is None and pp.last is not None and pp.last["analysis"].name == "R–T 與 Tc", 30)
+    assert not got["plan"]["changed"] and not got["plan"]["missing"], got["plan"]
+    # ---- 配色、快取（⚙ 設定 → 外觀）
+    from . import readers
+    from .gui.settings_dialog import SettingsDialog
+    assert PS.PLOT_CYCLE[0] == "#0072B2", "預設要是色盲友善配色"
+    assert readers.cache_stats()[0] > 0, "讀過的檔案要留在快取（每一頁共用）"
+    sd = SettingsDialog(app, "外觀")
+    _upd(root)
+    _audit_window(sd, "設定（外觀：配色、快取）", root)
+    assert "快取" in sd.cache_lab.cget("text")
+    sd.vars["_palette"].set("鮮豔（舊版）")
+    sd.save()
+    _upd(root)
+    try:
+        assert app.state.get("palette") == "鮮豔（舊版）" and PS.PLOT_CYCLE[0] == "#2563eb"
+    finally:
+        app.state.pop("palette", None)
+        PS.set_palette(None)
+    # ---- Flake：拼接照片 → 對位 → 顯微鏡設定 → 框選找 flake（目標厚度）→ 加入 → 頂點加 / 刪
+    sc = flake_scene(os.path.join(tmp, "scene"))
+    full = np.asarray(Image.open(sc["photo"]).convert("RGB"))
+    tiles = []
+    for k, (x0, y0) in enumerate(((400, 300), (0, 0), (400, 0), (0, 300))):
+        fp_ = os.path.join(tmp, f"tile_{k}.png")
+        Image.fromarray(full[y0:y0 + 420, x0:x0 + 560]).save(fp_)
+        tiles.append(fp_)
+    app.segment.select("Flake")
+    _upd(root)
+    fp = app.pages["Flake"]
+    fp.new_design(ask=False)
+    fp.load_template(sc["template"])
+    fp.set_sample_pos(6000.0, 4000.0)
+    fp.show_step(1)
+    _upd(root)
+    sd = fp.stitch_dialog(tiles)
+    assert pump(lambda: sd.result is not None, 30), f"拼接沒有完成：{sd.msg.cget('text')}"
+    w_, h_ = sd.result["size"]
+    assert not sd.result["excluded"] and abs(w_ - 960) <= 1 and abs(h_ - 720) <= 1, (sd.result["excluded"], sd.result["size"])
+    _audit_window(sd, "Flake：拼接照片", root)
+    n_ph = len(fp.d["photos"])
+    path = sd.use(os.path.join(tmp, "mosaic.png"))
+    assert path and len(fp.d["photos"]) == n_ph + 1, "拼好的照片要加進設計"
+    for i, (px, um) in enumerate(sc["markers"][:4]):
+        fp.set_point(i, px, um)
+    assert fp.solve_alignment() is not None, "拼好的照片要能對位"
+    fp.show_step(2)
+    _upd(root)
+    from .gui.flake_find_ui import set_setup
+    set_setup(fp, "selftest 顯微鏡")
+    assert "selftest 顯微鏡" in fp.setup_cb.cget("values")
+    sub = np.array([122.0, 92.0, 165.0])
+    ct = np.array([98.0, 128.0, 120.0]) / sub - 1
+    d = OM.load()
+    for t, f in ((5, 0.5), (10, 1.0), (20, 1.6)):
+        OM.add_point(d, "graphene", t, list(ct * f), setup="selftest 顯微鏡")
+    OM.save(d)
+    fp.mat_var.set("graphene")
+    fp.role_var.set(pg_roles()["target"])
+    fp.find_min_var.set("8")
+    fp.find_max_var.set("12")
+    fc = sc["flake_center"]
+    fp._find_dlg = None
+    n_fl = len(fp.d["flakes"])
+    fp.zoom_photo()
+    _upd(root)
+    fp.start_mode("boxfind")
+
+    class _E:
+        x = y = state = 0
+    fp._click(_E, fc[0] - 25, fc[1] - 18)
+    fp._drag(_E, fc[0] + 25, fc[1] + 18)
+    fp._release(_E, fc[0] + 25, fc[1] + 18)
+    assert pump(lambda: getattr(fp, "_find_dlg", None) is not None, 30), "框選找 flake 沒有出現結果"
+    fd = fp._find_dlg
+    _audit_window(fd, "Flake：框選找到的 flake", root)
+    info = [(f["t_nm"], f["in_range"], abs(geom.area(f["um"]))) for f in fd.res["flakes"]]
+    inr = [f for f in fd.res["flakes"] if f["in_range"]]
+    assert inr and fd.res["calibrated"], info
+    assert all(v.get() == bool(f["in_range"]) for f, v in zip(fd.res["flakes"], fd.vars)), "在範圍裡的要先勾好"
+    assert fp._find_preview, "畫布上要有虛線預覽"
+    added = fd.add()
+    assert len(added) == len(inr) and len(fp.d["flakes"]) == n_fl + len(added)
+    f = max(added, key=lambda g: abs(geom.area(g["pts"])))
+    assert abs(f["t_nm"] - 10) < 1.0, info
+    A = abs(geom.area(f["pts"]))
+    assert abs(A - sc["flake_area"]) / sc["flake_area"] < 0.15, (A, sc["flake_area"])
+    assert not fp._find_preview, "加入後預覽要清掉"
+    # 頂點：邊上雙擊加點、點頂點 Delete 刪點
+    fp.sel = ("flake", f["id"])
+    n0 = len(f["pts"])
+    q = (np.asarray(f["pts"][0]) + np.asarray(f["pts"][1])) / 2
+    u, v = fp.canvas.w2s(*q)
+    idx = fp.insert_vertex(u, v, q[0], q[1])
+    assert idx is not None and len(f["pts"]) == n0 + 1 and fp.sel_vertex == (f["id"], idx)
+    fp.delete_selected()
+    assert len(f["pts"]) == n0 and fp.flake(f["id"]) is not None, "選了頂點按 Delete：只刪那一點"
+    fp.setup_var.set(OM.DEFAULT_SETUP)
+    fp.setup_changed()
+    fp.dirty = False
     shutil.rmtree(tmp, ignore_errors=True)
 
 
@@ -5648,6 +5955,12 @@ def _wanted(key, a, name):
             return "bkt_rt" in n
         return not any(k in n for k in ("xhall", "xhc2", "xbkt"))
     if key == "Raman":
+        if a.name.startswith("材料峰分析"):
+            return "tmd_mos2_1l" in n
+        if a.name.startswith("Raman mapping"):
+            return "map_graphene" in n
+        if a.name.startswith("偏振"):
+            return "pol_bp" in n
         return "hbn" in n or "mono" in n if a.group == "參數萃取" else True
     return True
 

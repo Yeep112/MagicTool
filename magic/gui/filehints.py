@@ -49,10 +49,11 @@ HINTS = {
         cant="Excel 另存的檔讀不了；請直接選儀器存的 .dat",
         many=True, where=("SQUID", "選檔案")),
     "Raman": Hint(
-        "Raman 光譜的文字檔（.txt / .csv）：兩欄數字，Raman shift（cm⁻¹）和強度",
+        "Raman 光譜的文字檔（.txt / .csv）：兩欄數字，Raman shift（cm⁻¹）和強度；也可以是 mapping 匯出的文字檔",
         (("光譜文字檔（.txt / .csv）", "*.txt *.csv"),),
         looks="每一行兩個數字，用空白、Tab、逗號或分號分開都可以；上面有標題、說明文字也沒關係（會略過）；"
-              "超過兩欄時用前兩欄",
+              "超過兩欄時用前兩欄。mapping：第一列是波數、之後每列「x y 強度…」（LabSpec），"
+              "或每列「X Y 波數 強度」（WiRE）",
         example="901_G2D_532nm.txt",
         folder="選資料夾：裡面的 .txt、.csv 都會列出來；勾「含子資料夾」連子資料夾一起找",
         cant="儀器軟體的原始檔（例如 .wdf、.spe）要先在儀器軟體「匯出成文字檔」",
@@ -95,6 +96,20 @@ HINTS = {
         example="20250410_140104.jpg",
         cant="PDF、PPT 裡的照片要先另存成圖檔",
         many=True, where=("Flake", "＋ 開啟照片")),
+    "om_tiles": Hint(
+        "要拼接的 OM 照片（好幾張，互相要有重疊）：JPG、PNG、TIFF、BMP",
+        (("照片（JPG / PNG / TIFF / BMP）", "*.jpg *.jpeg *.png *.tif *.tiff *.bmp"),),
+        looks="同一個倍率、平台只有平移（沒有轉）；相鄰兩張至少重疊一成；順序不重要",
+        example="tile_01.jpg、tile_02.jpg…",
+        cant="倍率不同、轉過的照片拼不起來；全部都是空白基板（沒有特徵）的照片也很難對",
+        many=True, where=("Flake", "🧩 拼接照片…")),
+    "result_json": Hint(
+        "Magic Tool 匯出結果資料夾裡的 result.json（記錄了分析、參數和來源檔）",
+        (("匯出的結果（result.json）", "*.json"),),
+        looks="「匯出結果」存的資料夾裡會有 figure.png、表格 CSV、result.txt 和 result.json",
+        example="20261202_143015_R–T 與 Tc\\result.json",
+        cant="範本檔、其他程式的 JSON 不行",
+        where=("PPMS", "↻ 重現…")),
     "om_slot": Hint(
         "OM（光學顯微鏡）照片：JPG、PNG、TIFF、BMP、GIF",
         (("照片（JPG / PNG / TIFF / BMP / GIF）", "*.jpg *.jpeg *.png *.tif *.tiff *.bmp *.gif"),),

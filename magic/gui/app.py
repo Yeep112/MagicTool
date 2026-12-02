@@ -205,6 +205,10 @@ class App:
         if self.low_power:
             from . import hover
             hover.THROTTLE_S = 0.06
+        from .. import readers as _readers
+        _readers.set_budget(100 if self.low_power else 300)      # 讀過的檔案快取（每一頁共用）的上限
+        from ..core import plotstyle as _ps
+        _ps.set_palette(self.state.get("palette"))                # 多條曲線的配色（預設色盲友善）
         self.pages = {}
         self.current = None
         self.timings = []
@@ -494,6 +498,8 @@ class App:
             elif m.get("dialog") == "etch":
                 lines.append(m.get("title", "") + (f"　材料 {m['material']}" if m.get("material") else ""))
                 lines.append(f"填了 {m.get('filled', 0)} 個量測值")
+            elif m.get("dialog") == "raman_material":
+                lines.append(f"Raman 材料資料庫：{m.get('title', '')}")
             elif m.get("dialog") == "note":
                 lines.append(f"{m.get('page', '')}　{m.get('title', '')}")
                 if m.get("notes_len"):
@@ -522,6 +528,9 @@ class App:
                 self._recover_etch(r)
             elif answer == "yes" and (r.get("meta") or {}).get("dialog") == "note":
                 self._recover_note(r)
+            elif answer == "yes" and (r.get("meta") or {}).get("dialog") == "raman_material":
+                self.segment.select("Raman")
+                self.page("Raman").open_material_db(draft=r.get("payload"), draft_kind=kind)
 
     def _recover_note(self, r):
         """分析筆記寫到一半：打開同一份筆記，放回寫的內容（還要按「加入筆記」才會存）。"""

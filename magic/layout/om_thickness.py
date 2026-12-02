@@ -77,27 +77,76 @@ def add_point(d, material, t_nm, c, setup="", source="", sub_rgb=None):
     return d
 
 
+DEFAULT_SETUP = "預設"
+
+
+def _setup(p):
+    return p.get("setup") or DEFAULT_SETUP
+
+
+def setups(d):
+    """校正檔裡有哪些顯微鏡設定（沒寫的算「預設」）。"""
+    out = sorted({_setup(p) for p in d.get("points", [])})
+    return out or [DEFAULT_SETUP]
+
+
+def points_for(d, material, setup=None):
+    """setup=None：全部；其他：只用那個顯微鏡設定的（不同顯微鏡的顏色不能混用）。"""
+    return [p for p in d.get("points", []) if p.get("material") == material
+            and (setup is None or _setup(p) == (setup or DEFAULT_SETUP))]
+
+
 def estimate(d, material, c, setup=None, k=3):
     """回傳 dict(ok, t_nm, spread, n, near=[(t, 距離)], note)。"""
-    pts = [p for p in d.get("points", []) if p.get("material") == material and (not setup or p.get("setup") == setup)]
-    if not pts and setup:
-        pts = [p for p in d.get("points", []) if p.get("material") == material]
+    pts = points_for(d, material, setup)
     if len(pts) < 2:
-        return dict(ok=False, n=len(pts), note=f"「{material}」的校正點不到 2 個：先用幾片 AFM 量過的 flake 加校正點")
+        where = f"在「{setup or DEFAULT_SETUP}」" if setup is not None else ""
+        return dict(ok=False, n=len(pts), note=f"「{material}」{where}的校正點不到 2 個：先用幾片 AFM 量過的 flake 加校正點")
     C = np.array([p["C"] for p in pts], float)
     T = np.array([p["t_nm"] for p in pts], float)
     c = np.asarray(c, float)
+    # 校正點依厚度連成折線（顏色隨厚度變化的軌跡），投影到最近的那一段內插
+    tt, oo = _project_polyline(c[None, :], C, T)
+    t, off = float(tt[0]), float(oo[0])
     dist = np.sqrt(((C - c) ** 2).sum(axis=1))
     o = np.argsort(dist)[:max(2, min(k, len(pts)))]
-    # 最近的兩個校正點連成一段，把量到的對比投影上去內插（對比和厚度大致是一段一段的直線）
-    c1, c2 = C[o[0]], C[o[1]]
-    seg = c2 - c1
-    lam = float(np.clip(np.dot(c - c1, seg) / max(np.dot(seg, seg), 1e-12), 0.0, 1.0))
-    t = float(T[o[0]] + lam * (T[o[1]] - T[o[0]]))
-    off = float(np.linalg.norm(c - (c1 + lam * seg)))           # 離這段線多遠（越遠越不可靠）
-    spread = float(abs(T[o[1]] - T[o[0]]) * min(1.0, off / max(np.linalg.norm(seg), 1e-6)))
-    scale = float(np.median(np.abs(np.diff(np.sort(C[:, 1]))))) if len(pts) > 2 else 0.05
-    far = dist[o[0]] > 4 * max(scale, 0.01) and (lam in (0.0, 1.0))
-    note = "超出校正範圍（比最厚或最薄的校正點還要外面）：結果只當參考，請加更多校正點" if far else ""
+    oT = np.sort(T)
+    steps = np.linalg.norm(np.diff(C[np.argsort(T)], axis=0), axis=1)
+    seg = float(np.median(steps)) if steps.size else 1.0
+    dT = float(np.median(np.diff(oT))) if oT.size > 1 else 1.0
+    spread = float(dT * min(1.0, off / max(seg, 1e-6)))
+    edge = t <= oT[0] + 1e-9 or t >= oT[-1] - 1e-9
+    far = off > 1.5 * max(seg, 0.01) or (edge and off > 0.5 * max(seg, 0.01))
+    note = "超出校正範圍（比最厚或最薄的校正點還要外面，或顏色離校正線很遠）：結果只當參考，請加更多校正點" if far else ""
     return dict(ok=True, t_nm=t, spread=spread, n=len(pts), near=[(float(T[i]), float(dist[i])) for i in o],
                 note=note)
+
+
+def _project_polyline(C, P, T):
+    """校正點依厚度排好連成折線（顏色隨厚度走的軌跡），每一點投影到最近的那一段 → (厚度, 距離)。"""
+    o = np.argsort(T)
+    P, T = P[o], T[o]
+    C = np.asarray(C, float).reshape(-1, P.shape[1])
+    best_t = np.full(len(C), np.nan)
+    best_d = np.full(len(C), np.inf)
+    for i in range(len(P) - 1):
+        c1, c2 = P[i], P[i + 1]
+        seg = c2 - c1
+        L2 = max(float(seg @ seg), 1e-12)
+        lam = np.clip((C - c1) @ seg / L2, 0.0, 1.0)
+        dist = np.linalg.norm(C - (c1 + lam[:, None] * seg), axis=1)
+        t = T[i] + lam * (T[i + 1] - T[i])
+        better = dist < best_d
+        best_d[better], best_t[better] = dist[better], t[better]
+    return best_t, best_d
+
+
+def estimate_many(d, material, C, setup=None):
+    """很多點（N × 3 的對比）一次估：投影到校正點連成的折線上。
+    回傳 (厚度 N、離校正線的距離 N)；校正點不到 2 個 → (None, None)。"""
+    pts = points_for(d, material, setup)
+    if len(pts) < 2:
+        return None, None
+    P = np.array([p["C"] for p in pts], float)
+    T = np.array([p["t_nm"] for p in pts], float)
+    return _project_polyline(C, P, T)

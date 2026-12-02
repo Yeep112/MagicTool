@@ -143,6 +143,7 @@ def _meas_tours(key):
                        _step("重新讀", "別人剛新增紀錄：按「↻」重新讀一次", ["↻"])],
             "看趨勢": [_step("左邊選分析", "蝕刻速率趨勢、多時間線性擬合、條件比較（平均 ± 標準差）", ["@features"]),
                        _step("出圖", "選好按「▶ 繪圖」（勾了自動重畫就會自己畫）", ["▶ 繪圖"], done=_click(key, "▶ 繪圖"))],
+            "重現以前的圖": _repro_steps(key),
             "管制圖": _analysis_steps("管制圖（製程穩定度）", "左邊選「管制圖（製程穩定度）」，紀錄表選同一個配方的紀錄",
                                       "用前幾筆當基準算 ±3σ、每組至少幾筆"),
             "反推蝕刻時間": _analysis_steps("反推蝕刻時間", "左邊選「反推蝕刻時間」，紀錄表選同一個配方的紀錄",
@@ -172,6 +173,9 @@ def _meas_tours(key):
     }
     if key in ("PPMS", "SQUID"):
         out["量測中即時看"] = [_step("📡 即時更新", "勾起來：選的 .dat 檔有新的資料就自動重畫（每 4 秒看一次）", ["@live_chk"])]
+    out["重現以前的圖"] = _repro_steps(key)
+    out["色盲友善配色"] = [_step("⚙ 設定", "⚙ 設定 → 外觀 →「曲線配色」：預設色盲友善（Okabe–Ito），也可以換回舊的鮮豔配色",
+                                  ["⚙ 設定", "⚙"], done=_click("App", "⚙ 設定", "⚙"))]
     out["期刊尺寸、結果卡片"] = [
         _step("🎨 圖標題與樣式", "打開圖的樣式列（圖的大小、字體在這裡）", ["@right.style_btn"]),
         _step("圖的大小", "選「期刊單欄 89 mm」「期刊 1.5 欄」（120 mm）「期刊雙欄 183 mm」：字自動換成 7 pt，存圖就是實際大小",
@@ -179,6 +183,12 @@ def _meas_tours(key):
         _step("結果卡片", "圖上面列出這次最重要的幾個數字（畫好圖才會出現）", ["@right.card_row", "@right.canvas_w"])]
     out.update(_extra_meas(key))
     return out
+
+
+def _repro_steps(key):
+    return [_step("↻ 重現…", "選以前「匯出結果」資料夾裡的 result.json：同樣的檔案、分析、參數重畫一次（檔案改過會提醒）",
+                  ["@repro_btn", "↻ 重現…"], done=_click(key, "↻ 重現…")),
+            _step("匯出結果", "要能重現：先用「匯出結果」存一次（資料夾裡會有 result.json）", ["匯出結果"])]
 
 
 def _geom_set(p, a):
@@ -225,6 +235,19 @@ def _extra_meas(key):
                       before=_pick("石墨烯 G / 2D 峰")[1])],
             "應變 / 摻雜分解": _analysis_steps("應變 / 摻雜分解（ωG–ω2D）", "左邊選「應變 / 摻雜分解（ωG–ω2D）」，選好幾條光譜",
                                                "雷射波長（原點自動換算）；係數在進階設定可以改"),
+            "材料資料庫、層數": _analysis_steps("材料峰分析（選材料）", "左邊選「材料峰分析（選材料）」",
+                                                "「材料」選 MoS₂、WSe₂、NbSe₂、hBN…；雷射波長；量測設定（厚度校正用）") + [
+                _step("📚 材料資料庫", "看每個材料的峰位、層數規則；可以加自己的材料、改峰位", ["📚 材料資料庫"],
+                      done=_click(key, "📚 材料資料庫"))],
+            "厚度（強度比）": [
+                _step("材料峰分析", "先用「材料峰分析（選材料）」畫 AFM 量過的 flake 光譜（要看得到 Si 520.7）",
+                      ["@features.cards.材料峰分析（選材料）.frame", "@features"], done=_pick("材料峰分析（選材料）")[0]),
+                _step("📏 厚度校正", "選一條光譜、填 AFM 厚度加一點；同一個材料、量測設定加 2–3 點以後就會換算厚度",
+                      ["📏 厚度校正"], done=_click(key, "📏 厚度校正"))],
+            "Raman mapping": _analysis_steps("Raman mapping（分布圖）", "左邊選「Raman mapping（分布圖）」，選一個 mapping 檔",
+                                             "材料、要畫什麼（峰位、層數、應變…）、訊號門檻；在分布圖上點一下看那一點的光譜"),
+            "偏振": _analysis_steps("偏振（XX / XY、角度）", "左邊選「偏振（XX / XY、角度）」，選 XX / XY 一對或一組角度的檔",
+                                    "材料、資料是 XX / XY 還是角度掃描（自動看檔名）、強度用面積或高度"),
             "Voigt、層數參考": [
                 _step("石墨烯 G / 2D 峰", "左邊選「石墨烯 G / 2D 峰」", ["@features.cards.石墨烯 G / 2D 峰.frame", "@features"],
                       done=_pick("石墨烯 G / 2D 峰")[0]),
@@ -361,6 +384,17 @@ def _flake_tours():
                            ["🎯 一步一步帶我對位"], done=_click(k, "🎯 一步一步帶我對位"), before=_flake_step(1))],
         "自動暫存": [_step("💾 存檔", "沒存檔時每 15 秒自動暫存；確定沒問題後按「💾 存檔」", ["💾 存檔"], done=_click(k, "💾 存檔")),
                      _step("🕘 最近", "最近開過的設計檔點一下就開", ["@recent_btn"])],
+        "拼接照片": [_step("🧩 拼接照片…", "選好幾張有重疊的 OM 照片：自動拼成一張，存好後加進設計、接著對位", ["🧩 拼接照片…"],
+                           done=_click(k, "🧩 拼接照片…"), before=_flake_step(1))],
+        "框選找 flake": [
+            _step("目標厚度", "填想要的厚度範圍（nm，空白 = 不限）；厚度用下面的 OM 校正點估", ["@find_btn"], before=_flake_step(2)),
+            _step("⬚ 框選找 flake", "按下去以後在照片上拖一個框：框裡的 flake 自動描好，在範圍裡的先勾好", ["@find_btn"],
+                  done=_click(k, "⬚ 框選找 flake"), before=_flake_step(2))],
+        "編輯邊框": [
+            _step("↖ 選取", "選取模式下點一片 flake", ["↖ 選取"]),
+            _step("拖頂點、加點、刪點", "拖白色方塊改形狀；邊上雙擊加點；點一個頂點再按 Delete 只刪那一點", ["@canvas"])],
+        "顯微鏡設定": [_step("顯微鏡設定", "選目前用的顯微鏡（＋ 新增設定…）；校正、估厚度、框選找 flake 都只用這個設定的校正點",
+                             ["@setup_cb"], before=_flake_step(2))],
         "OM 顏色估厚度": [
             _step("選一片 flake", "在「已經描好的」清單點一片", ["@flake_tree"], before=_flake_step(2)),
             _step("🎨 估厚度", "比較 flake 和旁邊基板的顏色對比，用校正點估厚度", ["@om_btn"], done=_click(k, "🎨 估厚度"),

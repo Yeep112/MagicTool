@@ -1,0 +1,337 @@
+"""Raman 頁的「📚 材料資料庫」「📏 厚度校正」視窗。資料在 magic/raman/materials.py。"""
+from __future__ import annotations
+
+import tkinter as tk
+from tkinter import messagebox, simpledialog, ttk
+
+from ..raman import materials as M
+from . import theme as T
+from .drafts import DraftMixin
+from .widgets import fit_label, fit_window
+
+KEY = "Raman"
+
+
+def refresh_material_choices(page):
+    """加了材料之後：每個分析的「材料」下拉選單換成新的清單。"""
+    M.refresh_names()
+    for panel in getattr(page, "param_panels", {}).values():
+        w = getattr(panel, "widgets", {}).get("material")
+        if w is not None:
+            try:
+                w.configure(values=list(M.NAMES))
+            except tk.TclError:
+                pass
+
+
+class MaterialDBDialog(DraftMixin, tk.Toplevel):
+    """看內建材料的峰位；加自己的材料、或存一份自己版本的峰位（同名的會蓋掉內建的）。"""
+    def __init__(self, page, draft=None, draft_kind=None):
+        tk.Toplevel.__init__(self, page.app.root)
+        self.page, self.app = page, page.app
+        self.title("Raman 材料資料庫")
+        self.configure(bg=T.CARD, padx=14, pady=12)
+        self.transient(page.app.root)
+        fit_window(self, T.px(820), T.px(560), T.px_min(560), T.px_min(380))
+        bf = tk.Frame(self, bg=T.CARD)
+        bf.pack(side="bottom", fill="x", pady=(8, 0))
+        ttk.Button(bf, text="關閉", style=f"{KEY}.Ghost.TButton", command=self.close).pack(side="right")
+        self.save_btn = ttk.Button(bf, text="💾 存成我的版本", style=f"{KEY}.Accent.TButton", command=self.save)
+        self.save_btn.pack(side="right", padx=(0, 6))
+        ttk.Button(bf, text="＋ 新材料", style=f"{KEY}.Small.TButton", command=self.new).pack(side="left")
+        self.del_btn = ttk.Button(bf, text="刪除我的版本", style=f"{KEY}.Small.TButton", command=self.delete)
+        self.del_btn.pack(side="left", padx=(6, 0))
+        body = tk.Frame(self, bg=T.CARD)
+        body.pack(fill="both", expand=True)
+        left = tk.Frame(body, bg=T.CARD)
+        left.pack(side="left", fill="y")
+        self.lst = tk.Listbox(left, width=18, exportselection=False, font=T.font(10), activestyle="none")
+        self.lst.pack(side="left", fill="y")
+        sb = ttk.Scrollbar(left, orient="vertical", command=self.lst.yview)
+        sb.pack(side="left", fill="y")
+        self.lst.configure(yscrollcommand=sb.set)
+        self.lst.bind("<<ListboxSelect>>", lambda e: self.show())
+        right = tk.Frame(body, bg=T.CARD, padx=12)
+        right.pack(side="left", fill="both", expand=True)
+        r1 = tk.Frame(right, bg=T.CARD)
+        r1.pack(fill="x")
+        tk.Label(r1, text="名稱", bg=T.CARD, font=T.font(9)).pack(side="left")
+        self.name_var = tk.StringVar()
+        ttk.Entry(r1, textvariable=self.name_var, width=18).pack(side="left", padx=(6, 12))
+        tk.Label(r1, text="主峰", bg=T.CARD, font=T.font(9)).pack(side="left")
+        self.main_var = tk.StringVar()
+        ttk.Entry(r1, textvariable=self.main_var, width=10).pack(side="left", padx=(6, 0))
+        fit_label(tk.Label(right, text="每一行一個峰：名稱 位置 找峰半寬 說明（例如「A1g 406 9 面外」）。"
+                                       "主峰 = 和 Si 算強度比、mapping 預設畫的那一個。", bg=T.CARD, fg=T.MUTED,
+                           font=T.font(9), anchor="w", justify="left")).pack(fill="x", pady=(8, 2))
+        self.txt = tk.Text(right, height=8, wrap="none", font=(T.MONO_FAMILY, 10), undo=True)
+        self.txt.pack(fill="both", expand=True)
+        tk.Label(right, text="說明", bg=T.CARD, font=T.font(9), anchor="w").pack(fill="x", pady=(8, 0))
+        self.note_var = tk.StringVar()
+        ttk.Entry(right, textvariable=self.note_var).pack(fill="x")
+        self.rule_lab = fit_label(tk.Label(right, text="", bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w",
+                                           justify="left"))
+        self.rule_lab.pack(fill="x", pady=(6, 0))
+        self.msg = fit_label(tk.Label(right, text="", bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w", justify="left"))
+        self.msg.pack(fill="x", pady=(4, 0))
+        self.protocol("WM_DELETE_WINDOW", self.close)
+        self.fill()
+        self.start_draft(self.app, draft_kind)
+        if draft:                                         # 先開始暫存再放回內容：放回來的算「還沒存」
+            self.apply_draft(draft)
+
+    # ---- 自動暫存（打到一半閃退可以復原）
+    def draft_key(self):
+        from .drafts import key_for
+        return key_for("ramanmat", self.name_var.get() or "new")
+
+    def draft_meta(self):
+        return dict(dialog="raman_material", title=self.name_var.get() or "（新材料）")
+
+    def draft_payload(self):
+        return dict(name=self.name_var.get(), main=self.main_var.get(), peaks=self.txt.get("1.0", "end-1c"),
+                    note=self.note_var.get())
+
+    def apply_draft(self, d):
+        self.name_var.set(d.get("name", ""))
+        self.main_var.set(d.get("main", ""))
+        self.txt.delete("1.0", "end")
+        self.txt.insert("1.0", d.get("peaks", ""))
+        self.note_var.set(d.get("note", ""))
+        self.msg.configure(text="已放回上次沒存的內容（還要按「💾 存成我的版本」）", fg=T.WARNING)
+
+    def _rebase(self):
+        """表單換成另一個材料（不是使用者打的）：現在的內容當作「沒改過」。"""
+        if getattr(self, "_d_app", None) is None:
+            return
+        self._d_base = self._d_sig()
+        self._d_written = None
+
+    def _keep_edits(self):
+        """要換掉表單內容前：有沒存的修改先寫進暫存（下次開程式可以復原）；之後的修改用新的暫存名稱。"""
+        if getattr(self, "_d_app", None) is None:
+            return False
+        kept = bool(self.draft_dirty() and self.flush_draft())
+        self._d_kind = None
+        return kept
+
+    def fill(self, select=None):
+        self.mats = M.all_materials()
+        self.lst.delete(0, "end")
+        for name, m in self.mats.items():
+            self.lst.insert("end", name + ("　★" if m.get("user") else ""))
+        names = list(self.mats)
+        i = names.index(select) if select in names else 0
+        self.lst.selection_clear(0, "end")
+        self.lst.selection_set(i)
+        self.lst.see(i)
+        self.show()
+
+    def current(self):
+        sel = self.lst.curselection()
+        if not sel:
+            return None
+        return list(self.mats)[sel[0]]
+
+    def show(self):
+        name = self.current()
+        if name is None:
+            return
+        kept = self._keep_edits()
+        m = self.mats[name]
+        self.name_var.set(name)
+        self.main_var.set(m["main"])
+        self.txt.delete("1.0", "end")
+        self.txt.insert("1.0", M.peaks_text(m))
+        self.note_var.set(m.get("note", ""))
+        rule = m.get("layer") or {}
+        kind = {"diff": "看兩峰間距", "presence": "看某個峰有沒有出現", "position": "看峰位", "graphene": "看 2D 峰形與比值",
+                "hbn": "看 E2g 位移", "note": "只有說明"}.get(rule.get("kind"), "沒有")
+        self.rule_lab.configure(text=f"層數規則：{kind}" + (f"（{rule.get('text')}）" if rule.get("text") else "")
+                                + ("；★ = 自己的版本（存在設定資料夾 raman_materials.json）" if m.get("user") else ""))
+        self.del_btn.state(["!disabled"] if m.get("user") else ["disabled"])
+        self.msg.configure(text="剛才沒存的修改已暫存（下次開程式會問要不要復原）" if kept else "",
+                           fg=T.WARNING if kept else T.MUTED)
+        self._rebase()
+
+    def new(self):
+        kept = self._keep_edits()
+        self.lst.selection_clear(0, "end")
+        self.name_var.set("")
+        self.main_var.set("")
+        self.txt.delete("1.0", "end")
+        self.txt.insert("1.0", "# 名稱 位置 半寬 說明\n")
+        self.note_var.set("")
+        self.rule_lab.configure(text="新材料：層數規則請參考文獻後自己判斷（說明欄可以寫）")
+        self.msg.configure(text="打名稱和峰，按「💾 存成我的版本」" + ("（剛才沒存的修改已暫存）" if kept else ""),
+                           fg=T.WARNING if kept else T.MUTED)
+        self._rebase()
+
+    def save(self, quiet=False):
+        name = self.name_var.get().strip()
+        peaks, bad = M.parse_peaks_text(self.txt.get("1.0", "end"))
+        if not name:
+            self.msg.configure(text="名稱是空的", fg=T.ERROR)
+            return False
+        if not peaks:
+            self.msg.configure(text="至少要一個峰（名稱 位置 半寬）", fg=T.ERROR)
+            return False
+        main = self.main_var.get().strip() or peaks[0]["name"]
+        if main not in [q["name"] for q in peaks]:
+            self.msg.configure(text=f"主峰「{main}」不在峰的清單裡", fg=T.ERROR)
+            return False
+        user = M.load_user()
+        base = M.BUILTIN.get(name, {})
+        user[name] = dict(main=main, peaks=peaks, note=self.note_var.get().strip(),
+                          layer=user.get(name, {}).get("layer") or base.get("layer") or dict(kind="note", text=""))
+        try:
+            M.save_user(user)
+        except OSError as e:
+            self.msg.configure(text=f"存不了：{e}", fg=T.ERROR)
+            return False
+        refresh_material_choices(self.page)
+        self._rebase()
+        self.clear_draft()
+        self.fill(select=name)
+        self.start_draft(self.app)                        # 存好之後再改：繼續自動暫存
+        self.msg.configure(text=("已存。" if not bad else f"已存（看不懂的 {len(bad)} 行略過了：{bad[0][:20]}…）。")
+                           + "分析的「材料」選單已更新。", fg=T.SUCCESS if not bad else T.WARNING)
+        self.app.status(f"Raman 材料資料庫：已存「{name}」", "ok")
+        return True
+
+    def delete(self, confirm=True):
+        name = self.current()
+        user = M.load_user()
+        if not name or name not in user:
+            return False
+        if confirm and not messagebox.askyesno("刪除", f"刪掉自己的「{name}」？" +
+                                               ("（會回到內建的峰位）" if name in M.BUILTIN else ""), parent=self):
+            return False
+        user.pop(name, None)
+        M.save_user(user)
+        refresh_material_choices(self.page)
+        self.fill(select=name if name in M.BUILTIN else None)
+        self.app.status(f"已刪除自己的「{name}」", "ok")
+        return True
+
+    def close(self, confirm=True):
+        if confirm and getattr(self, "_d_app", None) is not None and self.draft_dirty():
+            if not messagebox.askyesno("關閉", "還沒存的修改要放棄嗎？\n（要留著就按「否」，再按「💾 存成我的版本」）",
+                                       parent=self):
+                return False
+        self.clear_draft()
+        self.destroy()
+        return True
+
+
+class ThicknessCalDialog(tk.Toplevel):
+    """強度比 → 厚度的校正點：選一條光譜（材料峰分析的結果）、填 AFM 量的厚度 → 加一點；可以刪。"""
+
+    def __init__(self, page):
+        super().__init__(page.app.root)
+        self.page, self.app = page, page.app
+        self.title("Raman 厚度校正（強度比）")
+        self.configure(bg=T.CARD, padx=14, pady=12)
+        self.transient(page.app.root)
+        fit_window(self, T.px(720), T.px(500), T.px_min(500), T.px_min(340))
+        bf = tk.Frame(self, bg=T.CARD)
+        bf.pack(side="bottom", fill="x", pady=(8, 0))
+        ttk.Button(bf, text="關閉", style=f"{KEY}.Ghost.TButton", command=self.destroy).pack(side="right")
+        self.add_btn = ttk.Button(bf, text="＋ 用選的光譜加一點…", style=f"{KEY}.Accent.TButton", command=self.add)
+        self.add_btn.pack(side="right", padx=(0, 6))
+        ttk.Button(bf, text="刪除選的", style=f"{KEY}.Small.TButton", command=self.delete).pack(side="left")
+        fit_label(tk.Label(self, text="做法：在「材料峰分析（選材料）」選一條 AFM 量過厚度的 flake 光譜（要看得到 Si 520.7），"
+                                      "按「＋ 用選的光譜加一點」填厚度。同一個材料、同一個量測設定至少 2–3 點；之後選別的光譜就會"
+                                      "換算厚度（Raman mapping 也能畫厚度分布）。厚的 flake 會有干涉，比值不一定一路變大。",
+                           bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w", justify="left")).pack(fill="x")
+        self.src = tk.StringVar()
+        r = tk.Frame(self, bg=T.CARD)
+        r.pack(fill="x", pady=(8, 4))
+        tk.Label(r, text="用哪一條", bg=T.CARD, font=T.font(9)).pack(side="left")
+        self.src_cb = ttk.Combobox(r, textvariable=self.src, state="readonly")
+        self.src_cb.pack(side="left", fill="x", expand=True, padx=(6, 0))
+        tf = tk.Frame(self, bg=T.CARD)
+        tf.pack(fill="both", expand=True)
+        cols = (("material", "材料", 110), ("setup", "設定", 90), ("t", "厚度 nm", 70), ("ratio", "強度比", 80),
+                ("source", "來源", 160), ("time", "時間", 120))
+        self.tree = ttk.Treeview(tf, columns=[c for c, _, _ in cols], show="headings", height=8, style=f"{KEY}.Treeview")
+        for c, t, w in cols:
+            self.tree.heading(c, text=t)
+            self.tree.column(c, width=T.px(w), anchor="w", stretch=c == "source")
+        sb = ttk.Scrollbar(tf, orient="vertical", command=self.tree.yview)
+        self.tree.configure(yscrollcommand=sb.set)
+        self.tree.pack(side="left", fill="both", expand=True)
+        sb.pack(side="right", fill="y")
+        self.msg = fit_label(tk.Label(self, text="", bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w", justify="left"))
+        self.msg.pack(fill="x", pady=(6, 0))
+        self.fill()
+
+    def rows(self):
+        """目前「材料峰分析」的結果裡，算得出強度比的光譜：[(標籤, 材料, 設定, 比值)]。"""
+        last = getattr(self.page, "last", None)
+        if not last or last["analysis"].name != "材料峰分析（選材料）":
+            return []
+        p = last["params"]
+        out = []
+        for r in last.get("data") or []:
+            ratio = r.get("ratio")
+            if ratio is not None and ratio == ratio:
+                out.append((r["item"].label, p.get("material"), p.get("setup") or "預設", float(ratio)))
+        return out
+
+    def fill(self):
+        self.d = M.load_cal()
+        self.tree.delete(*self.tree.get_children())
+        for i, q in enumerate(self.d["points"]):
+            self.tree.insert("", "end", iid=str(i), values=(q["material"], q.get("setup") or "預設", f"{q['t_nm']:g}",
+                                                             f"{q['ratio']:.4g}", q.get("source", ""), q.get("time", "")))
+        rs = self.rows()
+        self._rows = rs
+        self.src_cb.configure(values=[f"{a}（{b}，比值 {r:.4g}）" for a, b, _, r in rs])
+        if rs:
+            self.src_cb.current(0)
+            self.add_btn.state(["!disabled"])
+            self.msg.configure(text="", fg=T.MUTED)
+        else:
+            self.src.set("")
+            self.add_btn.state(["disabled"])
+            self.msg.configure(text="先在左邊選「材料峰分析（選材料）」畫一次（光譜要看得到 Si 520.7），這裡才有光譜可以選",
+                               fg=T.WARNING)
+
+    def add(self, t_nm=None):
+        i = self.src_cb.current()
+        if i < 0 or i >= len(self._rows):
+            return False
+        label, mat, setup, ratio = self._rows[i]
+        if t_nm is None:
+            t_nm = simpledialog.askfloat("加入校正點", f"「{label}」用 AFM 量到的厚度（nm）：", parent=self,
+                                         minvalue=0.1, maxvalue=5000)
+            if t_nm is None:
+                return False
+        M.add_cal(self.d, mat, setup, t_nm, ratio, source=label)
+        try:
+            M.save_cal(self.d)
+        except OSError as e:
+            self.msg.configure(text=f"存不了：{e}", fg=T.ERROR)
+            return False
+        self.fill()
+        n = sum(1 for q in self.d["points"] if q["material"] == mat and (q.get("setup") or "預設") == setup)
+        self.msg.configure(text=f"已加入：{mat}（{setup}）{t_nm:g} nm、比值 {ratio:.4g}；這個組合共 {n} 點。"
+                                "重畫就會換算厚度。", fg=T.SUCCESS)
+        self.app.status(f"Raman 厚度校正：已加入 {mat} {t_nm:g} nm", "ok")
+        try:
+            self.page.schedule_plot(0)
+        except Exception:
+            pass
+        return True
+
+    def delete(self, confirm=True):
+        sel = [int(s) for s in self.tree.selection()]
+        if not sel:
+            return False
+        if confirm and not messagebox.askyesno("刪除", f"刪掉選的 {len(sel)} 個校正點？", parent=self):
+            return False
+        self.d["points"] = [q for i, q in enumerate(self.d["points"]) if i not in sel]
+        M.save_cal(self.d)
+        self.fill()
+        return True

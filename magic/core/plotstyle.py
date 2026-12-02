@@ -6,8 +6,17 @@ from __future__ import annotations
 
 import os
 
-PLOT_CYCLE = ["#2563eb", "#e4572e", "#17a398", "#f2a541", "#7c3aed", "#ef476f",
-              "#118ab2", "#8d6a9f", "#06d6a0", "#5c6b73"]
+# 多條曲線的配色。預設 = 色盲友善（Okabe–Ito；紅綠色盲也分得出來，黃色太淡放最後）
+PALETTES = {
+    "色盲友善（Okabe–Ito）": ["#0072B2", "#D55E00", "#009E73", "#CC79A7", "#E69F00", "#56B4E9", "#000000",
+                              "#8C564B", "#7F7F7F", "#F0E442"],
+    "色盲友善（Tol bright）": ["#4477AA", "#EE6677", "#228833", "#CCBB44", "#66CCEE", "#AA3377", "#BBBBBB",
+                               "#000000", "#225555", "#663333"],
+    "鮮豔（舊版）": ["#2563eb", "#e4572e", "#17a398", "#f2a541", "#7c3aed", "#ef476f", "#118ab2", "#8d6a9f",
+                   "#06d6a0", "#5c6b73"],
+}
+DEFAULT_PALETTE = "色盲友善（Okabe–Ito）"
+PLOT_CYCLE = list(PALETTES[DEFAULT_PALETTE])       # 其他模組 import 這個 list：換配色時就地改內容
 _CJK_PREF = ["Microsoft JhengHei", "Microsoft YaHei", "PMingLiU", "PingFang TC", "PingFang HK", "Heiti TC",
              "STHeiti", "Hiragino Sans GB", "Hiragino Sans", "Songti TC", "Noto Sans CJK TC",
              "Noto Sans CJK JP", "Noto Sans CJK SC", "Source Han Sans TC", "Arial Unicode MS"]
@@ -138,3 +147,21 @@ def apply_style(fig, st=None):
     for leg in getattr(fig, "legends", []):
         for t in leg.get_texts():
             t.set_fontsize(st["legend"])
+
+
+def set_palette(name):
+    """換多條曲線的配色（PLOT_CYCLE、Etching 的配色、matplotlib 預設循環都一起換）。回傳實際用的名稱。"""
+    name = name if name in PALETTES else DEFAULT_PALETTE
+    PLOT_CYCLE[:] = PALETTES[name]
+    try:
+        from ..etching import _common as EC
+        EC.PALETTE[:] = PALETTES[name]
+    except Exception:
+        pass
+    try:
+        import matplotlib
+        from cycler import cycler
+        matplotlib.rcParams["axes.prop_cycle"] = cycler(color=PLOT_CYCLE)
+    except Exception:
+        pass
+    return name
