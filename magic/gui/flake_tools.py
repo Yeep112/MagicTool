@@ -44,8 +44,9 @@ def _contrast_job(page, done):
 
     def work():
         try:
-            fm, sm = OM.masks_for(np.array(pts_px), img.shape, others)
-            c, sub = OM.contrast(img, fm, sm)
+            arr = np.asarray(img)                       # PIL 照片 → (H, W, 3)；在背景轉（大照片要一點時間）
+            fm, sm = OM.masks_for(np.array(pts_px), arr.shape, others)
+            c, sub = OM.contrast(arr, fm, sm)
             res = dict(ok=True, C=c, sub=sub, material=mat, flake=f, n_f=int(fm.sum()), n_s=int(sm.sum()))
         except Exception as e:
             res = dict(ok=False, note=str(e), material=mat, flake=f)
