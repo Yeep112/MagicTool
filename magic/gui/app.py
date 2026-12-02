@@ -41,6 +41,8 @@ from .widgets import NavBar, Paned, card, auto_wrap
 FLAKE, AFM = "Flake", "AFM"
 SPECIAL = {SAMPLES: ("樣品", "製程紀錄", SAMPLES_COLOR), FLAKE: ("Flake 定位", "對位、電極設計", "#0891b2"),
            AFM: ("AFM", "影像、厚度", "#b45309")}
+WARM_AFTER_MS = 2500      # 開軟體、頁面都建好後多久開始「暖身」還沒顯示過的頁面
+WARM_STEP_MS = 900        # 一次暖身一頁，中間隔多久
 
 
 def page_class(key):
@@ -228,6 +230,9 @@ class App:
         root.minsize(*min_window(sw, sh))           # 介面縮放（125%、150%）時最小視窗跟著放大，版面比例不變
         root.configure(bg=T.BG)
         self._build()
+        self._last_input = time.monotonic()
+        root.bind_all("<KeyPress>", self._note_input, add="+")       # 使用者正在用時不要暖身頁面
+        root.bind_all("<ButtonPress>", self._note_input, add="+")
         from .ai_link import AILink                      # 🤖 AI 連線（預設關閉；勾了「下次自動打開」才會打開）
         self.ai = AILink(self)
         root.after(1200, self.ai.restore)
@@ -675,6 +680,7 @@ class App:
         """切換機台：只把該頁換上來（第一次才建立）。"""
         t0 = time.perf_counter()
         new = self.page(key)
+        new._warmed = True                                         # 真的顯示過了，不用再暖身
         if new is self.current:
             return
         old = self.current
@@ -744,6 +750,47 @@ class App:
                 self.root.after(120, self._prebuild)
                 return
         self.root.after(300, self._settle_gc)
+        self.root.after(WARM_AFTER_MS, self._warm_pages)
+
+    def _note_input(self, e=None):
+        self._last_input = time.monotonic()
+
+    def _warm_pages(self):
+        """空檔（滑鼠、鍵盤停了一下）把還沒顯示過的頁面先排版、建立視窗、畫一次，藏在現在這一頁下面：
+        第一次切過去不用等（以前第一次進 Flake、AFM 要 0.2 秒以上）。一次一頁，排完馬上收起來。"""
+        if self.dead:
+            return
+        todo = [p for p in self.pages.values() if p is not self.current and not getattr(p, "_warmed", False)]
+        if not todo:
+            return
+        busy = any(getattr(p, "busy", None) is not None for p in self.pages.values())
+        if busy or time.monotonic() - getattr(self, "_last_input", 0) < 2.0 or self.root.grab_current() is not None:
+            self.root.after(1500, self._warm_pages)                # 使用者正在用：晚一點再說
+            return
+        p = todo[0]
+        p._warmed = True
+        full = bool(getattr(p, "full", False))
+        placed = False
+        try:
+            if full and not self._full_shown:
+                self.full_host.place(in_=self.paned, x=0, y=0, relwidth=1, relheight=1)
+                self.full_host.lower(self.paned)                    # 藏在三欄下面（看不到）
+                placed = True
+            for f in p.frames():
+                f.grid()
+                f.lower()                                           # 藏在現在這一頁下面
+            self.root.update_idletasks()
+        except tk.TclError:
+            pass
+        finally:
+            for f in p.frames():
+                try:
+                    f.grid_remove()
+                except tk.TclError:
+                    pass
+            if placed:
+                self.full_host.place_forget()
+        self.root.after(WARM_STEP_MS, self._warm_pages)
 
     def _wrap_toplevel(self, e):
         w = e.widget

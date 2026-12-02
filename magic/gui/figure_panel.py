@@ -152,6 +152,8 @@ class FigurePanel(tk.Frame):
         vp.add_pane(figf, stretch=True, minsize=T.px(220))
         vp.add_pane(txtf, stretch=False, size=T.px(150), minsize=T.px(60))
         self.vpaned = vp
+        self._txtf = txtf
+        self._empty = False
 
         self.fig = Figure(figsize=(6, 4), layout="constrained")
         host = tk.Frame(figf, bg=T.CARD)
@@ -186,6 +188,7 @@ class FigurePanel(tk.Frame):
         self.toolbar.update()
         self.toolbar.pack(side="top", fill="x")
         host.pack(side="top", fill="both", expand=True)
+        self._host_frame = host
         self.hover = Hover(self.canvas)
         from .fig_tools import FigTools
         self.picking = False                  # 其他工具正在等使用者點圖（例如新增峰標註）時，不拖曳圖例
@@ -217,6 +220,26 @@ class FigurePanel(tk.Frame):
         self.text.tag_configure("warn", foreground=T.WARNING)
         self.text.tag_configure("error", foreground=T.ERROR)
         self.message("還沒有選資料", "在中間選一個或多個檔案（可以按住 Ctrl / Shift 多選）")
+
+    def set_empty(self, empty):
+        """還沒有圖（開始卡片顯示時）：收起圖的工具列、「圖標題與樣式」、文字結果，畫面比較乾淨；有圖了再出現。"""
+        empty = bool(empty)
+        if empty == self._empty:
+            return
+        self._empty = empty
+        try:
+            if empty:
+                self.style_head.pack_forget()
+                self.style_bar.pack_forget()
+                self.toolbar.pack_forget()
+                self.vpaned.forget(self._txtf)
+            else:
+                self.style_head.pack(fill="x", pady=(6, 0), before=self.vpaned)
+                self.sync_style_open()
+                self.toolbar.pack(side="top", fill="x", before=self._host_frame)
+                self.vpaned.add_pane(self._txtf, stretch=False, size=T.px(150), minsize=T.px(60))
+        except tk.TclError:
+            pass
 
     # ------------------------------------------------------------------ 樣式列
     def _build_style_bar(self):

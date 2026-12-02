@@ -323,6 +323,7 @@ class Page:
         n = len(src)
         if self._start is not None:
             self._start.hide()
+        self.right.set_empty(False)
         self.set_busy((0, n, "讀取資料"))
         records = self.inst.source == "records"
         key = self.key
@@ -741,12 +742,14 @@ class Page:
         if self.data.folder or self.data.files:
             if self._start is not None:
                 self._start.hide()
+            self.right.set_empty(False)
             return False
         if self._start is None:
             from .start_card import StartCard
             self._start = StartCard(self.right.host, self.app, self.key, lambda p: self.data.set_folder(p),
                                     self.data.pick_folder, self.app.open_demo,
                                     title=f"開始：{self.inst.title}（{self.inst.sub}）")
+        self.right.set_empty(True)             # 還沒有圖：圖的工具列、圖標題與樣式、文字結果先收起來
         if not self._start.shown:
             self._start.show()
         return True

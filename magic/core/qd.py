@@ -178,10 +178,12 @@ def draw_tc(fig, rows, p, ylabel_hint=""):
         color = it.color if multi_file else f"C{i % 10}"
         ls = LINESTYLES.get(seg.direction, "-") if multi_file else "-"
         label = f"{it.label}｜{r['name']}" if multi_file else r["name"]
+        short = f"{_short(it.label, 14)}｜{seg_short(r['name'])}" if multi_file else seg_short(r["name"])
         yv = r["y"] * f
         ax_full.plot(r["x"], yv, ls, color=color, lw=1.2, label=label)
         if res["T"].size:
-            ax.plot(res["T"], res["y"] * f, ".-", color=color, ms=3, lw=1, label=label)
+            # 右邊放大圖比較窄：圖例用短的名稱（完整名稱在文字結果、左邊的圖）
+            ax.plot(res["T"], res["y"] * f, ".-", color=color, ms=3, lw=1, label=short)
             if res["dydT"].size:
                 ax_d.plot(res["Tg"], res["dydT"] * f, color=color, lw=0.8, alpha=0.35)
         if res["ok"]:
@@ -220,6 +222,15 @@ def draw_tc(fig, rows, p, ylabel_hint=""):
 
 
 NORMALIZE = ["除以正常態數值", "除以低溫端數值的絕對值", "不正規化"]
+
+
+def seg_short(name):
+    """段落名稱縮短給圖例用：「第1段 降溫 300→1.994 K」→「第1段↓」；看不懂的格式原樣（太長就中間省略）。"""
+    t = str(name).strip()
+    first = t.split()[0] if t.split() else t
+    if first.startswith("第") and first.endswith("段"):
+        return first + ("↓" if "降溫" in t else "↑" if "升溫" in t else "")
+    return _short(t, 18)
 
 
 def _short(label, n=16):
