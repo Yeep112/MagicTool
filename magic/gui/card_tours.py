@@ -246,6 +246,8 @@ def _extra_meas(key):
                       ["📏 厚度校正"], done=_click(key, "📏 厚度校正"))],
             "Raman mapping": _analysis_steps("Raman mapping（分布圖）", "左邊選「Raman mapping（分布圖）」，選一個 mapping 檔",
                                              "材料、要畫什麼（峰位、層數、應變…）、訊號門檻；在分布圖上點一下看那一點的光譜"),
+            "mapping 的區域、層數、底圖": _analysis_steps("Raman mapping（分布圖）", "左邊選「Raman mapping（分布圖）」，選一個 mapping 檔",
+                                                         "「只看哪幾類」（例如 1 層）、「底圖」（OM 照片）；在分布圖上按住拖一圈 = 區域"),
             "偏振": _analysis_steps("偏振（XX / XY、角度）", "左邊選「偏振（XX / XY、角度）」，選 XX / XY 一對或一組角度的檔",
                                     "材料、資料是 XX / XY 還是角度掃描（自動看檔名）、強度用面積或高度"),
             "Voigt、層數參考": [
@@ -390,6 +392,9 @@ def _flake_tours():
             _step("目標厚度", "填想要的厚度範圍（nm，空白 = 不限）；厚度用下面的 OM 校正點估", ["@find_btn"], before=_flake_step(2)),
             _step("⬚ 框選找 flake", "按下去以後在照片上拖一個框：框裡的 flake 自動描好，在範圍裡的先勾好", ["@find_btn"],
                   done=_click(k, "⬚ 框選找 flake"), before=_flake_step(2))],
+        "疊 Raman mapping": [
+            _step("🗺 疊 Raman mapping", "先在 Raman 頁畫好分布圖，再按這個：加入、拖曳或兩點對齊；選一片 flake 可以當 Raman 的區域",
+                  ["🗺 疊 Raman mapping"], done=_click(k, "🗺 疊 Raman mapping"), before=_flake_step(2))],
         "編輯邊框": [
             _step("↖ 選取", "選取模式下點一片 flake", ["↖ 選取"]),
             _step("拖頂點、加點、刪點", "拖白色方塊改形狀；邊上雙擊加點；點一個頂點再按 Delete 只刪那一點", ["@canvas"])],

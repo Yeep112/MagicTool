@@ -157,3 +157,24 @@ def find_in_box(img, box, cal=None, material="", setup=None, tmin=None, tmax=Non
     out.sort(key=lambda r: (not r["in_range"] if r["in_range"] is not None else 1, -r["area_px"]))
     return dict(sub=tuple(float(v) for v in sub), calibrated=calibrated, flakes=out[:40], noise=noise,
                 scale=k)
+
+
+def reestimate(res, cal, material, setup, tmin=None, tmax=None):
+    """校正點變了（例如剛用 AFM 量過的一片加了校正）：每一片用它的顏色重新換算厚度、是不是在目標範圍裡。
+    描好的邊不變。回傳 res（原地改）。"""
+    calibrated = cal is not None and bool(material) and len(OM.points_for(cal, material, setup)) >= 2
+    res["calibrated"] = calibrated
+    lo = -np.inf if tmin is None else tmin
+    hi = np.inf if tmax is None else tmax
+    for f in res["flakes"]:
+        f["t_nm"], f["spread"], f["in_range"] = None, None, None
+        f["note"] = ""
+        if not calibrated:
+            continue
+        est = OM.estimate(cal, material, f["C"], setup)
+        if est.get("ok"):
+            f["t_nm"], f["spread"] = est["t_nm"], est["spread"]
+            f["note"] = est.get("note", "")
+            f["in_range"] = bool(lo <= est["t_nm"] <= hi)
+    return res
+

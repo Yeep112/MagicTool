@@ -153,6 +153,7 @@ class Page:
         self.post_draw = []                   # 畫完、套樣式之前的額外步驟（例如 Raman 的峰標註）
         if key == "Raman":
             self.post_draw.append(self._draw_peak_labels)
+            self.post_draw.append(self._map_roi_hook)
         self._wrap_job = None
         bottom.bind("<Configure>", lambda e: set_if_changed(self.p_help, wraplength=max(e.width - 10, 150)))
         if self.current:
@@ -194,6 +195,20 @@ class Page:
     def _draw_peak_labels(self, page, a, items, p, data, res):
         from ..raman import labels as L
         L.draw(self.right.fig, self.peak_label_defs())
+
+    MAP_NAME = "Raman mapping（分布圖）"
+
+    def _map_roi_hook(self, page, a, items, p, data, res):
+        """mapping 圖上按住拖一圈 → 填進「區域」參數、重畫（統計、平均光譜、匯出的 result.json 都跟著）。"""
+        self.right.fig._on_roi = self.set_map_roi if a.name == self.MAP_NAME else None
+
+    def set_map_roi(self, text):
+        panel = self.param_panels.get(self.MAP_NAME)
+        if panel is None:
+            return False
+        if panel.set_texts({"roi": text}):
+            self.app.status("已把圈的範圍填進「區域」：統計、直方圖、右下的平均光譜只算裡面（清空「區域」= 全部）", "ok")
+        return True
 
     def open_peak_labels(self):
         from .peak_labels import PeakLabelDialog

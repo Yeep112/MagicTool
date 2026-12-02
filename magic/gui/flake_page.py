@@ -414,6 +414,12 @@ class FlakePage:
                       "在目標厚度裡的先勾好，確認後加入（之後可以拖頂點調整）。空白 = 不限厚度。")
         self._find_preview = []
         self._box = None
+        self._sec(f, "Raman mapping")
+        rm = WrapRow(f, bg=T.CARD, padx=4)
+        rm.pack(fill="x")
+        rm.add(ttk.Button(rm, text="🗺 疊 Raman mapping", style=f"{KEY}.Ghost.TButton", command=self.raman_overlay))
+        self._hint(f, "把 Raman 頁畫好的分布圖放到照片上（拖曳或兩點對齊）；放好後可以拿描好的 flake 當 Raman 的區域，"
+                      "Raman 頁的「底圖」也能選 OM 照片。")
         self._sec(f, "外面的 flake")
         r4 = WrapRow(f, bg=T.CARD, padx=4)
         r4.pack(fill="x")
@@ -796,6 +802,7 @@ class FlakePage:
 
     def changed(self, redraw=True):
         self.dirty = True
+        self._map_provider()
         self._update_name()
         self._paint_steps()
         self._autosave_soon()
@@ -856,7 +863,7 @@ class FlakePage:
 
     # ================================================================== 復原
     def snapshot(self):
-        keys = ("flakes", "arrays", "leads", "free", "photos", "template", "wafer", "taper", "landing")
+        keys = ("flakes", "arrays", "leads", "free", "photos", "template", "wafer", "taper", "landing", "raman_maps")
         self.undo_stack.append(copy.deepcopy({k: self.d[k] for k in keys}))
         del self.undo_stack[:-80]
         self.redo_stack.clear()
@@ -870,7 +877,7 @@ class FlakePage:
     def undo(self):
         if not self.undo_stack:
             return
-        keys = ("flakes", "arrays", "leads", "free", "photos", "template", "wafer", "taper", "landing")
+        keys = ("flakes", "arrays", "leads", "free", "photos", "template", "wafer", "taper", "landing", "raman_maps")
         self.redo_stack.append(copy.deepcopy({k: self.d[k] for k in keys}))
         self._restore_snap(self.undo_stack.pop())
         self.app.status("已復原")
@@ -878,7 +885,7 @@ class FlakePage:
     def redo(self):
         if not self.redo_stack:
             return
-        keys = ("flakes", "arrays", "leads", "free", "photos", "template", "wafer", "taper", "landing")
+        keys = ("flakes", "arrays", "leads", "free", "photos", "template", "wafer", "taper", "landing", "raman_maps")
         self.undo_stack.append(copy.deepcopy({k: self.d[k] for k in keys}))
         self._restore_snap(self.redo_stack.pop())
 
@@ -1280,6 +1287,9 @@ class FlakePage:
             old = next((p for p in self.canvas.photos if p.get("id") == r["id"] and p.get("img") is r["img"]), None)
             if old is not None and "rgba" in old:
                 r["rgba"] = old["rgba"]
+        if self.show["photo"]:
+            from .flake_raman_ui import layer_records
+            out += layer_records(self)                     # Raman 分布圖疊在照片上面
         self.canvas.photos = out if self.show["photo"] else []
 
     def _photo_origin(self):
@@ -2003,7 +2013,7 @@ class FlakePage:
         self.canvas.loupe_on = mode in ("pt", "scalebar", "wand")
         self.canvas.cv.configure(cursor="fleur" if mode == "pan" else "crosshair")
         self._box = None
-        if mode in ("pt", "scalebar", "wand", "boxfind") and not self.show["photo"]:
+        if mode in ("pt", "scalebar", "wand", "boxfind", "mapmove", "mapalign") and not self.show["photo"]:
             self.show["photo"] = True
             self.vis_vars["photo"].set(True)
             self._sync_photos()
@@ -2019,6 +2029,8 @@ class FlakePage:
         self.canvas.redraw_soon()
 
     def cancel_mode(self):
+        self._map_pairs = []
+        self._map_drag = None
         self.mode = "select"
         self.mode_arg = None
         self._box = None
@@ -2035,6 +2047,8 @@ class FlakePage:
         txt = {
             "select": "選取：點物件選它，拖曳移動；flake 的頂點可以拖、雙擊邊加點、點頂點按 Delete 刪點；Delete 刪除",
             "boxfind": "框選找 flake：在照片上拖一個框（框裡的 flake 會自動描好）；Esc 取消",
+            "mapmove": "移動 Raman 分布圖：按住拖曳；Esc 結束",
+            "mapalign": "兩點對齊：先點分布圖上的特徵，再點照片上同一個特徵（兩組）；Esc 取消",
             "pan": "平移：拖曳移動畫面（滾輪縮放）",
             "pt": f"點選對位點 {((self.mode_arg or 0) + 1)}：在照片上點 marker（左上角是放大鏡）；Esc 取消",
             "pick_um": f"從設計圖點選點 {((self.mode_arg or 0) + 1)} 的座標：點範本上的 marker（會吸附到頂點或中心）",
@@ -2059,6 +2073,10 @@ class FlakePage:
     # ================================================================== 畫布：滑鼠
     def _click(self, e, x, y):
         m = self.mode
+        if m in ("mapmove", "mapalign"):
+            from .flake_raman_ui import on_click
+            on_click(self, x, y)
+            return
         if m == "pt":
             ph = self.photo()
             px = self.photo_px(x, y)
@@ -2148,6 +2166,10 @@ class FlakePage:
         self.canvas.redraw_soon()
 
     def _drag(self, e, x, y):
+        if self.mode == "mapmove":
+            from .flake_raman_ui import on_drag
+            on_drag(self, x, y)
+            return
         if self.mode == "boxfind" and self._box:
             self._box[1] = (x, y)
             self.canvas.redraw_soon(20)
@@ -2168,6 +2190,10 @@ class FlakePage:
             self._fill_array_fields()
 
     def _release(self, e, x, y):
+        if self.mode == "mapmove":
+            from .flake_raman_ui import on_release
+            on_release(self, x, y)
+            return
         if self.mode == "boxfind" and self._box:
             (x0, y0), _ = self._box
             self._box = None
@@ -2568,11 +2594,19 @@ class FlakePage:
             if f is not None and 0 <= sv[1] < len(f["pts"]):
                 q = f["pts"][sv[1]]
                 cv.handle(q[0], q[1], r=6, fill="#f97316", outline="#7c2d12")
+        # Raman 分布圖：視窗開著或在移動 / 對齊時畫外框
+        dlg = getattr(self, "_map_dlg", None)
+        if self.d.get("raman_maps") and (self.mode in ("mapmove", "mapalign") or (dlg is not None and dlg.winfo_exists())):
+            from .flake_raman_ui import draw_overlay
+            draw_overlay(self, cv)
         # 框選找 flake：拖的框、找到的預覽（虛線；勾起來的實線）
         if getattr(self, "_box", None):
             (bx0, by0), (bx1, by1) = self._box
             cv.poly([(bx0, by0), (bx1, by0), (bx1, by1), (bx0, by1)], outline="#0ea5e9", width=2, dash=(5, 3))
+        hi = getattr(self, "_find_hi", None)
         for pts, on, num in getattr(self, "_find_preview", None) or []:
+            if num == hi:                                 # 要加校正的那一片
+                cv.poly(pts, outline="#f97316", width=4)
             cv.poly(pts, outline="#16a34a" if on else "#9ca3af", width=2 if on else 1, dash=None if on else (4, 3))
             c = geom.centroid(np.asarray(pts, float))
             cv.text(c[0], c[1], str(num), "#14532d" if on else "#4b5563", 9)
@@ -2980,7 +3014,32 @@ class FlakePage:
         ttk.Button(host, text="刪除", style=f"{KEY}.Small.TButton", command=self.delete_selected).pack(anchor="w", pady=4)
 
     # ================================================================== 全部更新
+    def _map_provider(self):
+        """Raman 頁「底圖：OM 照片」要用的對位資料（主執行緒整理好，背景計算只讀）。"""
+        try:
+            from .flake_raman_ui import refresh_provider
+            refresh_provider(self)
+        except Exception as e:                            # 不能讓這個擋住編輯
+            self.app.log(f"[Flake] Raman 疊圖資料：{e}")
+
+    def raman_overlay(self):
+        from .flake_raman_ui import RamanOverlayDialog
+        dlg = getattr(self, "_map_dlg", None)
+        if dlg is not None and dlg.winfo_exists():
+            dlg.lift()
+            dlg.fill()
+            return dlg
+        if not self.show["photo"]:
+            self.show["photo"] = True
+            self.vis_vars["photo"].set(True)
+            self._sync_photos()
+        self._map_dlg = RamanOverlayDialog(self)
+        self.canvas.redraw_soon()
+        return self._map_dlg
+
     def refresh_all(self, keep_view=False):
+        self.d.setdefault("raman_maps", [])
+        self._map_provider()
         self._fill_layout()
         self._fill_photos()
         self._fill_points()

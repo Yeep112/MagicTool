@@ -225,47 +225,72 @@ class MaterialDBDialog(DraftMixin, tk.Toplevel):
 
 
 class ThicknessCalDialog(tk.Toplevel):
-    """強度比 → 厚度的校正點：選一條光譜（材料峰分析的結果）、填 AFM 量的厚度 → 加一點；可以刪。"""
+    """強度比 → 厚度的校正點：選一條光譜（材料峰分析的結果）、填 AFM 量的厚度 → 加一點；
+    上面的圖畫出校正點和內插線（紅色 = 和其他點差很多，可能量錯），點圖上的點會選到下面那一列，可以刪。"""
 
     def __init__(self, page):
         super().__init__(page.app.root)
+        from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
+        from matplotlib.figure import Figure
+        from .widgets import Paned
         self.page, self.app = page, page.app
         self.title("Raman 厚度校正（強度比）")
         self.configure(bg=T.CARD, padx=14, pady=12)
         self.transient(page.app.root)
-        fit_window(self, T.px(720), T.px(500), T.px_min(500), T.px_min(340))
+        fit_window(self, T.px(760), T.px(660), T.px_min(520), T.px_min(440))
         bf = tk.Frame(self, bg=T.CARD)
         bf.pack(side="bottom", fill="x", pady=(8, 0))
         ttk.Button(bf, text="關閉", style=f"{KEY}.Ghost.TButton", command=self.destroy).pack(side="right")
         self.add_btn = ttk.Button(bf, text="＋ 用選的光譜加一點…", style=f"{KEY}.Accent.TButton", command=self.add)
         self.add_btn.pack(side="right", padx=(0, 6))
         ttk.Button(bf, text="刪除選的", style=f"{KEY}.Small.TButton", command=self.delete).pack(side="left")
-        fit_label(tk.Label(self, text="做法：在「材料峰分析（選材料）」選一條 AFM 量過厚度的 flake 光譜（要看得到 Si 520.7），"
-                                      "按「＋ 用選的光譜加一點」填厚度。同一個材料、同一個量測設定至少 2–3 點；之後選別的光譜就會"
-                                      "換算厚度（Raman mapping 也能畫厚度分布）。厚的 flake 會有干涉，比值不一定一路變大。",
+        self.msg = fit_label(tk.Label(self, text="", bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w", justify="left"))
+        self.msg.pack(side="bottom", fill="x", pady=(6, 0))
+        fit_label(tk.Label(self, text="在「材料峰分析（選材料）」選 AFM 量過厚度的 flake 光譜（要看得到 Si 520.7）→ 按「＋ 用選的光譜加一點」。"
+                                      "同一個材料、同一個量測設定至少 2–3 點。圖上紅色的點和其他點差很多：可能量錯，"
+                                      "或厚的地方干涉讓比值往回走。",
                            bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w", justify="left")).pack(fill="x")
         self.src = tk.StringVar()
         r = tk.Frame(self, bg=T.CARD)
-        r.pack(fill="x", pady=(8, 4))
-        tk.Label(r, text="用哪一條", bg=T.CARD, font=T.font(9)).pack(side="left")
+        r.pack(fill="x", pady=(8, 2))
+        r.columnconfigure(1, weight=1)
+        tk.Label(r, text="用哪一條", bg=T.CARD, font=T.font(9)).grid(row=0, column=0, sticky="w")
         self.src_cb = ttk.Combobox(r, textvariable=self.src, state="readonly")
-        self.src_cb.pack(side="left", fill="x", expand=True, padx=(6, 0))
-        tf = tk.Frame(self, bg=T.CARD)
-        tf.pack(fill="both", expand=True)
-        cols = (("material", "材料", 110), ("setup", "設定", 90), ("t", "厚度 nm", 70), ("ratio", "強度比", 80),
-                ("source", "來源", 160), ("time", "時間", 120))
-        self.tree = ttk.Treeview(tf, columns=[c for c, _, _ in cols], show="headings", height=8, style=f"{KEY}.Treeview")
+        self.src_cb.grid(row=0, column=1, sticky="ew", padx=(6, 0))
+        self.src_cb.bind("<<ComboboxSelected>>", lambda e: self.draw())
+        self.grp = tk.StringVar()
+        tk.Label(r, text="圖上看", bg=T.CARD, font=T.font(9)).grid(row=1, column=0, sticky="w", pady=(4, 0))
+        self.grp_cb = ttk.Combobox(r, textvariable=self.grp, state="readonly")
+        self.grp_cb.grid(row=1, column=1, sticky="ew", padx=(6, 0), pady=(4, 0))
+        self.grp_cb.bind("<<ComboboxSelected>>", lambda e: self.draw())
+        pw = Paned(self, orient="vertical", bg=T.CARD)
+        pw.pack(fill="both", expand=True, pady=(6, 0))
+        top = tk.Frame(pw, bg=T.CARD)
+        self.fig = Figure(figsize=(5, 2.6), layout="constrained")
+        self.ax = self.fig.add_subplot(1, 1, 1)
+        self.canvas = FigureCanvasTkAgg(self.fig, top)
+        self.canvas.get_tk_widget().configure(height=T.px(240))
+        self.canvas.get_tk_widget().pack(fill="both", expand=True)
+        self.canvas.mpl_connect("pick_event", self._picked)
+        tf = tk.Frame(pw, bg=T.CARD)
+        cols = (("material", "材料", 100), ("setup", "設定", 80), ("t", "厚度 nm", 64), ("ratio", "強度比", 72),
+                ("dev", "和其他點比", 86), ("source", "來源", 150), ("time", "時間", 116))
+        self.tree = ttk.Treeview(tf, columns=[c for c, _, _ in cols], show="headings", height=5, style=f"{KEY}.Treeview")
         for c, t, w in cols:
             self.tree.heading(c, text=t)
             self.tree.column(c, width=T.px(w), anchor="w", stretch=c == "source")
+        self.tree.tag_configure("bad", foreground=T.ERROR)
+        self.tree.bind("<<TreeviewSelect>>", lambda e: self._on_select())
         sb = ttk.Scrollbar(tf, orient="vertical", command=self.tree.yview)
         self.tree.configure(yscrollcommand=sb.set)
         self.tree.pack(side="left", fill="both", expand=True)
         sb.pack(side="right", fill="y")
-        self.msg = fit_label(tk.Label(self, text="", bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w", justify="left"))
-        self.msg.pack(fill="x", pady=(6, 0))
+        pw.add_pane(top, minsize=T.px(130))
+        pw.add_pane(tf, minsize=T.px(80))
+        self.checks = {}
         self.fill()
 
+    # ------------------------------------------------------------------ 資料
     def rows(self):
         """目前「材料峰分析」的結果裡，算得出強度比的光譜：[(標籤, 材料, 設定, 比值)]。"""
         last = getattr(self.page, "last", None)
@@ -279,15 +304,37 @@ class ThicknessCalDialog(tk.Toplevel):
                 out.append((r["item"].label, p.get("material"), p.get("setup") or "預設", float(ratio)))
         return out
 
+    def _groups(self):
+        gs = M.cal_groups(self.d)
+        for _, mat, setup, _ in self._rows:
+            if (mat, setup) not in gs:
+                gs.append((mat, setup))
+        return gs
+
+    def current_group(self):
+        i = self.grp_cb.current()
+        return self._grps[i] if 0 <= i < len(self._grps) else None
+
     def fill(self):
         self.d = M.load_cal()
+        self.checks = {}
+        for mat, setup in M.cal_groups(self.d):
+            for c in M.cal_check(self.d, mat, setup):
+                self.checks[c["i"]] = c
         self.tree.delete(*self.tree.get_children())
         for i, q in enumerate(self.d["points"]):
-            self.tree.insert("", "end", iid=str(i), values=(q["material"], q.get("setup") or "預設", f"{q['t_nm']:g}",
-                                                             f"{q['ratio']:.4g}", q.get("source", ""), q.get("time", "")))
+            c = self.checks.get(i, {})
+            dev = c.get("dev", float("nan"))
+            dtxt = "" if dev != dev else f"{dev * 100:+.0f}%" + ("　⚠" if c.get("flag") else "")
+            self.tree.insert("", "end", iid=str(i), tags=("bad",) if c.get("flag") else (),
+                             values=(q["material"], q.get("setup") or "預設", f"{q['t_nm']:g}", f"{q['ratio']:.4g}", dtxt,
+                                     q.get("source", ""), q.get("time", "")))
         rs = self.rows()
         self._rows = rs
         self.src_cb.configure(values=[f"{a}（{b}，比值 {r:.4g}）" for a, b, _, r in rs])
+        keep = self.current_group() if getattr(self, "_grps", None) else None
+        self._grps = self._groups()
+        self.grp_cb.configure(values=[f"{m}（{s}）" for m, s in self._grps])
         if rs:
             self.src_cb.current(0)
             self.add_btn.state(["!disabled"])
@@ -297,7 +344,82 @@ class ThicknessCalDialog(tk.Toplevel):
             self.add_btn.state(["disabled"])
             self.msg.configure(text="先在左邊選「材料峰分析（選材料）」畫一次（光譜要看得到 Si 520.7），這裡才有光譜可以選",
                                fg=T.WARNING)
+        want = keep if keep in self._grps else ((rs[0][1], rs[0][2]) if rs else (self._grps[0] if self._grps else None))
+        if want in self._grps:
+            self.grp_cb.current(self._grps.index(want))
+        else:
+            self.grp.set("")
+        bad = [c for c in self.checks.values() if c["flag"]]
+        if bad and rs:
+            self.msg.configure(text=f"⚠ {len(bad)} 個校正點和同一組的其他點差很多（紅色）：確認厚度有沒有填錯，必要時刪掉",
+                               fg=T.WARNING)
+        self.draw()
 
+    # ------------------------------------------------------------------ 圖
+    def draw(self):
+        ax = self.ax
+        ax.clear()
+        self._pick_ids = []
+        g = self.current_group()
+        sel = {int(s) for s in self.tree.selection()}
+        if g is None:
+            ax.text(0.5, 0.5, "還沒有校正點", ha="center", va="center", transform=ax.transAxes, color="#6b7280")
+            ax.set_axis_off()
+            self.canvas.draw_idle()
+            return
+        ax.set_axis_on()
+        mat, setup = g
+        cs = M.cal_check(self.d, mat, setup)
+        good = [c for c in cs if not c["flag"]]
+        if good:
+            ts = [0.0] + [c["t"] for c in good]
+            rs = [0.0] + [c["ratio"] for c in good]
+            ax.plot(ts, rs, "-", color="#0072B2", lw=1.2, zorder=1, label="內插（從 0 開始連）")
+        for c in cs:
+            col = "#D55E00" if c["flag"] else "#0072B2"
+            art = ax.plot([c["t"]], [c["ratio"]], "o", ms=9 if c["i"] in sel else 7, color=col,
+                          mec="#111827" if c["i"] in sel else col, mew=2 if c["i"] in sel else 1, picker=6, zorder=3)[0]
+            art._cal_i = c["i"]
+            if c["flag"] and c["pred"] == c["pred"]:
+                ax.plot([c["t"], c["t"]], [c["pred"], c["ratio"]], ":", color="#D55E00", lw=1, zorder=2)
+                ax.annotate(f"{c['dev'] * 100:+.0f}%", (c["t"], c["ratio"]), xytext=(6, 4), textcoords="offset points",
+                            fontsize=8, color="#D55E00")
+        i = self.src_cb.current()
+        if 0 <= i < len(self._rows) and (self._rows[i][1], self._rows[i][2]) == g:
+            r = self._rows[i][3]
+            ax.axhline(r, color="#009E73", ls="--", lw=1, zorder=1)
+            est = M.thickness_from_ratio(self.d, mat, setup, r)
+            for t in est.get("all", []) if est.get("ok") else []:
+                ax.plot([t], [r], "D", color="#009E73", ms=6, zorder=4)
+            txt = (f"選的光譜 → {'、'.join(f'{t:.1f}' for t in est['all'])} nm" if est.get("ok")
+                   else f"選的光譜：比值 {r:.3g}")
+            ax.text(0.02, 0.96, txt, transform=ax.transAxes, va="top", fontsize=8, color="#047857")
+        ax.set_xlim(left=0)
+        ax.set_ylim(bottom=0)
+        ax.set_xlabel("厚度（AFM，nm）", fontsize=8)
+        ax.set_ylabel("主峰 / Si 強度比", fontsize=8)
+        ax.set_title(f"{mat}（{setup}）：{len(cs)} 點" + (f"，{sum(c['flag'] for c in cs)} 點偏掉" if any(c["flag"] for c in cs)
+                                                     else ""), fontsize=9)
+        ax.tick_params(labelsize=7)
+        self.canvas.draw_idle()
+
+    def _picked(self, ev):
+        i = getattr(ev.artist, "_cal_i", None)
+        if i is None:
+            return
+        self.tree.selection_set(str(i))
+        self.tree.see(str(i))
+
+    def _on_select(self):
+        sel = [int(s) for s in self.tree.selection()]
+        if sel and 0 <= sel[0] < len(self.d["points"]):
+            q = self.d["points"][sel[0]]
+            g = (q["material"], q.get("setup") or "預設")
+            if g in self._grps and g != self.current_group():
+                self.grp_cb.current(self._grps.index(g))
+        self.draw()
+
+    # ------------------------------------------------------------------ 動作
     def add(self, t_nm=None):
         i = self.src_cb.current()
         if i < 0 or i >= len(self._rows):
@@ -316,8 +438,12 @@ class ThicknessCalDialog(tk.Toplevel):
             return False
         self.fill()
         n = sum(1 for q in self.d["points"] if q["material"] == mat and (q.get("setup") or "預設") == setup)
-        self.msg.configure(text=f"已加入：{mat}（{setup}）{t_nm:g} nm、比值 {ratio:.4g}；這個組合共 {n} 點。"
-                                "重畫就會換算厚度。", fg=T.SUCCESS)
+        new_i = len(self.d["points"]) - 1
+        if self.checks.get(new_i, {}).get("flag"):
+            self.msg.configure(text=f"已加入 {t_nm:g} nm，但這一點和其他點差很多（紅色）：確認厚度有沒有填錯", fg=T.WARNING)
+        else:
+            self.msg.configure(text=f"已加入：{mat}（{setup}）{t_nm:g} nm、比值 {ratio:.4g}；這個組合共 {n} 點。"
+                                    "重畫就會換算厚度。", fg=T.SUCCESS)
         self.app.status(f"Raman 厚度校正：已加入 {mat} {t_nm:g} nm", "ok")
         try:
             self.page.schedule_plot(0)
@@ -328,10 +454,16 @@ class ThicknessCalDialog(tk.Toplevel):
     def delete(self, confirm=True):
         sel = [int(s) for s in self.tree.selection()]
         if not sel:
+            self.msg.configure(text="先在圖上或表格裡點選要刪的校正點", fg=T.WARNING)
             return False
         if confirm and not messagebox.askyesno("刪除", f"刪掉選的 {len(sel)} 個校正點？", parent=self):
             return False
         self.d["points"] = [q for i, q in enumerate(self.d["points"]) if i not in sel]
         M.save_cal(self.d)
         self.fill()
+        self.msg.configure(text=f"已刪掉 {len(sel)} 個校正點", fg=T.SUCCESS)
+        try:
+            self.page.schedule_plot(0)
+        except Exception:
+            pass
         return True

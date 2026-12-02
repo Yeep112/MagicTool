@@ -45,6 +45,7 @@ def new_design(name="flake 設計"):
         "arrays": [],
         "leads": {},
         "free": [],                        # 自己畫的多邊形（電極層等）
+        "raman_maps": [],                  # 疊上來的 Raman 分布圖（數值、放在哪裡；magic/gui/flake_raman_ui.py）
         "taper": dict(E.DEFAULT_TAPER),
         "landing": dict(E.DEFAULT_LANDING),
         "route": {},
@@ -64,6 +65,8 @@ def normalize(d):
     for a in d.get("arrays", []):
         for k, v in E.make_array().items():
             a.setdefault(k, v if k != "id" else E.new_id("a"))
+    for r in d.get("raman_maps", []):                     # tuple：復原用的 deepcopy 不會整份複製（mapping 可能有幾萬點）
+        r["val"] = tuple(r.get("val") or ())
     for f in d.get("flakes", []):
         f.setdefault("id", E.new_id("f"))
         f.setdefault("role", "stack")

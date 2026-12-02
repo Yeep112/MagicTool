@@ -420,6 +420,60 @@ def ratio_of(fits, main):
     return float(a["area"] / s["area"])
 
 
+def cal_groups(d):
+    """校正檔裡有哪些（材料, 設定）組合，依材料排好。"""
+    return sorted({(p["material"], p.get("setup") or "預設") for p in d.get("points", [])})
+
+
+def _interp0(ts, rs, t):
+    """(0, 0) 加上校正點連成折線，在 t 的比值；超出最厚的點就沿最後一段延伸。"""
+    T = np.r_[0.0, ts]
+    R = np.r_[0.0, rs]
+    if t <= T[-1]:
+        return float(np.interp(t, T, R))
+    t0, t1, r0, r1 = T[-2], T[-1], R[-2], R[-1]
+    return float(r1 + (r1 - r0) * (t - t1) / max(t1 - t0, 1e-12))
+
+
+def cal_check(d, material, setup, tol=0.3):
+    """每個校正點和「用其他（正常的）點內插」比：差太多的可能是量錯（或厚的地方干涉）。
+    一次標一個最離譜的、再用剩下的重算（一個壞點不會連帶讓旁邊的點也被標）。
+    回傳 [dict(i (在 d["points"] 的位置), t, ratio, pred, dev (相對差), flag)]，依厚度排好。正常的點不到 2 個時不再標。"""
+    idx = [i for i, p in enumerate(d.get("points", []))
+           if p["material"] == material and (p.get("setup") or "預設") == (setup or "預設")]
+    idx.sort(key=lambda i: d["points"][i]["t_nm"])
+    bad = set()
+
+    def loo(i):
+        q = d["points"][i]
+        others = sorted((d["points"][k]["t_nm"], d["points"][k]["ratio"]) for k in idx if k != i and k not in bad)
+        if not others:
+            return np.nan, np.nan, 0
+        ts, rs = zip(*others)
+        pred = _interp0(np.array(ts, float), np.array(rs, float), q["t_nm"])
+        dev = (q["ratio"] - pred) / pred if pred > 0 else np.nan
+        return pred, dev, len(others)
+
+    while True:
+        worst, wdev = None, tol
+        for i in idx:
+            if i in bad:
+                continue
+            _, dev, n = loo(i)
+            if n >= 2 and np.isfinite(dev) and abs(dev) > wdev:
+                worst, wdev = i, abs(dev)
+        if worst is None:
+            break
+        bad.add(worst)
+    out = []
+    for i in idx:
+        q = d["points"][i]
+        pred, dev, _ = loo(i)
+        out.append(dict(i=i, t=float(q["t_nm"]), ratio=float(q["ratio"]), pred=float(pred), dev=float(dev),
+                        flag=i in bad))
+    return out
+
+
 def thickness_from_ratio(d, material, setup, ratio):
     """依校正點內插。回傳 dict(ok, t_nm, how, note)。比值和厚度不是一路單調時（干涉）列出所有可能。"""
     pts = sorted(((p["t_nm"], p["ratio"]) for p in d.get("points", [])

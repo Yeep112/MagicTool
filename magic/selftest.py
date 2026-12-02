@@ -273,6 +273,27 @@ V0170 = {"R–H：磁阻與 Hall", "Hc2(T) 相圖與 GL 擬合", "BKT 轉變（2
 V0180 = {"材料峰分析（選材料）", "Raman mapping（分布圖）", "偏振（XX / XY、角度）"}
 
 
+def _check_v0190(paths):
+    """v0.19：mapping 只看某幾類、區域統計；厚度校正的偏離點；分布圖放到設計圖上的兩點對齊（合成資料）。"""
+    import numpy as np
+    from .layout import raman_overlay as RO
+    from .raman import materials as M
+    from .runner import run
+    _, r = run("Raman", "Raman mapping（分布圖）", [paths["map_long"]], material="MoS₂", qty="峰位", peak="A1g",
+                      only="1 層", roi="-0.5,-0.5; 3.5,-0.5; 3.5,3.5; -0.5,3.5")
+    assert r.summary["n"] == 48 and r.summary["roi_n"] == 16, r.summary
+    d = {"points": []}
+    for t, q in ((5, 0.03), (12, 0.072), (25, 0.15), (18, 0.25)):
+        M.add_cal(d, "hBN", "x", t, q)
+    assert [c["flag"] for c in M.cal_check(d, "hBN", "x")] == [False, False, True, False]
+    rec = {"grid": [0.0, 1.0, 12, 0.0, 1.0, 8], "place": {"cx": 0.0, "cy": 0.0, "rot": 0.0, "scale": 1.0, "flip": True}}
+    truth = dict(rec, place=dict(rec["place"], rot=25.0, scale=0.98, cx=40.0, cy=-12.0))
+    pairs = [(m, RO.to_design(truth, [m])[0]) for m in ((1.0, 2.0), (9.0, 6.0))]
+    pl = RO.solve_two(rec, pairs)
+    assert abs(pl["rot"] - 25) < 1e-6 and abs(pl["scale"] - 0.98) < 1e-6, pl
+    return f"mapping 1 層 48 點、區域 16 點；校正偏離點 1 個；兩點對齊 {pl['rot']:.0f}°"
+
+
 def _check_v0180(paths):
     """v0.18：Raman 材料資料庫（層數規則）、強度比 → 厚度、mapping（應變 / 摻雜、層數）、偏振；
     OM 拼接、框選找 flake（合成資料，正確答案在 TRUTH）。"""
@@ -481,6 +502,8 @@ def check_analyses(paths):
         out.append(_check_v0170(paths))
     if "tmd_MoS2_1L" in paths:
         out.append(_check_v0180(paths))
+    if "map_long" in paths:
+        out.append(_check_v0190(paths))
     # 其他功能：能算、能畫
     others = [("PPMS", "曲線檢視", [paths["ppms"], paths["ppms2"]], {}),
               ("PPMS", "多樣品 R–T 比較", [paths["ppms"], paths["ppms2"]], {}),
@@ -1336,6 +1359,7 @@ def run_gui(rep, timeout=90):
         _gui_notes(app, root, pump)
         _gui_v0170(app, root, pump)
         _gui_v0180(app, root, pump)
+        _gui_v0190(app, root, pump)
         _gui_warm(app, root, pump)
         _gui_hidpi(app, root, pump)
         _gui_cjk_wrap(app, root, pump)
@@ -3603,8 +3627,8 @@ def _gui_v0180(app, root, pump):
     ax = fig.axes[0]
     axs = next(a for a in fig.axes if a.get_title().startswith("("))
     sx, sy = ax.transData.transform((10.0, 5.0))
-    ev = MouseEvent("button_press_event", fig.canvas, sx, sy, button=1)
-    fig.canvas.callbacks.process("button_press_event", ev)
+    for nm in ("button_press_event", "button_release_event"):     # 點一下（按下 + 放開；按住拖才是圈區域）
+        fig.canvas.callbacks.process(nm, MouseEvent(nm, fig.canvas, sx, sy, button=1))
     assert axs.get_title().startswith("(10, 5)"), axs.get_title()
     _LAYOUT_EXTRA.extend(_layout_audit(rp.right.card_row, "Raman mapping 結果卡片"))
     # ---- 偏振：黑磷角度掃描
@@ -3734,6 +3758,213 @@ def _gui_v0180(app, root, pump):
     fp.setup_changed()
     fp.dirty = False
     shutil.rmtree(tmp, ignore_errors=True)
+
+
+def _plot_with(root, pump, page, name, want, params=None):
+    """選分析、放參數、選範例檔（want(檔名小寫)）、畫完。回傳結果。"""
+    page.features.select(name)
+    _upd(root)
+    if params:
+        page.panel().set_texts(params)
+    kids = page.data.tree.get_children()
+    pick = [i for i in kids if want(page.data.tree.set(i, "name").lower())]
+    assert pick, f"{page.key}「{name}」找不到要用的範例檔"
+    page.data.tree.selection_set(pick)
+    pump(lambda: page.busy is None, 15)
+    g0 = page.gen
+    page.plot()
+    assert pump(lambda: page.gen > g0 and page.busy is None and page.last is not None
+                and page.last["analysis"].name == name, 60), f"{page.key}「{name}」沒有畫完"
+    _upd(root)
+    return page.last["result"]
+
+
+def _gui_v0190(app, root, pump):
+    """v0.19.0：Raman 厚度校正的圖（偏離的點、點圖選列、刪）；mapping 只看某幾類、圈區域；
+    框選找 flake 的結果加 AFM 校正（重算、取消）；Raman 分布圖疊到 Flake 的照片上（兩點對齊、拖曳、flake 當區域、Raman 疊 OM）。"""
+    import numpy as np
+    from matplotlib.backend_bases import MouseEvent
+    from .gui.flake_find_ui import set_setup
+    from .layout import om_thickness as OM
+    from .layout import raman_overlay as RO
+    from .raman import mapping as MP
+    from .testdata import flake_scene
+    tmp = tempfile.mkdtemp(prefix="magic_v0190_")
+    app.segment.select("Raman")
+    _upd(root)
+    rp = app.pages["Raman"]
+    # ---- 厚度校正：5、25 nm（v0.18 加的）＋ 一個填錯的 → 紅色、點圖上的點選到那一列、刪掉
+    _plot_with(root, pump, rp, "材料峰分析（選材料）", lambda n: "bn_flake" in n, {"material": "hBN", "setup": "selftest"})
+    cal = rp.open_thickness_cal()
+    _upd(root)
+    assert cal.current_group() == ("hBN", "selftest"), cal.current_group()
+    assert not any(c["flag"] for c in cal.checks.values()), cal.checks
+    labels = [r[0] for r in cal._rows]
+    cal.src_cb.current(next(i for i, lb in enumerate(labels) if "12nm" in lb))
+    assert cal.add(t_nm=40)                                   # 12 nm 那片填成 40
+    bad = len(cal.d["points"]) - 1
+    assert cal.checks[bad]["flag"] and "bad" in cal.tree.item(str(bad), "tags"), cal.checks.get(bad)
+    assert "差很多" in cal.msg.cget("text")
+    _audit_window(cal, "Raman 厚度校正（校正圖）", root)
+    cal.canvas.draw()
+    art = next(a for a in cal.ax.lines if getattr(a, "_cal_i", None) == bad)
+    sx, sy = cal.ax.transData.transform((art.get_xdata()[0], art.get_ydata()[0]))
+    cal.canvas.callbacks.process("button_press_event", MouseEvent("button_press_event", cal.canvas, sx, sy, button=1))
+    _upd(root)
+    assert cal.tree.selection() == (str(bad),), cal.tree.selection()
+    assert cal.delete(confirm=False) and len(cal.d["points"]) == bad
+    assert not any(c["flag"] for c in cal.checks.values())
+    cal.destroy()
+    # ---- mapping：只看 1 層；在圖上圈一塊 → 填進「區域」、重畫
+    res = _plot_with(root, pump, rp, MP_NAME, lambda n: "map_mos2" in n,
+                     {"material": "MoS₂", "qty": "峰位", "peak": "A1g", "only": "1 層", "roi": "", "om": MP.OM_CHOICES[0]})
+    assert res.summary["n"] == 48 and res.summary.get("region_spectrum_n") == 48, res.summary
+    fig = rp.right.fig
+    ax = fig.axes[0]
+
+    def ev(nm, x, y):
+        X, Y = ax.transData.transform((x, y))
+        fig.canvas.callbacks.process(nm, MouseEvent(nm, fig.canvas, X, Y, button=1))
+    g0 = rp.gen
+    ev("button_press_event", 0.5, 0.5)
+    for x, y in ((3.5, 0.5), (3.5, 3.5), (0.5, 3.5)):
+        ev("motion_notify_event", x, y)
+    ev("button_release_event", 0.5, 0.6)
+    assert MP.parse_roi(rp.panel().texts()["roi"]) is not None, "圈的範圍要填進「區域」"
+    assert pump(lambda: rp.gen > g0 and rp.busy is None and rp.last and rp.last["result"].summary.get("roi_n") == 9, 30), \
+        (rp.last and rp.last["result"].summary)
+    _LAYOUT_EXTRA.extend(_layout_audit(rp.right.card_row, "Raman mapping 結果卡片（區域）"))
+    rp.panel().set_texts({"only": "", "roi": ""})
+    assert pump(lambda: rp.busy is None and rp.last and rp.last["params"].get("roi") == "", 30)
+    # ---- Flake：照片對位好 → 框選找 flake（還沒有校正點的顯微鏡）→ 用 AFM 量過的那片加校正
+    sc = flake_scene(os.path.join(tmp, "scene"))
+    app.segment.select("Flake")
+    _upd(root)
+    fp = app.pages["Flake"]
+    fp.new_design(ask=False)
+    fp.load_template(sc["template"])
+    fp.set_sample_pos(6000.0, 4000.0)
+    fp.show_step(1)
+    _upd(root)
+    assert fp.add_photo(sc["photo"]) is not None
+    for i, (px, um) in enumerate(sc["markers"][:4]):
+        fp.set_point(i, px, um)
+    assert fp.solve_alignment() is not None
+    fp.show_step(2)
+    _upd(root)
+    setup = "selftest C"
+    set_setup(fp, setup)
+    fp.mat_var.set("graphene")
+    fp.find_min_var.set("8")
+    fp.find_max_var.set("12")
+    fc = sc["flake_center"]
+    fp._find_dlg = None
+    fp.zoom_photo()
+    _upd(root)
+    fp.start_mode("boxfind")
+
+    class _E:
+        x = y = state = 0
+    fp._click(_E, fc[0] - 25, fc[1] - 18)
+    fp._drag(_E, fc[0] + 25, fc[1] + 18)
+    fp._release(_E, fc[0] + 25, fc[1] + 18)
+    assert pump(lambda: getattr(fp, "_find_dlg", None) is not None, 30), "框選找 flake 沒有出現結果"
+    fd = fp._find_dlg
+    assert not fd.res["calibrated"] and "0 個校正點" in fd.head.cget("text"), fd.head.cget("text")
+    big = max(range(len(fd.res["flakes"])), key=lambda k: fd.res["flakes"][k]["area_px"])
+    assert fd.add_cal(idx=big, t_nm=10) and not fd.res["calibrated"], "1 個校正點還不夠"
+    assert fp._find_hi is not None and "AFM 10 nm" in fd.sf.body.winfo_children()[big].cget("text")
+    d = OM.load()
+    OM.add_point(d, "graphene", 20, list(np.array(fd.res["flakes"][big]["C"]) * 1.6), setup=setup, source="selftest")
+    OM.save(d)
+    fd._recalc()
+    f = fd.res["flakes"][big]
+    assert fd.res["calibrated"] and abs(f["t_nm"] - 10) < 0.5 and f["in_range"], (f["t_nm"], f["in_range"])
+    assert fd.vars[big].get(), "剛知道厚度、在範圍裡的要自動勾好"
+    _audit_window(fd, "Flake：框選結果（加 AFM 校正）", root)
+    assert fd.undo_cal() and not fd.res["calibrated"]
+    assert len(OM.points_for(OM.load(), "graphene", setup)) == 1
+    fd.close()
+    d = OM.load()
+    d["points"] = [q for q in d["points"] if (q.get("setup") or "") != setup]
+    OM.save(d)
+    # ---- Raman 分布圖疊到照片上：加入、兩點對齊、拖曳、旋轉；flake 當區域；Raman 頁疊 OM
+    app.segment.select("Raman")
+    _upd(root)
+    _plot_with(root, pump, rp, MP_NAME, lambda n: "map_mos2" in n, {"material": "MoS₂", "qty": "峰位", "peak": "A1g"})
+    app.segment.select("Flake")
+    _upd(root)
+    fp.sel = None
+    dlg = fp.raman_overlay()
+    _upd(root)
+    _audit_window(dlg, "Flake：疊 Raman mapping", root)
+    rec = dlg.add()
+    assert rec is not None and fp.d["raman_maps"] and any(r.get("raman_map") for r in fp.canvas.photos)
+    m1, m2 = (1.0, 1.0), (10.0, 6.0)
+    d1 = (fc[0] - 4.0, fc[1] - 2.0)
+    d2 = (d1[0] + 8.0 * np.cos(np.radians(20)), d1[1] + 8.0 * np.sin(np.radians(20)))
+    dlg.mode("mapalign")
+    assert fp.mode == "mapalign"
+    for m, dd in ((m1, d1), (m2, d2)):
+        q = RO.to_design(rec, [m])[0]
+        fp._click(_E, q[0], q[1])
+        fp._click(_E, dd[0], dd[1])
+    assert fp.mode == "select"
+    pl = rec["place"]
+    assert np.allclose(RO.to_design(rec, [m1])[0], d1, atol=1e-6) and np.allclose(RO.to_design(rec, [m2])[0], d2, atol=1e-6)
+    want_rot = 20 - np.degrees(np.arctan2(5, 9))
+    assert abs(pl["rot"] - want_rot) < 1e-6 and abs(pl["scale"] - 8 / np.hypot(9, 5)) < 1e-6, pl
+    assert abs(float(dlg.rot.get()) - pl["rot"]) < 0.01, "對齊後視窗裡的旋轉角度要跟著更新"
+    dlg.mode("mapmove")
+    cx0 = pl["cx"]
+    fp._click(_E, fc[0], fc[1])
+    fp._drag(_E, fc[0] + 3.0, fc[1])
+    fp._release(_E, fc[0] + 3.0, fc[1])
+    assert abs(rec["place"]["cx"] - cx0 - 3.0) < 1e-9
+    fp.cancel_mode()
+    dlg.rot.set("0")
+    dlg.scale.set("1")
+    assert dlg.apply_place() and rec["place"]["rot"] == 0 and rec["place"]["scale"] == 1
+    fp.undo()
+    rec = RO_current(fp)
+    assert abs(rec["place"]["rot"] - want_rot) < 1e-6, "Ctrl+Z 要能退回分布圖的位置"
+    fp.redo()
+    rec = RO_current(fp)
+    # flake 當區域：3 × 3 格
+    corners = RO.to_design(rec, [(-0.5, -0.5), (2.5, -0.5), (2.5, 2.5), (-0.5, 2.5)])
+    nf = fp.add_flake([tuple(q) for q in corners], source="selftest")
+    fp.sel = ("flake", nf["id"])
+    g0 = rp.gen
+    text = dlg.roi()
+    assert text and app.current is rp, "要切到 Raman 頁"
+    assert pump(lambda: rp.gen > g0 and rp.busy is None and rp.last and rp.last["result"].summary.get("roi_n") == 9, 30), \
+        (rp.last and rp.last["result"].summary)
+    # Raman 頁疊 OM 照片
+    assert RO.norm(rec["path"]) in fp._map_snap, fp._map_snap
+    g0 = rp.gen
+    rp.panel().set_texts({"om": MP.OM_CHOICES[1], "roi": ""})
+    assert pump(lambda: rp.gen > g0 and rp.busy is None and rp.last and rp.last["result"].summary.get("om"), 30), \
+        (rp.last and (rp.last["result"].summary, rp.last["result"].warnings))
+    rp.panel().set_texts({"om": MP.OM_CHOICES[0]})
+    pump(lambda: rp.busy is None, 30)
+    app.segment.select("Flake")
+    _upd(root)
+    dlg = fp.raman_overlay()
+    dlg.remove()
+    assert not fp.d["raman_maps"] and not any(r.get("raman_map") for r in fp.canvas.photos)
+    dlg.destroy()
+    fp.setup_var.set(OM.DEFAULT_SETUP)
+    fp.setup_changed()
+    fp.dirty = False
+    shutil.rmtree(tmp, ignore_errors=True)
+
+
+MP_NAME = "Raman mapping（分布圖）"
+
+
+def RO_current(fp):
+    from .gui.flake_raman_ui import current
+    return current(fp)
 
 
 def _gui_warm(app, root, pump):

@@ -15,7 +15,7 @@ from ..layout import geom
 from ..layout import om_thickness as OM
 from . import filehints as FH
 from . import theme as T
-from .widgets import ScrollFrame, fit_label, fit_window
+from .widgets import ScrollFrame, WrapRow, fit_label, fit_window
 
 KEY = "Flake"
 NEW_SETUP = "＋ 新增設定…"
@@ -261,15 +261,19 @@ def _found(page, res, err, done, material, setup, tmin, tmax):
 
 
 class FindFlakeDialog(tk.Toplevel):
-    """找到的 flake：勾要的（預設勾在目標厚度裡的），加進設計；畫布上同時畫虛線預覽。"""
+    """找到的 flake：勾要的（預設勾在目標厚度裡的），加進設計；畫布上同時畫虛線預覽。
+    下面一列：AFM 量過其中一片 → 填厚度按「＋ 加入校正」，那片的顏色加進目前顯微鏡設定的 OM 校正，其他片馬上重算厚度。"""
 
     def __init__(self, page, res, material, setup, tmin, tmax):
         super().__init__(page.app.root)
         self.page, self.res = page, res
+        self.material, self.setup, self.tmin, self.tmax = material, setup, tmin, tmax
+        self.added_cal = []                                  # 這個視窗加的校正點（可以取消）
+        self.afm = {}                                        # 第幾片 → AFM 厚度（加過校正的）
         self.title("框選找到的 flake")
         self.configure(bg=T.CARD, padx=14, pady=12)
         self.transient(page.app.root)
-        fit_window(self, T.px(520), T.px(460), T.px_min(380), T.px_min(300))
+        fit_window(self, T.px(540), T.px(500), T.px_min(380), T.px_min(320))
         bf = tk.Frame(self, bg=T.CARD)
         bf.pack(side="bottom", fill="x", pady=(8, 0))
         ttk.Button(bf, text="關閉", style=f"{KEY}.Ghost.TButton", command=self.close).pack(side="right")
@@ -277,18 +281,56 @@ class FindFlakeDialog(tk.Toplevel):
         tf = tk.Frame(self, bg=T.CARD)                       # 自己一行：最小視窗也放得下
         tf.pack(side="bottom", fill="x", pady=(6, 0))
         ttk.Button(tf, text="全部勾 / 全部不勾", style=f"{KEY}.Small.TButton", command=self.toggle_all).pack(side="left")
+        # ---- AFM 量過的那一片 → 加進 OM 校正
+        cf = tk.Frame(self, bg=T.CHIP, padx=8, pady=6)
+        cf.pack(side="bottom", fill="x", pady=(8, 0))
+        fit_label(tk.Label(cf, text="其中一片用 AFM 量過？選它、填厚度 → 加進「OM 顏色」校正（其他片馬上重算）",
+                           bg=T.CHIP, fg=T.TEXT, font=T.font(9), anchor="w", justify="left")).pack(fill="x")
+        row = WrapRow(cf, bg=T.CHIP, padx=4)
+        row.pack(fill="x", pady=(4, 0))
+        row.add(tk.Label(row, text="第", bg=T.CHIP, font=T.font(9)), padx=0)
+        self.cal_pick = tk.StringVar()
+        self.cal_cb = ttk.Combobox(row, textvariable=self.cal_pick, state="readonly", width=4)
+        self.cal_cb.bind("<<ComboboxSelected>>", lambda e: self._preview())
+        row.add(self.cal_cb)
+        row.add(tk.Label(row, text="片　AFM", bg=T.CHIP, font=T.font(9)))
+        self.cal_t = tk.StringVar()
+        ent = ttk.Entry(row, textvariable=self.cal_t, width=7)
+        ent.bind("<Return>", lambda e: self.add_cal())
+        row.add(ent)
+        row.add(tk.Label(row, text="nm", bg=T.CHIP, font=T.font(9)))
+        row.add(ttk.Button(row, text="＋ 加入校正", style=f"{KEY}.Small.TButton", command=self.add_cal))
+        self.undo_btn = ttk.Button(row, text="↶ 取消剛加的", style=f"{KEY}.Small.TButton", command=self.undo_cal)
+        self.undo_btn.state(["disabled"])
+        row.add(self.undo_btn)
+        self.head = fit_label(tk.Label(self, text="", bg=T.CARD, fg=T.TEXT, font=T.font(10), anchor="w", justify="left"))
+        self.head.pack(fill="x")
+        self.sf = ScrollFrame(self, bg=T.CARD)
+        self.sf.pack(fill="both", expand=True, pady=(8, 0))
+        self.vars = []
+        self.protocol("WM_DELETE_WINDOW", self.close)
+        self._build(first=True)
+
+    def _build(self, first=False):
+        """（重新）列出每一片：第一次照目標範圍勾；之後校正變了 → 剛變成知道厚度時重新照範圍勾，不然保留使用者的勾。"""
+        res, material, setup, tmin, tmax = self.res, self.material, self.setup, self.tmin, self.tmax
+        old = [v.get() for v in self.vars]
+        for w in self.sf.body.winfo_children():
+            w.destroy()
         rng = "" if tmin is None and tmax is None else f"目標 {tmin if tmin is not None else '…'}–{tmax if tmax is not None else '…'} nm；"
         if res["calibrated"]:
             head = f"{material}（{setup}）：找到 {len(res['flakes'])} 片。{rng}在範圍裡的已經勾好。"
         else:
-            head = (f"找到 {len(res['flakes'])} 片（依顏色分）。「{material}」在「{setup}」還沒有 2 個以上的校正點，"
-                    "所以不知道厚度：先用 AFM 量過的 flake 按「＋ 加入校正…」。")
-        fit_label(tk.Label(self, text=head, bg=T.CARD, fg=T.TEXT, font=T.font(10), anchor="w", justify="left")).pack(fill="x")
-        sf = ScrollFrame(self, bg=T.CARD)
-        sf.pack(fill="both", expand=True, pady=(8, 0))
+            n = len(OM.points_for(OM.load(), material, setup))
+            head = (f"找到 {len(res['flakes'])} 片（依顏色分）。「{material}」在「{setup}」有 {n} 個校正點（要 2 個以上）"
+                    "，所以還不知道厚度：用下面那一列把 AFM 量過的加進校正。")
+        self.head.configure(text=head)
         self.vars = []
         for i, f in enumerate(res["flakes"]):
-            on = bool(f["in_range"]) if f["in_range"] is not None else False
+            if first or self._refresh_checks or i >= len(old):
+                on = bool(f["in_range"]) if f["in_range"] is not None else False
+            else:
+                on = old[i]
             v = tk.BooleanVar(value=on)
             area = abs(geom.area(f["um"]))
             if f["t_nm"] is not None:
@@ -296,16 +338,93 @@ class FindFlakeDialog(tk.Toplevel):
                 tag = "✓ 在範圍裡" if f["in_range"] else "範圍外"
             else:
                 t, tag = "厚度不明", f"顏色 {', '.join(f'{c:+.2f}' for c in f['C'])}"
+            if i in self.afm:
+                tag += f"　📏 AFM {self.afm[i]:g} nm（已加入校正）"
             txt = f"{i + 1}. {t}　{area:.1f} µm²　{tag}" + (f"　⚠ {f['note'][:24]}…" if f.get("note") else "")
-            ttk.Checkbutton(sf.body, text=txt, variable=v, style=f"{KEY}.TCheckbutton",
+            ttk.Checkbutton(self.sf.body, text=txt, variable=v, style=f"{KEY}.TCheckbutton",
                             command=self._preview).pack(anchor="w", pady=1)
             self.vars.append(v)
-        self.protocol("WM_DELETE_WINDOW", self.close)
+        nums = [str(i + 1) for i in range(len(res["flakes"]))]
+        cur = self.cal_pick.get()
+        self.cal_cb.configure(values=nums)
+        if cur not in nums and nums:
+            self.cal_cb.current(0)
+        self._refresh_checks = False
         self._preview()
+
+    _refresh_checks = False
 
     def _preview(self):
         self.page._find_preview = [(f["um"], v.get(), i + 1) for i, (f, v) in enumerate(zip(self.res["flakes"], self.vars))]
+        try:
+            self.page._find_hi = int(self.cal_pick.get())     # 要加校正的那一片：畫布上用橘色框
+        except (ValueError, tk.TclError):
+            self.page._find_hi = None
         self.page.canvas.redraw_soon()
+
+    def _recalc(self):
+        from ..layout import flake_find as FF
+        was = self.res["calibrated"]
+        FF.reestimate(self.res, OM.load(), self.material, self.setup, self.tmin, self.tmax)
+        self._refresh_checks = self.res["calibrated"] and not was
+        self._build()
+
+    def add_cal(self, idx=None, t_nm=None):
+        """idx：第幾片（0 起算；None = 選單選的）；t_nm：AFM 厚度（None = 輸入框）。"""
+        if idx is None:
+            try:
+                idx = int(self.cal_pick.get()) - 1
+            except ValueError:
+                idx = -1
+        if not 0 <= idx < len(self.res["flakes"]):
+            self.page.app.status("先選是第幾片", "warn")
+            return False
+        if t_nm is None:
+            try:
+                t_nm = float(self.cal_t.get().strip())
+            except ValueError:
+                t_nm = None
+        if t_nm is None or not 0 < t_nm < 5000:
+            self.page.app.status("填 AFM 量到的厚度（nm）", "warn")
+            return False
+        f = self.res["flakes"][idx]
+        d = OM.load()
+        src = f"框選 {self.page.d.get('name', '')} 第 {idx + 1} 片".strip()
+        OM.add_point(d, self.material, t_nm, f["C"], setup=self.setup, source=src, sub_rgb=self.res.get("sub"))
+        pt = d["points"][-1]
+        try:
+            OM.save(d)
+        except OSError as e:
+            self.page.app.status(f"存不了校正檔：{e}", "error")
+            return False
+        self.added_cal.append((dict(pt), idx))
+        self.afm[idx] = t_nm
+        self.undo_btn.state(["!disabled"])
+        self.cal_t.set("")
+        self._recalc()
+        n = len(OM.points_for(d, self.material, self.setup))
+        self.page.app.status(f"已加入 OM 校正點：{self.material} {t_nm:g} nm（「{self.setup}」共 {n} 點）"
+                             + ("" if self.res["calibrated"] else "；再加 1 片就能換算厚度"), "ok")
+        return True
+
+    def undo_cal(self):
+        """取消這個視窗最後加的那個校正點（從校正檔刪掉）。"""
+        if not self.added_cal:
+            return False
+        pt, idx = self.added_cal.pop()
+        d = OM.load()
+        for k in range(len(d.get("points", [])) - 1, -1, -1):
+            q = d["points"][k]
+            if all(q.get(key) == pt.get(key) for key in ("material", "t_nm", "C", "setup", "source", "time")):
+                del d["points"][k]
+                break
+        OM.save(d)
+        self.afm.pop(idx, None)
+        if not self.added_cal:
+            self.undo_btn.state(["disabled"])
+        self._recalc()
+        self.page.app.status(f"已取消剛加的校正點（{pt['t_nm']:g} nm）", "ok")
+        return True
 
     def toggle_all(self):
         on = not all(v.get() for v in self.vars)
@@ -338,6 +457,7 @@ class FindFlakeDialog(tk.Toplevel):
 
     def close(self):
         self.page._find_preview = []
+        self.page._find_hi = None
         try:
             self.page.canvas.redraw_soon()
         except tk.TclError:

@@ -140,6 +140,16 @@ TIPS = {
     "FindFlakeDialog": {
         "✓ 加入勾選的": "把勾起來的加進設計（目前的材料和用途）；之後可以拖頂點、雙擊邊加點",
         "全部勾 / 全部不勾": "全部勾起來，或全部取消",
+        "＋ 加入校正": "選的那一片（畫布上橘色框）用 AFM 量到的厚度加進 OM 顏色校正（目前的顯微鏡設定），其他片馬上重算厚度",
+        "↶ 取消剛加的": "把這個視窗剛加的校正點從校正檔刪掉（填錯厚度時用）",
+    },
+    "RamanOverlayDialog": {
+        "＋ 從 Raman 頁加入": "把 Raman 頁現在畫的 mapping 分布圖放上來（中心先放在選的 flake 或畫面中間）",
+        "移除": "拿掉這張分布圖（照片、flake 不受影響）",
+        "套用": "用填的旋轉角度、比例、上下翻轉重新擺（中心位置不變）",
+        "✥ 拖曳移動": "在畫布上按住拖曳，分布圖跟著移動；Esc 結束",
+        "📍 兩點對齊": "先點分布圖上一個特徵、再點照片上同一個特徵，點兩組就自動轉正、對比例",
+        "◩ 選的 flake → Raman 區域": "畫布上選的那片 flake 當 Raman mapping 的區域：切到 Raman 頁，只統計那片裡面的點、畫那片的平均光譜",
     },
     "BatchDialog": {
         "▶ 開始": "每個檔案分開跑一次（背景執行，畫面不會卡），結果接成一張摘要表",
@@ -265,6 +275,8 @@ TIPS = {
         "🎨 估厚度": "用 OM 照片的顏色（選的 flake 和旁邊基板的對比）估厚度：用實驗室自己的校正點（目前的顯微鏡設定）",
         "🧩 拼接照片…": "好幾張有重疊的 OM 照片自動拼成一張（背景做），存好後加進設計、接著對位",
         "⬚ 框選找 flake": "在照片上拖一個框：框裡的 flake 自動描好、用 OM 校正估厚度，在目標厚度裡的先勾好讓你確認",
+        "🗺 疊 Raman mapping": "把 Raman 頁畫好的分布圖放到照片上（拖曳或兩點對齊）；放好後 flake 可以當 Raman 的區域、"
+                               "Raman 頁也能疊 OM 照片",
         "＋ 加入校正…": "把選的 flake 加成校正點：填這片用 AFM 量到的厚度（校正點越多越準）",
         "🔍 檢查": "設計規則檢查：線太細、間距太小、短路、壓到外面的 flake、超出晶片（匯出前也會自動檢查）",
         "＋ 新設計": "開一份新的設計（目前的還沒存會先問）",
@@ -756,6 +768,8 @@ EXTRA_SEARCH = [
      "偏振 polarization XX XY 角度 異向 扶手椅 armchair", ("analysis", "偏振（XX / XY、角度）")),
     ("hBN 厚度（Raman 強度比）", "Raman", "主峰 / Si 強度比配合 AFM 校正換算厚度（📏 厚度校正）",
      "hBN 厚度 強度比 Si 校正 thickness", ("button", "📏 厚度校正")),
+    ("Raman 分布圖疊 OM 照片", "Flake", "Raman mapping 放到 OM 照片上、拿 flake 當區域平均光譜",
+     "mapping 疊圖 overlay OM 照片 區域 平均光譜 對齊", ("button", "🗺 疊 Raman mapping")),
     ("OM 照片拼接", "Flake", "好幾張有重疊的照片自動拼成一張", "拼接 stitch mosaic 拼圖 大圖 tile", ("button", "🧩 拼接照片…")),
     ("框選找 flake（目標厚度）", "Flake", "框一塊範圍，自動描 flake、用 OM 校正挑目標厚度",
      "找 flake 框選 自動 厚度 篩選 搜尋 hunting", ("button", "⬚ 框選找 flake")),
@@ -785,6 +799,12 @@ EXTRA_SEARCH = [
 # ---------------------------------------------------------------------------------------------- 新功能
 # 版本 → [(頁面, 按鈕文字或功能標題, 一句話)]；更新後這些在提示列、搜尋結果標「新」，用過（按過）一次就不再標
 NEW = {
+    "0.19.0": [
+        ("Flake", "🗺 疊 Raman mapping", "Raman 分布圖疊到 OM 照片上（拖曳 / 兩點對齊）；選一片 flake 就能看那片的 Raman 平均光譜"),
+        ("Raman", "Raman mapping（分布圖）", "mapping：按住拖一圈看那一區的平均光譜；「只看哪幾類」只畫某個層數；底圖可以疊 OM 照片"),
+        ("Flake", "⬚ 框選找 flake", "框選結果視窗：AFM 量過的那一片填厚度，一鍵加進 OM 校正，其他片馬上重算"),
+        ("Raman", "📏 厚度校正", "厚度校正視窗加了校正圖：看得出哪一點偏掉（紅色），點圖上的點就能選、刪"),
+    ],
     "0.18.0": [
         ("Raman", "材料峰分析（選材料）", "Raman 材料資料庫：MoS₂、WS₂、MoSe₂、WSe₂、NbSe₂、TaS₂、hBN…選材料自動擬合特徵峰、判斷層數"),
         ("Raman", "Raman mapping（分布圖）", "Raman mapping：峰位、峰寬、層數、應變 / 摻雜、厚度的分布圖，點一下看那一點的光譜"),
@@ -871,7 +891,8 @@ DIALOG_OPEN = {"ExportDialog": ("Samples", "📤 匯出 PPT"), "SampleSettings":
                "ScriptGuide": ("App", "⚙ 設定"), "BatchDialog": ("PPMS", "📚 整批…"),
                "DrcDialog": ("Flake", "📤 匯出"), "KanbanDialog": ("Samples", "📋 看板"),
                "MaterialDBDialog": ("Raman", "📚 材料資料庫"), "ThicknessCalDialog": ("Raman", "📏 厚度校正"),
-               "StitchDialog": ("Flake", "🧩 拼接照片…"), "FindFlakeDialog": ("Flake", "⬚ 框選找 flake")}
+               "StitchDialog": ("Flake", "🧩 拼接照片…"), "FindFlakeDialog": ("Flake", "⬚ 框選找 flake"),
+               "RamanOverlayDialog": ("Flake", "🗺 疊 Raman mapping")}
 MEAS = ("PPMS", "SQUID", "Raman", "Etching")
 
 
