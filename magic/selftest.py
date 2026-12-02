@@ -2199,7 +2199,14 @@ def _hidpi_pages(app, root, pump, mpl_dpi, bad, checked, first):
             mpl_dpi.simulate(cv, r1, fix=False)
             upd(f"{key} 模擬縮放")
             if not _figure_fits(cv, key, quiet=True):
-                bad.append(f"{key}：模擬 matplotlib 3.10 的螢幕縮放，圖和畫布應該不一樣大（檢查沒有效）")
+                try:                                        # 為什麼沒抓到：圖、畫布的大小，有沒有排隊中的重排
+                    fw, fh = cv.get_width_height(physical=True)
+                    why = (f"圖 {fw}×{fh}、畫布 {w.winfo_width()}×{w.winfo_height()}、"
+                           f"重排排隊 {getattr(page.right, '_layout_job', None) is not None}、"
+                           f"卡片 {bool(getattr(page.right, '_card_items', None))}／收起 {getattr(page.right, '_card_squeezed', None)}")
+                except Exception as e:
+                    why = str(e)
+                bad.append(f"{key}：模擬 matplotlib 3.10 的螢幕縮放，圖和畫布應該不一樣大（檢查沒有效；{why}）")
             mpl_dpi._after(cv, snap)
             upd(f"{key} 模擬縮放")
             mpl_dpi.simulate(cv, r0)

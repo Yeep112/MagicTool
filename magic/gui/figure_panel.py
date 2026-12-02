@@ -688,12 +688,15 @@ class FigurePanel(tk.Frame):
         if self._card_items and not self._empty:
             # 結果卡片佔掉的高度會讓圖變矮：圖區不夠放最小大小時先收起卡片（數字在下面的文字結果裡也有）。
             # 收起後要「加回卡片的高度也放得下」才再顯示，不會一直開開關關。固定大小、期刊尺寸的圖本來就用捲的，不用收。
-            ch = self.card_row.winfo_reqheight() + T.px(4)
+            ch = self.card_row.winfo_reqheight() + 4          # pack 的 pady=(4, 0)
             shown = bool(self.card_row.winfo_manager())
-            squeeze = (ah < nh if shown else ah - ch < nh) and not self.fixed()
+            squeeze = (ah < nh if shown else ah - ch < nh + T.px(6)) and not self.fixed()
             if squeeze != getattr(self, "_card_squeezed", False):
                 self._card_squeezed = squeeze
                 self._show_card()
+                if shown != bool(self.card_row.winfo_manager()):
+                    # 這一次就用收起 / 打開之後的高度排：不用等下一次 <Configure> 再重排、重畫一次（切換頁面比較快）
+                    ah = ah + ch if shown else ah - ch
         if self.fixed():
             W, H = nw, nh                 # 固定大小：不拉伸、不壓縮，放不下就捲動
         else:
