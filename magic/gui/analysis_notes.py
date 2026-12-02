@@ -443,7 +443,7 @@ class AnalysisNotes(DraftMixin, tk.Toplevel):
             return
         if gone is not None:
             self._deleted.append(gone)
-            self.undo_btn.pack(side="right", padx=(0, 6))
+            self.undo_btn.pack(side="right", padx=(0, 6), before=self.where_lab)   # 先分到寬度（路徑很長時不會被擠掉）
             self.msg.configure(text="已刪除（↶ 放回刪掉的 或 Ctrl+Z 可以放回來）", fg=T.MUTED)
         self.reload()
 
@@ -477,7 +477,7 @@ class AnalysisNotes(DraftMixin, tk.Toplevel):
         self._set_busy(False)
         if err is not None:
             self._deleted.append(e)
-            self.undo_btn.pack(side="right", padx=(0, 6))
+            self.undo_btn.pack(side="right", padx=(0, 6), before=self.where_lab)   # 先分到寬度（路徑很長時不會被擠掉）
             self.msg.configure(text=f"放不回去：{err}", fg=T.ERROR)
             return
         self.msg.configure(text="已放回刪掉的那一筆", fg=T.SUCCESS)
