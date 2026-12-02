@@ -94,8 +94,10 @@ class RecordsPanel(tk.Frame):
 
         tf = tk.Frame(self, bg=T.CARD)
         tf.pack(fill="both", expand=True, pady=(4, 0))
+        # height=3：只是「要求」的高度（有空間時照樣撐滿）。預設 10 列在小螢幕（Mac 1024×768）中間欄只剩 256 px 高時，
+        # macOS 的 Tk 會一直重畫表格、整個程式卡住；要求小一點就不會。
         self.tree = ttk.Treeview(tf, columns=[c[0] for c in COLS], show="headings", selectmode="extended",
-                                 style=f"{key}.Treeview")
+                                 style=f"{key}.Treeview", height=3)
         for c, title, w, anchor in COLS:
             self.tree.heading(c, text=title)
             self.tree.column(c, width=T.px(w), anchor=anchor, stretch=False)
