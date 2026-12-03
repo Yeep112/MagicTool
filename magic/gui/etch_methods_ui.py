@@ -824,14 +824,23 @@ class MethodAnimDialog(tk.Toplevel):
                                 padx=10, pady=8, wraplength=max(T.px(860) - 50, 200))
         self.caption.pack(side="bottom", fill="x", pady=(6, 0))
         # 說明的字數每一步都不一樣：跟著視窗寬度換行（綁在視窗上，不綁在 label 自己身上，才不會越排越窄）
-        self.bind("<Configure>", lambda e: e.widget is self and set_if_changed(
-            self.caption, wraplength=max(e.width - 50, 200)), add="+")
+        self.bind("<Configure>", lambda e: e.widget is self and self._wrap_caption(e.width), add="+")
         self._host = tk.Frame(self, bg=T.CARD)
         self._host.pack(fill="both", expand=True, pady=(6, 0))
         self.protocol("WM_DELETE_WINDOW", self.close)
         self.bind("<Escape>", lambda e: self.close())
         self.bind("<Right>", lambda e: self.go(self.i + 1))
         self.bind("<Left>", lambda e: self.go(self.i - 1))
+
+    def _wrap_caption(self, width=None):
+        """說明換行的寬度 = 視窗寬度 − 邊界。還沒顯示時（Mac 不一定會再送 <Configure>）用 geometry 設定的寬度。"""
+        w = width or self.winfo_width()
+        if not w or w <= 1:
+            try:
+                w = int(str(self.geometry()).split("x")[0])
+            except (ValueError, tk.TclError):
+                w = T.px(860)
+        set_if_changed(self.caption, wraplength=max(int(w) - 50, 200))
 
     def _intro_changed(self):
         MethodAnimDialog.intro_default = bool(self.intro.get())
@@ -940,6 +949,7 @@ class MethodAnimDialog(tk.Toplevel):
                                        else f"② 推導 {i - n_intro + 1} / {len(steps) - n_intro - 1}")
                                  + f"　（第 {i + 1} / {len(steps)} 步）")
         self.caption.configure(text=f"{i + 1}. {s['caption']}")
+        self._wrap_caption()
         self.formula.configure(state="normal")
         self.formula.delete("1.0", "end")
         for k, st in enumerate(steps[:i + 1]):
