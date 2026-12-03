@@ -2308,13 +2308,23 @@ def _hidpi_pages(app, root, pump, mpl_dpi, bad, checked, first):
 
             def quiet():                                    # 沒有排隊中的重排（不然模擬到一半圖被重排、量不準）
                 return getattr(page.right, "_layout_job", None) is None and getattr(cv, "_resize_job", None) is None
-            pump(quiet, 3)
-            pump(lambda: False, 0.2)
-            was_quiet = quiet()
-            snap = mpl_dpi._snapshot(cv)
-            mpl_dpi.simulate(cv, r1, fix=False)
-            upd(f"{key} 模擬縮放")
-            if not _figure_fits(cv, key, quiet=True):
+            why = ""
+            for attempt in range(4):                        # 慢電腦：模擬到一半剛好有重排（重排會把圖修正回來），就重試
+                pump(quiet, 6)
+                pump(lambda: False, 0.2)
+                was_quiet = quiet()
+                snap = mpl_dpi._snapshot(cv)
+                mpl_dpi.simulate(cv, r1, fix=False)
+                upd(f"{key} 模擬縮放")
+                caught = bool(_figure_fits(cv, key, quiet=True))
+                if caught or attempt == 3:
+                    break
+                mpl_dpi._after(cv, snap)                    # 可能被重排打斷（排隊的、或剛好在這時候跑完的）：改回來再試
+                upd(f"{key} 模擬縮放")
+                mpl_dpi.simulate(cv, r0)
+                upd(f"{key} 模擬縮放")
+                pump(lambda: False, 0.5)
+            if not caught:
                 try:                                        # 為什麼沒抓到：圖、畫布的大小，有沒有排隊中的重排
                     fw, fh = cv.get_width_height(physical=True)
                     why = (f"圖 {fw}×{fh}、畫布 {w.winfo_width()}×{w.winfo_height()}、"
