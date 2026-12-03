@@ -147,3 +147,31 @@ def test_etching_buttons_never_icon_only():
     assert re.search(r'NO_COMPACT = \{[^}]*"Etching"', (gui / "page.py").read_text(encoding="utf-8"))
     src = (gui / "records_panel.py").read_text(encoding="utf-8")
     assert not re.search(r"\bcompact\s*=", src), "蝕刻紀錄面板不能再用 compact="
+
+
+def test_raman_background_hide_fit_panel(tmp_path):
+    """背景扣除：「顯示扣除前」取消 → 只有一張扣背景後的圖；打開 → 兩張（上面有原始和背景擬合）。匯出的表格都一樣。"""
+    import matplotlib
+    matplotlib.use("Agg")
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+    from matplotlib.figure import Figure
+
+    from magic import runner
+    from magic import testdata as TD
+    path = TD.raman(str(tmp_path / "synthetic_multilayer.txt"), "multilayer", seed=6, sep="\t")
+    out = {}
+    for show in (True, False):
+        fig = Figure(figsize=(10, 6))
+        FigureCanvasAgg(fig)
+        _, res = runner.run("Raman", "背景扣除", [path], fig=fig, show_fit=show)
+        out[show] = (fig, res)
+    fig_on, res_on = out[True]
+    fig_off, res_off = out[False]
+    assert len(fig_on.axes) == 2 and len(fig_on.axes[0].lines) >= 2          # 原始 + 背景
+    assert len(fig_off.axes) == 1, [a.get_ylabel() for a in fig_off.axes]
+    assert "扣背景後" in fig_off.axes[0].get_ylabel()
+    assert "Raman shift" in fig_off.axes[0].get_xlabel()
+    assert set(res_on.tables) == set(res_off.tables)
+    k = next(iter(res_on.tables))
+    assert res_on.tables[k].equals(res_off.tables[k])
+    assert "收起來了" in res_off.text and "收起來了" not in res_on.text

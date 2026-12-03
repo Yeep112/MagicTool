@@ -36,7 +36,9 @@ def _compute(items, p, progress):
               P("exclude", "有峰的範圍（不用來擬合背景）", "1320-1400, 1540-1630, 2620-2780"),
               P("lam", "ALS 平滑度 λ", 1e5, tip="越大越平滑（10⁴–10⁷）"),
               P("p", "ALS 不對稱 p", 0.01, tip="越小越貼近底部（0.001–0.05）"),
-              P("compare", "同時畫出其他方法", True),
+              P("show_fit", "顯示扣除前（原始 + 背景擬合）", True,
+                tip="取消勾選 = 只畫扣背景後的光譜（一張大圖）；要檢查背景貼不貼合時再打開"),
+              P("compare", "同時畫出其他方法", True, tip="扣除前那張圖裡，也畫出其他背景方法（比較用）"),
               *prep_params(),
               P("x_range", "顯示範圍 (cm⁻¹)", "", kind="range"),
           ],
@@ -47,20 +49,25 @@ def raman_background(fig, items, p, data=None):
     rows = data or []
     if not rows:
         return Result(text="沒有資料")
-    ax1 = fig.add_subplot(2, 1, 1)
-    ax2 = fig.add_subplot(2, 1, 2, sharex=ax1)
+    show_fit = bool(p.get("show_fit", True))
+    if show_fit:                                         # 上：原始 + 背景擬合；下：扣背景後
+        ax1 = fig.add_subplot(2, 1, 1)
+        ax2 = fig.add_subplot(2, 1, 2, sharex=ax1)
+    else:                                                # 只要扣背景後的光譜：一張大圖
+        ax1, ax2 = None, fig.add_subplot(1, 1, 1)
     tables, lines, warns = {}, [], []
     style = {BASELINES[1]: "#e4572e", BASELINES[2]: "#17a398", BASELINES[3]: "#7c3aed", MANUAL: "#f2a541"}
     for k, r in enumerate(rows):
         x, y = r["x"], r["y"]
         m = in_range(x, p["x_range"])
         xs, ys = decimate(x[m], y[m])
-        ax1.plot(xs, ys, color=r["item"].color, lw=1, label=r["item"].label if len(rows) > 1 else "原始")
+        if ax1 is not None:
+            ax1.plot(xs, ys, color=r["item"].color, lw=1, label=r["item"].label if len(rows) > 1 else "原始")
         for mth, bg in r["bgs"].items():
             if mth.endswith("（失敗）"):
                 warns.append(f"{r['item'].label}：{mth} {bg}")
                 continue
-            if mth == p["method"] or (p["compare"] and k == 0):
+            if ax1 is not None and (mth == p["method"] or (p["compare"] and k == 0)):
                 ax1.plot(x[m], bg[m], "--" if mth == p["method"] else ":", color=style.get(mth, "k"),
                          lw=1.6 if mth == p["method"] else 1.1, label=mth if k == 0 else None, gid="nohover")
         bg = r["bgs"][p["method"]]
@@ -73,8 +80,11 @@ def raman_background(fig, items, p, data=None):
         lines.append(f"{r['item'].label}：{p['method']}，扣除後低於 0 的點約 {neg * 100:.1f}%")
         lines += [f"  ‧ {n}" for n in r.get("pre", []) if not n.startswith("⚠")]
         warns += [f"{r['item'].label}：{n}" for n in r.get("pre", []) if n.startswith("⚠")]
-    ax1.set_ylabel("Intensity")
-    ax1.legend(fontsize=8)
+    if ax1 is not None:
+        ax1.set_ylabel("Intensity")
+        ax1.legend(fontsize=8)
+    else:
+        lines.append("（扣除前的圖收起來了：勾「顯示扣除前」可以看原始光譜和背景擬合）")
     ax2.axhline(0, color="#9ca3af", lw=0.8)
     ax2.set_xlabel("Raman shift (cm$^{-1}$)")
     ax2.set_ylabel(f"扣背景後（{p['method']}）")
