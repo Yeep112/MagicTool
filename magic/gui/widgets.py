@@ -889,7 +889,9 @@ class Paned(tk.PanedWindow):
             except tk.TclError:
                 pass
         if sash + 2 < need:
-            self.set_sash(0, min(need, max(H - second_min - T.px(8), sash)))
+            target = min(need, max(H - second_min - T.px(8), sash))
+            if target > sash + 1:                             # 移不動（視窗太矮）就不要再設：每次設都會讓整欄重排、重畫
+                self.set_sash(0, target)
 
     def get_sash(self, i):
         try:

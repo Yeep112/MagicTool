@@ -2517,6 +2517,44 @@ def _beat():
         pass
 
 
+def _py_sampler():
+    """雲端 Mac：主程式 60 秒沒有回來等畫面時，看 10 秒主執行緒「正在跑哪個 Python 函式」（Tk 卡在重畫迴圈裡時，
+    中間偶爾會叫到我們的程式：是誰一直讓畫面重排）。主程式在 Tk 裡面時不拿 GIL，這個執行緒才看得到。"""
+    from collections import Counter
+    main = threading_main_ident()
+    while _HB["file"] is not None:
+        time.sleep(1)
+        if time.monotonic() - _HB["w"] < 60:
+            continue
+        calls, n, tk_only = Counter(), 0, 0
+        t0 = time.monotonic()
+        while time.monotonic() - t0 < 10:
+            f = sys._current_frames().get(main)
+            chain = []
+            while f is not None and len(chain) < 4:
+                co = f.f_code
+                name = f"{os.path.basename(co.co_filename)}:{co.co_name}"
+                if name.endswith((":_drain", ":_upd")):
+                    break
+                if not name.startswith("__init__.py:"):
+                    chain.append(name)
+                f = f.f_back
+            n += 1
+            if chain:
+                calls[" ← ".join(chain)] += 1
+            else:
+                tk_only += 1
+            time.sleep(0.005)
+        top = "\n    ".join(f"{c} 次：{k}" for k, c in calls.most_common(10)) or "（沒有）"
+        print(f"\n== 卡住時主執行緒在跑的 Python（10 秒看了 {n} 次；{tk_only} 次在 Tk 內部）==\n    {top}", flush=True)
+        return
+
+
+def threading_main_ident():
+    import threading
+    return threading.main_thread().ident
+
+
 def _start_supervisor(log):
     import faulthandler
     import subprocess
@@ -2530,6 +2568,9 @@ def _start_supervisor(log):
         kw = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" else {}
         subprocess.Popen([sys.executable, "-I", "-c", _SUPERVISOR, str(os.getpid()), f, str(HANG_LIMIT)], **kw)
         _HB["file"] = f                                       # 第一次等畫面時才建立心跳檔（之前的檢查沒有視窗）
+        if sys.platform == "darwin" and os.environ.get("CI"):
+            import threading
+            threading.Thread(target=_py_sampler, name="magic-py-sampler", daemon=True).start()
     except Exception as e:
         log(f"（卡住監看員開不起來：{e}）")
 
