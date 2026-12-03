@@ -134,3 +134,23 @@ def test_squid_shielding_views(paths):
     lb, lc, lr = (_labels(x) for x in (both, corr, raw))
     assert any("沒有退磁修正" in x for x in lb) and not any("沒有退磁修正" in x for x in lc)
     assert any("沒有退磁修正" in x for x in lr) and "沒有退磁修正" in raw.axes[0].get_ylabel()
+
+
+def test_runner_view_and_save_views(paths, tmp_path):
+    """Jupyter：run(..., view="修正後" / "原始" / "對比")、save_views 一次存三張（只算一次）。"""
+    f = [paths["raman_multi"]]
+    assert runner.has_raw("Raman", "石墨烯 G / 2D 峰") and not runner.has_raw("PPMS", "R–T 與 Tc")
+    fig, _ = runner.run("Raman", "石墨烯 G / 2D 峰", f, view="修正後")
+    assert len(fig.axes) == 1 and "扣背景後" in fig.axes[0].get_ylabel()
+    fig, _ = runner.run("Raman", "石墨烯 G / 2D 峰", f, view="原始")
+    assert len(fig.axes) == 1 and "扣背景後" not in fig.axes[0].get_ylabel()
+    assert len(runner.run("Raman", "石墨烯 G / 2D 峰", f, view="對比")[0].axes) == 2
+    with pytest.raises(ValueError):
+        runner.run("Raman", "石墨烯 G / 2D 峰", f, view="處理後")
+    out = runner.save_views("Raman", "石墨烯 G / 2D 峰", f, folder=str(tmp_path), basename="g2d")
+    assert set(out) == {"修正後", "原始", "對比"}
+    import os
+    assert [os.path.basename(out[k]) for k in ("修正後", "原始", "對比")] == ["g2d_修正後.png", "g2d_原始.png", "g2d_對比.png"]
+    assert all(os.path.getsize(p) > 2000 for p in out.values())
+    one = runner.save_views("PPMS", "R–T 與 Tc", [paths["ppms"]], folder=str(tmp_path), basename="rt")
+    assert list(one) == ["圖"] and one["圖"].endswith("rt.png")

@@ -7,6 +7,11 @@
     fig                          # matplotlib Figure（在 notebook 會直接顯示）
 
 Etching 的分析：sources 給紀錄 CSV 的路徑（或 DataFrame）。
+
+會修改原始資料的分析（扣背景、對稱化、退磁修正…，介面上有「顯示原始（修正前）」的）：
+    fig, res = run("Raman", "石墨烯 G / 2D 峰", [fp], view="修正後")     # 只畫扣背景後；"原始"、"對比" 也可以
+    paths = save_views("Raman", "石墨烯 G / 2D 峰", [fp], folder="out")   # 修正後 / 原始 / 對比 各存一張（只算一次）
+    has_raw("Raman", "光譜檢視")                                          # 這個分析有沒有原始 / 修正後可以選
 """
 from __future__ import annotations
 
@@ -64,9 +69,34 @@ def parse_params(analysis, overrides=None):
     return p
 
 
-def run(instrument, name, sources, fig=None, progress=None, edits=True, **params):
+VIEW_NAMES = {"修正後": "corrected", "原始": "raw", "對比": "both", "corrected": "corrected", "raw": "raw",
+              "both": "both"}
+
+
+def _view_key(view):
+    if view is None:
+        return None
+    v = VIEW_NAMES.get(str(view).strip())
+    if v is None:
+        raise ValueError(f"view 要是「修正後」「原始」或「對比」（收到 {view!r}）")
+    return v
+
+
+def has_raw(instrument, name):
+    """這個分析會修改原始資料、可以選畫原始 / 修正後 / 對比嗎（介面上的「顯示原始（修正前）」）。"""
+    from .core import rawview as RV
+    from .core.registry import find
+    a = find(instrument, name)
+    return bool(a is not None and RV.has(a))
+
+
+def run(instrument, name, sources, fig=None, progress=None, edits=True, view=None, **params):
     """edits：Raman 是否套用介面裡做的橡皮擦與手動背景（True = 套用，False = 用原始資料，
-    或直接給 {路徑: 編修} dict）。"""
+    或直接給 {路徑: 編修} dict）。
+    view：會修改原始資料的分析要畫哪一種 ——「修正後」「原始」「對比」（None = 照參數 show_raw，和介面一樣）。"""
+    v = _view_key(view)
+    if v is not None:
+        params["_view"] = v
     from .core.registry import find
     a = find(instrument, name)
     if a is None:
@@ -86,3 +116,39 @@ def run(instrument, name, sources, fig=None, progress=None, edits=True, **params
     data = a.compute(items, dict(p), progress or (lambda k, n, t="": None)) if a.compute else None
     res = a.func(fig, items, p, data)
     return fig, res
+
+
+def save_views(instrument, name, sources, folder=".", basename=None, views=("修正後", "原始", "對比"), fmt="png",
+               dpi=200, edits=True, **params):
+    """會修改原始資料的分析：同一份計算，修正後 / 原始 / 對比各畫一張、各存一個檔（檔名加 _修正後 / _原始 / _對比）。
+    回傳 {"修正後": 路徑, …}。沒有原始 / 修正後可以選的分析只存一張（鍵是 "圖"）。"""
+    from matplotlib.figure import Figure
+
+    from .core import plotstyle
+    from .core import rawview as RV
+    from .core.records import safe_name
+    from .core.registry import find
+    a = find(instrument, name)
+    if a is None:
+        raise KeyError(f"{instrument} 沒有「{name}」；可用：{list_analyses(instrument)}")
+    items = make_items(instrument, sources)
+    if instrument == "Raman" and edits:
+        from .raman.edits import EditStore, apply_all
+        snap = edits if isinstance(edits, dict) else EditStore().snapshot([it.path for it in items])
+        snap = {os.path.normcase(os.path.abspath(k)): v for k, v in snap.items()}
+        apply_all(items, snap)
+    p = parse_params(a, params)
+    plotstyle.apply()
+    data = a.compute(items, dict(p), lambda k, n, t="": None) if a.compute else None
+    os.makedirs(folder, exist_ok=True)
+    base = basename or safe_name(items[0].label if items else name)
+    out = {}
+    todo = [(_view_key(v), v) for v in views] if RV.has(a) else [(None, "圖")]
+    for v, label in todo:
+        fig = Figure(figsize=(11, 5.5), layout="constrained")
+        q = dict(p, _view=v) if v else dict(p)
+        a.func(fig, items, q, data)
+        fp = os.path.join(folder, f"{base}{RV.suffix(v) if v else ''}.{fmt}")
+        fig.savefig(fp, dpi=dpi, bbox_inches="tight")
+        out[label] = fp
+    return out
