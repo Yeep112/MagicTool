@@ -344,8 +344,12 @@ class EtchFormMixin:
         spec = PL.fields(kind, plan, self.vars["sio2_method"].get(), self.vars["mat_method"].get())
         extra = list(spec["extra"])
         if kind == "stack":
-            extra += ["marker_resist", "marker_mode"] + (["marker_delta"] if self.vars["marker_mode"].get() == "delta"
-                                                         else [])
+            extra += ["marker_resist", "marker_mode"]
+            if self.vars["marker_mode"].get() == "delta":        # 勾了「marker 高度會變」：Δ_m 變成要填的
+                if plan == "auto" or plan in MT.USES_MARKER:
+                    spec["req"] = spec["req"] + ["marker_delta"]
+                else:
+                    extra.append("marker_delta")
             if plan != "R4":
                 extra.append("res_from")
         spec["extra_rows"] = extra
