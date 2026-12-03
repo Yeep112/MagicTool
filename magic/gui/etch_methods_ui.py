@@ -781,7 +781,7 @@ class MethodAnimDialog(tk.Toplevel):
         self.icon = ParamIcon(host, height=T.px(180))
         self.set_method(self.key)
         if autoplay:
-            self.after(250, self.play)
+            self.play()                                       # 一鍵：打開就開始播（第一步先停一下再往下）
 
     # ------------------------------------------------------------------ 共用的版面
     def _build_shell(self):
@@ -1044,7 +1044,7 @@ class TestMethodAnimDialog(MethodAnimDialog):
         self._set_only()
         self.go(0)
         if autoplay:
-            self.after(250, self.play)
+            self.play()                                       # 一鍵：打開就開始播（第一步先停一下再往下）
 
     def _set_only(self):
         self.sch.only = {k for s in self.steps() for k in s["hi"]} | {"mat_before"}
