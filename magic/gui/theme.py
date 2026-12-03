@@ -198,3 +198,7 @@ def setup_all(style, keys):
     setup_ttk(style, None, "Neutral.")
     for k in keys:
         setup_ttk(style, k, f"{k}.")
+    # 「寫入紀錄」可以按了（必填都填好、算得出來）：綠色
+    style.configure("Ready.TButton", background=SUCCESS, foreground="white", borderwidth=0, focusthickness=0,
+                    padding=(16, 8), font=font(10, "bold"))
+    style.map("Ready.TButton", background=[("pressed", "#15803d"), ("active", "#15803d"), ("disabled", BORDER)])

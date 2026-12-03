@@ -138,8 +138,8 @@ def diagnostics():
     from ..core.settings import data_dir, log_dir
     logs = log_dir()
     res = {"environment": redact(report.environment())}
-    for name, n in (("error.log", 80), ("crash.log", 60), ("app.log", 60), ("stall.log", 30), ("receive.log", 60),
-                    ("ai.log", 30)):
+    for name, n in (("error.log", 80), ("crash.log", 60), ("app.log", 60), ("stall.log", 30), ("startup.log", 40),
+                    ("receive.log", 60), ("ai.log", 30)):
         t = _tail_lines(logs / name, n)
         if t:
             res[name] = _cut(t, 6000)

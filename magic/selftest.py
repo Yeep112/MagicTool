@@ -1372,6 +1372,7 @@ def run_gui(rep, timeout=90):
         _gui_v0200(app, root, pump)
         _gui_rawview(app, root, pump)
         _gui_warm(app, root, pump)
+        _gui_startup_trace(app, root, pump)
         _gui_hidpi(app, root, pump)
         _gui_cjk_wrap(app, root, pump)
         _gui_stuck_diag(app, root, pump)
@@ -4144,6 +4145,7 @@ def _gui_v0200(app, root, pump):
     # v0.23：新增一筆 = ① 樣品種類（兩張大卡片）→ ② 怎麼量（小卡）→ ③ 必填（沒填 = 紅色）；其他收在 ④ 選填
     from . import gui as _gui_pkg                            # noqa: F401
     from .gui import theme as T_
+    wz.toggle_fold("opt", False)
     wz.choose_kind("test")
     wz.choose_plan("marker")
     _upd(root)
@@ -4161,6 +4163,18 @@ def _gui_v0200(app, root, pump):
     assert str(lab.cget("fg")).lower() == T_.ERROR.lower() and "＊" in lab.cget("text"), "沒填的必填要紅色、有 ＊"
     assert wz._need_chips["mat_out"].cget("text").startswith("✗"), wz._need_chips["mat_out"].cget("text")
     assert "marker" in wz.plan_what.cget("text")
+    # v0.24：測試片的小卡也寫 ✓ 可以算 / 缺幾格；必填都填好 →「寫入紀錄」變綠色、前面加 ✓
+    assert wz.test_chips["marker"].cget("text").startswith("缺"), wz.test_chips["marker"].cget("text")
+    assert pump(lambda: wz.result is None and not getattr(wz, "_ready", False), 5)
+    for k, v in dict(steps="30", mat_before="80", mat_out="45", marker_before="50", marker_out="53").items():
+        wz.vars[k].set(v)
+    assert pump(lambda: wz.result is not None and getattr(wz, "_ready", False), 5), wz.small.cget("text")
+    assert wz.ok_btn.cget("text") == "✓ 寫入紀錄" and wz.ok_btn._tip_label == "寫入紀錄"
+    assert pump(lambda: str(wz.ok_btn.cget("style")) == "Ready.TButton", 3), "閃完要停在綠色"
+    wz._mark_fields()
+    assert wz.test_chips["marker"].cget("text") == "✓ 可以算" and wz.test_chips["inside"].cget("text").startswith("缺")
+    wz.vars["mat_out"].set("")
+    assert pump(lambda: not wz._ready and wz.ok_btn.cget("text") == "寫入紀錄", 5), "少一格就變回原本的按鈕"
     _audit_window(wz, "Etching 精靈（測試片，marker 當基準）", root)
     wz.choose_plan("inside")
     _upd(root)
@@ -4225,6 +4239,9 @@ def _gui_v0200(app, root, pump):
     _upd(root)
     assert wz.widgets["r_sio2_ref"][1].winfo_manager() and wz.widgets["bot_out"][1].winfo_manager()
     assert wz.ref_btn.winfo_manager(), "R3 要用以前的 r_SiO2：「⤓ 帶入同配方的紀錄」要在旁邊"
+    last2 = app.state.get("etch_last2", {})                  # v0.24：記住樣品種類、怎麼量，下次新增直接停在這裡
+    assert last2.get("sample_kind") == "stack" and last2.get("primary_method") == "R3b", last2
+    assert app.state["etch_form"]["open"] == {"opt": False, "proc": False, "om": False}, app.state["etch_form"]
     assert not wz.widgets["ph_after"][1].winfo_manager(), "R3 用不到的光阻台階收到選填"
     wz.toggle_fold("opt", True)
     _upd(root)
@@ -4657,9 +4674,11 @@ def _gui_warm(app, root, pump):
         _upd(root)
         focused(root)                                     # 焦點在 popdown 上也不能出錯
         if grab_active(root):
+            p._warmed, p._warm_i = False, 0
             app._last_input = 0
             app._warm_pages()                             # 會出錯的地方：要安靜地晚一點再暖身
-            assert not p._warmed, "下拉選單打開時不要暖身"
+            assert not p._warmed and p._warm_i == 0, "下拉選單打開時不要暖身"
+            p._warmed = True
     finally:
         try:
             root.tk.call("ttk::combobox::Unpost", str(cb))
@@ -4668,13 +4687,48 @@ def _gui_warm(app, root, pump):
         cb.destroy()
         _upd(root)
     app._last_input = 0
-    app._warm_pages()
+    for _ in range(len(list(p.frames())) + 1):               # 一次暖身一欄（左 / 中 / 右）
+        if p._warmed:
+            break
+        app._last_input = 0
+        app._warm_pages()
     assert p._warmed, "空檔要暖身還沒顯示過的頁面"
     _upd(root)
     assert all(not f.winfo_ismapped() for f in p.frames()), "暖身完的頁面要收起來（不能蓋住現在這一頁）"
     assert all(f.winfo_ismapped() for f in cur.frames()), "現在這一頁要一直看得到"
     if full is not None and not getattr(cur, "full", False):
         assert not app.full_host.winfo_ismapped(), "整頁寬的頁面暖身完要收起來"
+
+
+def _gui_startup_trace(app, root, pump):
+    """v0.24：開軟體的紀錄（logs/startup.log）：慢的回呼、Tk 自己忙的空檔、每一段花多久；20 秒後把包裝拿掉。"""
+    import tempfile
+    import tkinter
+    from .gui import startup_trace as ST
+    orig = tkinter.CallWrapper.__call__
+    fp = os.path.join(tempfile.mkdtemp(prefix="magic_startup_"), "startup.log")
+    tr = ST.StartupTrace(root, fp, seconds=30)
+    t = time.perf_counter()
+    time.sleep(0.01)
+    tr.phase("載入測試", t)
+    tr.mainloop_started()
+
+    def slow_one():
+        time.sleep(0.12)
+    root.after(10, slow_one)
+    assert pump(lambda: any("slow_one" in e[3] for e in tr.events), 5), tr.events
+    assert tr.first_idle is not None, "要記下第一次空檔（視窗第一次畫完）"
+    tr.note("建好 測試 頁", 0.08)
+    w, why = tr.worst()
+    assert w >= 0.1 and "slow_one" in why, (w, why)
+    tr.finish()
+    assert tkinter.CallWrapper.__call__ is orig, "記完要把 tkinter 的回呼包裝拿掉"
+    assert pump(lambda: os.path.isfile(fp) and os.path.getsize(fp) > 0, 5), "startup.log 沒有寫進去"
+    with open(fp, encoding="utf-8") as f:
+        text = f.read()
+    assert "載入測試" in text and "slow_one" in text and "建好 測試 頁" in text, text
+    lines = ST.last_summary(fp)
+    assert lines and lines[0].startswith("最近一次開軟體") and any("slow_one" in ln for ln in lines), lines
 
 
 def _gui_v0140(app, root, pump):
@@ -7151,6 +7205,16 @@ def main(gui=True, log=print, require_gui=False):
         return False
     if require_gui and rep.perf and perf_factor() == 1:
         _record_perf(rep.perf, real_data, log, getattr(rep, "perf_why", None))   # 沒通過也記下來（才知道差多少）
+    if require_gui and not cloud:                                   # 平常開軟體花多久、卡在哪（logs/startup.log）
+        try:
+            from .gui.startup_trace import last_summary
+            st_lines = last_summary(os.path.join(str(real_data), "logs", "startup.log"))
+        except Exception:
+            st_lines = []
+        if st_lines:
+            log("")
+            for ln in st_lines:
+                log("  " + ln)
     if require_gui and gui and not cloud:
         save_last(real_data, rep)                                   # 沒過的記下來：下次收更新先重跑
     if rep.failed:

@@ -12,6 +12,8 @@ import sys
 import time
 import traceback
 
+_T_PROCESS = time.perf_counter()     # 程式開始執行（開軟體時間的起點，logs/startup.log）
+
 APP_ID = "Yeep.MagicTool"
 APP_NAME = "Magic Tool 實驗分析"
 TOOL_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -230,20 +232,30 @@ def main(open_path=None, check_updates=True):
         pass
     splash = Splash(root)
     t0 = time.time()
+    from . import startup_trace
+    trace = startup_trace.start(root, os.path.join(log_dir(), "startup.log"), t_process=_T_PROCESS)
     try:
+        tp = time.perf_counter()
         splash.step("載入數值計算（numpy、scipy）…", 0.15)
         import numpy  # noqa: F401
         import scipy.signal  # noqa: F401
+        trace.phase("載入 numpy、scipy", tp)
+        tp = time.perf_counter()
         splash.step("載入繪圖（matplotlib）…", 0.40)
         import matplotlib
         matplotlib.use("TkAgg")
         from matplotlib.backends import backend_tkagg  # noqa: F401
         register_paths()                 # 套件都載入成功才記下這個 Python
+        trace.phase("載入 matplotlib", tp)
+        tp = time.perf_counter()
         splash.step("載入分析功能…", 0.65)
         from .app import App, prepare
         prepare(root)
+        trace.phase("載入分析功能", tp)
+        tp = time.perf_counter()
         splash.step("建立視窗…", 0.85)
         app = App(root, open_path, check_updates=check_updates)
+        trace.phase("建立主視窗（第一頁）", tp)
         splash.step("完成", 1.0)
         # 載入畫面至少停留一下，避免一閃而過
         remain = 0.6 - (time.time() - t0)
@@ -289,6 +301,7 @@ def main(open_path=None, check_updates=True):
             except Exception:
                 pass
         root.after(3000, _refresh)              # 舊版的 Magic Tool.app 自動換成新版的啟動腳本
+    trace.mainloop_started()                    # 記下視窗第一次排版、畫完花多久（logs/startup.log）
     root.mainloop()
     return 0
 

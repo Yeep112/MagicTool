@@ -1,4 +1,4 @@
-"""📦 錯誤回報：把 error.log、crash.log、app.log、stall.log（卡頓紀錄）和環境資訊打包成一個 zip，同事出問題時直接傳給維護的人。
+"""📦 錯誤回報：把 error.log、crash.log、app.log、stall.log（卡頓紀錄）、startup.log（開軟體花多久）和環境資訊打包成一個 zip，同事出問題時直接傳給維護的人。
 
 不會放進去的東西：量測資料、蝕刻紀錄、Google Sheet 金鑰；settings.toml 裡的 Google Sheet 網址與金鑰路徑會遮掉。
 """
@@ -79,7 +79,7 @@ def make_report(dest=None, note=""):
         if note:
             z.writestr("說明.txt", note)
         found = []
-        for name in ("error.log", "crash.log", "app.log", "stall.log"):
+        for name in ("error.log", "crash.log", "app.log", "stall.log", "startup.log"):
             p = logs / name
             if p.is_file() and p.stat().st_size:
                 z.writestr(f"logs/{name}", _tail(p))

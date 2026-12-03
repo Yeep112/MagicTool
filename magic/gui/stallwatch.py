@@ -68,6 +68,9 @@ class StallWatch:
         self.last = now
         with self._lock:
             cap, self.captured = self.captured, None
+        first, self.first = getattr(self, "first", True), False
+        if first:                       # 第一次打卡之前是開軟體（建立視窗、第一次畫）：不算卡（記在 startup.log）
+            cap = None
         if cap is not None and self.threshold <= gap < SLEEP_GAP:
             self._record(gap, *cap)
         try:

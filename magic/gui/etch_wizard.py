@@ -778,6 +778,7 @@ class EtchWizard(EtchFormMixin, DraftMixin, tk.Toplevel):
             for w in res.warnings:
                 self.explain.insert("end", "\n⚠ " + w, "warn")
             self.ok_btn.state(["!disabled"])
+            self.set_ready(not any(not self.vars[k].get().strip() for k in getattr(self, "_spec", {}).get("req", [])))
         except EtchInputError as e:
             self.result = None
             try:
@@ -796,6 +797,7 @@ class EtchWizard(EtchFormMixin, DraftMixin, tk.Toplevel):
             self.explain.delete("1.0", "end")
             self.explain.insert("end", "依照右邊選的量法填好欄位，這裡會顯示代入數字的算式。")
             self.ok_btn.state(["disabled"])
+            self.set_ready(False)
         if "T" not in vals:
             try:
                 m = parse_values(self.vars["mat_before"].get())

@@ -42,7 +42,19 @@ FLAKE, AFM = "Flake", "AFM"
 SPECIAL = {SAMPLES: ("樣品", "製程紀錄", SAMPLES_COLOR), FLAKE: ("Flake 定位", "對位、電極設計", "#0891b2"),
            AFM: ("AFM", "影像、厚度", "#b45309")}
 WARM_AFTER_MS = 2500      # 開軟體、頁面都建好後多久開始「暖身」還沒顯示過的頁面
-WARM_STEP_MS = 900        # 一次暖身一頁，中間隔多久
+WARM_STEP_MS = 600        # 一次暖身一欄，中間隔多久
+PREBUILD_STEP_MS = 200    # 開軟體後一頁一頁建好其他頁，中間隔多久（讓畫面有空回應）
+
+
+def _trace_note(text, dt):
+    """開軟體的前 20 秒：記進 logs/startup.log（startup_trace.py）。"""
+    try:
+        from . import startup_trace
+        tr = startup_trace.current()
+        if tr is not None:
+            tr.note(text, dt)
+    except Exception:
+        pass
 
 
 def page_class(key):
@@ -780,8 +792,10 @@ class App:
             return
         for key in list(INSTRUMENTS) + [k for k in self.keys() if k not in INSTRUMENTS]:
             if key not in self.pages:
+                t = time.perf_counter()
                 self.page(key)
-                self.root.after(120, self._prebuild)
+                _trace_note(f"建好 {key} 頁", time.perf_counter() - t)
+                self.root.after(PREBUILD_STEP_MS, self._prebuild)
                 return
         self.root.after(300, self._settle_gc)
         self.root.after(WARM_AFTER_MS, self._warm_pages)
@@ -802,28 +816,35 @@ class App:
             self.root.after(1500, self._warm_pages)                # 使用者正在用：晚一點再說
             return
         p = todo[0]
-        p._warmed = True
+        frames = list(p.frames())
+        i = getattr(p, "_warm_i", 0)                                # 一次暖身一欄（左 / 中 / 右），每一次卡得短一點
+        f = frames[i] if i < len(frames) else None
         full = bool(getattr(p, "full", False))
         placed = False
+        t = time.perf_counter()
         try:
             if full and not self._full_shown:
                 self.full_host.place(in_=self.paned, x=0, y=0, relwidth=1, relheight=1)
                 self.full_host.lower(self.paned)                    # 藏在三欄下面（看不到）
                 placed = True
-            for f in p.frames():
+            if f is not None:
                 f.grid()
                 f.lower()                                           # 藏在現在這一頁下面
-            self.root.update_idletasks()
+                self.root.update_idletasks()
         except tk.TclError:
             pass
         finally:
-            for f in p.frames():
+            if f is not None:
                 try:
                     f.grid_remove()
                 except tk.TclError:
                     pass
             if placed:
                 self.full_host.place_forget()
+        p._warm_i = i + 1
+        if p._warm_i >= len(frames):
+            p._warmed = True
+        _trace_note(f"暖身 {getattr(p, 'key', '?')} 頁第 {i + 1} / {len(frames)} 欄", time.perf_counter() - t)
         self.root.after(WARM_STEP_MS, self._warm_pages)
 
     def _wrap_toplevel(self, e):

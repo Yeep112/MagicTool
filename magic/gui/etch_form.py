@@ -61,7 +61,11 @@ class EtchFormMixin:
                      ("res_from", "bot")):
             self.vars.setdefault(k, tk.StringVar(value=v))
         self.vars.setdefault("cross_check", tk.BooleanVar(value=False))
-        self.test_custom = tk.BooleanVar(value=False)
+        saved = self.app.state.get("etch_form", {}) if isinstance(self.app.state.get("etch_form"), dict) else {}
+        for k, v in (saved.get("open") or {}).items():          # 上次打開的區塊（選填、製程條件、OM）這次也打開
+            if k in self._open:
+                self._open[k] = bool(v)
+        self.test_custom = tk.BooleanVar(value=bool(saved.get("custom")) and not getattr(self, "edit", None))
 
         # ---- ① 樣品種類：兩張大卡片
         self._title(body, "①", "樣品種類")
@@ -94,6 +98,7 @@ class EtchFormMixin:
         self.plan_grids = {}
         self.plan_chips = {}                              # (kind, key) → (卡, 標題, 小字, 狀態)
         self.method_chips = {}                            # 實際樣品：算法 → 狀態那一行（★ 現在用 / ✓ 可以算 / 缺幾格）
+        self.test_chips = {}                              # 測試片：量法 → 狀態那一行（✓ 可以算 / 缺幾格）
         for kind, plans in (("test", PL.TEST_PLANS), ("stack", PL.STACK_PLANS)):
             g = tk.Frame(pb, bg=T.CARD)
             for c in range(2):
@@ -109,9 +114,11 @@ class EtchFormMixin:
                                         justify="left"))
                 sl.pack(fill="x")
                 st = tk.Label(chip, text="", bg=T.CHIP, fg=T.MUTED, font=T.font(8, "bold"), anchor="w")
+                st.pack(fill="x")                       # ✓ 可以算 / 缺幾格（實際樣品還有 ★ 現在用）
                 if kind == "stack":
-                    st.pack(fill="x")
                     self.method_chips[key] = st
+                else:
+                    self.test_chips[key] = st
                 for w in (chip, tl, sl, st):
                     w.bind("<Button-1>", lambda e, k=key: self.choose_plan(k))
                     if kind == "stack":
@@ -132,7 +139,8 @@ class EtchFormMixin:
             rf.grid(row=2 * r + 1, column=0, sticky="w")
             for i, (k, text) in enumerate(choices.items()):
                 ttk.Radiobutton(rf, text=text, value=k, variable=self.vars[key], style=f"{self.key}.TRadiobutton",
-                                command=self._method_changed).grid(row=i, column=0, sticky="w")
+                                command=lambda: (self._method_changed(), self._remember_form())).grid(
+                    row=i, column=0, sticky="w")
         self.plan_what = fit_label(tk.Label(pb, text="", bg=T.CARD, fg=self.acc["text"], font=T.font(10, "bold"),
                                             anchor="w", justify="left"))
         self.need_row = WrapRow(pb, bg=T.CARD, padx=0)
@@ -226,6 +234,9 @@ class EtchFormMixin:
         self._field(g, 1, "notes", "備註", width=30)
         self.vars["notes"].trace_add("write", lambda *a: self._summary_soon())
 
+        for name in ("proc", "om"):                          # 上次打開的區塊
+            if self._open[name]:
+                self._show_fold(name)
         for k in ("sample_kind", "sio2_method", "mat_method"):
             self.vars[k].trace_add("write", lambda *a: self._relayout_soon())
         self.vars["primary_method"].trace_add("write", lambda *a: (self.apply_method_filter(), self.schedule()))
@@ -294,11 +305,14 @@ class EtchFormMixin:
         if self.vars["sample_kind"].get() != kind:
             self.vars["sample_kind"].set(kind)
         self._kind_changed()
+        self._remember_form()
 
     def choose_plan(self, key):
         """點「怎麼量」的小卡。測試片：設定 SiO2 / 材料的量法（自訂 = 自己選）；實際樣品：設成主要算法。"""
         if self.is_stack():
-            return self.choose_method(key)
+            r = self.choose_method(key)
+            self._remember_form()
+            return r
         if key == "custom":
             self.test_custom.set(True)
         else:
@@ -307,6 +321,7 @@ class EtchFormMixin:
             self.vars["sio2_method"].set(p["sio2"])
             self.vars["mat_method"].set(p["mat"])
         self._method_changed()
+        self._remember_form()
         return key
 
     def toggle_fold(self, name, to=None):
@@ -314,13 +329,32 @@ class EtchFormMixin:
         if name == "opt":
             self._layout_fields()
         else:
-            head, body = (self.proc_head, self.proc_grid) if name == "proc" else (self.om_head, self.om_grid)
-            if self._open[name]:
-                body.pack(fill="x", after=head)
-            else:
-                body.pack_forget()
-            head.arrow.configure(text="▾" if self._open[name] else "▸")
+            self._show_fold(name)
+        self._remember_form()
         return self._open[name]
+
+    def _show_fold(self, name):
+        head, body = (self.proc_head, self.proc_grid) if name == "proc" else (self.om_head, self.om_grid)
+        if self._open[name]:
+            body.pack(fill="x", after=head)
+        else:
+            body.pack_forget()
+        head.arrow.configure(text="▾" if self._open[name] else "▸")
+
+    def _remember_form(self):
+        """記住這次選的樣品種類、怎麼量、打開的區塊：下次新增直接停在這裡（修改舊紀錄時不改）。"""
+        if getattr(self, "edit", None):
+            return
+        st = self.app.state
+        st["etch_form"] = {"open": dict(self._open), "custom": bool(self.test_custom.get())}
+        last = dict(st.get("etch_last2", {}) or {})
+        for k in ("sample_kind", "sio2_method", "mat_method", "primary_method"):
+            last[k] = self.vars[k].get()
+        st["etch_last2"] = last
+        try:
+            self.app.save_state_soon()
+        except Exception:
+            pass
 
     def _delta_changed(self):
         self.vars["marker_mode"].set("delta" if self.delta_var.get() else "fixed")
@@ -554,7 +588,51 @@ class EtchFormMixin:
         set_if_changed(self.opt_head.summary, text=f"{n} 格，不填也能算" + (f"（已填 {filled} 格）" if filled else ""))
         set_if_changed(self.req_hint, text=("紅色 = 還沒填" if missing else "✓ 都填好了") + "　單位 nm")
         set_if_changed(self.req_hint, fg=T.ERROR if missing else T.SUCCESS)
+        self._test_chip_status()
         self._summary()
+
+    def _test_chip_status(self):
+        """測試片的小卡：用這個量法的話 ✓ 可以算 / 缺幾格（看必填有沒有填，跟實際樣品一樣）。"""
+        if not self.test_chips:
+            return
+        vals = {k: self.vars[k].get() for k in ["steps"] + PL.TEST_MEASURE}
+        plan = self.current_plan() if not self.is_stack() else None
+        a = self.acc
+        for key, lab in self.test_chips.items():
+            if key == "custom":
+                sm, mm = self.vars["sio2_method"].get(), self.vars["mat_method"].get()
+            else:
+                sm, mm = PL.TEST_PLANS[key]["sio2"], PL.TEST_PLANS[key]["mat"]
+            miss = PL.missing("test", vals, key, sm, mm)
+            txt = "✓ 可以算" if not miss else f"缺 {len(miss)} 格"
+            on = key == plan
+            set_if_changed(lab, text=txt, fg="white" if on else (a["text"] if not miss else T.MUTED))
+
+    # ------------------------------------------------------------------ 「寫入紀錄」可以按了
+    def set_ready(self, ready):
+        """必填都填好、算得出來：「寫入紀錄」變綠色、前面加 ✓，閃三下提醒可以存了；不行了再變回來。"""
+        ready = bool(ready)
+        prev = getattr(self, "_ready", None)
+        if ready == prev:
+            return
+        self._ready = ready
+        base = "儲存修改" if getattr(self, "edit", None) else "寫入紀錄"
+        self.ok_btn._tip_label = base                         # 按鈕說明、導覽照原本的名字找
+        if ready:
+            self.ok_btn.configure(text="✓ " + base, style="Ready.TButton")
+            if prev is not None:                              # 剛打開就是好的（修改舊紀錄）：不用閃
+                self._flash_ok(6)
+        else:
+            self.ok_btn.configure(text=base, style=f"{self.key}.Accent.TButton")
+
+    def _flash_ok(self, n):
+        if not self.winfo_exists() or not getattr(self, "_ready", False):
+            return
+        if n <= 0:
+            self.ok_btn.configure(style="Ready.TButton")
+            return
+        self.ok_btn.configure(style="Ready.TButton" if n % 2 == 0 else f"{self.key}.Accent.TButton")
+        self.after(220, lambda: self._flash_ok(n - 1))
 
     def _summary_soon(self):
         if self._sum_job is None:
