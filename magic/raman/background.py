@@ -63,7 +63,8 @@ def raman_background(fig, items, p, data=None):
                 m0 = in_range(x0, p["x_range"])
                 xs0, ys0 = decimate(x0[m0], y0[m0])
                 ax1.plot(xs0, ys0, color="#cbd5e1", lw=1.6, label="原始檔（編修前）", zorder=1)
-            ax1.plot(xs, ys, color=r["item"].color, lw=1, label=r["item"].label if len(rows) > 1 else "原始")
+            single_raw = "原始" if not prep_changed(r["item"].data, p) else "前處理後"
+            ax1.plot(xs, ys, color=r["item"].color, lw=1, label=r["item"].label if len(rows) > 1 else single_raw)
         for mth, bg in r["bgs"].items():
             if mth.endswith("（失敗）"):
                 warns.append(f"{r['item'].label}：{mth} {bg}")
@@ -82,6 +83,8 @@ def raman_background(fig, items, p, data=None):
         lines.append(f"{r['item'].label}：{p['method']}，扣除後低於 0 的點約 {neg * 100:.1f}%")
         lines += [f"  ‧ {n}" for n in r.get("pre", []) if not n.startswith("⚠")]
         warns += [f"{r['item'].label}：{n}" for n in r.get("pre", []) if n.startswith("⚠")]
+    if len(rows) == 1:                                   # 單一檔案：檔名當標題，放在最上面那張（只存分析完的圖也有）
+        (ax1 if ax1 is not None else ax2).set_title(rows[0]["item"].label)
     if ax1 is not None:
         ax1.set_ylabel("Intensity")
         ax1.legend(fontsize=8)

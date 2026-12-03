@@ -151,6 +151,9 @@ class Page:
         self.right.redraw_request = self.redraw
         self.right.method_cb = self.copy_method
         tools.title_raw = lambda: self.title_effective(raw=True)[0]
+        tools.title_hidden = lambda: bool(self._ov().get("hide_title"))
+        self.right.raw_cb = self.toggle_raw
+        self.right.title_cb = self.toggle_title
         tools.title_ctx = self.title_context
         self.right.title_api = self
         self.post_draw = []                   # 畫完、套樣式之前的額外步驟（例如 Raman 的峰標註）
@@ -229,8 +232,8 @@ class Page:
             pv = self.panel().vars.get(RV.KEY)
             if pv is not None:
                 on = bool(pv.get())
-                m.add_command(label="隱藏原始（只看修正後）" if on else "顯示原始（和修正後對比）",
-                              command=lambda: pv.set(not on))
+                m.add_command(label="▴ 收起原始圖（只看分析完的圖）" if on else "▾ 顯示原始圖（和分析完的圖對比）",
+                              command=self.toggle_raw)
         if self.key == "Raman" and self.last is not None:
             from ..raman import labels as L
             ann = self.right.tools._text_at(event)
@@ -257,6 +260,9 @@ class Page:
                 if n:
                     m.add_cascade(label="＋ 加常見的峰", menu=sub)
             m.add_command(label="🏷 峰標註（全部）…", command=self.open_peak_labels)
+        if self.last is not None:
+            hidden = bool(self._ov().get("hide_title"))
+            m.add_command(label="🏷 顯示標題" if hidden else "🏷 隱藏標題", command=self.toggle_title)
         if m.index("end") is not None:
             m.add_separator()
         m.add_command(label="↶ 復原（Ctrl+Z）", command=self.undo)
@@ -269,6 +275,47 @@ class Page:
             finally:
                 m.grab_release()
         return m
+
+    def _sync_fig_buttons(self, a=None):
+        """圖上面的「▴ 收起原始圖」「🏷 隱藏標題」：這個分析有原始圖才出現；圖上有標題（或藏起來了）才出現。"""
+        from ..core import rawview as RV
+        a = a or self.current
+        raw = None
+        if a is not None and RV.has(a) and a.name in self.param_panels:
+            pv = self.param_panels[a.name].vars.get(RV.KEY)
+            if pv is not None:
+                raw = bool(pv.get())
+        hidden = bool(self._ov().get("hide_title"))
+        fig = self.right.fig
+        has = bool(getattr(fig, "_suptitle", None) is not None and fig._suptitle.get_text()) or any(
+            ax.get_title(loc=loc) for ax in fig.axes for loc in ("center", "left", "right"))
+        self.right.set_fig_buttons(raw=raw, title=(not hidden) if (hidden or has) else None)
+
+    def toggle_raw(self):
+        """▴ 收起原始圖 / ▾ 顯示原始圖（= 參數「顯示原始（修正前）」，可以 Ctrl+Z）。"""
+        from ..core import rawview as RV
+        if self.current is None or not RV.has(self.current):
+            return None
+        pv = self.panel().vars.get(RV.KEY)
+        if pv is None:
+            return None
+        pv.set(not bool(pv.get()))
+        self.app.status("原始圖收起來了：分析完的圖放大到整個圖區（再按一下打開）" if not pv.get()
+                        else "原始圖打開了（和分析完的圖上下對比）", "ok")
+        return bool(pv.get())
+
+    def toggle_title(self):
+        """🏷 隱藏標題 / 顯示標題（這個分析的圖；存圖也照這個），可以 Ctrl+Z。"""
+        ov = self._ov()
+        if ov.get("hide_title"):
+            ov.pop("hide_title", None)
+        else:
+            ov["hide_title"] = True
+        self.app.save_state_soon()
+        self.redraw()
+        hidden = bool(ov.get("hide_title"))
+        self.app.status("圖的標題隱藏了（存圖也不會有；再按一下顯示）" if hidden else "圖的標題顯示了", "ok")
+        return hidden
 
     def peak_add(self, x, text=None, follow=None):
         """在 x 加一個峰標註（所有 Raman 圖共用），可以 Ctrl+Z 復原。"""
@@ -593,6 +640,7 @@ class Page:
             self.last = None
             return
         self.right.finish()
+        self._sync_fig_buttons(a)
         draw_t = time.perf_counter() - t0
         n = len(items) if self.inst.source == "files" else len(items[0].data.df)
         unit = "個檔案" if self.inst.source == "files" else "筆紀錄"

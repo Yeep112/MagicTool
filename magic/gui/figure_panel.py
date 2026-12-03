@@ -309,16 +309,28 @@ class FigurePanel(tk.Frame):
         from .widgets import Flow
         # 平常收起來：這三列約 55 個元件，佔右欄的六成；Windows 上每個元件都是一個小視窗，
         # 切換機台時要一個一個重畫。收起來時切換快很多，要改再按「🎨 圖標題與樣式」打開（所有機台一起）。
-        head = tk.Frame(self, bg=T.CARD)
+        from .widgets import WrapRow
+        head = WrapRow(self, bg=T.CARD, padx=6)                # 窄的時候換行（不縮成圖示）
         head.pack(fill="x", pady=(6, 0))
-        self.style_btn = ttk.Button(head, text="", style=f"{self.key}.Small.TButton", command=self.toggle_style)
-        self.style_btn.pack(side="left")
+        self.style_btn = head.add(ttk.Button(head, text="", style=f"{self.key}.Small.TButton", command=self.toggle_style))
         # ↺ 回到初始：拖曳過的圖例、峰標註、文字標註回到原位，隱藏的資料重新顯示，縮放回到全部範圍
-        self.reset_btn = ttk.Button(head, text="↺ 回到初始", style=f"{self.key}.Small.TButton", command=self.reset_all)
-        self.reset_btn.pack(side="left", padx=(6, 0))
+        self.reset_btn = head.add(ttk.Button(head, text="↺ 回到初始", style=f"{self.key}.Small.TButton",
+                                             command=self.reset_all))
         from .params_panel import Tooltip
         Tooltip(self.reset_btn, "這張圖：拖曳過的圖例、峰標註（G、2D…）、文字標註回到原來的位置，"
                                 "點掉（隱藏）的資料重新顯示，放大 / 平移回到全部範圍。\n標題、樣式、標註的文字與顏色不會改。")
+        # 原始圖（上面那張：原始 + 背景擬合…）收起 / 打開；圖的標題顯示 / 隱藏（頁面接上 raw_cb、title_cb）
+        self.raw_cb = None
+        self.title_cb = None
+        self.raw_btn = head.add(ttk.Button(head, text="▴ 收起原始圖", style=f"{self.key}.Small.TButton",
+                                           command=lambda: self.raw_cb and self.raw_cb()))
+        self.raw_btn._tip_text = ("原始圖（原始資料和背景擬合、修正前的樣子）收起來：下面分析完的圖放大到整個圖區；再按一下打開。"
+                                  "和參數的「顯示原始（修正前）」同一個，可以 Ctrl+Z 復原")
+        head.set_visible(self.raw_btn, False)
+        self.title_btn = head.add(ttk.Button(head, text="🏷 隱藏標題", style=f"{self.key}.Small.TButton",
+                                             command=lambda: self.title_cb and self.title_cb()))
+        self.title_btn._tip_text = "圖上的標題（檔名等）隱藏 / 顯示；存圖也照這個（雙擊標題可以改文字）"
+        head.set_visible(self.title_btn, False)
         self._reset_snap = None
         self._reset_job = None
         self.style_head = head
@@ -822,6 +834,23 @@ class FigurePanel(tk.Frame):
         self.need = (0, 0)
         self.layout()
         self.canvas.draw_idle()
+
+    def set_fig_buttons(self, raw=None, title=None):
+        """raw：None = 這個分析沒有原始圖可以收；True = 原始圖現在顯示；False = 收起來了。
+        title：None = 圖上沒有標題；True = 標題顯示中；False = 隱藏了。"""
+        try:
+            self.style_head.set_visible(self.raw_btn, raw is not None)
+            if raw is not None:
+                txt = "▴ 收起原始圖" if raw else "▾ 顯示原始圖"
+                if str(self.raw_btn.cget("text")) != txt:
+                    self.raw_btn.configure(text=txt)
+            self.style_head.set_visible(self.title_btn, title is not None)
+            if title is not None:
+                txt = "🏷 隱藏標題" if title else "🏷 顯示標題"
+                if str(self.title_btn.cget("text")) != txt:
+                    self.title_btn.configure(text=txt)
+        except tk.TclError:
+            pass
 
     def set_header(self, title, sub="", hint="", n=""):
         self.title.configure(text=title)

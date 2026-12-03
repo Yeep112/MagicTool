@@ -110,6 +110,7 @@ class FigTools:
         self.save = lambda: None
         self.status = lambda text, kind="info": None
         self.title_raw = lambda: ""                 # 目前這張圖要顯示的標題（頁面依套用範圍決定）
+        self.title_hidden = lambda: False           # 「🏷 隱藏標題」：整張圖的標題、每張小圖的標題都不顯示
         self.title_ctx = lambda: {}
         self.drag = None
         c = panel.canvas
@@ -159,11 +160,16 @@ class FigTools:
             off = moved.get(ann.magic_key)
             if off:
                 ann.xyann = tuple(off)
+        if self.title_hidden():
+            for ax in axes:
+                for loc in ("center", "left", "right"):
+                    if ax.get_title(loc=loc):
+                        ax.set_title("", loc=loc)
 
     def apply_title(self):
         """整張圖的標題（⌈圖標題⌋ 那一列）：字體大小、粗體跟著樣式；空白或「-」= 不顯示。"""
         raw = (self.title_raw() or "").strip()
-        text = "" if raw in ("", "-") else expand_title(raw, self.title_ctx())
+        text = "" if raw in ("", "-") or self.title_hidden() else expand_title(raw, self.title_ctx())
         fig = self.fig
         if text and self.fig.axes:
             st = self.panel.style_dict()

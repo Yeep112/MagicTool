@@ -4364,7 +4364,7 @@ def _gui_rawview(app, root, pump):
     items = [m.entrycget(i, "label") if m.type(i) in ("command", "cascade") else "" for i in range(m.index("end") + 1)]
     k = next((i for i, t in enumerate(items) if "在這裡加峰標註" in t), None)
     assert k is not None, items
-    assert any("隱藏原始" in t or "顯示原始" in t for t in items), items
+    assert any("收起原始圖" in t or "顯示原始圖" in t for t in items) and any("標題" in t for t in items), items
     m.invoke(k)
     _upd(root)
     new = [d for d in rp.peak_label_defs() if d["id"] not in defs0]
@@ -4413,6 +4413,25 @@ def _gui_rawview(app, root, pump):
     assert axes()[0].get_title() == t0, (axes()[0].get_title(), t0)
     panel.vars["show_raw"].set(True)
     replot()
+    # 圖上面的「▴ 收起原始圖」「🏷 隱藏標題」
+    rf = rp.right
+    assert rf.raw_btn.winfo_manager() and rf.raw_btn.cget("text") == "▴ 收起原始圖", rf.raw_btn.cget("text")
+    assert rf.title_btn.winfo_manager() and rf.title_btn.cget("text") == "🏷 隱藏標題"
+    _LAYOUT_EXTRA.extend(_layout_audit(rf.style_head, "Raman 圖上面的按鈕列（收起原始圖、隱藏標題）"))
+    g0 = rp.gen
+    rf.raw_btn.invoke()
+    assert pump(lambda: rp.gen > g0 and rp.busy is None and len(axes()) == 1, 20), "按「▴ 收起原始圖」要只剩分析完的圖"
+    _upd(root)
+    assert rf.raw_btn.cget("text") == "▾ 顯示原始圖" and axes()[0].get_title(), "收起原始圖後，標題要在分析完的圖上"
+    rf.title_btn.invoke()
+    _upd(root)
+    assert not axes()[0].get_title() and rf.title_btn.cget("text") == "🏷 顯示標題", "按「🏷 隱藏標題」標題要不見"
+    fp = rp._save_figure(RV.CORRECTED, os.path.join(tmp, "notitle.png"))
+    assert fp and os.path.getsize(fp) > 2000
+    assert rp.undo() and axes()[0].get_title(), "Ctrl+Z 要把標題放回來"
+    _upd(root)
+    rf.raw_btn.invoke()
+    assert pump(lambda: rp.busy is None and len(axes()) == 2, 20), "再按一下要打開原始圖"
     # AFM：看原始（整平前）、存處理後 / 原始 / 對比
     pg = app.pages["AFM"]
     if pg.img is not None:
