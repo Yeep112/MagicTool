@@ -516,7 +516,8 @@ class AfmPage:
         ob.pack(fill="x", pady=(6, 0))
         ob.add(ttk.Button(ob, text="✍ 寫入樣品…", style=f"{KEY}.Accent.TButton", command=self.write_sample))
         self.send_btn = ob.add(ttk.Button(ob, text="→ 蝕刻精靈…", style=f"{KEY}.Ghost.TButton", command=self.send_etching))
-        ob.add(ttk.Button(ob, text="🖼 匯出 PNG", style=f"{KEY}.Small.TButton", command=self.export_png), compact="🖼")
+        self.png_btn = ob.add(ttk.Button(ob, text="🖼 匯出 PNG", style=f"{KEY}.Small.TButton", command=self.export_png),
+                              compact="🖼")
         ob.add(ttk.Button(ob, text="📰 論文用圖", style=f"{KEY}.Small.TButton", command=self.export_paper), compact="📰")
         ob.add(ttk.Button(ob, text="📄 匯出 CSV", style=f"{KEY}.Small.TButton", command=self.export_csv), compact="📄")
         self.undo_btn = ob.add(ttk.Button(ob, text="↶", width=3, style=f"{KEY}.Small.TButton", command=self.undo))
@@ -536,6 +537,12 @@ class AfmPage:
         from .params_panel import _wheel_not_value
         cmb.bind("<MouseWheel>", _wheel_not_value)            # 捲動中間欄時不要誤改色盤（改成捲面板）
         tb.add(cr)
+        self.raw_var = tk.BooleanVar(value=False)              # 看原始（整平前）：切換著看就能和處理後對比
+        rc = ttk.Checkbutton(tb, text="看原始（整平前）", variable=self.raw_var, style=f"{KEY}.TCheckbutton",
+                             command=self._raw_changed)
+        rc._tip_text = ("打開 = 影像換成原始檔（還沒整平、逐行校正）；關掉 = 處理後。切換著看就能對比；"
+                        "量測一律用處理後的資料。存圖時可以選存處理後、原始或左右並排的對比")
+        tb.add(rc)
         tb.add(ttk.Button(tb, text="📈 PSD / 自相關", style=f"{KEY}.Small.TButton", command=self.open_psd))
         tb.add(ttk.Button(tb, text="🧊 3D", style=f"{KEY}.Small.TButton", command=self.open_3d))
         tb.add(ttk.Button(tb, text="📚 整批粗糙度", style=f"{KEY}.Small.TButton", command=self.run_batch))
@@ -962,14 +969,15 @@ class AfmPage:
             return self._empty()
         if getattr(self, "_start", None) is not None:
             self._start.hide()
-        z = self.z
+        raw = self.showing_raw()
+        z = np.asarray(self.img.data, float) if raw else self.z
         ax = self.ax_img
         ax.clear()
         self.ax_cb.clear()
         self.ax_cb.set_visible(True)
         lo, hi = np.percentile(z, [1, 99.5])
         ext = (0, self.img.xreal, self.img.yreal, 0)
-        mp = (self.result or {}).get("map") if self.meas_var.get() == "map" else None
+        mp = (self.result or {}).get("map") if self.meas_var.get() == "map" and not raw else None
         if mp and mp.get("ok") and mp["t"].shape == z.shape:
             ax.imshow(z, cmap="gray", origin="upper", extent=ext, vmin=lo, vmax=hi, interpolation="nearest", alpha=0.55)
             tl, th = np.nanpercentile(mp["t"], [1, 99])
@@ -986,15 +994,15 @@ class AfmPage:
         else:
             im = ax.imshow(z, cmap=self.st.get("cmap", "afmhot"), origin="upper", extent=ext, vmin=lo, vmax=hi,
                            interpolation="nearest")
-        if self.mask is not None and self.mask.any() and im is not None:
+        if self.mask is not None and self.mask.any() and im is not None and not raw:
             ax.contour(np.linspace(0, self.img.xreal, z.shape[1]), np.linspace(0, self.img.yreal, z.shape[0]),
                        self.mask.astype(float), [0.5], colors=["#22d3ee"], linewidths=0.6, alpha=0.7)
         if im is not None:
-            self.fig.colorbar(im, cax=self.ax_cb, label=f"高度 ({self.img.unit})")
+            self.fig.colorbar(im, cax=self.ax_cb, label=f"高度 ({self.img.unit})" + ("（原始）" if raw else ""))
         ax.set_xlabel("x (µm)", fontsize=8)
         ax.set_ylabel("y (µm)", fontsize=8)
         ax.tick_params(labelsize=7)
-        self._title_full = os.path.basename(self.img.path)
+        self._title_full = os.path.basename(self.img.path) + ("（原始，整平前）" if raw else "")
         ax.set_title(self._title_full, fontsize=8, loc="left")
         ax.set_xlim(0, self.img.xreal)
         ax.set_ylim(self.img.yreal, 0)
@@ -2473,13 +2481,95 @@ class AfmPage:
         os.makedirs(d, exist_ok=True)
         return d
 
-    def export_png(self, path=None):
+    def showing_raw(self):
+        v = getattr(self, "_force_view", None)
+        if v is not None:
+            return v == "raw"
+        rv = getattr(self, "raw_var", None)
+        return bool(rv is not None and rv.get())
+
+    def _raw_changed(self):
+        if self.z is not None:
+            self.draw_image()
+        self.app.status("影像：原始（還沒整平；量測仍用處理後的資料）" if self.showing_raw() else "影像：處理後", "info")
+
+    def export_png(self, path=None, view=None):
+        """存圖：先選處理後 / 原始（整平前）/ 對比（左右並排）；檔名在存檔視窗裡可以改。"""
         if self.img is None:
             self.app.status("先選一個 AFM 檔", "warn")
             return None
-        path = path or os.path.join(self._out_dir(), self._base() + "_分析.png")
-        self.fig.savefig(path, dpi=200)
-        self.app.status(f"已存圖：{path}", "ok", open_path=os.path.dirname(path))
+        if view is None and path is None:
+            m = self._png_menu()
+            b = getattr(self, "png_btn", None)
+            try:
+                if b is not None:
+                    m.tk_popup(b.winfo_rootx(), b.winfo_rooty() + b.winfo_height())
+                else:
+                    m.tk_popup(self.app.root.winfo_pointerx(), self.app.root.winfo_pointery())
+            finally:
+                m.grab_release()
+            return None
+        from ..core import rawview as RV
+        view = view if view in RV.VIEWS else (RV.RAW if self.showing_raw() else RV.CORRECTED)
+        if path is None:
+            from tkinter import filedialog
+            path = filedialog.asksaveasfilename(parent=self.app.root, title="存圖（檔名可以直接改）",
+                                                initialdir=self._out_dir(),
+                                                initialfile=f"{self._base()}_分析{RV.suffix(view)}.png",
+                                                defaultextension=".png",
+                                                filetypes=[("PNG", "*.png"), ("PDF", "*.pdf"), ("SVG", "*.svg")])
+            if not path:
+                return None
+        if view == RV.BOTH:
+            self._save_compare(path)
+        else:
+            want = view == RV.RAW
+            swap = want != self.showing_raw()
+            if swap:
+                self._force_view = "raw" if want else "corrected"
+                self.draw_image()
+            try:
+                self.fig.savefig(path, dpi=200)
+            finally:
+                if swap:
+                    self._force_view = None
+                    self.draw_image()
+        self.app.status(f"已存圖（{RV.NAMES[view]}）：{path}", "ok", open_path=os.path.dirname(path))
+        return path
+
+    def _png_menu(self):
+        from ..core import rawview as RV
+        old = getattr(self, "_png_m", None)
+        if old is not None:
+            try:
+                old.destroy()
+            except tk.TclError:
+                pass
+        m = self._png_m = tk.Menu(self.app.root, tearoff=0)
+        names = {RV.CORRECTED: "存處理後的圖（整平後）", RV.RAW: "存原始的圖（整平前）",
+                 RV.BOTH: "存對比（原始和處理後左右並排）"}
+        for v in RV.VIEWS:
+            m.add_command(label=names[v], command=lambda v=v: self.export_png(view=v))
+        return m
+
+    def _save_compare(self, path):
+        """原始和處理後左右並排（各自的色條），存成一張圖。"""
+        from matplotlib.figure import Figure
+        img = self.img
+        f = Figure(figsize=(10, 4.4), layout="constrained")
+        ext = (0, img.xreal, img.yreal, 0)
+        cmap = self.st.get("cmap", "afmhot")
+        for k, (z, title) in enumerate(((np.asarray(img.data, float), "原始（整平前）"),
+                                        (self.z, "處理後（" + " → ".join(self.log)[:60] + "）"))):
+            ax = f.add_subplot(1, 2, k + 1)
+            lo, hi = np.percentile(z, [1, 99.5])
+            im = ax.imshow(z, cmap=cmap, origin="upper", extent=ext, vmin=lo, vmax=hi, interpolation="nearest")
+            f.colorbar(im, ax=ax, label=f"高度 ({img.unit})", shrink=0.85)
+            ax.set_title(title, fontsize=9, loc="left")
+            ax.set_xlabel("x (µm)")
+            ax.set_ylabel("y (µm)")
+        f.suptitle(os.path.basename(img.path), fontsize=10)
+        f.savefig(path, dpi=200)
         return path
 
     # ---------------------------------------------------------------- v0.17 工具

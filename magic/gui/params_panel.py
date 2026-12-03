@@ -132,6 +132,9 @@ class ParamPanel(tk.Frame):
         del self._undo[:-100]
         self._redo.clear()
         self._last_key, self._last_t = key, now
+        cb = getattr(self, "on_push", None)          # 頁面記下「改參數」的順序（和改圖的復原排在一起）
+        if cb is not None:
+            cb()
 
     def _apply(self, snap):
         self._loading = True

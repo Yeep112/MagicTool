@@ -1,10 +1,11 @@
 """Raman 快速檢視：光譜疊圖（可平移、正規化、扣背景）。"""
 import numpy as np
 
+from ..core import rawview as RV
 from ..core.peaks import BASELINES, baseline
 from ..core.registry import P, Result, analysis
 from ..core.units import decimate, in_range
-from ._common import anchor_kw, parse_windows, prep, prep_params
+from ._common import anchor_kw, parse_windows, prep, prep_changed, prep_params, raw_xy
 
 
 @analysis("Raman", "光譜檢視", group="快速檢視", icon="∿", order=10,
@@ -18,10 +19,31 @@ from ._common import anchor_kw, parse_windows, prep, prep_params
                 tip="點圖例可以隱藏 / 顯示某一條；圖例可以拖曳移動"),
               P("offset", "固定平移量", 0.0, tip="「固定平移量」時每條曲線往上移多少（正規化後的單位）"),
               *prep_params(),
+              RV.param(False, "扣背景、正規化、平移、去宇宙射線、Si 校正、橡皮擦"),
           ],
-          help="一次看好幾條光譜。可以扣背景、正規化、平移疊圖。")
+          help="一次看好幾條光譜。可以扣背景、正規化、平移疊圖。勾「顯示原始」可以和原始檔的光譜上下對比。")
 def raman_spectrum(fig, items, p, data=None):
-    ax = fig.add_subplot()
+    changed = (p["baseline"] != BASELINES[0] or p["normalize"] != "不正規化" or p["stack"] != "疊在一起"
+               or any(prep_changed(it.data, p) for it in items))
+    v = RV.view(p) if changed else RV.CORRECTED        # 沒有任何修正：原始 = 修正後，只畫一張
+    if v == RV.CORRECTED:
+        ax_raw, ax = None, fig.add_subplot()
+    else:
+        ax_raw, ax = RV.panels(fig, p)
+    if ax_raw is not None:                             # 原始檔：沒有扣背景、正規化、平移、編修
+        for it in items:
+            x0, y0 = raw_xy(it.data)
+            m0 = in_range(x0, p["x_range"])
+            if m0.any():
+                xs0, ys0 = decimate(x0[m0], y0[m0])
+                ax_raw.plot(xs0, ys0, color=it.color, lw=1.0, label=it.label)
+        ax_raw.set_ylabel("Intensity（原始）")
+        if ax is None:
+            ax_raw.set_xlabel("Raman shift (cm$^{-1}$)")
+            if len(items) <= 15:
+                ax_raw.legend(fontsize=8)
+            return Result(text="原始檔的光譜（沒有扣背景、正規化、平移、編修）",
+                          warnings=[f"{it.label}：{n}" for it in items for n in it.data.notes])
     lines, warns = [], []
     shift, drawn, prev_top, span = 0.0, 0, 0.0, 1.0
     for k, it in enumerate(items):

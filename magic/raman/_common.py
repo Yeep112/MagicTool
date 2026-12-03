@@ -26,6 +26,16 @@ def prep_params():
     ]
 
 
+def raw_xy(ds):
+    """原始檔的光譜（沒有橡皮擦、去宇宙射線、Si 校正）。"""
+    return xy(getattr(ds, "raw", ds))
+
+
+def prep_changed(ds, p):
+    """前處理有改到資料嗎（編修、去宇宙射線、Si 校正）。"""
+    return bool(getattr(ds, "raw", None) is not None or p.get("despike") or p.get("si_cal"))
+
+
 def prep(ds, p):
     """讀光譜並做前處理。回傳 (x, y, notes)。"""
     x, y = xy(ds)

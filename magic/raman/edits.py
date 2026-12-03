@@ -143,6 +143,7 @@ def apply(ds, ed):
         notes.append(f"手動背景：{len(ed['anchors'])} 個錨點")
     out = Dataset(ds.path, ds.kind, df, header, notes)
     out.edits = copy.deepcopy(ed)
+    out.raw = getattr(ds, "raw", ds)                  # 原始檔（沒有編修）：「顯示原始」用
     return out
 
 

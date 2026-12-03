@@ -5,6 +5,7 @@ import numpy as np
 import pandas as pd
 
 from ..core import qd
+from ..core import rawview as RV
 from ..core.magnet import subtract_background
 from ..core.registry import P, Result, analysis
 from ..core.transition import pick_tc, transition
@@ -65,6 +66,7 @@ def _compute(items, p, progress):
               P("scale", "樣品乘上", 1.0, adv=True),
               P("bg_scale", "背景乘上", 1.0, adv=True, tip="背景基板比樣品的基板大或小時（例如面積比）"),
               P("find_tc", "扣完後找 Tc（M–T）", True),
+              RV.param(True, "扣基板背景"),
           ],
           compute=_compute,
           help="flake 放在 Si 基板上量 M–T / M–H 時，基板的抗磁 / 順磁背景常常比樣品大。另外量一片只有基板的"
@@ -74,18 +76,20 @@ def squid_bg(fig, items, p, data=None):
     rows = d["rows"]
     if not rows:
         return Result(text="沒有算出結果", warnings=d["warns"])
-    ax1 = fig.add_subplot(1, 2, 1)
-    ax2 = fig.add_subplot(1, 2, 2)
+    ax1, ax2 = RV.panels(fig, p, vertical=False, sharex=False)    # 左：原始與背景；右：扣完（看「顯示原始」）
     xl = "Temperature (K)" if p["axis"] == AXES[0] else "Magnetic Field (Oe)"
     lines, card, recs = [f"背景檔：{d['bg'].label}"], [], []
     for r in rows:
         it = r["item"]
         o = np.argsort(r["x"])
-        ax1.plot(r["x"][o], r["m"][o], "-", color=it.color, lw=1.2, label=f"{it.label}（原始）")
-        ax1.plot(r["x"][o], r["bg"][o], "--", color="#6b7280", lw=1.2, label="背景（內插）")
-        ax2.plot(r["x"][o], r["corr"][o], "-", color=it.color, lw=1.3, label=it.label)
+        if ax1 is not None:
+            ax1.plot(r["x"][o], r["m"][o], "-", color=it.color, lw=1.2, label=f"{it.label}（原始）")
+            ax1.plot(r["x"][o], r["bg"][o], "--", color="#6b7280", lw=1.2, label="背景（內插）")
+        if ax2 is not None:
+            ax2.plot(r["x"][o], r["corr"][o], "-", color=it.color, lw=1.3, label=it.label)
         if np.isfinite(r["tc"]):
-            ax2.axvline(r["tc"], color=it.color, ls=":", lw=1)
+            if ax2 is not None:
+                ax2.axvline(r["tc"], color=it.color, ls=":", lw=1)
             lines.append(f"{it.label}：扣完背景後 Tc（50%）= {r['tc']:.4g} K")
             if len(card) < 3:
                 card.append(("Tc（扣背景）", f"{r['tc']:.4g} K", it.label if len(rows) > 1 else "50%"))
@@ -93,13 +97,15 @@ def squid_bg(fig, items, p, data=None):
         lines.append(f"{it.label}：背景最大 / 扣完最大 ≈ {ratio:.3g} 倍")
         recs += [{"檔案": it.label, xl: x, "原始 (emu)": m, "背景 (emu)": b, "扣完 (emu)": c}
                  for x, m, b, c in zip(r["x"], r["m"], r["bg"], r["corr"])]
-    ax1.set_xlabel(xl)
-    ax1.set_ylabel("Moment (emu)")
-    ax1.set_title("原始與背景")
-    ax2.set_xlabel(xl)
-    ax2.set_ylabel("Moment − 背景 (emu)")
-    ax2.set_title("扣完背景")
-    for ax in (ax1, ax2):
+    if ax1 is not None:
+        ax1.set_xlabel(xl)
+        ax1.set_ylabel("Moment (emu)")
+        ax1.set_title("原始與背景")
+    if ax2 is not None:
+        ax2.set_xlabel(xl)
+        ax2.set_ylabel("Moment − 背景 (emu)")
+        ax2.set_title("扣完背景")
+    for ax in (a for a in (ax1, ax2) if a is not None):
         ax.axhline(0, color="#9ca3af", lw=0.7)
         if len(ax.lines) <= 12:
             qd.legend(ax, fontsize=8)

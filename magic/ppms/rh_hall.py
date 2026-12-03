@@ -3,6 +3,7 @@ import numpy as np
 import pandas as pd
 
 from ..core import qd
+from ..core import rawview as RV
 from ..core import transport as TR
 from ..core.columns import resolve
 from ..core.registry import P, Result, analysis
@@ -81,6 +82,7 @@ def _compute(items, p, progress):
               P("hall_win", "Hall 擬合範圍 |B| (T)", "", kind="range",
                 tip="用這個 |B| 範圍擬合 Rxy 的斜率；空白 = 全部（有反常 Hall 時取高場、已經飽和的那段）"),
               *TR.geometry_params(adv=False),
+              RV.param(True, "對稱化 / 反對稱化"),
           ],
           compute=_compute,
           help="R–H 來回掃的資料：Rxx 對稱化 [R(+B)+R(−B)]/2（去掉混進來的 Hall）、Rxy 反對稱化 [R(+B)−R(−B)]/2"
@@ -94,6 +96,14 @@ def ppms_rh(fig, items, p, data=None):
     ax2 = fig.add_subplot(1, 2, 2)
     warns, lines, recs, card = [], [], [], []
     multi = len(rows) > 1
+    view = RV.view(p)
+
+    def raw(ax, B, y, color, label):
+        """原始資料：對比時淡色點（滑鼠不提示），只看原始時實線。"""
+        if view == RV.BOTH:
+            ax.plot(B, y, ".", ms=1.5, color=color, alpha=0.25, gid="nohover")
+        elif view == RV.RAW:
+            ax.plot(B, y, ".-", ms=2, lw=0.8, color=color, label=label)
     for i, r in enumerate(rows):
         it = r["item"]
         warns += [f"{it.label}：{w}" if multi else w for w in r["warn"]]
@@ -104,9 +114,9 @@ def ppms_rh(fig, items, p, data=None):
         line = [f"{it.label}"]
         rec = {"檔案": it.label}
         if xx is not None:
-            ax1.plot(r["B_raw"], (xx["R"] - xx["r0"]) / xx["r0"] * 100, ".", ms=1.5, color=color, alpha=0.25,
-                     gid="nohover")
-            ax1.plot(xx["B"], xx["mr"], "-", color=color, lw=1.4, label=it.label if multi else "MR（對稱化）")
+            raw(ax1, r["B_raw"], (xx["R"] - xx["r0"]) / xx["r0"] * 100, color, f"{it.label}（原始）" if multi else "MR（原始）")
+            if view != RV.RAW:
+                ax1.plot(xx["B"], xx["mr"], "-", color=color, lw=1.4, label=it.label if multi else "MR（對稱化）")
             rs = r.get("r_sheet", np.nan)
             line.append(f"  Rxx(0) = {qd.fmt(xx['r0'])} Ω　MR(最大 |B| = {qd.fmt(np.max(np.abs(xx['B'])), 3)} T) = "
                         f"{qd.fmt(xx['mr'][np.argmax(np.abs(xx['B']))], 4)} %"
@@ -114,9 +124,10 @@ def ppms_rh(fig, items, p, data=None):
             rec.update({"Rxx(0) (Ω)": xx["r0"], "R□ (Ω/□)": rs,
                         "MR 最大 |B| (%)": float(xx["mr"][np.argmax(np.abs(xx["B"]))])})
         if xy is not None:
-            ax2.plot(r["B_raw"], xy["R"], ".", ms=1.5, color=color, alpha=0.25, gid="nohover")
-            ax2.plot(xy["B"], xy["anti"], "-", color=color, lw=1.4, label=it.label if multi else "Rxy（反對稱化）")
-            if np.isfinite(xy["slope"]):
+            raw(ax2, r["B_raw"], xy["R"], color, f"{it.label}（原始）" if multi else "Rxy（原始）")
+            if view != RV.RAW:
+                ax2.plot(xy["B"], xy["anti"], "-", color=color, lw=1.4, label=it.label if multi else "Rxy（反對稱化）")
+            if np.isfinite(xy["slope"]) and view != RV.RAW:
                 bb = np.array([np.min(xy["B"]), np.max(xy["B"])])
                 ax2.plot(bb, xy["slope"] * bb, "--", color=color, lw=0.9, gid="nohover")
             line.append(f"  Hall 斜率 R_H = {qd.fmt(xy['slope'])} Ω/T（{xy['npts']} 點）→ n = {qd.nice(xy['n2d'], 3)} cm⁻²"
@@ -144,4 +155,6 @@ def ppms_rh(fig, items, p, data=None):
               "單一載子模型：n = 1/(e·R_H)；有兩種載子時 n、μ 只是有效值。"]
     return Result(text="\n".join(lines), tables={"RH": pd.DataFrame(recs)}, summary={"rows": recs},
                   warnings=list(dict.fromkeys(w for w in warns if w)), card=card,
-                  hint="淡色點 = 原始資料；實線 = 對稱化 / 反對稱化後")
+                  hint={RV.BOTH: "淡色點 = 原始資料；實線 = 對稱化 / 反對稱化後",
+                        RV.CORRECTED: "對稱化 / 反對稱化後（勾「顯示原始」可以看原始資料）",
+                        RV.RAW: "原始資料（沒有對稱化）"}[view])

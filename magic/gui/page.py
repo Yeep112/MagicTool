@@ -106,7 +106,7 @@ class Page:
         bf = WrapRow(bottom, bg=T.CARD, padx=6)                    # 欄位窄的時候按鈕自動換行（不會被擠扁）
         bf.pack(side="bottom", fill="x", pady=(6, 0))
         bf.add(ttk.Button(bf, text="▶ 繪圖", style=f"{key}.Accent.TButton", command=self.plot))
-        bf.add(ttk.Button(bf, text="存圖", style=f"{key}.Ghost.TButton", command=self.save_figure))
+        self.save_btn = bf.add(ttk.Button(bf, text="存圖", style=f"{key}.Ghost.TButton", command=self.save_figure))
         bf.add(ttk.Button(bf, text="匯出結果", style=f"{key}.Ghost.TButton", command=self.export))
         self.repro_btn = bf.add(FH.attach(ttk.Button(bf, text="↻ 重現…", style=f"{key}.Ghost.TButton",
                                                      command=self.reproduce), "result_json"),
@@ -145,8 +145,8 @@ class Page:
         self.right.is_active = lambda: self.app.current is self    # 被蓋住的頁面：視窗大小改變時先不重新排版
         self.right.on_view_change_light = self.app.save_state_soon
         tools = self.right.tools
-        tools.get_ov = lambda: self.st.setdefault("fig", {}).setdefault(self.current.name if self.current else "", {})
-        tools.save = self.app.save_state_soon
+        tools.get_ov = lambda: self.st.setdefault("fig", {}).setdefault(self._ov_key(), {})
+        tools.save = self._fig_saved                          # 圖的改動（拖曳、隱藏、軸標籤…）：存檔，也可以 Ctrl+Z 復原
         tools.status = self.app.status
         self.right.redraw_request = self.redraw
         self.right.method_cb = self.copy_method
@@ -158,6 +158,11 @@ class Page:
             self.post_draw.append(self._draw_peak_labels)
             self.post_draw.append(self._map_roi_hook)
         self._wrap_job = None
+        self._view_now = "both"               # 這張圖畫的是原始 / 修正後 / 對比（core.rawview）
+        self._order, self._redo_order = [], []  # 復原的順序：("param", 參數面板) 或 ("fig", None)
+        self._fig_undo, self._fig_redo = [], []
+        self._fig_last = None
+        self.right.canvas.mpl_connect("button_press_event", self._fig_click)
         bottom.bind("<Configure>", lambda e: set_if_changed(self.p_help, wraplength=max(e.width - 10, 150)))
         if self.current:
             self._show_params(self.current)
@@ -198,6 +203,153 @@ class Page:
     def _draw_peak_labels(self, page, a, items, p, data, res):
         from ..raman import labels as L
         L.draw(self.right.fig, self.peak_label_defs())
+
+    # ================================================================== 圖上直接改：右鍵選單、雙擊標題
+    def _fig_click(self, event):
+        if self.right.picking or str(getattr(self.right.toolbar, "mode", "")):
+            return
+        if event.button == 3:
+            self.app.root.after(1, lambda: self.fig_menu(event))
+        elif event.button == 1 and getattr(event, "dblclick", False):
+            self.app.root.after(1, lambda: self.edit_title_at(event))
+
+    def fig_menu(self, event, popup=True):
+        """圖上按右鍵：顯示 / 隱藏原始、（Raman）在這裡加峰標註、刪除 / 改這個峰標註、復原。回傳選單。"""
+        from ..core import rawview as RV
+        old = getattr(self, "_fig_m", None)
+        if old is not None:
+            try:
+                old.destroy()
+            except tk.TclError:
+                pass
+        m = self._fig_m = tk.Menu(self.app.root, tearoff=0)
+        a = self.current
+        if a is not None and RV.has(a):
+            pv = self.panel().vars.get(RV.KEY)
+            if pv is not None:
+                on = bool(pv.get())
+                m.add_command(label="隱藏原始（只看修正後）" if on else "顯示原始（和修正後對比）",
+                              command=lambda: pv.set(not on))
+        if self.key == "Raman" and self.last is not None:
+            from ..raman import labels as L
+            ann = self.right.tools._text_at(event)
+            key = getattr(ann, "magic_key", "") or ""
+            if key.startswith("peak:"):
+                pid = key.split(":")[1]
+                d = next((x for x in self.peak_label_defs() if x["id"] == pid), None)
+                if d is not None:
+                    m.add_command(label=f"🗑 刪除峰標註「{d['text']}」", command=lambda: self.peak_delete(pid))
+                    m.add_command(label=f"✎ 改「{d['text']}」的文字…", command=lambda: self.peak_rename(pid))
+            ax = event.inaxes
+            if ax is not None and event.xdata is not None and L.is_raman_axes(ax):
+                x = L.snap_to_peak(ax, event.xdata)
+                m.add_command(label=f"＋ 在這裡加峰標註（≈ {x:.1f} cm⁻¹）", command=lambda: self.peak_add(x))
+                lo, hi = sorted(ax.get_xlim())
+                sub = tk.Menu(m, tearoff=0)
+                n = 0
+                for group, items in L.PRESETS:
+                    for text, px, fol in items:
+                        if lo <= px <= hi:
+                            sub.add_command(label=f"{text}　{px:g} cm⁻¹", command=lambda t=text, px=px, f=fol:
+                                            self.peak_add(px, t, f))
+                            n += 1
+                if n:
+                    m.add_cascade(label="＋ 加常見的峰", menu=sub)
+            m.add_command(label="🏷 峰標註（全部）…", command=self.open_peak_labels)
+        if m.index("end") is not None:
+            m.add_separator()
+        m.add_command(label="↶ 復原（Ctrl+Z）", command=self.undo)
+        m.add_command(label="↷ 重做（Ctrl+Y）", command=self.redo)
+        if self.last is not None:
+            m.add_command(label="存圖…", command=self.save_figure)
+        if popup:
+            try:
+                m.tk_popup(self.app.root.winfo_pointerx(), self.app.root.winfo_pointery())
+            finally:
+                m.grab_release()
+        return m
+
+    def peak_add(self, x, text=None, follow=None):
+        """在 x 加一個峰標註（所有 Raman 圖共用），可以 Ctrl+Z 復原。"""
+        from ..raman import labels as L
+        from .peak_labels import QUICK_COLORS
+        defs = self.peak_label_defs()
+        d = L.make(defs, text or f"峰 {x:.0f}", round(float(x), 1), follow, QUICK_COLORS[len(defs) % len(QUICK_COLORS)])
+        defs.append(d)
+        self._labels_changed(f"已加峰標註「{d['text']}」（{d['x']:g} cm⁻¹）：右鍵可以刪除或改文字，Ctrl+Z 復原")
+        return d
+
+    def peak_delete(self, pid):
+        defs = self.peak_label_defs()
+        i = next((k for k, d in enumerate(defs) if d["id"] == pid), None)
+        if i is None:
+            return None
+        gone = defs.pop(i)
+        self._labels_changed(f"已刪除峰標註「{gone['text']}」（Ctrl+Z 復原）")
+        return gone
+
+    def peak_rename(self, pid, text=None):
+        d = next((x for x in self.peak_label_defs() if x["id"] == pid), None)
+        if d is None:
+            return None
+        if text is None:
+            from tkinter import simpledialog
+            text = simpledialog.askstring("改峰標註", "標註的文字（下面的峰位數值會自動加上）：", initialvalue=d["text"],
+                                          parent=self.app.root)
+            if text is None:
+                return None
+        d["text"] = text
+        self._labels_changed(f"峰標註改成「{text}」（Ctrl+Z 復原）")
+        return d
+
+    def _labels_changed(self, msg):
+        self.app.save_state_soon()
+        self.redraw()                                  # 會記一筆復原
+        win = getattr(self, "_labels_win", None)
+        if win is not None and win.winfo_exists():
+            win.refresh_tree()
+        self.app.status(msg, "ok")
+
+    def edit_title_at(self, event, text=None):
+        """雙擊圖的標題（或某一張圖的標題）→ 改文字（空白 = 自動，「-」= 不顯示）。回傳改了哪一個。"""
+        from .fig_tools import TITLE_SCOPES, label_axes
+        fig = self.right.fig
+        target = None
+        st = getattr(fig, "_suptitle", None)
+        try:
+            if st is not None and st.get_visible() and st.get_text() and st.get_window_extent().contains(event.x, event.y):
+                target = ("sup", None, st.get_text())
+            else:
+                for idx, ax in enumerate(label_axes(fig)):
+                    for t in (ax.title, getattr(ax, "_left_title", None), getattr(ax, "_right_title", None)):
+                        if t is not None and t.get_text() and t.get_window_extent().contains(event.x, event.y):
+                            target = ("ax", idx, t.get_text())
+                            break
+                    if target:
+                        break
+        except Exception:
+            return None
+        if target is None:
+            return None
+        if text is None:
+            from tkinter import simpledialog
+            text = simpledialog.askstring("改標題", "標題（空白 = 自動，「-」= 不顯示）：", initialvalue=target[2],
+                                          parent=self.app.root)
+            if text is None:
+                return None
+        if target[0] == "sup":
+            self.title_set(TITLE_SCOPES[0], text.strip())
+        else:
+            ov = self.right.tools.get_ov()
+            d = ov.setdefault("axes", {}).setdefault(str(target[1]), {})
+            if text.strip():
+                d["title"] = text.strip()
+            else:
+                d.pop("title", None)
+        self.right.tools.save()
+        self.redraw()
+        self.app.status("標題已修改（Ctrl+Z 復原；空白 = 自動）", "ok")
+        return target[0]
 
     MAP_NAME = "Raman mapping（分布圖）"
 
@@ -251,6 +403,7 @@ class Page:
                                adv_open=bool(self.st.get("adv_open", False)),
                                on_adv=lambda v: self.remember(adv_open=bool(v)))
             panel.grid(row=0, column=0, sticky="nsew")
+            panel.on_push = lambda pn=panel: self._pushed(("param", pn))
             if self._columns:
                 panel.set_columns(self._columns)
             self.param_panels[a.name] = panel
@@ -422,6 +575,8 @@ class Page:
 
     def _draw(self, a, items, p, data, seconds=0.0):
         t0 = time.perf_counter()
+        from ..core import rawview as RV
+        self._view_now = RV.view(p) if RV.has(a) else RV.BOTH      # 原始 / 修正後 / 對比：圖的設定分開記
         self.right.begin()
         try:
             res = a.func(self.right.fig, items, p, data)
@@ -450,10 +605,19 @@ class Page:
         self.right.set_text(res.text, list(res.warnings) + notes)
         self.right.set_card(getattr(res, "card", None))
         self.last = dict(analysis=a, items=items, params=p, result=res, data=data)
+        if self._fig_last is None:                        # 復原的起點：第一次畫好的樣子
+            self._fig_last = self._fig_snapshot()
         self.app.status(f"{a.name}：完成（計算 {seconds:.2f} 秒、繪圖 {draw_t:.2f} 秒）", "ok")
         self.app.timings.append((self.key, a.name, seconds, draw_t))
 
     # ================================================================== 圖標題
+    def _ov_key(self):
+        """圖的設定（圖例位置、隱藏的線、拖過的標註、軸標籤）記在哪：對比 = 功能名稱；只看修正後 / 原始另外記
+        （圖的張數不一樣，第幾張圖的設定不能混用）。"""
+        name = self.current.name if self.current else ""
+        v = getattr(self, "_view_now", "both")
+        return name if v == "both" else f"{name}｜{v}"
+
     def _ov(self):
         return self.st.setdefault("fig", {}).setdefault(self.current.name if self.current else "", {})
 
@@ -529,6 +693,7 @@ class Page:
 
     def redraw(self):
         """用上一次算好的結果重畫（改了標註、圖例、標題時用，不重新計算）。"""
+        self.fig_commit()
         last = self.last
         if last is None or last["analysis"] is not self.current:
             self.right.restyle()
@@ -563,32 +728,84 @@ class Page:
         d = output_root(self.app.settings) / self.key
         return d
 
-    def save_figure(self):
+    def save_figure(self, view=None, path=None):
+        """存圖。會修改原始資料的分析（有「顯示原始」）先選要存修正後、原始還是對比；檔名在存檔視窗裡可以改。"""
         if self.last is None:
             self.app.status("還沒有圖可以存", "warn")
-            return
+            return None
+        from ..core import rawview as RV
+        a = self.last["analysis"]
+        if view is None and path is None and RV.has(a):
+            m = self._save_menu()
+            b = getattr(self, "save_btn", None)
+            try:
+                if b is not None:
+                    m.tk_popup(b.winfo_rootx(), b.winfo_rooty() + b.winfo_height())
+                else:
+                    m.tk_popup(self.app.root.winfo_pointerx(), self.app.root.winfo_pointery())
+            finally:
+                m.grab_release()
+            return None
+        return self._save_figure(view, path)
+
+    def _save_menu(self):
+        """「存圖」的選單：修正後 / 原始 / 對比（自我測試直接看內容：Windows 的 tk_popup 會停住等人按）。"""
+        from ..core import rawview as RV
+        old = getattr(self, "_save_m", None)
+        if old is not None:
+            try:
+                old.destroy()
+            except tk.TclError:
+                pass
+        m = self._save_m = tk.Menu(self.app.root, tearoff=0)
+        now = self._view_now
+        for v in RV.VIEWS:
+            m.add_command(label=RV.SAVE_LABELS[v] + ("　（現在畫的）" if v == now else ""),
+                          command=lambda v=v: self._save_figure(v))
+        return m
+
+    def _save_figure(self, view=None, path=None):
+        from ..core import rawview as RV
         from ..core.records import safe_name
-        d = self._out_dir()
-        d.mkdir(parents=True, exist_ok=True)
+        last = self.last
+        if last is None:
+            return None
+        a = last["analysis"]
+        has = RV.has(a)
+        cur = self._view_now
+        view = view if (has and view in RV.VIEWS) else cur
         fmt = self.app.settings.get("fig_format", "png")
-        fp = filedialog.asksaveasfilename(parent=self.app.root, title="存圖", initialdir=str(d),
-                                          initialfile=f"{safe_name(self.figure_title() or self.current.name)}.{fmt}",
-                                          defaultextension=f".{fmt}",
-                                          filetypes=[("PNG", "*.png"), ("JPG", "*.jpg"), ("PDF", "*.pdf"),
-                                                     ("SVG", "*.svg")])
+        fp = path
+        if fp is None:
+            d = self._out_dir()
+            d.mkdir(parents=True, exist_ok=True)
+            base = safe_name(self.figure_title() or self.current.name) + (RV.suffix(view) if has else "")
+            fp = filedialog.asksaveasfilename(parent=self.app.root, title="存圖（檔名可以直接改）", initialdir=str(d),
+                                              initialfile=f"{base}.{fmt}", defaultextension=f".{fmt}",
+                                              filetypes=[("PNG", "*.png"), ("JPG", "*.jpg"), ("PDF", "*.pdf"),
+                                                         ("SVG", "*.svg")])
         if not fp:
-            return
+            return None
         from .. import __version__
         from ..core import method as MT
-        last = self.last
-        md = MT.figure_metadata(self.key, last["analysis"].name, self._param_texts(last), __version__,
+        md = MT.figure_metadata(self.key, a.name, self._param_texts(last), __version__,
                                 [it.path for it in last["items"]] if self.inst.source == "files" else [],
                                 os.path.splitext(fp)[1])
         jm = self.right.journal()
         kw = {"dpi": max(600, int(self.app.settings.get("dpi", 200)))} if jm else \
             {"dpi": int(self.app.settings.get("dpi", 200)), "bbox_inches": "tight"}   # 期刊尺寸：不裁切，大小剛好
-        self.right.fig.savefig(fp, **kw, **({"metadata": md} if md else {}))
-        self.app.status(f"已存圖：{fp}", "ok", open_path=os.path.dirname(fp))
+        swap = has and view != cur
+        if swap:                                         # 要存的不是現在畫的那種：換過去畫一次、存、再畫回來
+            self._draw(a, last["items"], {**last["params"], "_view": view}, last.get("data"))
+        try:
+            self.right.fig.savefig(fp, **kw, **({"metadata": md} if md else {}))
+        finally:
+            if swap and self.last is not None:
+                p0 = {k: v for k, v in last["params"].items() if k != "_view"}
+                self._draw(a, last["items"], p0, last.get("data"))
+        what = f"（{RV.NAMES[view]}）" if has else ""
+        self.app.status(f"已存圖{what}：{fp}", "ok", open_path=os.path.dirname(fp))
+        return fp
 
     def export(self):
         if self.last is None:
@@ -658,14 +875,94 @@ class Page:
         self.app.status("已複製處理方法（英文一段可以直接貼進論文；下面附參數、檔案、版本）", "ok")
         return txt
 
-    # ================================================================== 復原
+    # ================================================================== 復原（參數 + 圖的改動，照順序）
+    def _pushed(self, entry, redo_clear=True):
+        self._order.append(entry)
+        del self._order[:-200]
+        if redo_clear:
+            self._redo_order.clear()
+            self._fig_redo.clear()
+
+    def _fig_snapshot(self):
+        import copy
+
+        def clean(v):                                 # 空的設定（只是切換過畫法、還沒改任何東西）不算改動
+            if isinstance(v, dict):
+                out = {k: clean(x) for k, x in v.items()}
+                return {k: x for k, x in out.items() if x not in ({}, [], None, "")}
+            return copy.deepcopy(v)
+        snap = {"fig": clean(self.st.get("fig", {})), "title": self.st.get("fig_title", "")}
+        if self.key == "Raman":
+            snap["labels"] = copy.deepcopy(self.app.state.get("raman_labels"))
+        return snap
+
+    def fig_commit(self):
+        """圖的改動（峰標註、拖曳、隱藏、軸標籤、標題）做完時呼叫：和上一次不一樣就記一筆，可以 Ctrl+Z 復原。"""
+        snap = self._fig_snapshot()
+        if self._fig_last is None:
+            self._fig_last = snap
+            return False
+        if snap == self._fig_last:
+            return False
+        self._fig_undo.append(self._fig_last)
+        del self._fig_undo[:-100]
+        self._fig_last = snap
+        self._pushed(("fig", None))
+        return True
+
+    def _fig_saved(self):
+        self.fig_commit()
+        self.app.save_state_soon()
+
+    def _fig_restore(self, snap):
+        import copy
+        self.st["fig"] = copy.deepcopy(snap["fig"])
+        if snap.get("title"):
+            self.st["fig_title"] = snap["title"]
+        else:
+            self.st.pop("fig_title", None)
+        if "labels" in snap and snap["labels"] is not None:
+            self.app.state["raman_labels"] = copy.deepcopy(snap["labels"])
+        self._fig_last = self._fig_snapshot()
+        self.app.save_state_soon()
+        last = self.last
+        if last is not None and last["analysis"] is self.current:
+            self._draw(last["analysis"], last["items"], last["params"], last.get("data"))
+        else:
+            self.right.restyle()
+        win = getattr(self, "_labels_win", None)
+        if win is not None and win.winfo_exists():
+            win.refresh_tree()
+
     def undo(self, redo=False):
+        """Ctrl+Z / Ctrl+Y：最近的一次改動（參數、或圖上的改動：峰標註、拖曳、隱藏、標題）。"""
         if not self.current:
             return False
+        self.fig_commit()                       # 還沒記下來的圖的改動先記
+        src, dst = (self._redo_order, self._order) if redo else (self._order, self._redo_order)
+        while src:
+            kind, ref = src.pop()
+            if kind == "fig":
+                a, b = (self._fig_redo, self._fig_undo) if redo else (self._fig_undo, self._fig_redo)
+                if not a:
+                    continue
+                b.append(self._fig_snapshot())
+                self._fig_restore(a.pop())
+                dst.append((kind, ref))
+                self.app.status(f"{'↷ 重做' if redo else '↶ 復原'}：圖的改動（峰標註、位置、隱藏、標題）", "ok")
+                return True
+            if ref is self.panel():
+                changed = ref.redo() if redo else ref.undo()
+                if changed is None:
+                    continue
+                dst.append((kind, ref))
+                what = "、".join(f"「{x}」" for x in changed[:3]) + ("…" if len(changed) > 3 else "")
+                self.app.status(f"{'↷ 重做' if redo else '↶ 復原'}：{what or '參數'}", "ok")
+                return True
         panel = self.panel()
         changed = panel.redo() if redo else panel.undo()
         if changed is None:
-            self.app.status("沒有可以重做的參數" if redo else "沒有可以復原的參數", "warn")
+            self.app.status("沒有可以重做的" if redo else "沒有可以復原的", "warn")
             return False
         what = "、".join(f"「{x}」" for x in changed[:3]) + ("…" if len(changed) > 3 else "")
         self.app.status(f"{'↷ 重做' if redo else '↶ 復原'}：{what or '參數'}", "ok")

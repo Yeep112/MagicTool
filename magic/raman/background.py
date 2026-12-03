@@ -2,10 +2,11 @@
 import numpy as np
 import pandas as pd
 
+from ..core import rawview as RV
 from ..core.peaks import BASELINES, MANUAL, baseline
 from ..core.registry import P, Result, analysis
 from ..core.units import decimate, in_range
-from ._common import anchor_kw, parse_windows, prep, prep_params
+from ._common import anchor_kw, parse_windows, prep, prep_changed, prep_params, raw_xy
 
 
 def _compute(items, p, progress):
@@ -36,9 +37,9 @@ def _compute(items, p, progress):
               P("exclude", "有峰的範圍（不用來擬合背景）", "1320-1400, 1540-1630, 2620-2780"),
               P("lam", "ALS 平滑度 λ", 1e5, tip="越大越平滑（10⁴–10⁷）"),
               P("p", "ALS 不對稱 p", 0.01, tip="越小越貼近底部（0.001–0.05）"),
-              P("show_fit", "顯示扣除前（原始 + 背景擬合）", True,
-                tip="取消勾選 = 只畫扣背景後的光譜（一張大圖）；要檢查背景貼不貼合時再打開"),
-              P("compare", "同時畫出其他方法", True, tip="扣除前那張圖裡，也畫出其他背景方法（比較用）"),
+              RV.param(True, tip="打開 = 上面畫原始光譜和背景擬合、下面畫扣背景後；關掉 = 只畫扣背景後的光譜（一張大圖）。"
+                                 "存圖時可以另外選存原始、修正後或對比"),
+              P("compare", "同時畫出其他方法", True, tip="原始那張圖裡，也畫出其他背景方法（比較用）"),
               *prep_params(),
               P("x_range", "顯示範圍 (cm⁻¹)", "", kind="range"),
           ],
@@ -49,12 +50,7 @@ def raman_background(fig, items, p, data=None):
     rows = data or []
     if not rows:
         return Result(text="沒有資料")
-    show_fit = bool(p.get("show_fit", True))
-    if show_fit:                                         # 上：原始 + 背景擬合；下：扣背景後
-        ax1 = fig.add_subplot(2, 1, 1)
-        ax2 = fig.add_subplot(2, 1, 2, sharex=ax1)
-    else:                                                # 只要扣背景後的光譜：一張大圖
-        ax1, ax2 = None, fig.add_subplot(1, 1, 1)
+    ax1, ax2 = RV.panels(fig, p)                         # 上：原始 + 背景擬合；下：扣背景後（看「顯示原始」與存圖的選擇）
     tables, lines, warns = {}, [], []
     style = {BASELINES[1]: "#e4572e", BASELINES[2]: "#17a398", BASELINES[3]: "#7c3aed", MANUAL: "#f2a541"}
     for k, r in enumerate(rows):
@@ -62,6 +58,11 @@ def raman_background(fig, items, p, data=None):
         m = in_range(x, p["x_range"])
         xs, ys = decimate(x[m], y[m])
         if ax1 is not None:
+            if len(rows) == 1 and prep_changed(r["item"].data, p):    # 有編修 / 前處理：原始檔淡淡地畫在後面
+                x0, y0 = raw_xy(r["item"].data)
+                m0 = in_range(x0, p["x_range"])
+                xs0, ys0 = decimate(x0[m0], y0[m0])
+                ax1.plot(xs0, ys0, color="#cbd5e1", lw=1.6, label="原始檔（編修前）", zorder=1)
             ax1.plot(xs, ys, color=r["item"].color, lw=1, label=r["item"].label if len(rows) > 1 else "原始")
         for mth, bg in r["bgs"].items():
             if mth.endswith("（失敗）"):
@@ -73,7 +74,8 @@ def raman_background(fig, items, p, data=None):
         bg = r["bgs"][p["method"]]
         corr = y - bg
         xs, cs = decimate(x[m], corr[m])
-        ax2.plot(xs, cs, color=r["item"].color, lw=1.1, label=r["item"].label)
+        if ax2 is not None:
+            ax2.plot(xs, cs, color=r["item"].color, lw=1.1, label=r["item"].label)
         tables[f"corrected_{r['item'].label}"] = pd.DataFrame(
             {"Raman shift (cm-1)": x, "Intensity raw": y, "Baseline": bg, "Intensity corrected": corr})
         neg = float(np.mean(corr < -3 * np.std(np.diff(y)) / np.sqrt(2)))
@@ -83,12 +85,15 @@ def raman_background(fig, items, p, data=None):
     if ax1 is not None:
         ax1.set_ylabel("Intensity")
         ax1.legend(fontsize=8)
+        if ax2 is None:
+            ax1.set_xlabel("Raman shift (cm$^{-1}$)")
     else:
-        lines.append("（扣除前的圖收起來了：勾「顯示扣除前」可以看原始光譜和背景擬合）")
-    ax2.axhline(0, color="#9ca3af", lw=0.8)
-    ax2.set_xlabel("Raman shift (cm$^{-1}$)")
-    ax2.set_ylabel(f"扣背景後（{p['method']}）")
-    if len(rows) <= 12:
-        ax2.legend(fontsize=8)
+        lines.append("（原始的圖收起來了：勾「顯示原始（修正前）」可以看原始光譜和背景擬合）")
+    if ax2 is not None:
+        ax2.axhline(0, color="#9ca3af", lw=0.8)
+        ax2.set_xlabel("Raman shift (cm$^{-1}$)")
+        ax2.set_ylabel(f"扣背景後（{p['method']}）")
+        if len(rows) <= 12:
+            ax2.legend(fontsize=8)
     lines.append("\n低於 0 的點很多：背景太高（多項式階數太高、或排除範圍沒有蓋到峰）")
     return Result(text="\n".join(lines), tables=tables, warnings=warns)

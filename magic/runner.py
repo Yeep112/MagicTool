@@ -55,7 +55,10 @@ def parse_params(analysis, overrides=None):
             p[q.key] = tuple(raw)
         else:
             p[q.key] = q.parse(raw)
-    unknown = set(overrides) - {q.key for q in analysis.params}
+    for k, v in overrides.items():                  # 「_」開頭 = 畫法的選擇（例如 _view：存原始 / 修正後 / 對比），不是參數
+        if str(k).startswith("_"):
+            p[k] = v
+    unknown = {k for k in overrides if not str(k).startswith("_")} - {q.key for q in analysis.params}
     if unknown:
         raise KeyError(f"「{analysis.name}」沒有參數 {sorted(unknown)}；可用：{[q.key for q in analysis.params]}")
     return p

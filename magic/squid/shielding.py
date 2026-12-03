@@ -3,6 +3,7 @@ import numpy as np
 import pandas as pd
 
 from ..core import qd
+from ..core import rawview as RV
 from ..core.magnet import SHAPES, demag_factor, header_mass_mg, sc_fraction
 from ..core.registry import P, Result, analysis
 
@@ -68,6 +69,7 @@ def _compute(items, p, progress):
               P("vol_mm3", "體積 (mm³)（不是長方體時）", None, kind="optfloat", adv=True),
               P("mass_mg", "質量 (mg)", None, kind="optfloat", adv=True, tip="空白 = 讀檔頭；配合密度算體積"),
               P("density", "密度 (g/cm³)", None, kind="optfloat", adv=True),
+              RV.param(True, "退磁修正 (1 − N)"),
           ],
           compute=_compute,
           help="最低溫的磁矩換成體積磁化率 χ_v = M/(V·H)，完全抗磁 = −1/4π；修正退磁因子 N 後"
@@ -78,6 +80,7 @@ def squid_shielding(fig, items, p, data=None):
     rows = d["rows"]
     ax1 = fig.add_subplot(1, 2, 1)
     ax2 = fig.add_subplot(1, 2, 2)
+    view = RV.view(p) if np.isfinite(d.get("N", np.nan)) and d.get("N") else RV.CORRECTED   # N = 0：原始 = 修正後
     lines = [f"退磁因子 N = {d['N']:.4g}（{p['shape'].split('（')[0]}）" if np.isfinite(d.get("N", np.nan))
              else "退磁因子：資料不夠"]
     card, recs, names, vals = [], [], [], []
@@ -88,9 +91,13 @@ def squid_shielding(fig, items, p, data=None):
             col = f"C{i % 10}" if len(rows) == 1 else it.color
             o = np.argsort(s["T"])
             if V and np.isfinite(s["H"]) and s["H"]:
-                y = -4 * np.pi * s["M"][o] / (V * s["H"]) * (1 - d["N"])
-                ax1.plot(s["T"][o], y * 100, "-", color=col, lw=1.2, label=f"{it.label}｜{qd.seg_short(s['name'])}"
-                         if len(rows) > 1 else s["name"])
+                y0 = -4 * np.pi * s["M"][o] / (V * s["H"])                 # 沒有退磁修正
+                lab = f"{it.label}｜{qd.seg_short(s['name'])}" if len(rows) > 1 else s["name"]
+                if view != RV.CORRECTED:
+                    ax1.plot(s["T"][o], y0 * 100, "--" if view == RV.BOTH else "-", color=col,
+                             lw=1.0, alpha=0.45 if view == RV.BOTH else 1.0, label=f"{lab}（沒有退磁修正）")
+                if view != RV.RAW:
+                    ax1.plot(s["T"][o], y0 * (1 - d["N"]) * 100, "-", color=col, lw=1.2, label=lab)
             lines.append(f"{it.label}｜{s['name']}：最低溫 {qd.fmt(s['t0'])} K 的 M = {qd.fmt(s['m0'])} emu、H = "
                          f"{qd.fmt(s['H'])} Oe → 分率 {qd.fmt(s['f'] * 100, 4)} %")
             recs.append({"檔案": it.label, "段落": s["name"], "T (K)": s["t0"], "M (emu)": s["m0"], "H (Oe)": s["H"],
@@ -102,7 +109,7 @@ def squid_shielding(fig, items, p, data=None):
                 card.append((f"分率 {tag}", f"{s['f'] * 100:.3g} %", "ZFC = 屏蔽" if tag == "ZFC" else ""))
     ax1.axhline(100, color="#9ca3af", ls="--", lw=0.8)
     ax1.set_xlabel("Temperature (K)")
-    ax1.set_ylabel("−4πχ_v(1 − N)（%）")
+    ax1.set_ylabel("−4πχ_v（%，沒有退磁修正）" if view == RV.RAW else "−4πχ_v(1 − N)（%）")
     ax1.set_title("體積分率（100% = 完全抗磁）")
     if ax1.lines and len(ax1.lines) <= 10:
         qd.legend(ax1, fontsize=8)

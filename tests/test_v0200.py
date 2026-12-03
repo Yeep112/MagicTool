@@ -150,7 +150,7 @@ def test_etching_buttons_never_icon_only():
 
 
 def test_raman_background_hide_fit_panel(tmp_path):
-    """背景扣除：「顯示扣除前」取消 → 只有一張扣背景後的圖；打開 → 兩張（上面有原始和背景擬合）。匯出的表格都一樣。"""
+    """背景扣除：「顯示原始」取消 → 只有一張扣背景後的圖；打開 → 兩張（上面有原始和背景擬合）。匯出的表格都一樣。"""
     import matplotlib
     matplotlib.use("Agg")
     from matplotlib.backends.backend_agg import FigureCanvasAgg
@@ -163,7 +163,7 @@ def test_raman_background_hide_fit_panel(tmp_path):
     for show in (True, False):
         fig = Figure(figsize=(10, 6))
         FigureCanvasAgg(fig)
-        _, res = runner.run("Raman", "背景扣除", [path], fig=fig, show_fit=show)
+        _, res = runner.run("Raman", "背景扣除", [path], fig=fig, show_raw=show)
         out[show] = (fig, res)
     fig_on, res_on = out[True]
     fig_off, res_off = out[False]

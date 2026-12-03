@@ -1370,6 +1370,7 @@ def run_gui(rep, timeout=90):
         _gui_v0180(app, root, pump)
         _gui_v0190(app, root, pump)
         _gui_v0200(app, root, pump)
+        _gui_rawview(app, root, pump)
         _gui_warm(app, root, pump)
         _gui_hidpi(app, root, pump)
         _gui_cjk_wrap(app, root, pump)
@@ -4226,7 +4227,7 @@ def _gui_v0200(app, root, pump):
     last2 = dict(app.state.get("etch_last2", {}))          # 後面的測試開精靈要回到測試片
     last2["sample_kind"] = "test"
     app.state["etch_last2"] = last2
-    # Raman 背景扣除：取消「顯示扣除前」→ 只剩扣背景後的一張圖；再打開 → 兩張
+    # Raman 背景扣除：取消「顯示原始」→ 只剩扣背景後的一張圖；再打開 → 兩張
     app.segment.select("Raman")
     _upd(root)
     rp = app.pages["Raman"]
@@ -4237,14 +4238,149 @@ def _gui_v0200(app, root, pump):
     rp.data.tree.selection_set(pick[:1])
     for show, n_ax in ((False, 1), (True, 2)):
         pump(lambda: rp.busy is None, 15)
-        rp.panel().vars["show_fit"].set(show)
+        rp.panel().vars["show_raw"].set(show)
         g0 = rp.gen
         rp.plot()
         assert pump(lambda: rp.gen > g0 and rp.busy is None and rp.last is not None, 30), "背景扣除沒有畫完"
         _upd(root)
         axes = [a for a in rp.right.fig.axes if a.get_visible() and a.get_xlabel() + a.get_ylabel()]
-        assert len(axes) == n_ax, f"背景扣除「顯示扣除前」= {show}：應該 {n_ax} 張圖，實際 {len(axes)}"
-        _LAYOUT_EXTRA.extend(_layout_audit(rp.mid, f"Raman 背景扣除（顯示扣除前 = {show}）"))
+        assert len(axes) == n_ax, f"背景扣除「顯示原始」= {show}：應該 {n_ax} 張圖，實際 {len(axes)}"
+        _LAYOUT_EXTRA.extend(_layout_audit(rp.mid, f"Raman 背景扣除（顯示原始 = {show}）"))
+
+
+def _gui_rawview(app, root, pump):
+    """原始 / 修正後：顯示原始開關、存圖選修正後 / 原始 / 對比；圖上按右鍵加 / 刪峰標註、雙擊改標題，Ctrl+Z / Ctrl+Y 照順序復原；
+    AFM 看原始（整平前）、存對比。"""
+    from PIL import Image
+    from .core import rawview as RV
+    from .gui import page as PG
+    tmp = tempfile.mkdtemp(prefix="magic_raw_")
+    app.segment.select("Raman")
+    _upd(root)
+    rp = app.pages["Raman"]
+    rp.features.select("石墨烯 G / 2D 峰")
+    _upd(root)
+    pick = [i for i in rp.data.tree.get_children() if "multilayer" in rp.data.tree.set(i, "name").lower()]
+    assert pick, "Raman 範例資料裡找不到 multilayer"
+    rp.data.tree.selection_set(pick[:1])
+    panel = rp.panel()
+
+    def replot():
+        pump(lambda: rp.busy is None, 15)
+        g0 = rp.gen
+        rp.plot()
+        assert pump(lambda: rp.gen > g0 and rp.busy is None and rp.last is not None, 30), "G / 2D 沒有畫完"
+        _upd(root)
+
+    def axes():
+        return [a for a in rp.right.fig.axes if a.get_visible() and (a.get_xlabel() or a.get_ylabel())]
+    panel.vars["show_raw"].set(True)
+    replot()
+    assert len(axes()) == 2 and rp._view_now == RV.BOTH
+    panel.vars["show_raw"].set(False)
+    replot()
+    assert len(axes()) == 1 and rp._view_now == RV.CORRECTED and "扣背景後" in axes()[0].get_ylabel()
+    _LAYOUT_EXTRA.extend(_layout_audit(rp.mid, "Raman G / 2D（只看修正後）"))
+    # 存圖：三種
+    m = rp._save_menu()
+    labels = [m.entrycget(i, "label") for i in range(m.index("end") + 1)]
+    m.destroy()
+    assert len(labels) == 3 and labels[0].startswith("存修正後") and "現在畫的" in labels[0], labels
+    sizes = {}
+    for v in RV.VIEWS:
+        fp = rp._save_figure(v, os.path.join(tmp, f"g2d_{v}.png"))
+        assert fp and os.path.getsize(fp) > 2000, f"存圖（{v}）沒有存出來"
+        sizes[v] = Image.open(fp).size
+        assert rp._view_now == RV.CORRECTED and len(axes()) == 1, "存完要畫回原本的樣子（只看修正後）"
+    assert sizes[RV.BOTH][1] > sizes[RV.CORRECTED][1] * 1.1 or sizes[RV.BOTH] != sizes[RV.CORRECTED], sizes
+    saved = PG.filedialog.asksaveasfilename
+    seen = {}
+    PG.filedialog.asksaveasfilename = lambda *a, **k: (seen.update(k), os.path.join(tmp, "named.png"))[1]
+    try:
+        assert rp._save_figure(RV.RAW) and os.path.exists(os.path.join(tmp, "named.png"))
+    finally:
+        PG.filedialog.asksaveasfilename = saved
+    assert seen.get("initialfile", "").endswith("_原始.png"), seen.get("initialfile")
+    # 右鍵：在 2D 峰加一個標註 → Ctrl+Z → Ctrl+Y；刪掉 → Ctrl+Z
+    ax = axes()[0]
+    defs0 = [d["id"] for d in rp.peak_label_defs()]
+    x0 = 2350.0
+    px, py = ax.transData.transform((x0, sum(ax.get_ylim()) / 2))
+    ev = _Ev(px, py, 3)
+    ev.inaxes, ev.xdata, ev.ydata = ax, x0, sum(ax.get_ylim()) / 2
+    m = rp.fig_menu(ev, popup=False)
+    items = [m.entrycget(i, "label") if m.type(i) in ("command", "cascade") else "" for i in range(m.index("end") + 1)]
+    k = next((i for i, t in enumerate(items) if "在這裡加峰標註" in t), None)
+    assert k is not None, items
+    assert any("隱藏原始" in t or "顯示原始" in t for t in items), items
+    m.invoke(k)
+    _upd(root)
+    new = [d for d in rp.peak_label_defs() if d["id"] not in defs0]
+    assert len(new) == 1, "右鍵「在這裡加峰標註」沒有加上去"
+    nid = new[0]["id"]
+    _upd(root)
+    anns = [t for t in rp.right.tools.texts() if t.magic_key.startswith(f"peak:{nid}:")]
+    assert anns, "新加的峰標註沒有畫在圖上"
+    assert rp.undo() and nid not in [d["id"] for d in rp.peak_label_defs()], "Ctrl+Z 沒有拿掉剛加的峰標註"
+    assert rp.redo() and nid in [d["id"] for d in rp.peak_label_defs()], "Ctrl+Y 沒有放回峰標註"
+    _upd(root)
+    ann = next(t for t in rp.right.tools.texts() if t.magic_key.startswith(f"peak:{nid}:"))
+    bb = ann.get_window_extent()
+    ev = _Ev((bb.x0 + bb.x1) / 2, (bb.y0 + bb.y1) / 2, 3)
+    ev.inaxes = ann.axes
+    m = rp.fig_menu(ev, popup=False)
+    items = [m.entrycget(i, "label") if m.type(i) in ("command", "cascade") else "" for i in range(m.index("end") + 1)]
+    k = next((i for i, t in enumerate(items) if "刪除峰標註" in t), None)
+    assert k is not None, items
+    m.invoke(k)
+    _upd(root)
+    assert nid not in [d["id"] for d in rp.peak_label_defs()], "右鍵「刪除峰標註」沒有刪掉"
+    rp.peak_rename(rp.peak_label_defs()[0]["id"], "G 峰")
+    assert rp.peak_label_defs()[0]["text"] == "G 峰"
+    assert rp.undo() and rp.peak_label_defs()[0]["text"] != "G 峰", "改峰標註文字也要能復原"
+    assert rp.undo() and nid in [d["id"] for d in rp.peak_label_defs()], "Ctrl+Z 沒有放回刪掉的峰標註"
+    rp.peak_delete(nid)
+    # 參數和圖的改動照順序復原：先改參數（顯示原始）→ 再加標註 → Ctrl+Z 先拿掉標註、再改回參數
+    panel.vars["show_raw"].set(True)
+    replot()
+    d2 = rp.peak_add(1800.0, "順序測試")
+    assert rp.undo() and d2["id"] not in [d["id"] for d in rp.peak_label_defs()]
+    assert rp.undo() and panel.vars["show_raw"].get() is False, "第二次 Ctrl+Z 要改回「顯示原始」"
+    replot()
+    # 雙擊標題：改成別的字 → Ctrl+Z 回來
+    ax = axes()[0]
+    t0 = ax.get_title()
+    assert t0, "只看修正後時，檔名標題要在這張圖上"
+    bb = ax.title.get_window_extent()
+    ev = _Ev((bb.x0 + bb.x1) / 2, (bb.y0 + bb.y1) / 2, 1)
+    assert rp.edit_title_at(ev, "自我測試標題") == "ax"
+    _upd(root)
+    assert axes()[0].get_title() == "自我測試標題"
+    assert rp.undo()
+    _upd(root)
+    assert axes()[0].get_title() == t0, (axes()[0].get_title(), t0)
+    panel.vars["show_raw"].set(True)
+    replot()
+    # AFM：看原始（整平前）、存處理後 / 原始 / 對比
+    pg = app.pages["AFM"]
+    if pg.img is not None:
+        app.segment.select("AFM")
+        _upd(root)
+        pg.raw_var.set(True)
+        pg._raw_changed()
+        _upd(root)
+        assert "原始" in pg.ax_img.get_title(loc="left"), pg.ax_img.get_title(loc="left")
+        out = {v: pg.export_png(os.path.join(tmp, f"afm_{v}.png"), view=v) for v in RV.VIEWS}
+        assert all(os.path.getsize(f) > 2000 for f in out.values())
+        assert Image.open(out[RV.BOTH]).size[0] > Image.open(out[RV.CORRECTED]).size[0] * 0.9
+        assert "原始" in pg.ax_img.get_title(loc="left"), "存完要回到原本看的（原始）"
+        m = pg._png_menu()
+        assert m.index("end") == 2
+        m.destroy()
+        pg.raw_var.set(False)
+        pg._raw_changed()
+        _upd(root)
+        assert "原始" not in pg.ax_img.get_title(loc="left")
 
 
 def _gui_warm(app, root, pump):

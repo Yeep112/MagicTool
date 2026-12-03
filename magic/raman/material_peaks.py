@@ -6,6 +6,7 @@ import numpy as np
 import pandas as pd
 
 from ..core import qd
+from ..core import rawview as RV
 from ..core.peaks import PROFILES
 from ..core.registry import P, Result, analysis
 from ..core.units import decimate
@@ -58,7 +59,8 @@ def _auto_range(m, x):
 @analysis("Raman", "材料峰分析（選材料）", group="參數萃取", icon="M", order=15,
           params=material_params() + C.prep_params() + [
               P("x_range", "顯示範圍 (cm⁻¹)（空白 = 自動）", "", kind="range"),
-              P("show_db", "標出資料庫的峰位", True, tip="淡色直線 = 資料庫的位置，實線 = 擬合到的位置")],
+              P("show_db", "標出資料庫的峰位", True, tip="淡色直線 = 資料庫的位置，實線 = 擬合到的位置"),
+              RV.param(True, "去宇宙射線、Si 校正、橡皮擦；多條時的正規化、平移")],
           compute=_compute,
           help="選材料以後自動擬合那個材料的特徵峰（重疊的峰一起擬合），列出峰位、FWHM、強度；"
                "依材料規則判斷層數（MoS₂ 看 A1g − E2g、MoSe₂ / WSe₂ / MoTe₂ 看 B2g、石墨烯看 2D、hBN 看位移）；"
@@ -72,10 +74,26 @@ def raman_material(fig, items, p, data=None):
     if m.get("note"):
         lines.append(f"{p['material']}：{m['note']}")
     single = len(rows) == 1
-    ax = fig.add_subplot(1, 1, 1) if single else fig.add_subplot(1, 2, 1)
     lo, hi = p.get("x_range") or (None, None)
     if lo is None or hi is None:
         lo, hi = _auto_range(m, rows[0]["x"])
+    view = RV.view(p)
+    if view == RV.RAW:                                   # 只要原始檔：沒有前處理、沒有正規化 / 平移、沒有擬合
+        ax = fig.add_subplot(1, 1, 1)
+        for r in rows:
+            x0, y0 = C.raw_xy(r["item"].data)
+            msk0 = (x0 >= lo) & (x0 <= hi)
+            if msk0.any():
+                xs0, ys0 = decimate(x0[msk0], y0[msk0])
+                ax.plot(xs0, ys0, color=r["item"].color if not single else "#374151", lw=1, label=r["item"].label)
+        ax.set_xlim(lo, hi)
+        ax.set_xlabel("Raman shift (cm$^{-1}$)")
+        ax.set_ylabel("Intensity（原始）")
+        ax.set_title(f"{p['material']}（原始檔）")
+        if not single:
+            qd.legend(ax, fontsize=7, loc="upper left")
+        return Result(text="原始檔的光譜（沒有前處理、正規化、平移、擬合）")
+    ax = fig.add_subplot(1, 1, 1) if single else fig.add_subplot(1, 2, 1)
     off = 0.0
     names = [q["name"] for q in M.shifted(m, M.LASERS.get(p.get("laser")))]
     for k, r in enumerate(rows):
@@ -88,6 +106,12 @@ def raman_material(fig, items, p, data=None):
         base = float(np.nanpercentile(ys, 2))
         scale = float(np.nanmax(ys) - base) or 1.0
         yy = (y - base) / scale if not single else y
+        if single and view == RV.BOTH and C.prep_changed(r["item"].data, p):   # 原始檔淡淡地畫在後面
+            x0, y0 = C.raw_xy(r["item"].data)
+            msk0 = (x0 >= lo) & (x0 <= hi)
+            if msk0.any():
+                xs0, ys0 = decimate(x0[msk0], y0[msk0])
+                ax.plot(xs0, ys0, color="#cbd5e1", lw=1.6, label="原始檔（編修前）", zorder=1)
         xs_, ys_ = decimate(x[msk], yy[msk])
         ax.plot(xs_, ys_ + off, color=r["item"].color if not single else "#374151", lw=1,
                 label=r["item"].label if not single else None)
