@@ -1323,15 +1323,23 @@ def run_gui(rep, timeout=90):
         wz.focus_field("mat_out")
         pump(lambda: False, 0.5)              # 讓切換頁面時排隊的重畫先做完，只量動畫本身
         frame = []
+        import cProfile
+        slow = [0.0, None, 0]                  # 最慢那一格：時間、當時在做什麼（cProfile）、第幾格
         wz.play_etch()
         t0 = last_t = time.perf_counter()
         while wz._anim is not None and time.perf_counter() - t0 < 15:
+            pr = cProfile.Profile()
+            pr.enable()
             _upd(root)
+            pr.disable()
             now = time.perf_counter()
             frame.append(now - last_t)
+            if frame[-1] > slow[0]:
+                slow[:] = [frame[-1], pr, len(frame)]
             last_t = now
             time.sleep(0.002)
         assert wz._anim is None, "蝕刻動畫沒有結束"
+        stats["anim_why"] = _slow_frame_why(slow, len(frame))
         wz.save()
         assert pump(lambda: ep.data.df is not None and len(ep.data.df) == n0 + 1
                     and ep.data.source_var.get() == "本機 CSV", 10), "新增的紀錄沒有出現在表格"
@@ -1428,12 +1436,14 @@ def run_gui(rep, timeout=90):
         if max_gap * 1000 > lim_bg:
             raise AssertionError(f"背景計算時畫面最多卡住 {max_gap * 1000:.0f} ms（> {lim_bg:.0f} ms）")
         if stats.get("anim_gap", 0) * 1000 > lim_anim:
-            raise AssertionError(f"蝕刻動畫最多卡住 {stats['anim_gap'] * 1000:.0f} ms（> {lim_anim:.0f} ms）")
+            raise AssertionError(f"蝕刻動畫最多卡住 {stats['anim_gap'] * 1000:.0f} ms（> {lim_anim:.0f} ms）"
+                                 f"\n      {stats.get('anim_why', '')}")
         if not stats["fixed_ok"]:
             raise AssertionError("固定大小時圖被壓縮或沒有出現捲軸")
         return (f"切換機台 中位數 {sw[len(sw) // 2]:.1f} ms、最慢 {sw[-1]:.1f} ms；"
                 f"背景計算時畫面最長停頓 {max_gap * 1000:.0f} ms；單張圖最久繪製 {worst_draw * 1000:.0f} ms；"
-                f"蝕刻動畫最長一格 {stats.get('anim_gap', 0) * 1000:.0f} ms")
+                f"蝕刻動畫最長一格 {stats.get('anim_gap', 0) * 1000:.0f} ms"
+                + (f"\n      {stats.get('anim_why', '')}" if stats.get("anim_gap", 0) > 0.05 else ""))
     rep.check("介面流暢度", perf)
 
 
@@ -2517,6 +2527,26 @@ def _winsys(w):
         except Exception:
             _WINSYS["v"] = ""
     return _WINSYS["v"]
+
+
+def _slow_frame_why(slow, n):
+    """動畫最慢那一格在做什麼：花最多時間的函式（自己花的時間），給 Claude 查原因。"""
+    dt, pr, k = slow
+    if pr is None:
+        return ""
+    try:
+        import pstats
+        st = pstats.Stats(pr)
+        rows = []
+        for (fn, line, name), (cc, nc, tt, ct, callers) in st.stats.items():
+            rows.append((ct, tt, f"{os.path.basename(fn)}:{line}:{name}" if line else name))
+        top_ct = sorted(rows, reverse=True)[:8]
+        top_tt = sorted(rows, key=lambda r: r[1], reverse=True)[:5]
+        return (f"最慢的是第 {k} / {n} 格（{dt * 1000:.0f} ms）。含呼叫：" +
+                "、".join(f"{nm} {ct * 1000:.0f}" for ct, tt, nm in top_ct) +
+                "。自己花：" + "、".join(f"{nm} {tt * 1000:.0f}" for ct, tt, nm in top_tt) + "（ms）")
+    except Exception as e:
+        return f"（讀不到最慢那一格在做什麼：{e}）"
 
 
 def _stuck_info(w, budget=1.5):
