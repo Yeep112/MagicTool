@@ -30,6 +30,12 @@ def view(p):
     return BOTH if (p or {}).get(KEY, True) else CORRECTED
 
 
+def default_view(analysis):
+    """這個分析平常（參數預設值）畫的是哪一種：圖的設定（圖例位置…）照舊記在功能名稱底下的就是這一種。"""
+    q = next((q for q in getattr(analysis, "params", []) if q.key == KEY), None)
+    return BOTH if q is None or q.default else CORRECTED
+
+
 def has(analysis):
     """這個分析有「顯示原始」可以切換嗎。"""
     return any(q.key == KEY for q in getattr(analysis, "params", []))

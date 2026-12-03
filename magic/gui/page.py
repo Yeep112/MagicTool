@@ -159,6 +159,7 @@ class Page:
             self.post_draw.append(self._map_roi_hook)
         self._wrap_job = None
         self._view_now = "both"               # 這張圖畫的是原始 / 修正後 / 對比（core.rawview）
+        self._view_default = "both"
         self._order, self._redo_order = [], []  # 復原的順序：("param", 參數面板) 或 ("fig", None)
         self._fig_undo, self._fig_redo = [], []
         self._fig_last = None
@@ -577,6 +578,7 @@ class Page:
         t0 = time.perf_counter()
         from ..core import rawview as RV
         self._view_now = RV.view(p) if RV.has(a) else RV.BOTH      # 原始 / 修正後 / 對比：圖的設定分開記
+        self._view_default = RV.default_view(a)
         self.right.begin()
         try:
             res = a.func(self.right.fig, items, p, data)
@@ -616,7 +618,7 @@ class Page:
         （圖的張數不一樣，第幾張圖的設定不能混用）。"""
         name = self.current.name if self.current else ""
         v = getattr(self, "_view_now", "both")
-        return name if v == "both" else f"{name}｜{v}"
+        return name if v == getattr(self, "_view_default", "both") else f"{name}｜{v}"   # 平常的畫法：照舊的位置
 
     def _ov(self):
         return self.st.setdefault("fig", {}).setdefault(self.current.name if self.current else "", {})

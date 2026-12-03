@@ -2405,6 +2405,10 @@ import os, signal, subprocess, sys, tempfile, time
 pid, hb, limit = int(sys.argv[1]), sys.argv[2], float(sys.argv[3])
 t0 = last = time.time()
 seen = False
+try:                                   # -I 會忽略 PYTHONUTF8：Windows 的主控台是 cp1252，印「⏱」會讓監看員自己當掉
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+except Exception:
+    pass
 def say(t):
     sys.stdout.write(t + "\n"); sys.stdout.flush()
 def idle_summary(lines):
