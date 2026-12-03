@@ -168,7 +168,7 @@ class EtchWizard(DraftMixin, tk.Toplevel):
         ttk.Button(ctl, text="■ 停止", style=f"{self.key}.Small.TButton", command=self.stop).pack(side="left")
         self.test_anim_btn = ttk.Button(ctl, text="▶ 這個量法怎麼算", style=f"{self.key}.Small.TButton",
                                         command=self.open_test_anim)
-        self.test_anim_btn._tip_text = "選的 SiO2 量法 + 材料量法：一步一步播蝕刻深度怎麼推出來，最後代入你的數字"
+        self.test_anim_btn._tip_text = "按一下就自動播：選的 SiO2 量法 + 材料量法要量什麼、為什麼要它 → 蝕刻深度怎麼推出來 → 代入你的數字"
         self.test_anim_btn.pack(side="right")
         self.tau_var = tk.DoubleVar(value=0.0)
         self.scale = ttk.Scale(ctl, from_=0, to=30, variable=self.tau_var, command=lambda v: self._scrub())
@@ -202,7 +202,7 @@ class EtchWizard(DraftMixin, tk.Toplevel):
         fc.pack(side="left")
         self.anim_btn = ttk.Button(r1, text="▶ 這個算法怎麼算（動畫）", style=f"{self.key}.Small.TButton",
                                    command=self.open_method_anim)
-        self.anim_btn._tip_text = "一步一步播：蝕刻前怎麼掃 → 蝕刻 → 蝕刻後怎麼掃 → 式子怎麼推出來 → 代入你的數字"
+        self.anim_btn._tip_text = "按一下就自動播：每個量是什麼、為什麼要它 → 蝕刻前怎麼掃 → 蝕刻 → 蝕刻後怎麼掃 → 式子怎麼推 → 代入你的數字"
         self.anim_btn.pack(side="right")
         self.method_now = fit_label(tk.Label(mb, text="", bg=T.SUBTLE, fg=self.acc["text"], font=T.font(10, "bold"),
                                              anchor="w", justify="left"), 4)
@@ -324,8 +324,8 @@ class EtchWizard(DraftMixin, tk.Toplevel):
         else:
             self._sanim = None
 
-    def open_test_anim(self):
-        """測試片：選的量法怎麼算（動畫）。"""
+    def open_test_anim(self, autoplay=True):
+        """測試片：選的量法怎麼算（動畫）。按一下就自動播（先介紹每個量、再推導、最後代入數字）。"""
         old = getattr(self, "_anim_dlg", None)
         try:
             if old is not None and old.winfo_exists():
@@ -335,11 +335,14 @@ class EtchWizard(DraftMixin, tk.Toplevel):
         explain = list(self.result.explain) if self.result is not None else []
         self._anim_dlg = TestMethodAnimDialog(self, self.vars["sio2_method"].get(), self.vars["mat_method"].get(),
                                               vals=dict(self.canvas.vals), explain=explain,
-                                              warn="" if self.result is not None else self.small.cget("text"))
+                                              warn="" if self.result is not None else self.small.cget("text"),
+                                              measures=dict(self.result.measures) if self.result is not None else {},
+                                              autoplay=autoplay)
         return self._anim_dlg
 
-    def open_method_anim(self, key=None):
-        """「▶ 這個算法怎麼算」：選的算法（自動 = 現在用的那個）的推導動畫，最後代入你填的數字。"""
+    def open_method_anim(self, key=None, autoplay=True):
+        """「▶ 這個算法怎麼算」：選的算法（自動 = 現在用的那個），按一下就自動播：先介紹每個量（物理意義、為什麼要它）、
+        再推導，最後代入你填的數字。"""
         st = getattr(self, "_stack_status", None)
         want = self.vars["primary_method"].get()
         key = key or (want if want in MT.DERIVE else (st.primary.key if st is not None and st.primary else "R1b"))
@@ -350,7 +353,7 @@ class EtchWizard(DraftMixin, tk.Toplevel):
         except tk.TclError:
             pass
         self._anim_dlg = MethodAnimDialog(self, key, st, self.vars["material"].get() or "hBN",
-                                          self.vars["marker_resist"].get(), on_choose=self.choose_method)
+                                          self.vars["marker_resist"].get(), on_choose=self.choose_method, autoplay=autoplay)
         return self._anim_dlg
 
     def choose_method(self, key):
@@ -720,8 +723,11 @@ class EtchWizard(DraftMixin, tk.Toplevel):
                     tip="蝕刻後 − 蝕刻前：變高填正的、被吃掉填負的。怎麼知道：同配方測試片上的 marker 前後各量一次；"
                         "或看「R3」區塊反推的 Δ_m（用以前的 r_SiO2）")
         self._field(g, 3, "afm_sigma", "單點量測的誤差 (nm)", tip="只量一點的格子用這個當誤差（預設 ±1 nm）；量好幾點的用標準差")
-        self._field(g, 4, "meas_width", "量測處的開口寬度", tip="AFM 是在多寬的開口量的，例如 3 um。窄開口（600 nm）吃得比寬的慢，"
-                                                              "探針也可能碰不到底：不同寬度的蝕刻率不要直接比")
+        self._field(g, 4, "meas_width", "量測處的開口寬度", tip="AFM 是在多寬的開口量的，例如 3 um、600 nm（只寫數字：≤ 100 當 µm）。"
+                                                              "窄開口吃得比寬的慢（RIE lag），探針也可能碰不到底："
+                                                              "會算探針碰得到底的寬度，比測試片窄很多時提醒你")
+        self._field(g, 5, "ref_width", "測試片的開口寬度", tip="以前同配方測試片（r_SiO2 的來源）的 pattern 線寬；"
+                                                             "按「⤓ 帶入同配方的紀錄」會自動帶入。量測處比它窄 3 倍以上會提醒 RIE lag")
         g = self._section(body, "蝕刻前（顯影後，沿著開口掃）", "⑤前", "輪廓由低到高：SiO2 → bottom hBN → top hBN；"
                                                                  "開口整個落在 hBN 上、看不到 SiO2 時，T_bot 留空（用光阻當尺 R2）")
         self._ssecs.append(g)
@@ -818,6 +824,9 @@ class EtchWizard(DraftMixin, tk.Toplevel):
         for key, vals in (("r_sio2_ref", ref["sio2"]), ("r_resist_ref", ref["resist"])):
             if vals:
                 self.vars[key].set(", ".join(f"{v:.4g}" for v in vals[-12:]))
+        wt = MT.width_text(ref.get("width", []))
+        if wt and not self.vars["ref_width"].get().strip():
+            self.vars["ref_width"].set(wt)
         n1, n2 = len(ref["sio2"]), len(ref["resist"])
         self.app.status(f"同配方的紀錄：r_SiO2 {n1} 筆、r_光阻 {n2} 筆" + ("（沒有找到：機台、氣體、流量、功率要完全一樣）"
                                                                     if not (n1 or n2) else "，已帶入"), "ok" if n1 or n2 else "warn")

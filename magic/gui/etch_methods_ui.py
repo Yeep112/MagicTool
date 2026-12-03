@@ -46,6 +46,7 @@ class StackDiagram(tk.Canvas):
         self.marker_resist = "half"
         self.show_res = False
         self.only = None                # 選了某個算法：只畫它用到的箭頭（None = 全部）
+        self.phases = None              # 只畫其中一邊（("before",) / ("after",)）：參數卡的小圖
         self._hit = []
         self._job = None
         self.bind("<Configure>", lambda e: self.redraw_soon())
@@ -83,10 +84,18 @@ class StackDiagram(tk.Canvas):
         self.delete("all")
         self._hit = []
         W, H = max(self.winfo_width(), 60), max(self.winfo_height(), 60)
+        self._W = W
         gap = 10
+        both = (("before", "蝕刻前（顯影後）" if self.kind == "stack" else "蝕刻前（塗光阻前）"),
+                ("after", "蝕刻後（光阻還在）" if self.kind == "stack" else "蝕刻後（去光阻）"))
+        if self.phases:                                   # 小圖：只畫一邊，左邊留位置給箭頭的名字
+            phase, title = next(p for p in both if p[0] == self.phases[0])
+            lm = min(T.px(26), W * 0.18)
+            self.create_text(4, 3, text=title, anchor="nw", font=T.font(7, "bold"), fill=T.MUTED)
+            (self._stack if self.kind == "stack" else self._test)(phase, lm, 15, W - lm - 2, H - 17)
+            return
         pw = (W - gap) / 2
-        for k, (phase, title) in enumerate((("before", "蝕刻前（顯影後）" if self.kind == "stack" else "蝕刻前（塗光阻前）"),
-                                            ("after", "蝕刻後（光阻還在）" if self.kind == "stack" else "蝕刻後（去光阻）"))):
+        for k, (phase, title) in enumerate(both):
             x0 = k * (pw + gap)
             self.create_text(x0 + 6, 4, text=title, anchor="nw", font=T.font(8, "bold"), fill=T.MUTED)
             (self._stack if self.kind == "stack" else self._test)(phase, x0, 18, pw, H - 22)
@@ -108,9 +117,15 @@ class StackDiagram(tk.Canvas):
         if field in self.filled:
             label += " ✓"
         tx = x - 4 if side == "w" else x + 4
-        tid = self.create_text(tx, (y0 + y1) / 2, text=label, anchor="e" if side == "w" else "w",
-                               font=T.font(8, "bold" if hi else "normal"), fill=col)
+        font = T.font(8, "bold" if hi else "normal")
+        tid = self.create_text(tx, (y0 + y1) / 2, text=label, anchor="e" if side == "w" else "w", font=font, fill=col)
         bb = self.bbox(tid)
+        W = getattr(self, "_W", 0) or self.winfo_width()
+        if bb and ((side == "w" and bb[0] < 1) or (side != "w" and W > 1 and bb[2] > W - 1)):   # 名字會被切掉：換到另一邊
+            self.delete(tid)
+            tid = self.create_text(x + 4 if side == "w" else x - 4, (y0 + y1) / 2, text=label,
+                                   anchor="w" if side == "w" else "e", font=font, fill=col)
+            bb = self.bbox(tid)
         if bb:
             self._hit.append((min(bb[0], x - 4), min(bb[1], min(y0, y1)), max(bb[2], x + 4), max(bb[3], max(y0, y1)), key))
 
@@ -418,6 +433,135 @@ class StackAnim(tk.Canvas):
             self.create_text(xt + 44, ys_ - 19, text="AFM 探針", anchor="w", font=T.font(8), fill="#334155")
 
 
+class ParamIcon(tk.Canvas):
+    """沒有箭頭的量的小圖：蝕刻時間（電漿 + 時鐘）、以前的紀錄（筆記本）、marker 變化、膜厚儀。"""
+
+    def __init__(self, parent, key="t", sym="", width=None, height=None):
+        super().__init__(parent, bg=T.CARD, highlightthickness=1, highlightbackground=T.BORDER,
+                         width=width or T.px(150), height=height or T.px(92))
+        self.key, self.sym = key, sym
+        self._job = None
+        self.bind("<Configure>", lambda e: self.redraw_soon())
+
+    def set_param(self, key, sym=""):
+        self.key, self.sym = key, sym
+        self.redraw_soon()
+
+    def redraw_soon(self):
+        if self._job is None:
+            self._job = self.after(30, self.redraw)
+
+    def redraw(self):
+        self._job = None
+        if not self.winfo_exists():
+            return
+        self.delete("all")
+        W, H = max(self.winfo_width(), 60), max(self.winfo_height(), 50)
+        k = self.key
+        cx, cy = W / 2, H / 2
+        r = min(W, H) * 0.28
+        txt = lambda x, y, t, **kw: self.create_text(x, y, text=t, font=kw.pop("font", T.font(8)),   # noqa: E731
+                                                       fill=kw.pop("fill", COL["text"]), **kw)
+        if k == "t":                                              # 電漿往下打 + 時鐘
+            sub = H * 0.78
+            self.create_rectangle(4, sub, W - 4, H - 4, fill=COL["sio2"], outline=COL["sio2_line"])
+            for i in range(7):
+                x = W * (0.1 + 0.13 * i)
+                self.create_line(x, H * 0.12, x - 4, sub - 4, fill="#ec4899" if i % 2 else "#3b82f6", arrow="last",
+                                 arrowshape=(4, 5, 2))
+            ox, oy, rr = W * 0.78, H * 0.36, r * 0.75
+            self.create_oval(ox - rr, oy - rr, ox + rr, oy + rr, fill="white", outline=COL["text"], width=2)
+            self.create_line(ox, oy, ox, oy - rr * 0.75, width=2, fill=COL["text"])
+            self.create_line(ox, oy, ox + rr * 0.55, oy, width=2, fill=COL["hi"])
+            txt(ox, oy + rr + 8, "t 秒", font=T.font(8, "bold"))
+        elif k in ("r_sio2_ref", "r_resist_ref"):                 # 以前的紀錄
+            x0, y0, x1, y1 = W * 0.2, H * 0.12, W * 0.8, H * 0.88
+            self.create_rectangle(x0, y0, x1, y1, fill="#fffbeb", outline="#b45309", width=2)
+            self.create_line(x0 + 6, y0, x0 + 6, y1, fill="#b45309")
+            for i in range(4):
+                y = y0 + (y1 - y0) * (0.35 + 0.15 * i)
+                self.create_line(x0 + 12, y, x1 - 8, y, fill="#d6d3d1")
+            txt((x0 + x1) / 2, y0 + (y1 - y0) * 0.18, "以前同配方", font=T.font(7, "bold"), fill="#92400e")
+            txt((x0 + x1) / 2 + 3, y0 + (y1 - y0) * 0.58, self.sym or ("r_SiO2" if k == "r_sio2_ref" else "r_PMMA"),
+                font=T.font(9, "bold"), fill=COL["hi"])
+        elif k in ("marker_delta", "marker_after_own"):           # marker 高度變了
+            base = H * 0.82
+            self.create_rectangle(4, base, W - 4, H - 4, fill=COL["sio2"], outline=COL["sio2_line"])
+            mx0, mx1 = W * 0.32, W * 0.68
+            h0, h1 = H * 0.5, H * 0.38
+            self.create_rectangle(mx0, base - h1, mx1, base, fill=COL["marker"], outline=COL["marker_line"])
+            self.create_rectangle(mx0, base - h0, mx1, base - h1, outline=COL["marker_line"], dash=(3, 2))
+            ax = mx1 + 10
+            if k == "marker_delta":
+                self.create_line(ax, base - h0, ax, base - h1, fill=COL["hi"], width=2, arrow="both", arrowshape=(4, 5, 2))
+                txt(ax + 4, base - (h0 + h1) / 2, "Δ_m", anchor="w", font=T.font(8, "bold"), fill=COL["hi"])
+                txt(mx0 - 4, base - h0, "蝕刻前", anchor="e", font=T.font(7), fill=T.MUTED)
+            else:
+                self.create_line(ax, base, ax, base - h1, fill=COL["hi"], width=2, arrow="both", arrowshape=(4, 5, 2))
+                txt(ax + 4, base - h1 / 2, "T'_m", anchor="w", font=T.font(8, "bold"), fill=COL["hi"])
+            txt((mx0 + mx1) / 2, base - h1 / 2, "marker", font=T.font(7), fill=COL["marker_line"])
+        else:                                                     # 膜厚儀（sio2_before / sio2_after）
+            top = H * (0.45 if k == "sio2_before" else 0.55)
+            self.create_rectangle(4, top, W - 4, H - 4, fill=COL["sio2"], outline=COL["sio2_line"])
+            txt(W * 0.25, (top + H) / 2, "SiO2", font=T.font(7), fill=COL["sio2_line"])
+            self.create_line(W * 0.42, H * 0.08, W * 0.52, top, fill="#f59e0b", width=2, arrow="last", arrowshape=(5, 6, 2))
+            self.create_line(W * 0.52, top, W * 0.62, H * 0.08, fill="#f59e0b", width=2, arrow="last", arrowshape=(5, 6, 2))
+            self.create_line(W * 0.82, top, W * 0.82, H - 4, fill=COL["hi"], width=2, arrow="both", arrowshape=(4, 5, 2))
+            txt(W * 0.82 - 4, (top + H) / 2, self.sym or "h", anchor="e", font=T.font(8, "bold"), fill=COL["hi"])
+            txt(W * 0.52, H * 0.06, "膜厚儀", anchor="n", font=T.font(7), fill=T.MUTED)
+
+
+def param_thumb(parent, card, kind="stack", height=None):
+    """參數卡的小圖：有箭頭的量 → 只畫那一邊、只畫那一支箭頭；沒有箭頭的 → ParamIcon。"""
+    h = height or T.px(92)
+    ar = card.get("arrow")
+    if ar is None:
+        return ParamIcon(parent, card["key"], card["sym"], height=h)
+    d = StackDiagram(parent, kind, height=h)
+    d.configure(width=T.px(150))
+    d.phases = (ar[0],)
+    d.only = {ar}
+    d.set_state(highlight={ar}, marker_resist="half")
+    return d
+
+
+class ParamCards(tk.Frame):
+    """每個量一張卡：左邊小圖（只亮那一支箭頭），右邊「物理意義」「為什麼要它」和這一筆的數值。
+    游標停在卡上 → on_hover(箭頭)；離開 → on_hover(None)。"""
+
+    def __init__(self, parent, cards, kind="stack", values=None, on_hover=None):
+        super().__init__(parent, bg=T.CARD)
+        self.cards = list(cards or [])
+        self.rows = []
+        self.on_hover = on_hover
+        values = values or {}
+        self.columnconfigure(1, weight=1)
+        for i, c in enumerate(self.cards):
+            row = tk.Frame(self, bg=T.CARD, highlightthickness=1, highlightbackground=T.BORDER)
+            row.grid(row=i, column=0, columnspan=2, sticky="ew", pady=(0, 4))
+            row.columnconfigure(1, weight=1)
+            th = param_thumb(row, c, kind)
+            th.grid(row=0, column=0, rowspan=3, sticky="nw", padx=(4, 8), pady=4)
+            v = values.get(c["key"])
+            head = f"{c['sym']}　{c['name']}" + ("　（選填）" if c["optional"] else "")
+            head += f"　= {v}" if v else "　（還沒填）"
+            fit_label(tk.Label(row, text=head, bg=T.CARD, fg=T.TEXT if v else T.MUTED, font=T.font(9, "bold"), anchor="w",
+                               justify="left")).grid(row=0, column=1, sticky="ew", pady=(4, 0))
+            fit_label(tk.Label(row, text="物理意義：" + c["meaning"], bg=T.CARD, fg=T.TEXT, font=T.font(9), anchor="w",
+                               justify="left")).grid(row=1, column=1, sticky="ew")
+            if c["why"]:
+                fit_label(tk.Label(row, text="為什麼要它：" + c["why"], bg=T.CARD, fg=T.accent(KEY)["text"], font=T.font(9),
+                                   anchor="w", justify="left")).grid(row=2, column=1, sticky="ew", pady=(0, 4))
+            for w in (row,) + tuple(row.winfo_children()):
+                w.bind("<Enter>", lambda e, a=c.get("arrow"): self._hover(a), add="+")
+            row.bind("<Leave>", lambda e: self._hover(None), add="+")
+            self.rows.append((row, th, c))
+
+    def _hover(self, arrow):
+        if self.on_hover is not None:
+            self.on_hover(arrow)
+
+
 class _Section(tk.Frame):
     """一個算法：標題列（點一下展開 / 收起）＋ 示意圖 ＋ 計算過程。"""
 
@@ -459,12 +603,22 @@ class _Section(tk.Frame):
         if b.key in MT.DERIVE:                                  # 實際樣品的算法：一步一步的動畫（式子怎麼來、代入數字）
             ab = ttk.Button(self.body, text="▶ 看這個算法怎麼算（動畫）", style=f"{KEY}.Small.TButton",
                             command=lambda: MethodAnimDialog(self, b.key, getattr(self, "st", None), self.mat,
-                                                             self.marker_resist))
-            ab._tip_text = "一步一步播：蝕刻前怎麼掃 → 蝕刻 → 蝕刻後怎麼掃 → 式子怎麼推出來 → 代入你的數字"
+                                                             self.marker_resist, autoplay=True))
+            ab._tip_text = "按一下就自動播：每個量是什麼、為什麼要它 → 怎麼量 → 式子怎麼推出來 → 代入這筆的數字"
             ab.pack(anchor="w", pady=(4, 0))
             self.anim_btn = ab
         fit_label(tk.Label(self.body, text="紅色的箭頭 = 這個算法用到的量", bg=T.CARD, fg=T.FAINT, font=T.font(8),
                            anchor="w", justify="left")).pack(fill="x")
+        if b.params:                                            # 每個量：小圖 + 物理意義 + 為什麼要它
+            tk.Label(self.body, text="每個量是什麼、為什麼要它（游標停在卡片上，上面的圖只亮那一個）", bg=T.CARD,
+                     fg=T.accent(KEY)["text"], font=T.font(9, "bold"), anchor="w").pack(fill="x", pady=(6, 2))
+            st = getattr(self, "st", None)
+            vals = {c["key"]: MT.card_value(c, st) for c in b.params}
+
+            def hover(ar, d=d, b=b):
+                d.set_state(highlight={ar} if ar else b.arrows)
+            self.cards = ParamCards(self.body, b.params, self.kind, vals, on_hover=hover)
+            self.cards.pack(fill="x")
         body = "\n".join(b.text(self.mat, expanded=True).split("\n")[1:])
         txt = tk.Text(self.body, height=min(max(body.count("\n") + 1, 3), 26), font=(T.MONO_FAMILY, 9), bg=T.TEXT_BG,
                       fg=T.TEXT, bd=0, wrap="word", highlightthickness=1, highlightbackground=T.BORDER, padx=6, pady=4)
@@ -518,7 +672,7 @@ class MethodsView(tk.Frame):
         mat = inp.material or "hBN"
         mr = getattr(inp, "marker_resist", "half") if kind == "stack" else "none"
         self.full_text = (f"{mat}　t = {res.t_total:g} s　主要：{st.primary.title if st.primary else '—'}\n"
-                          + st.text(mat, expanded=True))
+                          + st.text(mat, expanded=True, params=True))
         # ---- 變數總表（圖 + 表）
         self._title("① 變數：每個量是從哪裡量到哪裡")
         d = StackDiagram(body, kind, height=T.px(230))
@@ -597,26 +751,19 @@ class MethodsDialog(tk.Toplevel):
 
 
 class MethodAnimDialog(tk.Toplevel):
-    """「▶ 這個算法怎麼算」：一步一步播（看蝕刻前怎麼掃 → 蝕刻 → 蝕刻後怎麼掃 → 前後對照、式子怎麼來），
-    最後代入你填的數字（methods.DERIVE 的腳本 + 這筆的計算過程）。可以上一步 / 下一步 / 自動播放。"""
+    """「▶ 這個算法怎麼算」：按一下就自動播（autoplay）。先一個一個介紹要量的量（圖上只亮那一支箭頭：物理意義、為什麼要它），
+    再播推導（蝕刻前怎麼掃 → 蝕刻 → 蝕刻後怎麼掃 → 前後對照、式子怎麼來），最後代入你填的數字。
+    可以暫停、上一步 / 下一步；取消勾「先介紹每個量」就直接從推導開始。"""
 
     STEP_MS = 3200
+    intro_default = True                  # 「先介紹每個量」：這次開著的選擇（整個程式共用）
 
-    def __init__(self, parent, key, st=None, mat="hBN", marker_resist="half", on_choose=None):
+    def __init__(self, parent, key, st=None, mat="hBN", marker_resist="half", on_choose=None, autoplay=False):
         super().__init__(parent)
-        self._tip_scope = "MethodAnimDialog"
-        self.configure(bg=T.CARD, padx=12, pady=10)
-        self.transient(parent.winfo_toplevel())
-        fit_window(self, T.px(860), T.px(720), T.px_min(560), T.px_min(500))
         self.st, self.mat, self.marker_resist, self.on_choose = st, mat, marker_resist, on_choose
         self.key = key if key in MT.DERIVE else "R1b"
-        self.i = 0
-        self._job = None
-        self._anim = None
-        self.playing = False
-        a = T.accent(KEY)
-        top = tk.Frame(self, bg=T.CARD)
-        top.pack(fill="x")
+        self._setup()
+        top = self._top
         tk.Label(top, text="算法", bg=T.CARD, fg=T.TEXT, font=T.font(10, "bold")).pack(side="left")
         self.sel = tk.StringVar(value=MT.PRIMARY[self.key])
         cb = ttk.Combobox(top, textvariable=self.sel, values=[MT.PRIMARY[k] for k in MT.AUTO_ORDER], state="readonly",
@@ -628,6 +775,36 @@ class MethodAnimDialog(tk.Toplevel):
         self.use_btn._tip_text = "回到精靈，把這個算法設成主要算法（右邊只顯示它要的欄位）"
         if on_choose is not None:
             self.use_btn.pack(side="right")
+        host = self._host
+        self.anim = StackAnim(host)
+        self.diagram = StackDiagram(host, "stack")
+        self.icon = ParamIcon(host, height=T.px(180))
+        self.set_method(self.key)
+        if autoplay:
+            self.after(250, self.play)
+
+    # ------------------------------------------------------------------ 共用的版面
+    def _setup(self):
+        self._tip_scope = "MethodAnimDialog"
+        self.configure(bg=T.CARD, padx=12, pady=10)
+        self.transient(self.master.winfo_toplevel())
+        fit_window(self, T.px(860), T.px(740), T.px_min(560), T.px_min(520))
+        self.i = 0
+        self._job = None
+        self._anim = None
+        self.playing = False
+        self.finished = False
+        a = T.accent(KEY)
+        self._top = tk.Frame(self, bg=T.CARD)
+        self._top.pack(fill="x")
+        row2 = tk.Frame(self, bg=T.CARD)
+        row2.pack(fill="x", pady=(4, 0))
+        self.intro = tk.BooleanVar(value=MethodAnimDialog.intro_default)
+        self.intro_cb = ttk.Checkbutton(row2, text="先介紹每個量（物理意義、為什麼要它）", variable=self.intro,
+                                        style=f"{KEY}.TCheckbutton", command=self._intro_changed)
+        self.intro_cb.pack(side="left")
+        self.phase_lab = tk.Label(row2, text="", bg=T.CARD, fg=a["text"], font=T.font(9, "bold"))
+        self.phase_lab.pack(side="right")
         bf = tk.Frame(self, bg=T.CARD)                          # 先排：視窗矮的時候縮的是圖
         bf.pack(side="bottom", fill="x", pady=(8, 0))
         self.prev_btn = ttk.Button(bf, text="◀ 上一步", style=f"{KEY}.Small.TButton", command=lambda: self.go(self.i - 1))
@@ -644,22 +821,52 @@ class MethodAnimDialog(tk.Toplevel):
         self.formula.tag_configure("now", foreground=a["text"], font=(T.MONO_FAMILY, 10, "bold"))
         self.formula.tag_configure("num", foreground="#1d4ed8")
         self.formula.pack(side="bottom", fill="x", pady=(6, 0))
-        self.caption = fit_label(tk.Label(self, text="", bg=T.SUBTLE, fg=T.TEXT, font=T.font(11), anchor="w",
+        self.caption = fit_label(tk.Label(self, text="", bg=T.SUBTLE, fg=T.TEXT, font=T.font(10), anchor="w",
                                           justify="left", padx=10, pady=8), 24)
         self.caption.pack(side="bottom", fill="x", pady=(6, 0))
-        host = tk.Frame(self, bg=T.CARD)
-        host.pack(fill="both", expand=True, pady=(6, 0))
-        self.anim = StackAnim(host)
-        self.diagram = StackDiagram(host, "stack")
+        self._host = tk.Frame(self, bg=T.CARD)
+        self._host.pack(fill="both", expand=True, pady=(6, 0))
         self.protocol("WM_DELETE_WINDOW", self.close)
         self.bind("<Escape>", lambda e: self.close())
         self.bind("<Right>", lambda e: self.go(self.i + 1))
         self.bind("<Left>", lambda e: self.go(self.i - 1))
-        self.set_method(self.key)
+
+    def _intro_changed(self):
+        MethodAnimDialog.intro_default = bool(self.intro.get())
+        was = self.playing
+        self.stop()
+        self.go(0)
+        if was:
+            self.play()
 
     # ------------------------------------------------------------------ 腳本
+    def cards(self):
+        b = self.st.block(self.key) if self.st is not None else None
+        if b is not None and b.params:
+            return b.params
+        return MT.param_cards(self.key, delta=bool(self.st is not None and (self.st.values or {}).get("dm")))
+
+    def card_value(self, c):
+        return MT.card_value(c, self.st)
+
+    def intro_steps(self):
+        if not self.intro.get():
+            return []
+        cards = self.cards()
+        out = []
+        for n, c in enumerate(cards):
+            v = self.card_value(c)
+            out.append(dict(view="param", card=c, hi=[c["arrow"]] if c.get("arrow") else [], intro=True,
+                            caption=f"要量的第 {n + 1} / {len(cards)} 個：{c['sym']}　{c['name']}"
+                                    + ("（選填）" if c["optional"] else "")
+                                    + f"\n• 物理意義：{c['meaning']}" + (f"\n• 為什麼要它：{c['why']}" if c["why"] else ""),
+                            formula=f"{c['sym']} = {v or '（還沒填）'}"))
+        return out
+
     def steps(self):
-        out = list(MT.DERIVE[self.key])
+        out = self.intro_steps()
+        der = list(MT.DERIVE[self.key])
+        out += der
         b = self.st.block(self.key) if self.st is not None else None
         if b is not None and b.ok:
             nums = list(b.steps)
@@ -670,7 +877,7 @@ class MethodAnimDialog(tk.Toplevel):
         else:
             nums = []
             cap = "代入你的數字：在精靈裡填好格子就會算出來"
-        out.append(dict(view="compare", hi=out[-1]["hi"], caption=cap, formula="", nums=nums))
+        out.append(dict(view="compare", hi=der[-1]["hi"], caption=cap, formula="", nums=nums))
         return out
 
     def set_method(self, key):
@@ -686,33 +893,49 @@ class MethodAnimDialog(tk.Toplevel):
         self.close()
 
     # ------------------------------------------------------------------ 播
-    def go(self, i):
-        steps = self.steps()
-        i = max(0, min(i, len(steps) - 1))
-        self.i = i
-        s = steps[i]
+    def _cancel_anim(self):
         if self._anim is not None:
             try:
                 self.after_cancel(self._anim)
             except tk.TclError:
                 pass
             self._anim = None
+
+    def _show(self, s):
+        """把這一步畫出來（實際樣品：參數 → 示意圖 / 小圖；推導 → 卡通動畫或前後對照）。"""
         hi = s["hi"]
         view = s["view"]
-        show_res = self.key == "R4" and view == "compare"
-        if view == "compare":
-            self.anim.pack_forget()
+        only = set(MT.method_arrows(self.key)) | set(hi)
+        for w in (self.anim, self.diagram, self.icon):
+            w.pack_forget()
+        if view == "param" and not hi:
+            self.icon.set_param(s["card"]["key"], s["card"]["sym"])
+            self.icon.pack(fill="both", expand=True)
+        elif view in ("compare", "param"):
             self.diagram.pack(fill="both", expand=True)
+            self.diagram.only = only
             self.diagram.set_state(highlight=hi, marker_resist=self.marker_resist)
-            self.diagram.show_res = show_res or ("after", "H_res") in set(hi)
+            self.diagram.show_res = (self.key == "R4" and view == "compare") or ("after", "H_res") in set(hi)
             self.diagram.redraw_soon()
         else:
-            self.diagram.pack_forget()
             self.anim.pack(fill="both", expand=True)
+            self.anim.only = only
             stage = {"before": 1, "etch": 2, "after": 3}[view]
             self.anim.set_state(stage=stage, tau=0.0 if stage == 2 else 1.0, tip=0.0 if stage != 2 else None,
                                 highlight=hi, marker_resist=self.marker_resist)
             self._tick(stage, 0.0)
+
+    def go(self, i):
+        steps = self.steps()
+        i = max(0, min(i, len(steps) - 1))
+        self.i = i
+        s = steps[i]
+        self._cancel_anim()
+        self._show(s)
+        n_intro = sum(1 for x in steps if x.get("intro"))
+        self.phase_lab.configure(text=(f"① 要量的量 {i + 1} / {n_intro}" if s.get("intro")
+                                       else "③ 代入你的數字" if i == len(steps) - 1
+                                       else f"② 推導 {i - n_intro + 1} / {len(steps) - n_intro - 1}"))
         self.caption.configure(text=f"{i + 1}. {s['caption']}")
         self.formula.configure(state="normal")
         self.formula.delete("1.0", "end")
@@ -735,140 +958,149 @@ class MethodAnimDialog(tk.Toplevel):
         self.anim.set_state(**({"tau": v} if stage == 2 else {"tip": v}))
         self._anim = self.after(33, lambda: self._tick(stage, v)) if v < 1.0 else None
 
+    def step_ms(self, s):
+        """這一步停多久：字多的停久一點（約每秒 12 個字，最少 3.2 秒、最多 12 秒）。"""
+        n = len(s.get("caption", "")) + 10 * len(s.get("nums", []))
+        return int(min(12000, max(self.STEP_MS, 1500 + 80 * n)))
+
+    def play(self):
+        """一鍵播：從現在這一步（播完了就從頭）自動播到最後。"""
+        if self.playing or not self.winfo_exists():
+            return
+        if self.finished or self.i >= len(self.steps()) - 1:
+            self.go(0)
+        self.finished = False
+        self.playing = True
+        self.play_btn.configure(text="⏸ 暫停")
+        self._job = self.after(self.step_ms(self.steps()[self.i]), self._auto)
+
     def toggle_play(self):
         if self.playing:
             self.stop()
-            return
-        self.playing = True
-        self.play_btn.configure(text="⏸ 暫停")
-        if self.i >= len(self.steps()) - 1:
-            self.go(0)
-        self._job = self.after(self.STEP_MS, self._auto)
+        else:
+            self.play()
 
     def _auto(self):
         self._job = None
         if not self.playing or not self.winfo_exists():
             return
-        if self.i >= len(self.steps()) - 1:
-            self.stop()
+        steps = self.steps()
+        if self.i >= len(steps) - 1:
+            self.stop(done=True)
             return
-        self.go(self.i + 1)
-        self._job = self.after(self.STEP_MS, self._auto)
+        s = self.go(self.i + 1)
+        if self.i >= len(steps) - 1:                            # 最後一步：停下來讓你看數字
+            self.stop(done=True)
+            return
+        self._job = self.after(self.step_ms(s), self._auto)
 
-    def stop(self):
+    def stop(self, done=False):
         self.playing = False
-        for attr in ("_job",):
-            j = getattr(self, attr, None)
-            if j is not None:
-                try:
-                    self.after_cancel(j)
-                except tk.TclError:
-                    pass
-                setattr(self, attr, None)
+        self.finished = bool(done)
+        j = getattr(self, "_job", None)
+        if j is not None:
+            try:
+                self.after_cancel(j)
+            except tk.TclError:
+                pass
+            self._job = None
         try:
-            self.play_btn.configure(text="▶ 自動播放")
+            self.play_btn.configure(text="↻ 再播一次" if done else "▶ 自動播放")
         except (tk.TclError, AttributeError):
             pass
 
     def close(self):
         self.stop()
-        if self._anim is not None:
-            try:
-                self.after_cancel(self._anim)
-            except tk.TclError:
-                pass
+        self._cancel_anim()
         self.destroy()
 
 
 class TestMethodAnimDialog(MethodAnimDialog):
-    """測試片（去光阻後量）：選的 SiO2 量法 + 材料量法怎麼推出蝕刻深度，一步一步播，最後代入你的數字。"""
+    """測試片（去光阻後量）：選的 SiO2 量法 + 材料量法。先介紹每個要量的量，再播蝕刻深度怎麼推出來，最後代入你的數字。"""
 
-    def __init__(self, parent, sio2_method, mat_method, vals=None, explain=None, warn=""):
+    BEFORE = {"mat_before", "marker_before"}             # 蝕刻前（① 準備樣品）就畫得出來的箭頭；其他的在 ⑦ 量測
+
+    def __init__(self, parent, sio2_method, mat_method, vals=None, explain=None, warn="", measures=None, autoplay=False):
         self.sm, self.mm = sio2_method, mat_method
         self.vals = dict(vals or {})
         self.explain = list(explain or [])
         self.warn = warn
-        tk.Toplevel.__init__(self, parent)
-        self._tip_scope = "MethodAnimDialog"
-        self.configure(bg=T.CARD, padx=12, pady=10)
-        self.transient(parent.winfo_toplevel())
-        fit_window(self, T.px(860), T.px(720), T.px_min(560), T.px_min(500))
-        self.title(f"這個量法怎麼算：SiO2「{MODEL.SIO2_METHODS.get(sio2_method, '')}」＋ 材料「{MODEL.MAT_METHODS.get(mat_method, '')}」")
-        self.i = 0
-        self._job = None
-        self._anim = None
-        self.playing = False
+        self.measures = dict(measures or {})
         self.on_choose = None
-        a = T.accent(KEY)
-        bf = tk.Frame(self, bg=T.CARD)
-        bf.pack(side="bottom", fill="x", pady=(8, 0))
-        self.prev_btn = ttk.Button(bf, text="◀ 上一步", style=f"{KEY}.Small.TButton", command=lambda: self.go(self.i - 1))
-        self.prev_btn.pack(side="left")
-        self.play_btn = ttk.Button(bf, text="▶ 自動播放", style=f"{KEY}.Small.TButton", command=self.toggle_play)
-        self.play_btn.pack(side="left", padx=4)
-        self.next_btn = ttk.Button(bf, text="下一步 ▶", style=f"{KEY}.Small.TButton", command=lambda: self.go(self.i + 1))
-        self.next_btn.pack(side="left")
-        ttk.Button(bf, text="關閉", style=f"{KEY}.Ghost.TButton", command=self.close).pack(side="right")
-        self.step_lab = tk.Label(bf, text="", bg=T.CARD, fg=T.MUTED, font=T.font(9))
-        self.step_lab.pack(side="left", padx=10)
-        self.formula = tk.Text(self, height=6, font=(T.MONO_FAMILY, 10), bg=T.TEXT_BG, fg=T.TEXT, bd=0, wrap="word",
-                               highlightthickness=1, highlightbackground=T.BORDER, padx=8, pady=6)
-        self.formula.tag_configure("now", foreground=a["text"], font=(T.MONO_FAMILY, 10, "bold"))
-        self.formula.tag_configure("num", foreground="#1d4ed8")
-        self.formula.pack(side="bottom", fill="x", pady=(6, 0))
-        self.caption = fit_label(tk.Label(self, text="", bg=T.SUBTLE, fg=T.TEXT, font=T.font(11), anchor="w",
-                                          justify="left", padx=10, pady=8), 24)
-        self.caption.pack(side="bottom", fill="x", pady=(6, 0))
+        self.st = None
+        self.key = None
+        tk.Toplevel.__init__(self, parent)
+        self._setup()
+        self.title(f"這個量法怎麼算：SiO2「{MODEL.SIO2_METHODS.get(sio2_method, '')}」＋ 材料「{MODEL.MAT_METHODS.get(mat_method, '')}」")
+        fit_label(tk.Label(self._top, text=f"SiO2：{MODEL.SIO2_METHODS.get(sio2_method, '—')}　｜　"
+                                           f"材料：{MODEL.MAT_METHODS.get(mat_method, '—')}",
+                           bg=T.CARD, fg=T.TEXT, font=T.font(10, "bold"), anchor="w", justify="left")).pack(
+            side="left", fill="x", expand=True)
         from .etch_schematic import Schematic
-        self.sch = Schematic(self)
-        self.sch.pack(fill="both", expand=True, pady=(6, 0))
+        self.sch = Schematic(self._host)
+        self.sch.pack(fill="both", expand=True)
         self.sch.set_values(self.vals)
-        self.sch.only = {k for s in self.steps() for k in s["hi"]} | {"mat_before"}
-        self.protocol("WM_DELETE_WINDOW", self.close)
-        self.bind("<Escape>", lambda e: self.close())
-        self.bind("<Right>", lambda e: self.go(self.i + 1))
-        self.bind("<Left>", lambda e: self.go(self.i - 1))
+        self.icon = ParamIcon(self._host, height=T.px(180))
+        self._set_only()
         self.go(0)
+        if autoplay:
+            self.after(250, self.play)
+
+    def _set_only(self):
+        self.sch.only = {k for s in self.steps() for k in s["hi"]} | {"mat_before"}
+
+    def _intro_changed(self):
+        self._set_only()
+        super()._intro_changed()
+
+    def cards(self):
+        return MT.param_cards_test(self.sm, self.mm)
+
+    def card_value(self, c):
+        m = self.measures.get(c["key"])
+        if m is not None:
+            return m.text() + " nm"
+        if c["key"] == "t" and self.vals.get("t") and not self.vals.get("_demo"):
+            return f"{float(self.vals['t']):g} s"
+        return None
+
+    def intro_steps(self):
+        out = []
+        for s in super().intro_steps():
+            k = s["card"]["key"]
+            s = dict(s, stage=4 if k == "t" else 0 if k in self.BEFORE else 6, hi=[] if k == "t" else [k])
+            out.append(s)
+        return out
 
     def steps(self):
         sio2 = [] if self.mm == "inside" and self.sm == "none" else list(MT.DERIVE_TEST_SIO2.get(self.sm, []))
-        out = sio2 + list(MT.DERIVE_TEST_MAT.get(self.mm, []))
+        der = sio2 + list(MT.DERIVE_TEST_MAT.get(self.mm, []))
         nums = self.explain or [self.warn or "在精靈裡填好格子就會算出來"]
-        out.append(dict(stage=6, hi=out[-1]["hi"] if out else [], caption="代入你填的數字（和精靈下面的算式一樣），蝕刻率 = 深度 ÷ 時間。",
-                        formula="r = d / t", nums=nums))
-        return out
+        last = dict(stage=6, hi=der[-1]["hi"] if der else [], caption="代入你填的數字（和精靈下面的算式一樣），蝕刻率 = 深度 ÷ 時間。",
+                    formula="r = d / t", nums=nums)
+        return self.intro_steps() + der + [last]
 
-    def go(self, i):
-        steps = self.steps()
-        i = max(0, min(i, len(steps) - 1))
-        self.i = i
-        s = steps[i]
-        if self._anim is not None:
-            try:
-                self.after_cancel(self._anim)
-            except tk.TclError:
-                pass
-            self._anim = None
+    def _show(self, s):
+        k = s.get("card", {}).get("key")
+        if s.get("intro") and k not in (None, "t") and k not in self._schematic_keys():
+            self.sch.pack_forget()                               # Schematic 上沒有這個量（膜厚儀、marker 自己的厚度）：小圖
+            self.icon.set_param(k, s["card"]["sym"])
+            self.icon.pack(fill="both", expand=True)
+            return
+        self.icon.pack_forget()
+        self.sch.pack(fill="both", expand=True)
         self.sch.highlight = set(s["hi"])
         if s["stage"] == 4:
             self.sch.set_stage(4, 0.0)
             self._etch(0.0)
         else:
             self.sch.set_stage(s["stage"])
-        self.caption.configure(text=f"{i + 1}. {s['caption']}")
-        self.formula.configure(state="normal")
-        self.formula.delete("1.0", "end")
-        for k, st in enumerate(steps[:i + 1]):
-            if st.get("formula"):
-                self.formula.insert("end", st["formula"] + "\n", "now" if k == i else "")
-            for line in st.get("nums", []):
-                self.formula.insert("end", line + "\n", "num")
-        self.formula.see("end")
-        self.formula.configure(state="disabled")
-        self.step_lab.configure(text=f"第 {i + 1} / {len(steps)} 步")
-        self.prev_btn.state(["disabled"] if i == 0 else ["!disabled"])
-        self.next_btn.state(["disabled"] if i == len(steps) - 1 else ["!disabled"])
-        return s
+
+    @staticmethod
+    def _schematic_keys():
+        """Schematic 畫得出箭頭的量。"""
+        return {"mat_before", "mat_step", "mat_out", "sio2_step", "marker_before", "marker_out", "sio2_before",
+                "sio2_after", "marker_after_own"}
 
     def _etch(self, v):
         if not self.winfo_exists():

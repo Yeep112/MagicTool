@@ -161,7 +161,7 @@ DERIVE_TEST_SIO2 = {
     "afm_step": [dict(stage=6, hi=["sio2_step"],
                       caption="去光阻後量 AFM：被光阻保護的 SiO2 和旁邊露出來被吃過的 SiO2 之間的台階，就是 SiO2 被吃掉的深度。",
                       formula="d_SiO2 = SiO2 台階")],
-    "ellipsometer": [dict(stage=0, hi=["sio2_before"], caption="蝕刻前用膜厚儀 / 橢偏儀量 SiO2 的厚度 h。",
+    "ellipsometer": [dict(stage=6, hi=["sio2_before"], caption="蝕刻前用膜厚儀 / 橢偏儀量 SiO2 的厚度 h（圖上被光阻保護、沒被吃的那一段）。",
                           formula="蝕刻前：h"),
                      dict(stage=6, hi=["sio2_after"], caption="蝕刻後在露出來的地方再量一次 h'，少掉的就是被吃掉的深度。",
                           formula="d_SiO2 = h − h'")],
@@ -186,6 +186,172 @@ DERIVE_TEST_MAT = {
                 dict(stage=6, hi=["mat_out"], caption="蝕刻後從被吃過的地板量到材料頂 = H_out：材料少了 d，地板低了 d_SiO2。",
                      formula="H_out = T − d + d_SiO2　→　d = T + d_SiO2 − H_out")],
 }
+
+
+
+# ---------------------------------------------------------------------------------------------- 每個量的意義（圖文說明）
+# 不在 FIELDS 裡、但算法要用的量：key → (符號, 名稱)
+EXTRA_PARAMS = {
+    "r_sio2_ref": ("r_SiO2", "以前同配方的 SiO2 蝕刻率"),
+    "r_resist_ref": ("r_PMMA", "以前同配方的光阻蝕刻率"),
+    "marker_delta": ("Δ_m", "marker 高度的變化"),
+    "t": ("t", "蝕刻時間"),
+}
+# 物理意義：這個量在樣品上「是什麼」（不管哪個算法都一樣）
+MEANING = {
+    "bot_before": "bottom hBN 原本的厚度（只有 bottom 的那一塊，SiO2 量到 hBN 頂）。",
+    "top_before": "top hBN 原本的厚度，含夾在中間的 graphene（單層約 0.34 nm）。",
+    "marker_before": "marker（Cr/Au 等金屬）的高度，SiO2 量到 marker 頂。",
+    "ph_before": "蝕刻前，開口旁邊的光阻有多厚（光阻頂量到開口裡露出的 hBN 面）。",
+    "pm_before": "蝕刻前，marker 上的光阻有多厚（光阻頂量到露出的 marker 面）。",
+    "bot_out": "剩下的 bottom hBN 厚度，再加上 SiO2 地板被吃掉的深度 d_S（因為是從被吃過的地板量上去）。",
+    "tot_out": "剩下的整疊厚度（top + graphene + bottom），再加上地板被吃掉的深度 d_S。",
+    "marker_out": "marker 的高度再加上 d_S：marker 沒被吃，多出來的高度全是旁邊 SiO2 地板往下掉的量。",
+    "ph_after": "剩下的光阻 P_r，再加上 hBN 被吃掉的深度 d_h（開口裡的 hBN 面往下掉了）。",
+    "pm_after": "marker 上剩下的光阻 P_r（marker 沒被吃，所以量到的就是剩下的光阻）。",
+    "res_step": "hBN 吃完之前，被它擋住的那塊 SiO2 沒被吃、旁邊露出的一直被吃，留下來的高度差。",
+    "r_sio2_ref": "SiO2 每秒被吃掉幾 nm（同機台、同氣體、同功率，以前去光阻量過的紀錄）。",
+    "r_resist_ref": "光阻每秒被吃掉幾 nm（以前同配方、有 marker 的樣品用 R2 算出來的）。",
+    "marker_delta": "marker 蝕刻後 − 蝕刻前的高度變化：被濺射變矮是負的，表面長了聚合物變高是正的。",
+    "t": "電漿開著的總時間（分段蝕刻就是每一段加起來）。",
+}
+_WHY_T = "蝕刻率 = 被吃掉的深度 ÷ t。這裡假設電漿一開就等速吃（沒有延遲）；剛開始有延遲的話，算出來的蝕刻率會偏低。"
+_WHY_DM = "marker 是 R1、R2 的基準尺；它自己變高或變矮，算出來的 d_h 會跟著偏同樣的量，所以要扣掉。"
+_WHY_R1 = {
+    "bot_before": "蝕刻前的起點：和 T_m 相減，得到「hBN 比 marker 高多少」。蝕刻後再比一次，少掉的就是 d_h。",
+    "marker_before": "marker 是金屬，電漿幾乎吃不動，高度不變，是整個量測的「基準尺」。hBN 的高度都拿來和它比，"
+                     "就不用管 SiO2 被吃了多少。",
+    "bot_out": "蝕刻後 hBN 頂到地板的高度。地板也被吃掉 d_S（不知道多少），所以它 = 剩下的 hBN + d_S，單看它分不出兩者。",
+    "marker_out": "蝕刻後 marker 頂到同一個地板的高度 = T_m + d_S。它和 H 一樣都多了 d_S，兩個相減 d_S 就消掉了："
+                  "這就是 R1 不需要 SiO2 蝕刻率的原因（順便算出 d_S = H_m − T_m）。",
+}
+WHY = {
+    "R1b": dict(_WHY_R1),
+    "R1t": dict(_WHY_R1, bot_before="開口裡是整疊，起點要用整疊的厚度 T_tot = T_bot + T_top；T_bot 是其中一段。",
+                top_before="T_tot = T_bot + T_top：開口裡整疊的厚度要兩階加起來，所以 top 那一階也要量。",
+                tot_out="蝕刻後開口裡 top hBN 頂到地板 = 剩下的整疊 + d_S，和 H_m 相減消掉 d_S。"),
+    "R2": {
+        "ph_after": "光阻頂到開口裡 hBN 面 = 剩下的光阻 P_r + hBN 被吃掉的 d_h：答案 d_h 就藏在這個量裡，但 P_r 不知道。",
+        "pm_after": "marker 上只有剩下的光阻 P_r（marker 沒被吃）。用它把 P_h 裡的 P_r 扣掉，剩下的就是 d_h。",
+        "ph_before": "兩處光阻原本可能不一樣厚（光阻旋塗在高低不平的表面上，厚度會不同）。蝕刻前各量一次，"
+                     "把原本的厚度差扣掉；沒填就假設一樣厚，厚度差會直接算進 d_h。",
+        "pm_before": "和 P_h0 一起扣掉兩處光阻原本的厚度差；另外 P_m0 − P_m = 光阻被吃掉的深度，"
+                     "順便算出光阻蝕刻率 r_PMMA（存起來給沒有 marker 的樣品用 R2n）。",
+    },
+    "R3b": {
+        "bot_before": "蝕刻前的起點：bottom hBN 原本多厚。",
+        "bot_out": "蝕刻後 hBN 頂到地板 = T_bot − d_h + d_S，混了不知道的 d_S。",
+        "r_sio2_ref": "這個算法沒有 marker 可以消掉 d_S，只好用「以前同配方的 SiO2 蝕刻率 × t」估計 d_S。"
+                      "r_SiO2 準不準，直接決定 d_h 準不準。",
+    },
+    "R2n": {
+        "ph_before": "蝕刻前光阻頂到 hBN 面 = 光阻原本的厚度。",
+        "ph_after": "蝕刻後 = 剩下的光阻 + d_h。",
+        "r_resist_ref": "沒有 marker 上的光阻可以告訴你「光阻剩多少」，只好用以前同配方的光阻蝕刻率 × t 估計光阻被吃掉多少。",
+    },
+    "R4": {
+        "bot_before": "hBN 要被吃完，得花 T_bot / r_hBN 秒；hBN 越厚，保護下面 SiO2 的時間越久。",
+        "top_before": "殘留台階是在整疊的地方量的時候，hBN 的厚度要用 T_tot = T_bot + T_top。",
+        "res_step": "hBN 擋住電漿的那段時間，旁邊露出的 SiO2 一直被吃；hBN 吃完後兩邊一起被吃，高度差就固定下來 "
+                    "= r_SiO2 × T / r_hBN。它記錄了 hBN 和 SiO2 誰吃得快（選擇比）。",
+        "marker_before": "和 H_m 一起算出這一片的 SiO2 被吃了多少（H_m − T_m），除以 t 就是 r_SiO2，用來把選擇比換成 r_hBN。",
+        "marker_out": "= T_m + d_S：和 T_m 相減得到這一片的 d_S（r_SiO2 = d_S / t）。",
+        "r_sio2_ref": "沒有 marker 的時候，用以前同配方的 r_SiO2 把選擇比換成 r_hBN。",
+    },
+}
+WHY["R3t"] = dict(WHY["R3b"], bot_before="開口裡是整疊，起點要用 T_tot = T_bot + T_top；T_bot 是其中一段。",
+                  top_before="T_tot = T_bot + T_top：開口裡整疊的厚度要兩階加起來。",
+                  tot_out="蝕刻後開口裡 top hBN 頂到地板 = T_tot − d_h + d_S，混了不知道的 d_S。")
+
+# 測試片（去光阻後量）：key → (符號, 名稱, 示意圖的箭頭 or None, 物理意義)
+TEST_PARAMS = {
+    "mat_before": ("T", "材料蝕刻前的厚度", ("before", "T"), "材料原本的厚度（SiO2 量到材料頂）。"),
+    "mat_step": ("S", "材料上的台階", ("after", "S"),
+                 "去光阻後，同一片材料上「被光阻保護的地方 − 被吃的地方」的高度差 = 材料被吃掉的深度。"),
+    "mat_out": ("H_out", "地板 → 材料頂", ("after", "H_out"), "剩下的材料，再加上旁邊 SiO2 地板被吃掉的深度。"),
+    "sio2_step": ("S_SiO2", "SiO2 台階", ("after", "S_SiO2"), "被光阻保護的 SiO2 和被吃過的 SiO2 的高度差 = SiO2 被吃掉的深度。"),
+    "sio2_before": ("h", "SiO2 蝕刻前的膜厚", None, "膜厚儀 / 橢偏儀量到的 SiO2 厚度（用光的干涉，不用碰樣品）。"),
+    "sio2_after": ("h'", "SiO2 蝕刻後的膜厚", None, "蝕刻後在露出來的地方再量一次的膜厚。"),
+    "marker_before": ("T_m", "marker 的厚度", ("before", "T_m"), "marker（金屬）的高度，SiO2 量到 marker 頂。"),
+    "marker_out": ("H_m,out", "地板 → marker 頂", ("after", "H_m"), "marker 的高度，再加上旁邊 SiO2 地板被吃掉的深度。"),
+    "marker_after_own": ("T'_m", "marker 蝕刻後的厚度", None, "marker 自己被吃之後的厚度（沒被吃 = T_m，可以空白）。"),
+}
+TEST_WHY = {
+    ("mat", "inside"): {
+        "mat_step": "兩邊都是材料，SiO2 怎麼被吃都不影響；這一個量就是答案 d。",
+        "mat_before": "知道原本多厚，才知道有沒有蝕穿：S 接近 T 就是穿了，蝕刻率只剩下限。",
+    },
+    ("mat", "outside"): {
+        "mat_before": "蝕刻前的起點：材料原本多高。",
+        "mat_out": "蝕刻後從被吃過的地板量 = T − d + d_SiO2，混了 SiO2 被吃的深度，要靠 SiO2 的量法扣掉。",
+    },
+    ("sio2", "afm_step"): {"sio2_step": "直接量到 d_SiO2：扣掉 H_out 裡地板下降的量，也能算 SiO2 蝕刻率和選擇比。"},
+    ("sio2", "ellipsometer"): {"sio2_before": "蝕刻前的膜厚。", "sio2_after": "h − h' = d_SiO2，不需要光阻保護區。"},
+    ("sio2", "marker"): {"marker_before": "marker 不會被吃，當高度的基準。",
+                         "marker_out": "= T'_m + d_SiO2：和 marker 自己的厚度相減就是 d_SiO2。",
+                         "marker_after_own": "marker 也被吃了一點時，用蝕刻後的厚度代替 T_m；空白 = 沒被吃。"},
+}
+
+
+def param_cards(key, delta=False):
+    """實際樣品某個算法用到的每一個量（圖文說明用）：[dict(key, sym, name, meaning, why, arrow, optional)]。"""
+    why = WHY.get(key, {})
+    opt = set(METHOD_OPTIONAL.get(key, []))
+    keys = list(METHOD_FIELDS.get(key, []))
+    if delta and key in USES_MARKER:
+        keys.append("marker_delta")
+    keys.append("t")
+    out = []
+    for f in keys:
+        if f in FIELDS:
+            sym, name, _, arrow = FIELDS[f]
+        else:
+            (sym, name), arrow = EXTRA_PARAMS[f], None
+        out.append(dict(key=f, sym=sym, name=name, meaning=MEANING.get(f, ""),
+                        why=why.get(f, _WHY_T if f == "t" else _WHY_DM if f == "marker_delta" else ""),
+                        arrow=arrow, optional=f in opt))
+    return out
+
+
+def param_cards_test(sio2_method, mat_method):
+    """測試片：材料量法 + SiO2 量法用到的每一個量。材料是「圖案內台階」時，SiO2 只拿來算 SiO2 蝕刻率和選擇比。"""
+    out = []
+    inside = mat_method == "inside"
+    plan = [(("mat", mat_method), ["mat_step", "mat_before"] if inside else ["mat_before", "mat_out"], {"mat_before"} if inside else set())]
+    sk = {"afm_step": ["sio2_step"], "ellipsometer": ["sio2_before", "sio2_after"],
+          "marker": ["marker_before", "marker_out", "marker_after_own"]}.get(sio2_method, [])
+    if sk:
+        plan.append((("sio2", sio2_method), sk, set(sk) if inside else {"marker_after_own"}))
+    for grp, keys, opt in plan:
+        why = TEST_WHY.get(grp, {})
+        for f in keys:
+            sym, name, arrow, meaning = TEST_PARAMS[f]
+            w = why.get(f, "")
+            if inside and grp[0] == "sio2":
+                w = "材料用圖案內台階就不需要它；有量的話拿來算 SiO2 蝕刻率和選擇比。" + w
+            out.append(dict(key=f, sym=sym, name=name, meaning=meaning, why=w, arrow=arrow, optional=f in opt))
+    out.append(dict(key="t", sym="t", name="蝕刻時間", meaning=MEANING["t"], why=_WHY_T, arrow=None, optional=False))
+    return out
+
+
+def card_value(card, st):
+    """這張卡在這一筆的數值（文字）；沒填 → None。st = StackResult。"""
+    if st is None:
+        return None
+    k = card["key"]
+    m = (st.measures or {}).get(k)
+    if m is not None:
+        return m.text() + " nm"
+    if k == "t":
+        return f"{st.t:g} s" if st.t else None
+    if k == "marker_delta":
+        dm = (st.values or {}).get("dm")
+        return f"{dm:+.2f} nm" if dm else None
+    for b in st.blocks:
+        for sym, val, _ in b.inputs:
+            if sym == card["sym"]:
+                return val
+    return None
 
 
 CAT_FREE = "不需要 SiO2"
@@ -216,13 +382,14 @@ class Block:
     primary: bool = False
     diff: float | None = None                         # 和主要算法差多少 nm
     agree: bool | None = None
+    params: list = field(default_factory=list)        # 用到的每一個量：param_cards()（物理意義、為什麼要它）
 
     def result_text(self, mat="hBN"):
         if not self.ok:
             return "缺：" + "、".join(self.missing)
         return f"r_{mat} {'≥' if self.lower_bound else '='} {self.r:.4g} ± {self.sr:.2g} nm/s"
 
-    def text(self, mat="hBN", expanded=True):
+    def text(self, mat="hBN", expanded=True, params=False):
         head = f"{self.title}　［{self.category}］" + ("　★ 主要" if self.primary else "")
         if not self.ok:
             return head + "\n  還不能算，缺：" + "、".join(self.missing)
@@ -235,6 +402,13 @@ class Block:
             return "\n".join(out)
         out.append("  用到的量")
         out += [f"    {s:<6}= {v}　{how}" for s, v, how in self.inputs]
+        if params and self.params:
+            out.append("  每個量的物理意義、為什麼要它")
+            for c in self.params:
+                out.append(f"    {c['sym']}（{c['name']}）" + ("（選填）" if c["optional"] else ""))
+                out.append(f"      物理意義：{c['meaning']}")
+                if c["why"]:
+                    out.append(f"      為什麼要它：{c['why']}")
         out.append("  假設")
         out += [f"    {a}" for a in self.assumptions]
         out.append("  公式")
@@ -262,6 +436,8 @@ class StackResult:
     resist_life: float | None = None
     through: bool = False
     measures: dict = field(default_factory=dict)
+    t: float | None = None                            # 蝕刻時間（s）
+    graphene_delay: float | None = None               # graphene 擋住的時間（s，R1b 和 R1t 差出來的）
 
     def block(self, key):
         return next((b for b in self.blocks if b.key == key), None)
@@ -278,7 +454,7 @@ class StackResult:
                 rows.append((b.title, "—", "缺：" + "、".join(b.missing)))
         return rows
 
-    def text(self, mat="hBN", expanded=True):
+    def text(self, mat="hBN", expanded=True, params=False):
         out = ["【總表】"]
         out += [f"  {t}：{r}　{s}".rstrip() for t, r, s in self.summary_rows(mat)]
         if self.timing:
@@ -286,7 +462,7 @@ class StackResult:
             out += ["  " + s for s in self.timing]
         out.append("【每個算法】" + ("" if expanded else "（計算過程收起來了）"))
         for b in self.blocks:
-            out.append(b.text(mat, expanded))
+            out.append(b.text(mat, expanded, params))
         return "\n".join(out)
 
 
@@ -309,7 +485,7 @@ def compute_stack(inp, t, parse_values, single_sigma=1.0):
             raw[key] = m
             M[key] = m.mean
             S[key] = m.std if m.n > 1 else single_sigma
-    res = StackResult([], None, measures=raw)
+    res = StackResult([], None, measures=raw, t=t)
 
     def have(*keys):
         return all(k in M for k in keys)
@@ -521,9 +697,12 @@ def compute_stack(inp, t, parse_values, single_sigma=1.0):
                         "d 是「如果 hBN 夠厚會被吃掉多少」= r × t"]
     res.blocks.append(b)
 
+    for b in res.blocks:
+        b.params = param_cards(b.key, delta=bool(dm_txt))
     _pick_primary(res, inp, T, t)
     _consistency(res, M, S, T, mat)
     _timing(res, inp, M, S, T, t, mat, rp, dm)
+    _width_check(res, inp, M)
     res.values = dict(T_bot=M.get("bot_before"), T_top=M.get("top_before"), T_m=M.get("marker_before"),
                       d_h=res.primary.d if res.primary else None, d_S=res.d_sio2, P_r=M.get("pm_after"), dm=dm)
     return res
@@ -565,23 +744,136 @@ def _pick_primary(res, inp, T, t):
             if "R2" in keys and keys & {"R1b", "R1t"}:
                 why.append("兩處光阻原本不一樣厚（沒填蝕刻前的 P_h0、P_m0 時）")
             if {"R1b", "R1t"} <= keys or {"R3b", "R3t"} <= keys:
-                why.append("bottom 單層區和整疊的地方吃得不一樣深，或其中一處已經吃穿")
+                why.append("bottom 單層區和整疊的地方吃得不一樣深（graphene 擋了一下？看下面「R1b 和 R1t」那一條），或其中一處已經吃穿")
             res.warnings.append("算法之間差超過誤差範圍：" + "、".join(b.title.split("　")[0] for b in bad)
                                 + ("。可能的原因：" + "；".join(why) if why else ""))
 
 
 def _consistency(res, M, S, T, mat):
-    if "bot_out" in M and "tot_out" in M and "top_before" in M:
-        step = M["tot_out"] - M["bot_out"]
-        diff = step - M["top_before"]
-        tol = max(1.0, 2 * _q(S["tot_out"], S["bot_out"], S["top_before"]))
-        ok = abs(diff) <= tol
-        res.checks.append((ok, f"蝕刻後 bottom → top 那一階 = H_tot − H_bot = {step:.2f} nm，蝕刻前 T_top = "
-                               f"{M['top_before']:.2f} nm，差 {diff:+.2f} nm"
-                               + ("（top、bottom 吃得一樣深）" if ok else "")))
-        if not ok:
-            res.warnings.append(f"H_tot − H_bot（{step:.2f} nm）和 T_top（{M['top_before']:.2f} nm）差 {diff:+.2f} nm："
-                                "top、bottom 被吃掉的深度不一樣，或 bottom 單層區已經吃穿")
+    """只有 bottom 的地方（R1b）和整疊的地方（R1t）被吃掉的深度比一比。
+    兩者的差 = d_bot − d_tot = (H_tot − H_bot) − T_top（marker 消掉了，不用 marker 也能比）。
+    整疊那邊少吃、而且已經吃到 graphene 的深度 → graphene 可能擋了一下（graphene 和 hBN 吃得不一樣快）。"""
+    if not ("bot_out" in M and "tot_out" in M and "top_before" in M):
+        return
+    T_top = M["top_before"]
+    step = M["tot_out"] - M["bot_out"]
+    diff = step - T_top                                    # = d_bot − d_tot
+    tol = max(1.0, 2 * _q(S["tot_out"], S["bot_out"], S["top_before"]))
+    ok = abs(diff) <= tol
+    b1, b2 = res.block("R1b"), res.block("R1t")
+    named = bool(b1 and b2 and b1.ok and b2.ok)
+    who = "R1b 和 R1t" if named else "只有 bottom 的地方和整疊的地方"
+    res.checks.append((ok, f"{who}：蝕刻後 bottom → top 那一階 = H_tot − H_bot = {step:.2f} nm，蝕刻前 T_top = "
+                           f"{T_top:.2f} nm，差 {diff:+.2f} nm" + ("（top、bottom 吃得一樣深）" if ok else "")))
+    if ok:
+        return
+    if b1 is not None and b1.ok and b1.lower_bound:        # bottom 單層區已經吃穿：H_bot 量到的不是 hBN，不能比
+        res.warnings.append(f"H_tot − H_bot（{step:.2f} nm）和 T_top（{T_top:.2f} nm）差 {diff:+.2f} nm：只有 bottom 的地方"
+                            "已經吃穿（H_bot 量到的是 SiO2），這一階不能拿來比")
+        return
+    # 整疊那邊被吃了多少：R1t；沒有 R1t 就用 bottom 那邊的結果減掉差
+    d_bot = next((b.d for b in (b1, res.block("R3b")) if b is not None and b.ok and not b.lower_bound), None)
+    d_tot = b2.d if (b2 is not None and b2.ok) else (d_bot - diff if d_bot is not None else None)
+    r = next((b.r for b in (b1, res.block("R3b"), res.primary) if b is not None and b.ok and b.r and b.r > 0), None)
+    head = (f"R1b 和 R1t 差 {diff:+.2f} nm（超過誤差 ±{tol:.2f}）" if named else
+            f"H_tot − H_bot（{step:.2f} nm）和 T_top（{T_top:.2f} nm）差 {diff:+.2f} nm（超過誤差 ±{tol:.2f}）")
+    if diff > 0:                                           # 整疊那邊少吃了
+        g_tol = max(TOL_NM, tol / 2)
+        if d_tot is not None and d_tot >= T_top - g_tol:
+            delay = f"，大約晚了 {diff / r:.0f} 秒才繼續往下" if r else ""
+            res.graphene_delay = diff / r if r else None
+            res.warnings.append(
+                f"{head}：graphene 可能擋了一下。整疊那邊少吃了 {diff:.1f} nm，而且已經吃到 graphene 的深度"
+                f"（被吃 {d_tot:.1f} nm ≥ T_top {T_top:.1f} nm）。電漿吃 graphene 的速度和 hBN 不一樣，graphene 吃穿之前，"
+                f"下面的 bottom hBN 不會被吃{delay}。所以 R1t、R3t 會偏低；{mat} 的蝕刻率請看 R1b（或 R3b），"
+                "下次要吃穿 graphene 記得多留這段時間")
+            for b in (b2, res.block("R3t")):
+                if b is not None and b.ok:
+                    b.warnings.append(f"graphene 可能擋了一下：整疊那邊比只有 bottom 的地方少吃 {diff:.1f} nm，這個算法的蝕刻率會偏低")
+        elif d_tot is not None:
+            res.warnings.append(
+                f"{head}：整疊那邊少吃了 {diff:.1f} nm，但還沒吃到 graphene（被吃 {d_tot:.1f} nm < T_top {T_top:.1f} nm），"
+                "所以不是 graphene 擋住的。可能是 top、bottom 兩片 hBN 吃得不一樣快（不同 flake 的品質、晶向），"
+                "或兩個地方的開口寬度不一樣（窄的吃得慢）、量的位置離開口邊緣太近")
+        else:
+            res.warnings.append(
+                f"{head}：整疊那邊少吃了 {diff:.1f} nm。如果已經吃到 graphene，可能是 graphene 擋了一下；"
+                "還沒吃到的話，可能是 top、bottom 吃得不一樣快，或開口寬度不一樣")
+    else:                                                  # 整疊那邊反而多吃了
+        res.warnings.append(
+            f"{head}：整疊那邊反而多吃了 {-diff:.1f} nm。可能是只有 bottom 的地方已經吃穿（H_bot 量到的是 SiO2）、"
+            "量 H_bot 的地方開口比較窄（吃得慢、探針也可能伸不到底），或 H_bot 量到平台的邊緣")
+
+
+# 量測處的開口寬度：AFM 探針的側壁半角（一般矽探針約 15–25°）、比測試片窄幾倍就提醒
+TIP_HALF_ANGLE_DEG = 20.0
+NARROW_RATIO = 3.0
+
+
+def parse_width_nm(text):
+    """開口寬度：「3 um」「3µm」→ 3000；「600 nm」→ 600；只寫數字：≤ 100 當 µm、> 100 當 nm；看不懂 → None。"""
+    import re
+    s = str(text or "").strip().lower().replace("μ", "u").replace("µ", "u").replace(" ", "")
+    m = re.fullmatch(r"([\d.]+)(nm|um|mm)?", s)
+    if not m:
+        return None
+    try:
+        v = float(m.group(1))
+    except ValueError:
+        return None
+    unit = m.group(2) or ("um" if v <= 100 else "nm")
+    return v * {"nm": 1.0, "um": 1e3, "mm": 1e6}[unit] if v > 0 else None
+
+
+def _fmt_w(nm):
+    return f"{nm / 1000:.3g} µm" if nm >= 1000 else f"{nm:.0f} nm"
+
+
+def _width_check(res, inp, M):
+    """量測處的開口比測試片窄很多 → RIE lag；開口窄、溝又深 → 探針可能伸不到底。"""
+    w = parse_width_nm(getattr(inp, "meas_width", ""))
+    if w is None:
+        if str(getattr(inp, "meas_width", "") or "").strip():
+            res.warnings.append(f"量測處的開口寬度看不懂：{inp.meas_width!r}（例如 3 um、600 nm）")
+        return
+    ref = parse_width_nm(getattr(inp, "ref_width", ""))
+    # 探針要伸進去的深度：光阻頂 → 地板（P_h + H_tot）；少一個就用有的那個
+    floor = max((M[k] for k in ("tot_out", "bot_out") if k in M), default=None)
+    if "ph_after" in M:
+        D = M["ph_after"] + (floor or 0.0)
+    elif "pm_after" in M and floor is not None:
+        D = M["pm_after"] + floor
+    else:
+        D = None
+    tan = math.tan(math.radians(TIP_HALF_ANGLE_DEG))
+    if ref is not None:
+        ratio = ref / w
+        narrow = ratio >= NARROW_RATIO
+        res.checks.append((not narrow, f"量測處的開口 {_fmt_w(w)}，測試片 {_fmt_w(ref)}"
+                                       + (f"：窄了 {ratio:.0f} 倍" if narrow else "（寬度差不多，可以直接比）")))
+        if narrow:
+            ar = f"深寬比 D / w ≈ {D:.0f} / {w:.0f} = {D / w:.2f}，" if D else ""
+            res.warnings.append(
+                f"量測處的開口（{_fmt_w(w)}）比測試片（{_fmt_w(ref)}）窄 {ratio:.0f} 倍：{ar}窄開口裡電漿的離子、自由基比較難進到底部"
+                "（RIE lag / 深寬比效應），這裡的蝕刻率通常比寬的測試片低。所以：用測試片紀錄的 R3（r_SiO2）、R4 會把 d_S 估得太大，"
+                "d_h 跟著偏大；R1 假設「hBN 旁和 marker 旁的 SiO2 吃得一樣深」，marker 在寬的地方時也不成立。"
+                "R2 在同一個開口裡比，比較不受影響；不同寬度的蝕刻率不要直接比")
+    if D is not None and D > 0:
+        flat = w - 2 * D * tan
+        need = 2 * D * tan
+        if flat <= 0:
+            res.warnings.append(
+                f"探針可能伸不到底：開口 {_fmt_w(w)}、要伸進去的深度約 {D:.0f} nm（光阻頂 → 地板），一般探針側壁約 "
+                f"{TIP_HALF_ANGLE_DEG:.0f}°，開口至少要 {need:.0f} nm 寬才碰得到底。量到的深度會偏小（H、P_h 都偏小），"
+                "請在寬一點的開口量，或用高深寬比的探針")
+            res.checks.append((False, f"探針碰得到底的寬度：{flat:.0f} nm（伸不到底）"))
+        elif flat < max(200.0, 0.3 * w):
+            res.warnings.append(
+                f"探針能碰到底的平坦區只有約 {flat:.0f} nm（開口 {_fmt_w(w)}，深度約 {D:.0f} nm，側壁約 {TIP_HALF_ANGLE_DEG:.0f}°）："
+                "要在開口正中間量，取平均的範圍不要超過這一段，否則量到的是側壁、深度會偏小")
+            res.checks.append((False, f"探針碰得到底的寬度只有約 {flat:.0f} nm"))
+        else:
+            res.checks.append((True, f"探針碰得到底的寬度約 {flat:.0f} nm（開口 {_fmt_w(w)}、深度約 {D:.0f} nm）"))
 
 
 def _timing(res, inp, M, S, T, t, mat, rp, dm):
@@ -627,14 +919,11 @@ def _timing(res, inp, M, S, T, t, mat, rp, dm):
                    "（被保護的地方也會開始被吃）")
     elif r_p is None:
         out.append("光阻還能撐多久：要有 r_PMMA（填蝕刻前、後的 P_m，或以前同配方的 r_PMMA）")
-    lw = str(getattr(inp, "meas_width", "") or "").strip()
-    if lw:
-        out.append(f"量測位置的開口寬度：{lw}（窄開口吃得比寬的慢；不同寬度的蝕刻率不要直接比）")
 
 
 def reference_rates(df, inp, exclude_id=None):
     """同配方（機台、氣體、流量、功率、壓力一樣）的紀錄裡的 r_SiO2、r_光阻：dict(sio2=[...], resist=[...])。"""
-    out = {"sio2": [], "resist": []}
+    out = {"sio2": [], "resist": [], "width": []}
     if df is None or len(df) == 0:
         return out
 
@@ -666,6 +955,7 @@ def reference_rates(df, inp, exclude_id=None):
             continue
         if not (same(r.get("ICP power (W)"), inp.icp_power or None) and same(r.get("RF power (W)"), inp.rf_power or None)):
             continue
+        got_sio2 = False
         for col, key in (("R_SiO2(nm/sec)", "sio2"), ("R_resist (nm/sec)", "resist")):
             try:
                 v = float(r.get(col))
@@ -673,7 +963,25 @@ def reference_rates(df, inp, exclude_id=None):
                 continue
             if v == v and v > 0:
                 out[key].append(v)
+                got_sio2 = got_sio2 or key == "sio2"
+        if got_sio2:                                       # r_SiO2 是在多寬的開口量的（測試片的 pattern 線寬）
+            try:
+                lw = float(r.get("Line width (nm)"))
+            except (TypeError, ValueError):
+                lw = float("nan")
+            if lw == lw and lw > 0:
+                out["width"].append(lw)
     return out
+
+
+def width_text(widths):
+    """同配方紀錄的開口寬度（nm）→ 填進「測試片的開口寬度」的文字（取中位數）。"""
+    ws = sorted(w for w in widths if w and w > 0)
+    if not ws:
+        return ""
+    n = len(ws)
+    med = ws[n // 2] if n % 2 else (ws[n // 2 - 1] + ws[n // 2]) / 2
+    return f"{med / 1000:.3g} um" if med >= 1000 else f"{med:.0f} nm"
 
 
 def blocks_for_test(inp, res):
@@ -700,6 +1008,7 @@ def blocks_for_test(inp, res):
     b.d, b.sd, b.r, b.sr, b.lower_bound = res.d_mat, res.s_mat or 0.0, res.r_mat, res.sr_mat or 0.0, res.lower_bound
     b.warnings = list(res.warnings)
     b.arrows = [("after", "S")] if inside else [("before", "T"), ("after", "H_out")]
+    b.params = param_cards_test(inp.sio2_method, inp.mat_method)
     if res.d_sio2 is not None:
         b.arrows += {"marker": [("before", "T_m"), ("after", "H_m")], "afm_step": [("after", "S_SiO2")]}.get(
             inp.sio2_method, [])
@@ -713,6 +1022,7 @@ def blocks_for_test(inp, res):
     T = res.measures.get("mat_before")
     out = StackResult([b], b, timing=timing, checks=list(res.checks), warnings=list(res.warnings),
                       values=dict(T=T.mean if T else None, d_h=res.d_mat, d_S=res.d_sio2),
-                      d_sio2=res.d_sio2, s_sio2=res.s_sio2, through=res.through)
+                      d_sio2=res.d_sio2, s_sio2=res.s_sio2, through=res.through, measures=dict(res.measures),
+                      t=res.t_total)
     return out
 

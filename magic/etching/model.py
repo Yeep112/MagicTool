@@ -238,6 +238,7 @@ class EtchInput:
     r_sio2_ref: str = ""                 # 以前同配方的 r_SiO2（nm/s；可以好幾筆）
     r_resist_ref: str = ""
     meas_width: str = ""                 # 在多寬的開口量的
+    ref_width: str = ""                  # 測試片（參考的 r_SiO2 紀錄）是在多寬的開口量的
     afm_sigma: str = "1"                 # 只量一點時的誤差（nm）
     primary_method: str = "auto"
 

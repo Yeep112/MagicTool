@@ -4176,17 +4176,45 @@ def _gui_v0200(app, root, pump):
     _upd(root)
     assert wz.widgets["ph_after"][1].winfo_manager() and wz.stack_canvas.only is None
     wz.filter_var.set(True)
-    # 每個算法的推導動畫：一步一步，最後代入數字
+    # 每個算法的推導動畫：按一下就自動播；先介紹每個量（圖上只亮那一支箭頭），再推導，最後代入數字
+    from .gui.etch_methods_ui import MethodAnimDialog as _MAD
+    _MAD.intro_default = True
     dlg = wz.open_method_anim("R1b")
     _upd(root)
+    assert dlg.playing and dlg.play_btn.cget("text") == "⏸ 暫停", "按「▶ 這個算法怎麼算」要直接開始播（一鍵）"
+    dlg.stop()
     steps = dlg.steps()
-    assert len(steps) == len(MT_.DERIVE["R1b"]) + 1
+    cards = MT_.param_cards("R1b")
+    n_intro = len(dlg.intro_steps())
+    assert n_intro == len(cards) and [c["key"] for c in cards][-1] == "t", cards
+    assert len(steps) == n_intro + len(MT_.DERIVE["R1b"]) + 1
+    s0 = dlg.go(0)
+    assert dlg.diagram.winfo_manager() and dlg.diagram.highlight == {("before", "T_bot")}, dlg.diagram.highlight
+    assert "物理意義" in dlg.caption.cget("text") and "為什麼要它" in dlg.caption.cget("text")
+    assert "① 要量的量 1 /" in dlg.phase_lab.cget("text") and "T_bot = 59.10" in dlg.formula.get("1.0", "end")
+    assert dlg.diagram.only == set(MT_.method_arrows("R1b")), "推導動畫只畫這個算法用到的箭頭"
+    longest = max(range(n_intro), key=lambda k: len(steps[k]["caption"]))
+    dlg.go(longest)
+    _audit_window(dlg, "這個算法怎麼算（介紹每個量，字最多的一步）", root)
+    dlg.go(n_intro - 1)                                     # 蝕刻時間：沒有箭頭 → 小圖
+    assert dlg.icon.winfo_manager() and not dlg.diagram.winfo_manager() and dlg.icon.key == "t"
     dlg.go(len(steps) - 1)
     txt = dlg.formula.get("1.0", "end")
     assert "d_h = (T_bot − T_m) − (H_bot − H_m)" in txt and "d_h = (59.10 − 50.00)" in txt, txt
+    assert "③ 代入你的數字" in dlg.phase_lab.cget("text")
     _audit_window(dlg, "這個算法怎麼算（動畫）", root)
-    dlg.go(1)
+    dlg.go(n_intro + 1)
     assert dlg.anim.winfo_manager() and dlg.anim.stage == 2
+    dlg.intro.set(False)                                    # 取消「先介紹每個量」：直接從推導開始
+    dlg._intro_changed()
+    assert len(dlg.steps()) == len(MT_.DERIVE["R1b"]) + 1 and dlg.i == 0
+    dlg.intro.set(True)
+    dlg._intro_changed()
+    assert _MAD.intro_default is True
+    dlg.step_ms = lambda s: 40                              # 一鍵播到最後（測試時每一步只停 40 ms）
+    dlg.play()
+    assert pump(lambda: dlg.finished, 10), f"自動播沒有播完：第 {dlg.i + 1} / {len(dlg.steps())} 步"
+    assert dlg.i == len(dlg.steps()) - 1 and dlg.play_btn.cget("text") == "↻ 再播一次"
     dlg.set_method("R4")
     assert "還缺" in "\n".join(dlg.steps()[-1]["nums"])
     dlg.toggle_play()
@@ -4259,7 +4287,7 @@ def _gui_v0200(app, root, pump):
     wz._stack_opts_changed()
     assert pump(lambda: wz.result is not None and abs(wz.result.d_mat - 27.7) < 1e-6, 5)
     ref = wz.fill_reference()
-    assert ref is not None and set(ref) == {"sio2", "resist"}
+    assert ref is not None and set(ref) == {"sio2", "resist", "width"}
     # 每個算法的區塊
     md = wz.open_methods()
     _upd(root)
@@ -4272,12 +4300,23 @@ def _gui_v0200(app, root, pump):
     _upd(root)
     assert all(s.open and s.body is not None for s in v.sections)
     assert all(getattr(s, "anim_btn", None) is not None for s in v.sections), "每個算法的區塊都要有「▶ 看這個算法怎麼算」"
+    # 每個量一張卡：小圖只亮那一支箭頭；游標停在卡上，上面的大圖只亮那一個
+    sec = v.sections[0]
+    assert [c["key"] for c in sec.cards.cards] == [c["key"] for c in sec.block.params] and sec.cards.rows
+    row, th, c0 = sec.cards.rows[0]
+    assert th.only == {c0["arrow"]} and th.phases == (c0["arrow"][0],)
+    assert any("= 59.10" in w.cget("text") for w in row.winfo_children() if w.winfo_class() == "Label")
+    sec.cards._hover(c0["arrow"])
+    big = sec.body.winfo_children()[0]
+    assert big.highlight == {c0["arrow"]}, big.highlight
+    sec.cards._hover(None)
+    assert big.highlight == set(sec.block.arrows)
     _audit_window(md, "計算過程（每個算法，全部展開）", root)
     assert "d_h = (59.10 − 50.00) − (45.00 − 63.60)" in v.sections[0].text.get("1.0", "end")
     v.expand_all(False)
     assert not any(s.open for s in v.sections)
     full = v.copy_all()
-    assert "【總表】" in full and "R2　光阻當尺" in full and "順便得到" in full
+    assert "【總表】" in full and "R2　光阻當尺" in full and "順便得到" in full and "為什麼要它" in full
     md.destroy()
     wz.save()
     assert pump(lambda: ep.data.df is not None and len(ep.data.df) == n0 + 1, 10), "實際樣品的紀錄沒有寫進去"
@@ -4311,12 +4350,20 @@ def _gui_v0200(app, root, pump):
     assert wz.canvas.only >= {"marker_out", "mat_step"} and "sio2_step" not in wz.canvas.only, wz.canvas.only
     ta = wz.open_test_anim()
     _upd(root)
+    assert ta.playing, "按「▶ 這個量法怎麼算」要直接開始播"
+    ta.stop()
     n = len(ta.steps())
-    assert n == len(MT_.DERIVE_TEST_SIO2["marker"]) + len(MT_.DERIVE_TEST_MAT["inside"]) + 1
+    ni = len(ta.intro_steps())
+    assert ni == len(MT_.param_cards_test("marker", "inside"))
+    assert n == ni + len(MT_.DERIVE_TEST_SIO2["marker"]) + len(MT_.DERIVE_TEST_MAT["inside"]) + 1
+    s0 = ta.go(0)
+    assert s0["card"]["key"] == "mat_step" and ta.sch.highlight == {"mat_step"} and ta.sch.stage == 6
+    assert "物理意義" in ta.caption.cget("text")
+    _audit_window(ta, "這個量法怎麼算（測試片，介紹每個量）", root)
     ta.go(n - 1)
     assert "d_SiO2 = H_m,out − T'_m" in ta.formula.get("1.0", "end")
     _audit_window(ta, "這個量法怎麼算（測試片）", root)
-    ta.go(3)
+    ta.go(ni + 3)
     ta.close()
     wz.close()
     ep.data.tree.selection_set([str(n0 + 1)])
