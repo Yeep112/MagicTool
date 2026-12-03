@@ -85,10 +85,14 @@ jobs:
 
       - name: 自我測試（含實際開視窗）- Windows / Mac
         if: runner.os != 'Linux' && !matrix.cp950
+        env:                                  # Windows 順便截每一頁、每個小視窗的畫面（給 Claude 看；Mac 不截，避免多切頁面）
+          MAGIC_GALLERY: ${{ runner.os == 'Windows' && format('{0}/shots', runner.temp) || '' }}
         run: python -m magic selftest --release
 
       - name: 自我測試（含實際開視窗）- Linux 螢幕縮放
         if: runner.os == 'Linux' && !matrix.slow
+        env:
+          MAGIC_GALLERY: ${{ runner.temp }}/shots
         run: xvfb-run -a -s "-screen 0 1920x1080x24 -dpi ${{ matrix.dpi }}" python -m magic selftest --release
 
       - name: 自我測試（含實際開視窗）- 舊電腦（1 顆 CPU、記憶體最多 2 GB）
@@ -99,6 +103,17 @@ jobs:
             --uid="$(id -u)" --gid="$(id -g)" \
             env HOME="$HOME" PATH="$PATH" PYTHONUTF8=1 PYTHONIOENCODING=utf-8 MAGIC_PERF_FACTOR=8 MAGIC_OLD_PC=1 \
             taskset -c 0 xvfb-run -a -s "-screen 0 1920x1080x24 -dpi 96" "$PY" -m magic selftest --release
+
+      # 截圖（每一頁原本大小 / 最小視窗、每個小視窗）存成這次測試的附件，Claude 下載下來看介面。
+      # 公開的 repo 用 GitHub Actions 和附件都不收費；只留 7 天。截圖只有程式產生的範例資料。
+      - name: 上傳截圖
+        if: always() && runner.os != 'macOS' && !matrix.cp950 && !matrix.slow
+        uses: actions/upload-artifact@v4
+        with:
+          name: shots-${{ runner.os }}-${{ matrix.dpi || 'win' }}
+          path: ${{ runner.temp }}/shots
+          retention-days: 7
+          if-no-files-found: ignore
 
       - name: 繁體中文 Windows 編碼（cp950 模擬）
         # 從捷徑直接開 MagicTool.pyw 時沒有 UTF-8 模式，讀寫檔案沒寫 encoding 就會用 cp950。

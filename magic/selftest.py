@@ -196,6 +196,50 @@ def _shot_windows(root, title):
     return first
 
 
+_GALLERY = []                # [(檔案, 說明)]：雲端「截圖給 Claude 看」存下來的畫面
+_GALLERY_MAX = 160
+
+
+def _gallery_dir():
+    """雲端測試設了 MAGIC_GALLERY（資料夾）才截圖：每一頁、每個小視窗的樣子存起來，上傳成這次測試的附件。"""
+    return os.environ.get("MAGIC_GALLERY") or None
+
+
+def _gallery_shot(win, name):
+    """截一張畫面存到 MAGIC_GALLERY（只是記錄，截不到也不算沒過）。"""
+    folder = _gallery_dir()
+    if not folder or len(_GALLERY) >= _GALLERY_MAX:
+        return None
+    try:
+        import re
+        from PIL import ImageGrab
+        top = win.winfo_toplevel()
+        _upd(top)
+        x, y, w, h = top.winfo_rootx(), top.winfo_rooty(), top.winfo_width(), top.winfo_height()
+        if w < 20 or h < 20 or not top.winfo_ismapped():
+            return None
+        try:
+            top.attributes("-topmost", True)
+            top.lift()
+            _upd(top)
+            img = ImageGrab.grab(bbox=(x, y, x + w, y + h))
+        finally:
+            try:
+                top.attributes("-topmost", False)
+            except Exception:
+                pass
+        os.makedirs(folder, exist_ok=True)
+        safe = re.sub(r"[^\w\- ]+", "_", name).strip("_ ")[:60] or "畫面"
+        fp = os.path.join(folder, f"{len(_GALLERY) + 1:03d}_{safe}.png")
+        img.save(fp)
+        _GALLERY.append((fp, f"{name}（{w}×{h}）"))
+        with open(os.path.join(folder, "目錄.txt"), "w", encoding="utf-8") as f:
+            f.write("\n".join(f"{os.path.basename(a)}：{b}" for a, b in _GALLERY) + "\n")
+        return fp
+    except Exception:
+        return None
+
+
 def load_last(folder):
     """上次發佈前檢查沒過的項目（{"failed": [{"check", "gui"}], …}）；沒有 → None。"""
     import json
@@ -1367,6 +1411,7 @@ def run_gui(rep, timeout=90):
         _gui_cjk_wrap(app, root, pump)
         _gui_stuck_diag(app, root, pump)
         _gui_fail_shot(app, root, pump)
+        _gui_gallery(app, root, pump)
         stats.update(results=results, switch_ms=switch_ms, switch_total=switch_total, bg_gaps=bg_gaps,
                      timings=list(app.timings), fixed_ok=fixed_ok)
         app.close()
@@ -1547,12 +1592,14 @@ def _audit_window(win, name, root):
         _upd(root)
         _LAYOUT_EXTRA.extend(_layout_audit(win, name))
         _missing_tips(win, name)
+        _gallery_shot(win, name)
         mw, mh = win.minsize()
         if mw > 1 and mh > 1:
             geo = win.geometry()
             win.geometry(f"{mw}x{mh}")
             _upd(root)
             _LAYOUT_EXTRA.extend(_layout_audit(win, f"{name}（縮到最小 {mw}×{mh}）"))
+            _gallery_shot(win, f"{name}（最小）")
             win.geometry(geo)
             _upd(root)
     except Exception as e:
@@ -4108,6 +4155,65 @@ def _gui_v0200(app, root, pump):
     last2 = dict(app.state.get("etch_last2", {}))          # 後面的測試開精靈要回到測試片
     last2["sample_kind"] = "test"
     app.state["etch_last2"] = last2
+
+
+def _gui_gallery(app, root, pump):
+    """雲端截圖（MAGIC_GALLERY 有設才做）：每一頁在原本大小、最小視窗各截一張；Etching 精靈（實際樣品）、
+    計算過程（收起 / 全部展開）也截。只是記錄給人看，截不到不算沒過。"""
+    if not _gallery_dir():
+        return
+    from .gui.app import min_window
+    for key in list(app.pages):
+        app.segment.select(key)
+        pump(lambda: False, 0.5)
+        _gallery_shot(root, f"頁面 {key}")
+    geo, old_min = root.geometry(), root.minsize()
+    mw_, mh_ = min_window(root.winfo_screenwidth(), root.winfo_screenheight())
+    try:
+        root.geometry("%dx%d" % (mw_, mh_))
+        pump(lambda: False, 0.5)
+        for key in list(app.pages):
+            app.segment.select(key)
+            pump(lambda: False, 0.5)
+            _gallery_shot(root, f"頁面 {key}（最小視窗）")
+    finally:
+        root.minsize(*old_min)
+        root.geometry(geo)
+        _upd(root)
+    try:                                                    # 實際樣品的精靈和計算過程（用合成數字）
+        app.segment.select("Etching")
+        _upd(root)
+        wz = app.pages["Etching"].data.new_record()
+        pump(lambda: False, 0.4)
+        wz.vars["sample_kind"].set("stack")
+        wz._kind_changed()
+        for k, v in dict(material="hBN", instrument="RIE", rf_power="58", steps="45", bot_before="59.1",
+                         top_before="33.8", marker_before="50", bot_out="45.0", tot_out="78.8", marker_out="63.6",
+                         ph_before="351.5", pm_before="349.5", ph_after="329.7", pm_after="300.0",
+                         meas_width="3 um", name="gallery").items():
+            wz.vars[k].set(v)
+        wz.vars["marker_resist"].set("half")
+        wz._stack_opts_changed()
+        pump(lambda: wz.result is not None, 5)
+        _gallery_shot(wz, "Etching 精靈 實際樣品（填好）")
+        md = wz.open_methods()
+        _upd(root)
+        _gallery_shot(md, "計算過程 收起")
+        md.view.expand_all(True)
+        _upd(root)
+        _gallery_shot(md, "計算過程 全部展開")
+        md.destroy()
+        wz.vars["sample_kind"].set("test")
+        wz._kind_changed()
+        _upd(root)
+        _gallery_shot(wz, "Etching 精靈 測試片")
+        wz.close()
+        last2 = dict(app.state.get("etch_last2", {}))
+        last2["sample_kind"] = "test"
+        app.state["etch_last2"] = last2
+    except Exception as e:
+        print(f"    （截圖：Etching 精靈沒截到 {e}）", flush=True)
+    print(f"    （截圖：存了 {len(_GALLERY)} 張到 {_gallery_dir()}）", flush=True)
 
 
 def _gui_warm(app, root, pump):
