@@ -2406,6 +2406,41 @@ t0 = last = time.time()
 seen = False
 def say(t):
     sys.stdout.write(t + "\n"); sys.stdout.flush()
+def idle_summary(lines):
+    # sample 的呼叫樹：Tk 空檔工作（TclServiceIdle）底下各花了多少取樣，往下看兩層；有沒有 Python
+    import re
+    pat = re.compile(r"^([\s+!:|]*)(\d+)\s+(.+?)\s+\(in ")
+    rows = []
+    for x in lines:
+        m = pat.match(x)
+        if m:
+            rows.append((len(m.group(1)), int(m.group(2)), m.group(3)))
+    k = next((j for j, r in enumerate(rows) if r[2].startswith("TclServiceIdle")), None)
+    if k is None:
+        return "（sample 裡沒有 TclServiceIdle）"
+    d0 = rows[k][0]
+    sub = []
+    for r in rows[k + 1:]:
+        if r[0] <= d0:
+            break
+        sub.append(r)
+    lv = sorted({r[0] for r in sub})
+    out = [f"== Tk 空檔工作（TclServiceIdle，{rows[k][1]} 個取樣）底下 =="]
+    if lv:
+        agg = {}
+        for r in sub:
+            if r[0] == lv[0]:
+                agg[r[2]] = agg.get(r[2], 0) + r[1]
+        out.append("第一層：" + "、".join(f"{n} {c}" for n, c in sorted(agg.items(), key=lambda t: -t[1])[:10]))
+    if len(lv) > 1:
+        agg = {}
+        for r in sub:
+            if r[0] == lv[1]:
+                agg[r[2]] = agg.get(r[2], 0) + r[1]
+        out.append("第二層：" + "、".join(f"{n} {c}" for n, c in sorted(agg.items(), key=lambda t: -t[1])[:12]))
+    py = max([r[1] for r in sub if "PythonCmd" in r[2] or "_PyEval" in r[2] or "_PyObject" in r[2]] or [0])
+    out.append(f"裡面有 Python 的取樣：{py}（0 = 都在 Tk 內部，沒有叫到我們的程式）")
+    return "\n".join(out)
 def alive():
     if os.name != "nt":
         try:
@@ -2446,7 +2481,8 @@ while True:
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             lines = open(out, encoding="utf-8", errors="replace").read().splitlines()
             i = next((k for k, x in enumerate(lines) if x.lstrip().startswith("Call graph")), 0)
-            say("== Mac：主執行緒卡在哪裡（sample）==\n" + "\n".join(x.rstrip() for x in lines[i:i + 140]))
+            say("== Mac：主執行緒卡在哪裡（sample）==\n" + "\n".join(x.rstrip() for x in lines[i:i + 60]))
+            say(idle_summary(lines))
         except Exception as e:
             say(f"（sample 跑不起來：{e}）")
     try:
@@ -4043,6 +4079,12 @@ def _gui_v0200(app, root, pump):
     icon_rows = [str(w) for top in (ep.left, ep.mid) for w in _walk_all(top)
                  if isinstance(w, _WR) and getattr(w, "_compact", None)]
     assert not icon_rows, f"Etching 頁還有會縮成圖示的按鈕列：{icon_rows}"
+    mm = ep.data._more_menu()                                # 不常用的收進「⋯ 更多」
+    try:
+        got = [mm.entrycget(i, "label") for i in range(mm.index("end") + 1)]
+    finally:
+        mm.destroy()
+    assert got == ["🕘 修改歷史", "複製條件", "匯出 Excel"], got
     local = ep.data.csv_path()
     n0 = len(_store.read_log(local)) if os.path.exists(local) else 0
     wz = ep.data.new_record()

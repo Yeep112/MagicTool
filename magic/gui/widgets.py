@@ -847,12 +847,10 @@ class Paned(tk.PanedWindow):
             kw["width" if self._horizontal else "height"] = size
         self.add(child, **kw)
 
-    def keep_first_fitting(self, content, flex_min=60, second_min=170, second=None):
+    def keep_first_fitting(self, content, flex_min=60, second_min=170):
         """上下分割：視窗矮的時候，第一格（上面）至少給到 content 固定那幾列需要的高度 + 表格最少 flex_min，
-        不夠就把第二格（下面）往下縮（最少 second_min；有給 second 時，至少要放得下 second 固定的那幾列，
-        例如下面的按鈕列換成兩行時不會被切掉）。不然上面的按鈕、篩選列會被壓扁。"""
+        不夠就把第二格（下面）往下縮（最少 second_min）。不然上面的按鈕、篩選列會被壓扁。"""
         self._fit_args = (content, flex_min, second_min)
-        self._fit_second = second
         self._fit_job = None
         self.bind("<Configure>", lambda e: self._fit_soon(), add="+")
         content.bind("<Configure>", lambda e: self._fit_soon(), add="+")
@@ -879,12 +877,6 @@ class Paned(tk.PanedWindow):
         if H <= 1:
             return
         content, flex_min, second_min = self._fit_args
-        second = getattr(self, "_fit_second", None)
-        if second is not None:
-            try:
-                second_min = max(second_min, fixed_height(second, T.px(40)))
-            except tk.TclError:
-                pass
         need = self.fixed_need()
         sash = self.get_sash(0)
         if sash is None:

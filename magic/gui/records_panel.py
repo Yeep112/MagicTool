@@ -21,6 +21,7 @@ COLS = [("#", "#", 40, "e"), ("DateTime", "日期", 142, "w"), ("Material", "材
         ("R_SiO2(nm/sec)", "R_SiO2", 64, "e"), ("Etched through", "蝕穿", 40, "center"), ("OM after", "OM", 36, "center"),
         ("Name", "操作者", 64, "w")]
 SOURCES = ["本機 CSV", "Google Sheet", "範例資料（唯讀）"]
+FILTER_HINT = "篩選：輸入 ICP、SF6、60W… 多個條件用空白分開；沒選任何列 = 畫篩選後的全部"
 
 
 class RecordsPanel(tk.Frame):
@@ -59,19 +60,20 @@ class RecordsPanel(tk.Frame):
         bar.add(sync_b)                                       # Etching 頁的按鈕列都不縮成圖示，窄的時候只換行（見下面）
         bar2 = WrapRow(self, bg=T.CARD, padx=4)
         bar2.pack(fill="x", pady=(0, 4))
+        # 常用的按鈕放外面；不常用的收進「⋯ 更多」：中間欄很矮的小螢幕（1024×768）按鈕列不會變三行、把表格擠沒
         for text, cmd, tip in (("✎ 修改", self.edit_selected, "修改選取的那一筆（也可以在表格上雙擊）；修改前的值會留在修改歷史"),
                                ("🗑 刪除", self.delete_selected, "刪除選取的紀錄；刪掉的紀錄會留在修改歷史，可以還原"),
-                               ("🕘 修改歷史", self.show_history, "看修改、刪除過哪些紀錄，可以還原"),
                                ("🧮 計算過程", self.show_methods, "選取那一筆的每個算法：示意圖、代入數字的計算過程、"
                                                                 "吃穿和剩餘時間（計算過程預設收起來，點一下展開）"),
-                               ("🖼 OM", self.show_om, "看選取那一筆的蝕刻前 / 後 OM 照片"),
-                               ("複製條件", self.new_from_selected, "用選取那一筆的條件開新紀錄（量測值留空）"),
-                               ("匯出 Excel", self.export_xlsx, "")):
+                               ("🖼 OM", self.show_om, "看選取那一筆的蝕刻前 / 後 OM 照片")):
             b = ttk.Button(bar2, text=text, style=f"{key}.Small.TButton", command=cmd)
-            if tip:
-                Tooltip(b, f"{text}：{tip}")
-                b._has_tip = True
+            Tooltip(b, f"{text}：{tip}")
+            b._has_tip = True
             bar2.add(b)               # 窄的時候只換行、不縮成圖示：縮成圖示會和旁邊自動換行的文字互相牽動，Mac 小螢幕切到這頁會卡住
+        self.more_btn = ttk.Button(bar2, text="⋯ 更多", style=f"{key}.Small.TButton", command=self.more_menu)
+        Tooltip(self.more_btn, "⋯ 更多：🕘 修改歷史（可以還原）、複製條件（用選取那一筆的條件開新紀錄）、匯出 Excel")
+        self.more_btn._has_tip = True
+        bar2.add(self.more_btn)
 
         self.path_lab = tk.Label(self, text="", bg=T.CHIP, fg=T.MUTED, font=T.font(9), anchor="w", justify="left",
                                  padx=8, pady=3)
@@ -87,11 +89,12 @@ class RecordsPanel(tk.Frame):
         ff.pack(fill="x", pady=(0, 4))
         tk.Label(ff, text="⌕", bg=T.CARD, fg=T.MUTED, font=T.font(11)).pack(side="left", padx=(0, 4))
         self.filter_var = tk.StringVar()
-        ttk.Entry(ff, textvariable=self.filter_var).pack(side="left", fill="x", expand=True)
+        self.filter_entry = ttk.Entry(ff, textvariable=self.filter_var)
+        self.filter_entry.pack(side="left", fill="x", expand=True)
+        Tooltip(self.filter_entry, FILTER_HINT)               # 說明放在滑鼠停上去（小螢幕少佔一行，表格才有空間）
         self.filter_var.trace_add("write", lambda *a: self._schedule_filter())
         self._filter_job = None
-        fit_label(tk.Label(self, text="篩選：輸入 ICP、SF6、60W… 多個條件用空白分開；沒選任何列 = 畫篩選後的全部",
-                           bg=T.CARD, fg=T.FAINT, font=T.font(8), anchor="w", justify="left")).pack(fill="x")
+
 
         tf = tk.Frame(self, bg=T.CARD)
         tf.pack(fill="both", expand=True, pady=(4, 0))
@@ -355,6 +358,30 @@ class RecordsPanel(tk.Frame):
         n, row = rows[0]
         from .etch_wizard import EtchWizard
         return EtchWizard(self, edit={"rid": row["Record ID"], "row": row, "n": n})
+
+    MORE = (("🕘 修改歷史", "show_history"), ("複製條件", "new_from_selected"), ("匯出 Excel", "export_xlsx"))
+
+    def _more_menu(self):
+        """「⋯ 更多」的選單（自我測試直接看內容：Windows 的 tk_popup 會停住等人按）。"""
+        m = tk.Menu(self.app.root, tearoff=0)
+        for label, meth in self.MORE:
+            m.add_command(label=label, command=getattr(self, meth))
+        return m
+
+    def more_menu(self):
+        old = getattr(self, "_more_m", None)
+        if old is not None:
+            try:
+                old.destroy()
+            except tk.TclError:
+                pass
+        m = self._more_m = self._more_menu()
+        b = self.more_btn
+        try:
+            m.tk_popup(b.winfo_rootx(), b.winfo_rooty() + b.winfo_height())
+        finally:
+            m.grab_release()
+        return m
 
     def show_methods(self):
         """🧮 選取那一筆：用當時存的輸入重算，列出每個算法的區塊。"""
