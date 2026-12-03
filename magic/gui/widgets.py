@@ -444,7 +444,17 @@ class WrapRow(tk.Frame):
         return tot
 
     def _relayout(self):
-        if layout_storm(self):
+        if layout_storm(self, 400):                         # 正常一次最多幾十次（一個一個藏 / 顯示按鈕）；停不下來時才會到幾百
+            if getattr(self, "_storm_job", None) is None:   # 過一會兒補排一次，最後的樣子才會對
+                def later():
+                    self._storm_job = None
+                    self._storm = (0.0, 0)
+                    self._plan = None
+                    self._refresh()
+                try:
+                    self._storm_job = self.after(1200, later)
+                except tk.TclError:
+                    pass
             return
         width = self._width - getattr(self, "_slack", 0) if self._width > 1 else 10 ** 6
         if getattr(self, "_compact", None) and self._width > 1:
@@ -523,7 +533,7 @@ def fit_label(label, pad=2):
         check(e.width)
 
     def check(width):
-        if layout_storm(label, 30):
+        if layout_storm(label, 60):
             return
         n = getattr(label, "_fit_n", 0)
         try:
