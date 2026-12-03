@@ -15,7 +15,7 @@ from tkinter import ttk
 from ..etching import methods as MT
 from ..etching import model as MODEL
 from . import theme as T
-from .widgets import ScrollFrame, WrapRow, fit_label, fit_window
+from .widgets import ScrollFrame, WrapRow, fit_label, fit_window, set_if_changed
 
 KEY = "Etching"
 COL = {"sio2": "#d1d5db", "sio2_line": "#6b7280", "bot": "#bbf7d0", "bot_line": "#16a34a", "top": "#bfdbfe",
@@ -797,14 +797,15 @@ class MethodAnimDialog(tk.Toplevel):
         a = T.accent(KEY)
         self._top = tk.Frame(self, bg=T.CARD)
         self._top.pack(fill="x")
-        row2 = tk.Frame(self, bg=T.CARD)
+        row2 = WrapRow(self, bg=T.CARD, padx=0)                 # 窄的時候換行（勾選和「第幾步」不會擠在一起被切掉）
         row2.pack(fill="x", pady=(4, 0))
         self.intro = tk.BooleanVar(value=MethodAnimDialog.intro_default)
         self.intro_cb = ttk.Checkbutton(row2, text="先介紹每個量（物理意義、為什麼要它）", variable=self.intro,
                                         style=f"{KEY}.TCheckbutton", command=self._intro_changed)
-        self.intro_cb.pack(side="left")
+        row2.add(self.intro_cb, padx=0)
         self.phase_lab = tk.Label(row2, text="", bg=T.CARD, fg=a["text"], font=T.font(9, "bold"))
-        self.phase_lab.pack(side="right")
+        row2.add(self.phase_lab, side="right")
+        self.step_lab = self.phase_lab                          # 「第幾步」寫在同一行（下面的按鈕列在最小視窗放不下）
         bf = tk.Frame(self, bg=T.CARD)                          # 先排：視窗矮的時候縮的是圖
         bf.pack(side="bottom", fill="x", pady=(8, 0))
         self.prev_btn = ttk.Button(bf, text="◀ 上一步", style=f"{KEY}.Small.TButton", command=lambda: self.go(self.i - 1))
@@ -814,16 +815,17 @@ class MethodAnimDialog(tk.Toplevel):
         self.next_btn = ttk.Button(bf, text="下一步 ▶", style=f"{KEY}.Small.TButton", command=lambda: self.go(self.i + 1))
         self.next_btn.pack(side="left")
         ttk.Button(bf, text="關閉", style=f"{KEY}.Ghost.TButton", command=self.close).pack(side="right")
-        self.step_lab = tk.Label(bf, text="", bg=T.CARD, fg=T.MUTED, font=T.font(9))
-        self.step_lab.pack(side="left", padx=10)
         self.formula = tk.Text(self, height=6, font=(T.MONO_FAMILY, 10), bg=T.TEXT_BG, fg=T.TEXT, bd=0, wrap="word",
                                highlightthickness=1, highlightbackground=T.BORDER, padx=8, pady=6)
         self.formula.tag_configure("now", foreground=a["text"], font=(T.MONO_FAMILY, 10, "bold"))
         self.formula.tag_configure("num", foreground="#1d4ed8")
         self.formula.pack(side="bottom", fill="x", pady=(6, 0))
-        self.caption = fit_label(tk.Label(self, text="", bg=T.SUBTLE, fg=T.TEXT, font=T.font(10), anchor="w",
-                                          justify="left", padx=10, pady=8), 24)
+        self.caption = tk.Label(self, text="", bg=T.SUBTLE, fg=T.TEXT, font=T.font(10), anchor="w", justify="left",
+                                padx=10, pady=8, wraplength=max(T.px(860) - 50, 200))
         self.caption.pack(side="bottom", fill="x", pady=(6, 0))
+        # 說明的字數每一步都不一樣：跟著視窗寬度換行（綁在視窗上，不綁在 label 自己身上，才不會越排越窄）
+        self.bind("<Configure>", lambda e: e.widget is self and set_if_changed(
+            self.caption, wraplength=max(e.width - 50, 200)), add="+")
         self._host = tk.Frame(self, bg=T.CARD)
         self._host.pack(fill="both", expand=True, pady=(6, 0))
         self.protocol("WM_DELETE_WINDOW", self.close)
@@ -935,7 +937,8 @@ class MethodAnimDialog(tk.Toplevel):
         n_intro = sum(1 for x in steps if x.get("intro"))
         self.phase_lab.configure(text=(f"① 要量的量 {i + 1} / {n_intro}" if s.get("intro")
                                        else "③ 代入你的數字" if i == len(steps) - 1
-                                       else f"② 推導 {i - n_intro + 1} / {len(steps) - n_intro - 1}"))
+                                       else f"② 推導 {i - n_intro + 1} / {len(steps) - n_intro - 1}")
+                                 + f"　（第 {i + 1} / {len(steps)} 步）")
         self.caption.configure(text=f"{i + 1}. {s['caption']}")
         self.formula.configure(state="normal")
         self.formula.delete("1.0", "end")
@@ -946,7 +949,6 @@ class MethodAnimDialog(tk.Toplevel):
                 self.formula.insert("end", line + "\n", "num")
         self.formula.see("end")
         self.formula.configure(state="disabled")
-        self.step_lab.configure(text=f"第 {i + 1} / {len(steps)} 步")
         self.prev_btn.state(["disabled"] if i == 0 else ["!disabled"])
         self.next_btn.state(["disabled"] if i == len(steps) - 1 else ["!disabled"])
         return s
