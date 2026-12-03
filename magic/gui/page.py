@@ -405,6 +405,7 @@ class Page:
                                on_adv=lambda v: self.remember(adv_open=bool(v)))
             panel.grid(row=0, column=0, sticky="nsew")
             panel.on_push = lambda pn=panel: self._pushed(("param", pn))
+            panel.can_coalesce = lambda pn=panel: bool(self._order) and self._order[-1][1] is pn
             if self._columns:
                 panel.set_columns(self._columns)
             self.param_panels[a.name] = panel

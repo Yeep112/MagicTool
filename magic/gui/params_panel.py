@@ -125,7 +125,9 @@ class ParamPanel(tk.Frame):
 
     def _push(self, key=None):
         now = time.monotonic()
-        if key is not None and key == self._last_key and now - self._last_t < COALESCE_S and self._undo:
+        can = getattr(self, "can_coalesce", None)      # 中間做過別的事（例如改了圖）就不能併成同一次
+        if key is not None and key == self._last_key and now - self._last_t < COALESCE_S and self._undo \
+                and (can is None or can()):
             self._last_t = now                     # 連續打字：算同一次
             return
         self._undo.append(self._snap)
