@@ -72,6 +72,25 @@ def layout_storm(obj, limit=40, window=1.0):
     return n + 1 > limit
 
 
+def grab_active(root):
+    """現在有沒有視窗或下拉選單抓住滑鼠（grab）。
+
+    不用 root.grab_current()：下拉選單（Combobox）打開時，grab 在 Tk 內部的 popdown 視窗上，
+    grab_current() 要把它換成 Python 元件時會出錯（KeyError: 'popdown'）。這裡只看 Tk 給的路徑字串。"""
+    try:
+        return bool(str(root.tk.call("grab", "current")).strip())
+    except tk.TclError:
+        return False
+
+
+def focused(widget):
+    """現在有鍵盤焦點的元件；焦點在下拉選單（Tk 內部的 popdown）或別的程式時回傳 None，不會出錯。"""
+    try:
+        return widget.focus_get()
+    except (KeyError, tk.TclError):
+        return None
+
+
 def set_if_changed(widget, **opts):
     """只有設定值真的改變時才 configure：頁面每次重新顯示都會收到 <Configure>，
     無條件重設（例如 wraplength）會讓 Tk 多排版、重畫一輪，切換機台就變慢。"""

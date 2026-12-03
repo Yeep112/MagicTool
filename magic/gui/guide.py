@@ -614,14 +614,6 @@ def _v(d, key):
         return ""
 
 
-def _sio2_done(d):
-    try:
-        need = [k for k in d.sio2_rows.get(d.vars["sio2_method"].get(), []) if k != "marker_after_own"]
-    except Exception:
-        return False
-    return all(_v(d, k) for k in need)
-
-
 def _stage(i):
     return lambda d: d.select_stage(i)
 
@@ -638,35 +630,33 @@ def _tpl(d, key):
 
 DIALOG_STEPS = {
     "EtchWizard": [
-        ("樣品", "① 選要蝕刻的材料、光阻，填 pattern 線寬（比較不同線寬時一定要填）；左邊的示意圖會跟著亮",
-         lambda d, a: bool(_v(d, "material") and _v(d, "line_width")), ["@widgets.material.1", "@widgets.line_width.1"],
-         _stage(0)),
-        ("蝕刻製程", "⑤ 機台、氣體流量、功率、蝕刻時間（分段可以寫 20+20+20 或 3x20）",
-         lambda d, a: bool(_v(d, "steps") and _v(d, "instrument")), ["@widgets.instrument.1", "@widgets.steps.1"],
-         _stage(4)),
-        ("SiO2 蝕刻深度", "⑦ 選量法（大部分用 AFM 台階），填量到的數字；好幾個點用空白分開會自動算平均 ± 標準差，"
-                        "📈 可以直接讀 AFM line profile 檔",
-         lambda d, a: _sio2_done(d), ["@widgets.sio2_step.1", "@widgets.marker_before.1", "@widgets.sio2_before.1"],
-         _stage(6)),
-        ("材料蝕刻深度", "⑦ 選量法、填數字；下面會即時算出蝕刻率 ± 誤差和選擇比",
-         lambda d, a: getattr(d, "result", None) is not None, ["@widgets.mat_out.1", "@widgets.mat_step.1"], _stage(6)),
-        ("看結果、寫入", "看下面的蝕刻率、檢查（有沒有蝕穿、marker 有沒有被吃掉）和代入數字的算式；沒問題就按「寫入紀錄」",
+        ("樣品種類", "① 先選：測試片（單純 hBN + marker，去光阻後量）或實際樣品（hBN / graphene / hBN，光阻還在）",
+         lambda d, a: True, ["@kind_box"], _stage(0)),
+        ("怎麼量", "② 選一種量法：下面一行寫它在做什麼；紅色小標籤 = 還沒填的格子（點一下跳過去）",
+         lambda d, a: True, ["@plan_box"], _stage(6)),
+        ("填紅色的格子", "③ 只要填紅色的格子；好幾個點用空白分開會自動平均，📈 可以讀 AFM line profile 檔。"
+                       "其他都在 ④ 選填（不填也能算）",
+         lambda d, a: getattr(d, "result", None) is not None, ["@req_first"], _stage(6)),
+        ("製程條件", "⑤ 點開確認機台、氣體、功率（會帶入上次的值）",
+         lambda d, a: bool(getattr(d, "_open", {}).get("proc")), ["@proc_head"], _stage(4)),
+        ("看結果、寫入", "看下面的蝕刻率和檢查（有沒有蝕穿、marker 有沒有被吃）；沒問題就按「寫入紀錄」",
          lambda d, a: False, ["寫入紀錄", "儲存修改"], None),
     ],
     "EtchWizardStack": [
-        ("用哪一種算法", "上面選算法（「自動」= R1 → R2 → R3 哪個先能算就用哪個），每一格寫可不可以算、缺幾格；"
-                       "滑鼠停在格子上，圖上亮出那個算法要用的量；下面一行寫這個算法要填哪幾格",
-         lambda d, a: True, ["@method_box"], _sstage(4)),
+        ("樣品種類", "① 實際樣品：hBN / graphene / hBN，蝕刻後光阻還在",
+         lambda d, a: True, ["@kind_box"], _sstage(4)),
+        ("用哪一種算法", "② 每張小卡寫能不能算（★ 現在用 / ✓ 可以算 / 缺幾格）；不知道選哪個就選「自動」。"
+                       "滑鼠停在小卡上，左邊的圖亮出它要用的量",
+         lambda d, a: True, ["@plan_box"], _sstage(4)),
         ("蝕刻前：怎麼掃", "② 按「▶ 播放這一步」看 AFM 探針怎麼沿著開口掃；上面的 profile 每一階兩邊取平坦區平均、相減，"
-                        "由低到高填 T_bot、T_top、P_h0（marker：T_m、P_m0）",
+                        "填到右邊紅色的格子",
          lambda d, a: bool(_v(d, "bot_before") or _v(d, "ph_before") or _v(d, "marker_before")),
-         ["@widgets.bot_before.1"], _sstage(1)),
-        ("蝕刻", "③ 機台、氣體流量、功率、蝕刻時間（分段可以寫 20+20+20 或 3x20）",
-         lambda d, a: bool(_v(d, "steps") and _v(d, "instrument")), ["@widgets.instrument.1", "@widgets.steps.1"],
-         _sstage(2)),
-        ("蝕刻後：再掃一次", "④ 光阻還在，同一條線再掃：H_bot、H_tot、P_h（marker：H_m、P_m）；填得越多能用的算法越多",
-         lambda d, a: bool(_v(d, "bot_out") or _v(d, "tot_out") or _v(d, "ph_after")), ["@widgets.bot_out.1"],
+         ["@req_first"], _sstage(1)),
+        ("蝕刻後：再掃一次", "④ 光阻還在，同一條線再掃一次，填「蝕刻後」那幾格",
+         lambda d, a: bool(_v(d, "bot_out") or _v(d, "tot_out") or _v(d, "ph_after")), ["@req_first"],
          _sstage(3)),
+        ("製程條件", "⑤ 點開確認機台、氣體、功率（會帶入上次的值）",
+         lambda d, a: bool(getattr(d, "_open", {}).get("proc")), ["@proc_head"], _sstage(2)),
         ("看結果、計算過程", "下面是主要算法的蝕刻率和檢查；按「🧮 計算過程」看每個算法（示意圖、代入數字的每一步）；沒問題就寫入",
          lambda d, a: False, ["@methods_btn", "@ok_btn"], _sstage(4)),
     ],
@@ -849,6 +839,11 @@ EXTRA_SEARCH = [
 # ---------------------------------------------------------------------------------------------- 新功能
 # 版本 → [(頁面, 按鈕文字或功能標題, 一句話)]；更新後這些在提示列、搜尋結果標「新」，用過（按過）一次就不再標
 NEW = {
+    "0.23.0": [
+        ("Etching", "＋ 新增紀錄", "新增紀錄改版：先選樣品種類（測試片 / 實際樣品）→ 怎麼量，只要填紅色的格子；其他收在選填，"
+                                 "製程條件收成一行摘要"),
+        ("EtchWizard", "▶ 這個算法怎麼算（動畫）", "推導動畫變快了，視窗下面可以選播放速度（0.75× / 1× / 1.5× / 2×）"),
+    ],
     "0.22.0": [
         ("EtchWizard", "▶ 這個算法怎麼算（動畫）", "按一下就自動播完；先一個一個介紹要量的量（圖上亮那一支箭頭：物理意義、為什麼要它），再推導"),
         ("Etching", "🧮 計算過程", "每個算法多了「每個量是什麼、為什麼要它」：每個量一張小圖 + 物理意義；R1b、R1t 差太多會判斷是不是 graphene 擋了一下"),

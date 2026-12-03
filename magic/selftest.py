@@ -2236,24 +2236,27 @@ def _gui_dialog_tours(app, root, pump):
     pump(lambda: False, 0.3)
     wz = ep.data.new_record()
     pump(lambda: False, 0.6)
+    wz.choose_kind("test")
+    wz.choose_plan("marker")
+    for k in ("mat_before", "mat_out", "marker_before", "marker_out"):
+        wz.vars[k].set("")
+    pump(lambda: wz.result is None, 3)
     tour = wz.start_tour()
     _upd(root)
     _audit_window(tour, "蝕刻精靈的導覽", root)
-    assert tour.host is wz and wz.stage == 0
-    vals = {0: dict(material="hBN", line_width="200"), 1: dict(instrument="RIE", steps="3x20"),
-            2: dict(marker_before="50.2 50.0", marker_out="53.1, 52.9", sio2_step="2.9", sio2_before="300",
-                    sio2_after="297"),
-            3: dict(mat_before="80.1, 79.9, 80.3", mat_out="45.2, 45.8, 45.0", mat_step="40")}
-    stage_of = {0: 0, 1: 4, 2: 6, 3: 6}
+    assert tour.host is wz and wz.stage == 0 and tour.steps is guide.DIALOG_STEPS["EtchWizard"]
+    fill = dict(steps="3x20", mat_before="80.1, 79.9, 80.3", mat_out="45.2, 45.8, 45.0", marker_before="50.2 50.0",
+                marker_out="53.1, 52.9")
+    acts = {2: lambda: [wz.vars[k].set(v) for k, v in fill.items()], 3: lambda: wz.toggle_fold("proc", True)}
+    stage_of = {0: 0, 1: 6, 2: 6, 3: 4}
     while tour.i < len(tour.steps) - 1:
         i = tour.i
         assert wz.stage == stage_of[i], (i, wz.stage)
-        if tour._was_done:
+        if tour._was_done or i not in acts:
             tour.next()
         else:
-            for k, v in vals[i].items():
-                wz.vars[k].set(v)
-            assert pump(lambda: tour.i == i + 1, 10), f"蝕刻精靈導覽：第 {i + 1} 步填好沒有自動到下一步（{wz.small.cget('text')}）"
+            acts[i]()
+            assert pump(lambda: tour.i == i + 1, 10), f"蝕刻精靈導覽：第 {i + 1} 步做完沒有自動到下一步（{wz.small.cget('text')}）"
         _upd(root)
     assert wz.result is not None and "寫入" in tour.head.cget("text")
     wz.close()
@@ -4136,11 +4139,59 @@ def _gui_v0200(app, root, pump):
     n0 = len(_store.read_log(local)) if os.path.exists(local) else 0
     wz = ep.data.new_record()
     pump(lambda: False, 0.4)
-    wz.vars["sample_kind"].set("stack")
-    wz._kind_changed()
+    # v0.23：新增一筆 = ① 樣品種類（兩張大卡片）→ ② 怎麼量（小卡）→ ③ 必填（沒填 = 紅色）；其他收在 ④ 選填
+    from . import gui as _gui_pkg                            # noqa: F401
+    from .gui import theme as T_
+    wz.choose_kind("test")
+    wz.choose_plan("marker")
     _upd(root)
-    assert wz.stack_body.winfo_manager() and not wz.test_body.winfo_manager(), "選實際樣品：要換成疊層的欄位"
-    assert wz.left_stack.winfo_manager() and not wz.left_test.winfo_manager(), "左邊要換成蝕刻前 / 後的剖面圖"
+    assert wz.current_plan() == "marker" and wz.vars["sio2_method"].get() == "marker"
+    assert wz.kind_cards["test"][0].cget("bg") == wz.acc["main"], "選到的樣品種類要是主色"
+    req = wz._spec["req"]
+    assert req == ["steps", "mat_before", "mat_out", "marker_before", "marker_out"], req
+    assert all(wz.widgets[k][1].winfo_manager() for k in req), "必填的格子要攤開"
+    assert not wz.widgets["sio2_step"][1].winfo_manager() and not wz.widgets["bot_before"][1].winfo_manager(), \
+        "其他量法、實際樣品的格子要收起來"
+    for k in ("mat_out", "marker_out"):
+        wz.vars[k].set("")
+    wz._mark_fields()
+    lab = wz.widgets["mat_out"][0]
+    assert str(lab.cget("fg")).lower() == T_.ERROR.lower() and "＊" in lab.cget("text"), "沒填的必填要紅色、有 ＊"
+    assert wz._need_chips["mat_out"].cget("text").startswith("✗"), wz._need_chips["mat_out"].cget("text")
+    assert "marker" in wz.plan_what.cget("text")
+    _audit_window(wz, "Etching 精靈（測試片，marker 當基準）", root)
+    wz.choose_plan("inside")
+    _upd(root)
+    assert wz._spec["req"] == ["steps", "mat_step"] and wz.widgets["mat_step"][1].winfo_manager()
+    assert not wz.widgets["mat_out"][1].winfo_manager(), "圖案內台階：H_out 收到選填"
+    wz.toggle_fold("opt", True)
+    _upd(root)
+    assert wz.widgets["mat_out"][1].winfo_manager() and wz.widgets["sio2_step"][1].winfo_manager(), "打開選填：其他格子都在"
+    assert "格" in wz.opt_head.summary.cget("text")
+    _audit_window(wz, "Etching 精靈（測試片，選填打開）", root)
+    wz.toggle_fold("opt", False)
+    wz.choose_plan("custom")
+    _upd(root)
+    assert wz.custom_box.winfo_manager() and wz.current_plan() == "custom", "自訂：要能自己選 SiO2 / 材料的量法"
+    wz.choose_plan("marker")
+    _upd(root)
+    assert not wz.custom_box.winfo_manager()
+    wz.toggle_fold("proc", True)
+    _upd(root)
+    assert wz.proc_grid.winfo_manager() and wz.widgets["instrument"][1].winfo_ismapped()
+    _audit_window(wz, "Etching 精靈（製程條件打開）", root)
+    wz.toggle_fold("proc", False)
+    _upd(root)
+    assert not wz.proc_grid.winfo_manager() and "點一下修改" in wz.proc_head.summary.cget("text")
+    wz.vars["sample_kind"].set("stack")                      # 直接改值（例如復原暫存）也要跟著換
+    _upd(root)
+    assert pump(lambda: wz.left_stack.winfo_manager() and not wz.left_test.winfo_manager(), 3), "左邊要換成蝕刻前 / 後的剖面圖"
+    wz.choose_kind("stack")
+    wz.choose_plan("auto")
+    _upd(root)
+    assert wz.kind_cards["stack"][0].cget("bg") == wz.acc["main"]
+    assert wz.widgets["bot_before"][1].winfo_manager() and wz.widgets["ph_after"][1].winfo_manager(), "自動：量到的都可以填"
+    assert not wz.widgets["mat_out"][1].winfo_manager(), "實際樣品：測試片的格子要收起來"
     assert pump(lambda: wz.result is None and "還不能算" in wz.small.cget("text"), 5), wz.small.cget("text")
     for k, v in dict(material="hBN", instrument="RIE", rf_power="58", steps="45", bot_before="59.1", top_before="33.8",
                      marker_before="50", bot_out="45.0", tot_out="78.8", marker_out="63.6", ph_before="351.5, 351.5",
@@ -4153,29 +4204,32 @@ def _gui_v0200(app, root, pump):
     st = wz.result.stack
     assert st.primary.key == "R1b" and st.block("R2").ok and "再 51 s" in wz.explain.get("1.0", "end")
     _audit_window(wz, "Etching 精靈（實際樣品）", root)
-    # 上面「用哪一種算法」：每個算法的格子（★ 現在用、✓ 可以算、缺幾格），點一下就換；滑鼠停上去亮那個算法的量
+    # ② 的小卡：★ 現在用、✓ 可以算、缺幾格，點一下就換；滑鼠停上去亮那個算法的量
     assert "★" in wz.method_chips["R1b"].cget("text") and "R1" in wz.method_now.cget("text"), wz.method_now.cget("text")
     assert "✓" in wz.method_chips["R2"].cget("text"), wz.method_chips["R2"].cget("text")
-    assert "缺" in wz.method_chips["R4"].cget("text") and "這個算法要填" in wz.method_need.cget("text")
-    wz.choose_method("R2")
+    assert "缺" in wz.method_chips["R4"].cget("text") and "R1b" in wz.method_chips["auto"].cget("text")
+    wz.choose_plan("R2")
     assert pump(lambda: wz.result is not None and wz.result.stack.primary.key == "R2", 5), "點 R2 要改用 R2"
     assert "R2" in wz.method_now.cget("text") and "你選的" in wz.method_now.cget("text"), wz.method_now.cget("text")
-    assert wz.primary_disp.get() == MT_.PRIMARY["R2"]
-    # 選了 R2：右邊只留 R2 要的格子，圖上只畫 R2 的箭頭；取消勾「只顯示它要的」→ 全部回來
+    assert wz.plan_chips[("stack", "R2")][0].cget("bg") == wz.acc["main"]
+    # 選了 R2：必填只有 R2 要的格子，其他收在選填；圖上只畫 R2 的箭頭
+    assert wz._spec["req"] == ["steps", "ph_after", "pm_after"], wz._spec["req"]
     assert not wz.widgets["bot_before"][1].winfo_manager() and wz.widgets["ph_after"][1].winfo_manager(), \
-        "選了 R2：用不到的 T_bot 要藏起來、要用的 P_h 要留著"
+        "選了 R2：用不到的 T_bot 要收起來、要用的 P_h 要留著"
     assert not wz.widgets["r_sio2_ref"][1].winfo_manager() and not wz.ref_btn.winfo_manager()
     assert wz.stack_canvas.only == set(MT_.method_arrows("R2"))
-    _audit_window(wz, "Etching 精靈（實際樣品，只顯示 R2 要的）", root)
-    wz.choose_method("R3b")
+    _audit_window(wz, "Etching 精靈（實際樣品，R2）", root)
+    wz.choose_plan("R3b")
     _upd(root)
     assert wz.widgets["r_sio2_ref"][1].winfo_manager() and wz.widgets["bot_out"][1].winfo_manager()
-    assert not wz.widgets["ph_after"][1].winfo_manager() and not wz._mr_frame.winfo_manager(), "R3 不用 marker 的選項"
-    wz.filter_var.set(False)
-    wz.apply_method_filter()
+    assert wz.ref_btn.winfo_manager(), "R3 要用以前的 r_SiO2：「⤓ 帶入同配方的紀錄」要在旁邊"
+    assert not wz.widgets["ph_after"][1].winfo_manager(), "R3 用不到的光阻台階收到選填"
+    wz.toggle_fold("opt", True)
     _upd(root)
-    assert wz.widgets["ph_after"][1].winfo_manager() and wz.stack_canvas.only is None
-    wz.filter_var.set(True)
+    assert wz.widgets["ph_after"][1].winfo_manager() and wz._marker_resist_cb.winfo_manager()
+    assert wz.stack_canvas.only == set(MT_.method_arrows("R3b"))
+    _audit_window(wz, "Etching 精靈（實際樣品，選填打開）", root)
+    wz.toggle_fold("opt", False)
     # 每個算法的推導動畫：按一下就自動播；先介紹每個量（圖上只亮那一支箭頭），再推導，最後代入數字
     from .gui.etch_methods_ui import MethodAnimDialog as _MAD
     _MAD.intro_default = True
@@ -4211,6 +4265,13 @@ def _gui_v0200(app, root, pump):
     dlg.intro.set(True)
     dlg._intro_changed()
     assert _MAD.intro_default is True
+    t1 = dlg.step_ms(steps[0])                              # 播放速度：2× 每一步停的時間減半
+    assert t1 <= 7000, f"1× 一步不能停太久（{t1} ms）"
+    dlg.speed.set("2×")
+    dlg._speed_changed()
+    assert abs(dlg.step_ms(steps[0]) - t1 / 2) <= 1 and _MAD.speed_default == "2×"
+    dlg.speed.set("1×")
+    dlg._speed_changed()
     dlg.step_ms = lambda s: 40                              # 一鍵播到最後（測試時每一步只停 40 ms）
     dlg.play()
     assert pump(lambda: dlg.finished, 10), f"自動播沒有播完：第 {dlg.i + 1} / {len(dlg.steps())} 步"
@@ -4338,11 +4399,13 @@ def _gui_v0200(app, root, pump):
     # 修改那一筆：欄位、樣品情境都帶回來
     wz = ep.data.edit_selected()
     pump(lambda: False, 0.4)
-    assert wz.is_stack() and wz.vars["bot_before"].get() == "59.1" and wz.stack_body.winfo_manager()
+    assert wz.is_stack() and wz.vars["bot_before"].get() == "59.1" and wz.widgets["bot_before"][1].winfo_manager()
     wz.vars["sample_kind"].set("test")
     wz._kind_changed()
     _upd(root)
-    assert wz.test_body.winfo_manager() and wz.left_test.winfo_manager() and not wz.left_stack.winfo_manager()
+    assert wz.kind_cards["test"][0].cget("bg") == wz.acc["main"] and wz.left_test.winfo_manager() \
+        and not wz.left_stack.winfo_manager()
+    assert not wz.widgets["bot_before"][1].winfo_manager(), "換成測試片：實際樣品的格子要收起來"
     # 測試片：圖上只畫選的量法用到的量；「▶ 這個量法怎麼算」一步一步播
     wz.vars["sio2_method"].set("marker")
     wz.vars["mat_method"].set("inside")
@@ -4576,6 +4639,31 @@ def _gui_warm(app, root, pump):
     app._last_input = time.monotonic()                    # 剛按過鍵盤：晚一點再暖身
     app._warm_pages()
     assert not p._warmed, "使用者正在用：不要暖身"
+    # v0.22.1：下拉選單打開時（grab 在 Tk 內部的 popdown 上），暖身不能出錯（以前 KeyError: 'popdown'）
+    import tkinter as tk
+    from tkinter import ttk as _ttk
+    from .gui.widgets import focused, grab_active
+    cb = _ttk.Combobox(root, values=["a", "b", "c"], state="readonly")
+    cb.place(x=40, y=40)
+    _upd(root)
+    try:
+        try:
+            root.tk.call("ttk::combobox::Post", str(cb))
+        except tk.TclError:
+            pass
+        _upd(root)
+        focused(root)                                     # 焦點在 popdown 上也不能出錯
+        if grab_active(root):
+            app._last_input = 0
+            app._warm_pages()                             # 會出錯的地方：要安靜地晚一點再暖身
+            assert not p._warmed, "下拉選單打開時不要暖身"
+    finally:
+        try:
+            root.tk.call("ttk::combobox::Unpost", str(cb))
+        except tk.TclError:
+            pass
+        cb.destroy()
+        _upd(root)
     app._last_input = 0
     app._warm_pages()
     assert p._warmed, "空檔要暖身還沒顯示過的頁面"

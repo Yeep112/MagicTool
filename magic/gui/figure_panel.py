@@ -9,7 +9,7 @@ from matplotlib.figure import Figure
 
 from . import theme as T
 from .hover import Hover
-from .widgets import Chip, Paned
+from .widgets import Chip, Paned, focused
 
 SIZE_MODES = ["填滿視窗", "固定大小", "期刊單欄 89 mm", "期刊 1.5 欄", "期刊雙欄 183 mm"]
 # 期刊尺寸（Nature：單欄 89 mm、雙欄 183 mm，字 5–7 pt）：(寬, 高) mm；存圖就是這個大小，不用再縮放
@@ -515,7 +515,7 @@ class FigurePanel(tk.Frame):
 
     def sync_title(self):
         """換功能、畫完圖時：輸入框顯示這張圖目前的標題，以及它是哪個範圍設定的。"""
-        if self.title_api is None or (self.focus_get() is self.title_entry and self._title_job is not None):
+        if self.title_api is None or (focused(self) is self.title_entry and self._title_job is not None):
             return
         text, scope = self.title_api.title_effective()
         self._title_loading = True

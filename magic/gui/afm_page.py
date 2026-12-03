@@ -2858,7 +2858,8 @@ class SendEtchDialog(tk.Toplevel):
         var.set(f"{old}, {v:.2f}" if (self.app_var.get() and old) else f"{v:.2f}")
         try:
             wiz.lift()
-        except tk.TclError:
+            wiz.focus_field(key)                        # 那一格在「選填」裡也打開、捲過去
+        except (tk.TclError, AttributeError):
             pass
         app.status(f"已填入蝕刻精靈：{key} = {v:.2f} nm", "ok")
         self.destroy()

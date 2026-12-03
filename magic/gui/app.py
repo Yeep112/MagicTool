@@ -35,7 +35,7 @@ from .page import Page
 from .samples_page import COLOR as SAMPLES_COLOR
 from .samples_page import KEY as SAMPLES
 from .samples_page import SamplePage
-from .widgets import NavBar, Paned, card, auto_wrap
+from .widgets import NavBar, Paned, auto_wrap, card, grab_active
 
 # 特別的頁面（不是 INSTRUMENTS 裡的機台）：key → (標題, 副標, 主色)；頁面類別第一次用到才載入（啟動比較快）
 FLAKE, AFM = "Flake", "AFM"
@@ -798,7 +798,7 @@ class App:
         if not todo:
             return
         busy = any(getattr(p, "busy", None) is not None for p in self.pages.values())
-        if busy or time.monotonic() - getattr(self, "_last_input", 0) < 2.0 or self.root.grab_current() is not None:
+        if busy or time.monotonic() - getattr(self, "_last_input", 0) < 2.0 or grab_active(self.root):
             self.root.after(1500, self._warm_pages)                # 使用者正在用：晚一點再說
             return
         p = todo[0]

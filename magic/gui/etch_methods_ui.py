@@ -755,8 +755,10 @@ class MethodAnimDialog(tk.Toplevel):
     再播推導（蝕刻前怎麼掃 → 蝕刻 → 蝕刻後怎麼掃 → 前後對照、式子怎麼來），最後代入你填的數字。
     可以暫停、上一步 / 下一步；取消勾「先介紹每個量」就直接從推導開始。"""
 
-    STEP_MS = 3200
+    STEP_MS = 1800                        # 一步最少停多久（1×）
+    SPEEDS = ("0.75×", "1×", "1.5×", "2×")
     intro_default = True                  # 「先介紹每個量」：這次開著的選擇（整個程式共用）
+    speed_default = "1×"                  # 播放速度：這次選的（整個程式共用）
 
     def __init__(self, parent, key, st=None, mat="hBN", marker_resist="half", on_choose=None, autoplay=False):
         super().__init__(parent)
@@ -815,6 +817,13 @@ class MethodAnimDialog(tk.Toplevel):
         self.next_btn = ttk.Button(bf, text="下一步 ▶", style=f"{KEY}.Small.TButton", command=lambda: self.go(self.i + 1))
         self.next_btn.pack(side="left")
         ttk.Button(bf, text="關閉", style=f"{KEY}.Ghost.TButton", command=self.close).pack(side="right")
+        self.speed = tk.StringVar(value=MethodAnimDialog.speed_default)
+        sp = ttk.Combobox(bf, textvariable=self.speed, values=self.SPEEDS, state="readonly", width=5)
+        sp.pack(side="right", padx=(0, 8))
+        sp.bind("<<ComboboxSelected>>", lambda e: self._speed_changed())
+        sp._tip_text = "播放速度：快一點選 1.5× 或 2×，第一次看可以選 0.75×"
+        self.speed_cb = sp
+        tk.Label(bf, text="速度", bg=T.CARD, fg=T.MUTED, font=T.font(9)).pack(side="right", padx=(8, 2))
         self.formula = tk.Text(self, height=6, font=(T.MONO_FAMILY, 10), bg=T.TEXT_BG, fg=T.TEXT, bd=0, wrap="word",
                                highlightthickness=1, highlightbackground=T.BORDER, padx=8, pady=6)
         self.formula.tag_configure("now", foreground=a["text"], font=(T.MONO_FAMILY, 10, "bold"))
@@ -963,17 +972,38 @@ class MethodAnimDialog(tk.Toplevel):
         self.next_btn.state(["disabled"] if i == len(steps) - 1 else ["!disabled"])
         return s
 
+    def factor(self):
+        """播放速度的倍數（1× = 1.0）。"""
+        try:
+            return max(0.25, float(str(self.speed.get()).rstrip("×")))
+        except (ValueError, AttributeError, tk.TclError):
+            return 1.0
+
+    def _speed_changed(self):
+        MethodAnimDialog.speed_default = self.speed.get()
+        if self.playing:                                         # 播放中改速度：這一步重新計時
+            if self._job is not None:
+                try:
+                    self.after_cancel(self._job)
+                except tk.TclError:
+                    pass
+            self._job = self.after(self.step_ms(self.steps()[self.i]), self._auto)
+
+    def _frame_step(self):
+        """卡通動畫每一格前進多少：1× 約 1.2 秒播完，跟著速度變快變慢。"""
+        return min(1.0, self.factor() / 36.0)
+
     def _tick(self, stage, v):
         if not self.winfo_exists():
             return
-        v = min(v + 1 / 60.0, 1.0)
+        v = min(v + self._frame_step(), 1.0)
         self.anim.set_state(**({"tau": v} if stage == 2 else {"tip": v}))
         self._anim = self.after(33, lambda: self._tick(stage, v)) if v < 1.0 else None
 
     def step_ms(self, s):
-        """這一步停多久：字多的停久一點（約每秒 12 個字，最少 3.2 秒、最多 12 秒）。"""
-        n = len(s.get("caption", "")) + 10 * len(s.get("nums", []))
-        return int(min(12000, max(self.STEP_MS, 1500 + 80 * n)))
+        """這一步停多久（1×）：字多的停久一點（約每秒 20 個字，最少 1.8 秒、最多 7 秒），再除以播放速度。"""
+        n = len(s.get("caption", "")) + 8 * len(s.get("nums", []))
+        return int(min(7000, max(self.STEP_MS, 900 + 50 * n)) / self.factor())
 
     def play(self):
         """一鍵播：從現在這一步（播完了就從頭）自動播到最後。"""
@@ -1118,6 +1148,6 @@ class TestMethodAnimDialog(MethodAnimDialog):
         if not self.winfo_exists():
             return
         t = float(self.vals.get("t", 30.0) or 30.0)
-        v = min(v + 1 / 60.0, 1.0)
+        v = min(v + self._frame_step(), 1.0)
         self.sch.set_stage(4, v * t)
         self._anim = self.after(33, lambda: self._etch(v)) if v < 1.0 else None
