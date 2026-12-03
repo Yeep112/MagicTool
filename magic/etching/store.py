@@ -567,6 +567,10 @@ def make_record(inp, res, when=None, version=""):
         "SiO2 cross-check": cross_text(res.sio2_cross, SIO2_SHORT), "Material cross-check": cross_text(res.mat_cross,
                                                                                                     MAT_SHORT),
     }
+    if getattr(inp, "sample_kind", "test") == "stack" and res.stack is not None and res.stack.primary is not None:
+        rec["Material method"] = "stack:" + res.stack.primary.key      # 實際樣品：主要用哪個算法
+        rec["SiO2 method"] = "marker" if res.d_sio2 is not None else "none"
+        rec["Type"] = inp.sample_type or "stack"
     if mean("resist_thickness") is not None:
         rec["Resist thickness (nm)"] = mean("resist_thickness")
     for i, (g, f) in enumerate([x for x in inp.gases if str(x[0]).strip()][:3], 1):
@@ -667,3 +671,18 @@ def gsheet_delete(rid, old_rec, key, service_account, worksheet="", ws=None):
     from .gsync import GspreadSheet, delete_record
     ws = ws or open_worksheet(key, service_account, worksheet)
     return delete_record(GspreadSheet(ws), rid, old_rec)
+
+
+def record_result(row):
+    """表格裡的一筆紀錄 → (EtchInput, EtchResult)：用當時存的輸入重算一次（看每個算法的計算過程用）。
+    舊紀錄、輸入不完整算不出來 → (None, 原因文字)。"""
+    from dataclasses import fields
+    from .model import EtchInput, EtchInputError, compute
+    d = record_to_inputs(row)
+    names = {f.name for f in fields(EtchInput)}
+    try:
+        inp = EtchInput(**{k: v for k, v in d.items() if k in names and v is not None})
+        return inp, compute(inp)
+    except (EtchInputError, TypeError, ValueError) as e:
+        return None, str(e)
+

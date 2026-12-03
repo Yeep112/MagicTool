@@ -504,6 +504,7 @@ def check_analyses(paths):
         out.append(_check_v0180(paths))
     if "map_long" in paths:
         out.append(_check_v0190(paths))
+    out.append(_check_v0200())
     # 其他功能：能算、能畫
     others = [("PPMS", "曲線檢視", [paths["ppms"], paths["ppms2"]], {}),
               ("PPMS", "多樣品 R–T 比較", [paths["ppms"], paths["ppms2"]], {}),
@@ -1360,6 +1361,7 @@ def run_gui(rep, timeout=90):
         _gui_v0170(app, root, pump)
         _gui_v0180(app, root, pump)
         _gui_v0190(app, root, pump)
+        _gui_v0200(app, root, pump)
         _gui_warm(app, root, pump)
         _gui_hidpi(app, root, pump)
         _gui_cjk_wrap(app, root, pump)
@@ -3970,6 +3972,132 @@ MP_NAME = "Raman mapping（分布圖）"
 def RO_current(fp):
     from .gui.flake_raman_ui import current
     return current(fp)
+
+
+def _check_v0200():
+    """v0.20：實際樣品（疊層、光阻還在）每個算法都回到同一個真值；吃穿提示；marker 高度會變。"""
+    from .etching.model import EtchInput, compute
+    base = dict(sample_kind="stack", steps="45", bot_before="59.1", top_before="33.8", marker_before="50",
+                bot_out="45.0", tot_out="78.8", marker_out="63.6", ph_before="351.5", pm_before="349.5",
+                ph_after="329.7", pm_after="300.0", r_sio2_ref="0.30, 0.31, 0.2967", r_resist_ref="1.1")
+    r = compute(EtchInput(**base))
+    ds = [b.d for b in r.stack.blocks if b.ok]
+    assert len(ds) == 6 and max(abs(d - 27.7) for d in ds) < 0.1, ds
+    assert r.stack.primary.key == "R1b" and abs(r.r_mat - 27.7 / 45) < 1e-9
+    assert any("再 51 s" in s for s in r.stack.timing), r.stack.timing
+    r2 = compute(EtchInput(**{**base, "marker_mode": "delta", "marker_delta": "-3"}))
+    assert abs(r2.d_mat - 30.7) < 1e-9
+    return f"疊層 6 種算法都是 27.7 nm（{r.r_mat:.3f} nm/s）；marker 變矮 3 nm → {r2.d_mat:.1f} nm"
+
+
+def _gui_v0200(app, root, pump):
+    """v0.20.0：精靈的「實際樣品」：示意圖的箭頭、每個算法的區塊（展開 / 收起）、marker 高度會變、帶入同配方紀錄、
+    寫入後從紀錄表開「🧮 計算過程」；測試片的紀錄也有計算過程。"""
+    from .etching import store as _store
+    from .gui.etch_methods_ui import ARROW_FIELD
+    app.segment.select("Etching")
+    _upd(root)
+    ep = app.pages["Etching"]
+    local = ep.data.csv_path()
+    n0 = len(_store.read_log(local)) if os.path.exists(local) else 0
+    wz = ep.data.new_record()
+    pump(lambda: False, 0.4)
+    wz.vars["sample_kind"].set("stack")
+    wz._kind_changed()
+    _upd(root)
+    assert wz.stack_body.winfo_manager() and not wz.test_body.winfo_manager(), "選實際樣品：要換成疊層的欄位"
+    assert wz.left_stack.winfo_manager() and not wz.left_test.winfo_manager(), "左邊要換成蝕刻前 / 後的剖面圖"
+    assert pump(lambda: wz.result is None and "還不能算" in wz.small.cget("text"), 5), wz.small.cget("text")
+    for k, v in dict(material="hBN", instrument="RIE", rf_power="58", steps="45", bot_before="59.1", top_before="33.8",
+                     marker_before="50", bot_out="45.0", tot_out="78.8", marker_out="63.6", ph_before="351.5, 351.5",
+                     pm_before="349.5", ph_after="329.7", pm_after="300.0", meas_width="3 um", name="selftest").items():
+        wz.vars[k].set(v)
+    wz.vars["marker_resist"].set("half")
+    wz._stack_opts_changed()
+    assert pump(lambda: wz.result is not None and wz.result.stack is not None, 5), wz.small.cget("text")
+    _near(wz.result.r_mat, 27.7 / 45, 1e-9, "實際樣品 R1 的 r_hBN")
+    st = wz.result.stack
+    assert st.primary.key == "R1b" and st.block("R2").ok and "再 51 s" in wz.explain.get("1.0", "end")
+    _audit_window(wz, "Etching 精靈（實際樣品）", root)
+    # 示意圖：主要算法用到的箭頭是紅的；游標到某一格 → 那支箭頭；點箭頭 → 跳到那一格
+    cv = wz.stack_canvas
+    cv.redraw()
+    assert ("after", "H_bot") in cv.highlight and "bot_before" in cv.filled
+    assert {k for *_, k in cv._hit} >= {("before", "T_bot"), ("before", "T_top"), ("after", "H_tot"), ("after", "P_m")}
+    wz._focus("ph_after")
+    assert cv.highlight == {("after", "P_h")}
+    x0, y0, x1, y1, key = next(h for h in cv._hit if h[4] == ("after", "H_m"))
+    cv.redraw()
+
+    class _E:
+        pass
+    _E.x, _E.y = (x0 + x1) / 2, (y0 + y1) / 2
+    cv._click(_E)
+    _upd(root)
+    assert ARROW_FIELD[key] == "marker_out"
+    # marker 高度會變
+    assert not wz.widgets["marker_delta"][1].winfo_manager()
+    wz.vars["marker_mode"].set("delta")
+    wz._stack_opts_changed()
+    wz.vars["marker_delta"].set("2")
+    assert pump(lambda: wz.result is not None and abs(wz.result.d_mat - 25.7) < 1e-6, 5), wz.result and wz.result.d_mat
+    assert wz.widgets["marker_delta"][1].winfo_manager()
+    wz.vars["marker_mode"].set("fixed")
+    wz._stack_opts_changed()
+    assert pump(lambda: wz.result is not None and abs(wz.result.d_mat - 27.7) < 1e-6, 5)
+    ref = wz.fill_reference()
+    assert ref is not None and set(ref) == {"sio2", "resist"}
+    # 每個算法的區塊
+    md = wz.open_methods()
+    _upd(root)
+    _audit_window(md, "計算過程（每個算法，收起來）", root)
+    v = md.view
+    assert len(v.sections) == len(st.blocks) == 7
+    opened = [s.block.key for s in v.sections if s.open]
+    assert opened == ["R1b"], f"預設只展開主要的算法：{opened}"
+    v.expand_all(True)
+    _upd(root)
+    assert all(s.open and s.body is not None for s in v.sections)
+    _audit_window(md, "計算過程（每個算法，全部展開）", root)
+    assert "d_h = (59.10 − 50.00) − (45.00 − 63.60)" in v.sections[0].text.get("1.0", "end")
+    v.expand_all(False)
+    assert not any(s.open for s in v.sections)
+    full = v.copy_all()
+    assert "【總表】" in full and "R2　光阻當尺" in full and "順便得到" in full
+    md.destroy()
+    wz.save()
+    assert pump(lambda: ep.data.df is not None and len(ep.data.df) == n0 + 1, 10), "實際樣品的紀錄沒有寫進去"
+    last = ep.data.df.iloc[-1]
+    assert str(last["Material method"]) == "stack:R1b" and abs(float(last["R_hBN(nm/sec)"]) - 27.7 / 45) < 1e-6, last
+    # 紀錄表 → 🧮 計算過程（用存下來的輸入重算）
+    ep.data.tree.selection_set([str(n0 + 1)])
+    _upd(root)
+    md = ep.data.show_methods()
+    assert md is not None and md.view.sections[0].block.key == "R1b"
+    _audit_window(md, "紀錄表的計算過程", root)
+    md.destroy()
+    # 趨勢的文字結果：列出每一筆的計算過程
+    ep.features.select("蝕刻速率趨勢")
+    g0 = ep.gen
+    ep.plot()
+    assert pump(lambda: ep.gen > g0 and ep.busy is None and ep.last is not None, 30)
+    assert "每一筆的計算過程" in ep.last["result"].text and "主要算法：R1" in ep.last["result"].text
+    # 修改那一筆：欄位、樣品情境都帶回來
+    wz = ep.data.edit_selected()
+    pump(lambda: False, 0.4)
+    assert wz.is_stack() and wz.vars["bot_before"].get() == "59.1" and wz.stack_body.winfo_manager()
+    wz.vars["sample_kind"].set("test")
+    wz._kind_changed()
+    _upd(root)
+    assert wz.test_body.winfo_manager() and wz.left_test.winfo_manager() and not wz.left_stack.winfo_manager()
+    wz.close()
+    ep.data.tree.selection_set([str(n0 + 1)])
+    _upd(root)
+    assert ep.data.delete_selected(confirm=False) == 1
+    assert pump(lambda: ep.data.df is not None and len(ep.data.df) == n0, 10)
+    last2 = dict(app.state.get("etch_last2", {}))          # 後面的測試開精靈要回到測試片
+    last2["sample_kind"] = "test"
+    app.state["etch_last2"] = last2
 
 
 def _gui_warm(app, root, pump):

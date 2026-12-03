@@ -407,6 +407,35 @@ def my_analysis(fig, items, p, data=None):
 - **私人的分析或機台**：放在 `%LOCALAPPDATA%\MagicTool\plugins\`（⚙ 設定 → 資料夾 有按鈕開啟），不會被上傳。
   新機台用 `register_instrument(Instrument(...))` 登錄，介面上方就會多一個分頁。
 
+## 實際樣品的蝕刻率、每個算法的計算過程（v0.20）
+
+新增 / 修改蝕刻紀錄最上面的「樣品情境」：
+
+- **測試片**：單一材料、去光阻後量（原本的做法，沒有變）。
+- **實際樣品**：hBN / graphene / hBN 疊層、曝光出 contact 去蝕刻、蝕刻後光阻還在。量不到「保護區 vs 蝕刻區」的台階，
+  所以用 marker 或光阻當基準。顯影後沿著開口掃一次 AFM，蝕刻後同一條線再掃一次。
+
+| 符號 | 什麼時候 | 從哪裡量到哪裡 |
+|---|---|---|
+| T_bot、T_top | 顯影後、蝕刻前 | SiO2 → bottom hBN、bottom → top hBN（T_tot = 兩個相加） |
+| T_m | 蝕刻前 | SiO2 → marker 頂 |
+| P_h0、P_m0 | 顯影後、蝕刻前 | 光阻頂 → 開口裡的 hBN 面 / marker 上露出的面 |
+| H_bot、H_tot、H_m | 蝕刻後 | 被吃過的 SiO2 地板 → bottom hBN / top hBN / marker 頂 |
+| P_h、P_m | 蝕刻後 | 光阻頂 → 旁邊露出的 hBN 面 / marker 面 |
+| H_res | 蝕刻後 | hBN 吃完的地方留下的 SiO2 殘留台階 |
+
+| 算法 | 公式 | 需要 |
+|---|---|---|
+| R1 marker 當基準 | d_h = (T − T_m) − (H − H_m) − Δ_m（bottom、total 各算一次） | 不需要 SiO2 |
+| R2 光阻當尺 | d_h = (P_h − P_m) − (P_h0 − P_m0) − Δ_m | 不需要 SiO2；順便得到 r_PMMA |
+| R2n 光阻當尺（沒有 marker） | d_h = P_h − P_h0 + r_PMMA·t | 以前的 r_PMMA |
+| R3 以前的 r_SiO2 | d_h = T + r_SiO2·t − H | 同配方紀錄的 r_SiO2 |
+| R4 殘留台階 | r_hBN = r_SiO2 × T / H_res | 吃穿之後才有 |
+
+「🧮 計算過程」把每個算法各自列成一塊（示意圖、用到的量、假設、公式、代入數字的每一步、結果 ± 誤差），預設收起來；
+算法之間差超過 max(1 nm, 2σ) 會標出來。也會提示再幾秒吃到 graphene、吃穿 bottom hBN、光阻還能撐多久。
+marker 預設高度不變（Δ_m = 0）；會變時選「marker 高度會變」填 Δ_m。算法在 `magic/etching/methods.py`（不用 Tk）。
+
 ## Raman 分布圖疊 OM、區域平均、校正更好用（v0.19）
 
 - **🗺 疊 Raman mapping**（Flake 定位，第 3 步）：先在 Raman 頁畫好分布圖（峰位、應變、層數…），按「＋ 從 Raman 頁加入」，

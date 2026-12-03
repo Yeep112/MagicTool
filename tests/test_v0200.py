@@ -1,0 +1,122 @@
+"""v0.20.0：實際樣品（hBN / graphene / hBN、光阻還在）的蝕刻率：每個算法各自一個區塊。全部是程式產生的數字。"""
+import json
+
+import pytest
+
+from magic.etching import methods as MT
+from magic.etching import store
+from magic.etching.model import EtchInput, EtchInputError, compute
+
+# 真值：d_h = 27.7、d_S = 13.6、t = 45 s；光阻原本 hBN 旁 351.5、marker 上 349.5，被吃掉 49.5
+BASE = dict(sample_kind="stack", material="hBN", steps="45", instrument="RIE", gases=[("CHF3", "40"), ("O2", "4")],
+            bot_before="59.1", top_before="33.8", marker_before="50", bot_out="45.0", tot_out="78.8", marker_out="63.6",
+            ph_before="351.5", pm_before="349.5", ph_after="329.7", pm_after="300.0")
+
+
+def run(**kw):
+    return compute(EtchInput(**{**BASE, **kw}))
+
+
+def test_all_methods_agree_on_consistent_data():
+    r = run(r_sio2_ref="0.30, 0.31, 0.2967", r_resist_ref="1.1")
+    st = r.stack
+    got = {b.key: b for b in st.blocks}
+    for k in ("R1b", "R1t", "R2", "R3b", "R3t", "R2n"):
+        assert got[k].ok and abs(got[k].d - 27.7) < 0.1, (k, got[k].d)
+    assert not got["R4"].ok and "H_res" in got["R4"].missing[0]
+    assert st.primary.key == "R1b" and abs(r.r_mat - 27.7 / 45) < 1e-9
+    assert abs(r.sr_mat - 2.0 / 45) < 1e-9                         # 4 個單點量測各 ±1 nm → ±2 nm
+    assert abs(r.d_sio2 - 13.6) < 1e-9 and abs(r.selectivity - 27.7 / 13.6) < 1e-6
+    assert abs(r.r_resist - 49.5 / 45) < 1e-9                      # R2 順便得到 r_PMMA
+    assert all(b.agree for b in st.blocks if b.ok and not b.primary)
+    assert not r.warnings and not r.through
+    text = st.text()
+    for s in ("【總表】", "用到的量", "假設", "公式", "計算", "順便得到", "d_h = (59.10 − 50.00) − (45.00 − 63.60)"):
+        assert s in text
+    assert "用到的量" not in st.text(expanded=False)               # 收起來：只有結果
+
+
+def test_timing_and_punch_through():
+    r = run()
+    t = "\n".join(r.stack.timing)
+    assert "到 graphene" in t and "再 10 s" in t                   # (33.8 − 27.7) / 0.6156
+    assert "再 51 s" in t and "再 106 s" in t
+    assert "再 273 s 就吃完" in t                                   # 光阻 300 / 1.1
+    # bottom 單層區吃穿：H_bot 那一組只剩下限，自動改用 total
+    r = run(steps="120", bot_out="12", tot_out="45.8")
+    st = r.stack
+    assert st.block("R1b").lower_bound and st.primary.key == "R1t"
+    assert any("已經吃穿" in s for s in st.timing) and not r.through
+    # 整疊吃穿
+    r = run(steps="200", bot_out="", tot_out="5", ph_after="", pm_after="", ph_before="", pm_before="")
+    assert r.through and r.stack.primary.lower_bound
+
+
+def test_marker_height_change_option():
+    r0 = run()
+    r = run(marker_mode="delta", marker_delta="2")                 # marker 變高 2 nm
+    assert abs(r.stack.block("R1b").d - (r0.stack.block("R1b").d - 2)) < 1e-9
+    assert abs(r.stack.block("R2").d - (r0.stack.block("R2").d - 2)) < 1e-9
+    assert abs(r.d_sio2 - (r0.d_sio2 - 2)) < 1e-9
+    assert "Δ_m" in r.stack.block("R1b").formula
+    # R3 不受 marker 影響，而且會反推 Δ_m
+    r = run(marker_out="68.6", r_sio2_ref="0.30, 0.31, 0.2967")    # marker 其實變高 5 nm，但沒告訴軟體
+    assert abs(r.stack.block("R3b").d - 27.7) < 0.1
+    assert any("marker 可能變了" in s for s in r.stack.block("R3b").extras)
+    assert r.stack.block("R3b").agree is False and r.warnings
+
+
+def test_resist_ruler_variants_and_missing():
+    r = run(ph_before="", pm_before="", bot_before="", top_before="", marker_before="", marker_out="", bot_out="",
+            tot_out="")
+    st = r.stack
+    assert st.primary.key == "R2" and abs(st.primary.d - 29.7) < 1e-9          # 沒扣原本的厚度差 2 nm
+    assert any("厚度差" in w for w in st.primary.warnings)
+    with pytest.raises(EtchInputError, match="還不能算"):
+        compute(EtchInput(sample_kind="stack", steps="30"))
+    r = run(primary_method="R2")
+    assert r.stack.primary.key == "R2" and abs(r.d_mat - 27.7) < 1e-9
+
+
+def test_residual_step_gives_selectivity():
+    r = run(steps="120", bot_out="", tot_out="", res_step="29.0")              # T_bot / H_res = 2.04
+    b = r.stack.block("R4")
+    assert b.ok and abs(b.r - (13.6 / 120) * 59.1 / 29.0) < 1e-9
+
+
+def test_record_roundtrip_and_test_piece_block(tmp_path):
+    inp = EtchInput(**{**BASE, "name": "pytest"})
+    res = compute(inp)
+    rec = store.make_record(inp, res, version="t")
+    assert rec["Material method"] == "stack:R1b" and rec["SiO2 method"] == "marker"
+    assert abs(rec["R_hBN(nm/sec)"] - 27.7 / 45) < 1e-9 and abs(rec["H_hBN_before (nm)"] - 92.9) < 1e-9
+    assert json.loads(rec["Raw inputs"])["bot_before"] == "59.1"
+    inp2, res2 = store.record_result(rec)
+    assert inp2.sample_kind == "stack" and abs(res2.r_mat - res.r_mat) < 1e-12
+    # 測試片：原本的算法也包成一個區塊
+    r = compute(EtchInput(steps="94", mat_method="inside", sio2_method="none", mat_step="57.7", mat_before="97.2"))
+    assert r.stack.primary.key == "T1" and "57.70" in r.stack.text() and "再 64 s" in r.stack.timing[0]
+    assert store.record_result({"Raw inputs": ""})[0] is None                    # 舊紀錄：說明原因，不會當掉
+
+
+def test_reference_rates_same_recipe_only():
+    import pandas as pd
+    rows = [dict(Method="RIE", **{"Gas 1": "CHF3", "Flow 1 (sccm)": 40, "Gas 2": "O2", "Flow 2 (sccm)": 4,
+                                 "RF power (W)": 58, "R_SiO2(nm/sec)": v, "R_resist (nm/sec)": 1.1, "Record ID": i})
+            for i, v in enumerate((0.30, 0.31))]
+    rows.append(dict(rows[0], **{"Flow 2 (sccm)": 8, "R_SiO2(nm/sec)": 0.9, "Record ID": 9}))      # 別的配方
+    inp = EtchInput(instrument="RIE", gases=[("CHF3", "40"), ("O2", "4")], rf_power="58")
+    ref = MT.reference_rates(pd.DataFrame(rows), inp)
+    assert ref["sio2"] == [0.30, 0.31] and ref["resist"] == [1.1, 1.1]
+    assert MT.reference_rates(pd.DataFrame(rows), inp, exclude_id=0)["sio2"] == [0.31]
+
+
+def test_trend_lists_calculation():
+    from magic.etching.trend import calc_lines
+    import pandas as pd
+    inp = EtchInput(**BASE)
+    rec = store.make_record(inp, compute(inp), version="t")
+    rec["#"] = 1
+    lines = calc_lines(pd.DataFrame([rec, {"#": 2, "Raw inputs": ""}]))
+    text = "\n".join(lines)
+    assert "主要算法：R1 marker 當基準（bottom）" in text and "27.70 / 45" in text and "舊紀錄" in text

@@ -62,6 +62,8 @@ class RecordsPanel(tk.Frame):
         for text, cmd, tip in (("✎ 修改", self.edit_selected, "修改選取的那一筆（也可以在表格上雙擊）；修改前的值會留在修改歷史"),
                                ("🗑 刪除", self.delete_selected, "刪除選取的紀錄；刪掉的紀錄會留在修改歷史，可以還原"),
                                ("🕘 修改歷史", self.show_history, "看修改、刪除過哪些紀錄，可以還原"),
+                               ("🧮 計算過程", self.show_methods, "選取那一筆的每個算法：示意圖、代入數字的計算過程、"
+                                                                "吃穿和剩餘時間（計算過程預設收起來，點一下展開）"),
                                ("🖼 OM", self.show_om, "看選取那一筆的蝕刻前 / 後 OM 照片"),
                                ("複製條件", self.new_from_selected, "用選取那一筆的條件開新紀錄（量測值留空）"),
                                ("匯出 Excel", self.export_xlsx, "")):
@@ -354,6 +356,22 @@ class RecordsPanel(tk.Frame):
         n, row = rows[0]
         from .etch_wizard import EtchWizard
         return EtchWizard(self, edit={"rid": row["Record ID"], "row": row, "n": n})
+
+    def show_methods(self):
+        """🧮 選取那一筆：用當時存的輸入重算，列出每個算法的區塊。"""
+        df = self.selection_df()
+        if df is None or len(df) == 0:
+            self.app.status("先在表格選一筆紀錄", "warn")
+            return None
+        row = df.iloc[0]
+        from ..etching.store import record_result
+        from .etch_methods_ui import MethodsDialog
+        inp, res = record_result(row)
+        if inp is None:
+            self.app.status(f"這一筆是舊紀錄，沒有存完整的輸入，沒辦法重列計算過程（{res}）", "warn")
+            return None
+        self._methods = MethodsDialog(self, inp, res, title=f"#{row.get('#', '')}")
+        return self._methods
 
     def delete_selected(self, confirm=True):
         rows = self._local_rows("刪除紀錄")

@@ -177,6 +177,18 @@ def _timeline(c, w, h, a):
     c.create_text(w / 2, h * .2, text="轉移 → AFM → contact …", font=T.font(8), fill="#111827")
 
 
+def _etch_stack(c, w, h, a):
+    """疊層剖面：bottom / top hBN、光阻、marker，和三支量測箭頭。"""
+    base = h * .78
+    c.create_rectangle(10, base, w - 10, h - 8, fill="#d1d5db", outline="")
+    c.create_rectangle(w * .2, base - 26, w * .6, base, fill="#bbf7d0", outline="#16a34a")
+    c.create_rectangle(w * .32, base - 40, w * .6, base - 26, fill="#bfdbfe", outline="#2563eb")
+    c.create_rectangle(w * .45, base - 62, w * .6, base - 40, fill="#e9d5ff", outline="#9333ea")
+    c.create_rectangle(w * .72, base - 18, w * .88, base, fill="#fed7aa", outline="#ea580c")
+    for x, y in ((w * .14, base - 26), (w * .08, base - 40), (w * .68, base - 18)):
+        c.create_line(x, base, x, y, fill="#dc2626", arrow="both", arrowshape=(4, 5, 2))
+
+
 def _etch(c, w, h, a):
     c.create_rectangle(14, h * .6, w - 14, h - 12, fill="#c7d2fe", outline="")
     c.create_rectangle(w * .3, h * .38, w * .7, h * .6, fill="#fbbf24", outline="")
@@ -821,6 +833,14 @@ HELP = {
         ("新增紀錄", "用精靈一步一步填：蝕刻前後的 AFM 高度、時間 → 自動算速率。", _etch),
         ("精靈的導覽", "精靈右上角「▶ 帶我走一次」：一段一段亮起要填的欄位（樣品 → 製程 → SiO2 → 材料 → 寫入），"
          "填好自動到下一段。", _hints),
+        ("實際樣品（光阻還在）", "精靈最上面的「樣品情境」選「實際樣品」：hBN / graphene / hBN 疊層、曝光出 contact 去蝕刻、光阻沒去掉。"
+         "顯影後沿著開口掃一次 AFM（SiO2 → bottom hBN → top hBN 的台階 = T_bot、T_top），蝕刻後同一條線再掃一次"
+         "（H_bot、H_tot、H_m、光阻台階 P_h、P_m）。左邊的圖上每個量是一支箭頭：游標放在格子上箭頭會變紅，點箭頭跳到那一格。"
+         "不用全部填，填得越多能算的算法越多。marker 預設高度不變；會變的話選「marker 高度會變」填變了多少。", _etch_stack),
+        ("計算過程", "「🧮 計算過程」（精靈下面、或紀錄表選一筆）：每個算法各自一塊，有示意圖、用到的量、假設、公式、"
+         "代入數字的每一步、結果和誤差，預設收起來、點標題展開。R1 marker 當基準、R2 光阻當尺（都不需要 SiO2）、"
+         "R3 用以前同配方的 r_SiO2、R4 吃穿後的殘留台階；算法之間差太多會標出來。"
+         "也會提示再幾秒吃到 graphene、吃穿 bottom hBN、光阻還能撐多久。", _etch_stack),
         ("自動暫存", "精靈填到一半每 8 秒自動暫存；閃退或直接關掉，下次開啟按「復原」數字就回來。", _etch),
         ("AFM 台階", "AFM 頁量到的台階可以直接送過來。", _afm_profile),
         ("看紀錄", "中間是蝕刻紀錄的表格；上面可以選來源：本機 CSV、Google Sheet，或範例資料（唯讀）。"

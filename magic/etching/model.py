@@ -220,6 +220,26 @@ class EtchInput:
     cross_check: bool = False
     resist_after: str = ""
     notes: str = ""
+    # 實際樣品（hBN / graphene / hBN 疊層、蝕刻後光阻還在）：算法在 methods.py
+    sample_kind: str = "test"            # test = 測試片（去光阻後量）；stack = 實際樣品
+    bot_before: str = ""
+    top_before: str = ""
+    bot_out: str = ""
+    tot_out: str = ""
+    ph_before: str = ""
+    pm_before: str = ""
+    ph_after: str = ""
+    pm_after: str = ""
+    res_step: str = ""
+    res_from: str = "bot"
+    marker_resist: str = "none"          # marker 上的光阻：none / half / full
+    marker_mode: str = "fixed"           # fixed = 高度不變；delta = 會變（填 marker_delta）
+    marker_delta: str = ""               # 蝕刻後 − 蝕刻前（nm；被吃掉填負的）
+    r_sio2_ref: str = ""                 # 以前同配方的 r_SiO2（nm/s；可以好幾筆）
+    r_resist_ref: str = ""
+    meas_width: str = ""                 # 在多寬的開口量的
+    afm_sigma: str = "1"                 # 只量一點時的誤差（nm）
+    primary_method: str = "auto"
 
     def gas_text(self):
         names = [g for g, _ in self.gases if str(g).strip()]
@@ -265,6 +285,7 @@ class EtchResult:
     sel_resist: float | None = None
     resist_through: bool = False
     resist_life: float | None = None                # 光阻最多撐幾秒（h_光阻 / r_光阻）
+    stack: object = None                            # methods.StackResult：每個算法的區塊（測試片也有一份）
 
 
 def _q(*sigmas):
@@ -353,6 +374,9 @@ def compute(inp: EtchInput, clamp_negative_sio2=True) -> EtchResult:
         if str(g).strip():
             _opt_float(f, f"{g} 流量")
     step_txt = f"{len(steps)} 段 {' + '.join(f'{s:g}' for s in steps)} = {t:g} s" if len(steps) > 1 else f"{t:g} s"
+
+    if inp.sample_kind == "stack":
+        return _compute_stack(inp, res, t, step_txt)
 
     # ---------------- SiO2 ----------------
     m = inp.sio2_method
@@ -454,6 +478,59 @@ def compute(inp: EtchInput, clamp_negative_sio2=True) -> EtchResult:
         if meas.n == 1:
             res.checks.append((True, f"{FIELD_NAMES.get(key, key)}：單點量測，誤差以 0 計（建議量 3 條以上 line profile）"))
             break
+    from .methods import blocks_for_test
+    res.stack = blocks_for_test(inp, res)
+    return res
+
+
+def _compute_stack(inp, res, t, step_txt):
+    """實際樣品：每個算法各算一次（methods.py），主要的那個寫進紀錄。"""
+    from . import methods as MT
+    sig = _opt_float(inp.afm_sigma, "單點量測的誤差")
+    st = MT.compute_stack(inp, t, parse_values, single_sigma=1.0 if sig is None else abs(sig))
+    res.stack = st
+    mat = inp.material or "hBN"
+    if st.primary is None:
+        short = min((b for b in st.blocks), key=lambda b: len(b.missing))
+        raise EtchInputError("還不能算：每個算法都缺資料。最接近的是「" + short.title.replace("　", " ") + "」，還缺："
+                             + "、".join(short.missing))
+    p = st.primary
+    res.mat_label = p.title.replace("　", " ")
+    res.sio2_label = "從 marker（R1）" if st.d_sio2 is not None else "沒有量 SiO2"
+    res.d_mat, res.s_mat, res.r_mat, res.sr_mat = p.d, p.sd, p.r, p.sr
+    res.lower_bound = bool(p.lower_bound)
+    res.through = bool(st.through)
+    if st.d_sio2 is not None:
+        res.d_sio2, res.s_sio2 = st.d_sio2, st.s_sio2
+        res.r_sio2, res.sr_sio2 = st.d_sio2 / t, (st.s_sio2 or 0) / t
+        if res.r_sio2 > 0:
+            res.selectivity = res.r_mat / res.r_sio2
+            rel = _q(res.sr_mat / res.r_mat if res.r_mat else 0, res.sr_sio2 / res.r_sio2)
+            res.s_selectivity = abs(res.selectivity) * rel
+    if st.r_resist is not None:
+        res.r_resist, res.sr_resist = st.r_resist, st.sr_resist
+        res.d_resist, res.s_resist = st.r_resist * t, (st.sr_resist or 0) * t
+        if st.r_resist > 0:
+            res.sel_resist = res.r_mat / st.r_resist
+    res.resist_life = st.resist_life
+    res.measures.update(st.measures)
+    tb, tt = st.measures.get("bot_before"), st.measures.get("top_before")
+    if tb is not None:
+        total = tb.mean + (tt.mean if tt is not None else 0.0)
+        res.measures["mat_before"] = Measure([total])
+        res.remaining = max(total - p.d, 0.0)
+    out = st.measures.get("tot_out") or st.measures.get("bot_out")
+    if out is not None:
+        res.measures["mat_out"] = out
+    res.checks = list(st.checks)
+    res.warnings = list(st.warnings) + [f"{b.title.split('　')[0]}：{w}" for b in st.blocks if b.ok for w in b.warnings
+                                        if b.primary]
+    res.explain = [f"主要算法：{p.title.replace('　', ' ')}（t = {step_txt}）"] + ["　" + s for s in p.steps]
+    for b in st.blocks:
+        if b.ok and not b.primary:
+            res.explain.append(f"{b.title.split('　')[0]}：{b.result_text(mat)}"
+                               + ("" if b.agree is None else " ✓" if b.agree else " ⚠"))
+    res.explain += ["　" + s for s in st.timing]
     return res
 
 

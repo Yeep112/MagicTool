@@ -13,6 +13,9 @@ from ._common import GROUPS, PALETTE, X_CHOICES, Y_CHOICES, groups, material_nam
               P("errorbars", "誤差棒", True),
               P("connect", "連線", False),
               P("labels", "標上紀錄編號", True),
+              P("show_calc", "文字結果列出每一筆的計算過程", True,
+                tip="每一筆用的算法、代入數字的算式、其他算法的結果、吃穿和剩餘時間（最多列 15 筆）。"
+                    "完整的每個算法區塊和示意圖：選那一筆按中間的「🧮 計算過程」"),
           ],
           help="中間的紀錄表選哪幾筆就畫哪幾筆（沒選 = 篩選後的全部）。誤差棒是多點量測的標準差；"
                "空心三角形 = 已蝕穿，只是下限。滑鼠移到點上可以看數值。")
@@ -63,5 +66,27 @@ def etch_trend(fig, items, p, data=None):
     mats = [m for m in dict.fromkeys(df["Material"]) if m]
     if len(mats) > 1:
         lines.append(f"⚠ 選到的紀錄有不同材料（{'、'.join(mats)}），「材料蝕刻率」是各自材料的速率")
+    if p.get("show_calc", True):
+        lines += calc_lines(df)
     return Result(text="\n".join(lines), tables={"records": df.drop(columns=["DateTime_parsed"], errors="ignore")},
                   summary={"records": int(len(df)), "material": material_name(df)})
+
+
+def calc_lines(df, limit=15):
+    """每一筆的計算過程（用紀錄裡存的輸入重算）。"""
+    from .store import record_result
+    out = ["", "── 每一筆的計算過程 ──"]
+    for k, (_, row) in enumerate(df.iterrows()):
+        if k >= limit:
+            out.append(f"（還有 {len(df) - limit} 筆沒列：選少一點，或選那一筆按「🧮 計算過程」）")
+            break
+        inp, res = record_result(row)
+        head = f"#{row.get('#', k + 1)}　{row.get('Material', '')}　{row.get('DateTime', '')}"
+        if inp is None:
+            out.append(f"{head}：舊紀錄沒有存完整的輸入，沒辦法重列算式（{res}）")
+            continue
+        out.append(head)
+        out += ["  " + s for s in res.explain]
+        out += ["  ⚠ " + w for w in res.warnings]
+    return out
+
