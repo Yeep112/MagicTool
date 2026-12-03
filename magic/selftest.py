@@ -4226,6 +4226,25 @@ def _gui_v0200(app, root, pump):
     last2 = dict(app.state.get("etch_last2", {}))          # 後面的測試開精靈要回到測試片
     last2["sample_kind"] = "test"
     app.state["etch_last2"] = last2
+    # Raman 背景扣除：取消「顯示扣除前」→ 只剩扣背景後的一張圖；再打開 → 兩張
+    app.segment.select("Raman")
+    _upd(root)
+    rp = app.pages["Raman"]
+    rp.features.select("背景扣除")
+    _upd(root)
+    pick = [i for i in rp.data.tree.get_children() if "multilayer" in rp.data.tree.set(i, "name").lower()]
+    assert pick, "Raman 範例資料裡找不到 multilayer"
+    rp.data.tree.selection_set(pick[:1])
+    for show, n_ax in ((False, 1), (True, 2)):
+        pump(lambda: rp.busy is None, 15)
+        rp.panel().vars["show_fit"].set(show)
+        g0 = rp.gen
+        rp.plot()
+        assert pump(lambda: rp.gen > g0 and rp.busy is None and rp.last is not None, 30), "背景扣除沒有畫完"
+        _upd(root)
+        axes = [a for a in rp.right.fig.axes if a.get_visible() and a.get_xlabel() + a.get_ylabel()]
+        assert len(axes) == n_ax, f"背景扣除「顯示扣除前」= {show}：應該 {n_ax} 張圖，實際 {len(axes)}"
+        _LAYOUT_EXTRA.extend(_layout_audit(rp.mid, f"Raman 背景扣除（顯示扣除前 = {show}）"))
 
 
 def _gui_warm(app, root, pump):
