@@ -115,9 +115,9 @@ class EtchFormMixin:
                 for w in (chip, tl, sl, st):
                     w.bind("<Button-1>", lambda e, k=key: self.choose_plan(k))
                     if kind == "stack":
-                        w.bind("<Enter>", lambda e, k=key: self._method_hover(k if k in MT.METHOD_FIELDS else None),
+                        w.bind("<Enter>", lambda e, k=key: self._chip_hover(k if k in MT.METHOD_FIELDS else None),
                                add="+")
-                        w.bind("<Leave>", lambda e: self._method_hover(None), add="+")
+                        w.bind("<Leave>", lambda e: self._chip_hover(None), add="+")
                 Tooltip(chip, p["what"])
                 self.plan_chips[(kind, key)] = (chip, tl, sl, st)
             self.plan_grids[kind] = g
@@ -274,6 +274,13 @@ class EtchFormMixin:
         self._rows[key] = [(lab, dict(column=0, sticky="w", padx=(0, 8), pady=2)),
                            (cb, dict(column=1, columnspan=2, sticky="ew", pady=2))]
         setattr(self, f"_{key}_cb", cb)
+
+    def _chip_hover(self, key):
+        """滑鼠停在算法小卡上：左邊的圖亮出那個算法的量。自我測試時不理會真的滑鼠
+        （收更新時滑鼠剛好停在小卡上，會蓋掉測試要看的亮法）。"""
+        if getattr(self, "_ignore_hover", False):
+            return
+        self._method_hover(key)
 
     # ================================================================== 選
     def current_plan(self):

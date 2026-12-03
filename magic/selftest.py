@@ -4138,6 +4138,8 @@ def _gui_v0200(app, root, pump):
     local = ep.data.csv_path()
     n0 = len(_store.read_log(local)) if os.path.exists(local) else 0
     wz = ep.data.new_record()
+    wz._ignore_hover = True                                 # 你的滑鼠剛好停在算法小卡上也不影響測試
+    wz._hover_method = None
     pump(lambda: False, 0.4)
     # v0.23：新增一筆 = ① 樣品種類（兩張大卡片）→ ② 怎麼量（小卡）→ ③ 必填（沒填 = 紅色）；其他收在 ④ 選填
     from . import gui as _gui_pkg                            # noqa: F401
@@ -4398,6 +4400,7 @@ def _gui_v0200(app, root, pump):
     assert "每一筆的計算過程" in ep.last["result"].text and "主要算法：R1" in ep.last["result"].text
     # 修改那一筆：欄位、樣品情境都帶回來
     wz = ep.data.edit_selected()
+    wz._ignore_hover = True
     pump(lambda: False, 0.4)
     assert wz.is_stack() and wz.vars["bot_before"].get() == "59.1" and wz.widgets["bot_before"][1].winfo_manager()
     wz.vars["sample_kind"].set("test")
