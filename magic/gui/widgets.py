@@ -274,6 +274,9 @@ class WrapRow(tk.Frame):
         # 否則外面依需要寬度給空間時（grid 沒有 weight、pack 沒有 fill）會「變窄 → 換行 → 需要變小 → 更窄…」來回跳
         self.pack_propagate(False)
         self.bind("<Configure>", self._on_conf, add="+")
+        # 樣式（字型、按鈕大小）改了：ttk 按鈕要的大小會變，但這一排的寬度沒變就不會收到 <Configure>，
+        # 高度還是舊的（最高的那個按鈕會被切掉）。所以樣式改了也重新算一次要多高
+        self.bind("<<ThemeChanged>>", lambda e: self._schedule(), add="+")
 
     def _request_size(self, rows):
         hidden = getattr(self, "_hidden", set())
@@ -370,8 +373,12 @@ class WrapRow(tk.Frame):
             hidden = getattr(self, "_hidden", set())
             deficit = max([w.winfo_reqwidth() - w.winfo_width() for w, *_ in self._items
                            if w not in hidden and w.winfo_ismapped()] or [0])
+            short = any(w.winfo_height() + 1 < w.winfo_reqheight() for w, *_ in self._items
+                        if w not in hidden and w.winfo_ismapped())
         except tk.TclError:
             return
+        if short and self._plan is not None:              # 有元件比要的矮：高度用現在每個元件要的高度重算
+            self._request_size([list(r) for r in self._plan[0]])
         if deficit > 1 and getattr(self, "_slack", 0) < 120:
             self._slack = getattr(self, "_slack", 0) + deficit + 2
             self._plan = None
@@ -840,10 +847,12 @@ class Paned(tk.PanedWindow):
             kw["width" if self._horizontal else "height"] = size
         self.add(child, **kw)
 
-    def keep_first_fitting(self, content, flex_min=60, second_min=170):
+    def keep_first_fitting(self, content, flex_min=60, second_min=170, second=None):
         """上下分割：視窗矮的時候，第一格（上面）至少給到 content 固定那幾列需要的高度 + 表格最少 flex_min，
-        不夠就把第二格（下面）往下縮（最少 second_min）。不然上面的按鈕、篩選列會被壓扁。"""
+        不夠就把第二格（下面）往下縮（最少 second_min；有給 second 時，至少要放得下 second 固定的那幾列，
+        例如下面的按鈕列換成兩行時不會被切掉）。不然上面的按鈕、篩選列會被壓扁。"""
         self._fit_args = (content, flex_min, second_min)
+        self._fit_second = second
         self._fit_job = None
         self.bind("<Configure>", lambda e: self._fit_soon(), add="+")
         content.bind("<Configure>", lambda e: self._fit_soon(), add="+")
@@ -870,6 +879,12 @@ class Paned(tk.PanedWindow):
         if H <= 1:
             return
         content, flex_min, second_min = self._fit_args
+        second = getattr(self, "_fit_second", None)
+        if second is not None:
+            try:
+                second_min = max(second_min, fixed_height(second, T.px(40)))
+            except tk.TclError:
+                pass
         need = self.fixed_need()
         sash = self.get_sash(0)
         if sash is None:

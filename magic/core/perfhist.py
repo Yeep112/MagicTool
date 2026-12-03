@@ -60,8 +60,10 @@ def append(values, version, base=None):
     return rec
 
 
-def compare(prev, cur):
-    """回傳 (說明行, 明顯變慢的項目)。"""
+def compare(prev, cur, why=None):
+    """回傳 (說明行, 明顯變慢的項目)。why = {項目: 那一次最慢的時候在做什麼}：明顯變慢的那一行下面接著印出來，
+    不用再跑一次才知道原因。"""
+    why = why or {}
     if not prev:
         return ["（這台電腦第一次記錄流暢度，下次發佈開始會和這次比較）"], []
     lines, slower = [f"和上一次比（v{prev.get('version')}，{prev.get('time')}）："], []
@@ -77,4 +79,6 @@ def compare(prev, cur):
         elif a > 0 and b < a * 0.77:
             mark = "　↓ 變快"
         lines.append(f"    {label}：{a:.0f} → {b:.0f} ms{mark}")
+        if mark.endswith("明顯變慢") and why.get(k):
+            lines.append(f"      └ {why[k]}")
     return lines, slower

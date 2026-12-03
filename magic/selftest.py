@@ -31,14 +31,14 @@ def perf_factor():
         return 1.0
 
 
-def _record_perf(values, base, log=print):
-    """發佈前檢查（你電腦上）量到的流暢度存起來，並和這台電腦上一次比較。"""
+def _record_perf(values, base, log=print, why=None):
+    """發佈前檢查（你電腦上）量到的流暢度存起來，並和這台電腦上一次比較（明顯變慢的項目附上當時在做什麼）。"""
     try:
         from . import __version__
         from .core import perfhist
         prev = perfhist.last(base)
         cur = perfhist.append(values, __version__, base)
-        lines, slower = perfhist.compare(prev, cur)
+        lines, slower = perfhist.compare(prev, cur, why)
         log("")
         for line in lines:
             log("  " + line)
@@ -1419,6 +1419,7 @@ def run_gui(rep, timeout=90):
     def perf():
         rep.perf = {"switch_med": sw[len(sw) // 2], "switch_max": sw[-1], "bg_gap": max_gap * 1000,
                     "draw_max": worst_draw * 1000, "anim_max": stats.get("anim_gap", 0) * 1000}
+        rep.perf_why = {"anim_max": stats.get("anim_why", "")}
         rep.log(f"    切換時間（ms）：{', '.join(f'{v:.0f}' for v in stats['switch_ms'])}")
         raw = stats.get("switch_raw") or []
         redo = [(r, v) for r, v in zip(raw, stats["switch_ms"]) if abs(r - v) > 0.5]
@@ -4038,6 +4039,10 @@ def _gui_v0200(app, root, pump):
     app.segment.select("Etching")
     _upd(root)
     ep = app.pages["Etching"]
+    from .gui.widgets import WrapRow as _WR                  # Etching 頁的按鈕列只換行、不縮成圖示（Mac 小螢幕會卡住）
+    icon_rows = [str(w) for top in (ep.left, ep.mid) for w in _walk_all(top)
+                 if isinstance(w, _WR) and getattr(w, "_compact", None)]
+    assert not icon_rows, f"Etching 頁還有會縮成圖示的按鈕列：{icon_rows}"
     local = ep.data.csv_path()
     n0 = len(_store.read_log(local)) if os.path.exists(local) else 0
     wz = ep.data.new_record()
@@ -6635,7 +6640,7 @@ def main(gui=True, log=print, require_gui=False):
     if quick_fail is not None:
         return False
     if require_gui and rep.perf and perf_factor() == 1:
-        _record_perf(rep.perf, real_data, log)                      # 沒通過也記下來（才知道差多少）
+        _record_perf(rep.perf, real_data, log, getattr(rep, "perf_why", None))   # 沒通過也記下來（才知道差多少）
     if require_gui and gui and not cloud:
         save_last(real_data, rep)                                   # 沒過的記下來：下次收更新先重跑
     if rep.failed:

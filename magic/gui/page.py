@@ -19,6 +19,8 @@ from .figure_panel import FigurePanel
 from .params_panel import ParamPanel
 from .widgets import set_if_changed, fit_label, FeatureList, Paned, ScrollFrame, WrapRow
 
+# 這幾頁的按鈕列窄的時候只換行、不縮成圖示（Etching：和蝕刻紀錄的自動換行文字互相牽動，Mac 小螢幕切到這頁會卡住）
+NO_COMPACT = {"Etching"}
 LIVE_MS = 4000             # 量測中即時看：多久看一次選的檔案有沒有變長
 
 
@@ -82,7 +84,7 @@ class Page:
             self.data = FilePanel(top, self)
         self.data.pack(fill="both", expand=True)
         # 視窗矮的時候：上面的資料區至少要放得下按鈕列、篩選列（下面的參數區往下縮，參數本來就可以捲動）
-        vp.keep_first_fitting(self.data, flex_min=T.px(60), second_min=T.px(170))
+        vp.keep_first_fitting(self.data, flex_min=T.px(60), second_min=T.px(170), second=bottom)
 
         ph = tk.Frame(bottom, bg=T.CARD)
         ph.pack(fill="x", pady=(8, 0))
@@ -107,7 +109,8 @@ class Page:
         bf.add(ttk.Button(bf, text="存圖", style=f"{key}.Ghost.TButton", command=self.save_figure))
         bf.add(ttk.Button(bf, text="匯出結果", style=f"{key}.Ghost.TButton", command=self.export))
         self.repro_btn = bf.add(FH.attach(ttk.Button(bf, text="↻ 重現…", style=f"{key}.Ghost.TButton",
-                                                     command=self.reproduce), "result_json"), compact="↻")
+                                                     command=self.reproduce), "result_json"),
+                                compact=None if key in NO_COMPACT else "↻")
         if key in ("PPMS", "SQUID"):
             bf.add(ttk.Button(bf, text="📌 寫到樣品", style=f"{key}.Ghost.TButton", command=self.write_to_sample),
                    compact="📌")

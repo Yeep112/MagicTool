@@ -120,3 +120,30 @@ def test_trend_lists_calculation():
     lines = calc_lines(pd.DataFrame([rec, {"#": 2, "Raw inputs": ""}]))
     text = "\n".join(lines)
     assert "主要算法：R1 marker 當基準（bottom）" in text and "27.70 / 45" in text and "舊紀錄" in text
+
+
+def test_perf_compare_says_why(tmp_path):
+    """流暢度「和上一次比」：明顯變慢的那一項下面接著印出當時最慢那一格在做什麼；沒變慢的不印。"""
+    from magic.core import perfhist
+    a = perfhist.append({"switch_med": 30, "switch_max": 50, "bg_gap": 200, "draw_max": 80, "anim_max": 74},
+                        "0.18.0", tmp_path)
+    b = perfhist.append({"switch_med": 30, "switch_max": 50, "bg_gap": 200, "draw_max": 80, "anim_max": 921},
+                        "0.20.0", tmp_path)
+    why = {"anim_max": "最慢的是第 3 / 150 格（921 ms）。含呼叫：x.py:1:f 900", "switch_max": "不該印"}
+    lines, slower = perfhist.compare(a, b, why)
+    assert slower == ["蝕刻動畫最長一格"]
+    i = next(k for k, l in enumerate(lines) if "蝕刻動畫" in l)
+    assert "明顯變慢" in lines[i] and lines[i + 1].strip().startswith("└ 最慢的是第 3")
+    assert not any("不該印" in l for l in lines)
+    lines2, _ = perfhist.compare(a, b)                               # 沒有給原因：照舊
+    assert not any("└" in l for l in lines2)
+
+
+def test_etching_buttons_never_icon_only():
+    """Etching 頁的按鈕列窄的時候只換行、不縮成圖示（縮成圖示會和自動換行的文字互相牽動，Mac 小螢幕會卡住）。"""
+    import re
+    from pathlib import Path
+    gui = Path(__file__).resolve().parent.parent / "magic" / "gui"
+    assert re.search(r'NO_COMPACT = \{[^}]*"Etching"', (gui / "page.py").read_text(encoding="utf-8"))
+    src = (gui / "records_panel.py").read_text(encoding="utf-8")
+    assert not re.search(r"\bcompact\s*=", src), "蝕刻紀錄面板不能再用 compact="
