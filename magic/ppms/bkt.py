@@ -93,6 +93,9 @@ def ppms_bkt(fig, items, p, data=None):
                          "b": fit.get("b", np.nan), "Rn (Ω)": lin["Rn"]})
             if len(card) < 4:
                 card.append(("T_BKT", f"{qd.fmt(lin['T_bkt'], 4)} K", it.label if len(rows) > 1 else "直線法"))
+        pos = np.concatenate([np.asarray(r["R"], float)[np.asarray(r["R"], float) > 0] for r in rows] or [np.array([])])
+        if pos.size:                                     # 擬合曲線在 T_BKT 附近會掉到 1e-200：縱軸只看資料的範圍
+            ax1.set_ylim(max(float(np.nanmin(pos)), 1e-12) / 3, float(np.nanmax(pos)) * 3)
         ax1.set_xlabel("Temperature (K)")
         ax1.set_ylabel("R (Ω)（對數）")
         ax1.set_title("R–T（紅虛線 = Halperin–Nelson）")

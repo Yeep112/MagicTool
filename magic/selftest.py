@@ -3490,7 +3490,7 @@ def _gui_v0170(app, root, pump):
         saved = PG.filedialog.asksaveasfilename
         PG.filedialog.asksaveasfilename = lambda *a, **k: out
         try:
-            pp.save_figure()
+            pp._save_figure()
         finally:
             PG.filedialog.asksaveasfilename = saved
         w_px = Image.open(out).size[0]
@@ -4161,6 +4161,38 @@ def _gui_v0200(app, root, pump):
     assert pump(lambda: wz.result is not None and wz.result.stack.primary.key == "R2", 5), "點 R2 要改用 R2"
     assert "R2" in wz.method_now.cget("text") and "你選的" in wz.method_now.cget("text"), wz.method_now.cget("text")
     assert wz.primary_disp.get() == MT_.PRIMARY["R2"]
+    # 選了 R2：右邊只留 R2 要的格子，圖上只畫 R2 的箭頭；取消勾「只顯示它要的」→ 全部回來
+    assert not wz.widgets["bot_before"][1].winfo_manager() and wz.widgets["ph_after"][1].winfo_manager(), \
+        "選了 R2：用不到的 T_bot 要藏起來、要用的 P_h 要留著"
+    assert not wz.widgets["r_sio2_ref"][1].winfo_manager() and not wz.ref_btn.winfo_manager()
+    assert wz.stack_canvas.only == set(MT_.method_arrows("R2"))
+    _audit_window(wz, "Etching 精靈（實際樣品，只顯示 R2 要的）", root)
+    wz.choose_method("R3b")
+    _upd(root)
+    assert wz.widgets["r_sio2_ref"][1].winfo_manager() and wz.widgets["bot_out"][1].winfo_manager()
+    assert not wz.widgets["ph_after"][1].winfo_manager() and not wz._mr_frame.winfo_manager(), "R3 不用 marker 的選項"
+    wz.filter_var.set(False)
+    wz.apply_method_filter()
+    _upd(root)
+    assert wz.widgets["ph_after"][1].winfo_manager() and wz.stack_canvas.only is None
+    wz.filter_var.set(True)
+    # 每個算法的推導動畫：一步一步，最後代入數字
+    dlg = wz.open_method_anim("R1b")
+    _upd(root)
+    steps = dlg.steps()
+    assert len(steps) == len(MT_.DERIVE["R1b"]) + 1
+    dlg.go(len(steps) - 1)
+    txt = dlg.formula.get("1.0", "end")
+    assert "d_h = (T_bot − T_m) − (H_bot − H_m)" in txt and "d_h = (59.10 − 50.00)" in txt, txt
+    _audit_window(dlg, "這個算法怎麼算（動畫）", root)
+    dlg.go(1)
+    assert dlg.anim.winfo_manager() and dlg.anim.stage == 2
+    dlg.set_method("R4")
+    assert "還缺" in "\n".join(dlg.steps()[-1]["nums"])
+    dlg.toggle_play()
+    pump(lambda: False, 0.3)
+    dlg.stop()
+    dlg.close()
     wz.choose_method("auto")
     assert pump(lambda: wz.result is not None and wz.result.stack.primary.key == "R1b", 5)
     wz._method_hover("R3b")
@@ -4239,6 +4271,7 @@ def _gui_v0200(app, root, pump):
     v.expand_all(True)
     _upd(root)
     assert all(s.open and s.body is not None for s in v.sections)
+    assert all(getattr(s, "anim_btn", None) is not None for s in v.sections), "每個算法的區塊都要有「▶ 看這個算法怎麼算」"
     _audit_window(md, "計算過程（每個算法，全部展開）", root)
     assert "d_h = (59.10 − 50.00) − (45.00 − 63.60)" in v.sections[0].text.get("1.0", "end")
     v.expand_all(False)
@@ -4271,6 +4304,20 @@ def _gui_v0200(app, root, pump):
     wz._kind_changed()
     _upd(root)
     assert wz.test_body.winfo_manager() and wz.left_test.winfo_manager() and not wz.left_stack.winfo_manager()
+    # 測試片：圖上只畫選的量法用到的量；「▶ 這個量法怎麼算」一步一步播
+    wz.vars["sio2_method"].set("marker")
+    wz.vars["mat_method"].set("inside")
+    wz._method_changed()
+    assert wz.canvas.only >= {"marker_out", "mat_step"} and "sio2_step" not in wz.canvas.only, wz.canvas.only
+    ta = wz.open_test_anim()
+    _upd(root)
+    n = len(ta.steps())
+    assert n == len(MT_.DERIVE_TEST_SIO2["marker"]) + len(MT_.DERIVE_TEST_MAT["inside"]) + 1
+    ta.go(n - 1)
+    assert "d_SiO2 = H_m,out − T'_m" in ta.formula.get("1.0", "end")
+    _audit_window(ta, "這個量法怎麼算（測試片）", root)
+    ta.go(3)
+    ta.close()
     wz.close()
     ep.data.tree.selection_set([str(n0 + 1)])
     _upd(root)
@@ -4345,6 +4392,18 @@ def _gui_rawview(app, root, pump):
         sizes[v] = Image.open(fp).size
         assert rp._view_now == RV.CORRECTED and len(axes()) == 1, "存完要畫回原本的樣子（只看修正後）"
     assert sizes[RV.BOTH][1] > sizes[RV.CORRECTED][1] * 1.1 or sizes[RV.BOTH] != sizes[RV.CORRECTED], sizes
+    # 好幾張圖：可以只存其中一張（放大成一整張、保留它的標題）；工具列的 💾 也走同一個存圖
+    panel.vars["show_raw"].set(True)
+    replot()
+    m = rp._save_menu()
+    labels = [m.entrycget(i, "label") for i in range(m.index("end") + 1) if m.type(i) == "command"]
+    m.destroy()
+    assert any("只存其中一張" in t for t in labels) and sum(t.startswith("　") for t in labels) == 2, labels
+    fp1 = rp._save_figure(path=os.path.join(tmp, "panel2.png"), panel=1)
+    assert fp1 and len(axes()) == 2, "只存一張之後要畫回原本的兩張"
+    assert rp.right.toolbar.save_cb == rp.save_figure
+    panel.vars["show_raw"].set(False)
+    replot()
     saved = PG.filedialog.asksaveasfilename
     seen = {}
     PG.filedialog.asksaveasfilename = lambda *a, **k: (seen.update(k), os.path.join(tmp, "named.png"))[1]
@@ -4446,8 +4505,12 @@ def _gui_rawview(app, root, pump):
         assert Image.open(out[RV.BOTH]).size[0] > Image.open(out[RV.CORRECTED]).size[0] * 0.9
         assert "原始" in pg.ax_img.get_title(loc="left"), "存完要回到原本看的（原始）"
         m = pg._png_menu()
-        assert m.index("end") == 2
+        labels = [m.entrycget(i, "label") for i in range(m.index("end") + 1) if m.type(i) == "command"]
         m.destroy()
+        assert any("影像" in t for t in labels) and any("profile" in t for t in labels), labels
+        fi = pg.export_png(os.path.join(tmp, "afm_img.png"), view=RV.CORRECTED, part="image")
+        fa = pg.export_png(os.path.join(tmp, "afm_all.png"), view=RV.CORRECTED)
+        assert Image.open(fi).size[1] < Image.open(fa).size[1], "只存影像要比整張矮"
         pg.raw_var.set(False)
         pg._raw_changed()
         _upd(root)

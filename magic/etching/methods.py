@@ -57,6 +57,137 @@ PRIMARY = {"auto": "自動選（R1 → R2 → R3）", "R1b": "R1 marker 當基�
            "R2": "R2 光阻當尺", "R2n": "R2n 光阻當尺（沒有 marker）", "R3b": "R3 以前的 r_SiO2（bottom）",
            "R3t": "R3 以前的 r_SiO2（total）", "R4": "R4 殘留台階"}
 AUTO_ORDER = ["R1b", "R1t", "R2", "R3b", "R3t", "R2n", "R4"]
+# 每個算法要用的欄位（選了某個算法時，精靈只顯示這些；OPTIONAL = 有的話更好）
+METHOD_FIELDS = {
+    "R1b": ["bot_before", "marker_before", "bot_out", "marker_out"],
+    "R1t": ["bot_before", "top_before", "marker_before", "tot_out", "marker_out"],
+    "R2": ["ph_after", "pm_after", "ph_before", "pm_before"],
+    "R3b": ["bot_before", "bot_out", "r_sio2_ref"],
+    "R3t": ["bot_before", "top_before", "tot_out", "r_sio2_ref"],
+    "R2n": ["ph_before", "ph_after", "r_resist_ref"],
+    "R4": ["bot_before", "top_before", "res_step", "marker_before", "marker_out", "r_sio2_ref"],
+}
+METHOD_OPTIONAL = {"R2": ["ph_before", "pm_before"], "R4": ["top_before", "marker_before", "marker_out", "r_sio2_ref"]}
+USES_MARKER = {"R1b", "R1t", "R2", "R4"}       # 用到 marker：「marker 上有沒有光阻」「marker 高度會不會變」才要填
+
+
+def method_arrows(key):
+    """這個算法在示意圖上用到的箭頭（含可以選填的）。"""
+    return [FIELDS[f][3] for f in METHOD_FIELDS.get(key, []) if f in FIELDS]
+
+
+# 每個算法「怎麼推導」的動畫腳本：view = 要看哪一步（before 蝕刻前掃描 / etch 蝕刻 / after 蝕刻後掃描 / compare 前後並排），
+# hi = 亮起來的量，formula = 這一步得到的式子。最後一步介面會接上代入你的數字的計算過程。
+_R1 = lambda T, H, extra="": [                                                     # noqa: E731
+    dict(view="before", hi=[("before", "T_bot"), ("before", "T_m")] + ([("before", "T_top")] if T == "T_tot" else []),
+         caption=f"蝕刻前（顯影後）沿著開口掃 AFM：從 SiO2 量到 hBN 頂 = {T}{extra}，量到 marker 頂 = T_m。",
+         formula=f"蝕刻前：hBN 比 marker 高　{T} − T_m"),
+    dict(view="etch", hi=[], caption="蝕刻 t 秒：開口裡的 hBN 被吃掉 d_h（要求的）；旁邊露出的 SiO2 地板也被吃掉 d_S（不知道多少）；"
+                                     "marker 不會被吃（高度不變）。",
+         formula="未知數：d_h（要的）、d_S（不知道）"),
+    dict(view="after", hi=[("after", H), ("after", "H_m")],
+         caption=f"蝕刻後同一條線再掃：{H}（地板 → hBN 頂）、H_m（地板 → marker 頂）。兩個都是從同一個被吃過的地板量的，"
+                 "所以兩個都多了 d_S。",
+         formula=f"{H} = {T} − d_h + d_S　　H_m = T_m + d_S"),
+    dict(view="compare", hi=[("before", "T_bot"), ("before", "T_m"), ("after", H), ("after", "H_m")]
+         + ([("before", "T_top")] if T == "T_tot" else []),
+         caption=f"兩式相減，不知道的 d_S 剛好消掉：hBN 和 marker 的高度差，蝕刻後比蝕刻前少了 d_h。",
+         formula=f"{H} − H_m = ({T} − T_m) − d_h　→　d_h = ({T} − T_m) − ({H} − H_m)"),
+]
+DERIVE = {
+    "R1b": _R1("T_bot", "H_bot"),
+    "R1t": _R1("T_tot", "H_tot", "（= T_bot + T_top）"),
+    "R2": [
+        dict(view="before", hi=[("before", "P_h"), ("before", "P_m")],
+             caption="蝕刻前：光阻頂 → 開口裡的 hBN = P_h0；marker 上，光阻頂 → 露出的 marker = P_m0（兩處光阻原本的厚度）。"
+                     "沒掃蝕刻前也可以，只是要假設兩處光阻原本一樣厚。",
+             formula="蝕刻前：兩處光阻的厚度差　P_h0 − P_m0"),
+        dict(view="etch", hi=[], caption="蝕刻：光阻被吃掉 d_P（兩處吃得一樣快）；開口裡的 hBN 被吃掉 d_h；marker 不變。"
+                                         "光阻剩下多少（P_r）不用知道。",
+             formula="光阻剩下 P_r（不用知道）"),
+        dict(view="after", hi=[("after", "P_h"), ("after", "P_m")],
+             caption="蝕刻後：hBN 旁邊，光阻頂到 hBN 面 = 剩下的光阻 + 被吃掉的 hBN；marker 上只有剩下的光阻。",
+             formula="P_h = P_r + d_h　　P_m = P_r"),
+        dict(view="compare", hi=[("after", "P_h"), ("after", "P_m"), ("before", "P_h"), ("before", "P_m")],
+             caption="相減，P_r 消掉；再扣掉兩處光阻原本的厚度差，就是 hBN 被吃掉的深度。順便：marker 上的光阻變薄多少 = 光阻蝕刻率。",
+             formula="d_h = (P_h − P_m) − (P_h0 − P_m0)　　r_PMMA = (P_m0 − P_m) / t"),
+    ],
+    "R3b": [
+        dict(view="before", hi=[("before", "T_bot")], caption="蝕刻前沿著開口掃：SiO2 → bottom hBN = T_bot。",
+             formula="蝕刻前：T_bot"),
+        dict(view="etch", hi=[], caption="蝕刻 t 秒：hBN 被吃掉 d_h；SiO2 地板被吃掉 d_S。這一片沒有 marker 可以消掉 d_S，"
+                                         "改用以前同配方紀錄的 SiO2 蝕刻率估計。",
+             formula="d_S = r_SiO2 × t（以前同配方的紀錄）"),
+        dict(view="after", hi=[("after", "H_bot")], caption="蝕刻後：地板 → bottom hBN = H_bot，多了 d_S、少了 d_h。",
+             formula="H_bot = T_bot − d_h + d_S"),
+        dict(view="compare", hi=[("before", "T_bot"), ("after", "H_bot")], caption="移項，把 d_S 換成 r_SiO2 × t。"
+                                                                                  "r_SiO2 不準，d_h 就跟著不準（看總表的互相比對）。",
+             formula="d_h = T_bot + r_SiO2 × t − H_bot"),
+    ],
+    "R2n": [
+        dict(view="before", hi=[("before", "P_h")], caption="蝕刻前：光阻頂 → 開口裡的 hBN = P_h0（就是光阻原本的厚度）。",
+             formula="蝕刻前：P_h0 = 光阻原本的厚度"),
+        dict(view="etch", hi=[], caption="蝕刻：光阻被吃掉 r_PMMA × t（用以前同配方紀錄的光阻蝕刻率，R2 會順便算出來）；"
+                                         "hBN 被吃掉 d_h。沒有 marker 也可以用。",
+             formula="光阻剩下 P_h0 − r_PMMA × t"),
+        dict(view="after", hi=[("after", "P_h")], caption="蝕刻後：光阻頂 → hBN 面 = 剩下的光阻 + 被吃掉的 hBN。",
+             formula="P_h = (P_h0 − r_PMMA × t) + d_h"),
+        dict(view="compare", hi=[("before", "P_h"), ("after", "P_h")], caption="移項就得到 d_h。",
+             formula="d_h = P_h − P_h0 + r_PMMA × t"),
+    ],
+    "R4": [
+        dict(view="before", hi=[("before", "T_bot")], caption="蝕刻前：bottom hBN 的厚度 T_bot（只有 bottom 的地方；選「整疊」就用 T_tot）。",
+             formula="蝕刻前：T_bot"),
+        dict(view="etch", hi=[], caption="蝕刻太久，bottom hBN 被吃完。吃完之前，它下面的 SiO2 被 hBN 保護、一點都沒被吃；"
+                                         "旁邊露出的 SiO2 一直在被吃。",
+             formula="hBN 吃完花了 T_bot / r_hBN 秒"),
+        dict(view="compare", hi=[("before", "T_bot"), ("after", "H_res")],
+             caption="所以 hBN 原本在的地方，留下一塊比旁邊高的 SiO2 台階 H_res = 那段時間旁邊的 SiO2 被吃掉的深度。",
+             formula="H_res = r_SiO2 × T_bot / r_hBN"),
+        dict(view="compare", hi=[("before", "T_bot"), ("after", "H_res")],
+             caption="移項：選擇比 r_hBN / r_SiO2 = T_bot / H_res；r_SiO2 用這一片的 marker（或以前的紀錄）。",
+             formula="r_hBN = r_SiO2 × T_bot / H_res"),
+    ],
+}
+DERIVE["R3t"] = [dict(d, caption=d["caption"].replace("T_bot", "T_tot").replace("H_bot", "H_tot").replace("bottom hBN", "top hBN"),
+                      formula=d["formula"].replace("T_bot", "T_tot").replace("H_bot", "H_tot"),
+                      hi=[(a, {"T_bot": "T_bot", "H_bot": "H_tot"}.get(b, b)) for a, b in d["hi"]]
+                      + ([("before", "T_top")] if d["view"] in ("before", "compare") else []))
+                 for d in DERIVE["R3b"]]
+
+
+# 測試片（去光阻後量）的量法怎麼推導：stage = 精靈左邊的流程（0 準備樣品 … 4 蝕刻 … 6 量測），hi = 亮的箭頭
+DERIVE_TEST_SIO2 = {
+    "afm_step": [dict(stage=6, hi=["sio2_step"],
+                      caption="去光阻後量 AFM：被光阻保護的 SiO2 和旁邊露出來被吃過的 SiO2 之間的台階，就是 SiO2 被吃掉的深度。",
+                      formula="d_SiO2 = SiO2 台階")],
+    "ellipsometer": [dict(stage=0, hi=["sio2_before"], caption="蝕刻前用膜厚儀 / 橢偏儀量 SiO2 的厚度 h。",
+                          formula="蝕刻前：h"),
+                     dict(stage=6, hi=["sio2_after"], caption="蝕刻後在露出來的地方再量一次 h'，少掉的就是被吃掉的深度。",
+                          formula="d_SiO2 = h − h'")],
+    "marker": [dict(stage=0, hi=["marker_before"], caption="蝕刻前量 marker 的厚度 T_m（SiO2 → marker 頂）。",
+                    formula="蝕刻前：T_m"),
+               dict(stage=4, hi=[], caption="蝕刻：marker 旁邊露出的 SiO2 被吃掉 d_SiO2；marker 本身（Cr/Au）通常不會被吃。",
+                    formula="marker 被吃了才要填 T'_m"),
+               dict(stage=6, hi=["marker_out", "marker_after_own"],
+                    caption="蝕刻後從被吃過的地板量到 marker 頂 = H_m,out，比 marker 自己的厚度 T'_m（沒被吃 = T_m）多出來的就是 d_SiO2。",
+                    formula="d_SiO2 = H_m,out − T'_m　（T'_m 空白 = T_m）")],
+    "none": [dict(stage=6, hi=[], caption="沒有量 SiO2：材料只能用「圖案內台階」，也算不出選擇比。", formula="d_SiO2：沒有")],
+}
+DERIVE_TEST_MAT = {
+    "inside": [dict(stage=0, hi=["mat_before"], caption="蝕刻前量材料的厚度 T（建議量：才知道有沒有蝕穿）。", formula="蝕刻前：T"),
+               dict(stage=4, hi=[], caption="蝕刻：開口裡的材料被吃掉 d；被光阻蓋住的地方不變。", formula="開口裡剩 T' = T − d"),
+               dict(stage=6, hi=["mat_step"], caption="去光阻後，在同一片材料上量「被保護的地方 − 被吃的地方」的台階 S。"
+                                                     "兩邊都是材料，SiO2 怎麼被吃都沒關係。",
+                    formula="d = S = T − T'")],
+    "outside": [dict(stage=0, hi=["mat_before"], caption="蝕刻前量材料的厚度 T（從 SiO2 量到材料頂）。", formula="蝕刻前：T"),
+                dict(stage=4, hi=[], caption="蝕刻：材料被吃掉 d；旁邊露出的 SiO2 也被吃掉 d_SiO2（地板變低）。",
+                     formula="未知：d（要的）、d_SiO2（上面量的）"),
+                dict(stage=6, hi=["mat_out"], caption="蝕刻後從被吃過的地板量到材料頂 = H_out：材料少了 d，地板低了 d_SiO2。",
+                     formula="H_out = T − d + d_SiO2　→　d = T + d_SiO2 − H_out")],
+}
+
+
 CAT_FREE = "不需要 SiO2"
 CAT_SIO2 = "需要 SiO2 蝕刻率"
 CAT_RESIST = "需要光阻蝕刻率"

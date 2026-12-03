@@ -28,6 +28,46 @@ def colorbar_axes(fig):
     return out
 
 
+def panel_axes(fig):
+    """「一張一張的圖」：看得到、有座標軸的 axes，不含色條、不含 twinx 的分身（分身跟著主圖）。回傳 [(ax, 名稱)]。"""
+    cbs = colorbar_axes(fig)
+    out, seen = [], set()
+    for ax in fig.axes:
+        if ax in cbs or ax in seen or not ax.get_visible() or not ax.axison:
+            continue
+        twins = set(ax._twinned_axes.get_siblings(ax)) if hasattr(ax, "_twinned_axes") else {ax}
+        seen |= twins
+        name = (ax.get_title() or ax.get_title(loc="left") or ax.get_ylabel() or "").replace("$", "").strip()
+        out.append((ax, name or f"第 {len(out) + 1} 張"))
+    return out
+
+
+def isolate_axes(fig, ax):
+    """存圖用：只留 ax（和它的 twinx、色條），放大到整張圖（其他的藏起來、不佔版面）。呼叫的人存完要重畫。"""
+    import matplotlib.gridspec as gridspec
+    twins = set(ax._twinned_axes.get_siblings(ax)) if hasattr(ax, "_twinned_axes") else {ax}
+    keep = set(twins)
+    for coll in [c for a in twins for c in list(a.collections) + list(a.images)]:
+        cb = getattr(coll, "colorbar", None)
+        if cb is not None:
+            keep.add(cb.ax)
+    for a in fig.axes:
+        if a not in keep:
+            a.set_visible(False)
+            a.set_in_layout(False)
+    if fig.get_layout_engine() is not None:
+        gs = gridspec.GridSpec(1, 1, figure=fig)
+        for a in twins:
+            try:
+                a.set_subplotspec(gs[0])
+            except Exception:
+                a.set_position([0.1, 0.12, 0.85, 0.78])
+    else:
+        for a in twins:
+            a.set_position([0.1, 0.12, 0.85, 0.78])
+    return keep
+
+
 def label_axes(fig):
     return [ax for ax in fig.axes if ax.axison and ax.get_visible()]
 

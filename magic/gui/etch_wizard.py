@@ -18,7 +18,8 @@ from ..etching import store
 from ..etching.model import (GASES, INSTRUMENTS, MAT_METHODS, MATERIALS, RESISTS, SIO2_METHODS, EtchInput,
                              EtchInputError, compute, parse_steps, parse_values)
 from . import theme as T
-from .etch_methods_ui import ARROW_FIELD, FIELD_ARROW, STACK_STAGES, MethodsDialog, StackAnim, StackDiagram
+from .etch_methods_ui import (ARROW_FIELD, FIELD_ARROW, STACK_STAGES, MethodAnimDialog, MethodsDialog, StackAnim,
+                              StackDiagram, TestMethodAnimDialog)
 from .etch_schematic import STAGES, Schematic
 from .params_panel import Tooltip
 from .drafts import DraftMixin, key_for
@@ -165,6 +166,10 @@ class EtchWizard(DraftMixin, tk.Toplevel):
         ttk.Button(ctl, text="▶▶ 播放全流程", style=f"{self.key}.Small.TButton", command=self.play_all).pack(
             side="left", padx=4)
         ttk.Button(ctl, text="■ 停止", style=f"{self.key}.Small.TButton", command=self.stop).pack(side="left")
+        self.test_anim_btn = ttk.Button(ctl, text="▶ 這個量法怎麼算", style=f"{self.key}.Small.TButton",
+                                        command=self.open_test_anim)
+        self.test_anim_btn._tip_text = "選的 SiO2 量法 + 材料量法：一步一步播蝕刻深度怎麼推出來，最後代入你的數字"
+        self.test_anim_btn.pack(side="right")
         self.tau_var = tk.DoubleVar(value=0.0)
         self.scale = ttk.Scale(ctl, from_=0, to=30, variable=self.tau_var, command=lambda v: self._scrub())
         self.scale.pack(side="left", fill="x", expand=True, padx=10)
@@ -189,6 +194,16 @@ class EtchWizard(DraftMixin, tk.Toplevel):
         cb.bind("<<ComboboxSelected>>", lambda e: self.vars["primary_method"].set(
             next((k for k, v in MT.PRIMARY.items() if v == self.primary_disp.get()), "auto")))
         self.method_cb = cb
+        r1 = tk.Frame(mb, bg=T.SUBTLE)
+        r1.pack(fill="x", pady=(4, 0))
+        self.filter_var = tk.BooleanVar(value=True)
+        fc = ttk.Checkbutton(r1, text="選了算法時只顯示它要的格子", variable=self.filter_var, style=f"{self.key}.TCheckbutton",
+                             command=self.apply_method_filter)
+        fc.pack(side="left")
+        self.anim_btn = ttk.Button(r1, text="▶ 這個算法怎麼算（動畫）", style=f"{self.key}.Small.TButton",
+                                   command=self.open_method_anim)
+        self.anim_btn._tip_text = "一步一步播：蝕刻前怎麼掃 → 蝕刻 → 蝕刻後怎麼掃 → 式子怎麼推出來 → 代入你的數字"
+        self.anim_btn.pack(side="right")
         self.method_now = fit_label(tk.Label(mb, text="", bg=T.SUBTLE, fg=self.acc["text"], font=T.font(10, "bold"),
                                              anchor="w", justify="left"), 4)
         self.method_now.pack(fill="x", pady=(4, 2))
@@ -309,6 +324,35 @@ class EtchWizard(DraftMixin, tk.Toplevel):
         else:
             self._sanim = None
 
+    def open_test_anim(self):
+        """測試片：選的量法怎麼算（動畫）。"""
+        old = getattr(self, "_anim_dlg", None)
+        try:
+            if old is not None and old.winfo_exists():
+                old.close()
+        except tk.TclError:
+            pass
+        explain = list(self.result.explain) if self.result is not None else []
+        self._anim_dlg = TestMethodAnimDialog(self, self.vars["sio2_method"].get(), self.vars["mat_method"].get(),
+                                              vals=dict(self.canvas.vals), explain=explain,
+                                              warn="" if self.result is not None else self.small.cget("text"))
+        return self._anim_dlg
+
+    def open_method_anim(self, key=None):
+        """「▶ 這個算法怎麼算」：選的算法（自動 = 現在用的那個）的推導動畫，最後代入你填的數字。"""
+        st = getattr(self, "_stack_status", None)
+        want = self.vars["primary_method"].get()
+        key = key or (want if want in MT.DERIVE else (st.primary.key if st is not None and st.primary else "R1b"))
+        old = getattr(self, "_anim_dlg", None)
+        try:
+            if old is not None and old.winfo_exists():
+                old.close()
+        except tk.TclError:
+            pass
+        self._anim_dlg = MethodAnimDialog(self, key, st, self.vars["material"].get() or "hBN",
+                                          self.vars["marker_resist"].get(), on_choose=self.choose_method)
+        return self._anim_dlg
+
     def choose_method(self, key):
         """點算法的格子：選它當主要算法（缺資料時先告訴你還缺什麼）。"""
         self.vars["primary_method"].set(key)
@@ -348,13 +392,18 @@ class EtchWizard(DraftMixin, tk.Toplevel):
             else:
                 txt, bg, fg = f"{key} 缺 {len(b.missing)} 格", T.CHIP, T.MUTED
             c.configure(text=txt, bg=bg, fg=fg)
-        if p is None:
+        chosen = st.block(want) if want in MT.METHOD_FIELDS else None
+        if chosen is not None and not chosen.ok:                 # 你選的算法還缺資料：先說它缺什麼
+            show = chosen
+            self.method_now.configure(text=f"你選的「{chosen.title.replace('　', ' ')}」還缺 " + "、".join(chosen.missing)
+                                      + ("" if p is None else f"；先用 {p.key} 算"), fg=T.WARNING)
+        elif p is None:
             short = min(st.blocks, key=lambda b: len(b.missing))
             self.method_now.configure(text=f"還不能算：最接近的是「{short.title.replace('　', ' ')}」，還缺 "
                                            + "、".join(short.missing), fg=T.WARNING)
             show = short
         else:
-            how = "自動選" if want == "auto" else ("你選的" if want == p.key else f"你選的 {want} 還缺資料，先用")
+            how = "自動選" if want == "auto" else "你選的"
             self.method_now.configure(text=f"現在用（{how}）：{p.title.replace('　', ' ')}　［{p.category}］", fg=self.acc["text"])
             show = p
         need = []
@@ -497,6 +546,7 @@ class EtchWizard(DraftMixin, tk.Toplevel):
         grid = tk.Frame(body, bg=T.CARD)
         grid.pack(fill="x")
         grid.columnconfigure(1, weight=1)
+        grid._head = f                                     # 實際樣品選了算法時，整段用不到就連標題一起藏起來
         return grid
 
     def _field(self, grid, r, key, label, kind="entry", values=None, tip="", width=14, wkey=None):
@@ -663,8 +713,9 @@ class EtchWizard(DraftMixin, tk.Toplevel):
             return self._field(g, r, key, f"{sym}　{name} (nm)", tip=how, wkey=wkey)
         g = self._section(body, "marker 與量測", "Ⓜ", "marker 當高度基準：預設它不會被吃。實際上會變（被濺射變矮、沉積聚合物變高）"
                                                     "而且你知道變多少時，選「會變」填進去，每個用到 marker 的算法都會扣掉")
-        self._radios(g, 0, "marker_resist", MT.MARKER_RESIST, "none")
-        self._radios(g, 1, "marker_mode", MT.MARKER_MODES, "fixed")
+        self._ssecs = [g]
+        self._mr_frame = self._radios(g, 0, "marker_resist", MT.MARKER_RESIST, "none")
+        self._mm_frame = self._radios(g, 1, "marker_mode", MT.MARKER_MODES, "fixed")
         self._field(g, 2, "marker_delta", "Δ_m　marker 高度變化 (nm)",
                     tip="蝕刻後 − 蝕刻前：變高填正的、被吃掉填負的。怎麼知道：同配方測試片上的 marker 前後各量一次；"
                         "或看「R3」區塊反推的 Δ_m（用以前的 r_SiO2）")
@@ -673,22 +724,25 @@ class EtchWizard(DraftMixin, tk.Toplevel):
                                                               "探針也可能碰不到底：不同寬度的蝕刻率不要直接比")
         g = self._section(body, "蝕刻前（顯影後，沿著開口掃）", "⑤前", "輪廓由低到高：SiO2 → bottom hBN → top hBN；"
                                                                  "開口整個落在 hBN 上、看不到 SiO2 時，T_bot 留空（用光阻當尺 R2）")
+        self._ssecs.append(g)
         sf(g, 0, "bot_before")
         sf(g, 1, "top_before")
         sf(g, 2, "marker_before", wkey="s_marker_before")
         sf(g, 3, "ph_before")
         sf(g, 4, "pm_before")
         g = self._section(body, "蝕刻後（光阻還在，同一條線再掃一次）", "⑦後", "地板 = 被吃過的 SiO2 表面")
+        self._ssecs.append(g)
         sf(g, 0, "bot_out")
         sf(g, 1, "tot_out")
         sf(g, 2, "marker_out", wkey="s_marker_out")
         sf(g, 3, "ph_after")
         sf(g, 4, "pm_after")
         sf(g, 5, "res_step")
-        tk.Label(g, text="殘留台階是在哪裡量的", bg=T.CARD, fg=T.MUTED, font=T.font(8), anchor="w").grid(
-            row=6, column=0, columnspan=3, sticky="w")
-        self._radios(g, 7, "res_from", MT.RES_FROM, "bot")
+        rl = tk.Label(g, text="殘留台階是在哪裡量的", bg=T.CARD, fg=T.MUTED, font=T.font(8), anchor="w")
+        rl.grid(row=6, column=0, columnspan=3, sticky="w")
+        self._res_from_w = (rl, self._radios(g, 7, "res_from", MT.RES_FROM, "bot"))
         g = self._section(body, "參考的蝕刻率、主要算法", "⑧", "沒有 marker 可以當基準時，用以前同配方紀錄的蝕刻率")
+        self._ssecs.append(g)
         self._field(g, 0, "r_sio2_ref", "以前的 r_SiO2 (nm/s)", tip="同配方、量過 SiO2 的紀錄；可以填好幾筆（逗號分開），會取平均 ± 標準差")
         self._field(g, 1, "r_resist_ref", "以前的 r_PMMA (nm/s)", tip="同配方、有 marker 的紀錄裡 R2 順便得到的光阻蝕刻率")
         b = ttk.Button(g, text="⤓ 帶入同配方的紀錄", style=f"{self.key}.Small.TButton", command=self.fill_reference)
@@ -703,8 +757,55 @@ class EtchWizard(DraftMixin, tk.Toplevel):
         cb.bind("<<ComboboxSelected>>", lambda e: self.vars["primary_method"].set(
             next((k for k, v in MT.PRIMARY.items() if v == self.primary_disp.get()), "auto")))
         self.vars["primary_method"].trace_add("write", lambda *a: (
-            self.primary_disp.set(MT.PRIMARY.get(self.vars["primary_method"].get(), MT.PRIMARY["auto"])), self.schedule()))
+            self.primary_disp.set(MT.PRIMARY.get(self.vars["primary_method"].get(), MT.PRIMARY["auto"])),
+            self.apply_method_filter(), self.schedule()))
         self.primary_cb = cb
+
+    STACK_ROWS = {"bot_before": "bot_before", "top_before": "top_before", "marker_before": "s_marker_before",
+                  "ph_before": "ph_before", "pm_before": "pm_before", "bot_out": "bot_out", "tot_out": "tot_out",
+                  "marker_out": "s_marker_out", "ph_after": "ph_after", "pm_after": "pm_after", "res_step": "res_step",
+                  "r_sio2_ref": "r_sio2_ref", "r_resist_ref": "r_resist_ref"}
+
+    def method_focus(self):
+        """選了某個算法、而且勾著「只顯示這個算法要的」→ 那個算法的 key；否則 None（全部顯示）。"""
+        k = self.vars["primary_method"].get() if "primary_method" in self.vars else "auto"
+        fv = getattr(self, "filter_var", None)
+        return k if (k in MT.METHOD_FIELDS and (fv is None or fv.get())) else None
+
+    def apply_method_filter(self):
+        """選了算法：右邊只留那個算法要的格子（整段用不到就連標題一起藏起來），圖上只畫它用到的箭頭。"""
+        if not hasattr(self, "_ssecs"):
+            return
+        k = self.method_focus()
+        need = set(MT.METHOD_FIELDS[k]) if k else set(self.STACK_ROWS)
+        for f, wkey in self.STACK_ROWS.items():
+            for w in self.widgets.get(wkey, ()):
+                (w.grid() if f in need else w.grid_remove())
+        marker = k is None or k in MT.USES_MARKER
+        for w in (self._mr_frame, self._mm_frame):
+            (w.grid() if marker else w.grid_remove())
+        delta = marker and self.vars["marker_mode"].get() == "delta"
+        for w in self.widgets["marker_delta"]:
+            (w.grid() if delta else w.grid_remove())
+        for w in self._res_from_w:
+            (w.grid() if (k is None or k == "R4") else w.grid_remove())
+        (self.ref_btn.grid() if (k is None or need & {"r_sio2_ref", "r_resist_ref"}) else self.ref_btn.grid_remove())
+        g_marker, g_before, g_after, g_ref = self._ssecs
+        show = {g_marker: True, g_ref: True,
+                g_before: k is None or bool(need & {"bot_before", "top_before", "marker_before", "ph_before", "pm_before"}),
+                g_after: k is None or bool(need & {"bot_out", "tot_out", "marker_out", "ph_after", "pm_after", "res_step"})}
+        for g in self._ssecs:
+            g._head.pack_forget()
+            g.pack_forget()
+        for g in self._ssecs:                                  # 照原本的順序放回去
+            if show[g]:
+                g._head.pack(fill="x", pady=(12, 2))
+                g.pack(fill="x")
+        only = set(MT.method_arrows(k)) if k else None
+        for cv in (getattr(self, "stack_canvas", None), getattr(self, "stack_anim", None)):
+            if cv is not None:
+                cv.only = only
+                cv.redraw_soon()
 
     def fill_reference(self):
         """從紀錄表找同配方（機台、氣體、流量、功率一樣）的 r_SiO2、r_光阻，填進參考的格子。"""
@@ -728,9 +829,7 @@ class EtchWizard(DraftMixin, tk.Toplevel):
     def _stack_opts_changed(self):
         self.stack_canvas.set_state(marker_resist=self.vars["marker_resist"].get())
         self.stack_anim.set_state(marker_resist=self.vars["marker_resist"].get())
-        show = self.vars["marker_mode"].get() == "delta"
-        for w in self.widgets["marker_delta"]:
-            (w.grid() if show else w.grid_remove())
+        self.apply_method_filter()                           # marker_delta 跟著「marker 高度會變」、選的算法
         self.schedule()
 
     def _kind_changed(self):
@@ -771,6 +870,11 @@ class EtchWizard(DraftMixin, tk.Toplevel):
                                                  fg=T.MUTED if other else T.TEXT)
         lab = self.widgets["mat_before"][0]
         lab.configure(text="材料蝕刻前 T (nm)" + ("" if mm == "outside" else "（建議填）"))
+        only = {"mat_before"} | set(self.sio2_rows.get(sm, [])) | set(self.mat_rows.get(mm, []))   # 圖上只畫用到的量
+        if cross:
+            only |= {k for keys in list(self.sio2_rows.values()) + list(self.mat_rows.values()) for k in keys}
+        self.canvas.only = only
+        self.canvas.redraw()
         self.schedule()
 
     def _focus(self, key):

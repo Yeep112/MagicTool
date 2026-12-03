@@ -2493,8 +2493,9 @@ class AfmPage:
             self.draw_image()
         self.app.status("影像：原始（還沒整平；量測仍用處理後的資料）" if self.showing_raw() else "影像：處理後", "info")
 
-    def export_png(self, path=None, view=None):
-        """存圖：先選處理後 / 原始（整平前）/ 對比（左右並排）；檔名在存檔視窗裡可以改。"""
+    def export_png(self, path=None, view=None, part=None):
+        """存圖：先選處理後 / 原始（整平前）/ 對比（左右並排）；part = "image"（只存影像和色條）/ "bottom"（只存下面的
+        profile / 直方圖）/ None（整張）。檔名在存檔視窗裡可以改。"""
         if self.img is None:
             self.app.status("先選一個 AFM 檔", "warn")
             return None
@@ -2513,9 +2514,10 @@ class AfmPage:
         view = view if view in RV.VIEWS else (RV.RAW if self.showing_raw() else RV.CORRECTED)
         if path is None:
             from tkinter import filedialog
+            tail = {"image": "_影像", "bottom": "_profile"}.get(part, "")
             path = filedialog.asksaveasfilename(parent=self.app.root, title="存圖（檔名可以直接改）",
                                                 initialdir=self._out_dir(),
-                                                initialfile=f"{self._base()}_分析{RV.suffix(view)}.png",
+                                                initialfile=f"{self._base()}_分析{RV.suffix(view)}{tail}.png",
                                                 defaultextension=".png",
                                                 filetypes=[("PNG", "*.png"), ("PDF", "*.pdf"), ("SVG", "*.svg")])
             if not path:
@@ -2529,7 +2531,14 @@ class AfmPage:
                 self._force_view = "raw" if want else "corrected"
                 self.draw_image()
             try:
-                self.fig.savefig(path, dpi=200)
+                kw = {}
+                if part in ("image", "bottom"):                  # 只存其中一塊：用那幾張圖的範圍裁（含標題、刻度、色條）
+                    from matplotlib.transforms import Bbox
+                    r = self.fig.canvas.get_renderer()
+                    axs = [self.ax_img, self.ax_cb] if part == "image" else [self.ax_pr]
+                    bb = Bbox.union([a.get_tightbbox(r) for a in axs if a.get_visible()])
+                    kw["bbox_inches"] = bb.transformed(self.fig.dpi_scale_trans.inverted()).padded(0.08)
+                self.fig.savefig(path, dpi=200, **kw)
             finally:
                 if swap:
                     self._force_view = None
@@ -2550,6 +2559,10 @@ class AfmPage:
                  RV.BOTH: "存對比（原始和處理後左右並排）"}
         for v in RV.VIEWS:
             m.add_command(label=names[v], command=lambda v=v: self.export_png(view=v))
+        m.add_separator()
+        m.add_command(label="只存其中一張：", state="disabled")
+        m.add_command(label="　影像（含色條）", command=lambda: self.export_png(part="image"))
+        m.add_command(label="　下面的圖（profile / 直方圖）", command=lambda: self.export_png(part="bottom"))
         return m
 
     def _save_compare(self, path):

@@ -175,3 +175,25 @@ def test_raman_background_hide_fit_panel(tmp_path):
     k = next(iter(res_on.tables))
     assert res_on.tables[k].equals(res_off.tables[k])
     assert "收起來了" in res_off.text and "收起來了" not in res_on.text
+
+
+def test_derive_scripts_and_method_fields():
+    """每個算法的推導動畫腳本：步驟格式對、亮的箭頭都是示意圖上有的量；選了算法要顯示的欄位都存在。"""
+    from magic.etching import methods as M
+    arrows = {f[3] for f in M.FIELDS.values()}
+    assert set(M.DERIVE) == set(M.AUTO_ORDER) == set(M.METHOD_FIELDS)
+    for key, steps in M.DERIVE.items():
+        assert len(steps) >= 3, key
+        assert steps[-1]["view"] == "compare" and "d_h" in steps[-1]["formula"] or "r_hBN" in steps[-1]["formula"], key
+        for s in steps:
+            assert s["view"] in ("before", "etch", "after", "compare") and s["caption"] and s["formula"], (key, s)
+            assert set(s["hi"]) <= arrows, (key, s["hi"])
+    for key, fields in M.METHOD_FIELDS.items():
+        assert set(fields) <= set(M.FIELDS) | {"r_sio2_ref", "r_resist_ref"}, key
+        assert set(M.METHOD_OPTIONAL.get(key, [])) <= set(fields), key
+    assert "T_tot" in M.DERIVE["R3t"][0]["caption"] and ("before", "T_top") in M.DERIVE["R3t"][0]["hi"]
+    from magic.etching.model import MAT_METHODS, SIO2_METHODS
+    assert set(M.DERIVE_TEST_SIO2) == set(SIO2_METHODS) and set(M.DERIVE_TEST_MAT) == set(MAT_METHODS)
+    for steps in list(M.DERIVE_TEST_SIO2.values()) + list(M.DERIVE_TEST_MAT.values()):
+        for s in steps:
+            assert 0 <= s["stage"] <= 6 and s["caption"] and s["formula"]

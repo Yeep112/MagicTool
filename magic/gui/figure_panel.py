@@ -139,6 +139,13 @@ class FitToolbar(NavigationToolbar2Tk):
     def home(self, *args):
         self._on_home()
 
+    def save_figure(self, *args):
+        """工具列的 💾：和「存圖」一樣（可以選存修正後 / 原始 / 對比、只存其中一張；檔名可以改）。"""
+        cb = getattr(self, "save_cb", None)
+        if cb is not None:
+            return cb()
+        return super().save_figure(*args)
+
 
 class FigurePanel(tk.Frame):
     def __init__(self, parent, key, view, on_view_change):

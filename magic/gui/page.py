@@ -154,6 +154,7 @@ class Page:
         tools.title_hidden = lambda: bool(self._ov().get("hide_title"))
         self.right.raw_cb = self.toggle_raw
         self.right.title_cb = self.toggle_title
+        self.right.toolbar.save_cb = self.save_figure          # 工具列的 💾 也走同一個存圖（可以選哪一張）
         tools.title_ctx = self.title_context
         self.right.title_api = self
         self.post_draw = []                   # 畫完、套樣式之前的額外步驟（例如 Raman 的峰標註）
@@ -785,8 +786,9 @@ class Page:
             self.app.status("還沒有圖可以存", "warn")
             return None
         from ..core import rawview as RV
+        from .fig_tools import panel_axes
         a = self.last["analysis"]
-        if view is None and path is None and RV.has(a):
+        if view is None and path is None and (RV.has(a) or len(panel_axes(self.right.fig)) >= 2):
             m = self._save_menu()
             b = getattr(self, "save_btn", None)
             try:
@@ -810,14 +812,27 @@ class Page:
                 pass
         m = self._save_m = tk.Menu(self.app.root, tearoff=0)
         now = self._view_now
-        for v in RV.VIEWS:
-            m.add_command(label=RV.SAVE_LABELS[v] + ("　（現在畫的）" if v == now else ""),
-                          command=lambda v=v: self._save_figure(v))
+        a = self.last["analysis"] if self.last else None
+        if a is not None and RV.has(a):
+            for v in RV.VIEWS:
+                m.add_command(label=RV.SAVE_LABELS[v] + ("　（現在畫的）" if v == now else ""),
+                              command=lambda v=v: self._save_figure(v))
+        else:
+            m.add_command(label="存整張圖", command=lambda: self._save_figure())
+        from .fig_tools import panel_axes
+        panels = panel_axes(self.right.fig)
+        if len(panels) >= 2:                                 # 好幾張圖：可以只存其中一張（放大到整張、保留它的標題）
+            m.add_separator()
+            m.add_command(label="只存其中一張（放大成一整張）：", state="disabled")
+            for k, (_, name) in enumerate(panels):
+                m.add_command(label=f"　{k + 1}. {name[:40]}", command=lambda k=k: self._save_figure(panel=k))
         return m
 
-    def _save_figure(self, view=None, path=None):
+    def _save_figure(self, view=None, path=None, panel=None):
+        """view：修正後 / 原始 / 對比（有「顯示原始」的分析）；panel：只存第幾張圖（0 起算；放大成一整張，保留標題）。"""
         from ..core import rawview as RV
         from ..core.records import safe_name
+        from .fig_tools import isolate_axes, panel_axes
         last = self.last
         if last is None:
             return None
@@ -827,10 +842,19 @@ class Page:
         view = view if (has and view in RV.VIEWS) else cur
         fmt = self.app.settings.get("fig_format", "png")
         fp = path
+        pname = ""
+        if panel is not None:
+            ps = panel_axes(self.right.fig)
+            if not (0 <= panel < len(ps)):
+                panel = None
+            else:
+                pname = ps[panel][1]
         if fp is None:
             d = self._out_dir()
             d.mkdir(parents=True, exist_ok=True)
             base = safe_name(self.figure_title() or self.current.name) + (RV.suffix(view) if has else "")
+            if panel is not None:
+                base += "_" + (safe_name(pname, 24) or f"圖{panel + 1}")
             fp = filedialog.asksaveasfilename(parent=self.app.root, title="存圖（檔名可以直接改）", initialdir=str(d),
                                               initialfile=f"{base}.{fmt}", defaultextension=f".{fmt}",
                                               filetypes=[("PNG", "*.png"), ("JPG", "*.jpg"), ("PDF", "*.pdf"),
@@ -849,12 +873,16 @@ class Page:
         if swap:                                         # 要存的不是現在畫的那種：換過去畫一次、存、再畫回來
             self._draw(a, last["items"], {**last["params"], "_view": view}, last.get("data"))
         try:
+            if panel is not None:                        # 只存一張：其他的藏起來、這張放大（存完重畫回來）
+                ps = panel_axes(self.right.fig)
+                isolate_axes(self.right.fig, ps[min(panel, len(ps) - 1)][0])
+                swap = True
             self.right.fig.savefig(fp, **kw, **({"metadata": md} if md else {}))
         finally:
             if swap and self.last is not None:
                 p0 = {k: v for k, v in last["params"].items() if k != "_view"}
                 self._draw(a, last["items"], p0, last.get("data"))
-        what = f"（{RV.NAMES[view]}）" if has else ""
+        what = (f"（{RV.NAMES[view]}）" if has else "") + (f"（只有「{pname}」）" if panel is not None else "")
         self.app.status(f"已存圖{what}：{fp}", "ok", open_path=os.path.dirname(fp))
         return fp
 

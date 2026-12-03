@@ -77,6 +77,7 @@ class Schematic(tk.Canvas):
         self.tau = 0.0
         self.vals = {}
         self.highlight = None
+        self.only = None              # 只畫這些箭頭（選了量法時：用不到的量不畫；None = 全部）
         self.particles = []
         self.tip_x = None
         self.bind("<Configure>", lambda e: self.redraw())
@@ -334,7 +335,9 @@ class Schematic(tk.Canvas):
 
     # ------------------------------------------------------------------ 尺寸箭頭
     def _arrow(self, key, x, y0, y1, color, label, side="e"):
-        hi = key == self.highlight
+        if self.only is not None and key not in self.only and key != self.highlight:
+            return
+        hi = key == self.highlight or (isinstance(self.highlight, (set, frozenset)) and key in self.highlight)
         width = 3.5 if hi else 1.6
         col = TH.accent("Etching")["main"] if hi else color
         tag = ("arrow", f"k_{key}")

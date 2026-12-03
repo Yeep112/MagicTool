@@ -13,6 +13,7 @@ import tkinter as tk
 from tkinter import ttk
 
 from ..etching import methods as MT
+from ..etching import model as MODEL
 from . import theme as T
 from .widgets import ScrollFrame, WrapRow, fit_label, fit_window
 
@@ -44,6 +45,7 @@ class StackDiagram(tk.Canvas):
         self.filled = set()             # 已經填了的欄位（箭頭旁打勾）
         self.marker_resist = "half"
         self.show_res = False
+        self.only = None                # 選了某個算法：只畫它用到的箭頭（None = 全部）
         self._hit = []
         self._job = None
         self.bind("<Configure>", lambda e: self.redraw_soon())
@@ -92,6 +94,8 @@ class StackDiagram(tk.Canvas):
 
     def _arrow(self, phase, name, x, y0, y1, side="w"):
         key = (phase, name)
+        if self.only is not None and key not in self.only:
+            return
         hi = key in self.highlight
         any_hi = bool(self.highlight)
         col = COL["hi"] if hi else (COL["dim"] if any_hi else COL["text"])
@@ -245,6 +249,7 @@ class StackAnim(tk.Canvas):
         self.highlight = set()
         self.filled = set()
         self.marker_resist = "half"
+        self.only = None
         self._hit = []
         self._job = None
         self.bind("<Configure>", lambda e: self.redraw_soon())
@@ -382,6 +387,8 @@ class StackAnim(tk.Canvas):
                 continue
             if name in ("T_m", "H_m") and self.marker_resist == "full":
                 continue
+            if self.only is not None and (phase, name) not in self.only:
+                continue
             x = g[xk]
             if xt < x + 6:
                 continue
@@ -449,6 +456,13 @@ class _Section(tk.Frame):
         d = StackDiagram(self.body, self.kind, height=T.px(190))
         d.set_state(highlight=b.arrows, marker_resist=self.marker_resist)
         d.pack(fill="x")
+        if b.key in MT.DERIVE:                                  # 實際樣品的算法：一步一步的動畫（式子怎麼來、代入數字）
+            ab = ttk.Button(self.body, text="▶ 看這個算法怎麼算（動畫）", style=f"{KEY}.Small.TButton",
+                            command=lambda: MethodAnimDialog(self, b.key, getattr(self, "st", None), self.mat,
+                                                             self.marker_resist))
+            ab._tip_text = "一步一步播：蝕刻前怎麼掃 → 蝕刻 → 蝕刻後怎麼掃 → 式子怎麼推出來 → 代入你的數字"
+            ab.pack(anchor="w", pady=(4, 0))
+            self.anim_btn = ab
         fit_label(tk.Label(self.body, text="紅色的箭頭 = 這個算法用到的量", bg=T.CARD, fg=T.FAINT, font=T.font(8),
                            anchor="w", justify="left")).pack(fill="x")
         body = "\n".join(b.text(self.mat, expanded=True).split("\n")[1:])
@@ -559,6 +573,7 @@ class MethodsView(tk.Frame):
         self._title("⑤ 每個算法（點一下展開示意圖和計算過程）")
         for b in st.blocks:
             s = _Section(body, b, kind, mat, mr)
+            s.st = st
             s.pack(fill="x", pady=2)
             self.sections.append(s)
         if st.primary is not None:
@@ -579,3 +594,286 @@ class MethodsDialog(tk.Toplevel):
         self.view.pack(fill="both", expand=True)
         self.view.show(inp, res)
         self.bind("<Escape>", lambda e: self.destroy())
+
+
+class MethodAnimDialog(tk.Toplevel):
+    """「▶ 這個算法怎麼算」：一步一步播（看蝕刻前怎麼掃 → 蝕刻 → 蝕刻後怎麼掃 → 前後對照、式子怎麼來），
+    最後代入你填的數字（methods.DERIVE 的腳本 + 這筆的計算過程）。可以上一步 / 下一步 / 自動播放。"""
+
+    STEP_MS = 3200
+
+    def __init__(self, parent, key, st=None, mat="hBN", marker_resist="half", on_choose=None):
+        super().__init__(parent)
+        self._tip_scope = "MethodAnimDialog"
+        self.configure(bg=T.CARD, padx=12, pady=10)
+        self.transient(parent.winfo_toplevel())
+        fit_window(self, T.px(860), T.px(720), T.px_min(560), T.px_min(500))
+        self.st, self.mat, self.marker_resist, self.on_choose = st, mat, marker_resist, on_choose
+        self.key = key if key in MT.DERIVE else "R1b"
+        self.i = 0
+        self._job = None
+        self._anim = None
+        self.playing = False
+        a = T.accent(KEY)
+        top = tk.Frame(self, bg=T.CARD)
+        top.pack(fill="x")
+        tk.Label(top, text="算法", bg=T.CARD, fg=T.TEXT, font=T.font(10, "bold")).pack(side="left")
+        self.sel = tk.StringVar(value=MT.PRIMARY[self.key])
+        cb = ttk.Combobox(top, textvariable=self.sel, values=[MT.PRIMARY[k] for k in MT.AUTO_ORDER], state="readonly",
+                          width=30)
+        cb.pack(side="left", padx=(6, 0))
+        cb.bind("<<ComboboxSelected>>", lambda e: self.set_method(
+            next(k for k in MT.AUTO_ORDER if MT.PRIMARY[k] == self.sel.get())))
+        self.use_btn = ttk.Button(top, text="✓ 用這個算法", style=f"{KEY}.Small.TButton", command=self._use)
+        self.use_btn._tip_text = "回到精靈，把這個算法設成主要算法（右邊只顯示它要的欄位）"
+        if on_choose is not None:
+            self.use_btn.pack(side="right")
+        bf = tk.Frame(self, bg=T.CARD)                          # 先排：視窗矮的時候縮的是圖
+        bf.pack(side="bottom", fill="x", pady=(8, 0))
+        self.prev_btn = ttk.Button(bf, text="◀ 上一步", style=f"{KEY}.Small.TButton", command=lambda: self.go(self.i - 1))
+        self.prev_btn.pack(side="left")
+        self.play_btn = ttk.Button(bf, text="▶ 自動播放", style=f"{KEY}.Small.TButton", command=self.toggle_play)
+        self.play_btn.pack(side="left", padx=4)
+        self.next_btn = ttk.Button(bf, text="下一步 ▶", style=f"{KEY}.Small.TButton", command=lambda: self.go(self.i + 1))
+        self.next_btn.pack(side="left")
+        ttk.Button(bf, text="關閉", style=f"{KEY}.Ghost.TButton", command=self.close).pack(side="right")
+        self.step_lab = tk.Label(bf, text="", bg=T.CARD, fg=T.MUTED, font=T.font(9))
+        self.step_lab.pack(side="left", padx=10)
+        self.formula = tk.Text(self, height=6, font=(T.MONO_FAMILY, 10), bg=T.TEXT_BG, fg=T.TEXT, bd=0, wrap="word",
+                               highlightthickness=1, highlightbackground=T.BORDER, padx=8, pady=6)
+        self.formula.tag_configure("now", foreground=a["text"], font=(T.MONO_FAMILY, 10, "bold"))
+        self.formula.tag_configure("num", foreground="#1d4ed8")
+        self.formula.pack(side="bottom", fill="x", pady=(6, 0))
+        self.caption = fit_label(tk.Label(self, text="", bg=T.SUBTLE, fg=T.TEXT, font=T.font(11), anchor="w",
+                                          justify="left", padx=10, pady=8), 24)
+        self.caption.pack(side="bottom", fill="x", pady=(6, 0))
+        host = tk.Frame(self, bg=T.CARD)
+        host.pack(fill="both", expand=True, pady=(6, 0))
+        self.anim = StackAnim(host)
+        self.diagram = StackDiagram(host, "stack")
+        self.protocol("WM_DELETE_WINDOW", self.close)
+        self.bind("<Escape>", lambda e: self.close())
+        self.bind("<Right>", lambda e: self.go(self.i + 1))
+        self.bind("<Left>", lambda e: self.go(self.i - 1))
+        self.set_method(self.key)
+
+    # ------------------------------------------------------------------ 腳本
+    def steps(self):
+        out = list(MT.DERIVE[self.key])
+        b = self.st.block(self.key) if self.st is not None else None
+        if b is not None and b.ok:
+            nums = list(b.steps)
+            cap = f"代入你填的數字：{b.result_text(self.mat)}（d = {b.d:.2f} ± {b.sd:.2f} nm）"
+        elif b is not None:
+            nums = ["還缺：" + "、".join(b.missing)]
+            cap = "代入你的數字：這個算法還缺資料（填好右邊的格子就會算出來）"
+        else:
+            nums = []
+            cap = "代入你的數字：在精靈裡填好格子就會算出來"
+        out.append(dict(view="compare", hi=out[-1]["hi"], caption=cap, formula="", nums=nums))
+        return out
+
+    def set_method(self, key):
+        self.stop()
+        self.key = key
+        self.sel.set(MT.PRIMARY[key])
+        self.title(f"這個算法怎麼算：{MT.PRIMARY[key]}")
+        self.go(0)
+
+    def _use(self):
+        if self.on_choose is not None:
+            self.on_choose(self.key)
+        self.close()
+
+    # ------------------------------------------------------------------ 播
+    def go(self, i):
+        steps = self.steps()
+        i = max(0, min(i, len(steps) - 1))
+        self.i = i
+        s = steps[i]
+        if self._anim is not None:
+            try:
+                self.after_cancel(self._anim)
+            except tk.TclError:
+                pass
+            self._anim = None
+        hi = s["hi"]
+        view = s["view"]
+        show_res = self.key == "R4" and view == "compare"
+        if view == "compare":
+            self.anim.pack_forget()
+            self.diagram.pack(fill="both", expand=True)
+            self.diagram.set_state(highlight=hi, marker_resist=self.marker_resist)
+            self.diagram.show_res = show_res or ("after", "H_res") in set(hi)
+            self.diagram.redraw_soon()
+        else:
+            self.diagram.pack_forget()
+            self.anim.pack(fill="both", expand=True)
+            stage = {"before": 1, "etch": 2, "after": 3}[view]
+            self.anim.set_state(stage=stage, tau=0.0 if stage == 2 else 1.0, tip=0.0 if stage != 2 else None,
+                                highlight=hi, marker_resist=self.marker_resist)
+            self._tick(stage, 0.0)
+        self.caption.configure(text=f"{i + 1}. {s['caption']}")
+        self.formula.configure(state="normal")
+        self.formula.delete("1.0", "end")
+        for k, st in enumerate(steps[:i + 1]):
+            if st.get("formula"):
+                self.formula.insert("end", st["formula"] + "\n", "now" if k == i else "")
+            for line in st.get("nums", []):
+                self.formula.insert("end", line + "\n", "num")
+        self.formula.see("end")
+        self.formula.configure(state="disabled")
+        self.step_lab.configure(text=f"第 {i + 1} / {len(steps)} 步")
+        self.prev_btn.state(["disabled"] if i == 0 else ["!disabled"])
+        self.next_btn.state(["disabled"] if i == len(steps) - 1 else ["!disabled"])
+        return s
+
+    def _tick(self, stage, v):
+        if not self.winfo_exists():
+            return
+        v = min(v + 1 / 60.0, 1.0)
+        self.anim.set_state(**({"tau": v} if stage == 2 else {"tip": v}))
+        self._anim = self.after(33, lambda: self._tick(stage, v)) if v < 1.0 else None
+
+    def toggle_play(self):
+        if self.playing:
+            self.stop()
+            return
+        self.playing = True
+        self.play_btn.configure(text="⏸ 暫停")
+        if self.i >= len(self.steps()) - 1:
+            self.go(0)
+        self._job = self.after(self.STEP_MS, self._auto)
+
+    def _auto(self):
+        self._job = None
+        if not self.playing or not self.winfo_exists():
+            return
+        if self.i >= len(self.steps()) - 1:
+            self.stop()
+            return
+        self.go(self.i + 1)
+        self._job = self.after(self.STEP_MS, self._auto)
+
+    def stop(self):
+        self.playing = False
+        for attr in ("_job",):
+            j = getattr(self, attr, None)
+            if j is not None:
+                try:
+                    self.after_cancel(j)
+                except tk.TclError:
+                    pass
+                setattr(self, attr, None)
+        try:
+            self.play_btn.configure(text="▶ 自動播放")
+        except (tk.TclError, AttributeError):
+            pass
+
+    def close(self):
+        self.stop()
+        if self._anim is not None:
+            try:
+                self.after_cancel(self._anim)
+            except tk.TclError:
+                pass
+        self.destroy()
+
+
+class TestMethodAnimDialog(MethodAnimDialog):
+    """測試片（去光阻後量）：選的 SiO2 量法 + 材料量法怎麼推出蝕刻深度，一步一步播，最後代入你的數字。"""
+
+    def __init__(self, parent, sio2_method, mat_method, vals=None, explain=None, warn=""):
+        self.sm, self.mm = sio2_method, mat_method
+        self.vals = dict(vals or {})
+        self.explain = list(explain or [])
+        self.warn = warn
+        tk.Toplevel.__init__(self, parent)
+        self._tip_scope = "MethodAnimDialog"
+        self.configure(bg=T.CARD, padx=12, pady=10)
+        self.transient(parent.winfo_toplevel())
+        fit_window(self, T.px(860), T.px(720), T.px_min(560), T.px_min(500))
+        self.title(f"這個量法怎麼算：SiO2「{MODEL.SIO2_METHODS.get(sio2_method, '')}」＋ 材料「{MODEL.MAT_METHODS.get(mat_method, '')}」")
+        self.i = 0
+        self._job = None
+        self._anim = None
+        self.playing = False
+        self.on_choose = None
+        a = T.accent(KEY)
+        bf = tk.Frame(self, bg=T.CARD)
+        bf.pack(side="bottom", fill="x", pady=(8, 0))
+        self.prev_btn = ttk.Button(bf, text="◀ 上一步", style=f"{KEY}.Small.TButton", command=lambda: self.go(self.i - 1))
+        self.prev_btn.pack(side="left")
+        self.play_btn = ttk.Button(bf, text="▶ 自動播放", style=f"{KEY}.Small.TButton", command=self.toggle_play)
+        self.play_btn.pack(side="left", padx=4)
+        self.next_btn = ttk.Button(bf, text="下一步 ▶", style=f"{KEY}.Small.TButton", command=lambda: self.go(self.i + 1))
+        self.next_btn.pack(side="left")
+        ttk.Button(bf, text="關閉", style=f"{KEY}.Ghost.TButton", command=self.close).pack(side="right")
+        self.step_lab = tk.Label(bf, text="", bg=T.CARD, fg=T.MUTED, font=T.font(9))
+        self.step_lab.pack(side="left", padx=10)
+        self.formula = tk.Text(self, height=6, font=(T.MONO_FAMILY, 10), bg=T.TEXT_BG, fg=T.TEXT, bd=0, wrap="word",
+                               highlightthickness=1, highlightbackground=T.BORDER, padx=8, pady=6)
+        self.formula.tag_configure("now", foreground=a["text"], font=(T.MONO_FAMILY, 10, "bold"))
+        self.formula.tag_configure("num", foreground="#1d4ed8")
+        self.formula.pack(side="bottom", fill="x", pady=(6, 0))
+        self.caption = fit_label(tk.Label(self, text="", bg=T.SUBTLE, fg=T.TEXT, font=T.font(11), anchor="w",
+                                          justify="left", padx=10, pady=8), 24)
+        self.caption.pack(side="bottom", fill="x", pady=(6, 0))
+        from .etch_schematic import Schematic
+        self.sch = Schematic(self)
+        self.sch.pack(fill="both", expand=True, pady=(6, 0))
+        self.sch.set_values(self.vals)
+        self.sch.only = {k for s in self.steps() for k in s["hi"]} | {"mat_before"}
+        self.protocol("WM_DELETE_WINDOW", self.close)
+        self.bind("<Escape>", lambda e: self.close())
+        self.bind("<Right>", lambda e: self.go(self.i + 1))
+        self.bind("<Left>", lambda e: self.go(self.i - 1))
+        self.go(0)
+
+    def steps(self):
+        sio2 = [] if self.mm == "inside" and self.sm == "none" else list(MT.DERIVE_TEST_SIO2.get(self.sm, []))
+        out = sio2 + list(MT.DERIVE_TEST_MAT.get(self.mm, []))
+        nums = self.explain or [self.warn or "在精靈裡填好格子就會算出來"]
+        out.append(dict(stage=6, hi=out[-1]["hi"] if out else [], caption="代入你填的數字（和精靈下面的算式一樣），蝕刻率 = 深度 ÷ 時間。",
+                        formula="r = d / t", nums=nums))
+        return out
+
+    def go(self, i):
+        steps = self.steps()
+        i = max(0, min(i, len(steps) - 1))
+        self.i = i
+        s = steps[i]
+        if self._anim is not None:
+            try:
+                self.after_cancel(self._anim)
+            except tk.TclError:
+                pass
+            self._anim = None
+        self.sch.highlight = set(s["hi"])
+        if s["stage"] == 4:
+            self.sch.set_stage(4, 0.0)
+            self._etch(0.0)
+        else:
+            self.sch.set_stage(s["stage"])
+        self.caption.configure(text=f"{i + 1}. {s['caption']}")
+        self.formula.configure(state="normal")
+        self.formula.delete("1.0", "end")
+        for k, st in enumerate(steps[:i + 1]):
+            if st.get("formula"):
+                self.formula.insert("end", st["formula"] + "\n", "now" if k == i else "")
+            for line in st.get("nums", []):
+                self.formula.insert("end", line + "\n", "num")
+        self.formula.see("end")
+        self.formula.configure(state="disabled")
+        self.step_lab.configure(text=f"第 {i + 1} / {len(steps)} 步")
+        self.prev_btn.state(["disabled"] if i == 0 else ["!disabled"])
+        self.next_btn.state(["disabled"] if i == len(steps) - 1 else ["!disabled"])
+        return s
+
+    def _etch(self, v):
+        if not self.winfo_exists():
+            return
+        t = float(self.vals.get("t", 30.0) or 30.0)
+        v = min(v + 1 / 60.0, 1.0)
+        self.sch.set_stage(4, v * t)
+        self._anim = self.after(33, lambda: self._etch(v)) if v < 1.0 else None
