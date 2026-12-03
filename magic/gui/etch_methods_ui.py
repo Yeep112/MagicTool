@@ -210,6 +210,207 @@ class StackDiagram(tk.Canvas):
             self._arrow(phase, "S_SiO2", X(0.12) + 5, base, floor, side="e")
 
 
+# 實際樣品的流程（左邊的分頁）：每一步要做什麼、會量到哪幾格
+STACK_STAGES = [
+    ("①", "顯影後", "曝光、顯影完先不要蝕刻。開口要跨過 hBN 的邊緣（一邊是 SiO2、一邊是 hBN），marker 旁邊也留一段沒有光阻的地方，"
+                   "等一下掃 AFM 才看得到每一階。光阻（紫色）留在要保護的地方，蝕刻時會跟著變薄。"),
+    ("②", "掃 AFM（蝕刻前）", "AFM（tapping mode）沿著開口、垂直跨過 hBN 的邊緣掃一條線（看探針）。在 AFM 軟體（Gwyddion / XEI）"
+                           "先做平面校正（只用 SiO2 的地方當基準），再拉 line profile：每一階兩邊各取一段平的地方（上面圖裡的粗線）"
+                           "平均、相減，就是台階高度。由低到高依序填：T_bot（SiO2 → bottom hBN）、T_top（bottom → top hBN）、"
+                           "P_h0（光阻頂 → 開口裡的 hBN）；marker 那邊：T_m、P_m0。看不到 SiO2（開口整個在 hBN 上）就留空。"),
+    ("③", "蝕刻", "蝕刻 t 秒：開口裡露出來的 top / bottom hBN 一起被吃（同一種材料，吃得一樣快）、露出的 SiO2 也被吃（地板變低），"
+                 "光阻變薄；marker 預設不變（會變的話右邊選「marker 高度會變」）。吃太久 bottom hBN 會被吃穿，下面會提醒。"),
+    ("④", "掃 AFM（蝕刻後）", "光阻還在，同一條線再掃一次（同樣先平面校正）。地板 = 被吃過的 SiO2。填：H_bot（地板 → bottom hBN）、"
+                           "H_tot（地板 → top hBN）、P_h（光阻頂 → 開口裡的 hBN，量平台中間、不要量邊緣）；marker：H_m、P_m。"
+                           "不用全部填：填得越多，能用的算法越多，可以互相檢查。"),
+    ("⑤", "每個量對照", "蝕刻前、後並排：每個要填的量是一支有名字的箭頭。紅色 = 現在選的算法用到的量；點箭頭會跳到那一格。"),
+]
+
+
+class StackAnim(tk.Canvas):
+    """實際樣品的卡通示意圖（一次一個階段）：顯影後 → 掃 AFM（探針沿著表面走，上面畫出 profile、量到的台階）
+    → 蝕刻（電漿打下來、露出的 hBN 和 SiO2 變低、光阻變薄）→ 再掃一次。不按比例。"""
+
+    STEPS = {"before": [("T_bot", "xa"), ("T_top", "xb"), ("P_h", "xc"), ("T_m", "mx0"), ("P_m", "mxm")],
+             "after": [("H_bot", "xa"), ("H_tot", "xb"), ("P_h", "xc"), ("H_m", "mx0"), ("P_m", "mxm")]}
+
+    def __init__(self, parent, on_click=None):
+        super().__init__(parent, bg=T.CARD, highlightthickness=1, highlightbackground=T.BORDER,
+                         height=T.px(250), width=T.px(200))
+        self.on_click = on_click
+        self.stage = 1
+        self.tau = 0.0                  # 蝕刻進度 0 → 1
+        self.tip = None                 # 探針的位置（0 → 1，None = 不畫）
+        self.particles = []
+        self.highlight = set()
+        self.filled = set()
+        self.marker_resist = "half"
+        self._hit = []
+        self._job = None
+        self.bind("<Configure>", lambda e: self.redraw_soon())
+        self.bind("<Button-1>", self._click)
+
+    def set_state(self, stage=None, tau=None, tip=..., highlight=None, filled=None, marker_resist=None):
+        if stage is not None:
+            self.stage = stage
+        if tau is not None:
+            self.tau = max(0.0, min(1.0, tau))
+        if tip is not ...:
+            self.tip = tip
+        if highlight is not None:
+            self.highlight = set(highlight)
+        if filled is not None:
+            self.filled = set(filled)
+        if marker_resist is not None:
+            self.marker_resist = marker_resist
+        self.redraw_soon()
+
+    def redraw_soon(self):
+        if self._job is None:
+            self._job = self.after(30, self.redraw)
+
+    def _click(self, e):
+        for x0, y0, x1, y1, key in self._hit:
+            if x0 <= e.x <= x1 and y0 <= e.y <= y1 and self.on_click and key in ARROW_FIELD:
+                self.on_click(ARROW_FIELD[key])
+                return
+
+    # ------------------------------------------------------------------ 幾何
+    def geometry(self):
+        """目前這一步的剖面：[(x0, y0, x1, y1, 種類)]、各個位置、地板。"""
+        W, H = max(self.winfo_width(), 80), max(self.winfo_height(), 80)
+        top_band = H * 0.36 if self.stage in (1, 3) else H * 0.12      # 掃 AFM 時上面留給 profile
+        oy, h = top_band, H - top_band - 4
+        u = h / 170.0
+        X = lambda f: 8 + f * (W - 16)                  # noqa: E731
+        after = self.stage >= 3
+        k = 1.0 if self.stage == 3 else (self.tau if self.stage == 2 else 0.0)
+        base = oy + h - 24 * u
+        d_s, d_h, d_r = 14 * u * k, 20 * u * k, 12 * u * k
+        floor = base + d_s
+        t_bot, t_top, t_m, p_r = 46 * u, 30 * u, 32 * u, 52 * u - d_r
+        g = dict(W=W, H=H, oy=oy, u=u, base=base, floor=floor, after=after,
+                 xa=X(0.22), xb=X(0.38), xc=X(0.52), xd=X(0.66), mx0=X(0.78), mx1=X(0.95))
+        g["mxm"] = (g["mx0"] + g["mx1"]) / 2
+        xa, xb, xc, xd, mx0, mx1, mxm = (g[k_] for k_ in ("xa", "xb", "xc", "xd", "mx0", "mx1", "mxm"))
+        R = [(2, floor, W - 2, H - 2, "sio2")]
+        if d_s > 0.5:
+            R += [(xa, base, xd, floor, "sio2"), (mx0, base, mx1, floor, "sio2")]
+        top_y = base - t_bot - t_top
+        R += [(xa, base - t_bot + d_h, xb, base, "bot"), (xb, base - t_bot, xd, base, "bot"),
+              (xb, top_y + d_h, xc, base - t_bot, "top"), (xc, top_y, xd, base - t_bot, "top"),
+              (xc, top_y - p_r, xd, top_y, "resist"), (mx0, base - t_m, mx1, base, "marker")]
+        if self.marker_resist == "half":
+            R.append((mxm, base - t_m - p_r, mx1, base - t_m, "resist"))
+        elif self.marker_resist == "full":
+            R.append((mx0, base - t_m - p_r, mx1, base - t_m, "resist"))
+        g.update(R=R, top_y=top_y, d_h=d_h, p_r=p_r, t_bot=t_bot, t_m=t_m)
+        return g
+
+    @staticmethod
+    def surface(g, x):
+        """x 這裡最上面的表面（探針碰到的高度，畫布座標：越小越高）。"""
+        y = g["H"]
+        for x0, y0, x1, y1, _ in g["R"]:
+            if x0 <= x <= x1:
+                y = min(y, y0)
+        return y
+
+    # ------------------------------------------------------------------ 畫
+    def redraw(self):
+        self._job = None
+        if not self.winfo_exists():
+            return
+        self.delete("all")
+        self._hit = []
+        g = self.geometry()
+        for x0, y0, x1, y1, kind in g["R"]:
+            self.create_rectangle(x0, y0, x1, y1, fill=COL[kind], outline=COL[kind + "_line"])
+        for (x0, y0, x1, y1, kind), text in zip(g["R"][-6:], ("", "bottom hBN", "", "top", "光阻", "marker")):
+            if text and x1 - x0 > 30 and y1 - y0 > 10:
+                self.create_text((x0 + x1) / 2, (y0 + y1) / 2, text=text, font=T.font(7), fill=COL[kind + "_line"])
+        self.create_text(g["W"] / 2, (g["floor"] + g["H"]) / 2, text="SiO2", font=T.font(7), fill=COL["sio2_line"])
+        title = {0: "① 顯影後（還沒蝕刻）", 1: "② 沿著開口掃 AFM（蝕刻前）", 2: f"③ 蝕刻中（{self.tau * 100:.0f}%）",
+                 3: "④ 同一條線再掃一次（蝕刻後，光阻還在）"}.get(self.stage, "")
+        self.create_text(8, 4, text=title, anchor="nw", font=T.font(9, "bold"), fill=T.TEXT)
+        if self.stage == 0:
+            y = g["base"] + 10 * g["u"]
+            self.create_line(g["xa"] - 30, g["oy"] + 20, g["xc"], g["oy"] + 20, fill=COL["hi"], width=2, arrow="last")
+            self.create_text(g["xa"] - 30, g["oy"] + 6, text="開口要跨過 hBN 的邊緣（看得到 SiO2 → bottom → top）",
+                             anchor="w", font=T.font(8), fill=COL["hi"])
+            _ = y
+        elif self.stage == 2:
+            self._plasma(g)
+        elif self.stage in (1, 3):
+            self._afm(g, "before" if self.stage == 1 else "after")
+
+    def _plasma(self, g):
+        """電漿：離子往下打到沒有光阻的地方（只畫幾顆，表示方向）。"""
+        import random
+        rnd = random.Random(int(self.tau * 40))
+        for _ in range(22):
+            x = rnd.uniform(4, g["W"] - 4)
+            y = rnd.uniform(g["oy"] - 10, self.surface(g, x) - 14)
+            if y < 16:
+                continue
+            self.create_line(x, y, x, y + 9, fill="#f59e0b", width=2, arrow="last", arrowshape=(4, 5, 2))
+        self.create_text(g["W"] - 8, 4, text="電漿（離子、自由基）→ 沒有光阻的地方被吃", anchor="ne", font=T.font(8),
+                         fill="#b45309")
+
+    def _afm(self, g, phase):
+        """探針沿著表面走；上面畫出量到的 profile，走過的台階標出名字（= 右邊的格子）。"""
+        W, oy = g["W"], g["oy"]
+        tip = 1.0 if self.tip is None else self.tip
+        xs = [4 + i * (W - 8) / 160 for i in range(161)]
+        xt = 4 + tip * (W - 8)
+        # profile 圖：上面一條帶子，y 越上面越高
+        p0, p1 = 22, oy - 6
+        ys = [self.surface(g, x) for x in xs]
+        lo, hi = max(ys), min(ys)
+        span = max(lo - hi, 1.0)
+        py = lambda y: p1 - (lo - y) / span * (p1 - p0)        # noqa: E731
+        self.create_rectangle(4, p0 - 2, W - 4, p1 + 2, outline=T.BORDER, fill=T.TEXT_BG)
+        self.create_text(8, p0, text="AFM line profile（高度 vs 位置）", anchor="nw", font=T.font(7), fill=T.MUTED)
+        pts = [(x, py(y)) for x, y in zip(xs, ys) if x <= xt]
+        if len(pts) > 1:
+            self.create_line(*[c for p in pts for c in p], fill=COL["hi"], width=2)
+        # 掃描線（AFM 走過的路徑）
+        self.create_line(4, oy - 1, xt, oy - 1, fill="#fca5a5", dash=(3, 3))
+        # 每一階：探針走過去以後標出來；兩邊的粗線 = 軟體裡取平均的平坦區
+        for name, xk in self.STEPS[phase]:
+            if name == "P_m" and self.marker_resist != "half":
+                continue
+            if name in ("T_m", "H_m") and self.marker_resist == "full":
+                continue
+            x = g[xk]
+            if xt < x + 6:
+                continue
+            ya, yb = self.surface(g, x - 6), self.surface(g, x + 6)
+            if name in ("H_bot", "H_tot", "H_m"):            # 蝕刻後的「地板 →」：從地板量上去
+                ya = g["floor"]
+            if name.startswith("P_"):
+                ya, yb = self.surface(g, x - 6), self.surface(g, x + 6)
+            key = (phase, name)
+            hi_ = key in self.highlight
+            col = COL["hi"] if hi_ else T.TEXT
+            for x0, x1, y in ((x - 18, x - 5, py(ya)), (x + 5, x + 18, py(yb))):
+                self.create_line(x0, y, x1, y, fill="#2563eb", width=3)
+            self.create_line(x + 1, py(ya), x + 1, py(yb), fill=col, width=2 if hi_ else 1, arrow="both",
+                             arrowshape=(4, 5, 2))
+            label = LABELS.get(key, name) + (" ✓" if ARROW_FIELD.get(key) in self.filled else "")
+            tid = self.create_text(x + 5, (py(ya) + py(yb)) / 2, text=label, anchor="w",
+                                   font=T.font(8, "bold" if hi_ else "normal"), fill=col)
+            bb = self.bbox(tid)
+            if bb:
+                self._hit.append((bb[0] - 4, bb[1] - 2, bb[2] + 2, bb[3] + 2, key))
+        # 探針（懸臂 + 針尖）
+        ys_ = self.surface(g, xt)
+        self.create_polygon(xt, ys_ - 1, xt - 6, ys_ - 16, xt + 6, ys_ - 16, fill="#475569", outline="#1f2937")
+        self.create_rectangle(xt - 4, ys_ - 22, xt + 40, ys_ - 16, fill="#94a3b8", outline="#1f2937")
+        if tip < 0.25:
+            self.create_text(xt + 44, ys_ - 19, text="AFM 探針", anchor="w", font=T.font(8), fill="#334155")
+
+
 class _Section(tk.Frame):
     """一個算法：標題列（點一下展開 / 收起）＋ 示意圖 ＋ 計算過程。"""
 

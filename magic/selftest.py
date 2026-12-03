@@ -4116,6 +4116,7 @@ def _check_v0200():
 def _gui_v0200(app, root, pump):
     """v0.20.0：精靈的「實際樣品」：示意圖的箭頭、每個算法的區塊（展開 / 收起）、marker 高度會變、帶入同配方紀錄、
     寫入後從紀錄表開「🧮 計算過程」；測試片的紀錄也有計算過程。"""
+    from .etching import methods as MT_
     from .etching import store as _store
     from .gui.etch_methods_ui import ARROW_FIELD
     app.segment.select("Etching")
@@ -4152,6 +4153,49 @@ def _gui_v0200(app, root, pump):
     st = wz.result.stack
     assert st.primary.key == "R1b" and st.block("R2").ok and "再 51 s" in wz.explain.get("1.0", "end")
     _audit_window(wz, "Etching 精靈（實際樣品）", root)
+    # 上面「用哪一種算法」：每個算法的格子（★ 現在用、✓ 可以算、缺幾格），點一下就換；滑鼠停上去亮那個算法的量
+    assert "★" in wz.method_chips["R1b"].cget("text") and "R1" in wz.method_now.cget("text"), wz.method_now.cget("text")
+    assert "✓" in wz.method_chips["R2"].cget("text"), wz.method_chips["R2"].cget("text")
+    assert "缺" in wz.method_chips["R4"].cget("text") and "這個算法要填" in wz.method_need.cget("text")
+    wz.choose_method("R2")
+    assert pump(lambda: wz.result is not None and wz.result.stack.primary.key == "R2", 5), "點 R2 要改用 R2"
+    assert "R2" in wz.method_now.cget("text") and "你選的" in wz.method_now.cget("text"), wz.method_now.cget("text")
+    assert wz.primary_disp.get() == MT_.PRIMARY["R2"]
+    wz.choose_method("auto")
+    assert pump(lambda: wz.result is not None and wz.result.stack.primary.key == "R1b", 5)
+    wz._method_hover("R3b")
+    assert wz.stack_canvas.highlight == set(wz.result.stack.block("R3b").arrows)
+    wz._method_hover(None)
+    # 流程分頁：② 探針掃過去、上面的 profile 標出量到的台階；③ 蝕刻；④ 再掃一次
+    wz.select_sstage(1)
+    wz.play_sstage()
+    assert pump(lambda: wz.stack_anim.tip is not None and wz.stack_anim.tip >= 1.0, 8), "② 的探針動畫沒有跑完"
+    _upd(root)
+    keys = {k for *_, k in wz.stack_anim._hit}
+    assert {("before", "T_bot"), ("before", "T_top"), ("before", "P_h")} <= keys, keys
+    _audit_window(wz, "Etching 精靈（實際樣品，② 掃 AFM）", root)
+    x0, y0, x1, y1, key = next(h for h in wz.stack_anim._hit if h[4] == ("before", "T_top"))
+
+    class _E2:
+        pass
+    _E2.x, _E2.y = (x0 + x1) / 2, (y0 + y1) / 2
+    wz.stack_anim._click(_E2)
+    wz.select_sstage(2)
+    wz.play_sstage()
+    assert pump(lambda: wz.stack_anim.tau >= 1.0, 8), "③ 的蝕刻動畫沒有跑完"
+    wz.select_sstage(3)
+    _upd(root)
+    assert {("after", "H_bot"), ("after", "H_tot")} <= {k for *_, k in wz.stack_anim._hit}
+    wz.play_stack_all()
+    pump(lambda: False, 0.5)
+    assert wz.sstage in (0, 1)
+    wz.stop_stack()
+    wz.select_sstage(4)
+    tour = wz.start_tour()
+    from .gui import guide as _guide
+    assert tour.steps is _guide.DIALOG_STEPS["EtchWizardStack"], "實際樣品的「帶我走一次」要用實際樣品的步驟"
+    tour.finish()
+    _upd(root)
     # 示意圖：主要算法用到的箭頭是紅的；游標到某一格 → 那支箭頭；點箭頭 → 跳到那一格
     cv = wz.stack_canvas
     cv.redraw()

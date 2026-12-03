@@ -162,12 +162,13 @@ TIPS = {
         "▶ 帶我走一次": "一段一段帶你填這一筆：樣品 → 蝕刻製程 → SiO2 深度 → 材料深度 → 看結果、寫入",
         "寫入紀錄": "把這一筆存進蝕刻紀錄（本機 CSV，有設定時也寫進 Google Sheet）",
         "▶ 播放蝕刻": "播放蝕刻這一步的動畫（依算出來的速率）",
-        "▶▶ 播放全流程": "從頭播放整個製程（轉移 → 曝光 → 蝕刻 → 去光阻）",
+        "▶▶ 播放全流程": "從頭播放整個製程（測試片：轉移 → 曝光 → 蝕刻 → 去光阻；實際樣品：顯影後 → 掃 AFM → 蝕刻 → 再掃一次）",
         "■ 停止": "停止動畫",
         "📈": "從 AFM line profile 檔自動找台階高度；可以一次選好幾條",
         "儲存修改": "把這一筆的修改存起來（修改前的值會留在修改歷史）",
         "🧮 計算過程": "每個算法各自一塊：示意圖（紅色箭頭 = 用到的量）、公式、代入數字的每一步、結果和誤差；還有吃穿和剩餘時間",
         "⤓ 帶入同配方的紀錄": "從紀錄表找機台、氣體、流量、功率都一樣的紀錄，把它們的 r_SiO2、r_光阻填進來（沒有 marker 時當參考）",
+        "▶ 播放這一步": "實際樣品：播放這一步的卡通（② / ④ AFM 探針沿著開口掃、③ 蝕刻），看每一格是從哪裡量到哪裡",
     },
     "MethodsDialog": {
         "全部展開": "每個算法的示意圖和計算過程都打開",
@@ -608,6 +609,11 @@ def _stage(i):
     return lambda d: d.select_stage(i)
 
 
+def _sstage(i):
+    """實際樣品的流程分頁（① 顯影後 ② 掃 AFM ③ 蝕刻 ④ 再掃一次 ⑤ 對照）。"""
+    return lambda d: d.select_sstage(i)
+
+
 def _tpl(d, key):
     t = getattr(d, "tpl", None) or {}
     return t.get(key) or {}
@@ -630,6 +636,23 @@ DIALOG_STEPS = {
         ("看結果、寫入", "看下面的蝕刻率、檢查（有沒有蝕穿、marker 有沒有被吃掉）和代入數字的算式；沒問題就按「寫入紀錄」",
          lambda d, a: False, ["寫入紀錄", "儲存修改"], None),
     ],
+    "EtchWizardStack": [
+        ("用哪一種算法", "上面選算法（「自動」= R1 → R2 → R3 哪個先能算就用哪個），每一格寫可不可以算、缺幾格；"
+                       "滑鼠停在格子上，圖上亮出那個算法要用的量；下面一行寫這個算法要填哪幾格",
+         lambda d, a: True, ["@method_box"], _sstage(4)),
+        ("蝕刻前：怎麼掃", "② 按「▶ 播放這一步」看 AFM 探針怎麼沿著開口掃；上面的 profile 每一階兩邊取平坦區平均、相減，"
+                        "由低到高填 T_bot、T_top、P_h0（marker：T_m、P_m0）",
+         lambda d, a: bool(_v(d, "bot_before") or _v(d, "ph_before") or _v(d, "marker_before")),
+         ["@widgets.bot_before.1"], _sstage(1)),
+        ("蝕刻", "③ 機台、氣體流量、功率、蝕刻時間（分段可以寫 20+20+20 或 3x20）",
+         lambda d, a: bool(_v(d, "steps") and _v(d, "instrument")), ["@widgets.instrument.1", "@widgets.steps.1"],
+         _sstage(2)),
+        ("蝕刻後：再掃一次", "④ 光阻還在，同一條線再掃：H_bot、H_tot、P_h（marker：H_m、P_m）；填得越多能用的算法越多",
+         lambda d, a: bool(_v(d, "bot_out") or _v(d, "tot_out") or _v(d, "ph_after")), ["@widgets.bot_out.1"],
+         _sstage(3)),
+        ("看結果、計算過程", "下面是主要算法的蝕刻率和檢查；按「🧮 計算過程」看每個算法（示意圖、代入數字的每一步）；沒問題就寫入",
+         lambda d, a: False, ["@methods_btn", "@ok_btn"], _sstage(4)),
+    ],
     "ExportDialog": [
         ("選樣品", "左邊選一顆樣品；選好幾顆（Ctrl / Shift）= 同一份簡報裡比較",
          lambda d, a: bool(d.selected()), ["@slist"], None),
@@ -646,7 +669,7 @@ DIALOG_STEPS = {
          lambda d, a: bool(getattr(d, "_exported", False)), ["📤 匯出 PPT", "🌐 做成網頁簡報"], None),
     ],
 }
-DIALOG_PAGE = {"EtchWizard": "Etching", "ExportDialog": "Samples"}   # 從哪一頁的導覽接過來
+DIALOG_PAGE = {"EtchWizard": "Etching", "EtchWizardStack": "Etching", "ExportDialog": "Samples"}   # 從哪一頁的導覽接過來
 
 
 # ---- Flake 定位：對位一點一點帶（最多人卡住的地方）。要指的元件 @pt_btns.<第幾點>.<0 點選 / 1 從設計圖 / 2 x 欄 / 3 y 欄>
@@ -813,6 +836,8 @@ NEW = {
         ("Etching", "＋ 新增紀錄", "新的樣品情境「實際樣品」：hBN / graphene / hBN 疊層、蝕刻後光阻還在，"
                                  "用 marker 或光阻當基準算蝕刻率（7 種算法互相檢查）"),
         ("Etching", "🧮 計算過程", "每個算法各自一塊：示意圖、公式、代入數字的每一步、誤差；吃穿和剩餘時間的提示"),
+        ("EtchWizard", "▶ 播放這一步", "實際樣品：上面直接選用哪一種算法（每個能不能算、缺幾格）；流程動畫教你怎麼掃 AFM、"
+                                    "每一格從哪裡量到哪裡"),
         ("Raman", "石墨烯 G / 2D 峰", "「顯示原始（修正前）」可以關掉，只畫扣背景後的光譜；存圖時選存修正後、原始或對比"),
         ("Raman", "背景扣除", "「顯示原始（修正前）」關掉就只畫扣背景後的光譜（一張大圖）"),
         ("Raman", "存圖", "圖上按右鍵：在這裡加峰標註、刪除 / 改這個峰標註；Ctrl+Z / Ctrl+Y 復原圖的改動；雙擊標題可以改"),

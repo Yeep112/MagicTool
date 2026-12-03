@@ -18,7 +18,7 @@ from ..etching import store
 from ..etching.model import (GASES, INSTRUMENTS, MAT_METHODS, MATERIALS, RESISTS, SIO2_METHODS, EtchInput,
                              EtchInputError, compute, parse_steps, parse_values)
 from . import theme as T
-from .etch_methods_ui import FIELD_ARROW, MethodsDialog, StackDiagram
+from .etch_methods_ui import ARROW_FIELD, FIELD_ARROW, STACK_STAGES, MethodsDialog, StackAnim, StackDiagram
 from .etch_schematic import STAGES, Schematic
 from .params_panel import Tooltip
 from .drafts import DraftMixin, key_for
@@ -38,9 +38,6 @@ AFM_FIELDS = {"sio2_step", "marker_before", "marker_out", "marker_after_own", "m
               "resist_thickness", "resist_after"}
 MULTI |= set(MT.STACK_KEYS)
 AFM_FIELDS |= set(MT.STACK_KEYS)
-STACK_GUIDE = ("實際樣品（hBN / graphene / hBN，蝕刻後光阻還在）：顯影後先沿著開口掃一次 AFM（左圖），蝕刻後同一條線再掃一次（右圖）。"
-               "輪廓上的台階由低到高，依序填進右邊同名的格子；游標放在格子上，圖上對應的箭頭會變紅，點箭頭也會跳到那一格。"
-               "不用全部填：填得越多，能算的算法越多，可以互相檢查。")
 HINT_MULTI = "可以輸入好幾個點（逗號或空白分開），會自動取平均 ± 標準差"
 KEEP_FIELDS = ("material", "resist", "resist_thickness", "line_width", "sample_type", "name", "instrument",
                "icp_power", "rf_power", "dc_bias", "pressure", "pressure_unit", "steps", "sio2_method", "mat_method",
@@ -130,7 +127,7 @@ class EtchWizard(DraftMixin, tk.Toplevel):
 
     def start_tour(self):
         """▶ 帶我走一次：一段一段帶你填（guide.DIALOG_STEPS）。"""
-        return self.app.start_dialog_tour(self, "EtchWizard")
+        return self.app.start_dialog_tour(self, "EtchWizardStack" if self.is_stack() else "EtchWizard")
 
     # ================================================================== 左：流程與示意圖
     def _build_left(self, parent):
@@ -138,13 +135,8 @@ class EtchWizard(DraftMixin, tk.Toplevel):
         parent = tk.Frame(outer, bg=T.CARD)              # 測試片：製程動畫
         parent.pack(fill="both", expand=True)
         self.left_test = parent
-        self.left_stack = tk.Frame(outer, bg=T.CARD)     # 實際樣品：蝕刻前 / 後的剖面和每個量的箭頭
-        fit_label(tk.Label(self.left_stack, text=STACK_GUIDE, bg=T.SUBTLE, fg=T.TEXT, font=T.font(9), justify="left",
-                           anchor="w", padx=10, pady=6)).pack(fill="x", pady=(0, 4))
-        self.stack_canvas = StackDiagram(self.left_stack, "stack", on_click=self.focus_field)
-        self.stack_canvas.pack(fill="both", expand=True)
-        fit_label(tk.Label(self.left_stack, text="✓ = 已經填了　紅色 = 現在這一格（或主要算法）用到的量　圖不按比例",
-                           bg=T.CARD, fg=T.FAINT, font=T.font(8), anchor="w", justify="left")).pack(fill="x", pady=(2, 0))
+        self.left_stack = tk.Frame(outer, bg=T.CARD)     # 實際樣品：用哪個算法、流程動畫、每個量的箭頭
+        self._build_stack_left(self.left_stack)
         tl = tk.Frame(parent, bg=T.CARD)
         tl.pack(fill="x")
         self.stage_btns = []
@@ -178,6 +170,201 @@ class EtchWizard(DraftMixin, tk.Toplevel):
         self.scale.pack(side="left", fill="x", expand=True, padx=10)
         self.tau_lab = tk.Label(ctl, text="", bg=T.CARD, fg=T.MUTED, font=T.font(9), width=16, anchor="w")
         self.tau_lab.pack(side="left")
+
+    # ================================================================== 左（實際樣品）：算法、流程動畫
+    def _build_stack_left(self, parent):
+        """上：用哪一種算法（可以選；每個算法能不能算、缺什麼）；中：流程分頁 + 卡通動畫（怎麼掃 AFM、量到哪幾格）；
+        ⑤ 是蝕刻前 / 後並排、每個量一支箭頭。"""
+        mb = tk.Frame(parent, bg=T.SUBTLE, padx=10, pady=6)
+        mb.pack(fill="x", pady=(0, 4))
+        self.method_box = mb
+        r0 = tk.Frame(mb, bg=T.SUBTLE)
+        r0.pack(fill="x")
+        tk.Label(r0, text="用哪一種算法", bg=T.SUBTLE, fg=T.TEXT, font=T.font(10, "bold")).pack(side="left")
+        if "primary_method" not in self.vars:
+            self.vars["primary_method"] = tk.StringVar(value="auto")
+            self.primary_disp = tk.StringVar(value=MT.PRIMARY["auto"])
+        cb = ttk.Combobox(r0, textvariable=self.primary_disp, values=list(MT.PRIMARY.values()), state="readonly", width=26)
+        cb.pack(side="left", padx=(8, 0))
+        cb.bind("<<ComboboxSelected>>", lambda e: self.vars["primary_method"].set(
+            next((k for k, v in MT.PRIMARY.items() if v == self.primary_disp.get()), "auto")))
+        self.method_cb = cb
+        self.method_now = fit_label(tk.Label(mb, text="", bg=T.SUBTLE, fg=self.acc["text"], font=T.font(10, "bold"),
+                                             anchor="w", justify="left"), 4)
+        self.method_now.pack(fill="x", pady=(4, 2))
+        grid = tk.Frame(mb, bg=T.SUBTLE)
+        grid.pack(fill="x")
+        self.method_chips = {}
+        for i, key in enumerate(MT.AUTO_ORDER):                # 4 個一行（固定排法：不跟著寬度一直重排）
+            c = tk.Label(grid, text=key, bg=T.CHIP, fg=T.MUTED, font=T.font(8, "bold"), padx=6, pady=3, cursor="hand2",
+                         anchor="w")
+            c.grid(row=i // 4, column=i % 4, sticky="ew", padx=(0, 4), pady=(0, 3))
+            c.bind("<Button-1>", lambda e, k=key: self.choose_method(k))
+            c.bind("<Enter>", lambda e, k=key: self._method_hover(k))
+            c.bind("<Leave>", lambda e: self._method_hover(None))
+            self.method_chips[key] = c
+        for col in range(4):
+            grid.columnconfigure(col, weight=1, uniform="m")
+        self.method_need = fit_label(tk.Label(mb, text="", bg=T.SUBTLE, fg=T.TEXT, font=T.font(9), anchor="w",
+                                              justify="left"), 4)
+        self.method_need.pack(fill="x")
+        # 流程分頁
+        tl = tk.Frame(parent, bg=T.CARD)
+        tl.pack(fill="x")
+        self.sstage_btns = []
+        for i, (num, name, _) in enumerate(STACK_STAGES):
+            b = tk.Label(tl, text=f"{num} {name}", bg=T.CHIP, fg=T.MUTED, font=T.font(9, "bold"), padx=6, pady=5,
+                         cursor="hand2")
+            b.grid(row=0, column=2 * i, sticky="ew")
+            b.bind("<Button-1>", lambda e, i=i: self.select_sstage(i))
+            tl.columnconfigure(2 * i, weight=1)
+            if i < len(STACK_STAGES) - 1:
+                tk.Label(tl, text="›", bg=T.CARD, fg=T.FAINT, font=T.font(11)).grid(row=0, column=2 * i + 1)
+            self.sstage_btns.append(b)
+        self.sstage_text = fit_label(tk.Label(parent, text="", bg=T.SUBTLE, fg=T.TEXT, font=T.font(9), justify="left",
+                                              anchor="w", padx=10, pady=6), 20)
+        self.sstage_text.pack(fill="x", pady=(6, 4))
+        ctl = tk.Frame(parent, bg=T.CARD)                    # 先排（視窗矮的時候縮的是動畫，不是按鈕）
+        ctl.pack(side="bottom", fill="x", pady=(4, 0))
+        host = tk.Frame(parent, bg=T.CARD)
+        host.pack(fill="both", expand=True)
+        self.stack_anim = StackAnim(host, on_click=self.focus_field)
+        self.stack_canvas = StackDiagram(host, "stack", on_click=self.focus_field)
+        ttk.Button(ctl, text="▶▶ 播放全流程", style=f"{self.key}.Small.TButton", command=self.play_stack_all).pack(side="left")
+        ttk.Button(ctl, text="▶ 播放這一步", style=f"{self.key}.Small.TButton", command=self.play_sstage).pack(
+            side="left", padx=4)
+        ttk.Button(ctl, text="■ 停止", style=f"{self.key}.Small.TButton", command=self.stop_stack).pack(side="left")
+        fit_label(tk.Label(ctl, text="✓ = 已經填了　紅色 = 選的算法用到的量　點名字跳到那一格　圖不按比例", bg=T.CARD, fg=T.FAINT,
+                           font=T.font(8), anchor="w", justify="left")).pack(side="left", fill="x", expand=True, padx=8)
+        self._sanim = None
+        self._sall = False
+        self._hover_method = None
+        self.sstage = None
+        self.select_sstage(4)
+
+    def select_sstage(self, i):
+        """實際樣品的流程分頁：①–④ 卡通動畫，⑤ 蝕刻前 / 後的箭頭對照。"""
+        self.sstage = i
+        for k, b in enumerate(self.sstage_btns):
+            on = k == i
+            b.configure(bg=self.acc["main"] if on else (self.acc["soft"] if k < i else T.CHIP),
+                        fg="white" if on else (self.acc["text"] if k < i else T.MUTED))
+        num, name, text = STACK_STAGES[i]
+        self.sstage_text.configure(text=f"{num} {name}：{text}")
+        if i == 4:
+            self.stack_anim.pack_forget()
+            self.stack_canvas.pack(fill="both", expand=True)
+        else:
+            self.stack_canvas.pack_forget()
+            self.stack_anim.pack(fill="both", expand=True)
+            self.stack_anim.set_state(stage=i, tau=1.0 if i == 2 else 0.0, tip=None)
+        if "sample_kind" in self.vars and self.is_stack():
+            self._stack_highlight()
+
+    def stop_stack(self):
+        if self._sanim is not None:
+            try:
+                self.after_cancel(self._sanim)
+            except Exception:
+                pass
+        self._sanim = None
+        self._sall = False
+
+    def play_sstage(self, i=None):
+        """播放這一步：② / ④ 探針掃過去、③ 蝕刻；① / ⑤ 沒有動畫（直接下一步）。"""
+        self.stop_stack()
+        i = self.sstage if i is None else i
+        if i != self.sstage:
+            self.select_sstage(i)
+        if i in (1, 3):
+            self._stack_tick(i, 0.0, "tip")
+        elif i == 2:
+            self._stack_tick(i, 0.0, "tau")
+
+    def play_stack_all(self):
+        self.stop_stack()
+        self._sall = True
+        self.select_sstage(0)
+        self._sanim = self.after(1600, lambda: self._stack_next(1))
+
+    def _stack_next(self, i):
+        self._sanim = None
+        if not self._sall or not self.winfo_exists():
+            return
+        self.select_sstage(i)
+        if i in (1, 2, 3):
+            self._stack_tick(i, 0.0, "tip" if i != 2 else "tau")
+        else:
+            self._sall = False
+
+    def _stack_tick(self, i, v, what):
+        if not self.winfo_exists() or self.sstage != i:
+            return
+        v = min(v + 1 / 90.0, 1.0)                              # 約 3 秒
+        self.stack_anim.set_state(**({"tip": v} if what == "tip" else {"tau": v}))
+        if v < 1.0:
+            self._sanim = self.after(33, lambda: self._stack_tick(i, v, what))
+        elif self._sall:
+            self._sanim = self.after(900, lambda: self._stack_next(i + 1))
+        else:
+            self._sanim = None
+
+    def choose_method(self, key):
+        """點算法的格子：選它當主要算法（缺資料時先告訴你還缺什麼）。"""
+        self.vars["primary_method"].set(key)
+        b = self._stack_block(key)
+        if b is not None and not b.ok:
+            self.app.status(f"「{MT.PRIMARY.get(key, key)}」還缺：" + "、".join(b.missing) + "（先用其他算法，補齊後自動改用它）",
+                            "warn")
+        return b
+
+    def _stack_block(self, key):
+        st = getattr(self, "_stack_status", None)
+        return st.block(key) if st is not None else None
+
+    def _method_hover(self, key):
+        self._hover_method = key
+        self._stack_highlight()
+
+    def _update_methods(self, st):
+        """上面的算法格子：★ 現在用、✓ 可以算、缺幾格；文字寫現在用哪個、要填哪些。"""
+        self._stack_status = st
+        want = self.vars["primary_method"].get()
+        if st is None:
+            self.method_now.configure(text="還不能算：先填右邊的欄位（下面的流程動畫有教怎麼量）", fg=T.MUTED)
+            for c in self.method_chips.values():
+                c.configure(text=c.cget("text").split(" ")[0], bg=T.CHIP, fg=T.MUTED)
+            self.method_need.configure(text="")
+            return
+        p = st.primary
+        for key, c in self.method_chips.items():
+            b = st.block(key)
+            if b is None:
+                continue
+            if p is not None and key == p.key:
+                txt, bg, fg = f"{key} ★ 現在用", self.acc["main"], "white"
+            elif b.ok:
+                txt, bg, fg = f"{key} ✓ 可以算", self.acc["soft"], self.acc["text"]
+            else:
+                txt, bg, fg = f"{key} 缺 {len(b.missing)} 格", T.CHIP, T.MUTED
+            c.configure(text=txt, bg=bg, fg=fg)
+        if p is None:
+            short = min(st.blocks, key=lambda b: len(b.missing))
+            self.method_now.configure(text=f"還不能算：最接近的是「{short.title.replace('　', ' ')}」，還缺 "
+                                           + "、".join(short.missing), fg=T.WARNING)
+            show = short
+        else:
+            how = "自動選" if want == "auto" else ("你選的" if want == p.key else f"你選的 {want} 還缺資料，先用")
+            self.method_now.configure(text=f"現在用（{how}）：{p.title.replace('　', ' ')}　［{p.category}］", fg=self.acc["text"])
+            show = p
+        need = []
+        for ar in show.arrows:
+            f = ARROW_FIELD.get(ar)
+            if f and f in MT.FIELDS:
+                need.append(MT.FIELDS[f][0] + (" ✓" if self.vars[f].get().strip() else " ✗"))
+        extra = [m for m in show.missing if not any(m.startswith(MT.FIELDS[f][0]) for f in MT.FIELDS)]
+        self.method_need.configure(text="這個算法要填：" + "、".join(need + [f"{m} ✗" for m in extra])
+                                   + "　（✗ = 還沒填；怎麼量看下面的 ② / ④）")
 
     def select_stage(self, i, redraw=True):
         self.stage = i
@@ -508,8 +695,9 @@ class EtchWizard(DraftMixin, tk.Toplevel):
         b.grid(row=2, column=0, columnspan=3, sticky="w", pady=(2, 4))
         self.ref_btn = b
         tk.Label(g, text="主要算法", bg=T.CARD, fg=T.TEXT, font=T.font(9), anchor="w").grid(row=3, column=0, sticky="w")
-        self.vars["primary_method"] = tk.StringVar(value="auto")
-        self.primary_disp = tk.StringVar(value=MT.PRIMARY["auto"])
+        if "primary_method" not in self.vars:
+            self.vars["primary_method"] = tk.StringVar(value="auto")
+            self.primary_disp = tk.StringVar(value=MT.PRIMARY["auto"])
         cb = ttk.Combobox(g, textvariable=self.primary_disp, values=list(MT.PRIMARY.values()), state="readonly", width=24)
         cb.grid(row=3, column=1, columnspan=2, sticky="ew")
         cb.bind("<<ComboboxSelected>>", lambda e: self.vars["primary_method"].set(
@@ -539,6 +727,7 @@ class EtchWizard(DraftMixin, tk.Toplevel):
 
     def _stack_opts_changed(self):
         self.stack_canvas.set_state(marker_resist=self.vars["marker_resist"].get())
+        self.stack_anim.set_state(marker_resist=self.vars["marker_resist"].get())
         show = self.vars["marker_mode"].get() == "delta"
         for w in self.widgets["marker_delta"]:
             (w.grid() if show else w.grid_remove())
@@ -553,6 +742,8 @@ class EtchWizard(DraftMixin, tk.Toplevel):
         if stack:
             self.stop()
             self._stack_opts_changed()
+        else:
+            self.stop_stack()
         self.schedule()
 
     def open_methods(self):
@@ -593,12 +784,20 @@ class EtchWizard(DraftMixin, tk.Toplevel):
         self.canvas.set_highlight(key)
 
     def _stack_highlight(self):
-        """示意圖：游標在哪一格就亮那支箭頭；不在任何量測格子上 → 亮主要算法用到的量。"""
+        """示意圖：游標在哪一格就亮那支箭頭；滑鼠停在某個算法上 → 亮那個算法的量；其他時候 → 主要算法用到的量。"""
         key = getattr(self, "_hi_field", None)
-        st = getattr(self.result, "stack", None) if self.result is not None else None
-        hi = [FIELD_ARROW[key]] if key else (st.primary.arrows if st is not None and st.primary else [])
+        st = getattr(self, "_stack_status", None)
+        hov = st.block(self._hover_method) if (st is not None and getattr(self, "_hover_method", None)) else None
+        if hov is not None:
+            hi = hov.arrows
+        elif key:
+            hi = [FIELD_ARROW[key]]
+        else:
+            hi = st.primary.arrows if st is not None and st.primary else []
         filled = [k for k in MT.STACK_KEYS if self.vars[k].get().strip()]
         self.stack_canvas.set_state(highlight=hi, filled=filled)
+        if getattr(self, "stack_anim", None) is not None:
+            self.stack_anim.set_state(highlight=hi, filled=filled)
 
     def _scroll_to(self, w):
         w.focus_set()
@@ -797,9 +996,29 @@ class EtchWizard(DraftMixin, tk.Toplevel):
                 vals["T"] = 60.0
         self.canvas.set_values(vals)
         if self.is_stack():
+            self._update_methods(self._stack_status_of(inp))
             self._stack_highlight()
         t_total = vals.get("t", 30.0)
         self.scale.configure(to=max(t_total, 1e-6))
+
+    def _stack_status_of(self, inp):
+        """每個算法能不能算、缺什麼（還不能算的時候也要，才能告訴你缺哪幾格）。"""
+        st = getattr(self.result, "stack", None) if self.result is not None else None
+        if st is not None:
+            return st
+        try:
+            sig = float(inp.afm_sigma) if str(inp.afm_sigma).strip() else 1.0
+        except ValueError:
+            sig = 1.0
+        try:
+            steps = parse_steps(inp.steps)
+            t = sum(steps) or 1.0
+        except EtchInputError:
+            t = 1.0
+        try:
+            return MT.compute_stack(inp, t, parse_values, single_sigma=abs(sig))
+        except EtchInputError:
+            return None
 
     # ================================================================== 存檔
     def _load(self, d):
@@ -1010,6 +1229,7 @@ class EtchWizard(DraftMixin, tk.Toplevel):
 
     def close(self):
         self.stop()
+        self.stop_stack()
         try:
             self.grab_release()
         except tk.TclError:
