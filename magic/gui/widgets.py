@@ -59,6 +59,19 @@ def keep_figure_fit(canvas):
     return fit
 
 
+def layout_storm(obj, limit=40, window=1.0):
+    """同一個元件在 window 秒內重排超過 limit 次 → True（呼叫的人就先不排）。
+    排版互相影響（換行 → 變高 → 捲軸出現 → 變窄 → 再換行…）在某些字型 / 螢幕大小會停不下來，
+    Tk 的 update() 就永遠不會回來（macOS 小螢幕遇過）；這裡當保險絲，過一會兒自動恢復。"""
+    import time
+    now = time.monotonic()
+    t0, n = getattr(obj, "_storm", (now, 0))
+    if now - t0 > window:
+        t0, n = now, 0
+    obj._storm = (t0, n + 1)
+    return n + 1 > limit
+
+
 def set_if_changed(widget, **opts):
     """只有設定值真的改變時才 configure：頁面每次重新顯示都會收到 <Configure>，
     無條件重設（例如 wraplength）會讓 Tk 多排版、重畫一輪，切換機台就變慢。"""
@@ -317,6 +330,7 @@ class WrapRow(tk.Frame):
                     pass
             comp = getattr(row, "_compact", {})
             if text is not None and not getattr(row, "_internal", False) and w in comp:
+                row.__dict__.get("_fullw", {}).pop(w, None)       # 完整文字的寬度要重新量
                 comp[w] = (str(text), comp[w][1])
                 w._tip_label = str(text)
                 if getattr(row, "_is_compact", False):            # 只顯示圖示中：畫面上維持圖示
@@ -391,8 +405,11 @@ class WrapRow(tk.Frame):
             self._internal = False
 
     def _apply_compact(self, comp, on):
+        fullw = self.__dict__.setdefault("_fullw", {})
         for w, (full, short) in comp.items():
             try:
+                if on:
+                    fullw[w] = w.winfo_reqwidth()           # 記住完整文字的寬度：之後不用換回去就知道放不放得下
                 w.configure(text=short if on else full)
                 if w.winfo_class() == "TButton":
                     # ttk 按鈕有預設最小寬度（約 11 個字），只換文字不會變窄：只顯示圖示時把最小寬度拿掉
@@ -409,7 +426,26 @@ class WrapRow(tk.Frame):
         hidden = getattr(self, "_hidden", set())
         return sum(w.winfo_reqwidth() + px for w, _, _, px in self._items if w not in hidden)
 
+    def _total_full(self):
+        """全部顯示完整文字時的總寬度（只顯示圖示中：用之前量到的寬度，不用真的換回去量）。量不到 → None。"""
+        hidden = getattr(self, "_hidden", set())
+        fullw = self.__dict__.get("_fullw", {})
+        comp = getattr(self, "_compact", {})
+        tot = 0
+        for w, _, _, px in self._items:
+            if w in hidden:
+                continue
+            if w in comp:
+                if w not in fullw:
+                    return None
+                tot += fullw[w] + px
+            else:
+                tot += w.winfo_reqwidth() + px
+        return tot
+
     def _relayout(self):
+        if layout_storm(self):
+            return
         width = self._width - getattr(self, "_slack", 0) if self._width > 1 else 10 ** 6
         if getattr(self, "_compact", None) and self._width > 1:
             # 放不下一行：先改成只顯示圖示；還是放不下才換行。變寬時多留一點空間再換回完整文字（不會一直跳）
@@ -417,9 +453,13 @@ class WrapRow(tk.Frame):
                 if self._total() > width:
                     self._set_compact(True)
             else:
-                self._set_compact(False)
-                if self._total() + 12 > width:
-                    self._set_compact(True)
+                full = self._total_full()
+                if full is None:                            # 沒量過完整文字的寬度：換回去量一次
+                    self._set_compact(False)
+                    if self._total() + 12 > width:
+                        self._set_compact(True)
+                elif full + 12 <= width:                    # 只顯示圖示時每次重排都換來換去會一直重畫
+                    self._set_compact(False)
         rows, used = [[]], 0
         hidden = getattr(self, "_hidden", set())
         for i, (w, side, exp, px) in enumerate(self._items):
@@ -483,6 +523,8 @@ def fit_label(label, pad=2):
         check(e.width)
 
     def check(width):
+        if layout_storm(label, 30):
+            return
         n = getattr(label, "_fit_n", 0)
         try:
             inner = 2 * (int(float(str(label.cget("padx")))) + int(float(str(label.cget("bd")))) +
