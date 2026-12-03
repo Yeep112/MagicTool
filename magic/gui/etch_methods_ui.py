@@ -762,7 +762,7 @@ class MethodAnimDialog(tk.Toplevel):
         super().__init__(parent)
         self.st, self.mat, self.marker_resist, self.on_choose = st, mat, marker_resist, on_choose
         self.key = key if key in MT.DERIVE else "R1b"
-        self._setup()
+        self._build_shell()
         top = self._top
         tk.Label(top, text="算法", bg=T.CARD, fg=T.TEXT, font=T.font(10, "bold")).pack(side="left")
         self.sel = tk.StringVar(value=MT.PRIMARY[self.key])
@@ -784,7 +784,7 @@ class MethodAnimDialog(tk.Toplevel):
             self.after(250, self.play)
 
     # ------------------------------------------------------------------ 共用的版面
-    def _setup(self):
+    def _build_shell(self):
         self._tip_scope = "MethodAnimDialog"
         self.configure(bg=T.CARD, padx=12, pady=10)
         self.transient(self.master.winfo_toplevel())
@@ -1030,7 +1030,7 @@ class TestMethodAnimDialog(MethodAnimDialog):
         self.st = None
         self.key = None
         tk.Toplevel.__init__(self, parent)
-        self._setup()
+        self._build_shell()
         self.title(f"這個量法怎麼算：SiO2「{MODEL.SIO2_METHODS.get(sio2_method, '')}」＋ 材料「{MODEL.MAT_METHODS.get(mat_method, '')}」")
         fit_label(tk.Label(self._top, text=f"SiO2：{MODEL.SIO2_METHODS.get(sio2_method, '—')}　｜　"
                                            f"材料：{MODEL.MAT_METHODS.get(mat_method, '—')}",
