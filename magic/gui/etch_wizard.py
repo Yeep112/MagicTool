@@ -606,6 +606,7 @@ class EtchWizard(EtchFormMixin, DraftMixin, tk.Toplevel):
     def _focus(self, key):
         if self.is_stack():
             self._hi_field = key if key in FIELD_ARROW else None
+            self._hover_method = None                        # 點了格子：亮這一格（滑鼠剛好停在某張小卡上也一樣）
             self._stack_highlight()
             return
         stage = FIELD_STAGE.get(key)
