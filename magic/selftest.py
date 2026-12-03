@@ -4171,6 +4171,7 @@ def _gui_v0200(app, root, pump):
     wz.play_sstage()
     assert pump(lambda: wz.stack_anim.tip is not None and wz.stack_anim.tip >= 1.0, 8), "② 的探針動畫沒有跑完"
     _upd(root)
+    wz.stack_anim.redraw()
     keys = {k for *_, k in wz.stack_anim._hit}
     assert {("before", "T_bot"), ("before", "T_top"), ("before", "P_h")} <= keys, keys
     _audit_window(wz, "Etching 精靈（實際樣品，② 掃 AFM）", root)
@@ -4185,6 +4186,7 @@ def _gui_v0200(app, root, pump):
     assert pump(lambda: wz.stack_anim.tau >= 1.0, 8), "③ 的蝕刻動畫沒有跑完"
     wz.select_sstage(3)
     _upd(root)
+    wz.stack_anim.redraw()
     assert {("after", "H_bot"), ("after", "H_tot")} <= {k for *_, k in wz.stack_anim._hit}
     wz.play_stack_all()
     pump(lambda: False, 0.5)
@@ -4196,6 +4198,8 @@ def _gui_v0200(app, root, pump):
     assert tour.steps is _guide.DIALOG_STEPS["EtchWizardStack"], "實際樣品的「帶我走一次」要用實際樣品的步驟"
     tour.finish()
     _upd(root)
+    wz._hi_field = None                                     # 上面點過動畫裡的名字（游標跳到那一格）：回到「亮主要算法」
+    wz._stack_highlight()
     # 示意圖：主要算法用到的箭頭是紅的；游標到某一格 → 那支箭頭；點箭頭 → 跳到那一格
     cv = wz.stack_canvas
     cv.redraw()
