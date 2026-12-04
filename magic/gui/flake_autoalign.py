@@ -51,7 +51,8 @@ class AutoAligner:
     # ------------------------------------------------------------------ 設計圖的資料（主執行緒算好再交給背景）
     def design(self):
         pg = self.page
-        polys = [np.asarray(s.pts, float) for s, _ in pg.placed()]
+        polys = [np.asarray(s.pts, float) for s, _ in pg.placed()
+                 if getattr(s, "tag", "template") == "template"]      # 視野框（field）只是外框，不是金色的東西
         if not polys:
             return None
         bb = AA._bbox(polys)
