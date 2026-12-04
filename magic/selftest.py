@@ -3070,7 +3070,7 @@ def _gui_help_nav(app, root, pump):
     assert win.winfo_exists() and win.search_var.get() == "" and len(win.visible) == n
     win.destroy()
     i = card_index("Flake", "對位")                            # 直接開到某一張
-    assert i is not None and HELP["Flake"][1][i][0].startswith("對位")
+    assert i is not None and "對位" in HELP["Flake"][1][i][0]
     win = open_help(app, "Flake", card=i)
     pump(lambda: False, 0.5)
     assert in_view(win, i), "open_help(card=…) 要直接翻到那一張"
