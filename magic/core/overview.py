@@ -3,14 +3,18 @@
   ‧ contact_sheet：每個檔案的縮圖排成一張大圖（PNG），縮圖下面寫檔名和數值（例如厚度）。
   ‧ html_deck：網頁簡報（fab.html_deck，和樣品頁的網頁簡報同一套：← → 翻頁、F 全螢幕、E 直接改字）：
     第一頁（檔案多就好幾頁，每頁最多 12 個）是總表，之後一個檔案一頁（大圖 + 數值）。
+  ‧ v0.34：values_csv（每個檔案的數值總表，給 Excel / Origin 畫趨勢）；arrange（照數值、檔名排序，依樣品編號、日期分組）。
 縮圖、排版、存檔都可以在背景執行緒做（只用 PIL 和 matplotlib 的 Figure，不碰 Tk）。
-entries = [{"name": 檔名, "info": 數值說明, "src": 圖檔路徑或 PNG bytes}]
+entries = [{"name": 檔名, "info": 數值說明, "src": 圖檔路徑或 PNG bytes,
+            "values": {欄名: 數值或文字}（選用）, "value": 排序用的數值（選用）, "group": 分組（選用）}]
 """
 from __future__ import annotations
 
+import csv
 import io
 import math
 import os
+import re
 import tempfile
 
 DK, TXT, MUT, LINE = "231E57", "1C1B33", "7C8BA1", "E4E1F5"
@@ -59,6 +63,120 @@ def best_grid(n, aspect, w, h, cap):
     return (best[1], best[2]) if best else (1, max(1, n))
 
 
+# ---------------------------------------------------------------------------------------------- 數值
+_NUM = re.compile(r"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?")
+
+
+def split_number(text):
+    """"3.21 K" → (3.21, "K")；"±0.05" → (0.05, "")；沒有數字 → (None, 原本的字)。"""
+    t = str(text).strip()
+    m = _NUM.search(t.replace("−", "-").replace(",", ""))
+    if not m:
+        return None, t
+    try:
+        v = float(m.group(0))
+    except ValueError:
+        return None, t
+    unit = t.replace("−", "-").replace(",", "")[m.end():].strip()
+    return v, unit
+
+
+def card_values(card):
+    """分析結果的大字卡片 [(名稱, 數值文字, 補充)] → {「名稱 (單位)」: 數值}（沒有數字的放原本的字）。"""
+    out = {}
+    for row in card or []:
+        if not row:
+            continue
+        name, val = str(row[0]), (row[1] if len(row) > 1 else "")
+        v, unit = split_number(val)
+        key = f"{name} ({unit})" if (v is not None and unit and len(unit) <= 12) else name
+        out[key] = v if v is not None else str(val)
+    return out
+
+
+def flat_values(d, prefix=""):
+    """summary 這種 dict（可能一層一層）→ 一層的 {鍵: 數值}（只留數字）。"""
+    out = {}
+    for k, v in (d or {}).items():
+        key = f"{prefix}{k}"
+        if isinstance(v, dict):
+            out.update(flat_values(v, key + "｜"))
+        elif isinstance(v, bool):
+            continue
+        elif isinstance(v, (int, float)) and math.isfinite(float(v)):
+            out[key] = float(v)
+    return out
+
+
+def first_number(values):
+    for v in (values or {}).values():
+        if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(float(v)):
+            return float(v)
+    return None
+
+
+def values_csv(entries, path):
+    """每個檔案一列：檔案、說明、各個數值（欄 = 所有檔案的數值欄，照第一次出現的順序）。Excel 打得開（utf-8-sig）。"""
+    cols = []
+    for e in entries:
+        for k in (e.get("values") or {}):
+            if k not in cols:
+                cols.append(k)
+    with open(path, "w", encoding="utf-8-sig", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["檔案"] + (["分組"] if any(e.get("group") for e in entries) else []) + cols)
+        for e in entries:
+            vals = e.get("values") or {}
+            row = [e["name"]] + ([e.get("group") or ""] if any(x.get("group") for x in entries) else [])
+            for k in cols:
+                v = vals.get(k, "")
+                row.append(f"{v:.6g}" if isinstance(v, float) else v)
+            w.writerow(row)
+    return path
+
+
+# ---------------------------------------------------------------------------------------------- 排序、分組
+SORTS = {"order": "清單的順序", "name": "檔名", "up": "數值（小 → 大）", "down": "數值（大 → 小）"}
+GROUPS = {"none": "不分組", "sample": "依樣品編號", "date": "依日期"}
+_DATE = re.compile(r"(?<!\d)(\d{8}|\d{6})(?!\d)")
+
+
+def guess_meta(name):
+    """從檔名猜樣品編號、日期：「901_261014_xxx」→ sample 901、date 261014；「sampleB_cool」→ sample sampleB。"""
+    stem = os.path.splitext(os.path.basename(str(name)))[0]
+    toks = [t for t in re.split(r"[_\-\s]+", stem) if t]
+    m = _DATE.search(stem)
+    date = m.group(1) if m else ""
+    sample = next((t for t in toks if t != date and not t.lower().startswith("synthetic")), toks[0] if toks else "")
+    return {"sample": sample, "date": date}
+
+
+def arrange(entries, sort="order", group="none"):
+    """排序（同一組裡）、分組 → [(組名或 "", [entries])]；沒有數值的排最後。"""
+    def key(e):
+        if sort == "name":
+            return (0, e["name"].lower())
+        if sort in ("up", "down"):
+            v = e.get("value")
+            if v is None:
+                return (1, 0.0)
+            return (0, v if sort == "up" else -v)
+        return (0, 0)
+    items = list(entries)
+    if sort != "order":
+        items = sorted(items, key=key)                          # sorted 是穩定的：一樣的保持清單的順序
+    if group == "none":
+        return [("", items)]
+    out, seen = [], {}
+    for e in items:
+        g = str(e.get("group") or "（沒有）")
+        if g not in seen:
+            seen[g] = len(out)
+            out.append((g, []))
+        out[seen[g]][1].append(e)
+    return sorted(out, key=lambda kv: kv[0]) if group in ("sample", "date") else out
+
+
 def _prepared(entries):
     out = []
     for e in entries:
@@ -68,85 +186,104 @@ def _prepared(entries):
     return out
 
 
-def contact_sheet(entries, path, title="", subtitle="", dpi=150, cell_in=3.4):
-    """縮圖排成一張大圖（PNG）。→ path。"""
+def contact_sheet(entries, path, title="", subtitle="", dpi=150, cell_in=3.4, sort="order", group="none"):
+    """縮圖排成一張大圖（PNG）；分組的話每一組從新的一列開始、上面寫組名。→ path。"""
     import numpy as np
     from PIL import Image
     from matplotlib.backends.backend_agg import FigureCanvasAgg
     from matplotlib.figure import Figure
-    items = _prepared(entries)
-    n = len(items)
-    aspect = float(np.median([it["aspect"] for it in items])) if items else 1.0
-    cols = max(1, min(n, math.ceil(math.sqrt(n * 1.6 / max(aspect, 0.2)))))
-    rows = math.ceil(n / cols)
+    groups = [(g, _prepared(es)) for g, es in arrange(entries, sort, group)]
+    allit = [it for _, es in groups for it in es]
+    n = len(allit)
+    aspect = float(np.median([it["aspect"] for it in allit])) if allit else 1.0
+    cols = max(1, min(max(len(es) for _, es in groups) if groups else 1,
+                      math.ceil(math.sqrt(n * 1.6 / max(aspect, 0.2)))))
     img_h = cell_in / aspect
     cap = 0.5
+    ghead = 0.38 if group != "none" else 0.0
     head = 0.75 if (title or subtitle) else 0.15
-    W, H = cols * cell_in + 0.3, rows * (img_h + cap) + head + 0.15
+    rows_total = sum(math.ceil(len(es) / cols) for _, es in groups)
+    W = cols * cell_in + 0.3
+    H = rows_total * (img_h + cap) + len(groups) * ghead + head + 0.15
     fig = Figure(figsize=(W, H))
     FigureCanvasAgg(fig)
     if title:
         fig.text(0.15 / W, 1 - 0.32 / H, title, fontsize=14, fontweight="bold", color="#" + DK, va="center")
     if subtitle:
         fig.text(0.15 / W, 1 - 0.6 / H, subtitle, fontsize=9, color="#" + MUT, va="center")
-    for k, it in enumerate(items):
-        r, c = divmod(k, cols)
-        x0 = 0.15 + c * cell_in
-        y_top = H - head - r * (img_h + cap)
-        ax = fig.add_axes([(x0 + 0.06) / W, (y_top - img_h) / H, (cell_in - 0.12) / W, (img_h - 0.06) / H])
-        ax.imshow(np.asarray(Image.open(io.BytesIO(it["png"])).convert("RGB")), interpolation="antialiased")
-        ax.set_xticks([])
-        ax.set_yticks([])
-        for sp in ax.spines.values():
-            sp.set_color("#" + LINE)
-        lines = [it["name"]] + ([it["info"]] if it.get("info") else [])
-        fig.text((x0 + cell_in / 2) / W, (y_top - img_h - 0.06) / H, "\n".join(lines), ha="center", va="top",
-                 fontsize=8, color="#" + TXT, linespacing=1.3)
+    y = H - head
+    for g, es in groups:
+        if ghead:
+            fig.text(0.15 / W, (y - ghead / 2) / H, f"{g}（{len(es)} 個）", fontsize=11, fontweight="bold",
+                     color="#" + DK, va="center")
+            y -= ghead
+        for k, it in enumerate(es):
+            r, c = divmod(k, cols)
+            x0 = 0.15 + c * cell_in
+            y_top = y - r * (img_h + cap)
+            ax = fig.add_axes([(x0 + 0.06) / W, (y_top - img_h) / H, (cell_in - 0.12) / W, (img_h - 0.06) / H])
+            ax.imshow(np.asarray(Image.open(io.BytesIO(it["png"])).convert("RGB")), interpolation="antialiased")
+            ax.set_xticks([])
+            ax.set_yticks([])
+            for sp in ax.spines.values():
+                sp.set_color("#" + LINE)
+            lines = [it["name"]] + ([it["info"]] if it.get("info") else [])
+            fig.text((x0 + cell_in / 2) / W, (y_top - img_h - 0.06) / H, "\n".join(lines), ha="center", va="top",
+                     fontsize=8, color="#" + TXT, linespacing=1.3)
+        y -= math.ceil(len(es) / cols) * (img_h + cap)
     fig.savefig(path, dpi=dpi, facecolor="white")
     return path
 
 
-def html_deck(entries, path, title, subtitle="", per_page=PER_PAGE, theme="ppt"):
-    """網頁簡報：總表頁（每頁最多 per_page 張）+ 一個檔案一頁。→ path。"""
+def html_deck(entries, path, title, subtitle="", per_page=PER_PAGE, theme="ppt", sort="order", group="none"):
+    """網頁簡報：總表頁（每頁最多 per_page 張；分組的話一組一頁起）+ 一個檔案一頁（照排好的順序）。→ path。"""
     from ..fab.html_deck import HtmlDeck
-    items = _prepared(entries)
+    groups = [(g, _prepared(es)) for g, es in arrange(entries, sort, group)]
+    items = [it for _, es in groups for it in es]
     deck = HtmlDeck(title=title)
-    pages = [items[i:i + per_page] for i in range(0, len(items), per_page)] or [[]]
+    pages = []                                                  # [(組名, [(全部裡的第幾個, it)])]
+    k = 0
+    for g, es in groups:
+        idx = list(range(k, k + len(es)))
+        k += len(es)
+        for i in range(0, len(es), per_page):
+            pages.append((g, [(j, items[j]) for j in idx[i:i + per_page]]))
+    pages = pages or [("", [])]
     with tempfile.TemporaryDirectory(prefix="magic_overview_") as tmp:
         files = []
-        for k, it in enumerate(items):
-            p = os.path.join(tmp, f"{k:03d}.png")
+        for j, it in enumerate(items):
+            p = os.path.join(tmp, f"{j:03d}.png")
             with open(p, "wb") as f:
                 f.write(it["png"])
             files.append(p)
         X0, Y0, GW, GH, CAP = 0.5, 1.4, 12.33, 5.65, 0.55
-        for pi, chunk in enumerate(pages):
-            head = title + (f"（{pi + 1} / {len(pages)}）" if len(pages) > 1 else "")
-            s = deck.slide(f"總表 {pi + 1}" if len(pages) > 1 else "總表")
-            s.text(0.6, 0.3, 12.1, 0.66, head, size=24, bold=True, color=DK, anchor="m", autofit=False, inset=0,
+        for pi, (g, chunk) in enumerate(pages):
+            head = title + (f"　{g}" if g else "") + (f"（{pi + 1} / {len(pages)}）" if len(pages) > 1 else "")
+            s = deck.slide(f"總表 {g}" if g else (f"總表 {pi + 1}" if len(pages) > 1 else "總表"))
+            s.text(0.6, 0.3, 12.1, 0.66, head, size=24, bold=True, color=DK, anchor="m", autofit=True, inset=0,
                    name="Title")
             if subtitle:
                 s.text(0.6, 0.94, 12.1, 0.34, subtitle, size=11, color=MUT, autofit=False, inset=0, anchor="m")
             if not chunk:
                 continue
-            aspect = sorted(it["aspect"] for it in chunk)[len(chunk) // 2]
+            aspect = sorted(it["aspect"] for _, it in chunk)[len(chunk) // 2]
             cols, rows = best_grid(len(chunk), aspect, GW, GH, CAP)
             cw, ch = GW / cols, GH / rows
-            for j, it in enumerate(chunk):
-                r, c = divmod(j, cols)
+            for jj, (j, it) in enumerate(chunk):
+                r, c = divmod(jj, cols)
                 x, y = X0 + c * cw, Y0 + r * ch
-                s.image(files[pi * per_page + j], x + 0.06, y, cw - 0.12, ch - CAP, fit=True, border=LINE)
+                s.image(files[j], x + 0.06, y, cw - 0.12, ch - CAP, fit=True, border=LINE)
                 s.text(x, y + ch - CAP + 0.03, cw, CAP - 0.05, [it["name"]] + ([it["info"]] if it.get("info") else []),
                        size=9.5 if cols <= 4 else 8, color=TXT, align="c", autofit=True, inset=0)
-        for k, it in enumerate(items):
+        for j, it in enumerate(items):
             s = deck.slide(it["name"])
             s.text(0.6, 0.3, 12.1, 0.66, it["name"], size=22, bold=True, color=DK, anchor="m", autofit=True, inset=0,
                    name="Title")
-            s.image(files[k], 0.6, 1.15, 12.13, 5.45, fit=True, border=LINE)
+            s.image(files[j], 0.6, 1.15, 12.13, 5.45, fit=True, border=LINE)
             if it.get("info"):
                 s.text(0.6, 6.7, 12.1, 0.42, it["info"], size=14, bold=True, color=TXT, align="c", anchor="m",
                        autofit=True, inset=0)
-            s.text(11.73, 7.05, 1.0, 0.28, str(len(pages) + k + 1), size=8, color=MUT, align="r", autofit=False,
+            s.text(11.73, 7.05, 1.0, 0.28, str(len(pages) + j + 1), size=8, color=MUT, align="r", autofit=False,
                    inset=0, name="PageNo")
         deck.save(path, theme=theme)
     return path

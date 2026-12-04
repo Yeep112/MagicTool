@@ -13,6 +13,9 @@ v0.33：整批也能用在 PPMS / SQUID / Raman（MeasProvider.batch：選一個
 整批做完可以順便做「總表」（core/overview.py：縮圖排成一張大圖 PNG、網頁簡報 HTML：總表頁 + 一個檔案一頁，在背景做）。
 整批要的 provider 介面：batch_files、current_file、base_of、batch_begin / batch_end、open_one、batch_ready / batch_failed、
 render_file、batch_default、batch_info、thumb_png。
+v0.34：整批清單可以篩選（空白分開 = 都要有）、全選 / 全不選；總表可以照數值、檔名排序、依樣品編號 / 日期分組；
+也存數值總表（CSV：batch_values = AFM 厚度、量測頁結果卡片的數值）；做好的網頁簡報「➕ 加進樣品的網頁簡報」
+（fab.html_deck.merge_decks：接在樣品頁做的那份後面，存成新的檔）。
 改了任何一項，0.3 秒後重畫預覽（matplotlib 在主執行緒畫；小圖很快）。
 
 每一種頁面一個「provider」，說明有哪些選項、怎麼畫、怎麼存：
@@ -30,6 +33,7 @@ from tkinter import filedialog, ttk
 
 import numpy as np
 
+from . import filehints as FH
 from . import theme as T
 from .widgets import Paned, ScrollFrame, WrapRow, fit_label, fit_window
 
@@ -282,11 +286,25 @@ class MeasProvider:
 
     def batch_info(self):
         res = (self.page.last or {}).get("result")
+        card = getattr(res, "card", None) or []
+        if card and len(card[0]) >= 2:
+            return f"{card[0][0]} {card[0][1]}"[:48]
         for ln in str(getattr(res, "text", "") or "").splitlines():
             ln = ln.strip()
             if ln:
                 return ln[:48]
         return ""
+
+    def batch_values(self):
+        """這個檔案的數值（數值總表 CSV、排序用）：結果的大字卡片；沒有卡片就用 summary 裡的數字。"""
+        from ..core import overview as OV
+        res = (self.page.last or {}).get("result")
+        vals = OV.card_values(getattr(res, "card", None))
+        return vals or OV.flat_values(getattr(res, "summary", None) or {})
+
+    def batch_meta(self, path):
+        from ..core import overview as OV
+        return OV.guess_meta(path)
 
     def thumb_png(self, o):
         buf = io.BytesIO()
@@ -388,6 +406,28 @@ class AfmProvider:
         except Exception:                                 # noqa: BLE001
             return ""
         return f"{abs(t):.2f} {self.page.img.unit}" if t is not None and np.isfinite(t) else ""
+
+    def batch_values(self):
+        from ..afm.extras import layers
+        try:
+            t, err, how = self.page._result_info()
+        except Exception:                                 # noqa: BLE001
+            return {}
+        u = self.page.img.unit
+        if t is None or not np.isfinite(t):
+            return {"方法": how or ""}
+        out = {f"厚度 ({u})": abs(float(t))}
+        if err is not None and np.isfinite(err):
+            out[f"± ({u})"] = float(err)
+        if u == "nm":
+            out["層數 hBN"] = float(layers(abs(t), "hBN") or 0)
+        out["方法"] = how or ""
+        return out
+
+    def batch_meta(self, path):
+        from ..afm import io as AIO
+        n = AIO.parse_name(path)
+        return {"sample": n.get("sample") or "", "date": n.get("date") or ""}
 
     def thumb_png(self, o):
         buf = io.BytesIO()
@@ -665,6 +705,16 @@ class PreviewSaveDialog(tk.Toplevel):
                                    "檔名把現在這個檔名換成各自的。Ctrl / Shift 點可以多選。",
                            bg=T.CARD, fg=T.FAINT, font=T.font(8), anchor="w", justify="left", wraplength=T.px(280)),
                   6).pack(fill="x")
+        fr = tk.Frame(b, bg=T.CARD)
+        fr.pack(fill="x", pady=(2, 0))
+        tk.Label(fr, text="篩選", bg=T.CARD, fg=T.TEXT, font=T.font(9)).pack(side="left")
+        self.filter_var = tk.StringVar(value="")
+        self.filter_entry = ttk.Entry(fr, textvariable=self.filter_var)
+        self.filter_entry.pack(side="left", fill="x", expand=True, padx=(6, 0))
+        self.filter_var.trace_add("write", lambda *x: self._filter_soon())
+        fit_label(tk.Label(b, text="例如 Forward、261014、901（空白分開 = 都要有）；清單只列符合的，並選好它們",
+                           bg=T.CARD, fg=T.FAINT, font=T.font(8), anchor="w", justify="left", wraplength=T.px(280)),
+                  6).pack(fill="x")
         lf = tk.Frame(b, bg=T.CARD)
         lf.pack(fill="x", pady=(2, 0))
         self.batch_list = tk.Listbox(lf, height=6, selectmode="extended", exportselection=False, font=T.font(9),
@@ -674,19 +724,41 @@ class PreviewSaveDialog(tk.Toplevel):
         sb.pack(side="right", fill="y")
         self.batch_list.pack(side="left", fill="x", expand=True)
         self.batch_files = self.p.batch_files()
-        cur = self.p.current_file()
-        for i, (path, name) in enumerate(self.batch_files):
-            self.batch_list.insert("end", name + ("（現在這個）" if path == cur else ""))
-            if path != cur:
-                self.batch_list.selection_set(i)
+        self._filter_job = None
+        self._fill_list()
         self.batch_list.bind("<<ListboxSelect>>", lambda e: self._batch_text())
+        sr = WrapRow(b, bg=T.CARD, padx=4)
+        sr.pack(fill="x", pady=(2, 0))
+        sr.add(ttk.Button(sr, text="全選", style=f"{self.key}.Small.TButton", command=lambda: self.select_batch(True)))
+        sr.add(ttk.Button(sr, text="全不選", style=f"{self.key}.Small.TButton", command=lambda: self.select_batch(False)))
         ov = self.app.state.get("batch_overview") if isinstance(self.app.state.get("batch_overview"), dict) else {}
         self.sheet_var = tk.BooleanVar(value=bool(ov.get("sheet", True)))
         self.deck_var = tk.BooleanVar(value=bool(ov.get("deck", True)))
-        for text, var in (("也存總表（縮圖大圖）", self.sheet_var), ("也做網頁簡報（HTML）", self.deck_var)):
+        self.csv_var = tk.BooleanVar(value=bool(ov.get("csv", True)))
+        for text, var in (("也存總表（縮圖大圖）", self.sheet_var), ("也做網頁簡報（HTML）", self.deck_var),
+                          ("也存數值總表（CSV）", self.csv_var)):
             ttk.Checkbutton(b, text=text, variable=var, style=f"{self.key}.TCheckbutton",
                             command=self._overview_pref).pack(anchor="w")
-        fit_label(tk.Label(b, text="總表：每個檔案的縮圖排成一張大圖（寫檔名和數值）；網頁簡報：第一頁總表、之後一個檔案一頁",
+        fit_label(tk.Label(b, text="總表：每個檔案的縮圖排成一張大圖（寫檔名和數值）；網頁簡報：第一頁總表、之後一個檔案一頁；"
+                                   "數值總表：每個檔案一列（厚度、Tc、峰位…），Excel / Origin 直接畫趨勢",
+                           bg=T.CARD, fg=T.FAINT, font=T.font(8), anchor="w", justify="left", wraplength=T.px(280)),
+                  6).pack(fill="x")
+        from ..core import overview as OV
+        orow = WrapRow(b, bg=T.CARD, padx=4)
+        orow.pack(fill="x", pady=(2, 0))
+        orow.add(tk.Label(orow, text="排序", bg=T.CARD, fg=T.TEXT, font=T.font(9)))
+        so = ov.get("sort") if ov.get("sort") in OV.SORTS else "order"
+        gr = ov.get("group") if ov.get("group") in OV.GROUPS else "none"
+        self.sort_var = tk.StringVar(value=OV.SORTS[so])
+        self.sort_cb = orow.add(ttk.Combobox(orow, textvariable=self.sort_var, values=list(OV.SORTS.values()),
+                                             state="readonly", width=13))
+        orow.add(tk.Label(orow, text="分組", bg=T.CARD, fg=T.TEXT, font=T.font(9)))
+        self.group_var = tk.StringVar(value=OV.GROUPS[gr])
+        self.group_cb = orow.add(ttk.Combobox(orow, textvariable=self.group_var, values=list(OV.GROUPS.values()),
+                                              state="readonly", width=10))
+        for cb in (self.sort_cb, self.group_cb):
+            cb.bind("<<ComboboxSelected>>", lambda e: self._overview_pref())
+        fit_label(tk.Label(b, text="數值 = 總表上寫的那個（AFM 厚度、量測頁結果卡片的第一個）；樣品編號、日期從檔名讀",
                            bg=T.CARD, fg=T.FAINT, font=T.font(8), anchor="w", justify="left", wraplength=T.px(280)),
                   6).pack(fill="x")
         br = WrapRow(b, bg=T.CARD, padx=4)
@@ -698,19 +770,132 @@ class PreviewSaveDialog(tk.Toplevel):
         self.batch_lab = fit_label(tk.Label(b, text="", bg=T.CARD, fg=T.TEXT, font=T.font(9), anchor="w", justify="left",
                                             wraplength=T.px(280)), 6)
         self.batch_lab.pack(fill="x")
+        mr = WrapRow(b, bg=T.CARD, padx=4)
+        mr.pack(fill="x", pady=(2, 0))
+        self.merge_btn = mr.add(ttk.Button(mr, text="➕ 加進樣品的網頁簡報", style=f"{self.key}.Small.TButton",
+                                           command=self.merge_into_last))
+        self.merge_other_btn = mr.add(FH.attach(ttk.Button(mr, text="➕ 加進別份…", style=f"{self.key}.Small.TButton",
+                                                           command=self.merge_into_other), "web_deck"))
+        self.merge_lab = fit_label(tk.Label(b, text="", bg=T.CARD, fg=T.FAINT, font=T.font(8), anchor="w", justify="left",
+                                            wraplength=T.px(280)), 6)
+        self.merge_lab.pack(fill="x")
+        self.last_deck = None
+        self._merge_state()
         self._batch_text()
 
     def _overview_pref(self):
-        self.app.state["batch_overview"] = {"sheet": bool(self.sheet_var.get()), "deck": bool(self.deck_var.get())}
+        from ..core import overview as OV
+        inv_s = {v: k for k, v in OV.SORTS.items()}
+        inv_g = {v: k for k, v in OV.GROUPS.items()}
+        self.app.state["batch_overview"] = {"sheet": bool(self.sheet_var.get()), "deck": bool(self.deck_var.get()),
+                                            "csv": bool(self.csv_var.get()),
+                                            "sort": inv_s.get(self.sort_var.get(), "order"),
+                                            "group": inv_g.get(self.group_var.get(), "none")}
         self.app.save_state_soon()
+
+    def _sort_group(self):
+        from ..core import overview as OV
+        inv_s = {v: k for k, v in OV.SORTS.items()}
+        inv_g = {v: k for k, v in OV.GROUPS.items()}
+        return inv_s.get(self.sort_var.get(), "order"), inv_g.get(self.group_var.get(), "none")
+
+    # ---- 清單：篩選、全選
+    def _filter_soon(self):
+        if self._filter_job is not None:
+            try:
+                self.after_cancel(self._filter_job)
+            except tk.TclError:
+                pass
+        self._filter_job = self.after(150, self._fill_list)
+
+    def _fill_list(self):
+        """照篩選列出檔案（空白分開 = 每一個字都要有，不分大小寫），符合的都選好（現在這個除外）。"""
+        self._filter_job = None
+        terms = [t.lower() for t in self.filter_var.get().split()]
+        cur = self.p.current_file()
+        self._shown = [(p, n) for p, n in self.batch_files if all(t in n.lower() for t in terms)]
+        self.batch_list.delete(0, "end")
+        for i, (path, name) in enumerate(self._shown):
+            self.batch_list.insert("end", name + ("（現在這個）" if path == cur else ""))
+            if path != cur:
+                self.batch_list.selection_set(i)
+        if hasattr(self, "batch_lab"):
+            self._batch_text()
+
+    def select_batch(self, on):
+        if on:
+            self.batch_list.selection_set(0, "end")
+        else:
+            self.batch_list.selection_clear(0, "end")
+        self._batch_text()
+
+    def selected_batch(self):
+        return [self._shown[i][0] for i in self.batch_list.curselection()]
 
     def _batch_text(self):
         n = len(self.batch_list.curselection())
-        self.batch_lab.configure(text=f"選了 {n} 個檔案" if n else "清單裡選要一起存的檔案", fg=T.MUTED)
+        shown = len(self._shown)
+        extra = f"（篩選後 {shown} / {len(self.batch_files)} 個）" if shown != len(self.batch_files) else ""
+        self.batch_lab.configure(text=(f"選了 {n} 個檔案" if n else "清單裡選要一起存的檔案") + extra, fg=T.MUTED)
+
+    # ---- 網頁簡報加進樣品頁做的那份（v0.34）
+    def _merge_state(self):
+        last = self.app.state.get("last_web_deck")
+        ok_last = bool(self.last_deck and last and os.path.isfile(last))
+        self.merge_btn.state(["!disabled"] if ok_last else ["disabled"])
+        self.merge_other_btn.state(["!disabled"] if self.last_deck else ["disabled"])
+        if not self.last_deck:
+            self.merge_lab.configure(text="做好網頁簡報後，可以一鍵加進樣品頁「📤 做簡報」做的網頁簡報（存成新的一份）")
+        elif ok_last:
+            self.merge_lab.configure(text=f"樣品頁最近做的網頁簡報：{os.path.basename(last)}")
+        else:
+            self.merge_lab.configure(text="樣品頁還沒做過網頁簡報：按「➕ 加進別份…」選一份")
+
+    def merge_into_last(self):
+        last = self.app.state.get("last_web_deck")
+        if not (self.last_deck and last and os.path.isfile(last)):
+            self._merge_state()
+            return None
+        return self.merge_into(last)
+
+    def merge_into_other(self, path=None):
+        if not self.last_deck:
+            return None
+        if path is None:
+            last = self.app.state.get("last_web_deck")
+            path = FH.ask_open("web_deck", self, "選要加進去的網頁簡報",
+                               initialdir=os.path.dirname(last) if last and os.path.isfile(last) else self.p.out_dir())
+            if not path:
+                return None
+        return self.merge_into(path)
+
+    def merge_into(self, base):
+        """整批的網頁簡報接在 base 後面 → 存成「base 檔名_含整批.html」（不改 base）。"""
+        from ..fab.html_deck import merge_decks
+        stem = os.path.splitext(os.path.basename(base))[0] + "_含整批"
+        out = unique_path(os.path.dirname(base), stem, "html")
+        try:
+            out, n = merge_decks(base, self.last_deck, out)
+        except (OSError, ValueError) as e:
+            self.merge_lab.configure(text=f"加不進去：{e}", fg=T.ERROR)
+            self.app.status(f"加不進去：{e}", "error")
+            return None
+        self.merge_lab.configure(text=f"已加進 {n} 頁 → {os.path.basename(out)}（原本那份沒有改）", fg=T.TEXT)
+        self.app.status(f"整批的網頁簡報已加進 {os.path.basename(base)}（{n} 頁）：{out}", "ok", open_path=out)
+        return out
 
     def batch_name(self, tpl, cur_base, path, o):
         default = self.p.batch_default(o, path) if hasattr(self.p, "batch_default") else self.p.default_name(o)
         return batch_stem(tpl, cur_base, self.p.base_of(path), default)
+
+    def _entry(self, path, src):
+        """總表的一格：檔名、說明、圖、數值（CSV、排序）、分組（樣品編號 / 日期）。"""
+        from ..core import overview as OV
+        vals = self.p.batch_values() if hasattr(self.p, "batch_values") else {}
+        meta = self.p.batch_meta(path) if hasattr(self.p, "batch_meta") else OV.guess_meta(path)
+        _, gr = self._sort_group()
+        return {"name": self.p.base_of(path), "info": self.p.batch_info(), "src": src, "values": vals,
+                "value": OV.first_number(vals), "group": meta.get(gr) if gr != "none" else None}
 
     def _settings_text(self, o):
         """這次的設定（總表的副標題）：每一組選的字。"""
@@ -726,7 +911,7 @@ class PreviewSaveDialog(tk.Toplevel):
         if self.batch and self.batch.get("running"):
             return 0
         if paths is None:
-            paths = [self.batch_files[i][0] for i in self.batch_list.curselection()]
+            paths = self.selected_batch()
         folder = self.dir_var.get()
         if not paths:
             self.batch_lab.configure(text="先在清單裡選檔案", fg=T.WARNING)
@@ -739,17 +924,17 @@ class PreviewSaveDialog(tk.Toplevel):
             self._apply_title()
         o = self.opts()
         cur = self.p.current_file()
-        overview = bool(self.sheet_var.get() or self.deck_var.get())
+        overview = bool(self.sheet_var.get() or self.deck_var.get() or self.csv_var.get())
         entries = []
         if overview and cur and cur not in paths:          # 總表也放現在這個（不另外存）
             try:
-                entries.append({"name": self.p.base_of(cur), "info": self.p.batch_info(), "src": self.p.thumb_png(o)})
+                entries.append(self._entry(cur, self.p.thumb_png(o)))
             except Exception:                             # noqa: BLE001
                 pass
         self.batch = {"paths": list(paths), "i": 0, "done": [], "errors": [], "stop": False, "running": True,
                       "token": self.p.batch_begin(), "opts": o, "fmt": self.fmt_var.get(), "folder": folder,
                       "tpl": self.name_var.get(), "cur_base": self.p.base_of(cur) if cur else "", "on_done": on_done,
-                      "slowest": 0.0, "entries": entries, "overview": overview, "sheet": None, "deck": None,
+                      "slowest": 0.0, "entries": entries, "overview": overview, "sheet": None, "deck": None, "csv": None,
                       "settings": self._settings_text(o)}
         for w in (self.batch_btn, self.direct_btn, self.save_btn):
             w.state(["disabled"])
@@ -814,7 +999,7 @@ class PreviewSaveDialog(tk.Toplevel):
             B["done"].append(out)
             if B["overview"]:
                 src = out if B["fmt"] in ("png", "jpg") else self.p.thumb_png(B["opts"])
-                B["entries"].append({"name": self.p.base_of(path), "info": self.p.batch_info(), "src": src})
+                B["entries"].append(self._entry(path, src))
         except Exception as e:                            # noqa: BLE001
             B["errors"].append((path, str(e)))
         B["slowest"] = max(B["slowest"], time.perf_counter() - t0)
@@ -852,8 +1037,13 @@ class PreviewSaveDialog(tk.Toplevel):
         title = f"{kind} 整批：{src_dir}"
         sub = f"{len(B['entries'])} 個檔案　{B['settings']}　{time.strftime('%Y-%m-%d')}"
         base = os.path.join(B["folder"], f"總表_{clean_name(src_dir) or '整批'}_{stamp}")
-        want_sheet, want_deck = bool(self.sheet_var.get()), bool(self.deck_var.get())
+        want_sheet, want_deck, want_csv = bool(self.sheet_var.get()), bool(self.deck_var.get()), bool(self.csv_var.get())
+        sort, group = self._sort_group()
         entries = list(B["entries"])
+        if group != "none":
+            sub += f"　{dict(OV.GROUPS)[group]}"
+        if sort != "order":
+            sub += f"　{dict(OV.SORTS)[sort]}"
         if self._alive():
             self.batch_lab.configure(text=B["msg"] + "\n做總表中…（在背景）", fg=T.TEXT)
         app = self.app
@@ -862,22 +1052,28 @@ class PreviewSaveDialog(tk.Toplevel):
             out, err = {}, None
             try:
                 if want_sheet:
-                    out["sheet"] = OV.contact_sheet(entries, base + ".png", title, sub)
+                    out["sheet"] = OV.contact_sheet(entries, base + ".png", title, sub, sort=sort, group=group)
                 if want_deck:
-                    out["deck"] = OV.html_deck(entries, base + ".html", title, sub)
+                    out["deck"] = OV.html_deck(entries, base + ".html", title, sub, sort=sort, group=group)
+                if want_csv:
+                    ordered = [e for _, es in OV.arrange(entries, sort, group) for e in es]
+                    out["csv"] = OV.values_csv(ordered, base + "_數值.csv")
             except Exception as e:                        # noqa: BLE001
                 err = e
             app.post(("call", lambda: self._overview_done(B, out, err)))
         app.submit(work)
 
     def _overview_done(self, B, out, err):
-        B["sheet"], B["deck"] = out.get("sheet"), out.get("deck")
+        B["sheet"], B["deck"], B["csv"] = out.get("sheet"), out.get("deck"), out.get("csv")
         if err is not None:
             B["msg"] += f"\n總表做不出來：{err}"
         else:
-            got = [f"總表 {os.path.basename(v)}" for v in (B["sheet"], B["deck"]) if v]
+            got = [f"總表 {os.path.basename(v)}" for v in (B["sheet"], B["deck"], B["csv"]) if v]
             if got:
                 B["msg"] += "\n" + "、".join(got)
+        if B["deck"] and self._alive():
+            self.last_deck = B["deck"]
+            self._merge_state()
         return self._batch_done(B)
 
     def _batch_done(self, B):

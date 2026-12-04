@@ -1237,6 +1237,11 @@ class ExportDialog(_Dialog):
             self.info.configure(text=f"匯出失敗：{err}", fg=T.ERROR)
         elif path.lower().endswith(".html"):
             self._exported = True
+            try:                                          # v0.34：整批存圖的總表簡報可以「一鍵加進」這一份
+                self.page.app.state["last_web_deck"] = path
+                self.page.app.save_state_soon()
+            except Exception:                             # noqa: BLE001
+                pass
             self.info.configure(text=f"✓ 已做好 {n} 頁的網頁簡報，已用瀏覽器打開：{path}"
                                      "（按 E 編輯：拖曳、改字、加圖、加頁；Ctrl+S 存檔；Ctrl+P 存成 PDF）", fg=T.SUCCESS)
         else:

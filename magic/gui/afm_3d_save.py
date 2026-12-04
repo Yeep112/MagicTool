@@ -2,6 +2,8 @@
 
 預覽：在主執行緒用小的大小畫（取樣少、字跟著縮小，所以看起來就是存出來的樣子縮小）。
 存檔：大圖（例如 1800 × 1080、期刊 600 dpi）在背景畫（render3d 只用 numpy + PIL），標題用 matplotlib 加（中文字、PDF 也可以）。
+v0.34：「存幾張」：這一張 / 一組三張分開存（斜看、正上方、側面，檔名加 _斜看…）/ 一組排成一張比較圖
+（左邊大的斜看，右邊上下是正上方、側面，每格左上角寫是哪個視角）。
 """
 from __future__ import annotations
 
@@ -15,6 +17,39 @@ from ..afm import render3d as R
 KEY = "AFM"
 VIEWS = {"斜看": (-55.0, 32.0), "正上方": (0.0, 90.0), "側面 x": (0.0, 2.0), "側面 y": (-90.0, 2.0)}
 DARK = (16, 17, 20)
+SET3 = ("斜看", "正上方", "側面 x")
+
+
+def grid_boxes(W, Hc):
+    """比較圖的三格（pixel，從標題下面算起）：左邊大的、右邊上下兩格 → [(x, y, w, h)]。"""
+    lw = int(round(W * 0.62))
+    rw = W - lw
+    h1 = Hc // 2
+    return [(0, 0, lw, Hc), (lw, 0, rw, h1), (lw, h1, rw, Hc - h1)]
+
+
+def compose_grid(panels, size_in, dpi, title, bg, fp, fmt):
+    """[(視角名, PIL 圖)] 排成比較圖（grid_boxes 的位置）+ 標題 → fp。"""
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+    from matplotlib.figure import Figure
+    w_in, h_in = size_in
+    W, H = int(w_in * dpi + 1e-6), int(h_in * dpi + 1e-6)
+    title_px = title_height(H) if title else 0
+    face = tuple(c / 255 for c in bg)
+    ink = "#ebebeb" if sum(bg) < 300 else "#28282f"
+    fig = Figure(figsize=(w_in, h_in), facecolor=face)
+    FigureCanvasAgg(fig)
+    for (label, img), (x, y, w, h) in zip(panels, grid_boxes(W, H - title_px)):
+        ax = fig.add_axes([x / W, 1 - (title_px + y + h) / H, w / W, h / H])
+        ax.imshow(np.asarray(img), interpolation="nearest", aspect="auto")
+        ax.set_axis_off()
+        ax.text(0.02, 0.97, label, transform=ax.transAxes, ha="left", va="top", color=ink,
+                fontsize=max(4.0, h * 0.045 / dpi * 72))
+    if title:
+        fig.text(0.5, 1 - title_px / 2 / H, title, ha="center", va="center", color=ink,
+                 fontsize=title_px * 0.5 / dpi * 72)
+    fig.savefig(fp, dpi=dpi, facecolor=face, format=fmt)
+    return fp
 
 
 def font_for(h_px):
@@ -50,7 +85,7 @@ def title_height(H):
 class View3DProvider:
     """Height3D 的畫面。"""
     formats = ("png", "jpg", "pdf")
-    remember = ("view", "zs", "bg", "over")
+    remember = ("view", "zs", "bg", "over", "count")
     remember_title = True
     has_title = True
     has_views = False
@@ -69,6 +104,8 @@ class View3DProvider:
                             ("20", "20 倍")], "now"),
             ("背景", "bg", [("now", "和視窗一樣"), ("white", "白底"), ("black", "黑底")], "now"),
             ("畫上去的", "over", [("all", "線、框、平面、點、軸都畫"), ("axes", "只有軸和比例尺"), ("none", "只有表面")], "all"),
+            ("存幾張", "count", [("one", "這一張"), ("set3", "一組三張分開存（斜看、正上方、側面）"),
+                              ("grid", "一組排成一張比較圖")], "one"),
         ]
         self.sizes = list(SAMPLE_SIZES)
         vs = self.page.st.get("v3d_save_size")
@@ -150,19 +187,41 @@ class View3DProvider:
         title = text.strip() if show else ""
         return (w_in, h_in), W, H - (title_height(H) if title else 0), title
 
+    def _panels(self, o, W, Hc, cap):
+        """一組三個視角，各自畫成比較圖那一格的大小 → ([(名, 圖)], 背景色)。"""
+        sc = self.w3.scene
+        out, bg = [], None
+        for name, (x, y, w, h) in zip(SET3, grid_boxes(W, Hc)):
+            p = self.params(dict(o, view=name), w, h)
+            bg = p["bg"]
+            out.append((name, R.render(sc, w, h, n=int(min(max(sc.H, sc.W), max(64, cap * max(w, h)))), **p)["img"]))
+        return out, bg
+
     def render(self, o, fp, fit):
         from .save_fig import SAMPLE_SIZES, _px
         size = SAMPLE_SIZES[self._size]
         dpi = fit(*size)
         size_in, w, h, title = self._sizes(dpi)
-        p = self.params(o, w, h)
         sc = self.w3.scene
         if title:
             from ..core import plotstyle
             plotstyle.apply()                     # 標題的中文字型
-        img = R.render(sc, w, h, n=int(min(max(sc.H, sc.W), max(64, 0.9 * max(w, h)))), **p)["img"]
-        compose(img, size_in, dpi, title, p["bg"], fp, "png")
+        if o.get("count", "one") == "one":
+            p = self.params(o, w, h)
+            img = R.render(sc, w, h, n=int(min(max(sc.H, sc.W), max(64, 0.9 * max(w, h)))), **p)["img"]
+            compose(img, size_in, dpi, title, p["bg"], fp, "png")
+        else:                                     # 一組：預覽都畫成比較圖（分開存時看得到三張長什麼樣子）
+            W = int(size_in[0] * dpi + 1e-6)
+            panels, bg = self._panels(o, W, h, 0.9)
+            compose_grid(panels, size_in, dpi, title, bg, fp, "png")
         return dpi, self.save_dpi(), _px(*size, self.save_dpi())
+
+    def set3_paths(self, path):
+        """一組三張分開存的檔名：原本的檔名加 _斜看、_正上方、_側面x（有同名的就加 _2）。"""
+        from .save_fig import unique_path
+        folder, fn = os.path.split(path)
+        stem, ext = os.path.splitext(fn)
+        return [unique_path(folder, f"{stem}_{name.replace(' ', '')}", ext.lstrip(".") or "png") for name in SET3]
 
     def default_name(self, o):
         return f"{os.path.splitext(os.path.basename(self.page.img.path))[0]}_3D"
@@ -177,35 +236,54 @@ class View3DProvider:
             return None
         dpi = self.save_dpi()
         size_in, w, h, title = self._sizes(dpi)
+        count = o.get("count", "one")
         p = self.params(o, w, h)
         sc = self.w3.scene
         n = int(min(max(sc.H, sc.W), max(200, 0.9 * max(w, h))))
         fmt = {"jpg": "jpeg"}.get(os.path.splitext(path)[1].lstrip(".").lower(), None) or \
             os.path.splitext(path)[1].lstrip(".").lower() or "png"
+        W = int(size_in[0] * dpi + 1e-6)
+        paths = self.set3_paths(path) if count == "set3" else [path]
+        if count == "set3":                       # 三張分開存：每張都是整張的大小
+            per = [(name, self.params(dict(o, view=name), w, h)) for name in SET3]
+        elif count == "grid":
+            per = [(name, self.params(dict(o, view=name), bw, bh)) for name, (bx, by, bw, bh) in zip(SET3, grid_boxes(W, h))]
         if title:
             from ..core import plotstyle
             plotstyle.apply()                     # 標題的中文字型（rcParams 在主執行緒設好）
-        job = {"path": path, "done": False, "error": None}
+        job = {"path": paths[0], "paths": paths, "done": False, "error": None}
         self.jobs.append(job)
         app = self.page.app
-        app.status(f"存 3D 圖中…（{w} × {h} 在背景畫）", "info")
+        app.status(f"存 3D 圖中…（{len(paths) if count == 'set3' else 1} 張、{w} × {h}，在背景畫）", "info")
 
         def work():
             try:
-                img = R.render(sc, w, h, n=n, **p)["img"]
-                compose(img, size_in, dpi, title, p["bg"], path, fmt)
+                if count == "one":
+                    img = R.render(sc, w, h, n=n, **p)["img"]
+                    compose(img, size_in, dpi, title, p["bg"], path, fmt)
+                elif count == "set3":
+                    for fp, (name, pp) in zip(paths, per):
+                        img = R.render(sc, w, h, n=n, **pp)["img"]
+                        compose(img, size_in, dpi, f"{title}　{name}" if title else "", pp["bg"], fp, fmt)
+                else:
+                    panels = []
+                    for (name, pp), (bx, by, bw, bh) in zip(per, grid_boxes(W, h)):
+                        nn = int(min(max(sc.H, sc.W), max(200, 0.9 * max(bw, bh))))
+                        panels.append((name, R.render(sc, bw, bh, n=nn, **pp)["img"]))
+                    compose_grid(panels, size_in, dpi, title, p["bg"], path, fmt)
             except Exception as e:                        # noqa: BLE001
                 job["error"] = e
 
             def done():
                 job["done"] = True
                 if job["error"] is None:
-                    app.status(f"已存 3D 圖：{path}", "ok", open_path=path)
+                    app.status(f"已存 3D 圖（{len(paths)} 張）：{paths[0]}" if len(paths) > 1 else f"已存 3D 圖：{path}",
+                               "ok", open_path=paths[0])
                 else:
                     app.status(f"存不了 3D 圖：{job['error']}", "error")
                 if on_done:
-                    on_done(None if job["error"] else path)
+                    on_done(None if job["error"] else paths[0])
             app.post(("call", done))
         app.submit(work)
-        return path
+        return paths[0]
 

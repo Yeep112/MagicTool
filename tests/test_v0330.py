@@ -87,7 +87,7 @@ def test_view3d_provider_preview_and_save(tmp_path):
     posted = []
     w3 = _fake_w3(tmp_path, posted)
     pv = View3DProvider(w3)
-    assert [g[1] for g in pv.groups] == ["view", "zs", "bg", "over"] and pv.default_name({}) == "931_Z_3D"
+    assert [g[1] for g in pv.groups] == ["view", "zs", "bg", "over", "count"] and pv.default_name({}) == "931_Z_3D"
     o = {"view": "now", "zs": "now", "bg": "now", "over": "all"}
     p = pv.params(o, 1200, 800)
     assert p["pan"] == (60.0, -20.0) and p["zoom"] == 1.4 and p["font_px"] == font_for(800)   # 平移跟著放大

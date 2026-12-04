@@ -2477,3 +2477,50 @@ def preview_page(deck, choices, path, only=(0, 1), title="選一種風格"):
     with open(path, "w", encoding="utf-8") as f:
         f.write(page)
     return path
+
+
+# ---------------------------------------------------------------------------------------------- 合併（v0.34）
+_RE_MAIN = re.compile(r'(<main\b[^>]*\bid="deckStage"[^>]*>)(.*?)(</main>)', re.S)
+_RE_MEDIA = re.compile(r'(<script\b[^>]*\bid="media"[^>]*>)(.*?)(</script>)', re.S)
+_RE_ID = re.compile(r'const DECK_ID = "([^"]*)"')
+
+
+def merge_decks(base_path, add_path, out_path, tag=None):
+    """把 add 那份網頁簡報的每一頁接在 base 後面，存成 out_path（base、add 都不改）。
+
+    兩份都要是 Magic Tool 做的網頁簡報（瀏覽器裡按 Ctrl+S 存過的也可以）。add 的圖片換一個名字（不會和 base 的撞），
+    DECK_ID 換新的（瀏覽器裡記的編輯是記在舊的 ID 上：合併後的這份從檔案裡的內容開始）。→ (out_path, 加了幾頁)"""
+    with open(base_path, encoding="utf-8") as f:
+        base = f.read()
+    with open(add_path, encoding="utf-8") as f:
+        add = f.read()
+    mb, ma = _RE_MAIN.search(base), _RE_MAIN.search(add)
+    if not mb or not ma:
+        raise ValueError("不是 Magic Tool 的網頁簡報（找不到簡報的頁面）")
+    try:
+        media_b = json.loads((_RE_MEDIA.search(base) or [None, None, "{}"])[2] or "{}")
+        media_a = json.loads((_RE_MEDIA.search(add) or [None, None, "{}"])[2] or "{}")
+    except (ValueError, TypeError) as e:
+        raise ValueError(f"簡報裡的圖片資料讀不了：{e}")
+    tag = tag or time.strftime("%H%M%S")
+    slides = ma.group(2)
+    for k in sorted(media_a, key=len, reverse=True):
+        nk = f"b{tag}_{k}"
+        while nk in media_b:
+            nk += "x"
+        slides = slides.replace(f'data-src="{k}"', f'data-src="{nk}"')
+        media_b[nk] = media_a[k]
+    n_add = len(re.findall(r'<section\b[^>]*class="slide\b', slides))
+    out = base[:mb.end(2)].rstrip() + "\n" + slides.strip() + "\n" + base[mb.end(2):]
+    mm = _RE_MEDIA.search(out)
+    if mm:
+        js = json.dumps(media_b, ensure_ascii=False).replace("</", "<\\/")
+        out = out[:mm.start(2)] + js + out[mm.end(2):]
+    total = len(re.findall(r'<section\b[^>]*class="slide\b', _RE_MAIN.search(out).group(2)))
+    out = re.sub(r'(<span class="count" id="count">)1 / \d+(</span>)', rf"\g<1>1 / {total}\g<2>", out, count=1)
+    m_id = _RE_ID.search(out)
+    if m_id:
+        out = out[:m_id.start(1)] + f"{m_id.group(1)}-plus-{tag}" + out[m_id.end(1):]
+    with open(out_path, "w", encoding="utf-8") as f:
+        f.write(out)
+    return out_path, n_add

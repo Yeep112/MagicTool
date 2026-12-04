@@ -71,6 +71,13 @@ HINTS = {
         folder="選資料夾：裡面的 .txt、.csv 都會列出來；勾「含子資料夾」連子資料夾一起找",
         cant="儀器軟體的原始檔（例如 .wdf、.spe）要先在儀器軟體「匯出成文字檔」",
         many=True, where=("Raman", "選檔案")),
+    "web_deck": Hint(
+        "Magic Tool 做的網頁簡報（.html）：樣品頁「📤 做簡報」→「🌐 做成網頁簡報」做的（瀏覽器裡按 Ctrl+S 存過的也可以）",
+        (("網頁簡報（.html）", "*.html"),),
+        looks="用瀏覽器打開是一頁一頁的簡報（← → 翻頁、E 編輯）",
+        example="901_製程報告.html",
+        cant="PowerPoint（.pptx）、別的軟體做的網頁不行",
+        where=("Samples", "📤 做簡報")),
     # ---------------------------------------------------------------- AFM
     "afm": Hint(
         "AFM 影像：Park Systems（XEI / SmartScan）存的 TIFF，或 Gwyddion 的 .gwy",
