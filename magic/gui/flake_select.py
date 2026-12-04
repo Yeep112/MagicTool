@@ -109,10 +109,13 @@ class GroupSelect:
         if self._tm[0] is src:
             return self._tm[1]
         W = float(pg.d["wafer"]["w"]) * float(pg.d["wafer"]["h"])
+        hid = pg.hidden_layers() if hasattr(pg, "hidden_layers") else set()
         out = {}
         for s, b in src:
             i = s.meta.get("tpl_i")
             if i is None or s.tag != "template":
+                continue
+            if hid and (s.layer, s.datatype) in hid:            # v0.37：藏起來的圖層選不到
                 continue
             if W > 0 and (b[2] - b[0]) * (b[3] - b[1]) >= 0.2 * W:
                 continue
@@ -212,7 +215,11 @@ class GroupSelect:
         return out or None
 
     def _layer_ok(self, item, flt):
-        return flt is None or self.layer_of(item) in flt
+        ly = self.layer_of(item)
+        hid = self.pg.hidden_layers() if hasattr(self.pg, "hidden_layers") else set()
+        if ly is not None and ly in hid:
+            return False
+        return flt is None or ly in flt
 
     def photos_selected(self):
         return [self.photo(oid) for k, oid in self.items if k == "photo" and self.photo(oid) is not None]
@@ -369,6 +376,8 @@ class GroupSelect:
         if not dr["moved"] and math.hypot(dx, dy) * pg.canvas.s < 3:
             return
         dr["moved"] = True
+        if getattr(pg, "grid", None) and pg.grid():               # v0.37：格點：拖的距離是格點的倍數
+            dx, dy = pg.grid_xy(dx, dy)
         self.apply(dr["orig"], dx, dy, final=False)
         pg.changed()
 
@@ -453,7 +462,8 @@ class GroupSelect:
             elif k == "flake" and pg.flake(oid):
                 o["flake"][oid] = copy.deepcopy(pg.flake(oid)["pts"])
             elif k == "free" and self._free(oid):
-                o["free"][oid] = copy.deepcopy(self._free(oid)["pts"])
+                g = self._free(oid)
+                o["free"][oid] = (copy.deepcopy(g["pts"]), copy.deepcopy(g["path"]["pts"]) if g.get("path") else None)
             elif k == "array" and pg.array(oid):
                 a = pg.array(oid)
                 o["arrays"].append((a["id"], a["cx"], a["cy"]))
@@ -491,10 +501,12 @@ class GroupSelect:
             f = pg.flake(fid)
             if f is not None:
                 f["pts"] = geom.snap(np.asarray(pts, float) + (dx, dy)).tolist()
-        for gid, pts in o["free"].items():
+        for gid, (pts, cl) in o["free"].items():
             g = self._free(gid)
             if g is not None:
                 g["pts"] = geom.snap(np.asarray(pts, float) + (dx, dy)).tolist()
+                if cl is not None and g.get("path"):                  # 路徑的中心線一起動
+                    g["path"]["pts"] = geom.snap(np.asarray(cl, float) + (dx, dy)).tolist()
         if o["arrays"]:
             pg._apply_move(("array", o["arrays"][0][0]), {"arrays": o["arrays"], "leads": o["leads"]}, dx, dy)
         if o["photo"]:
@@ -554,6 +566,8 @@ class GroupSelect:
             elif k == "free":
                 g = self._free(oid)
                 g["pts"] = geom.snap(R(np.asarray(g["pts"], float))).tolist()
+                if g.get("path"):
+                    g["path"]["pts"] = geom.snap(R(np.asarray(g["path"]["pts"], float))).tolist()
             elif k == "array":
                 a = pg.array(oid)
                 c = R(np.array([a["cx"], a["cy"]], float))
@@ -599,6 +613,13 @@ class GroupSelect:
             a = self.pg.array(it[1])
             return [(p, True) for p in E.contact_polys(a)] if a else []
         return self.polys(it, cache)
+
+    def core_bbox(self, items=None):
+        """範圍（contact 只算 contact 本身，不算接出去的引線）：翻轉、旋轉的中心用這個。"""
+        cache = {}
+        bs = [geom.bbox(p) for it in (self.items if items is None else items) for p, _ in self.copy_polys(it, cache)
+              if len(p)]
+        return geom.bbox_union(bs) if bs else None
 
     def size_along(self, deg, items=None):
         """選的東西沿著 deg 方向、和它垂直的方向各多寬（µm；間隔 = 中心距 − 寬度）。"""
@@ -711,6 +732,134 @@ class GroupSelect:
         pg.app.status(f"{len(phs)} 張照片回到{'對位' if phs[0].get('affine') else '原本'}的位置", "ok")
         return True
 
+    # ------------------------------------------------------------------ v0.37：複製 / 貼上 / 原地複製一份 / 全選 / 翻轉
+    def copy(self):
+        """Ctrl+C：選的 contact、自己畫的形狀、範本形狀（變成同一層的多邊形）記起來。→ 幾個。"""
+        pg = self.pg
+        items = self.copyable(self._take_single())
+        if not items:
+            pg.app.status("先選 contact、矩形、多邊形或範本形狀（照片、flake 不能複製）", "warn")
+            return 0
+        clip = []
+        for k, oid in items:
+            if k == "array":
+                clip.append(("array", copy.deepcopy(pg.array(oid))))
+            elif k == "free":
+                clip.append(("free", copy.deepcopy(self._free(oid))))
+            else:
+                sh = self.tpl_items()[oid][0]
+                clip.append(("free", {"layer": [int(sh.layer), int(sh.datatype), sh.name or ""],
+                                      "pts": np.asarray(sh.pts, float).tolist(), "kind": "poly"}))
+        b = self.bbox(items)
+        pg.clip = {"items": clip, "ref": ((b[0] + b[2]) / 2, (b[1] + b[3]) / 2) if b else (0.0, 0.0)}
+        pg.app.status(f"複製了 {len(clip)} 個（Ctrl+V 貼在滑鼠的地方、Ctrl+D 原地複製一份）", "ok")
+        return len(clip)
+
+    def paste(self, at=None, offset=None):
+        """Ctrl+V：貼在 at（滑鼠的位置，對齊格點）；沒給就往右下偏一點。新的一起選著。→ 新的幾個。"""
+        from ..layout import electrodes as E
+        pg = self.pg
+        clip = getattr(pg, "clip", None)
+        if not clip or not clip["items"]:
+            pg.app.status("還沒有複製東西（先選了按 Ctrl+C）", "warn")
+            return 0
+        rx, ry = clip["ref"]
+        if offset is not None:
+            dx, dy = offset
+        elif at is not None:
+            ax, ay = pg.grid_xy(*at) if pg.grid() else at
+            dx, dy = ax - rx, ay - ry
+        else:
+            d = max(pg.grid() * 5, 5.0)
+            dx, dy = d, -d
+        pg.snapshot()
+        new = []
+        for k, data in clip["items"]:
+            o = copy.deepcopy(data)
+            if k == "array":
+                o["id"] = E.new_id("a")
+                o["cx"], o["cy"] = round(o["cx"] + dx, 4), round(o["cy"] + dy, 4)
+                pg.d["arrays"].append(o)
+                new.append(("array", o["id"]))
+            else:
+                o["id"] = E.new_id("e")
+                o["pts"] = geom.snap(np.asarray(o["pts"], float) + (dx, dy)).tolist()
+                if o.get("path"):
+                    o["path"]["pts"] = geom.snap(np.asarray(o["path"]["pts"], float) + (dx, dy)).tolist()
+                pg.d["free"].append(o)
+                new.append(("free", o["id"]))
+        self.items = new
+        pg.sel, pg.multi = None, []
+        pg.changed()
+        pg.fill_props()
+        pg.app.status(f"貼上 {len(new)} 個（新的選著，可以拖、方向鍵微調；Ctrl+Z 復原）", "ok")
+        return len(new)
+
+    def duplicate(self):
+        """Ctrl+D：原地複製一份（往右下偏一點，對齊格點）。"""
+        if not self.copy():
+            return 0
+        d = max(self.pg.grid() * 5, 5.0) if self.pg.grid() else 5.0
+        return self.paste(offset=(d, -d))
+
+    def select_all(self):
+        """Ctrl+A：看得到的 contact、自己畫的形狀、flake 全選（範本形狀用框選）。"""
+        pg = self.pg
+        flt = None
+        items = []
+        if pg.show.get("electrode", True):
+            items += [("array", a["id"]) for a in pg.d["arrays"]]
+            items += [("free", g["id"]) for g in pg.d["free"]]
+        if pg.show.get("flake", True):
+            items += [("flake", f["id"]) for f in pg.d["flakes"] if f.get("visible", True)]
+        self.items = [it for it in items if self._layer_ok(it, flt)]
+        pg.sel, pg.multi = None, []
+        pg.fill_props()
+        pg.canvas.redraw_soon()
+        pg.app.status(f"全選：{len(self.items)} 個（範本的 marker 要用框選）", "info")
+        return len(self.items)
+
+    def mirror_items(self, axis):
+        """左右翻（axis = "x"）/ 上下翻（"y"），繞選的東西的中心：contact（連引線）、自己畫的形狀、flake。
+        範本形狀、照片不翻（範本只記移動和旋轉；照片翻了對位就錯了）。"""
+        from ..layout import electrodes as E
+        from . import flake_shapes as FSH
+        pg = self.pg
+        items = [it for it in self._take_single() if it[0] in ("array", "free", "flake") and self.exists(it)]
+        skipped = len(self.items) - len(items)
+        if not items:
+            pg.app.status("選 contact、矩形、多邊形或 flake 才能翻（範本形狀、照片不能翻）", "warn")
+            return False
+        b = self.core_bbox(items)
+        c = (b[0] + b[2]) / 2 if axis == "x" else (b[1] + b[3]) / 2
+        pg.snapshot()
+        for k, oid in items:
+            if k == "array":
+                a = pg.array(oid)
+                remap = E.mirror_array(a, axis, c)
+                old = {kk: v for kk, v in pg.d["leads"].items() if kk.rsplit(":", 1)[0] == oid}
+                for kk in old:
+                    pg.d["leads"].pop(kk)
+                for kk, ld in old.items():
+                    i = int(kk.rsplit(":", 1)[1])
+                    if ld.get("pts"):
+                        ld["pts"] = FSH.mirror_pts(ld["pts"], axis, c)[::-1].round(3).tolist()   # 引線的順序不能反
+                    pg.d["leads"][f"{oid}:{remap.get(i, i)}"] = ld
+            elif k == "free":
+                g = self._free(oid)
+                g["pts"] = geom.snap(FSH.mirror_pts(g["pts"], axis, c)).tolist()
+                if g.get("path"):
+                    g["path"]["pts"] = geom.snap(FSH.mirror_pts(g["path"]["pts"], axis, c)[::-1]).tolist()
+            else:
+                f = pg.flake(oid)
+                f["pts"] = geom.snap(FSH.mirror_pts(f["pts"], axis, c)).tolist()
+        pg._fill_array_fields()
+        pg.changed()
+        pg.fill_props()
+        pg.app.status(f"{'左右' if axis == 'x' else '上下'}翻了 {len(items)} 個" +
+                      (f"（{skipped} 個範本形狀 / 照片不能翻，沒動）" if skipped else "") + "（Ctrl+Z 復原）", "ok")
+        return True
+
     # ------------------------------------------------------------------ 吸附
     def snap(self, x, y, tol_px=12):
         """吸附到附近的頂點、小形狀的中心（選的東西優先，再來 flake、範本）→ (x, y, 有沒有吸到)。"""
@@ -734,7 +883,11 @@ class GroupSelect:
             if dd[k] <= tol2:
                 return float(c[k, 0]), float(c[k, 1]), True
         sx, sy = pg._snap_design(x, y)
-        return sx, sy, (abs(sx - x) > 1e-12 or abs(sy - y) > 1e-12)
+        hit = abs(sx - x) > 1e-12 or abs(sy - y) > 1e-12
+        if not hit and getattr(pg, "grid", None) and pg.grid():      # v0.37：沒有吸到東西 → 對齊格點
+            gx, gy = pg.grid_xy(x, y)
+            return gx, gy, True
+        return sx, sy, hit
 
     # ------------------------------------------------------------------ 移到座標
     def targets(self):
@@ -834,6 +987,9 @@ class GroupSelect:
         m.add_command(label="⌖ 移到座標…（基準點 = 這裡）", command=lambda: self._menu_base(x, y, False))
         m.add_command(label="⌖ 移到座標…（基準點 = 選取的中心）", command=lambda: self._menu_base(x, y, True))
         m.add_command(label="⟲ 旋轉…", command=self.start_rotate)
+        m.add_command(label="⇋ 左右翻", command=lambda: self.mirror_items("x"))
+        m.add_command(label="⇅ 上下翻", command=lambda: self.mirror_items("y"))
+        m.add_command(label="⧉ 複製一份（Ctrl+D）", command=self.duplicate)
         if self.copyable() or self.targets():
             m.add_command(label="⊞ 複製成陣列…", command=self.start_array)
         m.add_separator()
@@ -898,7 +1054,7 @@ class GroupSelect:
     def pivot_of(self, kind):
         """旋轉的原點：ll = 第一張選的照片的左下角；center = 選的東西的中心。"""
         if kind == "center":
-            b = self.bbox()
+            b = self.core_bbox()
             return None if b is None else ((b[0] + b[2]) / 2, (b[1] + b[3]) / 2)
         phs = [oid for k, oid in self.items if k == "photo"]
         fr = self.photo_frame(phs[0]) if phs else None
@@ -1005,6 +1161,11 @@ class GroupSelect:
         r.pack(fill="x", pady=(4, 0))
         r.add(ttk.Button(r, text="⌖ 移到座標", style=f"{KEY}.Accent.TButton", command=self.start_move_to))
         r.add(ttk.Button(r, text="⟲ 旋轉…", style=f"{KEY}.Small.TButton", command=self.start_rotate))
+        if any(k in ("array", "free", "flake") for k, _ in self.items):
+            r.add(ttk.Button(r, text="⇋ 左右翻", style=f"{KEY}.Small.TButton", command=lambda: self.mirror_items("x")))
+            r.add(ttk.Button(r, text="⇅ 上下翻", style=f"{KEY}.Small.TButton", command=lambda: self.mirror_items("y")))
+        if self.copyable():
+            r.add(ttk.Button(r, text="⧉ 複製一份", style=f"{KEY}.Small.TButton", command=self.duplicate))
         if self.copyable():
             r.add(ttk.Button(r, text="⊞ 複製成陣列…", style=f"{KEY}.Small.TButton", command=self.start_array))
         if n_adj:
@@ -1013,8 +1174,8 @@ class GroupSelect:
             r.add(ttk.Button(r, text="↺ 範本回原位", style=f"{KEY}.Small.TButton", command=self.reset_tpl))
         r.add(ttk.Button(r, text="取消選取", style=f"{KEY}.Small.TButton",
                          command=lambda: (self.clear(), pg.fill_props())))
-        pg._hint(host, "拖曳任何一個 = 整組一起動；方向鍵微調（Shift = 0.1 µm）；右鍵 = 移到座標；"
-                       "Delete 刪（範本的形狀、照片不能刪）；Esc 取消選取")
+        pg._hint(host, "拖曳任何一個 = 整組一起動；方向鍵微調（Shift = 0.1 µm）；右鍵 = 移到座標；Ctrl+C / Ctrl+V / Ctrl+D "
+                       "複製、貼上、原地複製一份；Delete 刪（範本的形狀、照片不能刪）；Esc 取消選取")
 
 
 class _Dialog(tk.Toplevel):

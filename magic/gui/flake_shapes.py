@@ -81,6 +81,50 @@ def parse_coords(text):
     return out
 
 
+def snap_grid(x, y, grid):
+    """格點吸附（grid ≤ 0 = 關）。"""
+    if not grid or grid <= 0:
+        return float(x), float(y)
+    return round(round(x / grid) * grid, 6), round(round(y / grid) * grid, 6)
+
+
+def ortho(p0, p, step=45.0):
+    """從 p0 到 p：鎖在最近的 step 度方向（Shift：水平 / 垂直 / 45°），長度用投影。"""
+    dx, dy = float(p[0]) - float(p0[0]), float(p[1]) - float(p0[1])
+    if abs(dx) < 1e-12 and abs(dy) < 1e-12:
+        return float(p[0]), float(p[1])
+    a = math.radians(round(math.degrees(math.atan2(dy, dx)) / step) * step)
+    L = dx * math.cos(a) + dy * math.sin(a)
+    return float(p0[0]) + L * math.cos(a), float(p0[1]) + L * math.sin(a)
+
+
+def mirror_pts(pts, axis, c):
+    """左右翻（axis = "x"：繞 x = c 的直線）或上下翻（"y"：繞 y = c）；點的順序反過來（多邊形方向不變）。"""
+    p = np.asarray(pts, float).reshape(-1, 2).copy()
+    if axis == "x":
+        p[:, 0] = 2 * float(c) - p[:, 0]
+    else:
+        p[:, 1] = 2 * float(c) - p[:, 1]
+    return p[::-1]
+
+
+def ellipse_pts(cx, cy, rx, ry=None, n=64, deg=0.0):
+    """圓 / 橢圓（多邊形近似，n 邊；ry 沒給 = 圓）。"""
+    ry = rx if ry is None else ry
+    n = max(8, int(n))
+    t = np.linspace(0, 2 * math.pi, n, endpoint=False)
+    p = np.c_[rx * np.cos(t), ry * np.sin(t)]
+    return geom.rotate(p, deg) + np.array([cx, cy], float)
+
+
+def path_polygon(pts, w):
+    """路徑（中心線 + 寬度，像 KLayout 的 Path）→ 封閉的多邊形（轉角斜接）。"""
+    p = geom.dedupe(np.asarray(pts, float).reshape(-1, 2))
+    if len(p) < 2 or w <= 0:
+        return np.zeros((0, 2))
+    return geom.offset_polyline(p, [float(w)] * len(p))
+
+
 # ---------------------------------------------------------------------------- 畫矩形的工具
 class RectTool:
     def __init__(self, page):
@@ -159,7 +203,7 @@ class RectTool:
 
 
 # ---------------------------------------------------------------------------- 右邊：每個點的座標
-def vertex_editor(page, host, get_pts, on_apply, title="每個點的座標（µm）", kind="free", oid=None):
+def vertex_editor(page, host, get_pts, on_apply, title="每個點的座標（µm）", kind="free", oid=None, min_n=3):
     """點的表格：#i、x、y 都可以打；Enter / 離開欄位 = 套用。「＋ 在後面加一點」「－ 刪這一點」照目前游標所在的那一列。
     get_pts() → 現在的點（東西不在了 = None）；on_apply(新的點) → 寫回去（呼叫的人負責 snapshot / changed）。
     點太多（> MAX_ROWS）只顯示說明。"""
@@ -222,8 +266,12 @@ def vertex_editor(page, host, get_pts, on_apply, title="每個點的座標（µm
         if cur is None:
             return
         i = min(state["cur"], len(cur) - 1)
-        a, b = np.asarray(cur[i]), np.asarray(cur[(i + 1) % len(cur)])
-        cur.insert(i + 1, tuple((a + b) / 2))
+        if min_n == 2 and i == len(cur) - 1:             # 路徑的最後一點：往外延長一段
+            a, b = np.asarray(cur[i - 1]), np.asarray(cur[i])
+            cur.append(tuple(b + (b - a) * 0.5))
+        else:
+            a, b = np.asarray(cur[i]), np.asarray(cur[(i + 1) % len(cur)])
+            cur.insert(i + 1, tuple((a + b) / 2))
         page._vx_hl = (kind, oid, i + 1)
         on_apply(cur)
 
@@ -231,8 +279,8 @@ def vertex_editor(page, host, get_pts, on_apply, title="每個點的座標（µm
         cur = read()
         if cur is None:
             return
-        if len(cur) <= 3:
-            page.app.status("至少要留 3 個點", "warn")
+        if len(cur) <= min_n:
+            page.app.status(f"至少要留 {min_n} 個點", "warn")
             return
         i = min(state["cur"], len(cur) - 1)
         del cur[i]
@@ -302,12 +350,12 @@ class LayerAskDialog(tk.Toplevel):
         bot = tk.Frame(self, bg=T.CARD)
         bot.pack(side="bottom", fill="x", pady=(8, 0))
         br = WrapRow(bot, bg=T.CARD, padx=4)
-        br.pack(side="right")
+        br.pack(side="bottom", anchor="e")
         self.ok_btn = br.add(ttk.Button(br, text="✓ 放這一層", style=f"{KEY}.Accent.TButton", command=self.ok))
         br.add(ttk.Button(br, text="取消（不要新增）", style=f"{KEY}.Ghost.TButton", command=self.cancel))
         self.remember = tk.BooleanVar(value=False)
-        ttk.Checkbutton(bot, text="之後新增都用這一層", variable=self.remember,
-                        style=f"{KEY}.TCheckbutton").pack(side="left")
+        ttk.Checkbutton(bot, text="之後新增都用這一層", variable=self.remember,          # 自己一列（小視窗時不會被按鈕擠掉）
+                        style=f"{KEY}.TCheckbutton").pack(side="top", anchor="w", pady=(0, 4))
         fit_label(tk.Label(self, text=f"這個{what}要放在哪一層？", bg=T.CARD, fg=a["text"], font=T.font(11, "bold"),
                            anchor="w", justify="left"), 6).pack(fill="x")
         fit_label(tk.Label(self, text="（工具列的「新增到」先選好圖層，以後就不會問）", bg=T.CARD, fg=T.FAINT, font=T.font(8),
@@ -382,7 +430,8 @@ class LayerAskDialog(tk.Toplevel):
 class ShapeDialog(tk.Toplevel):
     """⌨ 打座標加形狀：矩形（兩個角 / 中心、寬高、角度）或多邊形（貼上座標）；放哪一層（一定要選）；預覽；加上去。"""
 
-    KINDS = (("corners", "矩形：兩個角"), ("center", "矩形：中心、寬高、角度"), ("poly", "多邊形：貼上座標"))
+    KINDS = (("corners", "矩形：兩個角"), ("center", "矩形：中心、寬高、角度"), ("ellipse", "圓 / 橢圓：中心、半徑"),
+             ("poly", "多邊形：貼上座標"))
 
     def __init__(self, page):
         super().__init__(page.app.root)
@@ -427,6 +476,10 @@ class ShapeDialog(tk.Toplevel):
         f2 = tk.Frame(body, bg=T.CARD)
         for r, (k, lab) in enumerate((("cx", "中心 x"), ("cy", "中心 y"), ("w", "寬"), ("h", "高"), ("ang", "角度 °"))):
             self._row(f2, r, k, lab, st.get(k, "0" if k == "ang" else ""))
+        f4 = tk.Frame(body, bg=T.CARD)
+        for r, (k, lab) in enumerate((("ex", "中心 x"), ("ey", "中心 y"), ("rx", "半徑 x"), ("ry", "半徑 y（空白 = 圓）"),
+                                      ("en", "幾邊"), ("ea", "角度 °"))):
+            self._row(f4, r, k, lab, st.get(k, {"en": "64", "ea": "0"}.get(k, "")))
         f3 = tk.Frame(body, bg=T.CARD)
         fit_label(tk.Label(f3, text="一行一個點：x, y（µm；Tab、空白、分號分開都可以，可以從 Excel 複製兩欄貼上；有標題列沒關係）",
                            bg=T.CARD, fg=T.MUTED, font=T.font(8), anchor="w", justify="left"), 6).pack(fill="x")
@@ -434,7 +487,7 @@ class ShapeDialog(tk.Toplevel):
         self.text.pack(fill="both", expand=True, pady=(2, 0))
         self.text.insert("1.0", st.get("poly", ""))
         self.text.bind("<<Modified>>", self._text_changed)
-        self.forms = {"corners": f1, "center": f2, "poly": f3}
+        self.forms = {"corners": f1, "center": f2, "ellipse": f4, "poly": f3}
         self.info = fit_label(tk.Label(body, text="", bg=T.CARD, fg=T.TEXT, font=T.font(9), anchor="w",
                                        justify="left"), 6)
         self.info.pack(side="bottom", fill="x", pady=(6, 0))
@@ -448,8 +501,8 @@ class ShapeDialog(tk.Toplevel):
         tk.Label(f, text=lab, bg=T.CARD, fg=T.TEXT, font=T.font(10)).grid(row=r, column=0, sticky="w", pady=1)
         self.vars[k] = tk.StringVar(value=str(val))
         ttk.Entry(f, textvariable=self.vars[k], width=12).grid(row=r, column=1, sticky="we", padx=(8, 4))
-        tk.Label(f, text="µm" if k != "ang" else "°（逆時針）", bg=T.CARD, fg=T.MUTED, font=T.font(9)).grid(
-            row=r, column=2, sticky="w")
+        unit = {"ang": "°（逆時針）", "ea": "°（逆時針）", "en": "邊"}.get(k, "µm")
+        tk.Label(f, text=unit, bg=T.CARD, fg=T.MUTED, font=T.font(9)).grid(row=r, column=2, sticky="w")
         f.columnconfigure(1, weight=1)
 
     def _text_changed(self, _e=None):
@@ -485,6 +538,12 @@ class ShapeDialog(tk.Toplevel):
             if None in v or v[2] <= 0 or v[3] <= 0:
                 return None
             return geom.rect(*v)
+        if k == "ellipse":
+            ex, ey, rx, en, ea = (self._num(x) for x in ("ex", "ey", "rx", "en", "ea"))
+            ry = self._num("ry") if str(self.vars["ry"].get()).strip() else rx
+            if None in (ex, ey, rx, ry) or rx <= 0 or ry <= 0:
+                return None
+            return ellipse_pts(ex, ey, rx, ry, int(en or 64), ea or 0.0)
         pts = parse_coords(self.text.get("1.0", "end"))
         if len(pts) < 3 or abs(geom.area(np.asarray(pts, float))) < 1e-9:
             return None
@@ -520,10 +579,10 @@ class ShapeDialog(tk.Toplevel):
         st["kind"] = self.kind.get()
         st["poly"] = self.text.get("1.0", "end").strip()
         self.pg.st["shape_dlg"] = st
-        g = self.pg.add_shape(pts, kind="rect" if self.kind.get() != "poly" else "poly", layer=ly, ask=False,
-                              what="形狀")
-        self.pg.app.status(f"加了一個{'矩形' if self.kind.get() != 'poly' else '多邊形'}（{ly[0]}/{ly[1]}）：右邊可以改每個點；"
-                           "這個視窗可以繼續加", "ok")
+        k = self.kind.get()
+        g = self.pg.add_shape(pts, kind="rect" if k in ("corners", "center") else "poly", layer=ly, ask=False, what="形狀")
+        nm = {"corners": "矩形", "center": "矩形", "ellipse": "圓 / 橢圓"}.get(k, "多邊形")
+        self.pg.app.status(f"加了一個{nm}（{ly[0]}/{ly[1]}）：右邊可以改每個點；這個視窗可以繼續加", "ok")
         return g
 
     def close(self):

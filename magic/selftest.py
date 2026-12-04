@@ -7595,6 +7595,116 @@ def _gui_v0370_flake(app, root, pump, pg):
     assert g3["kind"] == "rect" and abs(FSH.rect_params(g3["pts"])[4] - 30) < 0.01
     dlg.close()
     assert pg._shape_ghost is None
+    # ---- 像 KLayout：格點、路徑、圓、複製貼上、翻轉、每一層顯示 / 隱藏、雙擊 = 畫在這一層
+    pg.set_grid(0.5)
+    assert pg.grid() == 0.5 and pg.grid_var.get() == "0.5"
+    cv.redraw()
+    a0, a1 = (p0[0] + 0.23, p0[1] - 60.37), (p0[0] + 7.61, p0[1] - 55.12)
+    pg.start_mode("rect")
+    draw_rect(a0, a1)
+    gr = pg.d["free"][-1]
+    assert all(abs(v * 2 - round(v * 2)) < 1e-6 for q in gr["pts"] for v in q), f"格點 0.5：角要對齊格點 {gr['pts']}"
+    pg.cancel_mode()
+    # 路徑：三個轉折點（Shift 鎖 45°），寬 2 µm；之後改寬度、改轉折點
+    pg.path_w_var.set("2")
+    pg.start_mode("path")
+    assert pg.mode == "path" and "路徑" in pg.mode_lab.cget("text")
+    c0 = (p0[0], p0[1] - 80.0)
+    for q, st_ in ((c0, 0), ((c0[0] + 20.2, c0[1] + 1.3), 1), ((c0[0] + 20.0, c0[1] + 15.0), 1)):
+        pg._click(_FlakeEv(*cv.w2s(*q), state=st_), *q)
+    pg.finish_path()
+    gp = pg.d["free"][-1]
+    assert gp["kind"] == "path" and gp["path"]["w"] == 2.0 and len(gp["path"]["pts"]) == 3, gp.get("path")
+    cl = np.asarray(gp["path"]["pts"])
+    assert abs(cl[1][1] - cl[0][1]) < 1e-6, f"Shift：第一段要是水平的 {cl.tolist()}"
+    assert abs(cl[2][0] - cl[1][0]) < 1e-6, f"Shift：第二段要是垂直的 {cl.tolist()}"
+    pg.cancel_mode()
+    pg.sel, pg.gs.items = ("free", gp["id"]), []
+    pg.fill_props()
+    _upd(root)
+    assert pg._path_w.get() == "2" and pg._vx_ed and len(pg._vx_ed["rows"]) == 3
+    _LAYOUT_EXTRA.extend(_layout_audit(pg.prop_host, "Flake 路徑的屬性欄"))
+    pg._path_w.set("3")
+    pg._path_set_w()
+    pump(lambda: False, 0.1)
+    gp = next(x for x in pg.d["free"] if x["id"] == gp["id"])
+    bb = geom.bbox(gp["pts"])
+    assert gp["path"]["w"] == 3.0 and abs((bb[3] - bb[1]) - (15.0 + 1.5)) < 0.05, (gp["path"]["w"], bb)   # 頭尾是平的
+    # 拖整條：中心線跟著動
+    clx = gp["path"]["pts"][0][0]
+    pg.nudge(1, 0, 1.0)
+    gp = next(x for x in pg.d["free"] if x["id"] == gp["id"])
+    assert abs(gp["path"]["pts"][0][0] - clx - 1.0) < 1e-6, "移動路徑時中心線要一起動"
+    # 複製、貼上、原地複製一份
+    pg.sel, pg.gs.items = None, [("free", gp["id"]), ("free", gr["id"])]
+    n0 = len(pg.d["free"])
+    assert pg.gs.copy() == 2
+    assert pg.gs.paste(at=(p0[0] + 40.0, p0[1] - 70.0)) == 2 and len(pg.d["free"]) == n0 + 2
+    assert len(pg.gs.items) == 2 and all(k_ == "free" for k_, _ in pg.gs.items)
+    assert pg.gs.duplicate() == 2 and len(pg.d["free"]) == n0 + 4
+    pg.undo()
+    pg.undo()
+    assert len(pg.d["free"]) == n0
+    # 翻轉：contact 陣列左右翻、矩形上下翻
+    a = pg.d["arrays"][0]
+    import copy as _cp
+    from .layout import electrodes as E
+    polys = [E.contact_poly(a, i) for i in range(a["n"])]
+    pg.sel, pg.gs.items = ("array", a["id"]), []
+    pg.fill_props()
+    assert pg.gs.mirror_items("x")
+    b0 = geom.bbox(np.vstack(polys))
+    c_ = (b0[0] + b0[2]) / 2
+    a2 = pg.array(a["id"])
+    got = np.vstack([E.contact_poly(a2, i) for i in range(a2["n"])])
+    want = np.vstack(polys).copy()
+    want[:, 0] = 2 * c_ - want[:, 0]
+    assert np.allclose(np.sort(got, axis=0), np.sort(want, axis=0), atol=3e-3), "左右翻：contact 的位置不對"
+    assert "⇋ 左右翻" in _btn_labels(pg.prop_host) and "⧉ 複製一份" in _btn_labels(pg.prop_host)
+    pg.undo()
+    pg.sel, pg.gs.items = None, [("free", gr["id"])]
+    ys = [q[1] for q in next(x for x in pg.d["free"] if x["id"] == gr["id"])["pts"]]
+    assert pg.gs.mirror_items("y")
+    ys2 = [q[1] for q in next(x for x in pg.d["free"] if x["id"] == gr["id"])["pts"]]
+    assert abs(min(ys2) - min(ys)) < 1e-6 and abs(max(ys2) - max(ys)) < 1e-6, "上下翻：繞自己的中心（範圍不變）"
+    pg.undo()
+    # 圓 / 橢圓
+    dlg = pg.open_shape_dialog()
+    dlg.kind.set("ellipse")
+    dlg._kind_changed()
+    for k_, v_ in (("ex", p0[0] + 60), ("ey", p0[1] - 60), ("rx", 5), ("ry", ""), ("en", 48), ("ea", 0)):
+        dlg.vars[k_].set(str(v_))
+    ge = dlg.add()
+    assert len(ge["pts"]) == 48 and abs(abs(geom.area(ge["pts"])) - np.pi * 25) < 0.5, abs(geom.area(ge["pts"]))
+    dlg.close()
+    # 每一層顯示 / 隱藏：點「顯示」那一欄
+    iid = f"{int(gr['layer'][0])}/{int(gr['layer'][1])}"
+    t = pg.layer_tree
+    assert t.set(iid, "vis") == "✓"
+    assert pg.toggle_layer(iid) is False and pg.layer_hidden(*gr["layer"][:2]) and t.set(iid, "vis") == "—"
+    pg.gs.items = []
+    gb = geom.bbox(gr["pts"])
+    mid = ((gb[0] + gb[2]) / 2, (gb[1] + gb[3]) / 2)
+    assert pg._hit_object(*mid) is None, "藏起來的圖層點不到"
+    cv.redraw()
+    assert pg.toggle_layer(iid) is True and not pg.layer_hidden(*gr["layer"][:2])
+    assert pg._hit_object(*mid) == ("free", gr["id"])
+    # 雙擊一層 = 之後畫的都放這一層（✎）；框選的圖層不變
+    pg.clear_layer_filter()
+    pg.set_new_layer(None)
+    t.see(iid)
+    _upd(root)
+    bb_ = t.bbox(iid, "#3")
+    assert bb_, "圖層表要看得到那一層"
+
+    class _TE:
+        def __init__(s_, x, y):
+            s_.x, s_.y = x, y
+    pg._layer_tree_press(_TE(bb_[0] + 3, bb_[1] + 3))
+    pg._layer_tree_double(_TE(bb_[0] + 3, bb_[1] + 3))
+    assert pg.new_layer()[:2] == [int(v) for v in iid.split("/")] and t.set(iid, "name").startswith("✎")
+    assert not t.selection() and pg.gs.layer_filter() is None, "雙擊只是選畫在哪一層，不要變成框選的圖層"
+    pg.set_grid(0)
     # flake 的點也有表格（點太多的只寫說明）
     f = next(x for x in pg.d["flakes"] if x.get("role") == "target")
     pg.sel = ("flake", f["id"])

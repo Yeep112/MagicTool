@@ -202,6 +202,33 @@ def explode(a):
     return out
 
 
+def mirror_array(a, axis, c):
+    """左右翻（axis = "x"：繞 x = c）/ 上下翻（"y"：繞 y = c）一組 contact（原地改）。→ 第 i 條變成第幾條（引線要跟著改編號）。
+    鏡像後陣列的方向：左右翻 = −角度、上下翻 = 180° − 角度；等寬等距的照順序反過來排，不是的把位置變號。"""
+    n = a["n"]
+    if axis == "x":
+        a["cx"] = round(2 * float(c) - float(a["cx"]), 4)
+        a["angle"] = round((-float(a["angle"])) % 360.0, 4)
+    else:
+        a["cy"] = round(2 * float(c) - float(a["cy"]), 4)
+        a["angle"] = round((180.0 - float(a["angle"])) % 360.0, 4)
+    t = [-v for v in tilts(a)]
+    if a.get("uniform", True):
+        order = list(range(n))[::-1]                      # 新的第 k 條 = 原本的第 n-1-k 條
+        a["lengths"] = [lengths(a)[i] for i in order]
+        if a.get("widths"):
+            a["widths"] = [a["widths"][i] for i in order]
+        if a.get("names"):
+            a["names"] = [a["names"][i] for i in order]
+        t = [t[i] for i in order]
+        remap = {i: n - 1 - i for i in range(n)}
+    else:
+        a["offsets"] = [-float(v) for v in offsets(a)]
+        remap = {i: i for i in range(n)}
+    a["tilts"] = t if any(abs(v) > 1e-12 for v in t) else []
+    return remap
+
+
 def array_bbox(a):
     return geom.bbox_union([geom.bbox(p) for p in contact_polys(a)])
 

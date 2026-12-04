@@ -117,6 +117,9 @@ class FlakePage:
         self._vx_hl = None            # 右邊點的表格正在改的那一點：(種類, id, 第幾點)
         self._shape_ghost = None      # 打座標加形狀的預覽
         self._shape_dlg = None
+        self.path_pts = []            # 畫到一半的路徑（中心線）
+        self.clip = None              # Ctrl+C 複製的東西
+        self._last_xy = None          # 滑鼠最後在畫布上的位置（Ctrl+V 貼在這裡）
         self.step = 0
         self.dirty = False
         self._route_job = None
@@ -657,6 +660,8 @@ class FlakePage:
                compact="▭")
         tb.add(ttk.Button(tb, text="⬠ 多邊形", style=f"{KEY}.Small.TButton",
                           command=lambda: self.start_mode("poly", "free")), compact="⬠")
+        tb.add(ttk.Button(tb, text="〰 路徑", style=f"{KEY}.Small.TButton", command=lambda: self.start_mode("path")),
+               compact="〰")
         tb.add(ttk.Button(tb, text="⌨ 打座標…", style=f"{KEY}.Small.TButton", command=self.open_shape_dialog),
                compact="⌨")
         nl = tk.Frame(tb, bg=T.SUBTLE)
@@ -666,6 +671,19 @@ class FlakePage:
         self.new_layer_cb.pack(side="left", padx=(4, 0))
         self.new_layer_cb.bind("<<ComboboxSelected>>", lambda e: self._new_layer_picked())
         tb.add(nl)
+        gc = tk.Frame(tb, bg=T.SUBTLE)                    # 格點、路徑寬
+        tk.Label(gc, text="格點", bg=T.SUBTLE, fg=T.TEXT, font=T.font(9)).pack(side="left")
+        self.grid_var = tk.StringVar(value="關" if not self.grid() else f"{self.grid():g}")
+        gcb = ttk.Combobox(gc, textvariable=self.grid_var, values=["關", "0.01", "0.1", "0.5", "1", "5", "10"], width=5)
+        gcb.pack(side="left", padx=(4, 2))
+        self.grid_cb = gcb
+        gcb.bind("<<ComboboxSelected>>", lambda e: self._grid_picked())
+        gcb.bind("<Return>", lambda e: self._grid_picked())
+        tk.Label(gc, text="µm　路徑寬", bg=T.SUBTLE, fg=T.TEXT, font=T.font(9)).pack(side="left")
+        self.path_w_var = tk.StringVar(value=f"{float(self.st.get('path_w') or 2.0):g}")
+        ttk.Entry(gc, textvariable=self.path_w_var, width=5).pack(side="left", padx=(4, 2))
+        tk.Label(gc, text="µm", bg=T.SUBTLE, fg=T.TEXT, font=T.font(9)).pack(side="left")
+        tb.add(gc)
         self.vis_vars = {}
         for k, t in (("photo", "照片"), ("template", "範本"), ("flake", "flake"), ("electrode", "電極"), ("fill", "填色")):
             v = tk.BooleanVar(value=self.show[k])
@@ -684,12 +702,17 @@ class FlakePage:
         self.mode_lab.pack(side="left", fill="x", expand=True)
         cv = self.canvas.cv
         cv.bind("<Escape>", lambda e: self._escape())
-        cv.bind("<Return>", lambda e: self.finish_poly())
+        cv.bind("<Return>", lambda e: self.finish_path() if self.mode == "path" else self.finish_poly())
         cv.bind("<BackSpace>", lambda e: self._backspace())
         cv.bind("<Delete>", lambda e: self.delete_selected())
         for mod in (("Control", "Command") if sys.platform == "darwin" else ("Control",)):
             cv.bind(f"<{mod}-z>", lambda e: (self.undo(), "break")[1])     # break：不要再被整個視窗的 Ctrl+Z 做一次
             cv.bind(f"<{mod}-y>", lambda e: (self.redo(), "break")[1])
+        for mod in (("Control", "Command") if sys.platform == "darwin" else ("Control",)):     # v0.37：像 KLayout
+            cv.bind(f"<{mod}-c>", lambda e: (self.gs.copy(), "break")[1])
+            cv.bind(f"<{mod}-v>", lambda e: (self.gs.paste(at=self._last_xy), "break")[1])
+            cv.bind(f"<{mod}-d>", lambda e: (self.gs.duplicate(), "break")[1])
+            cv.bind(f"<{mod}-a>", lambda e: (self.gs.select_all(), "break")[1])
         for k, (dx, dy) in (("Left", (-1, 0)), ("Right", (1, 0)), ("Up", (0, 1)), ("Down", (0, -1))):
             cv.bind(f"<{k}>", lambda e, dx=dx, dy=dy: self.nudge(dx, dy, 1.0))
             cv.bind(f"<Shift-{k}>", lambda e, dx=dx, dy=dy: self.nudge(dx, dy, 0.1))
@@ -706,13 +729,16 @@ class FlakePage:
         row2.pack(fill="x")
         lf = tk.Frame(p, bg=T.CARD)
         lf.pack(fill="x")
-        self.layer_tree = ttk.Treeview(lf, columns=("ly", "name", "n"), show="headings", height=6,
+        self.layer_tree = ttk.Treeview(lf, columns=("vis", "ly", "name", "n"), show="headings", height=6,
                                        style=f"{KEY}.Treeview", selectmode="extended")
-        for c, t, w in (("ly", "編號", 50), ("name", "名稱", 90), ("n", "數量", 44)):
+        for c, t, w in (("vis", "顯示", 40), ("ly", "編號", 50), ("name", "名稱", 90), ("n", "數量", 44)):
             self.layer_tree.heading(c, text=t)
-            self.layer_tree.column(c, width=T.px(w), anchor="w", stretch=c == "name")
+            self.layer_tree.column(c, width=T.px(w), anchor="center" if c == "vis" else "w", stretch=c == "name")
         self.layer_tree.pack(fill="x")
         self.layer_tree.bind("<<TreeviewSelect>>", lambda e: self._layer_filter_changed())
+        # v0.37（像 KLayout）：點「顯示」那一欄 = 這一層顯示 / 隱藏；雙擊一層 = 之後畫的都放這一層（✎）
+        self.layer_tree.bind("<ButtonPress-1>", self._layer_tree_press)
+        self.layer_tree.bind("<Double-1>", self._layer_tree_double)
         lb = ttk.Button(p, text="▤ 編輯圖層表…", style=f"{KEY}.Small.TButton", command=self.open_layers)
         lb.pack(anchor="w", pady=(4, 0))
         self._layer_btn = lb
@@ -1828,16 +1854,124 @@ class FlakePage:
         for s in self._all_shapes():
             k = (s.layer, s.datatype)
             counts[k] = counts.get(k, 0) + 1
+        hid = self.hidden_layers()
+        draw = self.new_layer()
         for e in self.layers.entries:
             k = (int(e["layer"]), int(e["datatype"]))
             iid = f"{k[0]}/{k[1]}"
-            t.insert("", "end", iid=iid, values=(iid, e.get("name", "") or ROLES.get(e.get("role"), ""), counts.get(k, 0)),
-                     tags=(iid,))
+            nm = e.get("name", "") or ROLES.get(e.get("role"), "")
+            if draw and list(k) == draw[:2]:
+                nm = "✎ " + nm
+            t.insert("", "end", iid=iid, values=("—" if k in hid else "✓", iid, nm, counts.get(k, 0)), tags=(iid,))
             t.tag_configure(iid, foreground=e.get("color", T.TEXT))
         keep = [i for i in keep if t.exists(i)]
         if keep and set(t.selection()) != set(keep):
             t.selection_set(keep)
         self._fill_new_layer_cb()
+
+    # ---- v0.37：每一層顯示 / 隱藏、雙擊 = 畫在這一層、格點
+    def hidden_layers(self):
+        out = set()
+        for k in self.st.get("hidden_layers") or []:
+            try:
+                a, b = str(k).split("/")
+                out.add((int(a), int(b)))
+            except ValueError:
+                pass
+        return out
+
+    def layer_hidden(self, ly, dt):
+        return (int(ly), int(dt)) in self.hidden_layers()
+
+    def toggle_layer(self, iid, show=None):
+        """這一層顯示 / 隱藏（只是畫面上，匯出照樣有）。→ 現在看不看得到。"""
+        hid = {f"{a}/{b}" for a, b in self.hidden_layers()}
+        vis = iid in hid if show is None else bool(show)
+        if vis:
+            hid.discard(iid)
+        else:
+            hid.add(iid)
+        self.st["hidden_layers"] = sorted(hid)
+        self.gs._tm = (None, {})
+        if not vis:                                     # 藏起來的那一層：選著的東西拿掉
+            self.gs.items = [it for it in self.gs.items if self.gs.layer_of(it) is None or
+                             f"{self.gs.layer_of(it)[0]}/{self.gs.layer_of(it)[1]}" != iid]
+        self._fill_layer_tree()
+        self.canvas.redraw_soon()
+        self.app.status(f"{iid} {'顯示' if vis else '隱藏'}（只影響畫面，匯出還是有）", "info")
+        return vis
+
+    def _layer_tree_press(self, e):
+        t = self.layer_tree
+        self._lt_prev = tuple(t.selection())
+        row = t.identify_row(e.y)
+        if row and t.identify_column(e.x) == "#1":
+            self.toggle_layer(row)
+            return "break"                                 # 點眼睛那一欄不要改到框選的圖層
+        return None
+
+    def _layer_tree_double(self, e):
+        t = self.layer_tree
+        row = t.identify_row(e.y)
+        if not row or t.identify_column(e.x) == "#1":
+            return "break"
+        a, b = (int(v) for v in row.split("/"))
+        self.set_new_layer([a, b])
+        prev = [i for i in getattr(self, "_lt_prev", ()) if t.exists(i)]
+        if prev:
+            t.selection_set(prev)                          # 雙擊只是選「畫在哪一層」：框選的圖層照舊
+        elif t.selection():
+            t.selection_remove(*t.selection())
+        self._layer_filter_changed()
+        ly = self.new_layer()
+        self.app.status(f"之後畫的矩形、多邊形、路徑、contact 都放在 {ly[0]}/{ly[1]} {ly[2]}（✎）".strip(), "ok")
+        return "break"
+
+    def grid(self):
+        try:
+            return max(0.0, float(self.st.get("grid") or 0.0))
+        except (TypeError, ValueError):
+            return 0.0
+
+    def set_grid(self, g):
+        self.st["grid"] = float(g or 0.0)
+        v = getattr(self, "grid_var", None)
+        if v is not None:
+            txt = "關" if not self.grid() else f"{self.grid():g}"
+            if v.get() != txt:
+                v.set(txt)
+        self.canvas.redraw_soon()
+
+    def _grid_picked(self):
+        t = self.grid_var.get()
+        try:
+            g = 0.0 if t == "關" else float(t)
+        except ValueError:
+            g = 0.0
+        self.set_grid(g)
+        self.app.status(f"格點 {g:g} µm：畫的點、拖曳的距離都對齊格點" if g else "格點關掉", "info")
+
+    def grid_xy(self, x, y):
+        return FS.snap_grid(x, y, self.grid())
+
+    def _draw_grid(self, cv, vb):
+        g = self.grid()
+        if not g:
+            return
+        step = next((g * m for m in (1, 5, 10, 50, 100, 500, 1000, 5000, 10000, 50000, 100000) if g * m * cv.s >= 10),
+                    None)                                  # 太密：每 5 / 10 / 50… 格畫一個點
+        if step is None:
+            return
+        x0, y0, x1, y1 = vb
+        i0, i1 = math.floor(x0 / step), math.ceil(x1 / step)
+        j0, j1 = math.floor(y0 / step), math.ceil(y1 / step)
+        if (i1 - i0) * (j1 - j0) > 6000:
+            return
+        c = cv.cv
+        for i in range(i0, i1 + 1):
+            for j in range(j0, j1 + 1):
+                u, v = cv.w2s(i * step, j * step)
+                c.create_line(u, v, u + 1, v, fill="#9ca3af")
 
     def _layer_filter_changed(self):
         lab = getattr(self, "layer_filter_lab", None)
@@ -1976,6 +2110,8 @@ class FlakePage:
         """ly = [layer, datatype, …] 或 None（新增完再問）。"""
         self.st["new_layer"] = [int(ly[0]), int(ly[1])] if ly else None
         self._fill_new_layer_cb()
+        if hasattr(self, "layer_tree"):
+            self._fill_layer_tree()                         # 圖層表上的 ✎
 
     def _fill_new_layer_cb(self):
         cb = getattr(self, "new_layer_cb", None)
@@ -2014,12 +2150,13 @@ class FlakePage:
         self.changed()
         self.fill_props()
 
-    def add_shape(self, pts, kind="poly", layer=None, ask=True, what="形狀"):
-        """加一個自己畫的形狀（矩形 / 多邊形，存在 free）：放在 layer → 工具列「新增到」→ 都沒有就先放電極層、加好再問。"""
+    def add_shape(self, pts, kind="poly", layer=None, ask=True, what="形狀", extra=None):
+        """加一個自己畫的形狀（矩形 / 多邊形 / 路徑，存在 free）：放在 layer → 工具列「新增到」→ 都沒有就先放電極層、加好再問。"""
         ly = layer or self.new_layer()
         self.snapshot()
         g = {"id": E.new_id("e"), "layer": list(ly or self._electrode_layer()), "pts": geom.snap(np.asarray(pts, float)).tolist(),
              "kind": kind}
+        g.update(extra or {})
         self.d["free"].append(g)
         self.sel, self.multi = ("free", g["id"]), []
         self.gs.items = []
@@ -2438,6 +2575,7 @@ class FlakePage:
         if m0 in ("movebase", "movetarget", "rotpivot") and self.gs.dlg is not None:
             self.gs.close_dialog(keep_mode=True)
         self.rect.reset()
+        self.path_pts = []
         self._map_pairs = []
         self._map_drag = None
         self.mode = "select"
@@ -2459,6 +2597,7 @@ class FlakePage:
             "select": "選取：點物件 / 範本形狀 / 照片選它，拖曳移動；空白處拖框 = 框選（左→右整個在框裡、右→左碰到就選，"
                       "Shift 加選）；右鍵 = 移到座標；Delete 刪除",
             "rect": "矩形：在畫布上拖一個框（或點兩個角）；Shift = 正方形；會吸附到頂點；畫完可以接著畫，Esc 結束",
+            "path": "路徑（有寬度的線）：點每個轉折點，Shift = 水平 / 垂直 / 45°，雙擊或 Enter 結束、Backspace 刪最後一點、Esc 取消",
             "movebase": "移到座標：點基準點（左鍵；會吸附到頂點 / 中心）、右鍵 = 用選取的中心；Esc 取消",
             "movetarget": "移到座標：在小視窗打目標座標，或在畫布上點目標（會吸附）；Esc 取消",
             "rotpivot": "旋轉：在小視窗打角度（0.1°）；在畫布上點 = 改旋轉的原點（會吸附到頂點 / 照片的角）；Esc 取消",
@@ -2491,6 +2630,10 @@ class FlakePage:
         m = self.mode
         if m == "rect":                           # v0.37 畫矩形
             self.rect.press(e, x, y)
+            return
+        if m == "path":                           # v0.37 路徑
+            self.path_pts.append(self._draw_pt(e, x, y, self.path_pts))
+            self.canvas.redraw_soon()
             return
         if m == "movebase":                       # v0.36 移到座標：基準點
             self.gs.pick_base(x, y)
@@ -2550,6 +2693,8 @@ class FlakePage:
                 u0, v0 = self.canvas.w2s(*self.poly_pts[0])
                 if math.hypot(e.x - u0, e.y - v0) < 8:
                     return self.finish_poly()
+            if self.mode_arg == "free":               # v0.37：自己畫的多邊形：吸附、格點、Shift 鎖角度（描 flake 不吸附）
+                x, y = self._draw_pt(e, x, y, self.poly_pts)
             self.poly_pts.append((x, y))
             self.canvas.redraw_soon()
             return
@@ -2630,6 +2775,10 @@ class FlakePage:
         if not dr["moved"] and math.hypot(dx, dy) * self.canvas.s < 3:
             return
         dr["moved"] = True
+        if self.grid():                           # v0.37：格點：拖的距離 / 拖到的點對齊格點
+            dx, dy = self.grid_xy(dx, dy)
+            if dr["kind"] == "handle" and dr["hit"][0] in ("ev", "lv"):
+                x, y = self.grid_xy(x, y)
         if dr["kind"] == "move":
             self._apply_move(dr["obj"], dr["orig"], dx, dy)
         else:
@@ -2672,6 +2821,11 @@ class FlakePage:
             self.fill_props()
 
     def _double(self, e, x, y):
+        if self.mode == "path":
+            if len(self.path_pts) >= 2 and self.path_pts[-1] == self.path_pts[-2]:
+                self.path_pts.pop()               # 雙擊的第二下多加的那一點
+            self.finish_path()
+            return
         if self.mode == "poly":
             if self.poly_pts:
                 self.poly_pts.pop()               # 雙擊的第二下會多加一點
@@ -2743,8 +2897,13 @@ class FlakePage:
         return True
 
     def _motion(self, e, x, y):
+        self._last_xy = (x, y)
         if self.mode == "rect":
             self.rect.motion(e, x, y)
+            return
+        if self.mode == "path" and self.path_pts:
+            self._rubber = self._draw_pt(e, x, y, self.path_pts)
+            self.canvas.redraw_soon(20)
             return
         if self.mode in ("poly", "measure", "scalebar") and (self.poly_pts or self.measure):
             self._rubber = (x, y)
@@ -2754,6 +2913,43 @@ class FlakePage:
         if self.mode == "poly" and self.poly_pts:
             self.poly_pts.pop()
             self.canvas.redraw_soon()
+        if self.mode == "path" and self.path_pts:
+            self.path_pts.pop()
+            self.canvas.redraw_soon()
+
+    def _draw_pt(self, e, x, y, prev):
+        """畫圖時的點：Shift = 從上一點鎖水平 / 垂直 / 45°；不然吸附到附近的頂點，再對齊格點。"""
+        if prev and getattr(e, "state", 0) & 0x0001:
+            q = FS.ortho(prev[-1], (x, y))
+            return self.grid_xy(*q) if self.grid() else q
+        sx, sy, _ = self.gs.snap(x, y, tol_px=10)
+        return sx, sy
+
+    def path_width(self):
+        try:
+            w = float(str(self.path_w_var.get()).replace(",", "").strip())
+        except (ValueError, AttributeError, tk.TclError):
+            w = float(self.st.get("path_w") or 2.0)
+        w = w if w > 0 else 2.0
+        self.st["path_w"] = w
+        return w
+
+    def finish_path(self):
+        """路徑畫完：中心線 + 寬度 → 封閉多邊形（之後右邊還可以改寬度、每個轉折點）。"""
+        if self.mode != "path":
+            return None
+        pts = [tuple(p) for p in geom.dedupe(np.asarray(self.path_pts, float).reshape(-1, 2))] if self.path_pts else []
+        self.path_pts = []
+        self._rubber = None
+        if len(pts) < 2:
+            self.canvas.redraw_soon()
+            return None
+        w = self.path_width()
+        poly = FS.path_polygon(pts, w)
+        g = self.add_shape(poly, kind="path", ask=True, what="路徑",
+                           extra={"path": {"pts": [[round(p[0], 4), round(p[1], 4)] for p in pts], "w": w}})
+        self.canvas.redraw_soon()
+        return g
 
     def _finish_measure(self):
         p1, p2 = self.measure
@@ -2791,9 +2987,12 @@ class FlakePage:
     # ---- 命中測試
     def _hit_object(self, x, y):
         tol = 5 / self.canvas.s
+        hid = self.hidden_layers()                    # v0.37：藏起來的圖層點不到
         # 電極（contact、引線）
         if self.show["electrode"]:
             for s in P.electrode_shapes(self.d, self.tips)[::-1]:
+                if hid and (s.layer, s.datatype) in hid:
+                    continue
                 if s.tag == "electrode" and geom.inside(s.pts, x, y):
                     a, i = s.meta["array"], s.meta["i"]
                     key = P.lead_key(a, i)
@@ -2807,6 +3006,8 @@ class FlakePage:
                     return ("free", s.meta["id"])
         if self.show["flake"]:
             for f in self.d["flakes"][::-1]:
+                if hid and (int(f["layer"][0]), int(f["layer"][1])) in hid:
+                    continue
                 if geom.inside(f["pts"], x, y):
                     return ("flake", f["id"])
                 if geom.points_to_segments([[x, y]], np.asarray(f["pts"]), np.roll(np.asarray(f["pts"]), -1, 0))[0] < tol:
@@ -2875,7 +3076,9 @@ class FlakePage:
             if k == "flake":
                 return copy.deepcopy(self.flake(oid)["pts"])
             if k == "free":
-                return copy.deepcopy(next(g for g in self.d["free"] if g["id"] == oid)["pts"])
+                g = next(g for g in self.d["free"] if g["id"] == oid)
+                return {"pts": copy.deepcopy(g["pts"]),                 # 路徑：中心線也要跟著動（v0.37）
+                        "path": copy.deepcopy(g["path"]["pts"]) if g.get("path") else None}
             if k == "lead":
                 return copy.deepcopy(self.d["leads"][oid]["pts"])
             return None
@@ -2916,7 +3119,10 @@ class FlakePage:
             f["pts"] = geom.snap(np.asarray(orig, float) + (dx, dy)).tolist()
         elif k == "free":
             g = next(g for g in self.d["free"] if g["id"] == oid)
-            g["pts"] = geom.snap(np.asarray(orig, float) + (dx, dy)).tolist()
+            o = orig if isinstance(orig, dict) else {"pts": orig, "path": None}
+            g["pts"] = geom.snap(np.asarray(o["pts"], float) + (dx, dy)).tolist()
+            if o.get("path") is not None and g.get("path"):
+                g["path"]["pts"] = geom.snap(np.asarray(o["path"], float) + (dx, dy)).tolist()
         elif k == "lead":
             pts = copy.deepcopy(orig)
             for i in range(1, len(pts) - 1):
@@ -2975,6 +3181,8 @@ class FlakePage:
             gid, i = arg
             g = next(g for g in self.d["free"] if g["id"] == gid)
             g["pts"][i] = [round(x, 3), round(y, 3)]
+            if g.pop("path", None) is not None or g.get("kind") == "rect":    # 直接拖外框的點：變成一般的多邊形
+                g["kind"] = "rect" if FS.is_rect(g["pts"]) else "poly"
 
     def delete_selected(self):
         if self.step == 1 and self.mk.sel is not None and self.mk.visible_now():
@@ -3021,9 +3229,13 @@ class FlakePage:
         # 晶片外框
         w, h = float(d["wafer"]["w"]), float(d["wafer"]["h"])
         cv.poly([(0, 0), (0, h), (w, h), (w, 0)], outline="#3B6D11", width=2, dash=(6, 4))
+        self._draw_grid(cv, vb)                            # v0.37：格點
+        hid = self.hidden_layers()
         if self.show["template"]:
             for s, b in self.placed():
                 if not cv.visible(b, pad):
+                    continue
+                if hid and (s.layer, s.datatype) in hid and s.tag != "field":
                     continue
                 if s.tag == "field":
                     cv.poly(s.pts, outline="#3B6D11", width=1, dash=(3, 3))
@@ -3043,6 +3255,8 @@ class FlakePage:
                     continue
                 e = self.layers.find(f["layer"][0], f["layer"][1]) or {}
                 sel = self.sel == ("flake", f["id"])
+                if hid and (int(f["layer"][0]), int(f["layer"][1])) in hid and not sel:
+                    continue
                 if f.get("role") == "other":                # v0.26：依分級畫（紅 必須、橘 盡量、灰點線 不用）
                     col, wd, dash, show = self.av.style(f)
                     if not show and not sel:
@@ -3056,6 +3270,8 @@ class FlakePage:
             for s in P.electrode_shapes(d, self.tips):
                 b = geom.bbox(s.pts)
                 if not cv.visible(b, pad):
+                    continue
+                if hid and (s.layer, s.datatype) in hid:
                     continue
                 e = self.layers.find(s.layer, s.datatype) or {}
                 col = e.get("color", "#3b82f6")
@@ -3145,14 +3361,23 @@ class FlakePage:
         self.gs.draw(cv)                          # v0.36：框選的一組、框、移到座標 / 旋轉照片的預覽
         if self.mode == "rect":                   # v0.37：畫到一半的矩形
             self.rect.draw(cv)
+        if self.mode == "path" and self.path_pts:  # 畫到一半的路徑（虛線 = 有寬度的樣子）
+            rub = getattr(self, "_rubber", None)
+            pts = list(self.path_pts) + ([rub] if rub else [])
+            if len(pts) >= 2:
+                cv.poly(FS.path_polygon(pts, self.path_width()), outline="#7c3aed", width=1, dash=(4, 3))
+            cv.poly(pts, outline="#7c3aed", width=2, closed=False)
+            for q in self.path_pts:
+                cv.handle(q[0], q[1], r=3, fill="#ffffff", outline="#7c3aed")
         sd = self._shape_dlg
         if self._shape_ghost is not None and sd is not None and sd.winfo_exists():
             cv.poly(self._shape_ghost, outline="#7c3aed", width=2, dash=(5, 3))
         hl = self._vx_hl                          # 右邊點的表格正在改的那一點
-        if hl and self.sel and self.sel[0] == hl[0] and self.sel[1] == hl[1]:
+        if hl and self.sel and self.sel[1] == hl[1] and (self.sel[0] == hl[0] or (hl[0] == "path" and self.sel[0] == "free")):
             o = self.flake(hl[1]) if hl[0] == "flake" else next((g for g in self.d["free"] if g["id"] == hl[1]), None)
-            if o is not None and 0 <= hl[2] < len(o["pts"]):
-                q = o["pts"][hl[2]]
+            pts_ = (o.get("path") or {}).get("pts") if (o is not None and hl[0] == "path") else (o or {}).get("pts")
+            if pts_ and 0 <= hl[2] < len(pts_):
+                q = pts_[hl[2]]
                 cv.handle(q[0], q[1], r=7, fill="#7c3aed", outline="#ffffff", shape="circle")
                 cv.text(q[0], q[1], f"  #{hl[2] + 1}", "#5b21b6", 9, anchor="w")
 
@@ -3648,7 +3873,8 @@ class FlakePage:
         if g is None:
             return
         rect = g.get("kind") == "rect" or (g.get("kind") is None and FS.is_rect(g["pts"]))
-        tk.Label(host, text=("矩形" if rect else "多邊形") + "（自己畫的）", bg=T.CARD, fg=self.a["text"],
+        is_path = bool(g.get("path"))
+        tk.Label(host, text=("路徑" if is_path else "矩形" if rect else "多邊形") + "（自己畫的）", bg=T.CARD, fg=self.a["text"],
                  font=T.font(10, "bold"), anchor="w").pack(fill="x")
         # v0.37：可以放在任何一層（電極層先列）
         ch = FS.layer_choices(self, electrode_first=True)
@@ -3692,9 +3918,40 @@ class FlakePage:
                 o["kind"] = "poly"
             self.changed()
             self.app.root.after_idle(self.fill_props)      # 不要在輸入框自己的事件裡把它刪掉
-        if rect and len(g["pts"]) == 4:
-            self._rect_ed = FS.rect_editor(self, host, cur_pts, lambda new: set_pts(new, True))
-        self._vx_ed = FS.vertex_editor(self, host, cur_pts, set_pts, kind="free", oid=gid)
+        if is_path:                                   # v0.37：路徑 = 中心線 + 寬度（像 KLayout 的 Path）
+            def cur_cl():
+                o = next((x for x in self.d["free"] if x["id"] == gid), None)
+                return o["path"]["pts"] if o and o.get("path") else None
+
+            def set_path(cl=None, w=None):
+                o = next((x for x in self.d["free"] if x["id"] == gid), None)
+                if o is None or not o.get("path"):
+                    return
+                cl = cl if cl is not None else o["path"]["pts"]
+                w = float(o["path"]["w"]) if w is None else float(w)
+                poly = FS.path_polygon(cl, w)
+                if len(poly) < 3:
+                    return
+                self.snapshot()
+                o["path"] = {"pts": [[round(float(q[0]), 4), round(float(q[1]), 4)] for q in cl], "w": round(w, 4)}
+                o["pts"] = geom.snap(poly).tolist()
+                self.changed()
+                self.app.root.after_idle(self.fill_props)
+            hold = {}
+
+            def set_w():
+                w = _num(hold["v"].get())
+                if w and w > 0 and abs(w - float(g["path"]["w"])) > 1e-9:
+                    set_path(w=w)
+            hold["v"] = self._field(self._form(host), "路徑寬", f"{float(g['path']['w']):g}", 8, set_w, "µm")
+            self._path_w = hold["v"]
+            self._path_set_w = set_w
+            self._vx_ed = FS.vertex_editor(self, host, cur_cl, lambda new: set_path(cl=new), kind="path", oid=gid,
+                                           title="路徑的轉折點（中心線，µm）", min_n=2)
+        else:
+            if rect and len(g["pts"]) == 4:
+                self._rect_ed = FS.rect_editor(self, host, cur_pts, lambda new: set_pts(new, True))
+            self._vx_ed = FS.vertex_editor(self, host, cur_pts, set_pts, kind="free", oid=gid)
         rb = WrapRow(host, bg=T.CARD, padx=4)
         rb.pack(fill="x", pady=(6, 0))
         rb.add(ttk.Button(rb, text="刪除", style=f"{KEY}.Small.TButton", command=self.delete_selected))
