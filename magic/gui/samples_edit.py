@@ -771,28 +771,31 @@ class SyncDialog(_Dialog):
 
 
 class ExportDialog(_Dialog):
-    """📤 匯出 PPT：選樣品（一顆或多顆比較）、語言、要放哪些段落；目前樣品的模板（標題、每一步放不放、給教授的說明）。
-    也可以做成網頁簡報（🎨 分頁）：照 frontend-slides 的流程，先看 3 種風格的預覽（加上目前的 PPT 樣式），選好再做整份。"""
+    """📤 做簡報：選樣品（一顆或多顆比較）、語言、要放哪些段落；目前樣品的模板（標題、每一步放不放、給教授的說明）。
+    v0.25 起主要做網頁簡報（瀏覽器裡按 E 可以自由編輯、Ctrl+S 存檔）；要 PowerPoint 檔按「📄 另存 PPT」。
+    🎨 風格分頁：照 frontend-slides 的流程，先看 3 種風格的預覽（加上目前的 PPT 樣式），選好再做整份。"""
 
     def __init__(self, page):
         from ..fab import html_deck as HD
         from ..fab import report_ppt as RP
         super().__init__(page.app.root)
         self.page, self.RP, self.HD = page, RP, HD
-        self.title("匯出 PPT")
+        self.title("做簡報")
         self.configure(bg=T.CARD, padx=14, pady=12)
         self.transient(page.app.root)
         fit_window(self, T.px(1000), T.px(700), T.px(720), T.px(480))
-        tk.Label(self, text="📤 一鍵匯出 PPT", bg=T.CARD, fg=T.TEXT, font=T.font(13, "bold"), anchor="w").pack(fill="x")
-        tk.Label(self, text="選一顆 = 單一樣品報告；選好幾顆 = 同一份裡比較（Ctrl / Shift 多選）。模板會存在每顆樣品的紀錄檔，下次匯出沿用。",
-                 bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w").pack(fill="x", pady=(2, 8))
+        tk.Label(self, text="📤 一鍵做簡報", bg=T.CARD, fg=T.TEXT, font=T.font(13, "bold"), anchor="w").pack(fill="x")
+        fit_label(tk.Label(self, text="做成網頁簡報：用瀏覽器打開就能播放，按 E 可以自由編輯（拖曳、改字、加圖、加頁），"
+                                      "Ctrl+S 存檔。選一顆 = 單一樣品報告；選好幾顆 = 同一份裡比較（Ctrl / Shift 多選）。"
+                                      "模板會存在每顆樣品的紀錄檔，下次沿用。",
+                           bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w", justify="left")).pack(fill="x", pady=(2, 8))
         # ---- 下（先放：視窗太矮時按鈕不會被擠掉）
         bf = tk.Frame(self, bg=T.CARD)
         bf.pack(side="bottom", fill="x", pady=(6, 0))
         ttk.Button(bf, text="關閉", style=f"{KEY}.Ghost.TButton", command=self.destroy).pack(side="right")
-        self.go_html = ttk.Button(bf, text="🌐 做成網頁簡報", style=f"{KEY}.Small.TButton", command=self.export_html)
+        self.go_html = ttk.Button(bf, text="🌐 做成網頁簡報", style=f"{KEY}.Accent.TButton", command=self.export_html)
         self.go_html.pack(side="right", padx=(0, 6))
-        self.go = ttk.Button(bf, text="📤 匯出 PPT", style=f"{KEY}.Accent.TButton", command=self.export)
+        self.go = ttk.Button(bf, text="📄 另存 PPT", style=f"{KEY}.Small.TButton", command=self.export)
         self.go.pack(side="right", padx=(0, 6))
         ttk.Button(bf, text="儲存模板", style=f"{KEY}.Small.TButton", command=self.save_tpl).pack(side="left")
         self.tour_btn = ttk.Button(bf, text="▶ 帶我走一次", style=f"{KEY}.Small.TButton", command=self.start_tour)
@@ -939,7 +942,7 @@ class ExportDialog(_Dialog):
         HD = self.HD
         st = self.page.st
         t3 = tk.Frame(nb, bg=T.CARD)
-        nb.add(t3, text="🎨 網頁簡報")
+        nb.add(t3, text="🎨 風格")
         self.html_tab = t3
         sf = ScrollFrame(t3, bg=T.CARD)
         sf.pack(fill="both", expand=True)
@@ -951,7 +954,8 @@ class ExportDialog(_Dialog):
                                      justify="left"))
             lab.pack(fill="x")
             return lab
-        hint(b, "做成一個 HTML 檔，用瀏覽器打開就能全螢幕播放：← → 翻頁、F 全螢幕、E 直接改字、Ctrl+P 存成 PDF。"
+        hint(b, "做成一個 HTML 檔，用瀏覽器打開就能全螢幕播放：← → 翻頁、F 全螢幕、Ctrl+P 存成 PDF；"
+                "按 E 進入編輯：拖曳移動、拉角落縮放、按兩下改字、加文字 / 圖片 / 頁面，Ctrl+S 存檔。"
                 "照 frontend-slides 的流程：① 先看 3 種風格的預覽（用這份簡報的封面和第二頁做）② 選一種 ③ 做整份。"
                 "內容和 PPT 一樣（左邊勾的段落、每一步、總覽與討論）。")
         hint(b, "🖼 投影時想把照片放大：到「每一步」分頁點「大照片」那一欄（或按「全部用大照片」），"
@@ -1220,7 +1224,7 @@ class ExportDialog(_Dialog):
             if not path:
                 return None
         self.go.state(["disabled"])
-        self.info.configure(text="匯出中…（照片會縮小後放進去）", fg=T.TEXT)
+        self.info.configure(text="另存 PPT 中…（照片會縮小後放進去）", fg=T.TEXT)
         self.page.export_ppt(sel, path, lang, sections, done=self._done)
         return path
 
@@ -1234,10 +1238,10 @@ class ExportDialog(_Dialog):
         elif path.lower().endswith(".html"):
             self._exported = True
             self.info.configure(text=f"✓ 已做好 {n} 頁的網頁簡報，已用瀏覽器打開：{path}"
-                                     "（← → 翻頁、F 全螢幕、E 直接改字、Ctrl+P 存成 PDF）", fg=T.SUCCESS)
+                                     "（按 E 編輯：拖曳、改字、加圖、加頁；Ctrl+S 存檔；Ctrl+P 存成 PDF）", fg=T.SUCCESS)
         else:
             self._exported = True
-            self.info.configure(text=f"✓ 已匯出 {n} 頁：{path}", fg=T.SUCCESS)
+            self.info.configure(text=f"✓ 已匯出 {n} 頁 PPT：{path}", fg=T.SUCCESS)
 
 
 def _swatch(cv, t):

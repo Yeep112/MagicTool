@@ -48,6 +48,19 @@ HINTS = {
                "「種類」欄會標出來",
         cant="Excel 另存的檔讀不了；請直接選儀器存的 .dat",
         many=True, where=("SQUID", "選檔案")),
+    "afm_recipe": Hint(
+        "AFM 處理紀錄（.afmrecipe.json）：整平、去刮痕的參數和量台階的方式（線 / 框的相對位置）",
+        (("AFM 處理紀錄（.afmrecipe.json）", "*.afmrecipe.json"), ("JSON", "*.json")),
+        looks="JSON 文字檔，裡面有 \"magic_afm_recipe\"、\"process\"（校正參數）、\"measure\"（怎麼量台階）",
+        example="flake 台階.afmrecipe.json",
+        where=("AFM", "📋 處理紀錄…")),
+    "flow": Hint(
+        "Magic Tool 的處理流程檔（.magicflow.json）：哪一個分析＋全部參數；也可以選匯出結果的 result.json",
+        (("處理流程（.magicflow.json）", "*.magicflow.json"), ("result.json", "*.json")),
+        looks="JSON 文字檔，裡面有 \"magic_flow\"、\"analysis\"（分析名稱）、\"params\"（參數）、\"steps\"（步驟）",
+        example="Raman_石墨烯 G _ 2D 峰.magicflow.json",
+        cant="範本（★ 範本）存在這台電腦的設定裡，不是檔案；要分享請用「💾 存流程…」",
+        where=("Raman", "📂 讀流程…")),
     "Raman": Hint(
         "Raman 光譜的文字檔（.txt / .csv）：兩欄數字，Raman shift（cm⁻¹）和強度；也可以是 mapping 匯出的文字檔",
         (("光譜文字檔（.txt / .csv）", "*.txt *.csv"),),
@@ -169,6 +182,9 @@ HINTS = {
         (("蝕刻紀錄（.csv）", "*.csv"),),
         looks="這個軟體建立的紀錄檔；沒有的話選一個新的位置，會自動建立",
         example="etch_rate_log.csv"),
+    "etch_rates": Hint(
+        "配方速率總表（.csv）：每個配方 × 材料的平均蝕刻率、筆數、狀態",
+        (("CSV", "*.csv"),), example="配方速率總表.csv"),
     "folder": Hint("一個資料夾"),
 }
 

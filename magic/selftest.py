@@ -516,10 +516,15 @@ def check_analyses(paths):
               ("Etching", "蝕刻速率趨勢", [paths["etching"]], {"x": "日期", "y": "兩個都畫"}),
               ("Etching", "條件比較（平均 ± 標準差）", [paths["etching"]], {}),
               ("Etching", "蝕刻速率趨勢", [paths["etching_v1"]], {"x": "日期", "y": "材料蝕刻率"}),
-              ("Etching", "線寬比較", [paths["etching"]], {"log_x": True, "normalize": True})]
+              ("Etching", "線寬比較", [paths["etching"]], {"log_x": True, "normalize": True}),
+              ("PPMS", "自訂公式擬合", [paths["ppms"]], {"fit_range": (150.0, 300.0)}),
+              ("SQUID", "自訂公式擬合", [paths["squid_mt"]], {"preset": "直線：a + b·x"})]
     for inst, name, src, kw in others:
         fig, res = run(inst, name, src, **kw)
         assert fig.axes, f"{inst}「{name}」沒有畫出任何圖"
+        if name == "自訂公式擬合":                       # v0.25：公式、參數、誤差都要進 result.json
+            row = res.summary["rows"][0]
+            assert res.summary["公式"] and "R²" in row and any(k.startswith("σ ") for k in row), res.summary
     from .core.registry import load_analyses
     n_all = sum(len(v) for v in load_analyses().values())
     tested = ({"R–T 與 Tc", "M–T 與 Tc", "M–H 迴線", "石墨烯 G / 2D 峰", "多時間線性擬合"} | {o[1] for o in others} | V0170
@@ -1370,6 +1375,7 @@ def run_gui(rep, timeout=90):
         _gui_v0180(app, root, pump)
         _gui_v0190(app, root, pump)
         _gui_v0200(app, root, pump)
+        _gui_v0250(app, root, pump)
         _gui_rawview(app, root, pump)
         _gui_warm(app, root, pump)
         _gui_startup_trace(app, root, pump)
@@ -4117,6 +4123,176 @@ def _check_v0200():
     return f"疊層 6 種算法都是 27.7 nm（{r.r_mat:.3f} nm/s）；marker 變矮 3 nm → {r2.d_mat:.1f} nm"
 
 
+def _gui_v0250(app, root, pump):
+    """v0.25.0：PPMS 自訂公式擬合（result.json）、Raman 處理流程（步驟列、存檔 / 讀檔）、AFM 處理紀錄（整批）、
+    Etching 配方速率總表（點格子 → 管制圖）、Flake 自動對位（各倍率一鍵、精修、帶入座標、全部照片找避開）、步驟動畫。"""
+    import glob
+    import json as _json
+    import tempfile
+
+    import numpy as np
+    from .testdata import afm_flake, flake_multiscale
+    tmp = tempfile.mkdtemp(prefix="magic_v0250_")
+    # ---- PPMS：自訂公式擬合
+    page = app.pages["PPMS"]
+    app.segment.select("PPMS")
+    _upd(root)
+    page.features.select("自訂公式擬合")
+    page.select_analysis("自訂公式擬合")
+    kids = page.data.tree.get_children()
+    page.data.tree.selection_set([i for i in kids if "300K" in i] or kids[:1])
+    page.panel().set_texts({"formula": "a + b*T", "var": "T", "pars": "a = 1; b = 0.01 [0, 10]",
+                            "fit_range": "150, 300", "preset": "自己打公式（下面的「公式」）"})
+    assert pump(lambda: page.busy is None and page.last is not None and page.last["analysis"].name == "自訂公式擬合"
+                and page.last["params"].get("formula") == "a + b*T", 30), "自訂公式擬合沒有畫出來"
+    res = page.last["result"]
+    assert res.summary["公式"] == "a + b*T" and res.summary["rows"] and "σ b" in res.summary["rows"][0], res.summary
+    out_root0 = app.settings.get("output_root")
+    app.settings["output_root"] = os.path.join(tmp, "out")
+    page.export()
+    app.settings["output_root"] = out_root0
+    outs = glob.glob(os.path.join(tmp, "out", "PPMS", "*", "result.json"))
+    assert outs, "自訂公式擬合匯出沒有 result.json"
+    rec = _json.load(open(outs[0], encoding="utf-8"))
+    assert rec["params"]["formula"] == "a + b*T" and "a + b*T" in _json.dumps(rec, ensure_ascii=False), \
+        "result.json 要有公式和參數設定"
+    _LAYOUT_EXTRA.extend(_layout_audit(page.frame, "PPMS 自訂公式擬合（參數欄）"))
+    # ---- Raman：處理流程（步驟列、點一格跳到設定、存檔 / 讀檔）
+    rp = app.pages["Raman"]
+    app.segment.select("Raman")
+    _upd(root)
+    rp.features.select("石墨烯 G / 2D 峰")
+    rp.select_analysis("石墨烯 G / 2D 峰")
+    _upd(root)
+    assert rp.flow is not None and rp.flow.winfo_ismapped(), "Raman 參數上方要看得到處理流程"
+    st = rp.flow.refresh_steps()
+    assert [n for _, n, _, _ in st] == ["去宇宙射線", "Si 校正", "平滑", "背景", "擬合"], st
+    w = rp.flow.jump("平滑")
+    _upd(root)
+    assert w is not None and w.winfo_ismapped(), "點「平滑」要展開進階設定、看得到那一格"
+    rp.panel().set_texts({"smooth": "9", "despike": True})
+    _upd(root)
+    assert "9 點" in rp.flow.text and "去宇宙射線（開）" in rp.flow.text, rp.flow.text
+    path = rp.save_flow(os.path.join(tmp, "我的流程"))
+    assert path and os.path.isfile(path) and path.endswith(".magicflow.json")
+    rp.panel().set_texts({"smooth": "0", "despike": False})
+    assert rp.load_flow(path) is not None
+    assert rp.panel().texts()["smooth"] == "9" and rp.panel().texts()["despike"] in (True, "True", 1), rp.panel().texts()
+    _LAYOUT_EXTRA.extend(_layout_audit(rp.frame, "Raman 處理流程（步驟列）"))
+    for b in (rp.flow.save_b, rp.flow.load_b):
+        assert b.winfo_ismapped(), "「💾 存流程…」「📂 讀流程…」要看得到"
+    # ---- AFM：處理紀錄 → 套到整批
+    d = os.path.join(tmp, "afm")
+    files = [afm_flake(os.path.join(d, f"s{k}"), h=h, n=96, seed=60 + k) for k, h in enumerate((10.0, 25.0))]
+    import shutil
+    flat = os.path.join(tmp, "afm_flat")
+    os.makedirs(flat, exist_ok=True)
+    for k, f in enumerate(files):                        # 檔名照 Park 的格式（樣品_日期_通道_方向_編號）
+        shutil.copy(f, os.path.join(flat, f"90{k}_261014_Z_Height_Forward_001.tiff"))
+    ap = app.pages["AFM"]
+    app.segment.select("AFM")
+    _upd(root)
+    ap.set_folder(flat)
+    assert pump(lambda: ap.img is not None and ap.z is not None, 20), "AFM 檔沒有打開"
+    dlg = ap.open_recipe()
+    _upd(root)
+    _audit_window(dlg, "AFM 處理紀錄", root)
+    dlg.mode.set("hist")
+    rec0 = dlg.refresh()
+    assert rec0["measure"]["mode"] == "hist" and len(dlg.chips) == 3
+    rp_path = dlg.save(os.path.join(tmp, "flake 台階"))
+    assert rp_path and rp_path.endswith(".afmrecipe.json")
+    assert dlg.load(rp_path) is not None and dlg.apply_btn.instate(["!disabled"])
+    dlg.pick_folder(flat)
+    got = {}
+    assert dlg.run(on_done=lambda rows, out: got.update(rows=rows, out=out))
+    assert pump(lambda: "rows" in got, 60), "處理紀錄套到整批沒有做完"
+    hs = sorted(v for r in got["rows"] for k, v in r.items() if k.startswith("台階") and v == v)
+    assert len(hs) == 2 and abs(hs[0] - 10) < 2 and abs(hs[1] - 25) < 2, got["rows"]
+    assert os.path.isfile(os.path.join(got["out"], "summary.csv"))
+    _upd(root)
+    assert len(dlg.tree.get_children()) == 2 and "平均" in dlg.sum_lab.cget("text")
+    dlg.destroy()
+    # ---- Etching：配方速率總表
+    ep = app.pages["Etching"]
+    app.segment.select("Etching")
+    _upd(root)
+    win = ep.data.show_rates()
+    assert pump(lambda: bool(win.t["rows"]), 15), "配方速率總表沒有內容"
+    _audit_window(win, "Etching 配方速率總表", root)
+    r0 = win.t["rows"][0]
+    c0 = next(c for c in win.t["cols"] if (r0, c) in win.t["cells"])
+    cell = win.show_cell(r0, c0)
+    _upd(root)
+    assert cell is not None and len(win.hist.get_children()) == cell["n"] and win.go_btn.instate(["!disabled"])
+    assert win.open_control(), "→ 在 Etching 頁看管制圖"
+    assert pump(lambda: ep.current is not None and ep.current.name == "管制圖（製程穩定度）", 5)
+    assert set(ep.data.tree.selection()) == {str(i) for i in cell["ids"]}
+    path = win.export_csv(os.path.join(tmp, "rates.csv"))
+    assert path and os.path.isfile(path)
+    win.destroy()
+    # ---- Flake：各倍率一鍵自動對位、精修、帶入座標、全部照片找避開、步驟動畫
+    sc = flake_multiscale(os.path.join(tmp, "ms"))
+    app.segment.select("Flake")
+    _upd(root)
+    fp = app.pages["Flake"]
+    fp.new_design(ask=False)
+    fp.load_template(sc["template"])
+    fp.set_sample_pos(5000.0, 5000.0)
+    fp.show_step(1)
+    _upd(root)
+    for k in range(5):                                   # 每一步的動畫都畫得出來、每格夠快
+        fp.show_step(k)
+        fp.demos[k].play()
+        assert pump(lambda: not fp.demos[k].playing, 8), f"第 {k + 1} 步的動畫沒有播完"
+        assert fp.demos[k].frames >= 5 and fp.demos[k].slowest < 0.1 * perf_factor(), \
+            (k, fp.demos[k].frames, fp.demos[k].slowest)
+    fp.show_step(1)
+    _upd(root)
+    assert fp.auto_btn.winfo_ismapped() and fp.auto_all_btn.winfo_ismapped(), "🧲 自動對位要在第 2 步看得到"
+    fp.add_photos(sc["photos"])
+    assert pump(lambda: len(fp.d["photos"]) == len(sc["photos"]), 20), "照片沒有開好"
+    got = {}
+    assert fp.auto_align_all(on_done=lambda ok: got.update(all=ok))
+    assert pump(lambda: "all" in got, 180 * perf_factor()), "全部照片一鍵對位沒有做完"
+    assert got["all"], fp.auto_lab.cget("text")
+    for ph, truth, s in zip(fp.d["photos"], sc["affines"], sc["scales"]):
+        assert ph.get("affine"), f"{ph['name']} 沒有對好：{fp.auto_lab.cget('text')}"
+        A, Tm = np.asarray(ph["affine"], float), np.asarray(truth, float)
+        W, H = ph["size"]
+        pts = np.array([[0, 0], [W, 0], [W, H], [0, H], [W / 2, H / 2]], float)
+        err = np.max(np.linalg.norm(pts @ A[:, :2].T + A[:, 2] - (pts @ Tm[:, :2].T + Tm[:, 2]), axis=1))
+        assert err < max(2.0 * s, 0.6), f"{ph['name']}：自動對位誤差 {err:.2f} µm（{s} µm/pixel）"
+        assert all(p.get("px") and p.get("um") for p in ph["points"][:3]), "三個對位點要自動填好"
+    _upd(root)
+    assert "張照片對好了" in fp.auto_lab.cget("text"), fp.auto_lab.cget("text")
+    assert [r["id"] for r in fp.canvas.photos[-1:]] and fp.photo_tree.get_children(), "右邊要有照片清單"
+    # 不在對位那一步時，倍率最高的照片疊在最上面（拉近看得到細節）
+    fp.show_step(2)
+    _upd(root)
+    tops = [r for r in fp.canvas.photos if r.get("aligned")]
+    assert tops and tops[-1]["aff"].info()["um_per_px_x"] == min(r["aff"].info()["um_per_px_x"] for r in tops)
+    fp.show_step(1)
+    fp.pick_photo(1)
+    got.clear()
+    assert fp.auto_refine(on_done=lambda ok: got.update(ref=ok))
+    assert pump(lambda: "ref" in got, 60) and got["ref"], fp.auto_lab.cget("text")
+    assert "marker" in fp.auto_lab.cget("text") and "µm" in fp.auto_lab.cget("text")
+    ph = fp.photo()
+    um = fp.auto.predict_um(ph, ph["points"][0]["px"])
+    assert um is not None and np.hypot(um[0] - ph["points"][0]["um"][0], um[1] - ph["points"][0]["um"][1]) < 1e-3, \
+        "點照片上的 marker 要自動帶入設計圖上那個 marker 的座標"
+    _LAYOUT_EXTRA.extend(_layout_audit(fp.panels[1], "Flake 對位（自動對位）"))
+    fp.show_step(2)
+    n0 = sum(1 for f in fp.d["flakes"] if f.get("role") == "other")
+    got.clear()
+    assert fp.auto_others_all(on_done=lambda added: got.update(obs=added))
+    assert pump(lambda: "obs" in got, 120 * perf_factor()), "全部照片找要避開的東西沒有做完"
+    assert len(got["obs"]) >= 3 and sum(1 for f in fp.d["flakes"] if f.get("role") == "other") > n0
+    _LAYOUT_EXTRA.extend(_layout_audit(fp.frame, "Flake（照片清單、動畫）"))
+    fp.new_design(ask=False)
+
+
 def _gui_v0200(app, root, pump):
     """v0.20.0：精靈的「實際樣品」：示意圖的箭頭、每個算法的區塊（展開 / 收起）、marker 高度會變、帶入同配方紀錄、
     寫入後從紀錄表開「🧮 計算過程」；測試片的紀錄也有計算過程。"""
@@ -6200,8 +6376,11 @@ def _gui_samples_ppt(app, root, pump, pg, p):
     doc = open(out_html, encoding="utf-8").read()
     assert doc.count('<section class="slide') == n_ppt, (doc.count('<section class="slide'), n_ppt)
     for want in ("901 製程報告（selftest）", "給教授：這一步重做過一次", "08 Lift-off 有殘膠", "ArrowRight",
-                 "requestFullscreen", "@keyframes", "FIXED 16:9 STAGE", "MIT License"):
+                 "requestFullscreen", "@keyframes", "FIXED 16:9 STAGE", "MIT License",
+                 'id="edBar"', 'data-act="newSlide"', "showSaveFilePicker", "deckEditor"):   # v0.25：瀏覽器裡可以自由編輯
         assert want in doc, want
+    assert str(dlg.go_html.cget("style")).endswith("Accent.TButton"), "v0.25：網頁簡報是主要的按鈕"
+    assert dlg.title() == "做簡報" and pg.ppt_btn.cget("text") in ("📤 做簡報", "📤 簡報")
     assert doc.count('class="slide content compact"') == 1, "選了大照片的那一步要是大照片頁"
     assert not os.path.exists(pg.previews_dir()), "整份做好後，風格預覽要清掉"
     # 多樣品比較、中英並列

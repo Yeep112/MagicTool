@@ -65,7 +65,9 @@ class RecordsPanel(tk.Frame):
                                ("🗑 刪除", self.delete_selected, "刪除選取的紀錄；刪掉的紀錄會留在修改歷史，可以還原"),
                                ("🧮 計算過程", self.show_methods, "選取那一筆的每個算法：示意圖、代入數字的計算過程、"
                                                                 "吃穿和剩餘時間（計算過程預設收起來，點一下展開）"),
-                               ("🖼 OM", self.show_om, "看選取那一筆的蝕刻前 / 後 OM 照片")):
+                               ("🖼 OM", self.show_om, "看選取那一筆的蝕刻前 / 後 OM 照片"),
+                               ("📊 速率總表", self.show_rates, "配方速率總表：每個配方 × 材料最近幾筆的平均蝕刻率；"
+                                                              "⚠ = 最近一筆要注意；點一格看歷史和管制圖")):
             b = ttk.Button(bar2, text=text, style=f"{key}.Small.TButton", command=cmd)
             Tooltip(b, f"{text}：{tip}")
             b._has_tip = True
@@ -367,6 +369,20 @@ class RecordsPanel(tk.Frame):
         for label, meth in self.MORE:
             m.add_command(label=label, command=getattr(self, meth))
         return m
+
+    def show_rates(self):
+        """v0.25：配方速率總表（每格點進去看歷史和管制圖）。"""
+        from .etch_rates import RatesWindow
+        win = getattr(self, "_rates", None)
+        try:
+            if win is not None and win.winfo_exists():
+                win.reload()
+                win.lift()
+                return win
+        except tk.TclError:
+            pass
+        self._rates = RatesWindow(self.page)
+        return self._rates
 
     def more_menu(self):
         old = getattr(self, "_more_m", None)

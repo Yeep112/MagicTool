@@ -414,12 +414,27 @@ class HtmlDeck:
         return PAGE.format(lang=self.lang, title=html.escape(self.title or "簡報"), fonts=font_links([theme]),
                            base=VIEWPORT_BASE, common=COMMON_CSS, theme_css=theme_css(theme, "body"),
                            stage_bg=_stage_bg(t), slides=slides, n=len(self.slides), media=media,
-                           deck_id=deck_id, js=DECK_JS, author=html.escape(self.author or ""))
+                           palette=json.dumps(palette_colors(theme), ensure_ascii=False),
+                           deck_id=deck_id, js=DECK_JS, editor=EDITOR_HTML, author=html.escape(self.author or ""))
 
     def save(self, path, theme="ppt"):
         with open(path, "w", encoding="utf-8") as f:
             f.write(self.html(theme))
         return path
+
+
+def palette_colors(theme):
+    """編輯時的顏色選單：這個風格的標題、內文、次要、強調色、卡片（只取實色）。"""
+    c = THEMES[theme]["c"]
+    out = {}
+    for role in ("dk", "tx", "mu", "a1", "a2", "a3", "a4", "a5", "card", "surf", "on"):
+        v = c.get(role)
+        if _is_hex(v) and v.upper() not in (x.upper() for x in out.values()):
+            out[role] = v
+    for extra, v in (("white", "#FFFFFF"), ("black", "#000000")):
+        if v not in (x.upper() for x in out.values()):
+            out[extra] = v
+    return out
 
 
 def _stage_bg(t):
@@ -548,7 +563,8 @@ def _render_text(it, kind, pal, under, d):
             rs.append(f'<span style="{";".join(sty)}">{body}</span>' if sty else body)
         ps = f' style="margin-top:{it["spacing"] * PT:.1f}px"' if it["spacing"] and k else ""
         paras.append(f"<p{ps}>{''.join(rs) or '&#8203;'}</p>")
-    return f'<div class="{" ".join(cls)}" style="{";".join(st)};--d:{d}">{"".join(paras)}</div>'
+    return (f'<div class="{" ".join(cls)}" data-fs="{size * PT:.1f}" style="{";".join(st)};--d:{d}">'
+            f'{"".join(paras)}</div>')
 
 
 def _render_line(it, pal, d):
@@ -559,9 +575,9 @@ def _render_line(it, pal, d):
     w, h = abs(x2 - x1) + 2 * pad, abs(y2 - y1) + 2 * pad
     dash = f' stroke-dasharray="{sw * 4:.0f} {sw * 3:.0f}"' if it["dash"] else ""
     return (f'<svg class="el ln r" style="left:{left:.1f}px;top:{top:.1f}px;width:{w:.1f}px;height:{h:.1f}px;--d:{d}" '
-            f'viewBox="0 0 {w:.1f} {h:.1f}"><line x1="{x1 - left:.1f}" y1="{y1 - top:.1f}" x2="{x2 - left:.1f}" '
-            f'y2="{y2 - top:.1f}" stroke="{pal.line(it["color"])}" stroke-width="{sw:.1f}"{dash} '
-            f'stroke-linecap="round"/></svg>')
+            f'viewBox="0 0 {w:.1f} {h:.1f}" preserveAspectRatio="none"><line x1="{x1 - left:.1f}" y1="{y1 - top:.1f}" '
+            f'x2="{x2 - left:.1f}" y2="{y2 - top:.1f}" stroke="{pal.line(it["color"])}" stroke-width="{sw:.1f}"{dash} '
+            f'stroke-linecap="round" vector-effect="non-scaling-stroke"/></svg>')
 
 
 def _render_table(it, kind, pal, d):
@@ -808,14 +824,161 @@ CHROME_CSS = """
 .deck-controls button{all:unset;cursor:pointer;padding:6px 10px;border-radius:999px;font-size:16px;line-height:1;}
 .deck-controls button:hover{background:rgba(255,255,255,.18);}
 .deck-controls .count{min-width:70px;text-align:center;font-variant-numeric:tabular-nums;}
-.toast{position:fixed;left:50%;top:26px;transform:translateX(-50%);z-index:1002;padding:10px 18px;border-radius:12px;
-  background:rgba(20,20,24,.82);color:#fff;font:500 15px/1.4 system-ui,"Microsoft JhengHei",sans-serif;
-  transition:opacity .6s ease;pointer-events:none;}
+.toast{position:fixed;left:50%;top:calc(var(--edtop,0px) + 26px);transform:translateX(-50%);z-index:1200;padding:10px 18px;
+  border-radius:12px;background:rgba(20,20,24,.86);color:#fff;font:500 15px/1.5 system-ui,"Microsoft JhengHei",sans-serif;
+  transition:opacity .6s ease;pointer-events:none;max-width:min(90vw,760px);text-align:center;}
 .toast.gone{opacity:0;}
-body.editing .tx{outline:2px dashed rgba(255,170,0,.65);outline-offset:-2px;cursor:text;}
-body.editing .tx:focus{outline:3px solid #ffaa00;}
 @media print{.progress,.toast{display:none!important;}}
 """
+
+# 編輯模式（按 E 或 ✎）：工具列、左邊的頁面縮圖、選取框；播放時全部藏起來，列印時也不印
+EDITOR_CSS = """
+.ed-bar,.ed-side,.ed-pop,.ed-help{display:none;}
+.ed-ui{font:500 13px/1.2 system-ui,-apple-system,"Segoe UI","Microsoft JhengHei","PingFang TC",sans-serif;color:#fff;}
+body.editing .ed-bar{display:flex;position:fixed;left:0;right:0;top:0;z-index:1100;flex-wrap:wrap;gap:4px 8px;
+  align-items:center;padding:6px 10px;background:#1f2128;box-shadow:0 2px 12px rgba(0,0,0,.4);}
+.ed-grp{display:flex;flex-wrap:wrap;gap:2px;align-items:center;}
+.ed-grp+.ed-grp{border-left:1px solid rgba(255,255,255,.16);padding-left:8px;}
+.ed-ui button{all:unset;display:inline-block;box-sizing:border-box;cursor:pointer;padding:7px 9px;border-radius:7px;white-space:nowrap;
+  line-height:1.1;color:#fff;}
+.ed-ui button:hover{background:rgba(255,255,255,.14);}
+.ed-ui button:focus-visible{outline:2px solid #ffaa00;}
+.ed-ui button[disabled]{opacity:.35;cursor:default;background:none;}
+.ed-ui button.primary{background:#ffaa00;color:#1b1b1b;font-weight:700;}
+.ed-ui button.primary:hover{background:#ffbb33;}
+.ed-sp{flex:1 1 0;}
+.ed-msg{color:#cfd3dc;font-size:12px;padding:6px 10px;border-top:1px solid rgba(255,255,255,.1);min-height:28px;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:none;}
+.ed-msg.dirty{color:#ffcc66;}
+body.editing .ed-side{display:flex;flex-direction:column;position:fixed;left:0;top:var(--edtop,48px);bottom:0;width:212px;
+  z-index:1090;background:#2a2d36;box-shadow:2px 0 10px rgba(0,0,0,.3);}
+.ed-side-btns{display:flex;flex-wrap:wrap;gap:2px;padding:8px 8px 4px;border-bottom:1px solid rgba(255,255,255,.1);}
+.ed-thumbs{list-style:none;margin:0;padding:10px 8px 20px;overflow-y:auto;flex:1 1 auto;}
+.ed-thumbs li{display:flex;gap:6px;align-items:flex-start;margin:0 0 10px;cursor:pointer;border-radius:6px;padding:2px;}
+.ed-thumbs li.drop-t{box-shadow:0 -3px 0 #ffaa00;}
+.ed-thumbs li.drop-b{box-shadow:0 3px 0 #ffaa00;}
+.ed-n{width:20px;text-align:right;font-size:12px;color:#aab;padding-top:2px;flex:none;}
+.ed-th{position:relative;width:160px;height:90px;overflow:hidden;border-radius:4px;background:#fff;flex:none;
+  outline:2px solid rgba(255,255,255,.12);}
+.ed-thumbs li.cur .ed-th{outline:3px solid #ffaa00;}
+.ed-th .slide{position:absolute!important;left:0;top:0;transform:scale(.0833333);transform-origin:0 0;visibility:visible!important;
+  opacity:1!important;pointer-events:none!important;transition:none!important;}
+.ed-th .slide .r{animation:none!important;opacity:1!important;transform:none!important;filter:none!important;}
+body.editing .deck-viewport{background:#454852;}
+body.editing .deck-controls{display:none!important;}
+body.editing #deckStage{box-shadow:0 8px 34px rgba(0,0,0,.5);user-select:none;-webkit-user-select:none;overflow:visible;}
+body.editing #deckStage .slide{transition:none!important;}
+body.editing #deckStage .r{animation:none!important;opacity:1!important;transform:none!important;filter:none!important;}
+body.editing #deckStage .slide.active>.el{cursor:move;}
+body.editing #deckStage img{-webkit-user-drag:none;}
+body.editing #deckStage [contenteditable]{user-select:text;-webkit-user-select:text;cursor:text;
+  outline:3px solid #ffaa00!important;outline-offset:-1px;}
+body.editing #deckStage .tx[data-overflow]{outline:2px dashed #e5484d;outline-offset:-2px;}
+.ed-layer{position:absolute;inset:0;z-index:50;pointer-events:none;}
+.ed-box{position:absolute;outline:calc(2px / var(--edf,1)) solid #1e90ff;pointer-events:none;}
+.ed-h{position:absolute;width:calc(14px / var(--edf,1));height:calc(14px / var(--edf,1));
+  margin:calc(-7px / var(--edf,1)) 0 0 calc(-7px / var(--edf,1));background:#fff;box-sizing:border-box;
+  border:calc(2px / var(--edf,1)) solid #1e90ff;border-radius:calc(3px / var(--edf,1));pointer-events:auto;}
+.ed-h[data-h=nw],.ed-h[data-h=se]{cursor:nwse-resize;}
+.ed-h[data-h=ne],.ed-h[data-h=sw]{cursor:nesw-resize;}
+.ed-h[data-h=n],.ed-h[data-h=s]{cursor:ns-resize;}
+.ed-h[data-h=e],.ed-h[data-h=w]{cursor:ew-resize;}
+.ed-guide{position:absolute;background:#ff3d7f;pointer-events:none;}
+.ed-guide.v{width:calc(1.5px / var(--edf,1));top:0;height:1080px;}
+.ed-guide.h{height:calc(1.5px / var(--edf,1));left:0;width:1920px;}
+.ed-marq{position:absolute;border:calc(1.5px / var(--edf,1)) dashed #1e90ff;background:rgba(30,144,255,.08);}
+.ed-pop.open{display:block;position:fixed;z-index:1150;background:#1f2128;border-radius:10px;padding:10px;
+  box-shadow:0 8px 28px rgba(0,0,0,.45);width:236px;}
+.ed-sw{display:grid;grid-template-columns:repeat(7,26px);gap:6px;margin-bottom:8px;}
+.ed-sw button{width:26px;height:26px;padding:0;border-radius:6px;border:1px solid rgba(255,255,255,.35);}
+.ed-pop-row{display:flex;gap:6px;align-items:center;flex-wrap:wrap;}
+.ed-pop-row input[type=color]{width:38px;height:26px;border:0;padding:0;background:none;cursor:pointer;}
+.ed-help.open{display:block;position:fixed;right:14px;top:calc(var(--edtop,48px) + 10px);z-index:1150;width:min(420px,92vw);
+  max-height:calc(100vh - var(--edtop,48px) - 30px);overflow:auto;background:#1f2128;border-radius:12px;padding:14px 18px;
+  box-shadow:0 8px 28px rgba(0,0,0,.45);}
+.ed-help h3{margin:0 0 8px;font-size:15px;}
+.ed-help table{border-collapse:collapse;width:100%;}
+.ed-help td{padding:4px 6px;vertical-align:top;border-top:1px solid rgba(255,255,255,.08);}
+.ed-help td:first-child{white-space:nowrap;color:#ffcc66;}
+@media (max-width:900px){body.editing .ed-side{width:150px;}.ed-th{width:112px;height:63px;}
+  .ed-th .slide{transform:scale(.0583333);}.ed-n{width:14px;}}
+@media print{.ed-bar,.ed-side,.ed-layer,.ed-pop,.ed-help{display:none!important;}}
+"""
+
+EDITOR_HTML = """<div class="ed-bar ed-ui" id="edBar" role="toolbar" aria-label="編輯工具列">
+  <div class="ed-grp">
+    <button type="button" data-act="undo" title="復原（Ctrl+Z）">↶ 復原</button>
+    <button type="button" data-act="redo" title="重做（Ctrl+Y）">↷</button>
+  </div>
+  <div class="ed-grp">
+    <button type="button" data-act="addText" title="新增文字框（也可以直接貼上文字）">＋文字</button>
+    <button type="button" data-act="addBox" title="新增色塊（可以在上面打字）">＋色塊</button>
+    <button type="button" data-act="addImage" title="新增圖片（也可以 Ctrl+V 貼上，或把圖檔拖進來）">＋圖片</button>
+  </div>
+  <div class="ed-grp">
+    <button type="button" data-act="bold" title="粗體（Ctrl+B）"><b>B</b></button>
+    <button type="button" data-act="italic" title="斜體（Ctrl+I）"><i>I</i></button>
+    <button type="button" data-act="smaller" title="字小一點">A−</button>
+    <button type="button" data-act="bigger" title="字大一點">A＋</button>
+    <button type="button" data-act="color" title="文字顏色">字色 ▾</button>
+    <button type="button" data-act="fill" title="底色">底色 ▾</button>
+    <button type="button" data-act="alignL" title="靠左">⇤</button>
+    <button type="button" data-act="alignC" title="置中">≡</button>
+    <button type="button" data-act="alignR" title="靠右">⇥</button>
+  </div>
+  <div class="ed-grp">
+    <button type="button" data-act="front" title="移到最上面">⇡ 上層</button>
+    <button type="button" data-act="back" title="移到最下面">⇣ 下層</button>
+    <button type="button" data-act="dup" title="複製一份（Ctrl+D）">⧉ 複製</button>
+    <button type="button" data-act="del" title="刪除（Delete）">🗑 刪除</button>
+  </div>
+  <div class="ed-sp"></div>
+  <div class="ed-grp">
+    <button type="button" data-act="help" title="怎麼用（快速鍵）">？</button>
+    <button type="button" data-act="reset" title="丟掉在瀏覽器裡記住的修改，回到這個檔案原本的樣子">↺ 回到原本</button>
+    <button type="button" data-act="saveAs" title="另存新檔（Ctrl+Shift+S）">另存</button>
+    <button type="button" class="primary" data-act="save" title="存檔（Ctrl+S）">💾 存檔</button>
+    <button type="button" data-act="done" title="離開編輯，回到播放（Esc）">✓ 完成</button>
+  </div>
+</div>
+<aside class="ed-side ed-ui" id="edSide" aria-label="頁面">
+  <div class="ed-side-btns">
+    <button type="button" data-act="newSlide" title="在這一頁後面加一頁">＋ 新頁</button>
+    <button type="button" data-act="dupSlide" title="複製這一頁">⧉</button>
+    <button type="button" data-act="upSlide" title="這一頁往前移">▲</button>
+    <button type="button" data-act="downSlide" title="這一頁往後移">▼</button>
+    <button type="button" data-act="delSlide" title="刪掉這一頁">🗑</button>
+  </div>
+  <ol class="ed-thumbs" id="edThumbs"></ol>
+  <div class="ed-msg" id="edMsg"></div>
+</aside>
+<div class="ed-pop ed-ui" id="edPop">
+  <div class="ed-sw" id="edSw"></div>
+  <div class="ed-pop-row">
+    <span>自訂</span><input type="color" id="edPick" value="#5b4fcf" aria-label="自訂顏色">
+    <button type="button" data-act="popNone" id="edNone">無底色</button>
+  </div>
+</div>
+<div class="ed-help ed-ui" id="edHelp">
+  <h3>編輯簡報</h3>
+  <table>
+    <tr><td>點一下</td><td>選取；Shift+點 多選；在空白處拖一個框 = 框起來的都選</td></tr>
+    <tr><td>拖曳</td><td>移動（會自動對齊別的東西、頁面中線；按住 Alt 不對齊）</td></tr>
+    <tr><td>拉角落</td><td>調整大小（圖片會保持比例；按住 Shift 不保持）</td></tr>
+    <tr><td>按兩下</td><td>文字：直接改字；表格：改那一格；圖片：換一張</td></tr>
+    <tr><td>Alt+點</td><td>選到被蓋住的那一個（例如文字下面的卡片）</td></tr>
+    <tr><td>方向鍵</td><td>微調位置（Shift = 一次多一點）；沒有選東西時 = 換頁</td></tr>
+    <tr><td>Ctrl+C / X / V</td><td>複製 / 剪下 / 貼上（可以貼到別頁；也可以貼上截圖、文字）</td></tr>
+    <tr><td>Ctrl+D</td><td>複製一份</td></tr>
+    <tr><td>Delete</td><td>刪除</td></tr>
+    <tr><td>Ctrl+Z / Ctrl+Y</td><td>復原 / 重做</td></tr>
+    <tr><td>Ctrl+S</td><td>存檔（第一次會問要存在哪裡；選原來的檔案就會蓋過去）</td></tr>
+    <tr><td>左邊縮圖</td><td>點一下換頁；拖曳排順序；上面的按鈕加頁、複製、刪頁</td></tr>
+    <tr><td>Esc</td><td>取消選取；再按一次回到播放</td></tr>
+  </table>
+  <p style="margin:10px 0 0;color:#aab">修改會自動記在這台電腦的瀏覽器（重開還在）；要給別人、換電腦用，記得按 💾 存檔。</p>
+</div>
+<input type="file" id="edFile" accept="image/*" multiple hidden>"""
 
 PAGE = """<!DOCTYPE html>
 <html lang="{lang}">
@@ -837,7 +1000,7 @@ PAGE = """<!DOCTYPE html>
 {common}
 /* === 風格 === */
 {theme_css}
-""" + CHROME_CSS.replace("{", "{{").replace("}", "}}") + """
+""" + (CHROME_CSS + EDITOR_CSS).replace("{", "{{").replace("}", "}}") + """
 </style>
 </head>
 <body>
@@ -852,10 +1015,12 @@ PAGE = """<!DOCTYPE html>
   <span class="count" id="count">1 / {n}</span>
   <button id="next" title="下一頁（→）" aria-label="下一頁">›</button>
   <button id="full" title="全螢幕（F）" aria-label="全螢幕">⛶</button>
-  <button id="edit" title="直接改字（E）；Ctrl+S 存成新檔" aria-label="編輯">✎</button>
+  <button id="edit" title="編輯（E）：拖曳、縮放、改字、加圖、加頁；Ctrl+S 存檔" aria-label="編輯">✎</button>
 </nav>
-<div class="toast" id="toast">← → 翻頁　F 全螢幕　E 直接改字　Ctrl+P 存成 PDF</div>
+{editor}
+<div class="toast" id="toast">← → 翻頁　F 全螢幕　E 編輯（拖曳、改字、加圖、加頁）　Ctrl+P 存成 PDF</div>
 <script id="media" type="application/json">{media}</script>
+<script id="palette" type="application/json">{palette}</script>
 <script>
 const DECK_ID = "{deck_id}";
 {js}
@@ -866,21 +1031,88 @@ const DECK_ID = "{deck_id}";
 
 DECK_JS = r"""
 /* ===========================================
-   簡報控制：縮放舞台、翻頁（鍵盤 / 滾輪 / 滑動）、全螢幕、直接改字、文字太長自動縮小
+   簡報：縮放舞台、翻頁（鍵盤 / 滾輪 / 滑動）、全螢幕、文字太長自動縮小
+   編輯（E）：選取、拖曳、縮放、對齊線、改字、加文字 / 色塊 / 圖片、複製貼上、復原重做、
+             加頁 / 複製頁 / 刪頁 / 排順序、自動記在瀏覽器、存成檔案
    =========================================== */
 (function () {
-  // 圖片（同一張只存一次）
-  try {
-    const media = JSON.parse(document.getElementById('media').textContent || '{}');
-    document.querySelectorAll('img[data-src]').forEach(img => { img.src = media[img.dataset.src] || ''; });
-  } catch (e) {}
+  'use strict';
+  const $ = id => document.getElementById(id);
+  const stage = $('deckStage');
+  let deck = null;
+  let MEDIA = {};
+  try { MEDIA = JSON.parse($('media').textContent || '{}'); } catch (e) {}
+  let PALETTE = {};
+  try { PALETTE = JSON.parse(($('palette') || {}).textContent || '{}'); } catch (e) {}
+  let deckId = DECK_ID;
+  const keyOf = id => 'magic-deck2:' + id;
+  const slidesOf = () => Array.from(stage.children).filter(n => n.classList && n.classList.contains('slide'));
+  const elsOf = sl => Array.from(sl.children).filter(n => n.classList && n.classList.contains('el'));
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+  // 圖片（同一張只存一次）：<img data-src="m3"> → MEDIA.m3
+  function hydrate(root) {
+    (root || stage).querySelectorAll('img[data-src]').forEach(img => {
+      const u = MEDIA[img.dataset.src];
+      if (u && img.getAttribute('src') !== u) img.src = u;
+    });
+  }
+
+  // 上次在這個檔案裡改過的內容（自動記在瀏覽器）
+  function restore() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(keyOf(deckId)) || 'null');
+      if (saved && saved.html) { Object.assign(MEDIA, saved.media || {}); stage.innerHTML = saved.html; return 2; }
+    } catch (e) {}
+    try {                                   // 舊版只記文字
+      const old = JSON.parse(localStorage.getItem('magic-deck:' + deckId) || 'null');
+      if (old) { const tx = stage.querySelectorAll('.tx'); Object.keys(old).forEach(k => { if (tx[k]) tx[k].innerHTML = old[k]; }); return 1; }
+    } catch (e) {}
+    return 0;
+  }
+  const restored = restore();
+  hydrate();
+
+  // 文字放不下時自動縮小（從原本的字級 data-fs 開始縮，不會越縮越小）
+  function refit(el) {
+    const base = parseFloat(el.dataset.fs) || parseFloat(el.style.fontSize) || 16;
+    el.dataset.fs = String(base);
+    let s = base, k = 0;
+    el.style.fontSize = s.toFixed(1) + 'px';
+    while ((el.scrollHeight > el.clientHeight + 2 || el.scrollWidth > el.clientWidth + 2) && s > base * 0.55 && k < 30) {
+      s *= 0.94; k++; el.style.fontSize = s.toFixed(1) + 'px';
+    }
+    if (el.scrollHeight > el.clientHeight + 2) el.dataset.overflow = '1'; else delete el.dataset.overflow;
+    return k > 0;
+  }
+  function fitTable(tb) {
+    const base = parseFloat(tb.dataset.fs) || parseFloat(tb.style.fontSize) || 16;
+    tb.dataset.fs = String(base);
+    let s = base, k = 0;
+    tb.style.fontSize = s.toFixed(1) + 'px';
+    while (tb.offsetTop + tb.offsetHeight > 1060 && s > base * 0.6 && k < 20) { s *= 0.94; k++; tb.style.fontSize = s.toFixed(1) + 'px'; }
+    if (tb.offsetTop + tb.offsetHeight > 1080) tb.dataset.overflow = '1'; else delete tb.dataset.overflow;
+  }
+  function fit() {
+    let n = 0;
+    stage.querySelectorAll('.tx').forEach(el => { if (!el.isContentEditable && refit(el)) n++; });
+    stage.querySelectorAll('.tb').forEach(fitTable);
+    document.body.dataset.fitted = String(n);
+    document.body.dataset.overflows = String(stage.querySelectorAll('.el[data-overflow]').length);
+  }
+
+  function toast(msg, ms) {
+    const t = $('toast');
+    t.textContent = msg; t.classList.remove('gone');
+    clearTimeout(t._h); t._h = setTimeout(() => t.classList.add('gone'), ms || 3600);
+  }
 
   class SlidePresentation {
     constructor() {
-      this.slides = Array.from(document.querySelectorAll('.slide'));
-      this.stage = document.getElementById('deckStage');
+      this.stage = stage;
       this.cur = 0;
       this.editing = false;
+      this.refresh();
       this.setupStageScale();
       this.setupKeyboardNav();
       this.setupTouchNav();
@@ -889,19 +1121,28 @@ DECK_JS = r"""
       const h = parseInt((location.hash || '').replace('#', ''), 10);
       this.showSlide(isNaN(h) ? 0 : h - 1, true);
     }
+    refresh() { this.slides = slidesOf(); }
+    scale() {
+      const ed = document.body.classList.contains('editing');
+      const top = ed ? $('edBar').offsetHeight : 0, left = ed ? $('edSide').offsetWidth : 0, pad = ed ? 18 : 0;
+      const W = Math.max(50, window.innerWidth - left - 2 * pad), H = Math.max(50, window.innerHeight - top - 2 * pad);
+      const f = Math.max(0.02, Math.min(W / 1920, H / 1080));
+      const x = left + pad + (W - 1920 * f) / 2, y = top + pad + (H - 1080 * f) / 2;
+      this.stage.style.transform = `translate(${x}px, ${y}px) scale(${f})`;
+      this.f = f; this.ox = x; this.oy = y;
+      document.documentElement.style.setProperty('--edf', String(f));
+      document.documentElement.style.setProperty('--edtop', top + 'px');
+    }
     setupStageScale() {
-      const scale = () => {
-        const f = Math.min(window.innerWidth / 1920, window.innerHeight / 1080);
-        const x = (window.innerWidth - 1920 * f) / 2, y = (window.innerHeight - 1080 * f) / 2;
-        this.stage.style.transform = `translate(${x}px, ${y}px) scale(${f})`;
-      };
-      scale();
-      window.addEventListener('resize', scale);
+      this.scale();
+      window.addEventListener('resize', () => { this.scale(); if (ED.on) drawSel(); });
+      if (window.ResizeObserver) new ResizeObserver(() => { if (ED.on) this.scale(); }).observe($('edBar'));   // 工具列換行時
     }
     setupKeyboardNav() {
       document.addEventListener('keydown', e => {
-        if ((e.ctrlKey || e.metaKey) && (e.key === 's' || e.key === 'S')) { e.preventDefault(); saveCopy(); return; }
-        if (this.editing && e.target.isContentEditable) { if (e.key === 'Escape') this.toggleEdit(); return; }
+        const mod = e.ctrlKey || e.metaKey;
+        if (mod && (e.key === 's' || e.key === 'S')) { e.preventDefault(); saveFile(e.shiftKey); return; }
+        if (ED.on) { edKey(e); return; }
         const k = e.key;
         if (['ArrowRight', 'ArrowDown', 'PageDown', ' ', 'Enter'].includes(k)) { e.preventDefault(); this.go(1); }
         else if (['ArrowLeft', 'ArrowUp', 'PageUp', 'Backspace'].includes(k)) { e.preventDefault(); this.go(-1); }
@@ -932,96 +1173,918 @@ DECK_JS = r"""
       }, { passive: true });
     }
     setupControls() {
-      const c = document.getElementById('controls');
-      document.getElementById('prev').onclick = () => this.go(-1);
-      document.getElementById('next').onclick = () => this.go(1);
-      document.getElementById('full').onclick = () => this.toggleFull();
-      document.getElementById('edit').onclick = () => this.toggleEdit();
+      const c = $('controls');
+      $('prev').onclick = () => this.go(-1);
+      $('next').onclick = () => this.go(1);
+      $('full').onclick = () => this.toggleFull();
+      $('edit').onclick = () => this.toggleEdit();
       let t = null;
-      const wake = () => { c.classList.remove('hide'); clearTimeout(t); t = setTimeout(() => { if (!this.editing) c.classList.add('hide'); }, 2600); };
-      document.addEventListener('mousemove', wake);
+      const wake = () => { c.classList.remove('hide'); clearTimeout(t); t = setTimeout(() => c.classList.add('hide'), 2600); };
+      document.addEventListener('mousemove', () => { if (!this.editing) wake(); });
       wake();
-      setTimeout(() => document.getElementById('toast').classList.add('gone'), 4200);
+      setTimeout(() => $('toast').classList.add('gone'), 4200);
     }
     go(d) { this.showSlide(this.cur + d); }
     showSlide(i, first) {
+      this.refresh();
       i = Math.max(0, Math.min(i, this.slides.length - 1));
       if (i === this.cur && !first) return;
+      if (ED.on && i !== this.cur) { stopText(); select([]); }
       this.cur = i;
       this.slides.forEach((s, k) => { s.classList.toggle('active', k === i); s.classList.toggle('visible', k === i); });
-      document.getElementById('count').textContent = `${i + 1} / ${this.slides.length}`;
-      document.getElementById('progress').style.width = `${(i + 1) / this.slides.length * 100}%`;
+      $('count').textContent = `${i + 1} / ${this.slides.length}`;
+      $('progress').style.width = `${(i + 1) / this.slides.length * 100}%`;
       try { history.replaceState(null, '', '#' + (i + 1)); } catch (e) {}
+      if (ED.on) markThumb();
     }
     toggleFull() {
       if (!document.fullscreenElement) (document.documentElement.requestFullscreen || function () {}).call(document.documentElement);
       else document.exitFullscreen();
     }
-    toggleEdit() {
-      this.editing = !this.editing;
-      document.body.classList.toggle('editing', this.editing);
-      document.querySelectorAll('.tx').forEach(el => { if (this.editing) el.setAttribute('contenteditable', 'true'); else el.removeAttribute('contenteditable'); });
-      toast(this.editing ? '編輯模式：點文字直接改；Ctrl+S 存成新檔；E 或 Esc 離開' : '已離開編輯模式（修改會記在這台電腦的瀏覽器）');
-    }
+    toggleEdit() { if (ED.on) exitEdit(); else enterEdit(); }
   }
 
-  function toast(msg) {
-    const t = document.getElementById('toast');
-    t.textContent = msg; t.classList.remove('gone');
-    clearTimeout(t._h); t._h = setTimeout(() => t.classList.add('gone'), 3600);
+  // =========================================================================
+  // 編輯
+  // =========================================================================
+  const ED = { on: false, sel: [], undo: [], redo: [], last: null, typing: null, before: '', clip: null,
+               handle: null, saved: true, popMode: '', range: null, replace: null, dragSlide: -1, warned: false };
+  const layer = document.createElement('div');
+  layer.className = 'ed-layer';
+  const POS = { nw: [0, 0], n: [.5, 0], ne: [1, 0], e: [1, .5], se: [1, 1], s: [.5, 1], sw: [0, 1], w: [0, .5] };
+  const HANDLES = Object.keys(POS).map(k => { const h = document.createElement('div'); h.className = 'ed-h'; h.dataset.h = k; layer.appendChild(h); return h; });
+  const curSlide = () => deck.slides[deck.cur];
+  const pt = e => ({ x: (e.clientX - deck.ox) / deck.f, y: (e.clientY - deck.oy) / deck.f });
+  const isField = t => t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT');
+
+  function geom(el) {
+    const s = el.style;
+    return { x: parseFloat(s.left) || 0, y: parseFloat(s.top) || 0,
+             w: parseFloat(s.width) || el.offsetWidth, h: (el.tagName === 'TABLE' ? 0 : parseFloat(s.height)) || el.offsetHeight };
+  }
+  function setPos(el, x, y) { el.style.left = x.toFixed(1) + 'px'; el.style.top = y.toFixed(1) + 'px'; }
+  function place(n, g) { n.style.left = g.x + 'px'; n.style.top = g.y + 'px'; n.style.width = g.w + 'px'; n.style.height = g.h + 'px'; }
+  function union(gs) {
+    const x = Math.min(...gs.map(g => g.x)), y = Math.min(...gs.map(g => g.y));
+    return { x, y, w: Math.max(...gs.map(g => g.x + g.w)) - x, h: Math.max(...gs.map(g => g.y + g.h)) - y };
   }
 
-  // 直接改字：自動記在這台電腦的瀏覽器（同一個檔案重開還在）；Ctrl+S 存成新的 HTML 檔
-  const KEY = 'magic-deck:' + DECK_ID;
-  const texts = Array.from(document.querySelectorAll('.tx'));
-  texts.forEach((el, i) => { el.dataset.k = i; });
-  try {
-    const saved = JSON.parse(localStorage.getItem(KEY) || 'null');
-    if (saved) { Object.keys(saved).forEach(k => { if (texts[k]) texts[k].innerHTML = saved[k]; }); setTimeout(() => toast('已套用你上次在這個檔案裡改的字'), 600); }
-  } catch (e) {}
-  document.addEventListener('input', e => {
-    const el = e.target.closest && e.target.closest('.tx');
-    if (!el) return;
-    try { const s = JSON.parse(localStorage.getItem(KEY) || '{}'); s[el.dataset.k] = el.innerHTML; localStorage.setItem(KEY, JSON.stringify(s)); } catch (err) {}
-  });
-  function saveCopy() {
-    const doc = document.documentElement.cloneNode(true);
-    doc.querySelectorAll('[contenteditable]').forEach(el => el.removeAttribute('contenteditable'));
-    doc.querySelectorAll('.slide').forEach(s => s.classList.remove('active', 'visible'));
-    doc.querySelector('body').classList.remove('editing');
-    doc.querySelectorAll('img[data-src]').forEach(img => img.setAttribute('src', ''));
-    const blob = new Blob(['<!DOCTYPE html>\n' + doc.outerHTML], { type: 'text/html' });
-    const a = document.createElement('a');
-    const name = decodeURIComponent((location.pathname.split('/').pop() || 'slides.html')).replace(/\.html?$/i, '');
-    a.href = URL.createObjectURL(blob); a.download = name + '（修改）.html'; a.click();
-    toast('已存成新檔：' + a.download);
+  // 存成字串（復原、自動記住、存檔都用這個）：拿掉編輯用的東西，圖片只留代號
+  function serialize() {
+    const c = stage.cloneNode(true);
+    c.querySelectorAll('.ed-layer').forEach(n => n.remove());
+    c.querySelectorAll('[contenteditable]').forEach(n => n.removeAttribute('contenteditable'));
+    c.querySelectorAll('img[data-src]').forEach(n => n.setAttribute('src', ''));
+    c.querySelectorAll('.slide').forEach(s => s.classList.remove('active', 'visible'));
+    return c.innerHTML.trim();
+  }
+  function load(html, keep) {
+    const cur = deck.cur;
+    const idx = keep ? ED.sel.map(el => elsOf(curSlide()).indexOf(el)) : [];
+    stopText();
+    layer.remove();
+    stage.innerHTML = html;
+    stage.appendChild(layer);
+    hydrate();
+    fit();
+    deck.refresh();
+    deck.cur = -1;
+    deck.showSlide(Math.min(cur, deck.slides.length - 1));
+    const els = elsOf(curSlide());
+    select(idx.map(i => els[i]).filter(Boolean));
+    buildThumbs();
   }
 
-  // 文字放不下時自動縮小（每一頁都檢查，不會超出框、不會疊到別的東西）
-  function fit() {
-    let n = 0;
-    document.querySelectorAll('.tx').forEach(el => {
-      const base = parseFloat(el.style.fontSize) || 16;
-      let s = base, k = 0;
-      while ((el.scrollHeight > el.clientHeight + 2 || el.scrollWidth > el.clientWidth + 2) && s > base * 0.55 && k < 30) {
-        s *= 0.94; k++; el.style.fontSize = s.toFixed(1) + 'px';
+  function setMsg(text, dirty) {
+    const m = $('edMsg');
+    m.textContent = text; m.classList.toggle('dirty', !!dirty);
+  }
+  function commit() {
+    const html = serialize();
+    if (html === ED.last) return false;
+    if (ED.last !== null) { ED.undo.push(ED.last); if (ED.undo.length > 80) ED.undo.shift(); }
+    ED.redo = [];
+    ED.last = html;
+    changed(html);
+    return true;
+  }
+  function changed(html) {
+    ED.saved = false;
+    setMsg('已自動記住（還沒存檔）', true);
+    autosave(html);
+    thumbSoon();
+    updateBar();
+  }
+  function undo() {
+    stopText();
+    if (!ED.undo.length) { toast('沒有可以復原的了'); return; }
+    ED.redo.push(ED.last); ED.last = ED.undo.pop(); load(ED.last, true); changed(ED.last);
+  }
+  function redo() {
+    stopText();
+    if (!ED.redo.length) { toast('沒有可以重做的了'); return; }
+    ED.undo.push(ED.last); ED.last = ED.redo.pop(); load(ED.last, true); changed(ED.last);
+  }
+
+  // 自動記在瀏覽器（最多記 8 份簡報；圖片太大記不住時提醒存檔）
+  let saveT = null;
+  function autosave(html) {
+    clearTimeout(saveT);
+    saveT = setTimeout(() => {
+      const media = {};
+      Object.keys(MEDIA).forEach(k => { if (k[0] === 'u' && html.indexOf('"' + k + '"') >= 0) media[k] = MEDIA[k]; });
+      const data = JSON.stringify({ v: 2, t: Date.now(), html, media });
+      if (!put(keyOf(deckId), data)) {
+        evict(1);
+        if (!put(keyOf(deckId), data) && !ED.warned) {
+          ED.warned = true;
+          toast('這次的修改太大（多半是貼了大照片），瀏覽器記不住：記得按 💾 存檔', 6000);
+        }
       }
-      if (k) n++;
-      if (el.scrollHeight > el.clientHeight + 2) el.dataset.overflow = '1';
-    });
-    document.querySelectorAll('.tb').forEach(tb => {
-      const base = parseFloat(tb.style.fontSize) || 16;
-      let s = base, k = 0;
-      while (tb.offsetTop + tb.offsetHeight > 1060 && s > base * 0.6 && k < 20) { s *= 0.94; k++; tb.style.fontSize = s.toFixed(1) + 'px'; }
-      if (tb.offsetTop + tb.offsetHeight > 1080) tb.dataset.overflow = '1';
-    });
-    document.body.dataset.fitted = String(n);
-    document.body.dataset.overflows = String(document.querySelectorAll('.el[data-overflow]').length);
+      try {
+        const idx = JSON.parse(localStorage.getItem('magic-deck2:index') || '{}');
+        idx[deckId] = Date.now();
+        localStorage.setItem('magic-deck2:index', JSON.stringify(idx));
+        if (Object.keys(idx).length > 8) evict(8);
+      } catch (e) {}
+    }, 400);
   }
+  function put(k, v) { try { localStorage.setItem(k, v); return true; } catch (e) { return false; } }
+  function evict(keep) {
+    try {
+      const idx = JSON.parse(localStorage.getItem('magic-deck2:index') || '{}');
+      const ids = Object.keys(idx).filter(k => k !== deckId).sort((a, b) => idx[a] - idx[b]);
+      while (ids.length && Object.keys(idx).length > keep) { const k = ids.shift(); localStorage.removeItem(keyOf(k)); delete idx[k]; }
+      localStorage.setItem('magic-deck2:index', JSON.stringify(idx));
+    } catch (e) {}
+  }
+
+  // ---- 選取框、把手、對齊線
+  function select(list) {
+    ED.sel = (list || []).filter((el, i, a) => el && a.indexOf(el) === i);
+    drawSel();
+    updateBar();
+  }
+  function drawSel() {
+    layer.querySelectorAll('.ed-box').forEach(n => n.remove());
+    ED.sel.forEach(el => { const b = document.createElement('div'); b.className = 'ed-box'; place(b, geom(el)); layer.appendChild(b); });
+    const one = ED.sel.length === 1 ? ED.sel[0] : null;
+    const g = one ? geom(one) : null;
+    const tableOnly = one && one.tagName === 'TABLE';
+    HANDLES.forEach(h => {
+      const k = h.dataset.h;
+      const show = one && (!tableOnly || k === 'e' || k === 'w');
+      h.style.display = show ? '' : 'none';
+      if (show) { h.style.left = (g.x + g.w * POS[k][0]) + 'px'; h.style.top = (g.y + g.h * POS[k][1]) + 'px'; }
+    });
+  }
+  function guides(xs, ys) {
+    layer.querySelectorAll('.ed-guide').forEach(n => n.remove());
+    (xs || []).forEach(x => { const d = document.createElement('div'); d.className = 'ed-guide v'; d.style.left = x + 'px'; layer.appendChild(d); });
+    (ys || []).forEach(y => { const d = document.createElement('div'); d.className = 'ed-guide h'; d.style.top = y + 'px'; layer.appendChild(d); });
+  }
+  function snapTargets() {
+    const xs = [0, 960, 1920], ys = [0, 540, 1080];
+    elsOf(curSlide()).forEach(el => {
+      if (ED.sel.includes(el)) return;
+      const g = geom(el);
+      xs.push(g.x, g.x + g.w / 2, g.x + g.w); ys.push(g.y, g.y + g.h / 2, g.y + g.h);
+    });
+    return { xs, ys };
+  }
+  function snap(b, t) {
+    const th = 7 / deck.f;
+    const best = (cands, targets) => {
+      let r = null;
+      cands.forEach(c => targets.forEach(v => { const d = v - c; if (Math.abs(d) <= th && (!r || Math.abs(d) < Math.abs(r.d))) r = { d, v }; }));
+      return r;
+    };
+    const bx = best([b.x, b.x + b.w / 2, b.x + b.w], t.xs), by = best([b.y, b.y + b.h / 2, b.y + b.h], t.ys);
+    guides(bx ? [bx.v] : [], by ? [by.v] : []);
+    return { dx: bx ? bx.d : 0, dy: by ? by.d : 0 };
+  }
+
+  function pickEl(e) {
+    const sl = curSlide();
+    if (e.altKey) {
+      const list = document.elementsFromPoint(e.clientX, e.clientY)
+        .map(n => n.closest && n.closest('.el')).filter((n, i, a) => n && n.parentNode === sl && a.indexOf(n) === i);
+      if (!list.length) return null;
+      const i = ED.sel.length === 1 ? list.indexOf(ED.sel[0]) : -1;
+      return list[(i + 1) % list.length];
+    }
+    const el = e.target.closest && e.target.closest('.el');
+    return el && el.parentNode === sl ? el : null;
+  }
+
+  stage.addEventListener('pointerdown', e => {
+    if (!ED.on || e.button !== 0) return;
+    closePop();
+    const h = e.target.closest('.ed-h');
+    if (h) { startResize(e, h.dataset.h); return; }
+    if (ED.typing && ED.typing.contains(e.target)) return;          // 在改字：拖曳 = 選字
+    stopText();
+    const el = pickEl(e);
+    if (!el) { startMarquee(e); return; }
+    e.preventDefault();
+    if (e.shiftKey) { select(ED.sel.includes(el) ? ED.sel.filter(x => x !== el) : ED.sel.concat([el])); return; }
+    if (!ED.sel.includes(el) || e.altKey) select([el]);
+    startMove(e);
+  });
+  stage.addEventListener('dragstart', e => { if (ED.on) e.preventDefault(); });
+
+  function drag(mv, up) {
+    const m = ev => mv(ev);
+    const u = ev => { window.removeEventListener('pointermove', m); window.removeEventListener('pointerup', u); up(ev); };
+    window.addEventListener('pointermove', m);
+    window.addEventListener('pointerup', u);
+  }
+  function startMove(e) {
+    const p0 = pt(e);
+    const items = ED.sel.map(el => ({ el, g: geom(el) }));
+    const b0 = union(items.map(i => i.g));
+    const t = snapTargets();
+    let moved = false;
+    drag(ev => {
+      const p = pt(ev);
+      let dx = p.x - p0.x, dy = p.y - p0.y;
+      if (!moved && Math.hypot(dx, dy) * deck.f < 3) return;
+      moved = true;
+      if (!ev.altKey) { const s = snap({ x: b0.x + dx, y: b0.y + dy, w: b0.w, h: b0.h }, t); dx += s.dx; dy += s.dy; }
+      else guides();
+      items.forEach(i => setPos(i.el, i.g.x + dx, i.g.y + dy));
+      drawSel();
+    }, () => { guides(); if (moved) commit(); });
+  }
+  function startResize(e, dir) {
+    e.preventDefault(); e.stopPropagation();
+    const el = ED.sel[0];
+    if (!el) return;
+    const g0 = geom(el), p0 = pt(e);
+    const img = el.tagName === 'IMG', table = el.tagName === 'TABLE';
+    drag(ev => {
+      const p = pt(ev), dx = p.x - p0.x, dy = p.y - p0.y;
+      let w = g0.w, h = g0.h;
+      if (dir.includes('e')) w = g0.w + dx;
+      if (dir.includes('w')) w = g0.w - dx;
+      if (dir.includes('s')) h = g0.h + dy;
+      if (dir.includes('n')) h = g0.h - dy;
+      if (dir.length === 2 && img !== ev.shiftKey) {           // 圖片拉角落：保持比例（Shift 反過來）
+        const r = g0.w / Math.max(1, g0.h);
+        if (Math.abs(w / g0.w) > Math.abs(h / g0.h)) h = w / r; else w = h * r;
+      }
+      w = Math.max(12, w); h = Math.max(12, h);
+      const x = dir.includes('w') ? g0.x + g0.w - w : g0.x, y = dir.includes('n') ? g0.y + g0.h - h : g0.y;
+      setPos(el, x, y);
+      el.style.width = w.toFixed(1) + 'px';
+      if (!table) el.style.height = h.toFixed(1) + 'px';
+      if (el.classList.contains('tx')) refit(el);
+      drawSel();
+    }, () => commit());
+  }
+  function startMarquee(e) {
+    const p0 = pt(e), base = e.shiftKey ? ED.sel.slice() : [];
+    const m = document.createElement('div');
+    m.className = 'ed-marq';
+    layer.appendChild(m);
+    let r = null;
+    if (!e.shiftKey) select([]);
+    drag(ev => {
+      const p = pt(ev);
+      r = { x: Math.min(p.x, p0.x), y: Math.min(p.y, p0.y), w: Math.abs(p.x - p0.x), h: Math.abs(p.y - p0.y) };
+      place(m, r);
+    }, () => {
+      m.remove();
+      if (!r || r.w < 4 || r.h < 4) return;
+      const hit = elsOf(curSlide()).filter(el => {
+        const g = geom(el);
+        return g.x >= r.x - 1 && g.y >= r.y - 1 && g.x + g.w <= r.x + r.w + 1 && g.y + g.h <= r.y + r.h + 1;
+      });
+      select(base.concat(hit));
+    });
+  }
+
+  // ---- 改字
+  stage.addEventListener('dblclick', e => {
+    if (!ED.on) return;
+    const el = pickEl(e);
+    if (!el) return;
+    if (el.tagName === 'IMG') { ED.replace = el; $('edFile').multiple = false; $('edFile').click(); return; }
+    const td = e.target.closest('td');
+    if (td && el.tagName === 'TABLE') { startText(td, e); return; }
+    if (el.classList.contains('tx')) startText(el, e);
+  });
+  function startText(node, e, all) {
+    stopText();
+    const box = node.closest('.el');
+    select([box]);
+    ED.typing = node; ED.before = node.innerHTML;
+    node.setAttribute('contenteditable', 'true');
+    node.focus();
+    const s = getSelection();
+    let r = null;
+    if (e && !all && document.caretRangeFromPoint) r = document.caretRangeFromPoint(e.clientX, e.clientY);
+    if (!r || !node.contains(r.startContainer)) { r = document.createRange(); r.selectNodeContents(node); if (!all) r.collapse(false); }
+    s.removeAllRanges(); s.addRange(r);
+    updateBar();
+  }
+  function stopText() {
+    const n = ED.typing;
+    if (!n) return;
+    ED.typing = null;
+    n.removeAttribute('contenteditable');
+    try { getSelection().removeAllRanges(); } catch (e) {}
+    const box = n.closest('.el');
+    if (box && box.classList.contains('tx')) refit(box);
+    if (box && box.parentNode && box.parentNode.classList.contains('slide') && box.classList.contains('title')) {
+      box.parentNode.dataset.title = box.textContent.trim();
+    }
+    if (n.innerHTML !== ED.before) commit();
+    drawSel();
+    updateBar();
+  }
+  let typeT = null;
+  stage.addEventListener('input', () => {
+    if (!ED.typing) return;
+    clearTimeout(typeT);
+    typeT = setTimeout(() => {
+      const box = ED.typing && ED.typing.closest('.el');
+      if (box && box.classList.contains('tx')) refit(box);
+      autosave(serialize()); thumbSoon();
+      ED.saved = false; setMsg('已自動記住（還沒存檔）', true);
+    }, 500);
+  });
+
+  // ---- 加東西
+  function textColor() {
+    const ref = elsOf(curSlide()).filter(el => el.classList.contains('tx') && !el.classList.contains('title') && !el.classList.contains('foot')).pop();
+    return ref ? getComputedStyle(ref).color : (PALETTE.tx || '#222222');
+  }
+  function addEl(el) {
+    curSlide().appendChild(el);
+    select([el]);
+    commit();
+    return el;
+  }
+  function addText(text, at) {
+    const el = document.createElement('div');
+    const lines = text ? String(text).split(/\r?\n/) : ['按兩下打字'];
+    const h = Math.min(800, 70 + 52 * lines.length), w = 760;
+    const x = at ? at.x - w / 2 : (1920 - w) / 2, y = at ? at.y - h / 2 : (1080 - h) / 2;
+    el.className = 'el tx';
+    el.dataset.fs = '40';
+    el.setAttribute('style', `left:${x.toFixed(1)}px;top:${y.toFixed(1)}px;width:${w}px;height:${h}px;padding:8px;font-size:40px;` +
+      `color:${textColor()};font-weight:400;text-align:left;justify-content:flex-start`);
+    el.innerHTML = lines.map(t => `<p>${esc(t) || '&#8203;'}</p>`).join('');
+    addEl(el);
+    refit(el);
+    if (!text) startText(el, null, true);
+    return el;
+  }
+  function addBox() {
+    const el = document.createElement('div');
+    const bg = PALETTE.a1 || '#5B4FCF', fg = PALETTE.on || '#FFFFFF';
+    el.className = 'el tx';
+    el.dataset.fs = '40';
+    el.setAttribute('style', `left:690px;top:400px;width:540px;height:280px;padding:16px;font-size:40px;color:${fg};` +
+      `font-weight:700;text-align:center;justify-content:center;background:${bg};border-radius:24px`);
+    el.innerHTML = '<p>&#8203;</p>';
+    addEl(el);
+    startText(el, null, true);
+    return el;
+  }
+  function readImage(file) {
+    return new Promise((ok, bad) => {
+      const fr = new FileReader();
+      fr.onerror = bad;
+      fr.onload = () => {
+        const im = new Image();
+        im.onerror = bad;
+        im.onload = () => {
+          let url = fr.result, w = im.naturalWidth, h = im.naturalHeight;
+          const big = Math.max(w, h) > 2400 || url.length > 2.2e6;
+          if (big) {                              // 太大的照片縮小（檔案才不會太大、瀏覽器記得住）
+            const r = Math.min(1, 2000 / Math.max(w, h));
+            const c = document.createElement('canvas');
+            c.width = Math.round(w * r); c.height = Math.round(h * r);
+            c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
+            const png = /png|gif|webp/.test(file.type || '') && url.length < 2.2e6;
+            url = c.toDataURL(png ? 'image/png' : 'image/jpeg', 0.88);
+            w = c.width; h = c.height;
+          }
+          ok({ url, w, h });
+        };
+        im.src = fr.result;
+      };
+      fr.readAsDataURL(file);
+    });
+  }
+  function newKey() { return 'u' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
+  function addImageFile(file, at) {
+    return readImage(file).then(({ url, w, h }) => {
+      const key = newKey();
+      MEDIA[key] = url;
+      if (ED.replace && ED.replace.isConnected) {          // 按兩下圖片 → 換一張（大小、位置不變）
+        const img = ED.replace;
+        ED.replace = null;
+        img.dataset.src = key; img.src = url; img.alt = file.name || img.alt;
+        select([img]); commit();
+        return img;
+      }
+      const r = Math.min(1100 / w, 720 / h, 1), W = w * r, H = h * r;
+      const x = at ? at.x - W / 2 : (1920 - W) / 2, y = at ? at.y - H / 2 : (1080 - H) / 2;
+      const img = document.createElement('img');
+      img.className = 'el im';
+      img.alt = file.name || '圖片';
+      img.dataset.src = key;
+      img.src = url;
+      img.setAttribute('style', `left:${x.toFixed(1)}px;top:${y.toFixed(1)}px;width:${W.toFixed(1)}px;height:${H.toFixed(1)}px`);
+      return addEl(img);
+    }).catch(() => toast('讀不了這張圖（請用 PNG / JPG）'));
+  }
+  $('edFile').addEventListener('change', e => {
+    const files = Array.from(e.target.files || []);
+    e.target.value = '';
+    if (!files.length) { ED.replace = null; return; }
+    files.forEach((f, i) => addImageFile(f, files.length > 1 ? { x: 600 + i * 80, y: 420 + i * 60 } : null));
+  });
+  document.addEventListener('dragover', e => {
+    if (ED.on && e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files')) e.preventDefault();
+  });
+  document.addEventListener('drop', e => {
+    if (!ED.on || !e.dataTransfer || !e.dataTransfer.files.length) return;
+    e.preventDefault();
+    const at = pt(e);
+    Array.from(e.dataTransfer.files).filter(f => /^image\//.test(f.type)).forEach((f, i) => addImageFile(f, { x: at.x + i * 60, y: at.y + i * 60 }));
+  });
+
+  // ---- 複製、剪下、貼上
+  function copySel() {
+    const text = ED.sel.map(el => el.textContent.trim()).filter(Boolean).join('\n') || '​';
+    const items = ED.sel.map(el => { const c = el.cloneNode(true); if (c.tagName === 'IMG') c.setAttribute('src', ''); return c.outerHTML; });
+    ED.clip = { items, text, n: 0, slide: curSlide() };
+    return text;
+  }
+  function pasteClip() {
+    const c = ED.clip;
+    c.n = c.slide === curSlide() ? c.n + 1 : 0;
+    const off = 24 * c.n;
+    const box = document.createElement('div');
+    box.innerHTML = c.items.join('');
+    const els = Array.from(box.children);
+    els.forEach(el => { const g = geom(el); setPos(el, g.x + off, g.y + off); curSlide().appendChild(el); });
+    hydrate(curSlide());
+    select(els);
+    commit();
+  }
+  document.addEventListener('copy', e => {
+    if (!ED.on || ED.typing || isField(e.target) || !ED.sel.length) return;
+    e.preventDefault();
+    e.clipboardData.setData('text/plain', copySel());
+  });
+  document.addEventListener('cut', e => {
+    if (!ED.on || ED.typing || isField(e.target) || !ED.sel.length) return;
+    e.preventDefault();
+    e.clipboardData.setData('text/plain', copySel());
+    del();
+  });
+  document.addEventListener('paste', e => {
+    if (!ED.on || ED.typing || isField(e.target)) return;
+    const cd = e.clipboardData;
+    const files = Array.from((cd && cd.files) || []).filter(f => /^image\//.test(f.type));
+    if (files.length) { e.preventDefault(); files.forEach(f => addImageFile(f)); return; }
+    const text = cd ? cd.getData('text/plain') : '';
+    if (ED.clip && (!text || text === ED.clip.text)) { e.preventDefault(); pasteClip(); return; }
+    if (text) { e.preventDefault(); addText(text); }
+  });
+
+  // ---- 格式
+  const txSel = () => ED.sel.filter(el => el.classList.contains('tx'));
+  function hasRange() { const s = getSelection(); return ED.typing && s.rangeCount && !s.isCollapsed && ED.typing.contains(s.anchorNode); }
+  function fmt(kind) {
+    if (hasRange() && (kind === 'bold' || kind === 'italic')) {
+      document.execCommand('styleWithCSS', false, true);
+      document.execCommand(kind);
+      return;
+    }
+    const els = txSel();
+    if (!els.length) { toast('先選一個文字框'); return; }
+    const cs = getComputedStyle(els[0]);
+    if (kind === 'bold') {
+      const on = parseInt(cs.fontWeight, 10) < 600;
+      els.forEach(el => { el.style.fontWeight = on ? '700' : '400'; el.querySelectorAll('[style]').forEach(n => { n.style.fontWeight = ''; }); refit(el); });
+    } else if (kind === 'italic') {
+      const on = cs.fontStyle !== 'italic';
+      els.forEach(el => { el.style.fontStyle = on ? 'italic' : 'normal'; refit(el); });
+    }
+    commit();
+  }
+  function fontSize(k) {
+    if (!ED.sel.length) { toast('先選一個文字框或表格'); return; }
+    ED.sel.forEach(el => {
+      if (el.classList.contains('tx')) {
+        const b = (parseFloat(el.dataset.fs) || parseFloat(el.style.fontSize) || 32) * k;
+        el.dataset.fs = b.toFixed(1); refit(el);
+      } else if (el.tagName === 'TABLE') {
+        const b = (parseFloat(el.dataset.fs) || parseFloat(el.style.fontSize) || 20) * k;
+        el.dataset.fs = b.toFixed(1); el.style.fontSize = b.toFixed(1) + 'px';
+      }
+    });
+    drawSel();
+    commit();
+  }
+  function align(a) {
+    let n = 0;
+    ED.sel.forEach(el => {
+      if (el.classList.contains('tx')) { el.style.textAlign = a; n++; }
+      else if (el.tagName === 'TABLE') { el.querySelectorAll('td').forEach(td => { td.style.textAlign = a; }); n++; }
+    });
+    if (!n) toast('先選一個文字框'); else commit();
+  }
+  function applyColor(mode, c) {
+    if (mode === 'color') {
+      if (ED.range && ED.typing) { ED.typing.focus(); const s = getSelection(); s.removeAllRanges(); s.addRange(ED.range); }
+      if (hasRange()) { document.execCommand('styleWithCSS', false, true); document.execCommand('foreColor', false, c); ED.range = null; return; }
+      let n = 0;
+      ED.sel.forEach(el => {
+        if (el.classList.contains('tx')) { el.style.color = c; el.querySelectorAll('[style]').forEach(x => { x.style.color = ''; }); n++; }
+        else if (el.tagName === 'TABLE') { el.querySelectorAll('td').forEach(td => { td.style.color = c; }); n++; }
+      });
+      if (!n) { toast('先選一個文字框'); return; }
+    } else {
+      let n = 0;
+      ED.sel.forEach(el => { if (el.tagName !== 'IMG' && el.tagName !== 'svg' && el.tagName !== 'TABLE') { el.style.background = c; n++; } });
+      if (!n) { toast('先選一個文字框或色塊'); return; }
+    }
+    ED.range = null;
+    commit();
+  }
+  function openPop(mode, btn) {
+    if (ED.popMode === mode) { closePop(); return; }
+    const s = getSelection();
+    ED.range = hasRange() ? s.getRangeAt(0).cloneRange() : null;
+    ED.popMode = mode;
+    const sw = $('edSw');
+    sw.innerHTML = '';
+    Object.values(PALETTE).forEach(c => {
+      const b = document.createElement('button');
+      b.type = 'button'; b.style.background = c; b.title = c;
+      b.addEventListener('mousedown', ev => ev.preventDefault());
+      b.onclick = () => { applyColor(mode, c); closePop(); };
+      sw.appendChild(b);
+    });
+    $('edNone').style.display = mode === 'fill' ? '' : 'none';
+    const p = $('edPop'), r = btn.getBoundingClientRect();
+    p.classList.add('open');
+    p.style.left = Math.max(6, Math.min(window.innerWidth - p.offsetWidth - 6, r.left)) + 'px';
+    p.style.top = (r.bottom + 6) + 'px';
+  }
+  function closePop() { ED.popMode = ''; $('edPop').classList.remove('open'); }
+  $('edPick').addEventListener('change', e => { if (ED.popMode) { applyColor(ED.popMode, e.target.value); closePop(); } });
+
+  function del() {
+    if (!ED.sel.length) return;
+    ED.sel.forEach(el => el.remove());
+    select([]);
+    commit();
+  }
+  function dup() {
+    if (!ED.sel.length) return;
+    const out = ED.sel.map(el => { const c = el.cloneNode(true); const g = geom(el); setPos(c, g.x + 24, g.y + 24); el.after(c); return c; });
+    select(out);
+    commit();
+  }
+  function order(front) {
+    if (!ED.sel.length) return;
+    const sl = curSlide();
+    const list = front ? ED.sel : ED.sel.slice().reverse();
+    list.forEach(el => { if (front) sl.appendChild(el); else sl.insertBefore(el, sl.firstElementChild); });
+    drawSel();
+    commit();
+  }
+  function nudge(dx, dy) {
+    ED.sel.forEach(el => { const g = geom(el); setPos(el, g.x + dx, g.y + dy); });
+    drawSel();
+    clearTimeout(ED.nudgeT);
+    ED.nudgeT = setTimeout(commit, 450);
+  }
+
+  // ---- 頁面
+  function renumber() {
+    let n = 0;
+    slidesOf().forEach(s => { if (s.classList.contains('content')) { n++; s.dataset.no = String(n).padStart(2, '0'); } });
+  }
+  function afterSlides(goto) {
+    renumber();
+    deck.refresh();
+    deck.cur = -1;
+    deck.showSlide(goto);
+    buildThumbs();
+    commit();
+  }
+  function newSlide() {
+    stopText();
+    const cur = curSlide();
+    const ref = cur.classList.contains('content') ? cur : (deck.slides.find(s => s.classList.contains('content')) || cur);
+    const s = document.createElement('section');
+    s.className = 'slide content';
+    s.setAttribute('style', ref.getAttribute('style') || '');
+    s.dataset.title = '新的一頁';
+    s.setAttribute('aria-label', '新的一頁');
+    const t = ref.querySelector(':scope > .tx.title');
+    const body = document.createElement('div');
+    body.className = 'el tx';
+    body.dataset.fs = '36';
+    body.setAttribute('style', `left:125px;top:250px;width:1670px;height:700px;padding:8px;font-size:36px;color:${textColor()};` +
+      'font-weight:400;text-align:left;justify-content:flex-start');
+    body.innerHTML = '<p>按兩下開始打字</p>';
+    if (t) { const tt = t.cloneNode(false); tt.innerHTML = '<p>新的一頁</p>'; tt.style.fontSize = (parseFloat(t.dataset.fs) || 52) + 'px'; s.appendChild(tt); }
+    else body.style.top = '120px';
+    s.appendChild(body);
+    cur.after(s);
+    afterSlides(deck.cur + 1);
+  }
+  function dupSlide() {
+    stopText();
+    const cur = curSlide();
+    const c = cur.cloneNode(true);
+    c.classList.remove('active', 'visible');
+    c.querySelectorAll('.ed-layer').forEach(n => n.remove());
+    cur.after(c);
+    afterSlides(deck.cur + 1);
+  }
+  function delSlide() {
+    stopText();
+    if (deck.slides.length <= 1) { toast('只剩一頁，不能刪'); return; }
+    const i = deck.cur;
+    curSlide().remove();
+    afterSlides(Math.min(i, slidesOf().length - 1));
+    toast('已刪掉這一頁（Ctrl+Z 可以救回來）');
+  }
+  function moveSlide(from, to) {
+    const list = slidesOf();
+    if (from < 0 || from >= list.length || to < 0 || to > list.length || to === from || to === from + 1) return;
+    const s = list[from];
+    if (to >= list.length) list[list.length - 1].after(s); else list[to].before(s);
+    afterSlides(slidesOf().indexOf(s));
+  }
+
+  // ---- 左邊的縮圖
+  function thumbOf(s, i) {
+    const li = document.createElement('li');
+    li.draggable = true;
+    li.dataset.i = String(i);
+    li.title = s.dataset.title || '';
+    const n = document.createElement('span');
+    n.className = 'ed-n';
+    n.textContent = String(i + 1);
+    const box = document.createElement('div');
+    box.className = 'ed-th';
+    const c = s.cloneNode(true);
+    c.classList.remove('visible');
+    c.classList.add('active');
+    c.removeAttribute('aria-label');
+    c.querySelectorAll('.ed-layer').forEach(x => x.remove());
+    c.querySelectorAll('[contenteditable]').forEach(x => x.removeAttribute('contenteditable'));
+    box.appendChild(c);
+    li.append(n, box);
+    li.addEventListener('click', () => deck.showSlide(+li.dataset.i));
+    li.addEventListener('dragstart', e => { ED.dragSlide = +li.dataset.i; e.dataTransfer.effectAllowed = 'move'; try { e.dataTransfer.setData('text/plain', ''); } catch (x) {} });
+    li.addEventListener('dragend', () => { ED.dragSlide = -1; clearDrop(); });
+    li.addEventListener('dragover', e => {
+      if (ED.dragSlide < 0) return;
+      e.preventDefault();
+      const after = e.offsetY > li.offsetHeight / 2;
+      clearDrop();
+      li.classList.add(after ? 'drop-b' : 'drop-t');
+    });
+    li.addEventListener('drop', e => {
+      if (ED.dragSlide < 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const to = +li.dataset.i + (li.classList.contains('drop-b') ? 1 : 0);
+      const from = ED.dragSlide;
+      ED.dragSlide = -1;
+      clearDrop();
+      moveSlide(from, to);
+    });
+    return li;
+  }
+  function clearDrop() { $('edThumbs').querySelectorAll('.drop-t,.drop-b').forEach(x => x.classList.remove('drop-t', 'drop-b')); }
+  function buildThumbs() {
+    if (!ED.on) return;
+    const ol = $('edThumbs');
+    ol.innerHTML = '';
+    slidesOf().forEach((s, i) => ol.appendChild(thumbOf(s, i)));
+    markThumb();
+  }
+  function markThumb() {
+    const lis = $('edThumbs').children;
+    Array.from(lis).forEach((li, k) => li.classList.toggle('cur', k === deck.cur));
+    const li = lis[deck.cur];
+    if (li && li.scrollIntoView) { const ol = $('edThumbs'); if (li.offsetTop < ol.scrollTop || li.offsetTop + li.offsetHeight > ol.scrollTop + ol.clientHeight) li.scrollIntoView({ block: 'nearest' }); }
+  }
+  let thumbT = null;
+  function thumbSoon() {
+    clearTimeout(thumbT);
+    thumbT = setTimeout(() => {
+      if (!ED.on) return;
+      const ol = $('edThumbs'), list = slidesOf();
+      if (ol.children.length !== list.length) { buildThumbs(); return; }
+      const li = ol.children[deck.cur];
+      if (li) { li.replaceWith(thumbOf(list[deck.cur], deck.cur)); markThumb(); }
+    }, 250);
+  }
+
+  // ---- 存檔：整份 HTML（圖片只存用到的那幾張）
+  function fileName() {
+    let n = '';
+    try { n = decodeURIComponent((location.pathname.split('/').pop() || '')); } catch (e) {}
+    return /\.html?$/i.test(n) ? n : (document.title || '簡報') + '.html';
+  }
+  function buildDoc(newId) {
+    stopText();
+    const html = serialize();
+    const used = {};
+    Object.keys(MEDIA).forEach(k => { if (html.indexOf('data-src="' + k + '"') >= 0) used[k] = MEDIA[k]; });
+    const d = document.documentElement.cloneNode(true);
+    const st = d.querySelector('#deckStage');
+    st.innerHTML = html;
+    st.removeAttribute('style');
+    d.removeAttribute('style');
+    const th = d.querySelector('#edThumbs');
+    if (th) th.innerHTML = '';
+    const body = d.querySelector('body');
+    body.removeAttribute('class');
+    body.removeAttribute('data-fitted');
+    body.removeAttribute('data-overflows');
+    d.querySelectorAll('.open').forEach(n => n.classList.remove('open'));
+    const pr = d.querySelector('#progress');
+    if (pr) pr.removeAttribute('style');
+    const ct = d.querySelector('#controls');
+    if (ct) ct.classList.remove('hide');
+    const to = d.querySelector('#toast');
+    if (to) { to.className = 'toast'; to.textContent = '← → 翻頁　F 全螢幕　E 編輯（拖曳、改字、加圖、加頁）　Ctrl+P 存成 PDF'; }
+    d.querySelector('#media').textContent = JSON.stringify(used);
+    d.querySelectorAll('script').forEach(s => {
+      if (s.textContent.indexOf('const DECK_ID') >= 0) s.textContent = s.textContent.replace(/const DECK_ID = "[^"]*"/, 'const DECK_ID = "' + newId + '"');
+    });
+    return '<!DOCTYPE html>\n' + d.outerHTML;
+  }
+  function download(doc, name) {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([doc], { type: 'text/html' }));
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+  }
+  async function saveFile(asNew) {
+    const newId = 'magic-' + Date.now().toString(36);
+    const doc = buildDoc(newId);
+    const name = fileName();
+    let where = '';
+    try {
+      if (window.showSaveFilePicker) {
+        if (!ED.handle || asNew) {
+          ED.handle = await window.showSaveFilePicker({ suggestedName: name, types: [{ description: '網頁簡報', accept: { 'text/html': ['.html', '.htm'] } }] });
+        }
+        const w = await ED.handle.createWritable();
+        await w.write(doc);
+        await w.close();
+        where = ED.handle.name;
+      } else {
+        where = name.replace(/\.html?$/i, '') + '（修改）.html';
+        download(doc, where);
+      }
+    } catch (err) {
+      if (err && err.name === 'AbortError') return false;
+      ED.handle = null;
+      where = name.replace(/\.html?$/i, '') + '（修改）.html';
+      download(doc, where);
+    }
+    clearTimeout(saveT);
+    clearTimeout(typeT);
+    try { localStorage.removeItem(keyOf(deckId)); } catch (e) {}
+    deckId = newId;
+    ED.saved = true;
+    setMsg('✓ 已存檔：' + where, false);
+    toast('✓ 已存檔：' + where + '（用瀏覽器打開就能播放、繼續改）', 5000);
+    window.deckSaved = where;
+    return true;
+  }
+  function reset() {
+    if (!confirm('丟掉在這台電腦記住的所有修改，回到這個檔案原本的樣子？（已經存成檔案的不受影響）')) return;
+    try { localStorage.removeItem(keyOf(deckId)); localStorage.removeItem('magic-deck:' + deckId); } catch (e) {}
+    location.reload();
+  }
+
+  // ---- 工具列
+  function updateBar() {
+    const bar = $('edBar');
+    const n = ED.sel.length, tx = txSel().length > 0 || !!ED.typing;
+    const table = ED.sel.some(el => el.tagName === 'TABLE');
+    const set = (act, on) => { const b = bar.querySelector(`[data-act="${act}"]`); if (b) b.disabled = !on; };
+    ['bold', 'italic', 'color'].forEach(a => set(a, tx || table));
+    ['smaller', 'bigger', 'alignL', 'alignC', 'alignR'].forEach(a => set(a, tx || table));
+    set('fill', n > 0);
+    ['front', 'back', 'dup', 'del'].forEach(a => set(a, n > 0));
+    set('undo', ED.undo.length > 0);
+    set('redo', ED.redo.length > 0);
+    $('edSide').querySelector('[data-act="delSlide"]').disabled = deck.slides.length <= 1;
+  }
+  const ACTS = {
+    undo, redo, addText: () => addText(), addBox, addImage: () => { ED.replace = null; $('edFile').multiple = true; $('edFile').click(); },
+    bold: () => fmt('bold'), italic: () => fmt('italic'), smaller: () => fontSize(1 / 1.12), bigger: () => fontSize(1.12),
+    alignL: () => align('left'), alignC: () => align('center'), alignR: () => align('right'),
+    front: () => order(true), back: () => order(false), dup, del,
+    help: () => $('edHelp').classList.toggle('open'), reset, save: () => saveFile(false), saveAs: () => saveFile(true),
+    done: () => exitEdit(), newSlide, dupSlide, delSlide,
+    upSlide: () => moveSlide(deck.cur, deck.cur - 1), downSlide: () => moveSlide(deck.cur, deck.cur + 2),
+    popNone: () => { applyColor('fill', 'transparent'); closePop(); },
+  };
+  document.querySelectorAll('#edBar button[data-act], #edSide button[data-act], #edPop button[data-act]').forEach(b => {
+    b.addEventListener('mousedown', e => e.preventDefault());        // 不要搶走正在改的字的游標
+    b.addEventListener('click', e => {
+      const a = b.dataset.act;
+      if (a === 'color' || a === 'fill') { openPop(a, b); return; }
+      closePop();
+      if (ACTS[a]) ACTS[a]();
+    });
+  });
+
+  function edKey(e) {
+    const mod = e.ctrlKey || e.metaKey, k = e.key;
+    if (ED.typing) { if (k === 'Escape') { e.preventDefault(); stopText(); } return; }
+    if (isField(e.target)) return;
+    if (k === 'Escape') {
+      e.preventDefault();
+      if (ED.popMode) closePop();
+      else if ($('edHelp').classList.contains('open')) $('edHelp').classList.remove('open');
+      else if (ED.sel.length) select([]);
+      else exitEdit();
+      return;
+    }
+    if (mod && (k === 'z' || k === 'Z')) { e.preventDefault(); if (e.shiftKey) redo(); else undo(); return; }
+    if (mod && (k === 'y' || k === 'Y')) { e.preventDefault(); redo(); return; }
+    if (mod && (k === 'd' || k === 'D')) { e.preventDefault(); dup(); return; }
+    if (mod && (k === 'a' || k === 'A')) { e.preventDefault(); select(elsOf(curSlide())); return; }
+    if (mod && (k === 'b' || k === 'B')) { e.preventDefault(); fmt('bold'); return; }
+    if (mod) return;
+    if (k === 'Delete' || k === 'Backspace') { if (ED.sel.length) { e.preventDefault(); del(); } return; }
+    if ((k === 'Enter' || k === 'F2') && ED.sel.length === 1 && ED.sel[0].classList.contains('tx')) { e.preventDefault(); startText(ED.sel[0], null, true); return; }
+    const arrows = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+    if (arrows[k]) {
+      e.preventDefault();
+      if (ED.sel.length) { const s = e.shiftKey ? 20 : 2; nudge(arrows[k][0] * s, arrows[k][1] * s); }
+      else deck.go(arrows[k][0] + arrows[k][1]);
+      return;
+    }
+    if (k === 'PageDown') { e.preventDefault(); deck.go(1); }
+    else if (k === 'PageUp') { e.preventDefault(); deck.go(-1); }
+  }
+
+  function enterEdit() {
+    if (ED.on) return;
+    ED.on = true;
+    deck.editing = true;
+    document.body.classList.add('editing');
+    stage.appendChild(layer);
+    if (ED.last === null) ED.last = serialize();
+    deck.scale();
+    deck.refresh();
+    deck.slides.forEach(s => s.classList.remove('visible'));
+    buildThumbs();
+    select([]);
+    setMsg(ED.saved ? '' : '已自動記住（還沒存檔）', !ED.saved);
+    toast('編輯模式：拖曳移動、拉角落縮放、按兩下改字；Ctrl+Z 復原、Ctrl+S 存檔；按「？」看全部', 5000);
+  }
+  function exitEdit() {
+    if (!ED.on) return;
+    stopText();
+    closePop();
+    select([]);
+    $('edHelp').classList.remove('open');
+    ED.on = false;
+    deck.editing = false;
+    document.body.classList.remove('editing');
+    layer.remove();
+    $('edThumbs').innerHTML = '';
+    deck.scale();
+    const i = deck.cur;
+    deck.cur = -1;
+    deck.showSlide(i);
+    toast(ED.saved ? '已回到播放' : '已回到播放；修改已記在這台電腦，要給別人或換電腦用請按 Ctrl+S 存檔', 4200);
+  }
+
+  deck = window.deck = new SlidePresentation();
+  if (restored === 2) { ED.saved = false; setTimeout(() => toast('已套用你上次在這個檔案裡的修改（不要的話：E → ↺ 回到原本）', 5200), 600); }
+  else if (restored === 1) setTimeout(() => toast('已套用你上次在這個檔案裡改的字'), 600);
   (document.fonts && document.fonts.ready ? document.fonts.ready : Promise.resolve()).then(fit);
   setTimeout(fit, 2500);
-
-  window.deck = new SlidePresentation();
+  window.deckEditor = { enter: enterEdit, exit: exitEdit, select, commit, undo, redo, serialize, addText, addBox,
+    addImageFile, newSlide, dupSlide, delSlide, moveSlide, del, dup, order, fontSize, align, applyColor, fmt,
+    startText, stopText, buildDoc, saveFile, copySel, pasteClip, state: ED, slides: slidesOf };
 })();
 """
 

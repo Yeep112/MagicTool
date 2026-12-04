@@ -37,7 +37,7 @@ DISPLAY_MAX = 3000                # 不是目前這張的照片：畫布上用�
 KEY = "Flake"
 COLOR = "#0891b2"
 
-STEPS = [("layout", "版圖", "晶片、marker 範本"), ("align", "對位", "OM 照片三點"),
+STEPS = [("layout", "版圖", "晶片、marker 範本"), ("align", "對位", "OM 照片自動對位"),
          ("trace", "描 flake", "目標、外面的 flake"), ("electrode", "電極", "contact、建議路線"),
          ("export", "匯出", "DXF、GDS、CSV")]
 FLAKE_ROLES = {"target": "目標 flake（要接電極）", "stack": "上下層（hBN 等）", "other": "外面的 flake（繞線要避開）"}
@@ -215,10 +215,16 @@ class FlakePage:
         self.panel_host = ScrollFrame(p, bg=T.CARD)
         self.panel_host.pack(fill="both", expand=True)
         self.panels = []
+        self.demos = []
+        from .step_demo import StepDemo
         for k, *_ in STEPS:
             f = tk.Frame(self.panel_host.body, bg=T.CARD)
             getattr(self, f"_panel_{k}")(f)
+            demo = StepDemo(f, k, self)                       # v0.25：這一步在做什麼的小動畫（點一下重播）
+            kids = f.pack_slaves()
+            demo.pack(fill="x", pady=(0, 6), before=kids[0]) if kids else demo.pack(fill="x", pady=(0, 6))
             self.panels.append(f)
+            self.demos.append(demo)
 
     def _sec(self, parent, text, top=10):
         tk.Label(parent, text=text, bg=T.CARD, fg=self.a["text"], font=T.font(10, "bold"), anchor="w").pack(
@@ -305,8 +311,27 @@ class FlakePage:
         self.photo_cb = ttk.Combobox(f, textvariable=self.photo_var, state="readonly")
         self.photo_cb.pack(fill="x", pady=(4, 0))
         self.photo_cb.bind("<<ComboboxSelected>>", lambda e: self.pick_photo(self.photo_cb.current()))
-        self._hint(f, "可以加好幾張（例如高倍率描 flake、低倍率找外面的 flake），每張各自對位。")
-        self._sec(f, "三個對位點（你自己決定是哪三個）")
+        self._hint(f, "可以一次選好幾個倍率（低倍率看得到 pad、高倍率看得到 flake），自動對位會一張接一張接上。")
+        # v0.25：自動對位（照片 ↔ 設計圖比對 marker 形狀；不同倍率之間照片配準）
+        self._sec(f, "🧲 自動對位")
+        ar = WrapRow(f, bg=T.CARD, padx=4)
+        ar.pack(fill="x")
+        self.auto_btn = ar.add(ttk.Button(ar, text="🧲 自動對位這張", style=f"{KEY}.Accent.TButton",
+                                          command=self.auto_align_one))
+        self.auto_all_btn = ar.add(ttk.Button(ar, text="🧲 全部照片一鍵對位", style=f"{KEY}.Ghost.TButton",
+                                              command=self.auto_align_all))
+        ar2 = WrapRow(f, bg=T.CARD, padx=4)
+        ar2.pack(fill="x", pady=(2, 0))
+        self.refine_btn = ar2.add(ttk.Button(ar2, text="🎯 用所有 marker 精修", style=f"{KEY}.Small.TButton",
+                                             command=self.auto_refine))
+        self.next_btn = ar2.add(ttk.Button(ar2, text="下一個可能 ▸", style=f"{KEY}.Small.TButton",
+                                           command=self.auto_next))
+        self.auto_lab = fit_label(tk.Label(f, text="", bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w",
+                                           justify="left"), 14)
+        self.auto_lab.pack(fill="x", pady=(2, 0))
+        self._hint(f, "照片裡的金色 marker / pad 和範本比對形狀，三個點自動填好；同一種 marker 排成格子、"
+                      "有好幾種可能時按「下一個可能 ▸」。對不上再用下面的三點手動對位。")
+        self._sec(f, "三個對位點（自動填好，或你自己點）")
         self._hint(f, "按「在照片上點選」→ 點 marker（左上角有放大鏡）→ 輸入它在設計圖上的座標（µm，到 1 nm），"
                       "或按「從設計圖」直接在範本上點那個 marker。")
         tr = WrapRow(f, bg=T.CARD, padx=4)
@@ -424,7 +449,10 @@ class FlakePage:
         r4 = WrapRow(f, bg=T.CARD, padx=4)
         r4.pack(fill="x")
         r4.add(ttk.Button(r4, text="🔍 自動找（這張照片）", style=f"{KEY}.Ghost.TButton", command=self.auto_others))
-        self._hint(f, "照片裡顏色和基板不一樣的地方都會被標成「外面的 flake」（marker、已經描的不算）；不要的可以刪。")
+        self.others_all_btn = r4.add(ttk.Button(r4, text="🔍 全部照片一起找", style=f"{KEY}.Ghost.TButton",
+                                                command=self.auto_others_all))
+        self._hint(f, "照片裡顏色和基板不一樣的地方都會被標成「外面的 flake」（marker、已經描的不算）；不要的可以刪。"
+                      "「全部照片一起找」：每個地方用最清楚（倍率最高）的那張照片找，髒點、小 flake 都標出來，繞線會避開。")
         self._sec(f, "已經描好的")
         lf = tk.Frame(f, bg=T.CARD)
         lf.pack(fill="x")
@@ -631,8 +659,21 @@ class FlakePage:
         self.layer_tree.pack(fill="x")
         lb = ttk.Button(p, text="▤ 編輯圖層表…", style=f"{KEY}.Small.TButton", command=self.open_layers)
         lb.pack(anchor="w", pady=(4, 0))
+        # v0.25：照片圖層（依倍率排；👁 點一下顯示 / 隱藏、雙擊 = 選這張）
+        row3, _ = section_title(p, "照片（高倍率在上）", "▦", a["main"])
+        row3.pack(fill="x")
+        pf = tk.Frame(p, bg=T.CARD)
+        pf.pack(fill="x")
+        self.photo_tree = ttk.Treeview(pf, columns=("vis", "name", "res"), show="headings", height=4,
+                                       style=f"{KEY}.Treeview", selectmode="browse")
+        for c, t, w in (("vis", "顯示", 44), ("name", "照片", 110), ("res", "µm/px", 64)):
+            self.photo_tree.heading(c, text=t)
+            self.photo_tree.column(c, width=T.px(w), anchor="w" if c == "name" else "center", stretch=c == "name")
+        self.photo_tree.pack(fill="x")
+        self.photo_tree.bind("<ButtonRelease-1>", self._photo_tree_click)
+        self.photo_tree.bind("<Double-1>", self._photo_tree_double)
         # 圖層表、按鈕先排在最下面：視窗矮的時候縮的是上面可以捲動的屬性欄，按鈕不會被擠掉
-        for w in (lb, lf, row2):
+        for w in (lb, lf, row2, pf, row3):
             w.pack_configure(side="bottom", before=self.prop_host)
         self.fill_props()
 
@@ -667,6 +708,10 @@ class FlakePage:
             self._fill_dest()
         if self.mode not in ("select", "pan"):
             self.cancel_mode()
+        if (self.d or {}).get("photos"):
+            self._sync_photos()                            # 照片疊放順序跟步驟有關（對位時目前這張在上）
+        if getattr(self, "demos", None):
+            self.demos[i].maybe_autoplay()
         self.canvas.redraw_soon()
 
     def _paint_steps(self):
@@ -1080,6 +1125,39 @@ class FlakePage:
         self._keep_img(path, im)
         return im
 
+    # ================================================================== v0.25 自動對位
+    @property
+    def auto(self):
+        if getattr(self, "_auto", None) is None:
+            from .flake_autoalign import AutoAligner
+            self._auto = AutoAligner(self)
+        return self._auto
+
+    def auto_status(self, text, kind="ok"):
+        col = {"ok": T.SUCCESS, "warn": T.WARNING, "error": T.ERROR, "busy": T.TEXT}.get(kind, T.MUTED)
+        try:
+            self.auto_lab.configure(text=text, fg=col)
+        except tk.TclError:
+            pass
+        busy = kind == "busy"
+        for b in (self.auto_btn, self.auto_all_btn, self.refine_btn, self.next_btn):
+            try:
+                b.state(["disabled"] if busy else ["!disabled"])
+            except tk.TclError:
+                pass
+
+    def auto_align_one(self, on_done=None):
+        return self.auto.run_one(on_done)
+
+    def auto_align_all(self, on_done=None):
+        return self.auto.run_all(on_done)
+
+    def auto_refine(self, on_done=None):
+        return self.auto.refine_current(on_done)
+
+    def auto_next(self):
+        return self.auto.next_candidate()
+
     def _keep_img(self, path, im):
         self._imgs[path] = im
         while len(self._imgs) > self.full_keep:
@@ -1158,7 +1236,47 @@ class FlakePage:
             self.zoom_photo()
         self.canvas.redraw_soon()
 
+    def _fill_photo_tree(self):
+        tv = getattr(self, "photo_tree", None)
+        if tv is None:
+            return
+        tv.delete(*tv.get_children())
+        rows = []
+        for i, ph in enumerate((self.d or {}).get("photos", [])):
+            aff = P.photo_affine(ph)
+            res = aff.info()["um_per_px_x"] if aff is not None else None
+            rows.append((res if res is not None else 1e9, i, ph))
+        for res, i, ph in sorted(rows, key=lambda r: r[0]):          # 高倍率（µm/pixel 小）在上
+            tv.insert("", "end", iid=str(i), values=("✓" if ph.get("visible", True) else "—", ph["name"],
+                                                     f"{res:.3g}" if res < 1e8 else "未對位"))
+        if self.d and self.d.get("photos") and tv.exists(str(self.photo_i)):
+            tv.selection_set(str(self.photo_i))
+
+    def _photo_tree_click(self, e):
+        tv = self.photo_tree
+        iid = tv.identify_row(e.y)
+        if not iid:
+            return None
+        if tv.identify_column(e.x) == "#1":
+            return self.toggle_photo_visible(int(iid))
+        return None
+
+    def _photo_tree_double(self, e):
+        iid = self.photo_tree.identify_row(e.y)
+        if iid:
+            self.pick_photo(int(iid))
+
+    def toggle_photo_visible(self, i):
+        ph = self.d["photos"][i]
+        ph["visible"] = not ph.get("visible", True)
+        self._fill_photo_tree()
+        self._sync_photos()
+        self.canvas.redraw_soon()
+        self.changed(redraw=False)
+        return ph["visible"]
+
     def _fill_photos(self):
+        self._fill_photo_tree()
         names = []
         for i, ph in enumerate(self.d["photos"]):
             names.append(f"{i + 1}. {ph['name']}" + ("　✓ 已對位" if ph.get("affine") else "　（未對位）"))
@@ -1279,7 +1397,9 @@ class FlakePage:
         # 已對位的低倍率照片放下面：依 µm/pixel 由大到小（低倍率先畫）
         out.sort(key=lambda r: (r["aligned"], -r["aff"].info()["um_per_px_x"] if r["aligned"] else 0))
         cur = self.photo()
-        if cur is not None:
+        on_top = cur is not None and (self.step == 1 or self.mode in ("pt", "pick_um", "scalebar") or
+                                      not cur.get("affine"))
+        if on_top:                                         # 對位時目前這張在最上面；其他時候高倍率在上（拉近看得到細節）
             idx = next((k for k, r in enumerate(out) if r["id"] == cur["id"]), None)
             if idx is not None:
                 out.append(out.pop(idx))
@@ -1487,6 +1607,12 @@ class FlakePage:
         self.changed()
         self.app.status(f"找到 {len(added)} 個外面的 flake（紅色）；不要的選了按 Delete", "ok")
         return added
+
+    def auto_others_all(self, on_done=None):
+        """v0.25：每張對好的照片都找「外面的 flake / 髒點」；同一個地方只用倍率最高的那張（低倍率只補高倍率沒拍到的地方）。
+        影像處理在背景做，找到的再回到主執行緒加進設計。"""
+        from .flake_autoalign import obstacles_all
+        return obstacles_all(self, on_done)
 
     def delete_others(self):
         if not any(f.get("role") == "other" for f in self.d["flakes"]):
@@ -2087,6 +2213,12 @@ class FlakePage:
             self.snapshot()
             i = self.mode_arg or 0
             ph["points"][i]["px"] = [round(float(px[0]), 2), round(float(px[1]), 2)]
+            if not ph["points"][i].get("um"):             # v0.25：已經有轉換（或兩點）→ 自動帶入設計圖上最近的 marker
+                um = self.auto.predict_um(ph, ph["points"][i]["px"])
+                if um is not None:
+                    ph["points"][i]["um"] = um
+                    self.app.status(f"點 {i + 1}：已自動帶入設計圖上最近的 marker 座標 ({um[0]:.3f}, {um[1]:.3f}) µm；"
+                                    "不對的話直接改", "ok")
             self._fill_points()
             self.changed()
             nxt = i + 1

@@ -135,6 +135,11 @@ class Page:
                    compact="📚")
             tf.add(ttk.Button(tf, text="📏 厚度校正", style=f"{key}.Ghost.TButton", command=self.open_thickness_cal),
                    compact="📏")
+        self.flow = None
+        if key == "Raman":                                       # v0.25：處理流程（看得到的一串步驟，可以存檔分享）
+            from .flow_strip import FlowStrip
+            self.flow = FlowStrip(bottom, self)
+            self.flow.pack(fill="x", pady=(0, 4))
         self.p_scroll = ScrollFrame(bottom)
         self.p_scroll.pack(fill="both", expand=True)
         self.p_host = self.p_scroll.body
@@ -465,6 +470,9 @@ class Page:
         self.p_icon.configure(text=a.icon)
         self.p_title.configure(text=f"{a.name}")
         self.p_help.configure(text=a.help)
+        if self.flow is not None:
+            self.current_for_flow = a
+            self.app.root.after_idle(self._flow_refresh)
 
     def select_analysis(self, name):
         a = next((x for x in self.analyses if x.name == name), None)
@@ -484,10 +492,19 @@ class Page:
     def panel(self):
         return self.param_panels[self.current.name]
 
+    def _flow_refresh(self):
+        if self.flow is not None and self.current is not None and self.current.name in self.param_panels:
+            try:
+                self.flow.refresh_steps()
+            except tk.TclError:
+                pass
+
     def on_param(self, a, key, ok):
         panel = self.param_panels[a.name]
         self.st["params"][a.name] = panel.changed_texts()
         self.app.save_state_soon()
+        if self.flow is not None and a is self.current:
+            self._flow_refresh()
         if not ok:
             self.app.status(f"「{a.name}」有參數格式不對（紅框），修正後才會重畫", "warn")
             return
@@ -1213,6 +1230,65 @@ class Page:
             self.schedule_plot(0)
         return True
 
+    # ================================================================== v0.25：處理流程檔（分享給同學）
+    def save_flow(self, path=None):
+        """目前的分析＋全部參數存成 .magicflow.json（同學讀進來就是同樣的步驟和參數）。"""
+        from ..core import flow as FL
+        if not self.current:
+            return None
+        if path is None:
+            path = FH.ask_save("flow", self.app.root, "存處理流程（分享給同學）",
+                               initialfile=f"{self.key}_{self.current.name}{FL.EXT}".replace("/", "_"),
+                               defaultextension=".json")
+            if not path:
+                return None
+        flow = FL.make(self.key, self.current.name, self.panel().texts(), [q.key for q in self.current.params])
+        try:
+            path = FL.save(path, flow)
+        except OSError as e:
+            self.app.status(f"存不了處理流程：{e}", "error")
+            return None
+        self.app.status(f"已存處理流程：{path}（同學按「📂 讀流程…」或「★ 範本 → 讀流程檔」就是同樣的步驟和參數）",
+                        "ok", open_path=path)
+        return path
+
+    def load_flow(self, path=None):
+        """讀流程檔（或 result.json）：切到那一頁、選同一個分析、套參數（Ctrl+Z 可以退回）。"""
+        from ..core import flow as FL
+        if path is None:
+            path = FH.ask_open("flow", self.app.root, "讀處理流程", multiple=False)
+            if not path:
+                return None
+        try:
+            d = FL.load(path)
+        except (OSError, ValueError) as e:
+            self.app.status(f"讀不了處理流程：{e}", "error")
+            return None
+        key = d.get("instrument") or self.key
+        page = self.app.pages.get(key)
+        if page is None or not hasattr(page, "analyses"):
+            self.app.status(f"這個流程是「{key}」的，這個版本沒有這一頁", "error")
+            return None
+        if page is not self:
+            self.app.segment.select(key)
+            return page.load_flow(path)
+        name = d["analysis"]
+        if not any(a.name == name for a in self.analyses):
+            self.app.status(f"這一頁沒有「{name}」這個分析（可能是更新的版本做的）", "error")
+            return None
+        if not self.current or self.current.name != name:
+            self.features.select(name)
+            self.select_analysis(name)
+        self.panel().set_texts({k: v for k, v in (d.get("params") or {}).items() if not str(k).startswith("_")})
+        st = FL.steps([q.key for q in self.current.params], self.panel().texts())
+        who = f"（{d['app']}，{d.get('saved', '')}）" if d.get("app") else ""
+        self.app.status(f"已套用處理流程「{name}」{who}" + (f"：{FL.steps_text(st)}" if st else "") + "；Ctrl+Z 可以退回",
+                        "ok")
+        self._flow_refresh()
+        if self.auto_var.get():
+            self.schedule_plot(0)
+        return d
+
     def delete_template(self, name):
         self._set_templates([t for t in self.templates() if t["name"] != name])
         self.app.status(f"已刪除範本「{name}」", "ok")
@@ -1247,6 +1323,9 @@ class Page:
                 dm.add_command(label=t["name"], command=lambda n=t["name"]: self.delete_template(n))
             m.add_separator()
             m.add_cascade(label="刪除範本", menu=dm)
+        m.add_separator()
+        m.add_command(label="💾 存成流程檔（分享給同學）…", command=self.save_flow)
+        m.add_command(label="📂 讀流程檔（同學給的 / result.json）…", command=self.load_flow)
         return m
 
     # ================================================================== 整批

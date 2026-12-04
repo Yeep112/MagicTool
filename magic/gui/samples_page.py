@@ -248,8 +248,8 @@ class SamplePage:
         self.cbtn = cbtn
         self.open_btn = cbtn.add(ttk.Button(cbtn, text="📂 開啟樣品資料夾", style=f"{KEY}.Small.TButton",
                                             command=self.open_sample_dir), compact="📂")
-        self.ppt_btn = cbtn.add(ttk.Button(cbtn, text="📤 匯出 PPT", style=f"{KEY}.Small.TButton", command=self.open_export),
-                                compact="📤 PPT")
+        self.ppt_btn = cbtn.add(ttk.Button(cbtn, text="📤 做簡報", style=f"{KEY}.Small.TButton", command=self.open_export),
+                                compact="📤 簡報")
         self.flake_btn = cbtn.add(ttk.Button(cbtn, text="🔬 Flake 定位", style=f"{KEY}.Small.TButton",
                                              command=lambda: self.app.open_flake(self.sample)), compact="🔬")
         self.qr_btn = cbtn.add(ttk.Button(cbtn, text="🏷 QR 標籤", style=f"{KEY}.Small.TButton",
@@ -1708,7 +1708,7 @@ class SamplePage:
         elif fmt == "html":
             from ..fab import html_deck as HD
             self.app.status(f"已做好網頁簡報（{HD.THEMES[theme]['name']}，{n} 頁）：{path}"
-                            "　← → 翻頁、F 全螢幕、E 直接改字", "ok", open_path=path)
+                            "　← → 翻頁、F 全螢幕、E 編輯（拖曳、改字、加圖、加頁，Ctrl+S 存檔）", "ok", open_path=path)
             self.app.open_in_browser(path)
             self.clear_previews()                      # 整份做好了，風格預覽就不用留
         else:

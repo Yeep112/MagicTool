@@ -546,6 +546,7 @@ class AfmPage:
         tb.add(ttk.Button(tb, text="📈 PSD / 自相關", style=f"{KEY}.Small.TButton", command=self.open_psd))
         tb.add(ttk.Button(tb, text="🧊 3D", style=f"{KEY}.Small.TButton", command=self.open_3d))
         tb.add(ttk.Button(tb, text="📚 整批粗糙度", style=f"{KEY}.Small.TButton", command=self.run_batch))
+        tb.add(ttk.Button(tb, text="📋 處理紀錄…", style=f"{KEY}.Small.TButton", command=self.open_recipe))
         # ---- 量測紀錄
         row4, _ = section_title(b, "量測紀錄", "🗂", a["main"])
         row4.pack(fill="x", pady=(12, 0))
@@ -2607,6 +2608,20 @@ class AfmPage:
     def run_batch(self, on_done=None):
         from .afm_tools import run_batch
         return run_batch(self, on_done)
+
+    def open_recipe(self):
+        """v0.25：處理紀錄（整平 → 去刮痕 → 量台階），存檔分享、一鍵套到整批。"""
+        from .afm_recipe import RecipeDialog
+        win = getattr(self, "_recipe", None)
+        try:
+            if win is not None and win.winfo_exists():
+                win.refresh()
+                win.lift()
+                return win
+        except tk.TclError:
+            pass
+        self._recipe = RecipeDialog(self)
+        return self._recipe
 
     def export_csv(self, path=None):
         if self.img is None:

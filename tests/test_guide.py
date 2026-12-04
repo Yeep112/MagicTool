@@ -46,9 +46,9 @@ def test_norm():
 
 
 def test_lookup_scope_order_and_need():
-    tip, need = G.lookup("📤 匯出 PPT", ["Samples", "App"])
+    tip, need = G.lookup("📤 做簡報", ["Samples", "App"])
     assert "簡報" in tip and need == "先在左邊選一個樣品"
-    tip2, need2 = G.lookup("📤 匯出 PPT", ["ExportDialog", "App"])
+    tip2, need2 = G.lookup("📄 另存 PPT", ["ExportDialog", "App"])
     assert ".pptx" in tip2 and need2 == ""
     assert G.lookup("取消", ["ExportDialog"])[0] == G.TIPS["*"]["取消"]
     assert G.lookup("▶ 繪圖", ["PPMS"])[0] == G.TIPS["_meas"]["▶ 繪圖"]      # PPMS → _meas → *

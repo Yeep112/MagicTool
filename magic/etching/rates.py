@@ -1,0 +1,125 @@
+"""配方速率總表：每一列一個配方（機台、氣體、功率、壓力…都一樣），每一欄一種材料（加上一起量的 SiO2），
+格子 = 最近幾筆的平均蝕刻率、筆數、最近一筆的日期，和製程穩定度（管制圖規則：最近一筆有沒有異常）。
+點格子看那幾筆的歷史和管制圖（gui/etch_rates.py）。不碰 Tk。
+"""
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+
+from ._common import R_MAT, R_SIO2, SIG, recipe_groups, recipe_label
+from .control import RULES, _order, control_limits, we_rules
+
+SIO2 = "SiO2"
+
+
+def _recipe_name(row):
+    """配方名稱（不含材料）：「ICP-RIE｜SF6 40｜RF 30W｜10 mTorr」。"""
+    lab = recipe_label(row)
+    mat = str(row.get("Material", "")).strip()
+    parts = lab.split("｜")
+    if mat and parts and parts[0] == mat:
+        parts = parts[1:]
+    return "｜".join(parts) or "（沒有條件）"
+
+
+def _usable(df, col):
+    through = df["Etched through"].to_numpy(bool) if "Etched through" in df else np.zeros(len(df), bool)
+    v = df[col].to_numpy(float) if col in df else np.full(len(df), np.nan)
+    return df[~through & np.isfinite(v)]
+
+
+def cell_stats(sub, col, recent=5):
+    """一格：sub = 這個配方、這種材料的紀錄。回傳 dict(value, sd, n, last, last_date, status, flags, ids, y, center, sigma)。"""
+    sub = sub.iloc[_order(sub)]
+    y = sub[col].to_numpy(float)
+    ids = [int(v) for v in sub["#"]] if "#" in sub else list(range(1, len(sub) + 1))
+    c, s = control_limits(y)
+    flags = we_rules(y, c, s)
+    tail = y[-int(recent):] if recent and recent > 0 else y
+    dates = sub["DateTime_parsed"] if "DateTime_parsed" in sub else pd.Series([pd.NaT] * len(sub))
+    last_date = dates.iloc[-1] if len(dates) else pd.NaT
+    widths = sorted({round(float(w), 1) for w in sub.get("Line width (nm)", pd.Series(dtype=float)).to_numpy(float)
+                     if np.isfinite(w)})
+    status = "few" if y.size < 3 else ("warn" if flags and flags[-1] else "ok")
+    return {"value": float(np.mean(tail)) if tail.size else np.nan,
+            "sd": float(np.std(tail, ddof=1)) if tail.size > 1 else np.nan,
+            "n": int(y.size), "n_avg": int(tail.size), "last": float(y[-1]) if y.size else np.nan,
+            "last_date": None if pd.isna(last_date) else pd.Timestamp(last_date).strftime("%Y-%m-%d"),
+            "status": status, "flags": [sorted(f) for f in flags], "ids": ids, "y": y, "center": c, "sigma": s,
+            "widths": widths, "sig": sub[SIG[col]].to_numpy(float) if SIG[col] in sub else np.full(y.size, np.nan),
+            "dates": [None if pd.isna(d) else pd.Timestamp(d).strftime("%Y-%m-%d") for d in dates]}
+
+
+def table(df, recent=5):
+    """→ dict(rows=[配方名稱], cols=[材料…, SiO2], cells={(配方, 材料): cell_stats})。"""
+    out = {"rows": [], "cols": [], "cells": {}, "recent": recent}
+    if df is None or len(df) == 0:
+        return out
+    mats = [m for m in dict.fromkeys(str(v).strip() for v in df.get("Material", pd.Series(dtype=str))) if m]
+    has_sio2 = R_SIO2 in df and np.isfinite(df[R_SIO2].to_numpy(float)).any()
+    out["cols"] = mats + ([SIO2] if has_sio2 else [])
+    for _, mask in recipe_groups(df, exclude=("Material",)):
+        g = df[mask]
+        name = _recipe_name(g.iloc[0])
+        k = 2
+        while name in out["rows"]:                      # 名稱一樣但條件不同（例如流量）：加編號
+            name = f"{_recipe_name(g.iloc[0])}（{k}）"
+            k += 1
+        any_cell = False
+        for m in mats:
+            sub = _usable(g[g["Material"].astype(str).str.strip() == m], R_MAT) if "Material" in g else g.iloc[:0]
+            if len(sub):
+                out["cells"][(name, m)] = cell_stats(sub, R_MAT, recent)
+                any_cell = True
+        if has_sio2:
+            sub = _usable(g, R_SIO2)
+            if len(sub):
+                out["cells"][(name, SIO2)] = cell_stats(sub, R_SIO2, recent)
+                any_cell = True
+        if any_cell:
+            out["rows"].append(name)
+    return out
+
+
+def cell_text(c, digits=3):
+    if not c:
+        return ""
+    mark = {"ok": "", "warn": " ⚠", "few": ""}[c["status"]]
+    return f"{c['value']:.{digits}g}{mark}（{c['n']}）"
+
+
+def cell_detail(c):
+    """點格子時的說明（一段文字）。"""
+    if not c:
+        return ""
+    lines = [f"最近 {c['n_avg']} 筆平均 {c['value']:.4g} nm/s" + (f" ± {c['sd']:.2g}（標準差）" if np.isfinite(c["sd"]) else "")
+             + f"；全部 {c['n']} 筆，最近一筆 {c['last']:.4g} nm/s" + (f"（{c['last_date']}）" if c["last_date"] else "")]
+    if np.isfinite(c["center"]) and np.isfinite(c["sigma"]):
+        lines.append(f"管制圖：中心 {c['center']:.4g}、σ {c['sigma']:.3g}，±3σ = {c['center'] - 3 * c['sigma']:.4g}"
+                     f"–{c['center'] + 3 * c['sigma']:.4g} nm/s")
+    bad = [(i, f) for i, f in zip(c["ids"], c["flags"]) if f]
+    if bad:
+        lines.append("要注意：" + "；".join(f"#{i} " + "、".join(RULES[r] for r in f) for i, f in bad[-3:]))
+    elif c["status"] == "few":
+        lines.append("紀錄少於 3 筆，還看不出穩不穩定")
+    else:
+        lines.append("最近一筆在管制界線內 ✓")
+    if len(c["widths"]) > 1:
+        lines.append(f"⚠ 混了 {len(c['widths'])} 種線寬（{', '.join(f'{w:g}' for w in c['widths'][:4])} nm）："
+                     "窄的線蝕刻得比較慢，管制圖頁會分開看")
+    return "\n".join(lines)
+
+
+def to_frame(t):
+    """整張表 → DataFrame（匯出用）。"""
+    rows = []
+    for r in t["rows"]:
+        rec = {"配方": r}
+        for c in t["cols"]:
+            cell = t["cells"].get((r, c))
+            rec[f"{c} (nm/s)"] = cell["value"] if cell else np.nan
+            rec[f"{c} 筆數"] = cell["n"] if cell else 0
+            rec[f"{c} 狀態"] = {"ok": "正常", "warn": "要注意", "few": "筆數少"}[cell["status"]] if cell else ""
+        rows.append(rec)
+    return pd.DataFrame(rows)

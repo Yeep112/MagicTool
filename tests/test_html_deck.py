@@ -68,7 +68,7 @@ def test_legend_and_dark_card_text(item, tmp_path):
     doc = open(path, encoding="utf-8").read()
     hbn = V.color_of("hBN", V.PPT_COLORS).upper()
     assert f"BACKGROUND:{hbn}" in doc.upper()
-    m = re.search(r'<div class="el tx r" style="[^"]*color:(#[0-9A-Fa-f]{6})[^"]*">(?:<p>)?hBN', doc)
+    m = re.search(r'<div class="el tx r"[^>]*? style="[^"]*color:(#[0-9A-Fa-f]{6})[^"]*"[^>]*>(?:<p>)?hBN', doc)
     assert m and HD.contrast(m.group(1), HD.THEMES["botanical"]["c"]["cover_card"]) >= 3, m and m.group(1)
 
 

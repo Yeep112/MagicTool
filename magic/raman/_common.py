@@ -23,6 +23,9 @@ def prep_params():
           tip="又窄（1–3 點）又高的尖峰用旁邊的點內插補掉；真峰很窄時可能被誤刪，結果會列出刪了幾個"),
         P("si_cal", "用 Si 520.7 cm⁻¹ 校正位移", False,
           tip="光譜裡有基板的 Si 峰時：找出 Si 峰的位置，把整條光譜平移到 520.7 cm⁻¹（儀器漂移、不同天量的才比得了）"),
+        P("smooth", "平滑（點數，0 = 不平滑）", 0,
+          tip="Savitzky–Golay：每一點用前後幾點擬合二次曲線，雜訊變小、峰位不會偏；點數越多越平滑，但峰會變矮、變寬。"
+              "建議 5–11 點；要量 FWHM 時點數不要比峰寬的點數多"),
     ]
 
 
@@ -33,7 +36,23 @@ def raw_xy(ds):
 
 def prep_changed(ds, p):
     """前處理有改到資料嗎（編修、去宇宙射線、Si 校正）。"""
-    return bool(getattr(ds, "raw", None) is not None or p.get("despike") or p.get("si_cal"))
+    return bool(getattr(ds, "raw", None) is not None or p.get("despike") or p.get("si_cal") or smooth_points(p))
+
+
+def smooth_points(p, n=None):
+    """平滑的視窗點數（奇數、至少 5；0 = 不平滑）。"""
+    try:
+        k = int(p.get("smooth") or 0)
+    except (TypeError, ValueError):
+        return 0
+    if k < 3:
+        return 0
+    k = max(5, k + (1 - k % 2))
+    if n is not None:
+        k = min(k, n - (1 - n % 2))
+        if k < 5:
+            return 0
+    return k
 
 
 def prep(ds, p):
@@ -59,6 +78,11 @@ def prep(ds, p):
             notes.append(f"已用 Si 峰校正：{f['pos']:.2f} → 520.7 cm⁻¹（全部平移 {shift:+.2f}）")
         else:
             notes.append("⚠ 找不到 Si 峰（505–535 cm⁻¹），沒有校正")
+    k = smooth_points(p, len(y))
+    if k:
+        from scipy.signal import savgol_filter
+        y = savgol_filter(np.asarray(y, float), k, 2)
+        notes.append(f"平滑：Savitzky–Golay {k} 點（二次）")
     return np.asarray(x, float), np.asarray(y, float), notes
 
 

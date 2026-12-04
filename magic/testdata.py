@@ -815,3 +815,120 @@ def flake_scene(folder, pos=(6000.0, 4000.0), um_per_px=0.25, angle=2.0, size=(9
             vis.append((px.tolist(), q.tolist()))
     return {"template": tpl, "photo": om, "affine": M.tolist(), "markers": vis, "flake_center": fc.tolist(),
             "flake_area": math.pi * 14 * 7, "other_center": oc.tolist(), "pos": list(pos)}
+
+
+def flake_multiscale(folder, center=(5000.0, 5000.0), offset=(32.0, -18.0), seed=11,
+                     scales=(1.6, 0.45, 0.13, 0.024), size=(640, 480), chip_rot=0.0):
+    """Flake 自動對位的合成資料（不同倍率的同一個樣品，像實際拍 OM 那樣從低倍率一路放大）：
+    範本 DXF：12 個 pad + 扇形引線、四角十字 marker、500 µm 視野裡 5×5 個「編碼 marker」（每一個長得不一樣，
+    由 2×2 的小方塊組成）；照片：pad / 引線 / marker 金色、目標 flake、外面的 flake、髒點、右下角比例尺（藍線 + 白底）。
+    回傳 {"template", "photos": [路徑], "affines": [正確的 2×3], "scales", "flake_center", "marks"}。"""
+    import math
+    from PIL import Image, ImageDraw
+    from .layout import dxf, geom
+    from .layout.layers import LayerTable
+    from .layout.shapes import Shape
+    os.makedirs(folder, exist_ok=True)
+    rng = np.random.default_rng(seed)
+    C = np.array(center, float)
+    gold_polys = []
+    for k in range(12):                                   # pad（210 × 300）和引線
+        ang = 360.0 * k / 12 + 15
+        th = math.radians(ang)
+        d = np.array([math.cos(th), math.sin(th)])
+        pc = C + d * 1050
+        gold_polys.append(geom.rect(pc[0], pc[1], 220, 300, 0))
+        a, b = C + d * 330, C + d * 900
+        nrm = np.array([-d[1], d[0]])
+        gold_polys.append(np.array([a + nrm * 6, b + nrm * 22, b - nrm * 22, a - nrm * 6]))
+    for sx in (-1, 1):                                    # 四角十字（線寬 6、長 70）
+        for sy in (-1, 1):
+            q = C + np.array([sx * 760.0, sy * 760.0])
+            gold_polys += [geom.rect(q[0], q[1], 70, 6), geom.rect(q[0], q[1], 6, 70)]
+    marks = []
+    cell = 6.0
+    for i in range(5):                                    # 編碼 marker：位置 (i, j) → 2×2 格子裡亮哪幾格
+        for j in range(5):
+            mc = C + np.array([(i - 2) * 90.0, (j - 2) * 90.0])
+            code = (i * 5 + j) % 14 + 1                   # 1..14（不會全空、不會全滿）
+            code = [3, 5, 6, 7, 9, 10, 11, 12, 13, 14, 1, 2, 4, 8][code - 1]
+            bits = [(code >> b) & 1 for b in range(4)]
+            if sum(bits) == 1:
+                bits[(bits.index(1) + 1) % 4] = 1         # 至少兩格（形狀才看得出方向）
+            for b, (dx, dy) in zip(bits, ((-0.5, 0.5), (0.5, 0.5), (-0.5, -0.5), (0.5, -0.5))):
+                if b:
+                    gold_polys.append(geom.rect(mc[0] + dx * cell, mc[1] + dy * cell, cell, cell))
+            marks.append(mc.tolist())
+    shapes = [Shape(0, 0, [(0, 0), (0, 10000), (10000, 10000), (10000, 0)], "0"),
+              Shape(0, 0, geom.rect(C[0], C[1], 500, 500), "0")]
+    shapes += [Shape(1, 1, p) for p in gold_polys]
+    tpl = dxf.write(os.path.join(folder, "template_multiscale.dxf"), shapes, LayerTable().triples())
+    fc = C + np.array(offset)
+    flake = np.c_[fc[0] + 16 * np.cos(np.linspace(0, 2 * np.pi, 40)) * (1 + 0.15 * np.sin(np.linspace(0, 6 * np.pi, 40))),
+                  fc[1] + 9 * np.sin(np.linspace(0, 2 * np.pi, 40))]
+    others = []
+    for _ in range(40):                                   # 外面的 flake、髒點（大小不一）
+        c = C + rng.uniform(-260, 260, 2)
+        r = rng.choice([0.8, 1.5, 3.0, 6.0, 12.0])
+        n = int(rng.integers(5, 9))
+        t = np.sort(rng.uniform(0, 2 * np.pi, n))
+        others.append((np.c_[c[0] + r * np.cos(t) * rng.uniform(0.6, 1.4, n), c[1] + r * np.sin(t) * rng.uniform(0.6, 1.4, n)],
+                       tuple(int(v) for v in rng.integers(60, 230, 3))))
+    bubbles = []                                          # flake 上的氣泡、殘膠（高倍率才看得到的紋理）
+    for _ in range(26):
+        c = fc + rng.uniform(-13, 13, 2) * np.array([1.0, 0.6])
+        r = rng.uniform(0.25, 1.2)
+        t = np.linspace(0, 2 * np.pi, 12)
+        bubbles.append((np.c_[c[0] + r * np.cos(t), c[1] + r * np.sin(t)],
+                        (120, 170, 120) if rng.random() < 0.5 else (196, 236, 196)))
+    photos, affs = [], []
+    W, H = size
+    th_c = math.radians(chip_rot)                         # 晶片放在平台上轉了一點：照片裡的東西繞樣品轉 chip_rot 度
+    Rc = np.array([[math.cos(th_c), -math.sin(th_c)], [math.sin(th_c), math.cos(th_c)]])
+
+    def onchip(p):
+        return (np.asarray(p, float) - fc) @ Rc.T + fc
+    for k, s in enumerate(scales):
+        pc = fc + rng.uniform(-0.08, 0.08, 2) * np.array([W, H]) * s     # 照片中心大概在 flake 附近
+        X0, Y0 = pc[0] - W * s / 2, pc[1] + H * s / 2
+        ss = 2
+        im = Image.new("RGB", (W * ss, H * ss), (98, 88, 196))
+        dr = ImageDraw.Draw(im)
+
+        def draw(p, col):
+            q = np.c_[(p[:, 0] - X0) / s * ss, (Y0 - p[:, 1]) / s * ss]
+            if q[:, 0].max() < -10 or q[:, 1].max() < -10 or q[:, 0].min() > W * ss + 10 or q[:, 1].min() > H * ss + 10:
+                return
+            dr.polygon([tuple(v) for v in q], fill=col)
+        for p, col in others:
+            draw(onchip(p), col)
+        draw(onchip(flake), (150, 222, 160))
+        for p, col in bubbles:
+            draw(onchip(p), col)
+        for p in gold_polys:
+            draw(onchip(p), (236, 222, 150))
+        a = np.asarray(im.resize((W, H), Image.BOX), np.float32)
+        a = ndimage_blur(a, 0.6) + rng.normal(0, 2.0, a.shape)
+        a = np.clip(a, 0, 255).astype(np.uint8)
+        im = Image.fromarray(a)
+        dr = ImageDraw.Draw(im)                           # 比例尺（每張都在同一個 pixel 位置：會互相對上，要蓋掉）
+        bx0, by = int(W * 0.66), int(H * 0.89)
+        dr.rectangle([bx0 + 20, by - 26, bx0 + 70, by - 8], fill=(255, 255, 255))
+        dr.line([bx0, by, bx0 + int(W * 0.13), by], fill=(0, 0, 255), width=3)
+        dr.line([bx0, by - 4, bx0, by + 4], fill=(0, 0, 255), width=2)
+        p = os.path.join(folder, f"om_{k}_{s:g}umpx.png")
+        im.save(p)
+        photos.append(p)
+        # 正確答案：照片 pixel → 照片上的位置（µm）→ 轉回設計圖（反轉 chip_rot）
+        A = np.array([[s, 0.0, X0], [0.0, -s, Y0]])
+        Ri = Rc.T
+        L = Ri @ A[:, :2]
+        t = Ri @ (A[:, 2] - fc) + fc
+        affs.append(np.c_[L, t].tolist())
+    return {"template": tpl, "photos": photos, "affines": affs, "scales": list(scales), "flake_center": fc.tolist(),
+            "marks": marks, "gold": [np.asarray(p, float).tolist() for p in gold_polys]}
+
+
+def ndimage_blur(a, sigma):
+    from scipy import ndimage
+    return ndimage.gaussian_filter(a, sigma=(sigma, sigma, 0))
