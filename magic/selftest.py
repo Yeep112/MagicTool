@@ -7097,6 +7097,7 @@ def _gui_flake(app, root, pump):
     _gui_flake_stability(app, root, pump, pg, tmp)
     _gui_v0360_flake(app, root, pump, pg, sc, tmp)
     _gui_v0370_flake(app, root, pump, pg)
+    _gui_v0380_flake(app, root, pump, pg)
     # 每一步的面板、右邊的屬性欄都不能被切掉（小視窗）
     from .gui.app import min_window
     geo = root.geometry()
@@ -7113,7 +7114,9 @@ def _gui_flake(app, root, pump):
                 fc()
         pump(lambda: False, 0.2)
         _LAYOUT_EXTRA.extend(_layout_audit(pg.frame, f"Flake 第 {i + 1} 步"))
-    for sel in [("array", a["id"]), ("flake", f["id"]), ("lead", key)]:
+    extra_sel = [("text", pg.d["texts"][0]["id"])] if pg.d.get("texts") else []          # v0.38：文字、區塊的屬性欄
+    extra_sel += [("inst", pg.d["insts"][0]["id"])] if pg.d.get("insts") else []
+    for sel in [("array", a["id"]), ("flake", f["id"]), ("lead", key)] + extra_sel:
         pg.sel = sel
         pg.fill_props()
         pump(lambda: False, 0.2)
@@ -7715,6 +7718,251 @@ def _gui_v0370_flake(app, root, pump, pg):
     pg.fill_props()
 
 
+def _gui_v0380_flake(app, root, pump, pg):
+    """v0.38 Flake：文字、布林運算、尺規留在畫面上、視角上一步 / 下一步與書籤、區塊（改一次全部跟著改）、
+    圓環 / 圓角矩形 / 圓弧、圖層樣式（半透明、花紋）。最後留一段文字、一個區塊（放兩個）給後面的按鈕測試。"""
+    import math
+    import tkinter as tk
+    import numpy as np
+    from .gui import flake_extra as FX
+    from .gui import flake_style as FST
+    from .gui.flake_dialogs import LayerDialog
+    from .layout import drc
+    from .layout import geom
+    from .layout import project as P
+    cv = pg.canvas
+    pos = pg.d["template"]["pos"]
+    o = (pos[0] - 250.0, pos[1] + 330.0)
+    cv.fit((o[0] - 80, o[1] - 120, o[0] + 120, o[1] + 60), 0.05)
+    _upd(root)
+    pg.show_step(3)
+    pg.set_new_layer((11, 11))
+    pg.set_grid(0)
+    LC = [11, 11, "LC"]
+    # ---- 文字：小視窗、在畫布上點 = 放在那裡、預覽、加上去
+    dlg = FX.open_text_dialog(pg)
+    assert pg.mode == "textpos" and "文字" in pg.mode_lab.cget("text")
+    _audit_window(dlg, "Flake：加文字", root)
+    dlg.vars["text"].set("S12-a")
+    dlg.vars["h"].set("10")
+    pg._click(_FlakeEv(*cv.w2s(*o)), *o)
+    assert abs(float(dlg.vars["x"].get()) - o[0]) < 15 and abs(float(dlg.vars["y"].get()) - o[1]) < 15, "點畫布要填位置"
+    dlg.vars["x"].set(f"{o[0]:.3f}")
+    dlg.vars["y"].set(f"{o[1]:.3f}")
+    dlg.update_preview()
+    assert pg._text_ghost and dlg.ok_btn.instate(["!disabled"])
+    cv.redraw()
+    n_t = len(pg.d["texts"])
+    t = dlg.ok()
+    assert len(pg.d["texts"]) == n_t + 1 and t["layer"][:2] == [11, 11] and t["text"] == "S12-a"
+    dlg.vars["text"].set("中")
+    dlg.update_preview()
+    assert "小框" in dlg.info.cget("text"), "沒有筆畫的字要提醒"
+    dlg.close()
+    assert pg.mode == "select" and pg._text_ghost is None
+    ts = [s_ for s_ in P.electrode_shapes(pg.d, pg.tips) if s_.tag == "text" and s_.meta["id"] == t["id"]]
+    assert len(ts) >= 5, "文字要變成封閉多邊形（匯出、檢查都算）"
+    assert not any("文字 和 文字" in m["text"] for m in drc.check(pg.d, pg.tpl)), "同一段文字的筆畫不算短路"
+    tb = geom.bbox_union([geom.bbox(s_.pts) for s_ in ts])
+    tmid = ((tb[0] + tb[2]) / 2, (tb[1] + tb[3]) / 2)
+    assert pg._hit_object(*tmid) == ("text", t["id"]), "點文字要選得到"
+    pg._click(_FlakeEv(*cv.w2s(*tmid)), *tmid)
+    pg._release(_FlakeEv(*cv.w2s(*tmid)), *tmid)
+    assert pg.sel == ("text", t["id"]) and "✎ 更多設定…" in _btn_labels(pg.prop_host)
+    _LAYOUT_EXTRA.extend(_layout_audit(pg.prop_host, "Flake 文字的屬性欄"))
+    pg.nudge(1, 0, 1.0)
+    assert abs(FX.text_by_id(pg, t["id"])["x"] - (o[0] + 1)) < 1e-6
+    assert pg.gs.rotate_items(90, (o[0], o[1]), [("text", t["id"])])
+    assert abs(FX.text_by_id(pg, t["id"])["angle"] - 90) < 1e-6
+    pg.undo()
+    pg.undo()
+    assert abs(FX.text_by_id(pg, t["id"])["x"] - o[0]) < 1e-6 and FX.text_by_id(pg, t["id"])["angle"] == 0
+    d2 = FX.open_text_dialog(pg, t["id"])                 # 改已經有的
+    assert d2.vars["text"].get() == "S12-a"
+    d2.vars["h"].set("12")
+    d2.ok()
+    assert FX.text_by_id(pg, t["id"])["h"] == 12.0 and not d2.winfo_exists()
+    # ---- 布林運算（同一層）
+    c0 = (o[0], o[1] - 50.0)
+    A = pg.add_shape(geom.rect(c0[0], c0[1], 10, 10), kind="rect", layer=LC, ask=False)
+    Bs = pg.add_shape(geom.rect(c0[0] + 5, c0[1] + 5, 10, 10), kind="rect", layer=LC, ask=False)
+    pg.sel, pg.gs.items = None, [("free", A["id"]), ("free", Bs["id"])]
+    pg.fill_props()
+    _upd(root)
+    labs = _btn_labels(pg.prop_host)
+    assert "⊕ 合併" in labs and "⊖ 相減" in labs and "⊗ 取交集" in labs and "▣ 存成區塊" in labs, labs
+    n_f = len(pg.d["free"])
+    for mode, area in (("union", 175.0), ("subtract", 75.0), ("intersect", 25.0)):
+        pg.sel, pg.gs.items = None, [("free", A["id"]), ("free", Bs["id"])]
+        new = FX.boolean_op(pg, mode)
+        assert new and abs(sum(abs(geom.area(g["pts"])) for g in new) - area) < 0.01, (mode, new)
+        assert len(pg.d["free"]) == n_f - 2 + len(new)
+        pg.undo()
+        assert len(pg.d["free"]) == n_f
+    other = next(e for e in pg.layers.entries if (int(e["layer"]), int(e["datatype"])) != (11, 11))
+    Bs2 = next(g for g in pg.d["free"] if g["id"] == Bs["id"])
+    Bs2["layer"] = [int(other["layer"]), int(other["datatype"]), other.get("name", "")]
+    assert FX.boolean_op(pg, "union", [("free", A["id"]), ("free", Bs["id"])]) is None, "不同層不能做布林運算"
+    Bs2["layer"] = list(LC)
+    # ---- 尺規：量過的留在畫面上、可以一直量、右鍵刪一條、全部清掉
+    n_r = len(pg.d["rulers"])
+    pg.start_mode("measure")
+    m0, m1, m2 = (o[0] + 60, o[1] - 90), (o[0] + 100, o[1] - 90), (o[0] + 60, o[1] - 60)
+    want = [pg.gs.snap(*q, tol_px=10)[:2] for q in (m0, m1)]       # 量距離會吸附（附近有頂點的話）
+    for q in (m0, m1, m0, m2):
+        pg._click(_FlakeEv(*cv.w2s(*q)), *q)
+    assert len(pg.d["rulers"]) == n_r + 2 and pg.mode == "measure", "量兩段都要留在畫面上"
+    r0 = pg.d["rulers"][n_r]
+    assert np.allclose(r0, want, atol=1e-3), (r0, want)
+    cv.redraw()
+    mid = ((r0[0][0] + r0[1][0]) / 2, (r0[0][1] + r0[1][1]) / 2)
+    pg._right_click(_FlakeEv(*cv.w2s(*mid)), *mid)
+    assert len(pg.d["rulers"]) == n_r + 1, "量距離時右鍵點一條 = 刪掉"
+    pg.cancel_mode()
+    assert FX.clear_rulers(pg) == n_r + 1 and not pg.d["rulers"]
+    pg.undo()
+    assert len(pg.d["rulers"]) == n_r + 1
+    # ---- 視角：上一步 / 下一步、書籤
+    b1 = (o[0] - 50, o[1] - 50, o[0] + 50, o[1] + 50)
+    b2 = (o[0] - 400, o[1] - 400, o[0] + 400, o[1] + 400)
+    cv.fit(b1, 0.0)
+    pump(lambda: False, 0.7)
+    s1 = cv.view_state()
+    cv.fit(b2, 0.0)
+    pump(lambda: False, 0.7)
+    s2 = cv.view_state()
+    assert pg.view_back() and cv._same_view(cv.view_state(), s1), (cv.view_state(), s1)
+    assert pg.view_forward() and cv._same_view(cv.view_state(), s2), (cv.view_state(), s2)
+    v = FX.add_view(pg, "flake 附近")
+    cv.fit(b1, 0.0)
+    _upd(root)
+    i = next(k for k, vv in enumerate(pg.d["views"]) if vv["name"] == "flake 附近")
+    assert FX.go_view(pg, i)
+    vb = cv.view_box()
+    assert abs((vb[0] + vb[2]) / 2 - (v["box"][0] + v["box"][2]) / 2) < 1 and abs((vb[1] + vb[3]) / 2 - (v["box"][1] + v["box"][3]) / 2) < 1
+    real_popup = tk.Menu.tk_popup
+    tk.Menu.tk_popup = lambda self_, *a, **k: None            # 選單不要真的彈出來（Windows 會停住等人按）
+    try:
+        m = FX.view_menu(pg, pg.view_btn)
+        labels = [m.entrycget(k, "label") for k in range(m.index("end") + 1) if m.type(k) == "command"]
+        assert any("flake 附近" in lb for lb in labels), labels
+        m.destroy()
+    finally:
+        tk.Menu.tk_popup = real_popup
+    assert FX.delete_view(pg, i) and not any(vv["name"] == "flake 附近" for vv in pg.d["views"])
+    cv.fit((o[0] - 80, o[1] - 120, o[0] + 120, o[1] + 60), 0.05)
+    _upd(root)
+    # ---- 區塊：存成區塊、放更多個、編輯一次全部跟著改、拆開、複製
+    h0 = (o[0] - 40, o[1] - 100)
+    g1 = pg.add_shape(geom.rect(h0[0], h0[1], 20, 4), kind="rect", layer=LC, ask=False)
+    g2 = pg.add_shape(geom.rect(h0[0] + 12, h0[1], 4, 12), kind="rect", layer=LC, ask=False)
+    tt = FX.add_text(pg, "H1", h0[0] - 10, h0[1] + 8, 5, LC, select=False)
+    pg.sel, pg.gs.items = None, [("free", g1["id"]), ("free", g2["id"]), ("text", tt["id"])]
+    n_f, n_t, n_i = len(pg.d["free"]), len(pg.d["texts"]), len(pg.d["insts"])
+    before = geom.bbox_union([geom.bbox(p_) for it in pg.gs.items for p_, _ in pg.gs.polys(it)])
+    c = FX.make_cell(pg, "Hall bar")
+    assert c and len(c["shapes"]) == 2 and len(c["texts"]) == 1 and c["name"] == "Hall bar"
+    assert len(pg.d["free"]) == n_f - 2 and len(pg.d["texts"]) == n_t - 1 and len(pg.d["insts"]) == n_i + 1
+    i1 = pg.d["insts"][-1]
+    assert pg.sel == ("inst", i1["id"])
+    after = pg.gs.bbox([("inst", i1["id"])])
+    assert np.allclose(before, after, atol=2e-3), ("存成區塊看起來不能動", before, after)
+    _LAYOUT_EXTRA.extend(_layout_audit(pg.prop_host, "Flake 區塊的屬性欄"))
+    assert "✎ 編輯區塊" in _btn_labels(pg.prop_host)
+    i2 = FX.place_inst(pg, c["id"], h0[0] + 80, h0[1], 90, True)
+    cd = FX.open_cell_dialog(pg)
+    _audit_window(cd, "Flake：區塊表", root)
+    assert cd.tree.exists(c["id"]) and str(cd.tree.set(c["id"], "used")) == "2"
+    assert cd.start_place() and pg.mode == "placeinst"
+    q = (h0[0] + 40, h0[1] - 40)
+    pg._motion(_FlakeEv(*cv.w2s(*q)), *q)
+    assert pg._inst_ghost, "放區塊要有預覽"
+    cv.redraw()
+    pg._click(_FlakeEv(*cv.w2s(*q)), *q)
+    assert len(FX.cell_uses(pg, c["id"])) == 3 and pg.mode == "placeinst"
+    pg.cancel_mode()
+    pg.undo()                                             # 點著放的那一個不要
+    assert len(FX.cell_uses(pg, c["id"])) == 2
+
+    def dims(iid):
+        return sorted((round(b[2] - b[0], 2), round(b[3] - b[1], 2))
+                      for b in (geom.bbox(p_) for _, p_ in P.inst_parts(pg.d, FX.inst_by_id(pg, iid))))
+    assert (4.0, 20.0) in dims(i2["id"]), dims(i2["id"])              # 轉 90°：橫的 20 µm 那一條變直的
+    mid1 = geom.centroid(np.asarray(P.inst_parts(pg.d, i1)[0][1], float))
+    assert pg._hit_object(*mid1) == ("inst", i1["id"]), "點區塊要選得到"
+    new = FX.edit_inst(pg, i1["id"])
+    assert len(new) == 3 and len(FX.cell_uses(pg, c["id"])) == 1 and FX.linked_cell_of(pg, pg.gs.items)
+    pg.fill_props()
+    assert "✓ 存回區塊" in _btn_labels(pg.prop_host)
+    gfr = next(pg.gs._free(oid) for k, oid in new if k == "free" and pg.gs._free(oid)["kind"] == "rect"
+               and abs(geom.bbox(pg.gs._free(oid)["pts"])[2] - geom.bbox(pg.gs._free(oid)["pts"])[0] - 20) < 0.01)
+    gfr["pts"] = geom.rect(h0[0], h0[1], 30, 4).tolist()      # 改區塊：橫的那一條從 20 變 30 µm
+    assert FX.save_back(pg)
+    assert len(FX.cell_uses(pg, c["id"])) == 2 and not FX.linked_objs(pg)
+    assert (4.0, 30.0) in dims(i2["id"]) and (4.0, 20.0) not in dims(i2["id"]), \
+        ("改區塊一次，另一個（轉 90°、翻過）也要跟著變長", dims(i2["id"]))
+    # 複製 / 翻轉 / 拆開
+    pg.sel, pg.gs.items = None, [("inst", i2["id"])]
+    assert pg.gs.copy() == 1 and pg.gs.paste(offset=(0, -40)) == 1 and len(FX.cell_uses(pg, c["id"])) == 3
+    pg.undo()
+    m0_ = bool(FX.inst_by_id(pg, i2["id"])["mirror"])
+    assert pg.gs.mirror_items("x") and bool(FX.inst_by_id(pg, i2["id"])["mirror"]) != m0_
+    pg.undo()
+    nf = len(pg.d["free"])
+    assert len(FX.explode_inst(pg, i2["id"])) == 3 and len(pg.d["free"]) == nf + 2
+    pg.undo()
+    assert FX.inst_by_id(pg, i2["id"]) is not None
+    assert FX.delete_cell(pg, c["id"], confirm=False) and not FX.cell_uses(pg, c["id"])
+    pg.undo()
+    assert len(FX.cell_uses(pg, c["id"])) == 2
+    cd.close()
+    # ---- 圓環、圓角矩形、圓弧
+    sd = pg.open_shape_dialog()
+    for kind, vals, area in (("donut", {"dcx": o[0] + 90, "dcy": o[1], "dro": 8, "dri": 4, "dn": 128}, math.pi * 48),
+                             ("rrect", {"rcx": o[0] + 90, "rcy": o[1] - 30, "rw": 20, "rh": 10, "rr": 3, "ra": 0},
+                              200 - (4 - math.pi) * 9),
+                             ("arc", {"acx": o[0] + 90, "acy": o[1] - 60, "aro": 10, "ari": 5, "aa0": 0, "aa1": 90,
+                                      "an": 256}, math.pi * 75 / 4)):
+        sd.kind.set(kind)
+        sd._kind_changed()
+        for k_, v_ in vals.items():
+            sd.vars[k_].set(str(v_))
+        if kind == "arc":
+            _audit_window(sd, "Flake：打座標加形狀（圓弧）", root)
+        g = sd.add()
+        assert g is not None and abs(abs(geom.area(g["pts"])) - area) < 0.6, (kind, abs(geom.area(g["pts"])), area)
+    sd.vars["ari"].set("20")                                    # 內半徑比外半徑大：不能加
+    assert sd.update_preview() is None and sd.ok_btn.instate(["disabled"])
+    sd.close()
+    # ---- 圖層樣式：半透明（PIL 疊圖）、花紋、圖層表可以改
+    cv.redraw()
+    assert cv.cv.find_withtag("fills"), "填色要用半透明的圖疊上去"
+    pg.vis_vars["fill"].set(False)
+    pg._vis_changed()
+    cv.redraw()
+    assert not cv.cv.find_withtag("fills")
+    pg.vis_vars["fill"].set(True)
+    pg._vis_changed()
+    ld = LayerDialog(pg)
+    _audit_window(ld, "Flake：圖層表（不透明度、花紋）", root)
+    ld.tree.selection_set("11/11")
+    ld._pick()
+    assert ld.v_alpha.get() == f"{FST.DEFAULT_ALPHA * 100:g}"
+    ld.v_alpha.set("60")
+    ld.v_pat.set(FST.pattern_label("cross"))
+    ld.save_row()
+    e = pg.layers.find(11, 11)
+    assert abs(e["alpha"] - 0.6) < 1e-9 and e["pattern"] == "cross", e
+    cv.redraw()
+    assert cv.cv.find_withtag("fills")
+    e["alpha"], e["pattern"] = FST.DEFAULT_ALPHA, "solid"
+    ld.done()
+    pg.set_new_layer(None)
+    pg.sel, pg.gs.items = None, []
+    pg.fill_props()
+    cv.redraw()
+
+
 def geom_bbox(pts):
     import numpy as np
     p = np.asarray(pts, float)
@@ -7798,18 +8046,21 @@ def _gui_flake_buttons(app, root, pump, pg, tmp):
     fl = next((x for x in pg.d["flakes"] if x.get("role") == "target"), None)
     key = next(iter(pg.d["leads"]), None)
     sels = [("array", a["id"]) if a else None, ("flake", fl["id"]) if fl else None, ("lead", key) if key else None]
+    sels += [("text", pg.d["texts"][0]["id"]) if pg.d.get("texts") else None,              # v0.38
+             ("inst", pg.d["insts"][0]["id"]) if pg.d.get("insts") else None]
+    frees = [("free", g["id"]) for g in pg.d["free"] if g["layer"][:2] == [11, 11]][:2]
     tm = pg.gs.tpl_items()
     group = [("tpl", i) for i in list(tm)[:3]]
     if pg.d["photos"]:
         group.append(("photo", pg.d["photos"][0]["id"]))
-    for sel in sels + ["group"]:
+    for sel in sels + ["group"] + (["frees"] if len(frees) == 2 else []):
         if sel is None:
             continue
 
         def select(sel=sel):
-            if sel == "group":
+            if sel in ("group", "frees"):              # frees：同一層兩個形狀（布林運算、存成區塊的按鈕）
                 pg.sel = None
-                pg.gs.items = list(group)
+                pg.gs.items = list(group if sel == "group" else frees)
             else:
                 pg.sel = sel
                 pg.gs.items = []
@@ -7818,7 +8069,7 @@ def _gui_flake_buttons(app, root, pump, pg, tmp):
         def after(select=select):
             restore()
             select()
-        pg.show_step(3 if sel != "group" else 0)
+        pg.show_step(0 if sel == "group" else 3)
         select()
         _upd(root)
         pressed += _sweep_buttons(app, root, pump, f"Flake 屬性欄（{sel if isinstance(sel, str) else sel[0]}）",

@@ -24,7 +24,8 @@ def check(d, tpl=None, min_width=0.3, min_space=0.3):
     names = {}
     for s in shapes:
         m = s.meta or {}
-        names[id(s)] = f"電極 {m.get('array', '')[-4:]}-{m.get('i', 0) + 1}" if "array" in m else "自己畫的形狀"
+        names[id(s)] = (f"電極 {m.get('array', '')[-4:]}-{m.get('i', 0) + 1}" if "array" in m else
+                        "文字" if s.tag == "text" else "區塊" if s.tag == "inst" else "自己畫的形狀")
     # 線寬：參數化的 contact 寬度、引線起點寬度（漸寬只會變寬）
     for a in d.get("arrays", []):
         for i, w in enumerate(E.widths(a)):
@@ -44,6 +45,12 @@ def check(d, tpl=None, min_width=0.3, min_space=0.3):
     for i in range(n):
         for j in range(i + 1, n):
             bi, bj = boxes[i], boxes[j]
+            if (shapes[i].tag in ("text", "inst") and shapes[i].tag == shapes[j].tag
+                    and (shapes[i].meta or {}).get("id") == (shapes[j].meta or {}).get("id")):
+                continue                                 # v0.38：同一段文字的筆畫、同一個區塊裡的形狀本來就連在一起
+            if ((shapes[i].tag in ("text", "inst") or shapes[j].tag in ("text", "inst"))
+                    and (shapes[i].layer, shapes[i].datatype) != (shapes[j].layer, shapes[j].datatype)):
+                continue                                 # 文字、區塊放在別層（例如標記層）：不算短路
             if bi[0] - min_space > bj[2] or bj[0] - min_space > bi[2] or bi[1] - min_space > bj[3] or bj[1] - min_space > bi[3]:
                 continue
             dist = geom.poly_dist(shapes[i].pts, shapes[j].pts)

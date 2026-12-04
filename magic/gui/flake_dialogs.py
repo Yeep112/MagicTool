@@ -161,7 +161,8 @@ class LayerDialog(tk.Toplevel):
         ttk.Button(bottom, text="完成", style=f"{KEY}.Accent.TButton", command=self.done).pack(side="right")
         body = tk.Frame(self, bg=T.CARD, padx=12, pady=10)
         body.pack(fill="both", expand=True)
-        fit_label(tk.Label(body, text="新材料會自動用下一個空的編號、以材料命名，這裡可以改。電極的 10 / 11 / 12 是不同金屬（分開鍍）。",
+        fit_label(tk.Label(body, text="新材料會自動用下一個空的編號、以材料命名，這裡可以改。電極的 10 / 11 / 12 是不同金屬（分開鍍）。"
+                                "不透明度、花紋 = 畫布上電極、文字、區塊的填色（只影響顯示，匯出還是全填的多邊形）。",
                            bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w", justify="left"), 12).pack(fill="x")
         br = WrapRow(body, bg=T.CARD, padx=4)
         br.pack(side="bottom", fill="x", pady=(6, 0))
@@ -178,8 +179,17 @@ class LayerDialog(tk.Toplevel):
         ed.add(tk.Label(ed, text="名稱", bg=T.CARD))
         ed.add(ttk.Entry(ed, textvariable=self.v_nm, width=12))
         ed.add(ttk.Combobox(ed, textvariable=self.v_role, values=list(ROLES.values()), state="readonly", width=10))
-        self.tree = ttk.Treeview(body, columns=("ly", "name", "role"), show="headings", height=4, style=f"{KEY}.Treeview")
-        for c, t, w in (("ly", "編號", 80), ("name", "名稱", 160), ("role", "用途", 120)):
+        # v0.38：每一層的填色花紋、透明度（畫布上疊在 flake 上面還看得到 flake）
+        from . import flake_style as FST
+        self.v_alpha = tk.StringVar(value=f"{FST.DEFAULT_ALPHA * 100:g}")
+        self.v_pat = tk.StringVar(value=FST.pattern_label("solid"))
+        ed.add(tk.Label(ed, text="不透明度 %", bg=T.CARD))
+        ed.add(ttk.Entry(ed, textvariable=self.v_alpha, width=5))
+        ed.add(tk.Label(ed, text="花紋", bg=T.CARD))
+        ed.add(ttk.Combobox(ed, textvariable=self.v_pat, values=list(FST.PATTERNS.values()), state="readonly", width=8))
+        self.tree = ttk.Treeview(body, columns=("ly", "name", "role", "style"), show="headings", height=4,
+                                 style=f"{KEY}.Treeview")
+        for c, t, w in (("ly", "編號", 70), ("name", "名稱", 130), ("role", "用途", 100), ("style", "填色", 110)):
             self.tree.heading(c, text=t)
             self.tree.column(c, width=T.px(w), anchor="w")
         self.tree.pack(fill="both", expand=True, pady=6)
@@ -188,9 +198,12 @@ class LayerDialog(tk.Toplevel):
 
     def fill(self):
         self.tree.delete(*self.tree.get_children())
+        from . import flake_style as FST
         for e in self.page.layers.entries:
+            al, pat = FST.style_of(e)
             self.tree.insert("", "end", iid=f"{e['layer']}/{e['datatype']}",
-                             values=(f"{e['layer']}/{e['datatype']}", e.get("name", ""), ROLES.get(e.get("role"), "")))
+                             values=(f"{e['layer']}/{e['datatype']}", e.get("name", ""), ROLES.get(e.get("role"), ""),
+                                     f"{FST.pattern_label(pat)} {al * 100:.0f}%"))
 
     def _pick(self):
         sel = self.tree.selection()
@@ -202,6 +215,10 @@ class LayerDialog(tk.Toplevel):
         self.v_dt.set(str(dt))
         self.v_nm.set(e.get("name", ""))
         self.v_role.set(ROLES.get(e.get("role"), ROLES["flake"]))
+        from . import flake_style as FST
+        al, pat = FST.style_of(e)
+        self.v_alpha.set(f"{al * 100:g}")
+        self.v_pat.set(FST.pattern_label(pat))
 
     def save_row(self):
         ly, dt = _num(self.v_ly.get()), _num(self.v_dt.get(), 0)
@@ -214,7 +231,11 @@ class LayerDialog(tk.Toplevel):
             if (oly, odt) != (int(ly), int(dt)):
                 self.page.renumber_layer(oly, odt, int(ly), int(dt))
                 self.page.layers.remove(oly, odt)
-        self.page.layers.set(int(ly), int(dt), name=self.v_nm.get().strip(), role=role)
+        from . import flake_style as FST
+        al = _num(self.v_alpha.get())
+        al = FST.DEFAULT_ALPHA if al is None else max(0.0, min(100.0, al)) / 100.0
+        self.page.layers.set(int(ly), int(dt), name=self.v_nm.get().strip(), role=role, alpha=round(al, 3),
+                             pattern=FST.pattern_key(self.v_pat.get()))
         self.page.layers_changed()
         self.fill()
 

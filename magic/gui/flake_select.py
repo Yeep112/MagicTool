@@ -31,7 +31,9 @@ SEL = "#f97316"
 WINDOW = "#2563eb"
 CROSS = "#16a34a"
 GHOST = "#7c3aed"
-NAMES = {"tpl": "範本形狀", "flake": "flake", "free": "多邊形", "array": "contact 組", "photo": "照片"}
+NAMES = {"tpl": "範本形狀", "flake": "flake", "free": "多邊形", "array": "contact 組", "photo": "照片",
+         "text": "文字", "inst": "區塊"}
+SINGLE = ("flake", "free", "array", "text", "inst")      # 頁面也可以單選的種類（v0.38：文字、區塊）
 
 
 def segs_hit_box(pts, box, closed=True):
@@ -157,12 +159,27 @@ class GroupSelect:
             ly = (self._free(oid) or {}).get("layer") or [11, 11]
         elif k == "array":
             ly = (pg.array(oid) or {}).get("layer") or [11, 11]
+        elif k == "text":
+            ly = (self._text(oid) or {}).get("layer") or [11, 11]
+        elif k == "inst":
+            lys = self.inst_layers(oid)
+            return min(lys) if lys else None
         else:
             return None
         return int(ly[0]), int(ly[1])
 
     def _free(self, oid):
         return next((g for g in self.pg.d["free"] if g["id"] == oid), None)
+
+    def _text(self, oid):
+        return next((t for t in self.pg.d.get("texts", []) if t["id"] == oid), None)
+
+    def _inst(self, oid):
+        return next((t for t in self.pg.d.get("insts", []) if t["id"] == oid), None)
+
+    def inst_layers(self, oid):
+        inst = self._inst(oid)
+        return {(int(ly[0]), int(ly[1])) for ly, _ in P.inst_parts(self.pg.d, inst)} if inst else set()
 
     def polys(self, item, cache=None):
         """這個東西的多邊形（畫框、吸附、算範圍用）→ [(pts, closed)]。"""
@@ -177,6 +194,12 @@ class GroupSelect:
         if k == "free":
             g = self._free(oid)
             return [(np.asarray(g["pts"], float), True)] if g else []
+        if k == "text":
+            t = self._text(oid)
+            return [(p, True) for p in P.text_polys_of(t)] if t else []
+        if k == "inst":
+            inst = self._inst(oid)
+            return [(p, True) for _, p in P.inst_parts(self.pg.d, inst)] if inst else []
         if k == "array":
             if cache is not None and "elec" in cache:
                 es = cache["elec"]
@@ -193,6 +216,10 @@ class GroupSelect:
     def exists(self, item, cache=None):
         if item[0] == "photo":
             return self.photo(item[1]) is not None
+        if item[0] == "text":
+            return self._text(item[1]) is not None
+        if item[0] == "inst":
+            return self._inst(item[1]) is not None
         return bool(self.polys(item, cache))
 
     def bbox(self, items=None, cache=None):
@@ -215,8 +242,11 @@ class GroupSelect:
         return out or None
 
     def _layer_ok(self, item, flt):
-        ly = self.layer_of(item)
         hid = self.pg.hidden_layers() if hasattr(self.pg, "hidden_layers") else set()
+        if item[0] == "inst":                            # 區塊：裡面有一層看得到、在篩選裡就算
+            lys = self.inst_layers(item[1]) - hid
+            return bool(lys) and (flt is None or bool(lys & flt))
+        ly = self.layer_of(item)
         if ly is not None and ly in hid:
             return False
         return flt is None or ly in flt
@@ -283,6 +313,22 @@ class GroupSelect:
                 it = ("free", g["id"])
                 if self._layer_ok(it, flt) and in_box(g["pts"], box, crossing):
                     out.append(it)
+            for t in pg.d.get("texts", []):                     # v0.38：文字（整段在框裡 / 碰到一筆）
+                it = ("text", t["id"])
+                ps = self.polys(it)
+                if not ps or not self._layer_ok(it, flt):
+                    continue
+                hits = [in_box(p, box, crossing) for p, _ in ps]
+                if any(hits) if crossing else all(hits):
+                    out.append(it)
+            for inst in pg.d.get("insts", []):                  # 區塊
+                it = ("inst", inst["id"])
+                ps = self.polys(it)
+                if not ps or not self._layer_ok(it, flt):
+                    continue
+                hits = [in_box(p, box, crossing) for p, _ in ps]
+                if any(hits) if crossing else all(hits):
+                    out.append(it)
             cache = {}
             for a in pg.d["arrays"]:
                 it = ("array", a["id"])
@@ -304,7 +350,7 @@ class GroupSelect:
         self._shift = shift
         self._click_photo = None
         if obj is not None:
-            it = (obj[0], obj[1]) if obj[0] in ("flake", "free", "array") else None
+            it = (obj[0], obj[1]) if obj[0] in SINGLE else None
             if it is not None and it in self.items and not shift:
                 self._start_drag(x, y)
                 return True
@@ -344,7 +390,7 @@ class GroupSelect:
     def _absorb_single(self):
         """頁面原本單選著一個 flake / 多邊形 / contact：Shift 加選時先把它放進這一組。"""
         pg = self.pg
-        if not self.items and pg.sel and pg.sel[0] in ("flake", "free", "array"):
+        if not self.items and pg.sel and pg.sel[0] in SINGLE:
             self.items = [tuple(pg.sel)]
 
     def _changed_sel(self):
@@ -455,7 +501,7 @@ class GroupSelect:
         pg = self.pg
         items = self.items if items is None else items
         moves = pg.d["template"].get("moves") or {}
-        o = {"tpl": {}, "flake": {}, "free": {}, "arrays": [], "leads": {}, "photo": {}}
+        o = {"tpl": {}, "flake": {}, "free": {}, "arrays": [], "leads": {}, "photo": {}, "xy": {}}
         for k, oid in items:
             if k == "tpl":
                 o["tpl"][oid] = list(moves.get(str(oid), [0.0, 0.0]))       # [dx, dy] 或 [dx, dy, 轉幾度]
@@ -470,6 +516,10 @@ class GroupSelect:
             elif k == "photo" and self.photo(oid):
                 ph = self.photo(oid)
                 o["photo"][oid] = copy.deepcopy({kk: ph.get(kk) for kk in ("affine", "points", "place", "adjust")})
+            elif k in ("text", "inst"):
+                ob = self._text(oid) if k == "text" else self._inst(oid)
+                if ob is not None:
+                    o["xy"][(k, oid)] = (float(ob["x"]), float(ob["y"]))
         if o["arrays"]:
             o["leads"] = {kk: copy.deepcopy(v) for kk, v in pg.d["leads"].items()}
         return o
@@ -507,6 +557,10 @@ class GroupSelect:
                 g["pts"] = geom.snap(np.asarray(pts, float) + (dx, dy)).tolist()
                 if cl is not None and g.get("path"):                  # 路徑的中心線一起動
                     g["path"]["pts"] = geom.snap(np.asarray(cl, float) + (dx, dy)).tolist()
+        for (k, oid), (x0, y0) in o.get("xy", {}).items():       # v0.38：文字、區塊（記的是位置那一點）
+            ob = self._text(oid) if k == "text" else self._inst(oid)
+            if ob is not None:
+                ob["x"], ob["y"] = round(x0 + dx, 4), round(y0 + dy, 4)
         if o["arrays"]:
             pg._apply_move(("array", o["arrays"][0][0]), {"arrays": o["arrays"], "leads": o["leads"]}, dx, dy)
         if o["photo"]:
@@ -577,6 +631,11 @@ class GroupSelect:
                     if key.rsplit(":", 1)[0] == oid and ld.get("pts"):
                         ld["pts"] = [[round(float(q[0]), 3), round(float(q[1]), 3)]
                                      for q in R(np.asarray(ld["pts"], float))]
+            elif k in ("text", "inst"):
+                ob = self._text(oid) if k == "text" else self._inst(oid)
+                q = R(np.array([float(ob["x"]), float(ob["y"])], float))
+                ob["x"], ob["y"] = round(float(q[0]), 4), round(float(q[1]), 4)
+                ob["angle"] = round(((float(ob.get("angle", 0.0)) + float(deg)) + 180.0) % 360.0 - 180.0, 4)
             elif k == "tpl" and pg.tpl is not None:
                 c0 = P.tpl_base_center(pg.d, pg.tpl, oid)
                 moves[str(oid)] = P.rotate_move(moves.get(str(oid)), c0, deg, pivot)
@@ -636,7 +695,7 @@ class GroupSelect:
 
     def copyable(self, items=None):
         cache = {}
-        return [it for it in (self.items if items is None else items) if it[0] in ("array", "free", "tpl")
+        return [it for it in (self.items if items is None else items) if it[0] in ("array", "free", "tpl", "text", "inst")
                 and self.exists(it, cache)]
 
     def make_copies(self, offsets, items=None):
@@ -659,6 +718,13 @@ class GroupSelect:
                     a["cx"], a["cy"] = round(a["cx"] + dx, 4), round(a["cy"] + dy, 4)
                     pg.d["arrays"].append(a)
                     new.append(("array", a["id"]))
+                elif k in ("text", "inst"):                       # v0.38：文字、區塊（區塊複製 = 再放一個，改區塊會跟著改）
+                    ob = copy.deepcopy(self._text(oid) if k == "text" else self._inst(oid))
+                    ob.pop("cell_src", None)
+                    ob["id"] = E.new_id("t" if k == "text" else "i")
+                    ob["x"], ob["y"] = round(ob["x"] + dx, 4), round(ob["y"] + dy, 4)
+                    pg.d.setdefault("texts" if k == "text" else "insts", []).append(ob)
+                    new.append((k, ob["id"]))
                 else:
                     if k == "free":
                         g0 = self._free(oid)
@@ -688,8 +754,14 @@ class GroupSelect:
         fl = {oid for k, oid in dels if k == "flake"}
         fr = {oid for k, oid in dels if k == "free"}
         ar = {oid for k, oid in dels if k == "array"}
+        tx = {oid for k, oid in dels if k == "text"}
+        ins = {oid for k, oid in dels if k == "inst"}
         pg.d["flakes"] = [f for f in pg.d["flakes"] if f["id"] not in fl]
         pg.d["free"] = [g for g in pg.d["free"] if g["id"] not in fr]
+        if tx:
+            pg.d["texts"] = [t for t in pg.d.get("texts", []) if t["id"] not in tx]
+        if ins:
+            pg.d["insts"] = [t for t in pg.d.get("insts", []) if t["id"] not in ins]
         if ar:
             pg.d["arrays"] = [a for a in pg.d["arrays"] if a["id"] not in ar]
             pg.d["leads"] = {kk: v for kk, v in pg.d["leads"].items() if kk.rsplit(":", 1)[0] not in ar}
@@ -738,7 +810,7 @@ class GroupSelect:
         pg = self.pg
         items = self.copyable(self._take_single())
         if not items:
-            pg.app.status("先選 contact、矩形、多邊形或範本形狀（照片、flake 不能複製）", "warn")
+            pg.app.status("先選 contact、矩形、多邊形、文字、區塊或範本形狀（照片、flake 不能複製）", "warn")
             return 0
         clip = []
         for k, oid in items:
@@ -746,6 +818,10 @@ class GroupSelect:
                 clip.append(("array", copy.deepcopy(pg.array(oid))))
             elif k == "free":
                 clip.append(("free", copy.deepcopy(self._free(oid))))
+            elif k == "text":
+                clip.append(("text", copy.deepcopy(self._text(oid))))
+            elif k == "inst":
+                clip.append(("inst", copy.deepcopy(self._inst(oid))))
             else:
                 sh = self.tpl_items()[oid][0]
                 clip.append(("free", {"layer": [int(sh.layer), int(sh.datatype), sh.name or ""],
@@ -781,7 +857,16 @@ class GroupSelect:
                 o["cx"], o["cy"] = round(o["cx"] + dx, 4), round(o["cy"] + dy, 4)
                 pg.d["arrays"].append(o)
                 new.append(("array", o["id"]))
+            elif k in ("text", "inst"):
+                if k == "inst" and P.cell_by_id(pg.d, o.get("cell")) is None:
+                    continue                                       # 區塊已經刪掉了
+                o.pop("cell_src", None)
+                o["id"] = E.new_id("t" if k == "text" else "i")
+                o["x"], o["y"] = round(o["x"] + dx, 4), round(o["y"] + dy, 4)
+                pg.d.setdefault("texts" if k == "text" else "insts", []).append(o)
+                new.append((k, o["id"]))
             else:
+                o.pop("cell_src", None)
                 o["id"] = E.new_id("e")
                 o["pts"] = geom.snap(np.asarray(o["pts"], float) + (dx, dy)).tolist()
                 if o.get("path"):
@@ -810,6 +895,8 @@ class GroupSelect:
         if pg.show.get("electrode", True):
             items += [("array", a["id"]) for a in pg.d["arrays"]]
             items += [("free", g["id"]) for g in pg.d["free"]]
+            items += [("text", t["id"]) for t in pg.d.get("texts", [])]
+            items += [("inst", t["id"]) for t in pg.d.get("insts", [])]
         if pg.show.get("flake", True):
             items += [("flake", f["id"]) for f in pg.d["flakes"] if f.get("visible", True)]
         self.items = [it for it in items if self._layer_ok(it, flt)]
@@ -825,10 +912,10 @@ class GroupSelect:
         from ..layout import electrodes as E
         from . import flake_shapes as FSH
         pg = self.pg
-        items = [it for it in self._take_single() if it[0] in ("array", "free", "flake") and self.exists(it)]
+        items = [it for it in self._take_single() if it[0] in ("array", "free", "flake", "text", "inst") and self.exists(it)]
         skipped = len(self.items) - len(items)
         if not items:
-            pg.app.status("選 contact、矩形、多邊形或 flake 才能翻（範本形狀、照片不能翻）", "warn")
+            pg.app.status("選 contact、矩形、多邊形、文字、區塊或 flake 才能翻（範本形狀、照片不能翻）", "warn")
             return False
         b = self.core_bbox(items)
         c = (b[0] + b[2]) / 2 if axis == "x" else (b[1] + b[3]) / 2
@@ -850,6 +937,16 @@ class GroupSelect:
                 g["pts"] = geom.snap(FSH.mirror_pts(g["pts"], axis, c)).tolist()
                 if g.get("path"):
                     g["path"]["pts"] = geom.snap(FSH.mirror_pts(g["path"]["pts"], axis, c)[::-1]).tolist()
+            elif k in ("text", "inst"):                    # 位置那一點翻過去；左右翻 = 角度變號、上下翻 = 180° − 角度，「翻」切換
+                ob = self._text(oid) if k == "text" else self._inst(oid)
+                if axis == "x":
+                    ob["x"] = round(2 * c - float(ob["x"]), 4)
+                    ang = -float(ob.get("angle", 0.0))
+                else:
+                    ob["y"] = round(2 * c - float(ob["y"]), 4)
+                    ang = 180.0 - float(ob.get("angle", 0.0))
+                ob["angle"] = round((ang + 180.0) % 360.0 - 180.0, 4)
+                ob["mirror"] = not bool(ob.get("mirror"))
             else:
                 f = pg.flake(oid)
                 f["pts"] = geom.snap(FSH.mirror_pts(f["pts"], axis, c)).tolist()
@@ -895,7 +992,7 @@ class GroupSelect:
         if self.items:
             return list(self.items)
         s = self.pg.sel
-        if s and s[0] in ("flake", "free", "array"):
+        if s and s[0] in SINGLE:
             if s[0] == "array":
                 ids = [a["id"] for a in self.pg.selected_arrays()] or [s[1]]
                 return [("array", i) for i in ids]
@@ -992,6 +1089,17 @@ class GroupSelect:
         m.add_command(label="⧉ 複製一份（Ctrl+D）", command=self.duplicate)
         if self.copyable() or self.targets():
             m.add_command(label="⊞ 複製成陣列…", command=self.start_array)
+        from . import flake_extra as FX                    # v0.38：布林運算、區塊
+        tg = self.targets()
+        if sum(1 for k, _ in tg if k == "free") >= 2:
+            m.add_separator()
+            m.add_command(label="⊕ 合併（同一層）", command=lambda: FX.boolean_op(pg, "union"))
+            m.add_command(label="⊖ 相減（第一個選的 − 其他）", command=lambda: FX.boolean_op(pg, "subtract"))
+            m.add_command(label="⊗ 取交集", command=lambda: FX.boolean_op(pg, "intersect"))
+        if any(k in ("free", "text") for k, _ in tg):
+            m.add_command(label="▣ 存成區塊", command=lambda: FX.make_cell(pg))
+        if FX.linked_cell_of(pg, tg):
+            m.add_command(label="✓ 存回區塊", command=lambda: FX.save_back(pg))
         m.add_separator()
         m.add_command(label="取消選取", command=lambda: (self.clear(), setattr(pg, "sel", None), pg.fill_props()))
         try:
@@ -1161,19 +1269,36 @@ class GroupSelect:
         r.pack(fill="x", pady=(4, 0))
         r.add(ttk.Button(r, text="⌖ 移到座標", style=f"{KEY}.Accent.TButton", command=self.start_move_to))
         r.add(ttk.Button(r, text="⟲ 旋轉…", style=f"{KEY}.Small.TButton", command=self.start_rotate))
-        if any(k in ("array", "free", "flake") for k, _ in self.items):
+        if any(k in ("array", "free", "flake", "text", "inst") for k, _ in self.items):
             r.add(ttk.Button(r, text="⇋ 左右翻", style=f"{KEY}.Small.TButton", command=lambda: self.mirror_items("x")))
             r.add(ttk.Button(r, text="⇅ 上下翻", style=f"{KEY}.Small.TButton", command=lambda: self.mirror_items("y")))
         if self.copyable():
             r.add(ttk.Button(r, text="⧉ 複製一份", style=f"{KEY}.Small.TButton", command=self.duplicate))
         if self.copyable():
             r.add(ttk.Button(r, text="⊞ 複製成陣列…", style=f"{KEY}.Small.TButton", command=self.start_array))
+        from . import flake_extra as FX                    # v0.38：布林運算、區塊
+        n_free = sum(1 for k, _ in self.items if k == "free")
+        if n_free >= 2:
+            r.add(ttk.Button(r, text="⊕ 合併", style=f"{KEY}.Small.TButton", command=lambda: FX.boolean_op(pg, "union")))
+            r.add(ttk.Button(r, text="⊖ 相減", style=f"{KEY}.Small.TButton",
+                             command=lambda: FX.boolean_op(pg, "subtract")))
+            r.add(ttk.Button(r, text="⊗ 取交集", style=f"{KEY}.Small.TButton",
+                             command=lambda: FX.boolean_op(pg, "intersect")))
+        if FX.linked_cell_of(pg, self.items):
+            r.add(ttk.Button(r, text="✓ 存回區塊", style=f"{KEY}.Accent.TButton", command=lambda: FX.save_back(pg)))
+        elif any(k in ("free", "text") for k, _ in self.items):
+            r.add(ttk.Button(r, text="▣ 存成區塊", style=f"{KEY}.Small.TButton", command=lambda: FX.make_cell(pg)))
         if n_adj:
             r.add(ttk.Button(r, text="↺ 照片回原位", style=f"{KEY}.Small.TButton", command=self.reset_photos))
         if n_mv:
             r.add(ttk.Button(r, text="↺ 範本回原位", style=f"{KEY}.Small.TButton", command=self.reset_tpl))
         r.add(ttk.Button(r, text="取消選取", style=f"{KEY}.Small.TButton",
                          command=lambda: (self.clear(), pg.fill_props())))
+        if n_free >= 2:
+            first = next(oid for k, oid in self.items if k == "free")
+            ly = (self._free(first) or {}).get("layer") or ["?", "?"]
+            pg._hint(host, f"布林運算只用自己畫的形狀（同一層）；「相減」= 第一個選的（{ly[0]}/{ly[1]}）減掉其他的；"
+                           "結果取代原本的形狀。")
         pg._hint(host, "拖曳任何一個 = 整組一起動；方向鍵微調（Shift = 0.1 µm）；右鍵 = 移到座標；Ctrl+C / Ctrl+V / Ctrl+D "
                        "複製、貼上、原地複製一份；Delete 刪（範本的形狀、照片不能刪）；Esc 取消選取")
 

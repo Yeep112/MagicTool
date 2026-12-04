@@ -30,6 +30,8 @@ from . import theme as T
 from .flake_canvas import LayoutCanvas, lighten
 from .flake_select import GroupSelect, RotateDialog
 from . import flake_shapes as FS
+from . import flake_style as FST
+from . import flake_extra as FX
 from .help_cards import help_button
 from .widgets import Chip, Paned, ScrollFrame, WrapRow, card, fit_label, section_title
 
@@ -38,6 +40,7 @@ FULL_KEEP = 3                     # 原尺寸照片最多留幾張在記憶體�
 DISPLAY_MAX = 3000                # 不是目前這張的照片：畫布上用縮小版（最長邊幾 pixel）
 KEY = "Flake"
 COLOR = "#0891b2"
+GHOST_C = "#7c3aed"               # 預覽（紫色虛線）
 
 STEPS = [("layout", "版圖", "晶片、marker 範本"), ("align", "對位", "OM 照片自動對位"),
          ("trace", "描 flake", "目標、外面的 flake"), ("electrode", "電極", "contact、建議路線"),
@@ -117,6 +120,10 @@ class FlakePage:
         self._vx_hl = None            # 右邊點的表格正在改的那一點：(種類, id, 第幾點)
         self._shape_ghost = None      # 打座標加形狀的預覽
         self._shape_dlg = None
+        self._text_dlg = None         # v0.38 加文字的小視窗、預覽
+        self._text_ghost = None
+        self._cell_dlg = None         # v0.38 區塊表、放區塊的預覽
+        self._inst_ghost = None
         self.path_pts = []            # 畫到一半的路徑（中心線）
         self.clip = None              # Ctrl+C 複製的東西
         self._last_xy = None          # 滑鼠最後在畫布上的位置（Ctrl+V 貼在這裡）
@@ -645,10 +652,17 @@ class FlakePage:
                                                   command=lambda k=k: self.start_mode(k)), compact=c)
         tb.add(ttk.Button(tb, text="⤢ 全部", style=f"{KEY}.Small.TButton", command=self.zoom_all), compact="⤢")
         tb.add(ttk.Button(tb, text="◎ 樣品", style=f"{KEY}.Small.TButton", command=self.zoom_sample), compact="◎")
+        # v0.38：視角上一步 / 下一步、書籤
+        tb.add(ttk.Button(tb, text="◀", width=3, style=f"{KEY}.Small.TButton", command=self.view_back))
+        tb.add(ttk.Button(tb, text="▶", width=3, style=f"{KEY}.Small.TButton", command=self.view_forward))
+        self.view_btn = tb.add(ttk.Button(tb, text="★ 視角", style=f"{KEY}.Small.TButton",
+                                          command=lambda: FX.view_menu(self, self.view_btn)), compact="★")
         tb.add(ttk.Button(tb, text="↶", width=3, style=f"{KEY}.Small.TButton", command=self.undo))
         tb.add(ttk.Button(tb, text="↷", width=3, style=f"{KEY}.Small.TButton", command=self.redo))
         tb.add(ttk.Button(tb, text="📏 量距離", style=f"{KEY}.Small.TButton", command=lambda: self.start_mode("measure")),
                compact="📏")
+        tb.add(ttk.Button(tb, text="🧹 清尺規", style=f"{KEY}.Small.TButton", command=lambda: FX.clear_rulers(self)),
+               compact="🧹")
         tb.add(ttk.Button(tb, text="⌖ 移到座標", style=f"{KEY}.Small.TButton", command=lambda: self.gs.start_move_to()),
                compact="⌖")
         tb.add(ttk.Button(tb, text="⟲ 旋轉…", style=f"{KEY}.Small.TButton", command=lambda: self.gs.start_rotate()),
@@ -664,6 +678,10 @@ class FlakePage:
                compact="〰")
         tb.add(ttk.Button(tb, text="⌨ 打座標…", style=f"{KEY}.Small.TButton", command=self.open_shape_dialog),
                compact="⌨")
+        tb.add(ttk.Button(tb, text="A 文字…", style=f"{KEY}.Small.TButton", command=lambda: FX.open_text_dialog(self)),
+               compact="A")                                   # v0.38
+        tb.add(ttk.Button(tb, text="▣ 區塊…", style=f"{KEY}.Small.TButton", command=lambda: FX.open_cell_dialog(self)),
+               compact="▣")
         nl = tk.Frame(tb, bg=T.SUBTLE)
         tk.Label(nl, text="新增到", bg=T.SUBTLE, fg=T.TEXT, font=T.font(9)).pack(side="left")
         self.new_layer_var = tk.StringVar(value=FS.ASK)
@@ -713,6 +731,8 @@ class FlakePage:
             cv.bind(f"<{mod}-v>", lambda e: (self.gs.paste(at=self._last_xy), "break")[1])
             cv.bind(f"<{mod}-d>", lambda e: (self.gs.duplicate(), "break")[1])
             cv.bind(f"<{mod}-a>", lambda e: (self.gs.select_all(), "break")[1])
+        cv.bind("<Alt-Left>", lambda e: (self.view_back(), "break")[1])        # v0.38：視角上一個 / 下一個
+        cv.bind("<Alt-Right>", lambda e: (self.view_forward(), "break")[1])
         for k, (dx, dy) in (("Left", (-1, 0)), ("Right", (1, 0)), ("Up", (0, 1)), ("Down", (0, -1))):
             cv.bind(f"<{k}>", lambda e, dx=dx, dy=dy: self.nudge(dx, dy, 1.0))
             cv.bind(f"<Shift-{k}>", lambda e, dx=dx, dy=dy: self.nudge(dx, dy, 0.1))
@@ -1003,9 +1023,12 @@ class FlakePage:
             self._autosave(sync=True)
 
     # ================================================================== 復原
+    UNDO_KEYS = ("flakes", "arrays", "leads", "free", "photos", "template", "wafer", "taper", "landing", "raman_maps",
+                 "texts", "cells", "insts", "rulers")          # v0.38：文字、區塊、尺規也可以復原
+
     def snapshot(self):
-        keys = ("flakes", "arrays", "leads", "free", "photos", "template", "wafer", "taper", "landing", "raman_maps")
-        self.undo_stack.append(copy.deepcopy({k: self.d[k] for k in keys}))
+        keys = self.UNDO_KEYS
+        self.undo_stack.append(copy.deepcopy({k: self.d[k] for k in keys if k in self.d}))
         del self.undo_stack[:-80]
         self.redo_stack.clear()
 
@@ -1018,16 +1041,16 @@ class FlakePage:
     def undo(self):
         if not self.undo_stack:
             return
-        keys = ("flakes", "arrays", "leads", "free", "photos", "template", "wafer", "taper", "landing", "raman_maps")
-        self.redo_stack.append(copy.deepcopy({k: self.d[k] for k in keys}))
+        keys = self.UNDO_KEYS
+        self.redo_stack.append(copy.deepcopy({k: self.d[k] for k in keys if k in self.d}))
         self._restore_snap(self.undo_stack.pop())
         self.app.status("已復原")
 
     def redo(self):
         if not self.redo_stack:
             return
-        keys = ("flakes", "arrays", "leads", "free", "photos", "template", "wafer", "taper", "landing", "raman_maps")
-        self.undo_stack.append(copy.deepcopy({k: self.d[k] for k in keys}))
+        keys = self.UNDO_KEYS
+        self.undo_stack.append(copy.deepcopy({k: self.d[k] for k in keys if k in self.d}))
         self._restore_snap(self.redo_stack.pop())
 
     # ================================================================== 1 版圖
@@ -1841,6 +1864,12 @@ class FlakePage:
         for a in self.d["arrays"]:
             if list(a["layer"][:2]) == [oly, odt]:
                 a["layer"] = [ly, dt, nm]
+        objs = list(self.d.get("free", [])) + list(self.d.get("texts", []))       # v0.37 形狀、v0.38 文字、區塊裡的
+        for c in self.d.get("cells", []):
+            objs += list(c.get("shapes", [])) + list(c.get("texts", []))
+        for o in objs:
+            if o.get("layer") and [int(o["layer"][0]), int(o["layer"][1])] == [oly, odt]:
+                o["layer"] = [ly, dt, nm]
 
     def _save_layers(self):
         self.app.state["flake_layers"] = self.layers.to_list()
@@ -2246,6 +2275,7 @@ class FlakePage:
         for t in self.tips:
             cshape[t["id"]] = t["shape"]
         free = [np.asarray(f["pts"], float) for f in self.d.get("free", [])]
+        free += [np.asarray(s.pts, float) for s in P.text_shapes(self.d) + P.inst_shapes(self.d)]   # v0.38：文字、區塊也要繞開
         soft = soft + soft_others
         return {"contacts": contacts, "names": names, "segs": segs, "order": order, "target": None if tgt is None else
                 np.asarray(tgt["pts"], float), "others": others, "stack": stack, "template_metal": tmetal,
@@ -2567,6 +2597,11 @@ class FlakePage:
         if self.mode == "movebase":
             self.gs.pick_base(x, y, use_center=True)
             return
+        if self.mode == "measure":                # v0.38：右鍵點一條尺規 = 刪掉
+            i = FX.ruler_near(self, e.x, e.y)
+            if i is not None:
+                FX.delete_ruler(self, i)
+            return
         if self.mode == "select" and self.gs.targets():
             self.gs.context_menu(e, x, y)
 
@@ -2574,6 +2609,14 @@ class FlakePage:
         m0 = self.mode
         if m0 in ("movebase", "movetarget", "rotpivot") and self.gs.dlg is not None:
             self.gs.close_dialog(keep_mode=True)
+        if m0 == "textpos" and self._text_dlg is not None:
+            td, self._text_dlg = self._text_dlg, None
+            self.mode = "select"
+            try:
+                td.close()
+            except tk.TclError:
+                pass
+        self._inst_ghost = None
         self.rect.reset()
         self.path_pts = []
         self._map_pairs = []
@@ -2610,7 +2653,9 @@ class FlakePage:
             "poly": "描多邊形：點每個頂點，雙擊或 Enter 結束、Backspace 刪最後一點、Esc 取消",
             "wand": "魔術棒：在 flake 上點一下（容許度在左邊調）",
             "scalebar": "比例尺：點比例尺的兩端",
-            "measure": "量距離：點兩個點",
+            "measure": "量距離：點兩個點（會吸附到頂點）；量過的留在畫面上，可以一直量；右鍵點一條 = 刪掉；Esc 結束",
+            "textpos": "加文字：在畫布上點 = 文字放在那裡（會吸附）；小視窗按「✓ 加上去」；Esc 關掉",
+            "placeinst": "放區塊：點一下放一個（會吸附），可以一直放；Esc 結束",
         }.get(self.mode, "")
         self.mode_lab.configure(text=txt)
         for k, b in self.tool_btns.items():
@@ -2640,6 +2685,13 @@ class FlakePage:
             return
         if m == "movetarget":                     # 移到座標：目標點（填進小視窗）
             self.gs.pick_target(x, y)
+            return
+        if m == "textpos":                        # v0.38：文字放在哪裡
+            if self._text_dlg is not None and self._text_dlg.winfo_exists():
+                self._text_dlg.set_xy(x, y)
+            return
+        if m == "placeinst":                      # v0.38：放區塊
+            FX.place_click(self, x, y)
             return
         if m == "rotpivot":                       # 旋轉：原點
             dlg = self.gs.dlg
@@ -2706,6 +2758,8 @@ class FlakePage:
             self.canvas.redraw_soon()
             return
         if m in ("scalebar", "measure"):
+            if m == "measure":                    # v0.38：量距離會吸附到頂點 / 格點
+                x, y = self._draw_pt(e, x, y, self.measure)
             self.measure.append((x, y))
             if len(self.measure) == 2:
                 self._finish_measure()
@@ -2906,7 +2960,10 @@ class FlakePage:
             self.canvas.redraw_soon(20)
             return
         if self.mode in ("poly", "measure", "scalebar") and (self.poly_pts or self.measure):
-            self._rubber = (x, y)
+            self._rubber = self._draw_pt(e, x, y, self.measure) if self.mode == "measure" else (x, y)
+            self.canvas.redraw_soon(20)
+        if self.mode == "placeinst":              # v0.38：放區塊的預覽跟著游標
+            self._inst_ghost = FX.inst_ghost(self, x, y)
             self.canvas.redraw_soon(20)
 
     def _backspace(self):
@@ -2970,8 +3027,12 @@ class FlakePage:
             AskText(self.app.root, "比例尺", "比例尺代表多少 µm？", "10", ok)
             self.cancel_mode()
         else:
-            self.app.status(f"距離 {d:.3f} µm（Δx {p2[0] - p1[0]:.3f}、Δy {p2[1] - p1[1]:.3f}）", "ok")
+            self.app.status(f"距離 {d:.3f} µm（Δx {p2[0] - p1[0]:.3f}、Δy {p2[1] - p1[1]:.3f}）：留在畫面上了，"
+                            "可以接著量；「🧹 清尺規」全部清掉", "ok")
             self.measure_result = (p1, p2, d)
+            FX.add_ruler(self, p1, p2)            # v0.38：量過的留在畫面上
+            self.measure = []
+            self._rubber = None
 
     def nudge(self, dx, dy, step):
         if not self.sel and self.gs.items:        # v0.36：框選的一組 / 選的照片
@@ -2990,9 +3051,20 @@ class FlakePage:
         hid = self.hidden_layers()                    # v0.37：藏起來的圖層點不到
         # 電極（contact、引線）
         if self.show["electrode"]:
+            for t in self.d.get("texts", [])[::-1]:         # v0.38：文字（點在字的範圍裡就算，細的筆畫也點得到）
+                ly = t.get("layer") or [11, 11]
+                if hid and (int(ly[0]), int(ly[1])) in hid:
+                    continue
+                ps = P.text_polys_of(t)
+                if ps:
+                    b = geom.bbox_union([geom.bbox(p) for p in ps])
+                    if b[0] - tol <= x <= b[2] + tol and b[1] - tol <= y <= b[3] + tol:
+                        return ("text", t["id"])
             for s in P.electrode_shapes(self.d, self.tips)[::-1]:
                 if hid and (s.layer, s.datatype) in hid:
                     continue
+                if s.tag == "inst" and geom.inside(s.pts, x, y):
+                    return ("inst", s.meta["id"])
                 if s.tag == "electrode" and geom.inside(s.pts, x, y):
                     a, i = s.meta["array"], s.meta["i"]
                     key = P.lead_key(a, i)
@@ -3081,6 +3153,9 @@ class FlakePage:
                         "path": copy.deepcopy(g["path"]["pts"]) if g.get("path") else None}
             if k == "lead":
                 return copy.deepcopy(self.d["leads"][oid]["pts"])
+            if k in ("text", "inst"):                         # v0.38
+                ob = FX.text_by_id(self, oid) if k == "text" else FX.inst_by_id(self, oid)
+                return None if ob is None else (float(ob["x"]), float(ob["y"]))
             return None
         kind, arg = hit[0], hit[1]
         if kind == "rot":
@@ -3128,6 +3203,10 @@ class FlakePage:
             for i in range(1, len(pts) - 1):
                 pts[i] = [pts[i][0] + dx, pts[i][1] + dy]
             self.d["leads"][oid]["pts"] = pts
+        elif k in ("text", "inst"):
+            ob = FX.text_by_id(self, oid) if k == "text" else FX.inst_by_id(self, oid)
+            if ob is not None:
+                ob["x"], ob["y"] = round(orig[0] + dx, 4), round(orig[1] + dy, 4)
 
     def _apply_handle(self, hit, orig, x, y, dx, dy):
         kind, arg = hit[0], hit[1]
@@ -3207,6 +3286,11 @@ class FlakePage:
             self.d["leads"].pop(oid, None)
         elif k == "free":
             self.d["free"] = [g for g in self.d["free"] if g["id"] != oid]
+        elif k == "text":
+            self.d["texts"] = [t for t in self.d.get("texts", []) if t["id"] != oid]
+        elif k == "inst":
+            self.d["insts"] = [t for t in self.d.get("insts", []) if t["id"] != oid]
+            FX.refresh_cell_dialog(self)
         self.sel = None
         self.multi = []
         self._fill_flakes()
@@ -3267,17 +3351,37 @@ class FlakePage:
                 col = e.get("color", "#1D9E75")
                 cv.poly(f["pts"], fill=lighten(col, 0.55) if fill else "", outline=col, width=3 if sel else 2)
         if self.show["electrode"]:
+            # v0.36：contact 和接出去的引線畫成實心（和匯出的封閉多邊形一樣）；「填色」關掉 = 只畫外框
+            # v0.38：每一層自己的花紋、透明度（圖層表設定）；填色用 PIL 疊一張半透明的圖，底下的 flake 看得到
+            groups, outlines = {}, []
             for s in P.electrode_shapes(d, self.tips):
                 b = geom.bbox(s.pts)
                 if not cv.visible(b, pad):
                     continue
                 if hid and (s.layer, s.datatype) in hid:
                     continue
-                e = self.layers.find(s.layer, s.datatype) or {}
-                col = e.get("color", "#3b82f6")
-                # v0.36：contact 和接出去的引線畫成實心（和匯出的封閉多邊形一樣）；「填色」關掉 = 只畫外框
-                cv.poly(s.pts, fill=lighten(col, 0.85) if self.show["fill"] else "",
-                        outline=T.mix_color("#000000", col, 0.55), width=1)
+                k = (s.layer, s.datatype)
+                g = groups.get(k)
+                if g is None:
+                    e = self.layers.find(s.layer, s.datatype) or {}
+                    col = e.get("color", "#3b82f6")
+                    al, pat = FST.style_of(e)
+                    g = groups[k] = [col, al, pat, []]
+                if self.show["fill"]:
+                    g[3].append(cv.pts2s(s.pts))
+                outlines.append((s.pts, g[0]))
+            if self.show["fill"] and groups:
+                try:
+                    img = FST.render([tuple(g) for g in groups.values()], cv.size())
+                except Exception:
+                    img = None
+                if img is not None:
+                    from PIL import ImageTk
+                    tkimg = ImageTk.PhotoImage(img)
+                    cv._tk_imgs.append(tkimg)
+                    cv.cv.create_image(0, 0, image=tkimg, anchor="nw", tags=("fills",))
+            for pts, col in outlines:
+                cv.poly(pts, outline=T.mix_color("#000000", col, 0.55), width=1)
         # 對位點
         ph = self.photo()
         if ph is not None and (self.step == 1 or self.mode in ("pt", "pick_um")):
@@ -3299,7 +3403,7 @@ class FlakePage:
                 if s.tag == "electrode" and ((k == "array" and s.meta["array"] in ids) or
                                              (k == "lead" and P.lead_key(s.meta["array"], s.meta["i"]) == oid)):
                     cv.poly(s.pts, outline="#f97316", width=2)
-                if s.tag == "free" and k == "free" and s.meta["id"] == oid:
+                if s.tag in ("free", "text", "inst") and k == s.tag and s.meta["id"] == oid:
                     cv.poly(s.pts, outline="#f97316", width=2)
             if k == "array":
                 a = self.array(oid)
@@ -3369,6 +3473,14 @@ class FlakePage:
             cv.poly(pts, outline="#7c3aed", width=2, closed=False)
             for q in self.path_pts:
                 cv.handle(q[0], q[1], r=3, fill="#ffffff", outline="#7c3aed")
+        FX.draw_rulers(self, cv)                  # v0.38：留在畫面上的尺規
+        td = self._text_dlg
+        if self._text_ghost and td is not None and td.winfo_exists():
+            for p in self._text_ghost:
+                cv.poly(p, outline=GHOST_C, width=1, dash=(4, 2))
+        if self.mode == "placeinst" and self._inst_ghost:
+            for p in self._inst_ghost:
+                cv.poly(p, outline=GHOST_C, width=1.5, dash=(5, 3))
         sd = self._shape_dlg
         if self._shape_ghost is not None and sd is not None and sd.winfo_exists():
             cv.poly(self._shape_ghost, outline="#7c3aed", width=2, dash=(5, 3))
@@ -3382,6 +3494,19 @@ class FlakePage:
                 cv.text(q[0], q[1], f"  #{hl[2] + 1}", "#5b21b6", 9, anchor="w")
 
     # ================================================================== 視角
+    def view_back(self):
+        """◀ 回到上一個縮放 / 位置（v0.38）。"""
+        ok = self.canvas.view_back()
+        if not ok:
+            self.app.status("沒有更早的視角了", "info")
+        return ok
+
+    def view_forward(self):
+        ok = self.canvas.view_forward()
+        if not ok:
+            self.app.status("已經是最新的視角", "info")
+        return ok
+
     def zoom_all(self):
         boxes = [geom.bbox(f["pts"]) for f in self.d["flakes"]]
         if self.tpl is not None:
@@ -3428,6 +3553,10 @@ class FlakePage:
             self._props_lead(host, oid)
         elif k == "free":
             self._props_free(host, oid)
+        elif k == "text" and FX.text_by_id(self, oid):
+            FX.props_text(self, host, FX.text_by_id(self, oid))
+        elif k == "inst" and FX.inst_by_id(self, oid):
+            FX.props_inst(self, host, FX.inst_by_id(self, oid))
         else:
             self.sel = None
             self._props_none(host)
@@ -3957,7 +4086,12 @@ class FlakePage:
         rb.add(ttk.Button(rb, text="刪除", style=f"{KEY}.Small.TButton", command=self.delete_selected))
         rb.add(ttk.Button(rb, text="⟲ 旋轉…", style=f"{KEY}.Small.TButton", command=lambda: self.gs.start_rotate()))
         rb.add(ttk.Button(rb, text="⊞ 複製成陣列…", style=f"{KEY}.Small.TButton", command=lambda: self.gs.start_array()))
-        self._hint(host, "每個點的 x, y 都可以打數字（Enter 套用）；在畫布上也可以拖白色方塊。")
+        if g.get("cell_src") and FX.cell_by_id(self, g["cell_src"].get("cell")) is not None:     # v0.38：編輯區塊中
+            rb.add(ttk.Button(rb, text="✓ 存回區塊", style=f"{KEY}.Accent.TButton", command=lambda: FX.save_back(self)))
+        else:
+            rb.add(ttk.Button(rb, text="▣ 存成區塊", style=f"{KEY}.Small.TButton", command=lambda: FX.make_cell(self)))
+        self._hint(host, "每個點的 x, y 都可以打數字（Enter 套用）；在畫布上也可以拖白色方塊。"
+                         "Shift 加選同一層的其他形狀 → 合併 / 相減 / 取交集。")
 
     # ================================================================== 全部更新
     def _map_provider(self):
@@ -3985,6 +4119,8 @@ class FlakePage:
 
     def refresh_all(self, keep_view=False):
         self.d.setdefault("raman_maps", [])
+        for k in ("texts", "cells", "insts", "rulers", "views"):     # v0.38
+            self.d.setdefault(k, [])
         self._map_provider()
         self._fill_layout()
         self._fill_photos()

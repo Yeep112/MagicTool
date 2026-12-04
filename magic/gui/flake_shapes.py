@@ -117,6 +117,58 @@ def ellipse_pts(cx, cy, rx, ry=None, n=64, deg=0.0):
     return geom.rotate(p, deg) + np.array([cx, cy], float)
 
 
+def _seg_n(sweep_deg, n_full):
+    return max(2, int(math.ceil(abs(sweep_deg) / 360.0 * max(8, int(n_full)))))
+
+
+def donut_pts(cx, cy, r_out, r_in, n=64):
+    """v0.38 圓環：外圈逆時針、內圈順時針，在 0° 那裡用一條沒有寬度的切線接起來（GDS 不能有洞，這樣曝光出來是環）。"""
+    r_out, r_in = float(r_out), float(r_in)
+    if r_in <= 0:
+        return ellipse_pts(cx, cy, r_out, r_out, n)
+    n = max(8, int(n))
+    t = np.linspace(0, 2 * math.pi, n + 1)
+    outer = np.c_[r_out * np.cos(t), r_out * np.sin(t)]          # 0 → 360°（頭尾都在 0°）
+    inner = np.c_[r_in * np.cos(t), r_in * np.sin(t)][::-1]     # 360° → 0°
+    return np.vstack([outer, inner]) + np.array([cx, cy], float)
+
+
+def rounded_rect_pts(cx, cy, w, h, r, deg=0.0, n=64):
+    """v0.38 圓角矩形：r = 圓角半徑（最大到短邊的一半）；n = 整圈幾邊（每個角 n/4 段）。"""
+    w, h = float(w), float(h)
+    r = max(0.0, min(float(r), w / 2, h / 2))
+    if r <= 1e-9:
+        return geom.rect(cx, cy, w, h, deg)
+    k = max(2, int(n) // 4)
+    out = []
+    for (sx, sy), a0 in (((1, 1), 0), ((-1, 1), 90), ((-1, -1), 180), ((1, -1), 270)):
+        ox, oy = sx * (w / 2 - r), sy * (h / 2 - r)
+        for t in np.linspace(math.radians(a0), math.radians(a0 + 90), k + 1):
+            out.append((ox + r * math.cos(t), oy + r * math.sin(t)))
+    p = geom.dedupe(np.asarray(out, float))
+    return geom.rotate(p, deg) + np.array([cx, cy], float)
+
+
+def arc_pts(cx, cy, r_out, r_in, a0, a1, n=64):
+    """v0.38 圓弧（環的一段）：a0 → a1（度，逆時針）；r_in = 0 → 扇形。"""
+    r_out, r_in = float(r_out), max(0.0, float(r_in))
+    a0, a1 = float(a0), float(a1)
+    sweep = a1 - a0
+    if abs(sweep) >= 360.0 - 1e-9:
+        return donut_pts(cx, cy, r_out, r_in, n)
+    if sweep < 0:
+        sweep += 360.0
+    m = _seg_n(sweep, n)
+    t = np.radians(np.linspace(a0, a0 + sweep, m + 1))
+    outer = np.c_[r_out * np.cos(t), r_out * np.sin(t)]
+    if r_in > 0:
+        inner = np.c_[r_in * np.cos(t), r_in * np.sin(t)][::-1]
+        p = np.vstack([outer, inner])
+    else:
+        p = np.vstack([outer, [[0.0, 0.0]]])
+    return p + np.array([cx, cy], float)
+
+
 def path_polygon(pts, w):
     """路徑（中心線 + 寬度，像 KLayout 的 Path）→ 封閉的多邊形（轉角斜接）。"""
     p = geom.dedupe(np.asarray(pts, float).reshape(-1, 2))
@@ -430,8 +482,16 @@ class LayerAskDialog(tk.Toplevel):
 class ShapeDialog(tk.Toplevel):
     """⌨ 打座標加形狀：矩形（兩個角 / 中心、寬高、角度）或多邊形（貼上座標）；放哪一層（一定要選）；預覽；加上去。"""
 
-    KINDS = (("corners", "矩形：兩個角"), ("center", "矩形：中心、寬高、角度"), ("ellipse", "圓 / 橢圓：中心、半徑"),
+    KINDS = (("corners", "矩形：兩個角"), ("center", "矩形：中心、寬高、角度"), ("rrect", "圓角矩形"),
+             ("ellipse", "圓 / 橢圓：中心、半徑"), ("donut", "圓環"), ("arc", "圓弧（環的一段 / 扇形）"),
              ("poly", "多邊形：貼上座標"))
+    # v0.38：圓環、圓角矩形、圓弧的欄位（key, 名稱, 預設）
+    MORE = {"rrect": (("rcx", "中心 x", ""), ("rcy", "中心 y", ""), ("rw", "寬", ""), ("rh", "高", ""),
+                      ("rr", "圓角半徑", "2"), ("ra", "角度 °", "0")),
+            "donut": (("dcx", "中心 x", ""), ("dcy", "中心 y", ""), ("dro", "外半徑", ""), ("dri", "內半徑", ""),
+                      ("dn", "幾邊", "64")),
+            "arc": (("acx", "中心 x", ""), ("acy", "中心 y", ""), ("aro", "外半徑", ""), ("ari", "內半徑（0 = 扇形）", "0"),
+                    ("aa0", "從 °", "0"), ("aa1", "到 °（逆時針）", "90"), ("an", "整圈幾邊", "64"))}
 
     def __init__(self, page):
         super().__init__(page.app.root)
@@ -480,6 +540,12 @@ class ShapeDialog(tk.Toplevel):
         for r, (k, lab) in enumerate((("ex", "中心 x"), ("ey", "中心 y"), ("rx", "半徑 x"), ("ry", "半徑 y（空白 = 圓）"),
                                       ("en", "幾邊"), ("ea", "角度 °"))):
             self._row(f4, r, k, lab, st.get(k, {"en": "64", "ea": "0"}.get(k, "")))
+        more = {}
+        for kind, rows in self.MORE.items():
+            fm = tk.Frame(body, bg=T.CARD)
+            for r, (k, lab, dv) in enumerate(rows):
+                self._row(fm, r, k, lab, st.get(k, dv))
+            more[kind] = fm
         f3 = tk.Frame(body, bg=T.CARD)
         fit_label(tk.Label(f3, text="一行一個點：x, y（µm；Tab、空白、分號分開都可以，可以從 Excel 複製兩欄貼上；有標題列沒關係）",
                            bg=T.CARD, fg=T.MUTED, font=T.font(8), anchor="w", justify="left"), 6).pack(fill="x")
@@ -487,7 +553,7 @@ class ShapeDialog(tk.Toplevel):
         self.text.pack(fill="both", expand=True, pady=(2, 0))
         self.text.insert("1.0", st.get("poly", ""))
         self.text.bind("<<Modified>>", self._text_changed)
-        self.forms = {"corners": f1, "center": f2, "ellipse": f4, "poly": f3}
+        self.forms = {"corners": f1, "center": f2, "ellipse": f4, "poly": f3, **more}
         self.info = fit_label(tk.Label(body, text="", bg=T.CARD, fg=T.TEXT, font=T.font(9), anchor="w",
                                        justify="left"), 6)
         self.info.pack(side="bottom", fill="x", pady=(6, 0))
@@ -501,7 +567,8 @@ class ShapeDialog(tk.Toplevel):
         tk.Label(f, text=lab, bg=T.CARD, fg=T.TEXT, font=T.font(10)).grid(row=r, column=0, sticky="w", pady=1)
         self.vars[k] = tk.StringVar(value=str(val))
         ttk.Entry(f, textvariable=self.vars[k], width=12).grid(row=r, column=1, sticky="we", padx=(8, 4))
-        unit = {"ang": "°（逆時針）", "ea": "°（逆時針）", "en": "邊"}.get(k, "µm")
+        unit = {"ang": "°（逆時針）", "ea": "°（逆時針）", "ra": "°（逆時針）", "aa0": "°", "aa1": "°",
+                "en": "邊", "dn": "邊", "an": "邊"}.get(k, "µm")
         tk.Label(f, text=unit, bg=T.CARD, fg=T.MUTED, font=T.font(9)).grid(row=r, column=2, sticky="w")
         f.columnconfigure(1, weight=1)
 
@@ -544,6 +611,24 @@ class ShapeDialog(tk.Toplevel):
             if None in (ex, ey, rx, ry) or rx <= 0 or ry <= 0:
                 return None
             return ellipse_pts(ex, ey, rx, ry, int(en or 64), ea or 0.0)
+        if k == "rrect":
+            v = [self._num(x) for x in ("rcx", "rcy", "rw", "rh", "rr", "ra")]
+            if None in v[:4] or v[2] <= 0 or v[3] <= 0:
+                return None
+            return rounded_rect_pts(v[0], v[1], v[2], v[3], v[4] or 0.0, v[5] or 0.0)
+        if k == "donut":
+            v = [self._num(x) for x in ("dcx", "dcy", "dro", "dri", "dn")]
+            if None in v[:4] or v[2] <= 0 or v[3] < 0 or v[3] >= v[2]:
+                return None
+            return donut_pts(v[0], v[1], v[2], v[3], int(v[4] or 64))
+        if k == "arc":
+            v = [self._num(x) for x in ("acx", "acy", "aro", "ari", "aa0", "aa1", "an")]
+            if None in v[:3] or v[2] <= 0 or None in v[4:6]:
+                return None
+            ri = v[3] or 0.0
+            if ri < 0 or ri >= v[2] or abs(v[5] - v[4]) < 1e-6:
+                return None
+            return arc_pts(v[0], v[1], v[2], ri, v[4], v[5], int(v[6] or 64))
         pts = parse_coords(self.text.get("1.0", "end"))
         if len(pts) < 3 or abs(geom.area(np.asarray(pts, float))) < 1e-9:
             return None
@@ -557,7 +642,8 @@ class ShapeDialog(tk.Toplevel):
         pts = self.points()
         ly = self.layer()
         if pts is None or ly is None:
-            self.info.configure(text="還沒填好：矩形要兩個不同的角（或寬、高 > 0）；多邊形至少 3 點、面積不是 0", fg=T.WARNING)
+            self.info.configure(text="還沒填好：矩形要兩個不同的角（或寬、高 > 0）；圓環 / 圓弧的內半徑要比外半徑小；"
+                                     "多邊形至少 3 點、面積不是 0", fg=T.WARNING)
             self.ok_btn.state(["disabled"])
             self.pg._shape_ghost = None
         else:
@@ -581,7 +667,8 @@ class ShapeDialog(tk.Toplevel):
         self.pg.st["shape_dlg"] = st
         k = self.kind.get()
         g = self.pg.add_shape(pts, kind="rect" if k in ("corners", "center") else "poly", layer=ly, ask=False, what="形狀")
-        nm = {"corners": "矩形", "center": "矩形", "ellipse": "圓 / 橢圓"}.get(k, "多邊形")
+        nm = {"corners": "矩形", "center": "矩形", "ellipse": "圓 / 橢圓", "rrect": "圓角矩形", "donut": "圓環",
+              "arc": "圓弧"}.get(k, "多邊形")
         self.pg.app.status(f"加了一個{nm}（{ly[0]}/{ly[1]}）：右邊可以改每個點；這個視窗可以繼續加", "ok")
         return g
 

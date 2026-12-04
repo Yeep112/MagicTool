@@ -44,6 +44,10 @@ class LayoutCanvas(tk.Frame):
         self.pan_tool = False
         self.coord_var = tk.StringVar(value="")
         self._fitted = False
+        self.hist = []               # v0.38 視角記錄：[(中心 x, 中心 y, 比例)]；◀ ▶ 跳回上一個 / 下一個
+        self.hist_i = -1
+        self._hist_job = None
+        self._hist_nav = False
         cv = self.cv
         self._pending_fit = None
         cv.bind("<Configure>", self._on_configure)
@@ -212,6 +216,81 @@ class LayoutCanvas(tk.Frame):
         if self.overlay_fn:
             self.overlay_fn(self)
         self._draw_scalebar()
+        self._hist_soon()
+
+    # ------------------------------------------------------------------ v0.38 視角上一步 / 下一步
+    def view_state(self):
+        w, h = self.size()
+        cx, cy = self.s2w(w / 2, h / 2)
+        return cx, cy, self.s
+
+    def _same_view(self, a, b):
+        if a is None or b is None:
+            return False
+        tol = 3.0 / max(a[2], 1e-12)                     # 中心差不到 3 pixel、比例差不到 1% = 同一個視角
+        return abs(a[0] - b[0]) <= tol and abs(a[1] - b[1]) <= tol and abs(a[2] / b[2] - 1) < 0.01
+
+    def _hist_soon(self, ms=500):
+        """畫面停下來 0.5 秒才記（滾輪、拖曳的中間不記）。"""
+        if self._hist_job is not None:
+            try:
+                self.after_cancel(self._hist_job)
+            except tk.TclError:
+                pass
+        try:
+            self._hist_job = self.after(ms, self.record_view)
+        except tk.TclError:
+            self._hist_job = None
+
+    def record_view(self):
+        self._hist_job = None
+        w, h = self.size()
+        if w < 40 or h < 40:
+            return False
+        v = self.view_state()
+        if self._hist_nav:
+            self._hist_nav = False
+            return False
+        cur = self.hist[self.hist_i] if 0 <= self.hist_i < len(self.hist) else None
+        if self._same_view(v, cur):
+            return False
+        del self.hist[self.hist_i + 1:]
+        self.hist.append(v)
+        del self.hist[:-60]
+        self.hist_i = len(self.hist) - 1
+        return True
+
+    def can_back(self):
+        return self.hist_i > 0
+
+    def can_forward(self):
+        return self.hist_i < len(self.hist) - 1
+
+    def _flush_hist(self):
+        """還沒記的這個視角先記下來（不然按 ◀ 回不到現在這裡）。"""
+        if self._hist_job is not None:
+            try:
+                self.after_cancel(self._hist_job)
+            except tk.TclError:
+                pass
+            self.record_view()
+
+    def _go_hist(self, i):
+        if not (0 <= i < len(self.hist)):
+            return False
+        self.hist_i = i
+        cx, cy, s = self.hist[i]
+        self._hist_nav = True
+        self.center_on(cx, cy, s)
+        return True
+
+    def view_back(self):
+        self._flush_hist()
+        return self._go_hist(self.hist_i - 1)
+
+    def view_forward(self):
+        self._flush_hist()
+        return self._go_hist(self.hist_i + 1)
 
     def _draw_photos(self):
         from PIL import Image, ImageTk

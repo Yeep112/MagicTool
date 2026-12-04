@@ -47,6 +47,11 @@ def new_design(name="flake 設計"):
         "leads": {},
         "free": [],                        # 自己畫的多邊形（電極層等）
         "raman_maps": [],                  # 疊上來的 Raman 分布圖（數值、放在哪裡；magic/gui/flake_raman_ui.py）
+        "texts": [],                       # v0.38 文字（匯出成多邊形）：{id, layer, text, x, y, h, stroke, angle, anchor, mirror}
+        "cells": [],                       # v0.38 區塊（重複使用的一組圖形）：{id, name, shapes: [{layer, pts, kind}], texts: […]}
+        "insts": [],                       # v0.38 放好的區塊：{id, cell, x, y, angle, mirror}
+        "rulers": [],                      # v0.38 留在畫面上的尺規：[[x1, y1], [x2, y2]]
+        "views": [],                       # v0.38 視角書籤：{name, box: [x0, y0, x1, y1]}
         "taper": dict(E.DEFAULT_TAPER),
         "landing": dict(E.DEFAULT_LANDING),
         "route": {},
@@ -471,6 +476,81 @@ def electrode_shapes(d, tips=None):
         ly = f.get("layer") or [11, 11, "LC"]
         out.append(Shape(int(ly[0]), int(ly[1]), f["pts"], ly[2] if len(ly) > 2 else "", tag="free",
                          meta={"id": f.get("id")}))
+    out += text_shapes(d)                                # v0.38：文字、區塊也是封閉多邊形（匯出、檢查都算）
+    out += inst_shapes(d)
+    return out
+
+
+# ---------------------------------------------------------------------------
+# v0.38：文字、區塊
+# ---------------------------------------------------------------------------
+_TEXT_CACHE = {}
+
+
+def text_polys_of(t):
+    """文字物件 → 多邊形（有快取：每次重畫都會叫，同一段文字不用每次重算筆畫）。"""
+    from . import textfont as TF
+    key = (str(t.get("text", "")), float(t.get("x", 0)), float(t.get("y", 0)), float(t.get("h", 10)),
+           None if not t.get("stroke") else float(t["stroke"]), float(t.get("angle", 0)), t.get("anchor", "ll"),
+           bool(t.get("mirror")))
+    got = _TEXT_CACHE.get(key)
+    if got is not None:
+        return got
+    if len(_TEXT_CACHE) > 3000:
+        _TEXT_CACHE.clear()
+    got = _TEXT_CACHE[key] = TF.text_polys(key[0], key[1], key[2], key[3], key[4], key[5], key[6], key[7])
+    return got
+
+
+def text_shapes(d):
+    out = []
+    for t in d.get("texts", []):
+        ly = t.get("layer") or [11, 11, "LC"]
+        for p in text_polys_of(t):
+            out.append(Shape(int(ly[0]), int(ly[1]), p, ly[2] if len(ly) > 2 else "", tag="text", meta={"id": t["id"]}))
+    return out
+
+
+def inst_xform(inst):
+    """區塊裡的座標 → 設計圖座標的函式（先左右翻、再轉、再平移）。"""
+    ang = float(inst.get("angle", 0.0))
+    mir = bool(inst.get("mirror"))
+    x, y = float(inst.get("x", 0.0)), float(inst.get("y", 0.0))
+
+    def f(pts):
+        p = np.asarray(pts, float).reshape(-1, 2).copy()
+        if mir:
+            p[:, 0] = -p[:, 0]
+            p = p[::-1]
+        return geom.rotate(p, ang) + np.array([x, y], float)
+    return f
+
+
+def cell_by_id(d, cid):
+    return next((c for c in d.get("cells", []) if c["id"] == cid), None)
+
+
+def inst_parts(d, inst):
+    """放好的一個區塊 → [(layer, 多邊形)]（形狀 + 文字）。"""
+    c = cell_by_id(d, inst.get("cell"))
+    if c is None:
+        return []
+    f = inst_xform(inst)
+    out = []
+    for g in c.get("shapes", []):
+        out.append((g.get("layer") or [11, 11, "LC"], geom.snap(f(g["pts"]))))
+    for t in c.get("texts", []):
+        for p in text_polys_of(t):
+            out.append((t.get("layer") or [11, 11, "LC"], geom.snap(f(p))))
+    return out
+
+
+def inst_shapes(d):
+    out = []
+    for inst in d.get("insts", []):
+        for ly, p in inst_parts(d, inst):
+            out.append(Shape(int(ly[0]), int(ly[1]), p, ly[2] if len(ly) > 2 else "", tag="inst",
+                             meta={"id": inst["id"]}))
     return out
 
 
@@ -515,10 +595,10 @@ def export(d, folder, base, tpl=None, per_layer=False, csv_out=True, layers=None
     res = {"dxf": dxf.write(os.path.join(folder, base + ".dxf"), shapes, table),
            "gds": gds.write(os.path.join(folder, base + ".gds"), shapes), "csv": [], "per_layer": []}
     if per_layer:
-        el = sorted({(s.layer, s.datatype, s.name) for s in shapes if s.tag in ("electrode", "free")})
+        el = sorted({(s.layer, s.datatype, s.name) for s in shapes if s.tag in ("electrode", "free", "text", "inst")})
         common = [s for s in shapes if s.tag in ("wafer", "template", "field")]
         for ly, dt, nm in el:
-            sub = common + [s for s in shapes if (s.layer, s.datatype) == (ly, dt) and s.tag in ("electrode", "free")]
+            sub = common + [s for s in shapes if (s.layer, s.datatype) == (ly, dt) and s.tag in ("electrode", "free", "text", "inst")]
             nm2 = f"{base}_L{ly}D{dt}" + (f"_{safe_name(nm)}" if nm else "")
             res["per_layer"].append(dxf.write(os.path.join(folder, nm2 + ".dxf"), sub, table))
             res["per_layer"].append(gds.write(os.path.join(folder, nm2 + ".gds"), sub))
