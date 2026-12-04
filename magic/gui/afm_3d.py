@@ -11,6 +11,7 @@
   ‧ v0.31：⟂ 垂直邊緣（點 flake 邊緣一下 → 垂直於邊緣的剖面 + 自動放兩段量台階）；線、框、段存成這個檔案的紀錄
     （AFM 頁的 page.v3d → 量測紀錄的「最後一次的設定」），下次打開同一個檔案放回去。
   ‧ v0.32：剖面圖「⤢ 放大」成獨立視窗（afm_profile.ProfileWindow，跟著更新、上面也能量）、「💾 存剖面圖…」用存圖小視窗存。
+  ‧ v0.33：「💾 存圖…」用存圖小視窗（afm_3d_save.View3DProvider：視角、Z 放大、背景、要畫的東西、標題、大小）。
   ‧ 存圖（2 倍解析度 PNG）、存旋轉 GIF（簡報、組會用）。
 畫圖在 magic/afm/render3d.py（numpy + PIL）：拖曳時畫快速版（主執行緒，一格幾十 ms），停下來再在背景畫完整的。
 """
@@ -128,7 +129,7 @@ class Height3D(tk.Toplevel):
         bot.pack(side="bottom", fill="x", padx=10, pady=(4, 8))
         br = WrapRow(bot, bg=T.CARD, padx=4)
         br.pack(side="right")
-        self.png_btn = br.add(ttk.Button(br, text="💾 存圖…", style=f"{KEY}.Small.TButton", command=self.save_png))
+        self.png_btn = br.add(ttk.Button(br, text="💾 存圖…", style=f"{KEY}.Small.TButton", command=self.save_view))
         self.gif_btn = br.add(ttk.Button(br, text="🎞 存旋轉 GIF…", style=f"{KEY}.Small.TButton", command=self.save_gif))
         br.add(ttk.Button(br, text="關閉", style=f"{KEY}.Ghost.TButton", command=self.destroy))
         self.info = fit_label(tk.Label(bot, text="拖曳旋轉、Shift + 拖曳平移、滾輪縮放、雙擊回到初始；點表面讀高度（點兩點 = 高度差）",
@@ -1130,6 +1131,15 @@ class Height3D(tk.Toplevel):
     def _default(self, ext):
         base = os.path.splitext(os.path.basename(self.page.img.path))[0]
         return os.path.join(self.page._out_dir(), f"{base}_3D{ext}")
+
+    def save_view(self):
+        """v0.33：用存圖小視窗存 3D 畫面（視角、Z 放大、背景、要畫的東西、標題、大小；預覽 = 存出來的樣子）。
+        關掉「每次存圖都先看預覽」的話照舊：直接存 2 倍解析度的 PNG。"""
+        if self.app.state.get("save_preview", True):
+            from .afm_3d_save import View3DProvider
+            from .save_fig import PreviewSaveDialog
+            return PreviewSaveDialog(View3DProvider(self))
+        return self.save_png()
 
     def save_png(self, path=None, on_done=None, scale=2):
         if path is None:

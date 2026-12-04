@@ -9,6 +9,10 @@ v0.31：「存到」：資料夾（最近存過的，預設 = 這一頁上次存
 v0.32：AFM 頁「一次存整批」：同資料夾的其他檔案用這次的設定（要存的、範圍、格式、存到的資料夾）一個一個打開、存圖
 （各自用自己的線和框；檔名把現在這個檔名換成各自的）；每一步之間讓畫面喘口氣，可以停；做完回到原本的檔案。
 provider 可以有 mem_key（記住的選擇、最近的檔名用這個名字分開；例如 3D 剖面圖和 AFM 頁的圖）。
+v0.33：整批也能用在 PPMS / SQUID / Raman（MeasProvider.batch：選一個檔案 → 等畫完 → 存；做完選回原本的檔案）；
+整批做完可以順便做「總表」（core/overview.py：縮圖排成一張大圖 PNG、網頁簡報 HTML：總表頁 + 一個檔案一頁，在背景做）。
+整批要的 provider 介面：batch_files、current_file、base_of、batch_begin / batch_end、open_one、batch_ready / batch_failed、
+render_file、batch_default、batch_info、thumb_png。
 改了任何一項，0.3 秒後重畫預覽（matplotlib 在主執行緒畫；小圖很快）。
 
 每一種頁面一個「provider」，說明有哪些選項、怎麼畫、怎麼存：
@@ -20,8 +24,11 @@ from __future__ import annotations
 
 import io
 import os
+import time
 import tkinter as tk
 from tkinter import filedialog, ttk
+
+import numpy as np
 
 from . import theme as T
 from .widgets import Paned, ScrollFrame, WrapRow, fit_label, fit_window
@@ -205,6 +212,87 @@ class MeasProvider:
         view, panel = self._vp(o)
         return self.page._save_figure(view, path, panel)
 
+    # ---- 一次存整批（v0.33）：同資料夾的其他量測檔，同一個分析、同樣的參數
+    @property
+    def batch(self):
+        return getattr(getattr(self.page, "inst", None), "source", "") == "files"
+
+    def batch_files(self):
+        tree = self.page.data.tree
+        out = []
+        for iid in tree.get_children():
+            try:
+                name = tree.set(iid, "name") or os.path.basename(iid)
+            except tk.TclError:
+                name = os.path.basename(iid)
+            out.append((iid, name))
+        return out
+
+    def current_file(self):
+        sel = self.page.data.selected_paths()
+        return sel[0] if len(sel) == 1 else None
+
+    def base_of(self, path):
+        return os.path.splitext(os.path.basename(path))[0]
+
+    def batch_begin(self):
+        return tuple(self.page.data.selected_paths())
+
+    def batch_end(self, token):
+        tree = self.page.data.tree
+        keep = [p for p in token if tree.exists(p)]
+        if keep:
+            tree.selection_set(keep)
+            tree.see(keep[0])
+        self.page.schedule_plot(10)
+
+    def open_one(self, path):
+        """選這一個檔案、重畫（畫圖在背景：batch_ready 之後才存）。"""
+        tree = self.page.data.tree
+        if not tree.exists(path):
+            return False
+        self._target = path
+        tree.selection_set([path])
+        tree.see(path)
+        self.page.schedule_plot(10)              # 選取的事件來了會再排一次（200 ms），只會畫一次
+        return True
+
+    def _settled(self):
+        pg = self.page
+        return pg.busy is None and pg._plot_job is None
+
+    def batch_ready(self):
+        last = self.page.last
+        return self._settled() and last is not None and [it.path for it in last["items"]] == [self._target]
+
+    def batch_failed(self):
+        return "畫不出來" if (self._settled() and self.page.last is None) else ""
+
+    def render_file(self, o, path, fmt):
+        view, panel = self._vp(o)
+        out = self.page._save_figure(view, path, panel)
+        if not out:
+            raise RuntimeError("存不了")
+        return out
+
+    def batch_default(self, o, path):
+        d = clean_name(self.default_name(o))
+        base = self.base_of(path)
+        return d if base in d else f"{base}_{d}"
+
+    def batch_info(self):
+        res = (self.page.last or {}).get("result")
+        for ln in str(getattr(res, "text", "") or "").splitlines():
+            ln = ln.strip()
+            if ln:
+                return ln[:48]
+        return ""
+
+    def thumb_png(self, o):
+        buf = io.BytesIO()
+        self.render(o, buf, lambda w, h: 100.0)
+        return buf.getvalue()
+
 
 class AfmProvider:
     """AFM 頁：影像 + 下面的 profile / 直方圖；對比 = 原始和處理後左右並排。"""
@@ -273,10 +361,38 @@ class AfmProvider:
     def open_one(self, path):
         return self.page.open_file(path) is not None
 
-    def render_file(self, o, path, fmt):
+    def batch_begin(self):
+        return self.current_file()
+
+    def batch_end(self, token):
+        if token and self.current_file() != token:
+            self.open_one(token)                 # 回到原本的檔案
+
+    def batch_ready(self):
+        return True
+
+    def batch_failed(self):
+        return ""
+
+    def render_file(self, o, path, fmt, dpi=None):
         part = None if o.get("part", "all") == "all" else o["part"]
-        self.page.render_png(path, o.get("view"), part, fmt=fmt)
+        self.page.render_png(path, o.get("view"), part, fmt=fmt, **({"dpi": dpi} if dpi else {}))
         return path
+
+    def batch_default(self, o, path):
+        return self.default_name(o)
+
+    def batch_info(self):
+        try:
+            t, how = self.page.thickness()
+        except Exception:                                 # noqa: BLE001
+            return ""
+        return f"{abs(t):.2f} {self.page.img.unit}" if t is not None and np.isfinite(t) else ""
+
+    def thumb_png(self, o):
+        buf = io.BytesIO()
+        self.render_file(o, buf, "png", dpi=100)
+        return buf.getvalue()
 
 
 SAMPLE_SIZES = {"簡報 16:9（9 × 5.4 in）": (9.0, 5.4), "寬版（12 × 5 in）": (12.0, 5.0), "正方形（6 × 6 in）": (6.0, 6.0),
@@ -544,8 +660,9 @@ class PreviewSaveDialog(tk.Toplevel):
     # ------------------------------------------------------------------ 一次存整批（v0.32，AFM 頁）
     def _build_batch(self, b, a):
         self._sec(b, "一次存整批（同資料夾）", a)
-        fit_label(tk.Label(b, text="用這次的設定（要存的、範圍、格式、存到的資料夾）存下面選的檔案：一個一個打開，各自用自己的線和框"
-                                   "（有存過的話）；檔名把現在這個檔名換成各自的。Ctrl / Shift 點可以多選。",
+        what = "各自用自己的線和框（有存過的話）" if isinstance(self.p, AfmProvider) else "同一個分析、同樣的參數"
+        fit_label(tk.Label(b, text=f"用這次的設定（要存的、範圍、格式、存到的資料夾）存下面選的檔案：一個一個打開，{what}；"
+                                   "檔名把現在這個檔名換成各自的。Ctrl / Shift 點可以多選。",
                            bg=T.CARD, fg=T.FAINT, font=T.font(8), anchor="w", justify="left", wraplength=T.px(280)),
                   6).pack(fill="x")
         lf = tk.Frame(b, bg=T.CARD)
@@ -563,6 +680,13 @@ class PreviewSaveDialog(tk.Toplevel):
             if path != cur:
                 self.batch_list.selection_set(i)
         self.batch_list.bind("<<ListboxSelect>>", lambda e: self._batch_text())
+        ov = self.app.state.get("batch_overview") if isinstance(self.app.state.get("batch_overview"), dict) else {}
+        self.sheet_var = tk.BooleanVar(value=bool(ov.get("sheet", True)))
+        self.deck_var = tk.BooleanVar(value=bool(ov.get("deck", True)))
+        for text, var in (("也存總表（每個檔案的縮圖排成一張大圖）", self.sheet_var),
+                          ("也做網頁簡報（HTML：第一頁總表、之後一個檔案一頁）", self.deck_var)):
+            ttk.Checkbutton(b, text=text, variable=var, style=f"{self.key}.TCheckbutton",
+                            command=self._overview_pref).pack(anchor="w")
         br = WrapRow(b, bg=T.CARD, padx=4)
         br.pack(fill="x", pady=(4, 0))
         self.batch_btn = br.add(ttk.Button(br, text="📚 套用到其他檔案", style=f"{self.key}.Small.TButton",
@@ -574,15 +698,29 @@ class PreviewSaveDialog(tk.Toplevel):
         self.batch_lab.pack(fill="x")
         self._batch_text()
 
+    def _overview_pref(self):
+        self.app.state["batch_overview"] = {"sheet": bool(self.sheet_var.get()), "deck": bool(self.deck_var.get())}
+        self.app.save_state_soon()
+
     def _batch_text(self):
         n = len(self.batch_list.curselection())
         self.batch_lab.configure(text=f"選了 {n} 個檔案" if n else "清單裡選要一起存的檔案", fg=T.MUTED)
 
     def batch_name(self, tpl, cur_base, path, o):
-        return batch_stem(tpl, cur_base, self.p.base_of(path), self.p.default_name(o))
+        default = self.p.batch_default(o, path) if hasattr(self.p, "batch_default") else self.p.default_name(o)
+        return batch_stem(tpl, cur_base, self.p.base_of(path), default)
+
+    def _settings_text(self, o):
+        """這次的設定（總表的副標題）：每一組選的字。"""
+        out = []
+        for label, key, choices, default in self.p.groups:
+            t = dict(choices).get(o.get(key))
+            if t:
+                out.append(t)
+        return "、".join(out)
 
     def run_batch(self, paths=None, on_done=None):
-        """一個一個打開、存圖（主執行緒：AFM 頁的圖是 Tk 的）；每一步之間讓畫面處理事件。回傳要存的檔案數。"""
+        """一個一個打開、存圖（主執行緒：頁面的圖是 Tk 的）；每一步之間讓畫面處理事件。回傳要存的檔案數。"""
         if self.batch and self.batch.get("running"):
             return 0
         if paths is None:
@@ -599,10 +737,18 @@ class PreviewSaveDialog(tk.Toplevel):
             self._apply_title()
         o = self.opts()
         cur = self.p.current_file()
+        overview = bool(self.sheet_var.get() or self.deck_var.get())
+        entries = []
+        if overview and cur and cur not in paths:          # 總表也放現在這個（不另外存）
+            try:
+                entries.append({"name": self.p.base_of(cur), "info": self.p.batch_info(), "src": self.p.thumb_png(o)})
+            except Exception:                             # noqa: BLE001
+                pass
         self.batch = {"paths": list(paths), "i": 0, "done": [], "errors": [], "stop": False, "running": True,
-                      "orig": cur, "opts": o, "fmt": self.fmt_var.get(), "folder": folder,
+                      "token": self.p.batch_begin(), "opts": o, "fmt": self.fmt_var.get(), "folder": folder,
                       "tpl": self.name_var.get(), "cur_base": self.p.base_of(cur) if cur else "", "on_done": on_done,
-                      "slowest": 0.0}
+                      "slowest": 0.0, "entries": entries, "overview": overview, "sheet": None, "deck": None,
+                      "settings": self._settings_text(o)}
         for w in (self.batch_btn, self.direct_btn, self.save_btn):
             w.state(["disabled"])
         self.stop_btn.state(["!disabled"])
@@ -620,7 +766,6 @@ class PreviewSaveDialog(tk.Toplevel):
             return False
 
     def _batch_step(self):
-        import time
         B = self.batch
         if B["stop"] or B["i"] >= len(B["paths"]):
             return self._batch_finish()
@@ -637,13 +782,27 @@ class PreviewSaveDialog(tk.Toplevel):
             B["i"] += 1
             self.app.root.after(10, self._batch_step)
             return
-        self.app.root.after(1, self._batch_render)
+        B["t_open"] = time.perf_counter()
+        self.app.root.after(1, self._batch_wait)
 
-    def _batch_render(self):
-        import time
+    def _batch_wait(self):
+        """等頁面畫好（量測頁的分析在背景算；AFM 頁打開就畫好了）。"""
         B = self.batch
         if B["stop"]:
             return self._batch_finish()
+        path = B["paths"][B["i"]]
+        if self.p.batch_ready():
+            return self._batch_render()
+        fail = self.p.batch_failed()
+        if fail or time.perf_counter() - B["t_open"] > 120:
+            B["errors"].append((path, fail or "等太久（超過 2 分鐘）"))
+            B["i"] += 1
+            self.app.root.after(10, self._batch_step)
+            return
+        self.app.root.after(50, self._batch_wait)
+
+    def _batch_render(self):
+        B = self.batch
         path = B["paths"][B["i"]]
         t0 = time.perf_counter()
         try:
@@ -651,6 +810,9 @@ class PreviewSaveDialog(tk.Toplevel):
             out = unique_path(B["folder"], stem, B["fmt"])
             self.p.render_file(B["opts"], out, B["fmt"])
             B["done"].append(out)
+            if B["overview"]:
+                src = out if B["fmt"] in ("png", "jpg") else self.p.thumb_png(B["opts"])
+                B["entries"].append({"name": self.p.base_of(path), "info": self.p.batch_info(), "src": src})
         except Exception as e:                            # noqa: BLE001
             B["errors"].append((path, str(e)))
         B["slowest"] = max(B["slowest"], time.perf_counter() - t0)
@@ -662,10 +824,8 @@ class PreviewSaveDialog(tk.Toplevel):
 
     def _batch_finish(self):
         B = self.batch
-        B["running"] = False
         try:
-            if B["orig"] and self.p.current_file() != B["orig"]:
-                self.p.open_one(B["orig"])               # 回到原本的檔案
+            self.p.batch_end(B["token"])                  # 回到原本的檔案 / 選取
         except Exception:                                 # noqa: BLE001
             pass
         n, m = len(B["done"]), len(B["errors"])
@@ -674,14 +834,61 @@ class PreviewSaveDialog(tk.Toplevel):
         if B["done"]:
             add_recent(self.app.state, B["done"][-1], self.mem_key)
             self.app.save_state_soon()
-        self.app.status(msg, "ok" if not m else "warn", open_path=B["folder"])
+        B["msg"] = msg
+        if B["overview"] and B["done"] and len(B["entries"]) >= 1:
+            self._make_overview(B)                        # 總表在背景做，做完才算完成
+            return B
+        return self._batch_done(B)
+
+    def _make_overview(self, B):
+        from ..core import overview as OV
+        from ..core import plotstyle
+        plotstyle.apply()                                 # 中文字型（rcParams）在主執行緒設好
+        stamp = time.strftime("%Y%m%d_%H%M%S")
+        src_dir = os.path.basename(os.path.dirname(B["paths"][0])) or "整批"
+        kind = {"AFM": "AFM"}.get(self.key, self.key)
+        title = f"{kind} 整批：{src_dir}"
+        sub = f"{len(B['entries'])} 個檔案　{B['settings']}　{time.strftime('%Y-%m-%d')}"
+        base = os.path.join(B["folder"], f"總表_{clean_name(src_dir) or '整批'}_{stamp}")
+        want_sheet, want_deck = bool(self.sheet_var.get()), bool(self.deck_var.get())
+        entries = list(B["entries"])
+        if self._alive():
+            self.batch_lab.configure(text=B["msg"] + "\n做總表中…（在背景）", fg=T.TEXT)
+        app = self.app
+
+        def work():
+            out, err = {}, None
+            try:
+                if want_sheet:
+                    out["sheet"] = OV.contact_sheet(entries, base + ".png", title, sub)
+                if want_deck:
+                    out["deck"] = OV.html_deck(entries, base + ".html", title, sub)
+            except Exception as e:                        # noqa: BLE001
+                err = e
+            app.post(("call", lambda: self._overview_done(B, out, err)))
+        app.submit(work)
+
+    def _overview_done(self, B, out, err):
+        B["sheet"], B["deck"] = out.get("sheet"), out.get("deck")
+        if err is not None:
+            B["msg"] += f"\n總表做不出來：{err}"
+        else:
+            got = [f"總表 {os.path.basename(v)}" for v in (B["sheet"], B["deck"]) if v]
+            if got:
+                B["msg"] += "\n" + "、".join(got)
+        return self._batch_done(B)
+
+    def _batch_done(self, B):
+        B["running"] = False
+        m = len(B["errors"])
+        self.app.status(B["msg"].replace("\n", "；"), "ok" if not m else "warn", open_path=B.get("deck") or B["folder"])
         if self._alive():
             self._remember()
-            self.batch_lab.configure(text=msg, fg=T.TEXT if not m else T.WARNING)
+            self.batch_lab.configure(text=B["msg"], fg=T.TEXT if not m else T.WARNING)
             for w in (self.batch_btn, self.direct_btn, self.save_btn):
                 w.state(["!disabled"])
             self.stop_btn.state(["disabled"])
-            self.refresh_soon(50)
+            self.refresh_soon(300)
         if B.get("on_done"):
             B["on_done"](B)
         return B

@@ -1382,6 +1382,7 @@ def run_gui(rep, timeout=90):
         _gui_v0300(app, root, pump)
         _gui_v0310(app, root, pump)
         _gui_v0320(app, root, pump)
+        _gui_v0330(app, root, pump)
         _gui_rawview(app, root, pump)
         _gui_warm(app, root, pump)
         _gui_startup_trace(app, root, pump)
@@ -5121,6 +5122,141 @@ def _gui_v0320(app, root, pump):
     assert not pw.winfo_exists(), "3D 視窗關掉時大的剖面圖也要關"
     app.state.pop("save_dlg", None)
     app.state.pop("save_recent", None)
+    _upd(root)
+
+
+def _gui_v0330(app, root, pump):
+    """v0.33：整批做完的總表（縮圖大圖 PNG、網頁簡報 HTML，含現在這個、厚度）；Raman 頁的整批（同一個分析套到其他檔、
+    做完選回原本的檔案）；3D 畫面用存圖小視窗存（視角、Z 放大、背景、要畫的東西、標題、期刊尺寸；存出來和寫的一樣大）。"""
+    import tempfile
+
+    import numpy as np
+    from PIL import Image
+    from .core import rawview as RV
+    from .gui.afm_3d_save import View3DProvider
+    from .gui.save_fig import SAMPLE_SIZES, AfmSaveDialog, PreviewSaveDialog, SaveFigDialog, _px
+    from .testdata import afm_flake
+    tmp = tempfile.mkdtemp(prefix="magic_v0330_")
+    app.state["save_preview"] = True
+    app.state.pop("save_dlg", None)
+    app.state["batch_overview"] = {"sheet": True, "deck": True}
+    # ---- AFM：整批 + 總表
+    folder = os.path.join(tmp, "afm")
+    p1 = afm_flake(folder, h=20.0, n=96, sample="951", seed=91)
+    p2 = afm_flake(folder, h=12.0, n=96, sample="952", seed=92)
+    ap = app.pages["AFM"]
+    app.segment.select("AFM")
+    _upd(root)
+    ap.set_folder(folder, select=p1)
+    assert pump(lambda: ap.img is not None and os.path.basename(ap.img.path) == os.path.basename(p1), 20)
+    if ap.meas_var.get() != "line":                    # 總表要寫厚度：用 line profile
+        ap.meas_var.set("line")
+        ap._meas_changed()
+    out = os.path.join(tmp, "AFM整批")
+    os.makedirs(out)
+    dlg = ap.export_png()
+    assert isinstance(dlg, AfmSaveDialog) and pump(lambda: dlg.renders >= 1, 20)
+    assert dlg.sheet_var.get() and dlg.deck_var.get()
+    dlg.dir_var.set(out)
+    dlg.vars["view"].set(RV.CORRECTED)
+    dlg.vars["part"].set("all")
+    dlg.refresh()
+    got = {}
+    dlg.run_batch(paths=[p2], on_done=lambda B: got.update(B=B))
+    assert pump(lambda: "B" in got, 90 * perf_factor()), "整批（含總表）沒有做完"
+    B = got["B"]
+    assert not B["errors"] and len(B["done"]) == 1, B["errors"]
+    assert len(B["entries"]) == 2 and B["entries"][0]["name"] == os.path.splitext(os.path.basename(p1))[0], \
+        [e["name"] for e in B["entries"]]
+    assert all("nm" in e["info"] for e in B["entries"]), [e["info"] for e in B["entries"]]
+    assert B["sheet"] and os.path.exists(B["sheet"]) and B["deck"] and os.path.exists(B["deck"]), (B["sheet"], B["deck"])
+    with Image.open(B["sheet"]) as im:
+        assert im.size[0] > 500
+    html = open(B["deck"], encoding="utf-8").read()
+    assert html.count("<section") == 3 and os.path.splitext(os.path.basename(p2))[0] in html
+    assert "總表" in dlg.batch_lab.cget("text") and ap.img.path == p1
+    dlg.destroy()
+    # ---- Raman：整批（同一個分析、同樣的參數）
+    rp = app.pages["Raman"]
+    app.segment.select("Raman")
+    _upd(root)
+    rp.features.select("石墨烯 G / 2D 峰")
+    rp.select_analysis("石墨烯 G / 2D 峰")
+    _upd(root)
+    kids = list(rp.data.tree.get_children())
+    multi = next(i for i in kids if "multilayer" in rp.data.tree.set(i, "name").lower())
+    others = [i for i in kids if any(k in rp.data.tree.set(i, "name") for k in ("monolayer", "hBN_graphene"))]
+    assert len(others) == 2, [rp.data.tree.set(i, "name") for i in kids]
+    rp.data.tree.selection_set([multi])
+    pump(lambda: rp.busy is None, 15)
+    g0 = rp.gen
+    rp.plot()
+    assert pump(lambda: rp.gen > g0 and rp.busy is None and rp.last is not None, 30)
+    _upd(root)
+    d2 = rp.save_figure()
+    assert isinstance(d2, SaveFigDialog) and pump(lambda: d2.renders >= 1, 20)
+    assert d2.batch_list.size() == len(kids) and "現在這個" in d2.batch_list.get(kids.index(multi))
+    _audit_window(d2, "Raman：存圖（一次存整批）", root)
+    rout = os.path.join(tmp, "Raman整批")
+    os.makedirs(rout)
+    d2.dir_var.set(rout)
+    d2.fmt_var.set("png")
+    got.clear()
+    d2.run_batch(paths=others, on_done=lambda B: got.update(B=B))
+    assert pump(lambda: "B" in got, 120 * perf_factor()), "Raman 整批沒有做完"
+    B = got["B"]
+    assert not B["errors"] and len(B["done"]) == 2, B["errors"]
+    for path, f in zip(others, B["done"]):
+        assert os.path.splitext(os.path.basename(path))[0] in os.path.basename(f), (path, f)
+    ims = [np.asarray(Image.open(f).convert("L").resize((80, 60)), float) for f in B["done"]]
+    assert np.abs(ims[0] - ims[1]).mean() > 0.5, "不同的光譜存出來要不一樣"
+    assert len(B["entries"]) == 3 and B["deck"] and os.path.exists(B["deck"])
+    assert list(rp.data.tree.selection()) == [multi], "做完要選回原本的檔案"
+    assert pump(lambda: rp.busy is None and rp._plot_job is None and rp.last is not None
+                and [it.path for it in rp.last["items"]] == [multi], 30), "做完要重畫原本的檔案"
+    d2.destroy()
+    # ---- 3D 畫面：存圖小視窗
+    app.segment.select("AFM")
+    _upd(root)
+    w = ap.open_3d()
+    assert w is not None and pump(lambda: w.full_done >= 1, 20 * perf_factor())
+    az_el0 = (w.az, w.el)
+    d3 = w.save_view()
+    assert isinstance(d3, PreviewSaveDialog) and isinstance(d3.p, View3DProvider)
+    assert pump(lambda: d3.renders >= 1, 20 * perf_factor()), "3D 預覽沒有畫出來"
+    assert d3.last_ms < 2500 * perf_factor(), f"3D 預覽畫太久（{d3.last_ms:.0f} ms）"
+    _audit_window(d3, "AFM：存 3D 畫面", root)
+    im0 = np.asarray(d3.prev_img.convert("RGB"), float)
+    d3.vars["view"].set("正上方")
+    d3.vars["bg"].set("black")
+    d3.vars["over"].set("none")
+    d3.refresh()
+    im1 = np.asarray(d3.prev_img.convert("RGB"), float)
+    assert im1.mean() < im0.mean() - 20, "黑底的預覽要比較暗"
+    assert (w.az, w.el) == az_el0, "預覽不能改到 3D 視窗本身的視角"
+    d3.vars["bg"].set("now")
+    d3.vars["over"].set("all")
+    d3.size_var.set("期刊單欄 89 mm")
+    d3._size_changed()
+    d3.show_title.set(True)
+    d3.title_var.set("3D 測試")
+    d3._apply_title()
+    o3 = d3.refresh()
+    dpi = max(600, int(app.settings.get("dpi", 200)))
+    assert o3 == _px(*SAMPLE_SIZES["期刊單欄 89 mm"], dpi), o3
+    assert "3D 測試" in d3.info.cget("text")
+    prov = d3.p
+    fp = d3.save(os.path.join(tmp, "3D.png"))
+    assert fp and not d3.winfo_exists()
+    assert pump(lambda: prov.jobs and prov.jobs[-1]["done"], 60 * perf_factor()), "3D 大圖沒有存好"
+    assert prov.jobs[-1]["error"] is None, prov.jobs[-1]["error"]
+    with Image.open(fp) as im:
+        assert im.size == o3, (im.size, o3)
+    assert app.state["save_dlg"]["AFM 3D 畫面"]["vars"]["view"] == "正上方"
+    w.destroy()
+    app.state.pop("save_dlg", None)
+    app.state.pop("save_recent", None)
+    app.state.pop("batch_overview", None)
     _upd(root)
 
 
