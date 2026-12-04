@@ -1003,7 +1003,7 @@ class GroupSelect:
         return polys, bbs
 
     def snap(self, x, y, tol_px=12):
-        """吸附（v0.39）：頂點 → 邊的中點 → 交點 → 中心 → 邊上 → 格點（按住 Alt = 不吸附，只對格點）。
+        """吸附（v0.39）：最近的頂點 / 邊的中點 / 交點 / 中心 → 邊上 → 格點（按住 Alt = 不吸附，只對格點）。
         → (x, y, 有沒有吸到)；吸到什麼記在 self.mark（畫布上畫小記號）。"""
         from ..layout import snapping as SN
         pg = self.pg

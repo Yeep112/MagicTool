@@ -1,7 +1,7 @@
 """吸附（v0.39）：游標附近的頂點、邊的中點、兩條邊的交點、形狀的中心、邊上最近的點。不碰 Tk。
 
-find(polys, x, y, tol) → (x, y, 種類) 或 None；種類 = vertex / mid / cross / center / edge（照這個順序優先，
-同一種挑最近的）。polys：[(點的陣列, 封閉?, 要不要算中心)]，只看範圍在游標 tol 以內的。
+find(polys, x, y, tol) → (x, y, 種類) 或 None；種類 = vertex / mid / cross / center / edge：
+點類（頂點、中點、交點、中心）挑最近的（一樣近照這個順序），都沒有才吸到邊上最近的點。polys：[(點的陣列, 封閉?, 要不要算中心)]，只看範圍在游標 tol 以內的。
 """
 from __future__ import annotations
 
@@ -81,11 +81,20 @@ def find(polys, x, y, tol, kinds=KINDS):
                     dc = float(((c - q) ** 2).sum())
                     if dc <= tol2:
                         cand["cross"].append((dc, c))
+    # 點類（頂點、中點、交點、中心）：挑最近的（一樣近照 KINDS 的順序）；都沒有才吸到邊上
+    best = None
     for k in kinds:
-        if cand.get(k):
-            d, p = min(cand[k], key=lambda v: v[0])
-            return float(p[0]), float(p[1]), k
-    return None
+        if k == "edge" or not cand.get(k):
+            continue
+        d, p = min(cand[k], key=lambda v: v[0])
+        if best is None or d < best[0] - 1e-18:
+            best = (d, p, k)
+    if best is None and "edge" in kinds and cand.get("edge"):
+        d, p = min(cand["edge"], key=lambda v: v[0])
+        best = (d, p, "edge")
+    if best is None:
+        return None
+    return float(best[1][0]), float(best[1][1]), best[2]
 
 
 def _centroid(p):
