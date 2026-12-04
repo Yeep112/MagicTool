@@ -4635,7 +4635,7 @@ def _gui_v0290(app, root, pump):
     assert w.box is not None and w.box_step is not None, "框完要自動找台階"
     assert abs(w.box_step["step"] - 20.0) < 2.5, w.box_step
     assert "只算框裡" in w.stats_lab.cget("text") and "台階高度" in w.stats_lab.cget("text"), w.stats_lab.cget("text")
-    z, xr, yr = w.region()
+    z, xr, yr, _keep = w.region()
     assert z.shape[0] < sc.H and z.shape[1] < sc.W and xr < sc.xreal
     n_full = w.full_done
     assert pump(lambda: w.full_done > n_full, 20 * perf_factor())
