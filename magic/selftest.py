@@ -4591,14 +4591,30 @@ def _gui_v0290(app, root, pump):
     w.set_view("正上方")
     n_full = w.full_done
     assert pump(lambda: w.full_done > n_full, 20 * perf_factor())
-    vw, sc = w.res["view"], w.scene
+    sc = w.scene
     E = types.SimpleNamespace
 
-    def scr(fr, fc):
+    def scr(fr, fc):                                      # 用現在畫面上那張圖的視角（排版檢查會改視窗大小）
+        vw = w.res["view"]
         r, c = int(sc.H * fr), int(sc.W * fc)
         x, y = R._xy(sc, np.array(float(r)), np.array(float(c)))
         u, v, _ = vw.to_screen(np.array([float(x), float(y), float(vw.world_z(sc.z[r, c]))]))
         return int(round(float(u))), int(round(float(v)))
+
+    def settle():
+        """等畫面上的圖是現在視窗大小的完整版（排版檢查縮放視窗後，滑鼠的位置才對得上）。"""
+        def ok():
+            if w._inflight or w._full_job is not None or w._fast_job is not None or w.res is None:
+                return False
+            cw, ch = w._size()
+            return (w.res["view"].w, w.res["view"].h) == (int(max(16, cw)), int(max(16, ch)))
+        for _ in range(3):
+            _upd(root)
+            if pump(ok, 20 * perf_factor()):
+                return
+            w.request(full=True)
+        raise AssertionError("3D 圖沒有畫成現在的視窗大小")
+    settle()
 
     def drag(a, b):
         w._press(E(x=a[0], y=a[1], state=0))
@@ -4629,6 +4645,7 @@ def _gui_v0290(app, root, pump):
     _audit_window(w, "AFM：3D 高度（剖面線）", root)
     w.clear_line()
     assert w.line is None and w.prof is None
+    settle()
     # 框範圍：框一塊（基板 + flake）→ 自動找台階只算框裡
     w.set_tool("box")
     drag(scr(0.15, 0.16), scr(0.85, 0.9))
@@ -4700,14 +4717,30 @@ def _gui_v0300(app, root, pump):
     w.set_view("正上方")
     n_full = w.full_done
     assert pump(lambda: w.full_done > n_full, 20 * perf_factor())
-    vw, sc = w.res["view"], w.scene
+    sc = w.scene
     E = types.SimpleNamespace
 
-    def scr(fr, fc):
+    def scr(fr, fc):                                      # 用現在畫面上那張圖的視角（排版檢查會改視窗大小）
+        vw = w.res["view"]
         r, c = int(sc.H * fr), int(sc.W * fc)
         x, y = R._xy(sc, np.array(float(r)), np.array(float(c)))
         u, v, _ = vw.to_screen(np.array([float(x), float(y), float(vw.world_z(sc.z[r, c]))]))
         return int(round(float(u))), int(round(float(v)))
+
+    def settle():
+        """等畫面上的圖是現在視窗大小的完整版（排版檢查縮放視窗後，滑鼠的位置才對得上）。"""
+        def ok():
+            if w._inflight or w._full_job is not None or w._fast_job is not None or w.res is None:
+                return False
+            cw, ch = w._size()
+            return (w.res["view"].w, w.res["view"].h) == (int(max(16, cw)), int(max(16, ch)))
+        for _ in range(3):
+            _upd(root)
+            if pump(ok, 20 * perf_factor()):
+                return
+            w.request(full=True)
+        raise AssertionError("3D 圖沒有畫成現在的視窗大小")
+    settle()
 
     def drag(a, b):
         w._press(E(x=a[0], y=a[1], state=0))
@@ -4765,6 +4798,7 @@ def _gui_v0300(app, root, pump):
         rows = [r for r in _csv.reader(f) if r and not r[0].startswith("#")]
     assert rows[0][2:] == [f"line{k}_nm" for k in range(1, 6)] and len(rows) == len(w.prof[0]) + 1, rows[0]
     _audit_window(w, "AFM：3D 高度（平行線、剖面量測）", root)
+    settle()
     # 排除框：兩塊（基板的角）→ 自動找台階不算框起來的
     w.box_mode.set("drop")
     w._box_mode_changed()
