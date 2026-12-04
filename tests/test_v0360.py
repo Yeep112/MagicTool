@@ -155,3 +155,68 @@ def test_contact_tilts():
     E.trim_to_flake(a2, flake, overhang=0.0)
     L = E.lengths(a2)
     assert abs(L[0] - 4.0) < 1e-3 and abs(L[1] - 4.0 * math.sqrt(2)) < 1e-3, L
+
+
+def test_template_rotation_moves(tmp_path):
+    from magic.testdata import flake_scene
+    from magic.layout import geom
+    sc = flake_scene(str(tmp_path / "scene"))
+    tpl = P.Template(sc["template"])
+    d = P.new_design()
+    d["template"]["pos"] = [6000.0, 4000.0]
+    base = {s.meta["tpl_i"]: s.pts.copy() for s in P.placed_template(d, tpl) if s.tag == "template"}
+    i = sorted(base)[0]
+    c0 = P.tpl_base_center(d, tpl, i)
+    assert np.allclose(c0, base[i].mean(axis=0), atol=1e-6)
+    pivot = (c0[0] + 10.0, c0[1])
+    d["template"]["moves"] = {str(i): P.rotate_move(None, c0, 90.0, pivot)}
+    pts = {s.meta["tpl_i"]: s.pts for s in P.placed_template(d, tpl) if s.tag == "template"}[i]
+    want = geom.rotate(base[i], 90.0, center=pivot)
+    assert np.allclose(np.sort(pts, axis=0), np.sort(want, axis=0), atol=2e-3)
+    # 再平移、再轉：一樣等於直接對原本的形狀做那些轉換
+    mv = d["template"]["moves"][str(i)]
+    mv2 = P.rotate_move([mv[0] + 3.0, mv[1], mv[2]], c0, -30.0, (0.0, 0.0))
+    d["template"]["moves"][str(i)] = mv2
+    pts2 = {s.meta["tpl_i"]: s.pts for s in P.placed_template(d, tpl) if s.tag == "template"}[i]
+    want2 = geom.rotate(want + (3.0, 0.0), -30.0, center=(0.0, 0.0))
+    assert np.allclose(np.sort(pts2, axis=0), np.sort(want2, axis=0), atol=2e-3)
+    assert abs(mv2[2] - 60.0) < 1e-9
+
+
+def test_explode_keeps_every_contact():
+    a = E.make_array(n=4, w=0.8, s=1.5, L=6.0, angle=33.0, cx=10.0, cy=-4.0, anchor="outer")
+    a["tilts"] = [0.0, 5.0, -7.5, 0.0]
+    a["lengths"] = [6.0, 7.0, 8.0, 9.0]
+    parts = E.explode(a)
+    assert [i for i, _ in parts] == [0, 1, 2, 3]
+    for i, b in parts:
+        assert b["n"] == 1 and b["group"] == a["id"] and b["id"] != a["id"]
+        assert np.allclose(E.contact_poly(b, 0), E.contact_poly(a, i), atol=2e-3)
+        assert np.allclose(E.outer_end(b, 0)[0], E.outer_end(a, i)[0], atol=2e-3)
+
+
+def test_dxf_wide_lines_become_filled_polygons(tmp_path):
+    from magic.layout import dxf
+    L = ["0", "SECTION", "2", "ENTITIES",
+         "0", "LWPOLYLINE", "8", "L1D1_lead", "90", "2", "70", "0", "43", "4.0", "10", "0", "20", "0", "10", "100", "20", "0",
+         "0", "POLYLINE", "8", "L1D1_lead", "66", "1", "70", "0", "40", "2.0", "41", "2.0",
+         "0", "VERTEX", "8", "L1D1_lead", "10", "0", "20", "50", "0", "VERTEX", "8", "L1D1_lead", "10", "50", "20", "50",
+         "0", "SEQEND",
+         "0", "LWPOLYLINE", "8", "L1D1_lead", "90", "5", "70", "0",
+         "10", "0", "20", "200", "10", "5", "20", "200", "10", "5", "20", "205", "10", "0", "20", "205", "10", "0", "20", "200"]
+    for a, b in (((0, 100), (10, 100)), ((10, 100), (10, 110)), ((10, 110), (0, 110)), ((0, 110), (0, 100)),
+                 ((50, 100), (60, 105))):
+        L += ["0", "LINE", "8", "L1D1_lead", "10", str(a[0]), "20", str(a[1]), "11", str(b[0]), "21", str(b[1])]
+    L += ["0", "ENDSEC", "0", "EOF"]
+    p = tmp_path / "t.dxf"
+    p.write_text("\n".join(L) + "\n", encoding="utf-8")
+    shapes, _ = dxf.read(str(p))
+    closed = [s for s in shapes if s.closed]
+    assert len(closed) == 4 and sum(1 for s in shapes if not s.closed) == 1
+    wide = sorted(closed, key=lambda s: float(s.pts[:, 1].min()))[0]
+    assert np.allclose([wide.pts[:, 1].min(), wide.pts[:, 1].max()], [-2, 2])          # 寬 4 µm 的線 → 4 µm 寬的長方形
+    # 寫回 DXF：封閉的 POLYLINE（70 = 1）→ KLayout 讀成填滿的多邊形
+    out = tmp_path / "o.dxf"
+    dxf.write(str(out), closed)
+    txt = out.read_text(encoding="ascii")
+    assert txt.count("POLYLINE") == 4 and "\n70\n0\n" not in txt.split("ENTITIES")[1].split("VERTEX")[0]

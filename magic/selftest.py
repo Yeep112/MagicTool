@@ -7170,7 +7170,8 @@ def _gui_v0360_flake(app, root, pump, pg, sc, tmp):
     assert "選了 4 個" in gs.props_lab.cget("text"), gs.props_lab.cget("text")
     _LAYOUT_EXTRA.extend(_layout_audit(pg.prop_host, "Flake 框選的屬性欄"))
     # ---- 由右往左 = 碰到就選：框只蓋到 marker 的一半
-    half = (cx[3] + 1, cy[1] - 2, cx[3] + 30, cy[1] + 2)        # 右下那顆（引線不會經過）只蓋到右半邊
+    # 右下那顆（引線不會經過）只蓋到上半邊；框的角都在 marker 外面（按在 marker 上 = 選它、拖它，不是框選）
+    half = (cx[3] - 20, cy[1] + 1, cx[3] + 20, cy[1] + 20)
     drag((half[2], half[3]), (half[0], half[1]))
     assert len(gs.items) == 1 and gs.items[0][0] == "tpl", f"碰到就選：{gs.items}"
     drag((half[0], half[1]), (half[2], half[3]))
@@ -7273,7 +7274,7 @@ def _gui_v0360_flake(app, root, pump, pg, sc, tmp):
     pg._release(_FlakeEv(u, v), *hit)
     assert gs.items == [("photo", ph["id"])], f"點一下照片要選它：{gs.items}"
     labs = _btn_labels(pg.prop_host)
-    assert "⟲ 旋轉照片…" in labs and "⌖ 移到座標" in labs, labs
+    assert "⟲ 旋轉…" in labs and "⌖ 移到座標" in labs, labs
     pg.nudge(1, 0, 1.0)
     adj = P.photo_adjust(ph, gs.photo_size(ph["id"]))
     assert adj and abs(adj["dx"] - 1.0) < 1e-6 and abs(adj["dy"]) < 1e-6 and abs(adj["deg"]) < 1e-6, adj
@@ -7289,7 +7290,7 @@ def _gui_v0360_flake(app, root, pump, pg, sc, tmp):
     assert gs.reset_photos() and np.allclose(ph["affine"], A0) and ph["points"][0]["um"] == um0[0]
     # 旋轉：預設原點 = 照片的左下角；打 90° → 預覽 → 套用；左下角不動
     dlg = gs.start_rotate()
-    assert isinstance(dlg, FS.PhotoRotateDialog) and pg.mode == "rotpivot"
+    assert isinstance(dlg, FS.RotateDialog) and pg.mode == "rotpivot" and dlg.kind.get() == "ll"
     _audit_window(dlg, "Flake：旋轉照片", root)
     ll = gs.photo_frame(ph["id"])[3]
     assert abs(float(dlg.vars["px"].get()) - ll[0]) < 1e-3 and abs(float(dlg.vars["py"].get()) - ll[1]) < 1e-3
@@ -7363,6 +7364,100 @@ def _gui_v0360_flake(app, root, pump, pg, sc, tmp):
     for _ in range(4):
         pg.undo()
     assert not pg.array(a["id"]).get("tilts") and abs(pg.array(a["id"])["angle"] - ang0) < 1e-6
+    # ---- 旋轉任何東西（0.1°）：範本形狀繞選取的中心轉 12.3°，「套用，繼續轉」視窗不關
+    pg.show_step(0)
+    pg.sel = None
+    gs.items = [("tpl", i) for i in four]
+    dlg = gs.start_rotate()
+    assert isinstance(dlg, FS.RotateDialog) and dlg.kind.get() == "center", "不是照片時預設繞選取的中心"
+    _audit_window(dlg, "Flake：旋轉", root)
+    c_before = gs.pivot_of("center")
+    dlg.vars["deg"].set("12.3")
+    _upd(root)
+    assert gs.rot_ghost is not None and abs(gs.rot_ghost[0] - 12.3) < 1e-9
+    assert dlg.apply_again() and dlg.winfo_exists() and gs.dlg is dlg, "「套用，繼續轉」視窗不能關"
+    mv = pg.d["template"]["moves"]
+    assert all(abs(mv[str(i)][2] - 12.3) < 1e-6 for i in four), mv
+    c_after = gs.pivot_of("center")
+    assert np.hypot(c_after[0] - c_before[0], c_after[1] - c_before[1]) < 1e-3, (c_before, c_after)
+    sq = next(s_ for s_, b_ in pg.placed() if s_.meta.get("tpl_i") == four[0])
+    e0 = sq.pts[1] - sq.pts[0]
+    ang = np.degrees(np.arctan2(e0[1], e0[0])) % 90
+    assert min(abs(ang - 12.3), abs(ang - 12.3 + 90), abs(ang - 12.3 - 90)) < 0.01, f"marker 要轉 12.3°：{ang}"
+    dlg.add_deg(0.1)
+    assert dlg.vars["deg"].get() == "12.4", dlg.vars["deg"].get()
+    dlg.cancel()
+    gs.items = [("tpl", i) for i in four]
+    sq = next(s_ for s_, b_ in pg.placed() if s_.meta.get("tpl_i") == four[0])
+    p_c = (float(sq.pts[:, 0].mean()) + 0.3, float(sq.pts[:, 1].mean()))     # 轉過之後那顆 marker 的中心
+    drag(p_c, (p_c[0] + 2.0, p_c[1]))                   # 轉過的再拖：角度留著
+    mv = pg.d["template"]["moves"]
+    assert all(len(mv[str(i)]) == 3 and abs(mv[str(i)][2] - 12.3) < 1e-6 for i in four), mv
+    pg.undo()
+    pg.undo()
+    assert not pg.d["template"].get("moves"), pg.d["template"].get("moves")
+    # contact 陣列轉 0.1°
+    pg.show_step(3)
+    a = pg.d["arrays"][0]
+    ang0 = float(a["angle"])
+    pg.sel, gs.items = ("array", a["id"]), []
+    pg.fill_props()
+    assert "⟲ 旋轉…" in _btn_labels(pg.prop_host) and "⊞ 複製成陣列…" in _btn_labels(pg.prop_host)
+    dlg = gs.start_rotate()
+    assert gs.items == [("array", a["id"])], gs.items
+    dlg.vars["deg"].set("0.1")
+    assert dlg.apply()
+    assert abs((pg.array(a["id"])["angle"] - ang0 - 0.1 + 180) % 360 - 180) < 1e-6, pg.array(a["id"])["angle"]
+    pg.undo()
+    # ---- 複製成陣列：3 個、邊到邊間隔 5 µm
+    gs.items = [("array", a["id"])]
+    dlg = gs.start_array()
+    assert isinstance(dlg, FS.ArrayDialog)
+    _audit_window(dlg, "Flake：複製成陣列", root)
+    dlg.vars["n1"].set("3")
+    dlg.vars["n2"].set("1")
+    dlg.vars["s1"].set("5")
+    dlg.vars["deg"].set("0.0")
+    dlg.mode.set("gap")
+    dlg.update_preview()
+    w1, _w2 = gs.size_along(0.0)
+    offs = dlg.offsets()
+    assert len(offs) == 2 and abs(offs[0][0] - (5 + w1)) < 1e-6 and abs(offs[0][1]) < 1e-9, (offs, w1)
+    assert gs.array_ghost and "要複製嗎" in dlg.info.cget("text"), dlg.info.cget("text")
+    cv.redraw()
+    n_arr = len(pg.d["arrays"])
+    assert dlg.apply() and len(pg.d["arrays"]) == n_arr + 2 and len(gs.items) == 3, (len(pg.d["arrays"]), gs.items)
+    pg.undo()
+    assert len(pg.d["arrays"]) == n_arr
+    # ---- 拆成單條：每一條位置不變、引線跟著
+    a = pg.d["arrays"][0]
+    n_c = a["n"]
+    polys0 = [E.contact_poly(a, i) for i in range(n_c)]
+    n_ld = sum(1 for k_ in pg.d["leads"] if k_.rsplit(":", 1)[0] == a["id"])
+    pg.sel, gs.items = ("array", a["id"]), []
+    pg.fill_props()
+    if n_c > 1:
+        assert "拆成單條" in _btn_labels(pg.prop_host)
+        ids = pg.explode_selected()
+        assert len(ids) == n_c and gs.items == [("array", i) for i in ids]
+        for i, aid in enumerate(ids):
+            assert np.allclose(E.contact_poly(pg.array(aid), 0), polys0[i], atol=2e-3), i
+        assert sum(1 for i in ids if P.lead_key(i, 0) in pg.d["leads"]) == n_ld, "接好的引線要跟著拆開的那條"
+        pg.undo()
+        assert pg.array(a["id"]) is not None and pg.array(a["id"])["n"] == n_c
+    # ---- 新的 contact 陣列：放之前先設定
+    for k_, v_ in (("n", "6"), ("w", "0.5"), ("s", "1.5"), ("L", "7"), ("angle", "15")):
+        pg.na_vars[k_].set(v_)
+    pg.na_vars["trim"].set(False)
+    a2 = pg.add_array()
+    assert a2["n"] == 6 and a2["w"] == 0.5 and a2["s"] == 1.5 and a2["angle"] == 15 and E.lengths(a2) == [7.0] * 6, a2
+    assert pg.st["new_array"]["n"] == 6 and pg.st["new_array"]["trim"] is False
+    pg.undo()
+    for k_, v_ in pg.NEW_ARRAY.items():
+        pg.na_vars[k_].set(v_ if k_ == "trim" else f"{v_:g}")
+    pg._save_new_array()
+    gs.reset()
+    pg.sel = None
     # ---- 建議路線：照片上看得到但還沒找過 → 先在背景找外面的 flake，再繞線
     pg.d.pop("obstacle_scan", None)
     assert pg.need_obstacle_scan(), "對好的照片還沒找過要避開的東西"

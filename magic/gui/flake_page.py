@@ -28,7 +28,7 @@ from ..layout.layers import ROLES, LayerTable
 from . import filehints as FH
 from . import theme as T
 from .flake_canvas import LayoutCanvas, lighten
-from .flake_select import GroupSelect, PhotoRotateDialog
+from .flake_select import GroupSelect, RotateDialog
 from .help_cards import help_button
 from .widgets import Chip, Paned, ScrollFrame, WrapRow, card, fit_label, section_title
 
@@ -502,6 +502,27 @@ class FlakePage:
     # ---- 4 電極
     def _panel_electrode(self, f):
         self._sec(f, "contact", 4)
+        # v0.36：新的 contact 陣列先設定好再放（會記住）
+        na = self.new_array_params()
+        tk.Label(f, text="新的 contact 陣列", bg=T.CARD, fg=T.TEXT, font=T.font(9, "bold"), anchor="w").pack(fill="x")
+        nr = WrapRow(f, bg=T.CARD, padx=8)
+        nr.pack(fill="x")
+        self.na_vars = {}
+        for k, lab, unit, wd in (("n", "數量", "條", 4), ("w", "寬", "µm", 6), ("s", "間距", "µm", 6), ("L", "長", "µm", 6),
+                                 ("angle", "角度", "°", 6)):
+            cell = tk.Frame(nr, bg=T.CARD)
+            tk.Label(cell, text=lab, bg=T.CARD, fg=T.TEXT, font=T.font(9)).pack(side="left")
+            v = tk.StringVar(value=f"{na[k]:g}")
+            e = ttk.Entry(cell, textvariable=v, width=wd)
+            e.pack(side="left", padx=(3, 2))
+            e.bind("<FocusOut>", lambda ev: self._save_new_array())
+            e.bind("<Return>", lambda ev: self._save_new_array())
+            tk.Label(cell, text=unit, bg=T.CARD, fg=T.MUTED, font=T.font(8)).pack(side="left")
+            self.na_vars[k] = v
+            nr.add(cell)
+        self.na_vars["trim"] = tk.BooleanVar(value=bool(na["trim"]))
+        ttk.Checkbutton(f, text="放好自動裁到 flake 邊緣（長 = 到邊緣 + 超出量）", variable=self.na_vars["trim"],
+                        style=f"{KEY}.TCheckbutton", command=self._save_new_array).pack(anchor="w")
         r = WrapRow(f, bg=T.CARD, padx=4)
         r.pack(fill="x")
         r.add(ttk.Button(r, text="＋ contact 陣列", style=f"{KEY}.Ghost.TButton", command=self.add_array))
@@ -621,6 +642,10 @@ class FlakePage:
                compact="📏")
         tb.add(ttk.Button(tb, text="⌖ 移到座標", style=f"{KEY}.Small.TButton", command=lambda: self.gs.start_move_to()),
                compact="⌖")
+        tb.add(ttk.Button(tb, text="⟲ 旋轉…", style=f"{KEY}.Small.TButton", command=lambda: self.gs.start_rotate()),
+               compact="⟲")
+        tb.add(ttk.Button(tb, text="⊞ 複製成陣列…", style=f"{KEY}.Small.TButton", command=lambda: self.gs.start_array()),
+               compact="⊞")
         self.vis_vars = {}
         for k, t in (("photo", "照片"), ("template", "範本"), ("flake", "flake"), ("electrode", "電極"), ("fill", "填色")):
             v = tk.BooleanVar(value=self.show[k])
@@ -1834,14 +1859,43 @@ class FlakePage:
         x0, y0, x1, y1 = self.canvas.view_box()
         return ((x0 + x1) / 2, (y0 + y1) / 2)
 
+    NEW_ARRAY = {"n": 4, "w": 1.0, "s": 2.0, "L": 4.0, "angle": 0.0, "trim": True}
+
+    def new_array_params(self):
+        """v0.36：左邊「新的 contact 陣列」那一排（放之前就可以改：數量、寬、間距、長、角度、要不要裁到 flake 邊緣）。"""
+        p = dict(self.NEW_ARRAY, **(self.st.get("new_array") or {}))
+        vs = getattr(self, "na_vars", None) or {}
+        for k, v in vs.items():
+            try:
+                x = v.get() if k == "trim" else float(str(v.get()).strip())
+            except (ValueError, tk.TclError):
+                continue
+            if k == "n":
+                if x >= 1 and x == int(x) and x <= 64:
+                    p[k] = int(x)
+            elif k == "angle":
+                p[k] = round(x % 360.0, 3)
+            elif k == "trim":
+                p[k] = bool(x)
+            elif x > 0:
+                p[k] = round(x, 4)
+        return p
+
+    def _save_new_array(self):
+        self.st["new_array"] = self.new_array_params()
+
     def add_array(self, **kw):
         cx, cy = self._flake_center()
-        p = dict(n=4, w=1.0, s=2.0, L=4.0, angle=0.0, cx=round(cx, 3), cy=round(cy, 3), layer=self._electrode_layer())
+        na = self.new_array_params()
+        self._save_new_array()
+        p = dict(n=na["n"], w=na["w"], s=na["s"], L=na["L"], angle=na["angle"], cx=round(cx, 3), cy=round(cy, 3),
+                 layer=self._electrode_layer())
+        trim = kw.pop("trim", na["trim"])
         p.update(kw)
         self.snapshot()
         a = E.make_array(**p)
         f = self.target_flake()
-        if f is not None:
+        if f is not None and trim:
             E.trim_to_flake(a, np.asarray(f["pts"], float))
         self.d["arrays"].append(a)
         self.sel = ("array", a["id"])
@@ -2262,7 +2316,7 @@ class FlakePage:
         self.cancel_mode()
 
     def _right_click(self, e, x, y):
-        """右鍵（沒有拖，拖 = 平移）：移到座標時 = 用選取的中心當基準點；選了東西 = 選單（移到座標、旋轉照片）。"""
+        """右鍵（沒有拖，拖 = 平移）：移到座標時 = 用選取的中心當基準點；選了東西 = 選單（移到座標、旋轉、複製成陣列）。"""
         if self.mode == "movebase":
             self.gs.pick_base(x, y, use_center=True)
             return
@@ -2295,7 +2349,7 @@ class FlakePage:
                       "Shift 加選）；右鍵 = 移到座標；Delete 刪除",
             "movebase": "移到座標：點基準點（左鍵；會吸附到頂點 / 中心）、右鍵 = 用選取的中心；Esc 取消",
             "movetarget": "移到座標：在小視窗打目標座標，或在畫布上點目標（會吸附）；Esc 取消",
-            "rotpivot": "旋轉照片：在小視窗打角度；在畫布上點 = 改旋轉的原點（會吸附到照片的角）；Esc 取消",
+            "rotpivot": "旋轉：在小視窗打角度（0.1°）；在畫布上點 = 改旋轉的原點（會吸附到頂點 / 照片的角）；Esc 取消",
             "boxfind": "框選找 flake：在照片上拖一個框（框裡的 flake 會自動描好）；Esc 取消",
             "mapmove": "移動 Raman 分布圖：按住拖曳；Esc 結束",
             "mapalign": "兩點對齊：先點分布圖上的特徵，再點照片上同一個特徵（兩組）；Esc 取消",
@@ -2329,9 +2383,9 @@ class FlakePage:
         if m == "movetarget":                     # 移到座標：目標點（填進小視窗）
             self.gs.pick_target(x, y)
             return
-        if m == "rotpivot":                       # 旋轉照片：原點
+        if m == "rotpivot":                       # 旋轉：原點
             dlg = self.gs.dlg
-            if isinstance(dlg, PhotoRotateDialog) and dlg.winfo_exists():
+            if isinstance(dlg, RotateDialog) and dlg.winfo_exists():
                 dlg.set_pivot(x, y)
             return
         if m in ("mapmove", "mapalign"):
@@ -2881,8 +2935,9 @@ class FlakePage:
                     continue
                 e = self.layers.find(s.layer, s.datatype) or {}
                 col = e.get("color", "#3b82f6")
-                cv.poly(s.pts, fill=lighten(col, 0.2) if (self.show["fill"]) else "", outline=T.mix_color("#000000", col, 0.35),
-                        width=1)
+                # v0.36：contact 和接出去的引線畫成實心（和匯出的封閉多邊形一樣）；「填色」關掉 = 只畫外框
+                cv.poly(s.pts, fill=lighten(col, 0.85) if self.show["fill"] else "",
+                        outline=T.mix_color("#000000", col, 0.55), width=1)
         # 對位點
         ph = self.photo()
         if ph is not None and (self.step == 1 or self.mode in ("pt", "pick_um")):
@@ -3094,6 +3149,10 @@ class FlakePage:
         rb.add(ttk.Button(rb, text="✂ 裁到 flake 邊緣", style=f"{KEY}.Ghost.TButton", command=self.trim_selected))
         rb.add(ttk.Button(rb, text="複製", style=f"{KEY}.Small.TButton", command=self.duplicate_selected))
         rb.add(ttk.Button(rb, text="刪除", style=f"{KEY}.Small.TButton", command=self.delete_selected))
+        rb.add(ttk.Button(rb, text="⟲ 旋轉…", style=f"{KEY}.Small.TButton", command=lambda: self.gs.start_rotate()))
+        rb.add(ttk.Button(rb, text="⊞ 複製成陣列…", style=f"{KEY}.Small.TButton", command=lambda: self.gs.start_array()))
+        if a["n"] > 1:
+            rb.add(ttk.Button(rb, text="拆成單條", style=f"{KEY}.Small.TButton", command=self.explode_selected))
         tk.Label(host, text="每條的長度（µm）", bg=T.CARD, fg=T.TEXT, font=T.font(9, "bold"), anchor="w").pack(fill="x", pady=(6, 0))
         ttk.Checkbutton(host, text="拉外端時全部一起調整", variable=self.together_var,
                         style=f"{KEY}.TCheckbutton").pack(anchor="w")
@@ -3159,6 +3218,31 @@ class FlakePage:
             vl.set(_f3(L))
         for vt, t in zip(v.get("tilts") or [], E.tilts(a)):
             vt.set(f"{t:g}")
+
+    def explode_selected(self):
+        """v0.36：選的 contact 陣列拆成每條一組（之後每一條都可以單獨拖、框選、移到座標、旋轉）；接好的引線跟著。"""
+        arrs = [a for a in self.selected_arrays() if a["n"] > 1]
+        if not arrs:
+            self.app.status("選一組 2 條以上的 contact 陣列", "warn")
+            return []
+        self.snapshot()
+        new_ids = []
+        for a in arrs:
+            parts = E.explode(a)
+            k = self.d["arrays"].index(a)
+            self.d["arrays"][k:k + 1] = [b for _, b in parts]
+            for i, b in parts:
+                old = P.lead_key(a["id"], i)
+                if old in self.d["leads"]:
+                    self.d["leads"][P.lead_key(b["id"], 0)] = self.d["leads"].pop(old)
+                new_ids.append(b["id"])
+        self.sel, self.multi = None, []
+        self.gs.items = [("array", i) for i in new_ids]
+        self.fill_props()
+        self.changed()
+        self.app.status(f"拆成 {len(new_ids)} 條：每一條都可以單獨拖、移到座標、旋轉（現在全部選著；先點空白處取消，"
+                        "再點一條 = 只選那條）", "ok")
+        return new_ids
 
     def rotate_selected(self, deg):
         """選的 contact 陣列整組轉 deg 度（繞各自的中心）。"""

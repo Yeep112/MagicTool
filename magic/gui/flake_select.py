@@ -92,7 +92,8 @@ class GroupSelect:
         self.ghost = None             # 移到座標的預覽：(dx, dy)
         self.rot_ghost = None         # 旋轉照片的預覽：(度, (x, y))
         self.base = None              # 移到座標的基準點
-        self.dlg = None               # 移到座標 / 旋轉照片的小視窗
+        self.dlg = None               # 移到座標 / 旋轉 / 複製成陣列的小視窗
+        self.array_ghost = None       # 複製成陣列的預覽：[(dx, dy)]
         self._moving = []
         self._shift = False
         self._click_photo = None      # 按下的地方是哪張照片（放開時沒拖 = 選它）
@@ -448,7 +449,7 @@ class GroupSelect:
         o = {"tpl": {}, "flake": {}, "free": {}, "arrays": [], "leads": {}, "photo": {}}
         for k, oid in items:
             if k == "tpl":
-                o["tpl"][oid] = list(moves.get(str(oid), [0.0, 0.0]))
+                o["tpl"][oid] = list(moves.get(str(oid), [0.0, 0.0]))       # [dx, dy] 或 [dx, dy, 轉幾度]
             elif k == "flake" and pg.flake(oid):
                 o["flake"][oid] = copy.deepcopy(pg.flake(oid)["pts"])
             elif k == "free" and self._free(oid):
@@ -475,9 +476,11 @@ class GroupSelect:
         pg = self.pg
         if o["tpl"]:
             moves = pg.d["template"].setdefault("moves", {})
-            for i, (mx, my) in o["tpl"].items():
-                v = [round(mx + dx, 3), round(my + dy, 3)]
-                if abs(v[0]) < 5e-4 and abs(v[1]) < 5e-4:
+            for i, mv in o["tpl"].items():
+                v = [round(mv[0] + dx, 3), round(mv[1] + dy, 3)]
+                if len(mv) > 2 and abs(float(mv[2])) > 1e-9:
+                    v.append(mv[2])                            # 轉過的角度留著
+                if abs(v[0]) < 5e-4 and abs(v[1]) < 5e-4 and len(v) == 2:
                     moves.pop(str(i), None)
                 else:
                     moves[str(i)] = v
@@ -529,19 +532,128 @@ class GroupSelect:
     def nudge(self, dx, dy):
         return self.move_by(dx, dy)
 
-    def rotate_photos(self, deg, pivot):
-        """選的照片繞 pivot 逆時針轉 deg 度（可以復原）。"""
-        items = [it for it in self.items if it[0] == "photo" and self.photo(it[1]) is not None]
+    def rotate_items(self, deg, pivot, items=None):
+        """選的東西（或 items）繞 pivot 逆時針轉 deg 度，可以復原：照片（對位跟著轉）、flake、多邊形、
+        contact（中心繞 pivot、角度加上去，接出去的引線一起轉）、範本形狀（記在 moves 的第三個數）。"""
+        pg = self.pg
+        cache = {}
+        items = [it for it in (self.items if items is None else items) if self.exists(it, cache)]
         if not items or abs(float(deg)) < 1e-9:
             return False
-        pg = self.pg
         pg.snapshot()
-        o = self.orig(items)
-        self.apply(o, 0.0, 0.0, T=P.rot_about(deg, pivot))
-        self._after_move(o)
+        R = P.rot_about(deg, pivot)
+        moves = pg.d["template"].setdefault("moves", {})
+        n_ph = n_tpl = 0
+        for k, oid in items:
+            if k == "photo":
+                P.transform_photo(self.photo(oid), R)
+                n_ph += 1
+            elif k == "flake":
+                f = pg.flake(oid)
+                f["pts"] = geom.snap(R(np.asarray(f["pts"], float))).tolist()
+            elif k == "free":
+                g = self._free(oid)
+                g["pts"] = geom.snap(R(np.asarray(g["pts"], float))).tolist()
+            elif k == "array":
+                a = pg.array(oid)
+                c = R(np.array([a["cx"], a["cy"]], float))
+                a["cx"], a["cy"] = round(float(c[0]), 4), round(float(c[1]), 4)
+                a["angle"] = round((float(a["angle"]) + float(deg)) % 360.0, 4)
+                for key, ld in pg.d["leads"].items():
+                    if key.rsplit(":", 1)[0] == oid and ld.get("pts"):
+                        ld["pts"] = [[round(float(q[0]), 3), round(float(q[1]), 3)]
+                                     for q in R(np.asarray(ld["pts"], float))]
+            elif k == "tpl" and pg.tpl is not None:
+                c0 = P.tpl_base_center(pg.d, pg.tpl, oid)
+                moves[str(oid)] = P.rotate_move(moves.get(str(oid)), c0, deg, pivot)
+                n_tpl += 1
+        if n_tpl:
+            pg._tpl_cache = None
+            pg._update_tips()
+        if n_ph:
+            pg._sync_photos()
+            pg._fill_points()
+            pg._fill_photos()
+        if any(k == "array" for k, _ in items):
+            pg._fill_array_fields()
         pg.changed()
         pg.fill_props()
         return True
+
+    def rotate_photos(self, deg, pivot):
+        """（舊名字）只轉選的照片。"""
+        return self.rotate_items(deg, pivot, [it for it in self.items if it[0] == "photo"])
+
+    # ------------------------------------------------------------------ 複製成陣列（比 KLayout 的 Make Array 好用）
+    def array_copies(self, n1, n2, p1, p2, deg):
+        """每一份的位移：[(dx, dy)]（不含原本那一份）。p1、p2 = 中心距（µm），deg = 第一個方向的角度。"""
+        t = math.radians(float(deg))
+        u = np.array([math.cos(t), math.sin(t)])
+        v = np.array([-math.sin(t), math.cos(t)])
+        return [tuple(i * p1 * u + j * p2 * v) for j in range(int(n2)) for i in range(int(n1)) if i or j]
+
+    def copy_polys(self, it, cache=None):
+        """複製成陣列時看的形狀：contact 只看 contact 本身（引線不複製），其他照原本的。"""
+        if it[0] == "array":
+            from ..layout import electrodes as E
+            a = self.pg.array(it[1])
+            return [(p, True) for p in E.contact_polys(a)] if a else []
+        return self.polys(it, cache)
+
+    def size_along(self, deg, items=None):
+        """選的東西沿著 deg 方向、和它垂直的方向各多寬（µm；間隔 = 中心距 − 寬度）。"""
+        t = math.radians(float(deg))
+        u = np.array([math.cos(t), math.sin(t)])
+        v = np.array([-math.sin(t), math.cos(t)])
+        cache = {}
+        src = self.copyable(self.items if items is None else items)
+        pts = [np.asarray(p, float) for it in src for p, _ in self.copy_polys(it, cache)]
+        if not pts:
+            return 0.0, 0.0
+        a = np.vstack(pts)
+        return float(np.ptp(a @ u)), float(np.ptp(a @ v))
+
+    def copyable(self, items=None):
+        cache = {}
+        return [it for it in (self.items if items is None else items) if it[0] in ("array", "free", "tpl")
+                and self.exists(it, cache)]
+
+    def make_copies(self, offsets, items=None):
+        """把選的 contact、多邊形、範本形狀（變成同一層的多邊形）複製到每個位移；新的也一起選起來。→ 新的幾個。"""
+        pg = self.pg
+        src = self.copyable(items)
+        if not src or not offsets:
+            return 0
+        if len(src) * len(offsets) > 5000:
+            pg.app.status(f"太多了（{len(src) * len(offsets)} 個 > 5000）：請少一點", "warn")
+            return 0
+        from ..layout import electrodes as E
+        pg.snapshot()
+        new = []
+        for dx, dy in offsets:
+            for k, oid in src:
+                if k == "array":
+                    a = copy.deepcopy(pg.array(oid))
+                    a["id"] = E.new_id("a")
+                    a["cx"], a["cy"] = round(a["cx"] + dx, 4), round(a["cy"] + dy, 4)
+                    pg.d["arrays"].append(a)
+                    new.append(("array", a["id"]))
+                else:
+                    if k == "free":
+                        g0 = self._free(oid)
+                        pts, ly = np.asarray(g0["pts"], float), list(g0.get("layer") or [11, 11, "LC"])
+                    else:
+                        sh = self.tpl_items()[oid][0]
+                        pts = np.asarray(sh.pts, float)
+                        ly = [int(sh.layer), int(sh.datatype), sh.name or ""]
+                    g = {"id": E.new_id("e"), "layer": ly, "pts": geom.snap(pts + (dx, dy)).tolist()}
+                    pg.d["free"].append(g)
+                    new.append(("free", g["id"]))
+        self.items = list(self.items) + new
+        pg.sel, pg.multi = None, []
+        pg.changed()
+        pg.fill_props()
+        return len(new)
 
     def delete(self):
         """刪選的 flake、多邊形、contact（範本的形狀、照片不能刪）。"""
@@ -690,6 +802,7 @@ class GroupSelect:
         d, self.dlg = self.dlg, None
         self.ghost = None
         self.rot_ghost = None
+        self.array_ghost = None
         self._moving = []
         try:
             if d is not None and d.winfo_exists():
@@ -720,8 +833,9 @@ class GroupSelect:
         m = tk.Menu(pg.canvas.cv, tearoff=False)
         m.add_command(label="⌖ 移到座標…（基準點 = 這裡）", command=lambda: self._menu_base(x, y, False))
         m.add_command(label="⌖ 移到座標…（基準點 = 選取的中心）", command=lambda: self._menu_base(x, y, True))
-        if self.photos_selected():
-            m.add_command(label="⟲ 旋轉照片…", command=self.start_rotate)
+        m.add_command(label="⟲ 旋轉…", command=self.start_rotate)
+        if self.copyable() or self.targets():
+            m.add_command(label="⊞ 複製成陣列…", command=self.start_array)
         m.add_separator()
         m.add_command(label="取消選取", command=lambda: (self.clear(), setattr(pg, "sel", None), pg.fill_props()))
         try:
@@ -743,31 +857,51 @@ class GroupSelect:
         return self.pick_base(x, y, use_center=center)
 
     # ------------------------------------------------------------------ 旋轉照片
+    def _take_single(self):
+        """頁面原本單選的 flake / 多邊形 / contact → 放進這一組（旋轉、複製成陣列都用這一組）。"""
+        if not self.items:
+            t = self.targets()
+            if t:
+                self.items = list(t)
+                self.pg.sel, self.pg.multi = None, []
+                self.pg.fill_props()
+        return self.items
+
     def start_rotate(self):
+        """「⟲ 旋轉…」：選的東西轉幾度（像 KLayout 的 Free rotation，但先預覽、可以選原點，精準到 0.1°）。"""
         pg = self.pg
-        if not self.photos_selected():
-            pg.app.status("先點一張照片選它（照片要顯示出來）", "warn")
+        if not self._take_single():
+            pg.app.status("先選東西（contact、多邊形、範本形狀、照片：點一下或框選）", "warn")
             return None
-        if not pg.show.get("photo", True):
+        if self.photos_selected() and not pg.show.get("photo", True):
             pg.show["photo"] = True
             pg.vis_vars["photo"].set(True)
             pg._sync_photos()
         if pg.mode != "select":
             pg.cancel_mode()
-        dlg = self.open_dialog(PhotoRotateDialog)
+        dlg = self.open_dialog(RotateDialog)
         pg.mode = "rotpivot"
         pg._update_mode_label()
         return dlg
 
-    def pivot_of(self, kind):
-        """旋轉的原點：ll = 第一張選的照片的左下角；center = 選的照片的中心。"""
-        phs = [oid for k, oid in self.items if k == "photo"]
-        if not phs:
+    def start_array(self):
+        """「⊞ 複製成陣列…」：幾列 × 幾行、間隔或中心距、方向（比 KLayout 的 Make Array 直覺：不用自己算向量）。"""
+        pg = self.pg
+        self._take_single()
+        if not self.copyable():
+            pg.app.status("先選 contact、自己畫的多邊形或範本形狀（照片、flake 不能複製成陣列）", "warn")
             return None
+        if pg.mode != "select":
+            pg.cancel_mode()
+        return self.open_dialog(ArrayDialog)
+
+    def pivot_of(self, kind):
+        """旋轉的原點：ll = 第一張選的照片的左下角；center = 選的東西的中心。"""
         if kind == "center":
-            b = self.bbox([("photo", p) for p in phs])
+            b = self.bbox()
             return None if b is None else ((b[0] + b[2]) / 2, (b[1] + b[3]) / 2)
-        fr = self.photo_frame(phs[0])
+        phs = [oid for k, oid in self.items if k == "photo"]
+        fr = self.photo_frame(phs[0]) if phs else None
         return None if fr is None else (float(fr[3][0]), float(fr[3][1]))
 
     def rotate_preview(self, deg, pivot):
@@ -813,14 +947,25 @@ class GroupSelect:
         if self.rot_ghost is not None:
             deg, pv = self.rot_ghost
             R = P.rot_about(deg, pv)
-            for k, oid in self.items:
-                if k == "photo":
-                    fr = self.photo_frame(oid)
+            for it in self.items:
+                for p, closed in self.polys(it, cache):
+                    if len(p):
+                        cv.poly(R(np.asarray(p, float)), outline=GHOST, width=2 if it[0] == "photo" else 1.5,
+                                dash=(5, 3), closed=closed and len(p) >= 3)
+                if it[0] == "photo":
+                    fr = self.photo_frame(it[1])
                     if fr is not None:
-                        cv.poly(R(fr), outline=GHOST, width=2, dash=(5, 3))
                         q = R(fr[3])
                         cv.handle(q[0], q[1], r=3, fill=GHOST, outline="#ffffff", shape="circle")
             cv.cross(pv[0], pv[1], r=8, color=GHOST, label="原點")
+        ag = getattr(self, "array_ghost", None)
+        if ag:
+            src = [p for it in self.copyable() for p, _ in self.copy_polys(it, cache)]
+            for k, (dx, dy) in enumerate(ag):
+                if k >= 400:                                  # 太多份：只畫前 400 份（套用還是全部）
+                    break
+                for p in src:
+                    cv.poly(np.asarray(p, float) + (dx, dy), outline=GHOST, width=1, dash=(4, 3))
         if self.base is not None and self.pg.mode == "movetarget":
             cv.cross(self.base[0], self.base[1], r=7, color=GHOST, label="基準點")
 
@@ -859,8 +1004,9 @@ class GroupSelect:
         r = WrapRow(host, bg=T.CARD, padx=4)
         r.pack(fill="x", pady=(4, 0))
         r.add(ttk.Button(r, text="⌖ 移到座標", style=f"{KEY}.Accent.TButton", command=self.start_move_to))
-        if phs:
-            r.add(ttk.Button(r, text="⟲ 旋轉照片…", style=f"{KEY}.Small.TButton", command=self.start_rotate))
+        r.add(ttk.Button(r, text="⟲ 旋轉…", style=f"{KEY}.Small.TButton", command=self.start_rotate))
+        if self.copyable():
+            r.add(ttk.Button(r, text="⊞ 複製成陣列…", style=f"{KEY}.Small.TButton", command=self.start_array))
         if n_adj:
             r.add(ttk.Button(r, text="↺ 照片回原位", style=f"{KEY}.Small.TButton", command=self.reset_photos))
         if n_mv:
@@ -1008,38 +1154,49 @@ class MoveToDialog(_Dialog):
         return self.gs.apply_move_to(*d)
 
 
-class PhotoRotateDialog(_Dialog):
-    """旋轉照片：原點（照片左下角 / 中心 / 在畫布上點）、角度（逆時針為正），預覽，問要不要套用。"""
-
-    PIVOTS = (("ll", "照片的左下角"), ("center", "照片的中心"), ("pick", "自己點（在畫布上點）"))
+class RotateDialog(_Dialog):
+    """旋轉（像 KLayout 的 Free rotation）：角度（逆時針為正，精準到 0.1°）、原點（選取的中心 / 照片左下角 / 在畫布上點），
+    畫布上先預覽，再「✓ 套用」或「套用，繼續轉」（同一個角度再轉一次）。"""
 
     def __init__(self, gs):
         super().__init__(gs.pg.app.root)
-        body = self._frame(gs, "旋轉照片", 420, 400)
+        body = self._frame(gs, "旋轉", 430, 440)
         a = T.accent(KEY)
+        cnt = {}
+        for k, _ in gs.items:
+            cnt[k] = cnt.get(k, 0) + 1
         phs = gs.photos_selected()
-        name = phs[0]["name"] if len(phs) == 1 else f"{len(phs)} 張照片"
-        fit_label(tk.Label(body, text=f"⟲ 旋轉「{name}」", bg=T.CARD, fg=a["text"], font=T.font(11, "bold"),
-                           anchor="w", justify="left"), 6).pack(fill="x")      # 照片檔名很長時換行
+        what = (f"「{phs[0]['name']}」" if len(phs) == 1 and len(gs.items) == 1 else
+                "、".join(f"{NAMES[k]} {n}" for k, n in cnt.items()))
+        fit_label(tk.Label(body, text=f"⟲ 旋轉 {what}", bg=T.CARD, fg=a["text"], font=T.font(11, "bold"),
+                           anchor="w", justify="left"), 6).pack(fill="x")
         self.ok_btn = self.btns.add(ttk.Button(self.btns, text="✓ 套用", style=f"{KEY}.Accent.TButton",
                                                command=self.apply))
+        self.again_btn = self.btns.add(ttk.Button(self.btns, text="套用，繼續轉", style=f"{KEY}.Small.TButton",
+                                                  command=self.apply_again))
         self.btns.add(ttk.Button(self.btns, text="取消", style=f"{KEY}.Ghost.TButton", command=self.cancel))
         self.vars = {}
         g = tk.Frame(body, bg=T.CARD)
         g.pack(fill="x", pady=(6, 0))
         tk.Label(g, text="角度", bg=T.CARD, fg=T.TEXT, font=T.font(10)).grid(row=0, column=0, sticky="w")
-        self.vars["deg"] = tk.StringVar(value="0")
-        self.deg_box = ttk.Spinbox(g, textvariable=self.vars["deg"], from_=-360, to=360, increment=0.1, width=9)
+        self.vars["deg"] = tk.StringVar(value="0.0")
+        self.deg_box = ttk.Spinbox(g, textvariable=self.vars["deg"], from_=-360, to=360, increment=0.1, width=9,
+                                   format="%.1f")
         self.deg_box.grid(row=0, column=1, sticky="we", padx=(8, 4))
-        tk.Label(g, text="°（逆時針為正）", bg=T.CARD, fg=T.MUTED, font=T.font(9)).grid(row=0, column=2, sticky="w")
+        tk.Label(g, text="°（逆時針為正，可以打到 0.1°）", bg=T.CARD, fg=T.MUTED, font=T.font(9)).grid(
+            row=0, column=2, sticky="w")
         g.columnconfigure(1, weight=1)
         qr = WrapRow(body, bg=T.CARD, padx=4)
         qr.pack(fill="x", pady=(4, 0))
-        for t, v in (("⟲ +90°", 90.0), ("⟳ −90°", -90.0), ("+1°", 1.0), ("−1°", -1.0)):
+        for t, v in (("⟲ +90°", 90.0), ("⟳ −90°", -90.0), ("+1°", 1.0), ("−1°", -1.0), ("+0.1°", 0.1), ("−0.1°", -0.1)):
             qr.add(ttk.Button(qr, text=t, style=f"{KEY}.Small.TButton", command=lambda v=v: self.add_deg(v)))
         tk.Label(body, text="原點", bg=T.CARD, fg=T.TEXT, font=T.font(10, "bold"), anchor="w").pack(fill="x", pady=(8, 0))
-        self.kind = tk.StringVar(value="ll")
-        for k, t in self.PIVOTS:
+        piv = [("center", "選取的中心")]
+        if phs:
+            piv.append(("ll", "照片的左下角"))
+        piv.append(("pick", "自己點（在畫布上點）"))
+        self.kind = tk.StringVar(value="ll" if phs and len(phs) == len(gs.items) else "center")
+        for k, t in piv:
             ttk.Radiobutton(body, text=t, value=k, variable=self.kind, style=f"{KEY}.TRadiobutton",
                             command=self._kind_changed).pack(anchor="w")
         pr = tk.Frame(body, bg=T.CARD)
@@ -1054,9 +1211,9 @@ class PhotoRotateDialog(_Dialog):
         self.info = fit_label(tk.Label(body, text="", bg=T.CARD, fg=T.TEXT, font=T.font(9), anchor="w",
                                        justify="left"), 6)
         self.info.pack(fill="x", pady=(6, 0))
-        fit_label(tk.Label(body, text="畫布上紫色虛線框 = 轉過去的樣子；在畫布上點一下 = 原點改成那裡（會吸附到照片的角）。"
-                                      "對位點的設計圖座標會跟著轉；Enter = 套用、Esc = 取消", bg=T.CARD, fg=T.FAINT,
-                           font=T.font(8), anchor="w", justify="left"), 6).pack(fill="x", pady=(2, 0))
+        fit_label(tk.Label(body, text="畫布上紫色虛線 = 轉過去的樣子；在畫布上點一下 = 原點改成那裡（會吸附到頂點 / 角）。"
+                                      "contact 接出去的引線一起轉、照片的對位點跟著轉；Enter = 套用、Esc = 取消",
+                           bg=T.CARD, fg=T.FAINT, font=T.font(8), anchor="w", justify="left"), 6).pack(fill="x", pady=(2, 0))
         self._kind_changed()
         for k in ("deg", "px", "py"):
             self.vars[k].trace_add("write", lambda *x: self.update_preview())
@@ -1069,12 +1226,12 @@ class PhotoRotateDialog(_Dialog):
             nv -= 360
         while nv < -360:
             nv += 360
-        self.vars["deg"].set(f"{nv:g}")
+        self.vars["deg"].set(f"{nv:.1f}" if abs(nv * 10 - round(nv * 10)) < 1e-6 else f"{nv:g}")
 
     def _kind_changed(self):
         k = self.kind.get()
         if k == "pick":
-            self.pg.app.status("在畫布上點旋轉的原點（會吸附到照片的角 / 頂點）", "info")
+            self.pg.app.status("在畫布上點旋轉的原點（會吸附到頂點 / 照片的角）", "info")
             return
         pv = self.gs.pivot_of(k)
         if pv is not None:
@@ -1101,26 +1258,145 @@ class PhotoRotateDialog(_Dialog):
         v = self.values()
         if v is None:
             self.info.configure(text="看不懂這些數字：角度（°）、原點 x, y（µm）都要是數字", fg=T.WARNING)
-            self.ok_btn.state(["disabled"])
+            for b in (self.ok_btn, self.again_btn):
+                b.state(["disabled"])
             self.gs.rotate_preview(None, None)
             return None
         deg, pv = v
-        n = len(self.gs.photos_selected())
-        self.info.configure(text=f"要把{'照片' if n == 1 else f' {n} 張照片'}繞 ({pv[0]:,.3f}, {pv[1]:,.3f}) "
+        n = len(self.gs.items)
+        self.info.configure(text=f"要把選的 {n} 個繞 ({pv[0]:,.3f}, {pv[1]:,.3f}) "
                                  f"{'逆' if deg >= 0 else '順'}時針轉 {abs(deg):g}° 嗎？\n按「✓ 套用」（可以 Ctrl+Z 復原）",
                             fg=T.TEXT)
-        self.ok_btn.state(["!disabled"] if abs(deg) > 1e-9 else ["disabled"])
+        for b in (self.ok_btn, self.again_btn):
+            b.state(["!disabled"] if abs(deg) > 1e-9 else ["disabled"])
         self.gs.rotate_preview(deg, pv)
         return v
 
-    def apply(self):
+    def _do(self):
         v = self.values()
         if v is None or abs(v[0]) < 1e-9:
-            return False
+            return None
         deg, pv = v
-        n = len(self.gs.photos_selected())
-        ok = self.gs.rotate_photos(deg, pv)
-        self.gs.close_dialog()
+        n = len(self.gs.items)
+        ok = self.gs.rotate_items(deg, pv)
         if ok:
-            self.pg.app.status(f"{n} 張照片繞 ({pv[0]:,.3f}, {pv[1]:,.3f}) 轉了 {deg:+g}°（Ctrl+Z 復原）", "ok")
+            self.pg.app.status(f"{n} 個繞 ({pv[0]:,.3f}, {pv[1]:,.3f}) 轉了 {deg:+g}°（Ctrl+Z 復原）", "ok")
         return ok
+
+    def apply(self):
+        ok = self._do()
+        if ok is None:
+            return False
+        self.gs.close_dialog()
+        return ok
+
+    def apply_again(self):
+        """套用，視窗不關：再按一次 = 同一個角度再轉一次（像 KLayout 的 Apply）。原點是選取的中心時跟著更新。"""
+        ok = self._do()
+        if ok and self.kind.get() in ("center", "ll"):
+            self._kind_changed()
+        self.update_preview()
+        return bool(ok)
+
+
+PhotoRotateDialog = RotateDialog                  # 舊名字
+
+
+class ArrayDialog(_Dialog):
+    """複製成陣列：幾列 × 幾行、間隔（邊到邊）或中心距、方向角度；畫布上虛線預覽，套用後新的也選著（可以一起拖）。
+    KLayout 的 Make Array 要自己算「column vector / row vector」（x, y），這裡直接打間隔和方向就好。"""
+
+    def __init__(self, gs):
+        super().__init__(gs.pg.app.root)
+        body = self._frame(gs, "複製成陣列", 440, 470)
+        a = T.accent(KEY)
+        src = gs.copyable()
+        st = gs.pg.st.get("copy_array") or {}
+        fit_label(tk.Label(body, text=f"⊞ 把選的 {len(src)} 個複製成陣列", bg=T.CARD, fg=a["text"],
+                           font=T.font(11, "bold"), anchor="w", justify="left"), 6).pack(fill="x")
+        self.ok_btn = self.btns.add(ttk.Button(self.btns, text="✓ 套用", style=f"{KEY}.Accent.TButton",
+                                               command=self.apply))
+        self.btns.add(ttk.Button(self.btns, text="取消", style=f"{KEY}.Ghost.TButton", command=self.cancel))
+        self.vars = {}
+        g = tk.Frame(body, bg=T.CARD)
+        g.pack(fill="x", pady=(6, 0))
+        rows = (("n1", "沿方向幾個", str(st.get("n1", 4)), "個"), ("s1", "間隔", f"{st.get('s1', 2.0):g}", "µm"),
+                ("n2", "垂直方向幾排", str(st.get("n2", 1)), "排"), ("s2", "排的間隔", f"{st.get('s2', 2.0):g}", "µm"),
+                ("deg", "方向", f"{st.get('deg', 0.0):.1f}", "°（0 = 往右，逆時針為正）"))
+        for r, (k, lab, val, unit) in enumerate(rows):
+            tk.Label(g, text=lab, bg=T.CARD, fg=T.TEXT, font=T.font(10)).grid(row=r, column=0, sticky="w", pady=2)
+            self.vars[k] = tk.StringVar(value=val)
+            if k in ("n1", "n2"):
+                w = ttk.Spinbox(g, textvariable=self.vars[k], from_=1, to=200, increment=1, width=7)
+            elif k == "deg":
+                w = ttk.Spinbox(g, textvariable=self.vars[k], from_=-360, to=360, increment=0.1, width=7, format="%.1f")
+            else:
+                w = ttk.Entry(g, textvariable=self.vars[k], width=9)
+            w.grid(row=r, column=1, sticky="we", padx=(8, 4))
+            fit_label(tk.Label(g, text=unit, bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w", justify="left"), 4).grid(
+                row=r, column=2, sticky="we")
+        g.columnconfigure(2, weight=1)
+        self.mode = tk.StringVar(value=st.get("mode", "gap"))
+        mr = WrapRow(body, bg=T.CARD, padx=4)
+        mr.pack(fill="x", pady=(4, 0))
+        mr.add(tk.Label(mr, text="間隔是", bg=T.CARD, fg=T.TEXT, font=T.font(9)))
+        for val, t in (("gap", "邊到邊（空出來的寬度）"), ("pitch", "中心到中心")):
+            mr.add(ttk.Radiobutton(mr, text=t, value=val, variable=self.mode, style=f"{KEY}.TRadiobutton",
+                                   command=self.update_preview))
+        self.info = fit_label(tk.Label(body, text="", bg=T.CARD, fg=T.TEXT, font=T.font(9), anchor="w",
+                                       justify="left"), 6)
+        self.info.pack(fill="x", pady=(6, 0))
+        fit_label(tk.Label(body, text="原本那一個是第一個；畫布上紫色虛線是複製出來的位置。contact 複製成新的一組（引線不複製，"
+                                      "之後再按建議路線），範本形狀複製成同一層的多邊形。套用後新的也一起選著，可以一起拖、移到座標。",
+                           bg=T.CARD, fg=T.FAINT, font=T.font(8), anchor="w", justify="left"), 6).pack(fill="x", pady=(2, 0))
+        for k in self.vars:
+            self.vars[k].trace_add("write", lambda *x: self.update_preview())
+        self.update_preview()
+
+    def values(self):
+        n1, n2, s1, s2, deg = (self._num(k) for k in ("n1", "n2", "s1", "s2", "deg"))
+        if None in (n1, n2, s1, s2, deg) or n1 < 1 or n2 < 1 or n1 != int(n1) or n2 != int(n2):
+            return None
+        w1, w2 = self.gs.size_along(deg)
+        gap = self.mode.get() == "gap"
+        p1 = s1 + w1 if gap else s1
+        p2 = s2 + w2 if gap else s2
+        return int(n1), int(n2), p1, p2, deg
+
+    def offsets(self):
+        v = self.values()
+        return None if v is None else self.gs.array_copies(*v)
+
+    def update_preview(self):
+        v = self.values()
+        if v is None:
+            self.info.configure(text="看不懂這些數字：個數要是 1 以上的整數，間隔、方向要是數字", fg=T.WARNING)
+            self.ok_btn.state(["disabled"])
+            self.gs.array_ghost = None
+            self.pg.canvas.redraw_soon(10)
+            return None
+        n1, n2, p1, p2, deg = v
+        offs = self.gs.array_copies(*v)
+        n = len(offs) * len(self.gs.copyable())
+        self.info.configure(text=f"{n1} × {n2} = {n1 * n2} 份（多 {len(offs)} 份、共新增 {n} 個）；"
+                                 f"中心距 {p1:,.3f} / {p2:,.3f} µm\n要複製嗎？按「✓ 套用」（可以 Ctrl+Z 復原）",
+                            fg=T.TEXT if n <= 5000 else T.WARNING)
+        self.ok_btn.state(["!disabled"] if 0 < n <= 5000 else ["disabled"])
+        self.gs.array_ghost = offs
+        self.pg.canvas.redraw_soon(10)
+        return v
+
+    def apply(self):
+        offs = self.offsets()
+        if not offs:
+            return False
+        try:
+            self.pg.st["copy_array"] = {"n1": int(self._num("n1")), "n2": int(self._num("n2")), "s1": self._num("s1"),
+                                        "s2": self._num("s2"), "deg": self._num("deg"), "mode": self.mode.get()}
+        except (TypeError, ValueError):
+            pass
+        n = self.gs.make_copies(offs)
+        self.gs.close_dialog()
+        if n:
+            self.pg.app.status(f"複製了 {n} 個（新的也選著，可以一起拖；Ctrl+Z 復原）", "ok")
+        return bool(n)

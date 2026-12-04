@@ -201,11 +201,40 @@ def placed_template(d, tpl):
         if (s.layer, s.datatype) not in keys:
             continue
         mv = moves.get(str(i))
-        o = off + np.asarray(mv, float) if mv else off
-        out.append(s.copy(pts=geom.snap(s.pts + o), tag="template", meta=dict(s.meta, tpl_i=i)))
+        pts = s.pts + off
+        if mv:                                       # [dx, dy] 或 [dx, dy, 轉幾度]（繞這個形狀原本的中心）
+            if len(mv) > 2 and mv[2]:
+                pts = geom.rotate(pts, float(mv[2]), center=shape_center(pts, s.closed))
+            pts = pts + np.asarray(mv[:2], float)
+        out.append(s.copy(pts=geom.snap(pts), tag="template", meta=dict(s.meta, tpl_i=i)))
     if d["template"].get("include_field", True) and tpl.field is not None:
         out.append(Shape(0, 0, geom.snap(tpl.field + off), "0", tag="field"))
     return out
+
+
+def shape_center(pts, closed=True):
+    """形狀的中心（封閉：面積中心；線或面積是 0：點的平均）。"""
+    p = np.asarray(pts, float).reshape(-1, 2)
+    if closed and len(p) >= 3 and abs(geom.area(p)) > 1e-12:
+        return tuple(float(v) for v in geom.centroid(p))
+    return tuple(float(v) for v in p.mean(axis=0)) if len(p) else (0.0, 0.0)
+
+
+def tpl_base_center(d, tpl, i):
+    """第 i 個範本形狀「沒有移過」時放在設計圖上的中心。"""
+    s = tpl.shapes[i]
+    return shape_center(s.pts + template_offset(d, tpl), s.closed)
+
+
+def rotate_move(mv, c0, deg, pivot):
+    """範本形狀原本的位移 mv（[dx, dy(, 度)]）、原本的中心 c0，再繞 pivot 轉 deg 度 → 新的 [dx, dy, 度]。"""
+    mv = list(mv or [0.0, 0.0])
+    th = float(mv[2]) if len(mv) > 2 else 0.0
+    c = np.asarray(c0, float) + np.asarray(mv[:2], float)
+    c1 = rot_about(deg, pivot)(c)
+    d = c1 - np.asarray(c0, float)
+    t = (th + float(deg) + 180.0) % 360.0 - 180.0
+    return [round(float(d[0]), 4), round(float(d[1]), 4), round(t, 4)]
 
 
 def placed_tips(d, tpl):

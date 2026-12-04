@@ -182,6 +182,26 @@ def trim_to_flake(a, flake_pts, overhang=None, which=None):
     return n_ok
 
 
+def explode(a):
+    """v0.36：把一組 contact 拆成每條一組（n = 1）：位置、寬、長、方向（含自己轉的角度）都一樣，之後可以各自移動、旋轉。
+    → [(第幾條, 新的陣列)]"""
+    p, _ = axes(a)
+    c = np.array([a["cx"], a["cy"]], float)
+    W, L, O, T = widths(a), lengths(a), offsets(a), tilts(a)
+    names = a.get("names") or []
+    out = []
+    for i in range(a["n"]):
+        base = c + p * O[i]
+        b = make_array(n=1, w=W[i], s=float(a["s"]), L=L[i], angle=round((float(a["angle"]) + T[i]) % 360.0, 4),
+                       cx=round(float(base[0]), 4), cy=round(float(base[1]), 4), layer=tuple(a.get("layer") or (11, 11, "LC")),
+                       anchor=a.get("anchor", "inner"), overhang=float(a.get("overhang", 1.0)),
+                       group=a.get("group") or a["id"])
+        if i < len(names) and names[i]:
+            b["names"] = [names[i]]
+        out.append((i, b))
+    return out
+
+
 def array_bbox(a):
     return geom.bbox_union([geom.bbox(p) for p in contact_polys(a)])
 

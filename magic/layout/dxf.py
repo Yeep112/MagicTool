@@ -170,7 +170,8 @@ def _polys(ents):
         if e.kind == "POLYLINE":
             layer = _s(e.codes, 8, "0")
             closed = bool(int(_f(e.codes, 70)) & 1)
-            pts, bul = [], []
+            w0, w1 = _f(e.codes, 40), _f(e.codes, 41)          # 預設的起點 / 終點寬度
+            pts, bul, wid = [], [], []
             j = i + 1
             while j < len(ents) and ents[j].kind == "VERTEX":
                 v = ents[j]
@@ -178,25 +179,38 @@ def _polys(ents):
                 if not (flags & 128 and not flags & 64):      # 跳過 polyface 的面定義
                     pts.append((_f(v.codes, 10), _f(v.codes, 20)))
                     bul.append(_f(v.codes, 42))
+                    has = any(c in (40, 41) for c, _ in v.codes)
+                    wid.append(max(_f(v.codes, 40, w0), _f(v.codes, 41, w1)) if has else max(w0, w1))
                 j += 1
             if j < len(ents) and ents[j].kind == "SEQEND":
                 j += 1
-            out.append((layer, _with_bulges(pts, bul, closed), closed))
+            out.append(_wide(layer, _with_bulges(pts, bul, closed), closed, wid if not any(bul) else None))
             i = j
             continue
         if e.kind == "LWPOLYLINE":
             layer = _s(e.codes, 8, "0")
             closed = bool(int(_f(e.codes, 70)) & 1)
-            pts, bul = [], []
+            const = _f(e.codes, 43)                             # 固定寬度
+            pts, bul, wid = [], [], []
             for c, v in e.codes:
                 if c == 10:
                     pts.append([float(v), 0.0])
                     bul.append(0.0)
+                    wid.append(const)
                 elif c == 20 and pts:
                     pts[-1][1] = float(v)
                 elif c == 42 and pts:
                     bul[-1] = float(v)
-            out.append((layer, _with_bulges([tuple(p) for p in pts], bul, closed), closed))
+                elif c in (40, 41) and pts:
+                    try:
+                        wid[-1] = max(wid[-1], float(v))
+                    except ValueError:
+                        pass
+            out.append(_wide(layer, _with_bulges([tuple(p) for p in pts], bul, closed), closed,
+                             wid if not any(bul) else None))
+        elif e.kind == "LINE":
+            layer = _s(e.codes, 8, "0")
+            out.append((layer, [(_f(e.codes, 10), _f(e.codes, 20)), (_f(e.codes, 11), _f(e.codes, 21))], None))
         elif e.kind in ("SOLID", "3DFACE", "TRACE"):
             layer = _s(e.codes, 8, "0")
             p = [(_f(e.codes, 10 + k), _f(e.codes, 20 + k)) for k in range(4)]
@@ -207,6 +221,53 @@ def _polys(ents):
             inserts.append(e)
         i += 1
     return out, inserts
+
+
+def _wide(layer, pts, closed, wid):
+    """v0.36：有寬度的線（AutoCAD 的粗線、KLayout 的 path）→ 填滿的封閉多邊形；頭尾接在一起的線 → 封閉。"""
+    p = list(pts)
+    if not closed and len(p) >= 4 and math.hypot(p[0][0] - p[-1][0], p[0][1] - p[-1][1]) < 1e-9:
+        p, closed = p[:-1], True
+        if wid:
+            wid = wid[:-1]
+    if wid and not closed and len(p) >= 2 and max(wid) > 0:
+        w = [x if x > 0 else max(wid) for x in wid]
+        return layer, [tuple(q) for q in geom.offset_polyline(p, w)], True
+    return layer, p, closed
+
+
+def _chain_lines(lines, tol=1e-6):
+    """一段一段的 LINE（同一個圖層）接起來：接回起點的 → 封閉多邊形，其他 → 折線。"""
+    def key(q):
+        return (round(q[0] / tol), round(q[1] / tol))
+    by = {}
+    for k, (a, b) in enumerate(lines):
+        by.setdefault(key(a), []).append(k)
+        by.setdefault(key(b), []).append(k)
+    used = [False] * len(lines)
+    out = []
+    for k0 in range(len(lines)):
+        if used[k0]:
+            continue
+        used[k0] = True
+        a, b = lines[k0]
+        path = [a, b]
+        for end in (1, 0):                                  # 往兩頭接
+            while True:
+                tip = path[-1] if end else path[0]
+                nxt = next((k for k in by.get(key(tip), []) if not used[k]), None)
+                if nxt is None:
+                    break
+                used[nxt] = True
+                p0, p1 = lines[nxt]
+                q = p1 if key(p0) == key(tip) else p0
+                if end:
+                    path.append(q)
+                else:
+                    path.insert(0, q)
+        closed = len(path) >= 4 and key(path[0]) == key(path[-1])
+        out.append((path[:-1] if closed else path, closed))
+    return out
 
 
 def _with_bulges(pts, bul, closed):
@@ -223,6 +284,16 @@ def _with_bulges(pts, bul, closed):
 
 def _flatten(ents, blocks, depth=0, xf=None):
     polys, inserts = _polys(ents)
+    lines = {}
+    rest = []
+    for layer, pts, closed in polys:
+        if closed is None:                                  # LINE：同一層的接起來
+            lines.setdefault(layer, []).append(pts)
+        else:
+            rest.append((layer, pts, closed))
+    for layer, segs in lines.items():
+        rest += [(layer, pts, closed) for pts, closed in _chain_lines(segs)]
+    polys = rest
     out = []
     for layer, pts, closed in polys:
         a = np.asarray(pts, float).reshape(-1, 2)
