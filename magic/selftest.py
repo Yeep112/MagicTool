@@ -7187,6 +7187,7 @@ def _gui_v0360_flake(app, root, pump, pg, sc, tmp):
     pg._fill_layer_tree()
     assert pg.set_layer_filter([(1, 1)]) == ["1/1"], "圖層表要可以選"
     assert gs.layer_filter() == {(1, 1)} and "1/1" in pg.layer_filter_lab.cget("text")
+    assert pg.layer_filter_row.winfo_manager(), "有選圖層時要出現「框選只選…／全部圖層」那一列"
     drag((box[0], box[1]), (box[2], box[3]))
     assert len(gs.items) == 4
     other = next((i for i in pg.layer_tree.get_children() if i != "1/1"), None)
@@ -7196,6 +7197,7 @@ def _gui_v0360_flake(app, root, pump, pg, sc, tmp):
         assert not gs.items, f"只選 {other} 時不能框到 1/1 的 marker：{gs.items}"
     pg.clear_layer_filter()
     assert gs.layer_filter() is None and "全部圖層" in pg.layer_filter_lab.cget("text")
+    assert not pg.layer_filter_row.winfo_manager(), "沒有選圖層時那一列要收起來（小視窗的高度留給照片清單）"
     drag((box[0], box[1]), (box[2], box[3]))
     assert len(gs.items) == 4
     # ---- 整組拖曳 +5 µm：範本形狀移過的記在 moves；復原

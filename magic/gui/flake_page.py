@@ -694,14 +694,16 @@ class FlakePage:
             self.layer_tree.column(c, width=T.px(w), anchor="w", stretch=c == "name")
         self.layer_tree.pack(fill="x")
         self.layer_tree.bind("<<TreeviewSelect>>", lambda e: self._layer_filter_changed())
-        # v0.36：選起來的圖層 = 框選、點範本只選這幾層（Ctrl / Shift 多選；都不選 = 全部）
-        lb = WrapRow(p, bg=T.CARD, padx=4)
-        lb.pack(fill="x", pady=(4, 0))
-        lb.add(ttk.Button(lb, text="▤ 編輯圖層表…", style=f"{KEY}.Small.TButton", command=self.open_layers))
-        lb.add(ttk.Button(lb, text="全部圖層", style=f"{KEY}.Small.TButton", command=self.clear_layer_filter))
-        self.layer_filter_lab = fit_label(tk.Label(p, text="", bg=T.CARD, fg=T.FAINT, font=T.font(8), anchor="w",
-                                                   justify="left"), 4)
-        self.layer_filter_lab.pack(fill="x")
+        lb = ttk.Button(p, text="▤ 編輯圖層表…", style=f"{KEY}.Small.TButton", command=self.open_layers)
+        lb.pack(anchor="w", pady=(4, 0))
+        self._layer_btn = lb
+        # v0.36：在圖層表點選圖層 = 框選、點範本只選這幾層（Ctrl / Shift 多選）；有選才出現這一列（不佔小視窗的高度）
+        self.layer_filter_row = tk.Frame(p, bg=T.CARD)
+        ttk.Button(self.layer_filter_row, text="全部圖層", style=f"{KEY}.Small.TButton",
+                   command=self.clear_layer_filter).pack(side="right")
+        self.layer_filter_lab = fit_label(tk.Label(self.layer_filter_row, text="", bg=T.CARD, fg=self.a["text"],
+                                                   font=T.font(8), anchor="w", justify="left"), 4)
+        self.layer_filter_lab.pack(side="left", fill="x", expand=True)
         # v0.25：照片圖層（依倍率排；👁 點一下顯示 / 隱藏、雙擊 = 選這張）
         row3, _ = section_title(p, "照片（高倍率在上）", "▦", a["main"])
         row3.pack(fill="x")
@@ -716,7 +718,7 @@ class FlakePage:
         self.photo_tree.bind("<ButtonRelease-1>", self._photo_tree_click)
         self.photo_tree.bind("<Double-1>", self._photo_tree_double)
         # 圖層表、按鈕先排在最下面：視窗矮的時候縮的是上面可以捲動的屬性欄，按鈕不會被擠掉
-        for w in (lb, self.layer_filter_lab, lf, row2, pf, row3):
+        for w in (lb, lf, row2, pf, row3):
             w.pack_configure(side="bottom", before=self.prop_host)
         self._layer_filter_changed()
         self.fill_props()
@@ -1820,10 +1822,17 @@ class FlakePage:
         if lab is None:
             return
         flt = self.gs.layer_filter()
-        txt = ("框選、點範本只選：" + "、".join(f"{a}/{b}" for a, b in sorted(flt)) if flt else
-               "框選、點範本：全部圖層（在上面點圖層 = 只選那幾層；Ctrl / Shift 多選）")
+        txt = ("框選只選：" + "、".join(f"{a}/{b}" for a, b in sorted(flt)) if flt else "框選：全部圖層")
         if str(lab.cget("text")) != txt:
-            lab.configure(text=txt, fg=self.a["text"] if flt else T.FAINT)
+            lab.configure(text=txt)
+        row = self.layer_filter_row
+        try:
+            if flt and not row.winfo_manager():
+                row.pack(side="bottom", fill="x", after=self._layer_btn)
+            elif not flt and row.winfo_manager():
+                row.pack_forget()
+        except tk.TclError:
+            pass
 
     def clear_layer_filter(self):
         t = self.layer_tree
