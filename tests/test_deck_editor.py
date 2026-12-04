@@ -209,3 +209,116 @@ def test_edit_in_browser(deck_path, tmp_path):
         b.close()
         p.stop()
     assert not errs, errs
+
+
+def test_snap_guides_and_align(deck_path):
+    """v0.26：拖曳 / 拉大小吸附（別的東西的邊、一樣的間距、同寬）、對齊與等距、格線（G）。"""
+    path, n = deck_path
+    p, b = _browser()
+    errs = []
+    try:
+        ctx = b.new_context(viewport={"width": 1280, "height": 720})
+        pg = ctx.new_page()
+        pg.on("pageerror", lambda e: errs.append(str(e)))
+        pg.goto("file://" + path)
+        pg.wait_for_timeout(300)
+        pg.evaluate("localStorage.clear()")
+        pg.reload()
+        pg.wait_for_timeout(300)
+        pg.keyboard.press("e")
+        pg.click("[data-act=newSlide]")                     # 空白的一頁：只有我們放的東西
+        pg.evaluate("""(() => {
+            const sl = deck.slides[deck.cur];
+            Array.from(sl.querySelectorAll(':scope > .el')).forEach(e => e.remove());
+            const mk = (id, x, y, w, h) => { const d = document.createElement('div'); d.className = 'el box'; d.id = id;
+              d.setAttribute('style', `left:${x}px;top:${y}px;width:${w}px;height:${h}px;background:#ccd`); sl.appendChild(d); return d; };
+            mk('bA', 200, 300, 200, 120); mk('bB', 900, 640, 200, 120); mk('bC', 1400, 300, 200, 120);
+            deckEditor.select([]); })()""")
+        assert pg.evaluate("document.getElementById('edBar').offsetHeight") < 60, "1280 寬工具列要一行放得下（加了 ▦ 對齊）"
+
+        def scr(x, y):
+            return pg.evaluate(f"[deck.ox + {x} * deck.f, deck.oy + {y} * deck.f]")
+
+        def g(i):
+            return pg.evaluate(f"(() => {{ const s = document.getElementById('{i}').style; return [parseFloat(s.left), parseFloat(s.top),"
+                               f" parseFloat(s.width), parseFloat(s.height)]; }})()")
+
+        def drag(i, dx, dy, alt=False, check=None):
+            x0, y0, w, h = g(i)
+            sx, sy = scr(x0 + w / 2, y0 + h / 2)
+            f = pg.evaluate("deck.f")
+            pg.mouse.move(sx, sy)
+            if alt:
+                pg.keyboard.down("Alt")
+            pg.mouse.down()
+            pg.mouse.move(sx + dx * f, sy + dy * f, steps=8)
+            seen = check() if check else None
+            pg.mouse.up()
+            if alt:
+                pg.keyboard.up("Alt")
+            return seen
+        # 1) B 拖到 A 的上緣附近（差 4 px）：吸附到 300，出現粉紅對齊線
+        seen = drag("bB", 0, 300 - 640 + 4, check=lambda: pg.evaluate("document.querySelectorAll('.ed-guide').length"))
+        assert g("bB")[1] == pytest.approx(300, abs=0.2) and seen >= 1
+        assert pg.evaluate("document.querySelectorAll('.ed-guide,.ed-gap,.ed-tag').length") == 0, "放開後對齊線要消失"
+        # 2) 按住 Alt：不吸附
+        drag("bB", 0, 10, alt=True)                          # 10 px 本來會吸回 300（門檻 7 個螢幕 pixel）
+        assert g("bB")[1] == pytest.approx(310, abs=1.2)
+        drag("bB", 0, -9)
+        assert g("bB")[1] == pytest.approx(300, abs=0.2)
+        # 3) 一樣的間距：A(200–400)、C(1400–1600) 中間 → B 放在 (400+1400-200)/2 = 800，標間距 400
+        x0 = g("bB")[0]
+        seen = drag("bB", 800 - x0 + 5, 0, check=lambda: pg.evaluate("Array.from(document.querySelectorAll('.ed-tag')).map(t => t.textContent)"))
+        assert g("bB")[0] == pytest.approx(800, abs=0.2), g("bB")
+        assert seen and seen.count("400") >= 2, seen
+        # 4) 拉右邊的把手：寬度和 A 一樣時吸附、標「同寬」（離其他邊很遠的地方）
+        pg.evaluate("deckEditor.select([document.getElementById('bB')]); document.getElementById('bB').style.top = '700px'; deckEditor.select([document.getElementById('bB')])")
+        pg.evaluate("document.getElementById('bB').style.width = '150px'; deckEditor.select([document.getElementById('bB')])")
+        hx, hy = pg.evaluate("(() => { const r = document.querySelector('.ed-h[data-h=e]').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()")
+        f = pg.evaluate("deck.f")
+        pg.mouse.move(hx, hy)
+        pg.mouse.down()
+        pg.mouse.move(hx + 47 * f, hy, steps=6)
+        tags = pg.evaluate("Array.from(document.querySelectorAll('.ed-tag')).map(t => t.textContent)")
+        pg.mouse.up()
+        assert g("bB")[2] == pytest.approx(200, abs=0.2) and "同寬" in tags, (g("bB"), tags)
+        # 5) 對齊：選 A、B → 靠左；選一個 → 對齊頁面（左右置中）
+        pg.evaluate("deckEditor.select([document.getElementById('bA'), document.getElementById('bB')])")
+        pg.click("[data-act=layout]")
+        assert pg.evaluate("document.getElementById('edLay').classList.contains('open')")
+        assert pg.evaluate("document.querySelector('[data-act=disH]').disabled"), "等距要三個以上"
+        pg.click("[data-act=layL]")
+        assert g("bA")[0] == g("bB")[0] == pytest.approx(200)
+        assert pg.evaluate("document.getElementById('edLay').classList.contains('open')"), "對齊的小視窗可以連按"
+        pg.evaluate("deckEditor.select([document.getElementById('bC')])")
+        pg.click("[data-act=layHC]")
+        assert g("bC")[0] == pytest.approx(860)
+        # 6) 等距：三個左右排好
+        pg.evaluate("""(() => { const s = (i, x, y) => { const e = document.getElementById(i); e.style.left = x + 'px'; e.style.top = y + 'px'; };
+            s('bA', 100, 500); s('bB', 420, 500); s('bC', 1500, 500);
+            deckEditor.select(['bA', 'bB', 'bC'].map(i => document.getElementById(i))); })()""")
+        pg.click("[data-act=disH]")
+        xa, xb, xc = g("bA")[0], g("bB")[0], g("bC")[0]
+        assert (xb - (xa + 200)) == pytest.approx(xc - (xb + 200), abs=0.2)
+        pg.keyboard.press("Escape")                         # 關小視窗
+        assert not pg.evaluate("document.getElementById('edLay').classList.contains('open')")
+        # 7) 格線：G 開 / 關、記住；對齊格線時移動到格線上
+        pg.keyboard.press("Escape")
+        pg.keyboard.press("g")
+        assert pg.evaluate("deckEditor.prefs.grid") == 40
+        assert pg.evaluate("getComputedStyle(document.querySelector('.ed-grid')).display") == "block"
+        assert json.loads(pg.evaluate("localStorage.getItem('magic-deck2:prefs')"))["grid"] == 40
+        pg.evaluate("deckEditor.select([])")
+        pg.evaluate("(() => { const e = document.getElementById('bB'); e.style.left = '1013px'; e.style.top = '853px'; })()")
+        drag("bB", 31, 11)
+        x, y = g("bB")[:2]
+        assert x % 40 == pytest.approx(0, abs=0.2) and y % 40 == pytest.approx(0, abs=0.2), (x, y)
+        pg.keyboard.press("g")
+        assert pg.evaluate("deckEditor.prefs.grid") == 0
+        assert pg.evaluate("getComputedStyle(document.querySelector('.ed-grid')).display") == "none"
+        # 格線不會存進檔案
+        assert "ed-grid" not in pg.evaluate("deckEditor.serialize()")
+    finally:
+        b.close()
+        p.stop()
+    assert not errs, errs

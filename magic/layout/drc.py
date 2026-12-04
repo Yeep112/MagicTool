@@ -54,7 +54,11 @@ def check(d, tpl=None, min_width=0.3, min_space=0.3):
                 out.append(dict(level="error", kind="間距", at=_between(shapes[i].pts, shapes[j].pts),
                                 text=f"{names[id(shapes[i])]} 和 {names[id(shapes[j])]} 只差 {dist:.3f} µm < 最小間距 {min_space:g} µm"))
     # 外面的 flake
-    others = [f for f in d.get("flakes", []) if f.get("role") == "other"]
+    from . import obstacles as OB                       # v0.26：不用避開的（太小、太遠）不警告
+    tgt = next((f for f in d.get("flakes", []) if f.get("role") == "target"), None)
+    tpts = None if tgt is None else np.asarray(tgt["pts"], float)
+    others = [f for f in d.get("flakes", []) if f.get("role") == "other"
+              and OB.grade(f, tpts, d.get("avoid"))["level"] != "ignore"]
     for f in others:
         fb = geom.bbox(f["pts"])
         for s, b in zip(shapes, boxes):

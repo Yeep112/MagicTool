@@ -85,6 +85,38 @@ def _route(c, w, h, a):
     c.create_text(w * .86, h * .45, text="U 形", fill="#111827", font=T.font(7))
 
 
+def _mkerr(c, w, h, a):
+    """v0.26：marker 誤差箭頭（放大）：綠 / 橘 / 紅，選的那個有紫色十字。"""
+    c.create_rectangle(10, 8, w - 10, h - 8, fill=SIO2, outline="")
+    spots = ((.22, .3, 6, -3, "#16a34a"), (.5, .26, -4, 5, "#16a34a"), (.78, .32, 14, 10, "#f59e0b"),
+             (.3, .7, 3, 2, "#16a34a"), (.62, .72, 26, -14, "#dc2626"))
+    for x, y, dx, dy, col in spots:
+        u, v = w * x, h * y
+        c.create_rectangle(u - 7, v - 7, u + 7, v + 7, fill=GOLD, outline="")
+        c.create_oval(u - 3, v - 3, u + 3, v + 3, fill=col, outline="#ffffff")
+        c.create_line(u, v, u + dx, v + dy, fill=col, width=2, arrow="last", arrowshape=(7, 9, 3))
+    u, v = w * .62, h * .72
+    c.create_oval(u - 9, v - 9, u + 9, v + 9, outline="#f97316", width=2)
+    c.create_line(u + 2, v - 7, u + 2, v + 7, fill="#7c3aed", width=2)
+    c.create_line(u - 5, v, u + 9, v, fill="#7c3aed", width=2)
+    c.create_text(w * .5, h - 14, text="×50", fill="#111827", font=T.font(8, "bold"))
+
+
+def _avoid(c, w, h, a):
+    """v0.26：要避開的東西分級：近的紅、中間橘、太小 / 太遠灰色點線。"""
+    c.create_rectangle(10, 8, w - 10, h - 8, fill="#f8fafc", outline="")
+    cx, cy = w * .42, h * .55
+    c.create_oval(cx - 46, cy - 34, cx + 46, cy + 34, outline="#9ca3af", dash=(2, 3))
+    c.create_polygon(cx - 12, cy - 6, cx + 6, cy - 12, cx + 12, cy + 6, cx - 4, cy + 12, fill=FLAKE, outline="")
+    c.create_oval(cx + 20, cy - 22, cx + 32, cy - 10, fill="", outline="#dc2626", width=2, dash=(4, 3))
+    c.create_oval(cx - 70, cy + 4, cx - 56, cy + 18, fill="", outline="#f59e0b", width=2, dash=(4, 3))
+    c.create_oval(cx + 6, cy + 24, cx + 9, cy + 27, fill="", outline="#9ca3af", dash=(1, 3))
+    c.create_oval(w * .86, h * .18, w * .93, h * .3, fill="", outline="#9ca3af", dash=(1, 3))
+    c.create_text(cx + 48, cy - 28, text="必須", fill="#dc2626", font=T.font(7, "bold"), anchor="w")
+    c.create_text(cx - 74, cy - 2, text="盡量", fill="#b45309", font=T.font(7, "bold"), anchor="e")
+    c.create_text(w * .9, h * .42, text="太遠", fill="#6b7280", font=T.font(7))
+
+
 def _files(c, w, h, a):
     for i, (t, col) in enumerate((("DXF", "#2563eb"), ("GDS", "#7c3aed"), ("CSV", "#16a34a"))):
         x = 20 + i * (w - 40) / 3
@@ -770,8 +802,16 @@ HELP = {
          "可以多點第四個當檢查點，也可以量比例尺。", _photo3),
         ("每一步的小動畫", "左邊每一步上面有一段小動畫，示範這一步在做什麼（範本放到樣品、照片貼到設計圖、點 flake、繞線、匯出）。"
          "第一次進到那一步會自動播，之後點動畫重播。", _hints),
+        ("marker 誤差箭頭（可以編輯）", "對位後（第 2 步）畫布上每個 marker 有一支箭頭：從設計圖的 marker 中心指向照片算出來的位置，"
+         "放大顯示（「放大」選自動或 ×10 / ×50…）。綠 < 1 個照片 pixel、橘 1–3、紅 > 3，一眼看出哪裡歪。"
+         "點箭頭（或下面清單的一列）選它，紫色十字是照片上量到的中心：拖到 marker 真正的中心；配錯或被髒東西蓋住的按 Delete"
+         "（或「排除 / 加回」）不用它。放開或排除後馬上用剩下的重新擬合，Ctrl+Z 可以復原。", _mkerr),
         ("要避開的東西", "第 3 步「🔍 全部照片一起找」：每張對好的照片都找顏色和基板不一樣的地方（髒點、外面的 flake），"
-         "同一個地方只用倍率最高的那張（看得最清楚）；標成紅色，建議路線和設計規則檢查都會避開。不要的選了按 Delete。", _route),
+         "同一個地方只用倍率最高的那張（看得最清楚）。標了目標 flake 之後會依大小和距離分級（下一張卡片）。不要的選了按 Delete。", _route),
+        ("要避開的東西：分級", "外面的 flake 依「大小」和「離目標 flake 的邊多遠」分三級：紅 = 必須避開（近，或很大），"
+         "建議路線保持安全距離；橘 = 盡量避開，盡量不壓到；灰色點線 = 不用避開（太小的髒點、太遠的），路線不管它，走得比較直，"
+         "設計規則檢查也不警告。四個門檻（太小、太遠、必須的距離、很大）可以改；選一片可以在右邊手動指定。"
+         "「🗑 刪掉不用避開的」一次清掉。", _avoid),
         ("放大鏡", "點對位點時左上角會出現放大 8 倍的照片和十字線，點得更準。「吸附 marker」預設關閉。", _loupe),
         ("Ctrl + 滾輪放大", "OM 照片和畫布都可以按住 Ctrl（Mac 是 ⌘）轉滾輪，以滑鼠指的地方放大縮小。", _zoom),
         ("描 flake", "用 ✏ 一點一點描，或 🪄 魔術棒點一下自動長出同顏色的區域。目標 flake、上下層（hBN…）、外面的 flake（繞線要避開）分開標。"
@@ -850,7 +890,9 @@ HELP = {
         ("flake 設計", "Flake 定位頁匯出的 CSV 會出現在俯視圖；設計檔存在樣品資料夾的 flake_design 裡。", _trace),
         ("做簡報（網頁簡報）", "「📤 做簡報」→「🌐 做成網頁簡報」：一個 HTML 檔，瀏覽器打開就能全螢幕播放（← → 翻頁、F 全螢幕），"
          "每頁都有動畫；「🎨 風格」分頁可以先看 3 種風格的預覽。要 PowerPoint 檔按「📄 另存 PPT」。", _timeline),
-        ("在瀏覽器裡編輯簡報", "打開網頁簡報按 E（或右下角 ✎）：點一下選取、拖曳移動（會自動對齊）、拉角落縮放、按兩下改字 / 換圖；"
+        ("在瀏覽器裡編輯簡報", "打開網頁簡報按 E（或右下角 ✎）：點一下選取、拖曳移動、拉角落縮放、按兩下改字 / 換圖；"
+         "拖曳和拉大小時會吸附別的東西的邊和中線、頁面中線、一樣的間距（粉紅標籤寫間距）、同寬同高，按住 Alt 不吸附；"
+         "「▦ 對齊」：靠左 / 置中 / 靠右 / 上 / 中 / 下、左右或上下等距、格線（20 / 40 / 80 px，按 G 開關）、安全邊界；"
          "上面的工具列加文字、色塊、圖片（也可以直接貼上截圖或拖圖檔進來）、改字色底色、上下層、複製刪除；"
          "左邊縮圖點一下換頁、拖曳排順序、加頁 / 複製頁 / 刪頁。Ctrl+Z 復原；修改自動記在這台電腦，"
          "Ctrl+S 存成檔案（Chrome / Edge 選原來的檔案就會蓋過去）。按「？」看全部快速鍵。", _timeline),

@@ -212,6 +212,10 @@ class FlakePage:
             for w in (b, n, tt, ss, ok):
                 w.bind("<Button-1>", lambda e, i=i: self.show_step(i))
             self.step_btns.append((b, n, tt, ss, ok))
+        from .flake_markers import MarkerErrors
+        self.mk = MarkerErrors(self)                          # v0.26：每個 marker 的誤差箭頭（可以編輯）
+        from .flake_avoid import AvoidPanel
+        self.av = AvoidPanel(self)                            # v0.26：要避開的東西分級（大小、離目標 flake 多遠）
         self.panel_host = ScrollFrame(p, bg=T.CARD)
         self.panel_host.pack(fill="both", expand=True)
         self.panels = []
@@ -331,6 +335,7 @@ class FlakePage:
         self.auto_lab.pack(fill="x", pady=(2, 0))
         self._hint(f, "照片裡的金色 marker / pad 和範本比對形狀，三個點自動填好；同一種 marker 排成格子、"
                       "有好幾種可能時按「下一個可能 ▸」。對不上再用下面的三點手動對位。")
+        self.mk.build(f)
         self._sec(f, "三個對位點（自動填好，或你自己點）")
         self._hint(f, "按「在照片上點選」→ 點 marker（左上角有放大鏡）→ 輸入它在設計圖上的座標（µm，到 1 nm），"
                       "或按「從設計圖」直接在範本上點那個 marker。")
@@ -453,6 +458,7 @@ class FlakePage:
                                                 command=self.auto_others_all))
         self._hint(f, "照片裡顏色和基板不一樣的地方都會被標成「外面的 flake」（marker、已經描的不算）；不要的可以刪。"
                       "「全部照片一起找」：每個地方用最清楚（倍率最高）的那張照片找，髒點、小 flake 都標出來，繞線會避開。")
+        self.av.build(f)
         self._sec(f, "已經描好的")
         lf = tk.Frame(f, bg=T.CARD)
         lf.pack(fill="x")
@@ -847,6 +853,9 @@ class FlakePage:
 
     def changed(self, redraw=True):
         self.dirty = True
+        av = getattr(self, "av", None)
+        if av is not None:
+            av.invalidate()                       # flake 改了：分級重新算（畫的時候才算）
         self._map_provider()
         self._update_name()
         self._paint_steps()
@@ -1297,6 +1306,12 @@ class FlakePage:
         self._show_checks()
         if ph is not None:
             self.alpha_var.set(float(ph.get("alpha", 1.0)))
+        mk = getattr(self, "mk", None)
+        if mk is not None:
+            if ph is None or ph.get("id") != getattr(mk, "_ph_id", None):
+                mk.sel = None                              # 換照片：不要留著上一張選的 marker
+                mk._ph_id = ph.get("id") if ph else None
+            mk.refresh()
 
     def read_point_um(self, i):
         ph = self.photo()
@@ -1652,14 +1667,19 @@ class FlakePage:
     def _fill_flakes(self):
         t = self.flake_tree
         t.delete(*t.get_children())
+        self.av.invalidate()
+        from ..layout import obstacles as OB
         for f in self.d["flakes"]:
             ly = f.get("layer") or ["", "", ""]
-            t.insert("", "end", iid=f["id"], values=(f.get("name", ""), f"{ly[0]}/{ly[1]}",
-                                                      {"target": "目標", "stack": "上下層", "other": "外面"}.get(f.get("role"), ""),
+            role = {"target": "目標", "stack": "上下層", "other": "外面"}.get(f.get("role"), "")
+            if f.get("role") == "other":
+                role = f"外面·{OB.SHORT[self.av.level(f)]}"
+            t.insert("", "end", iid=f["id"], values=(f.get("name", ""), f"{ly[0]}/{ly[1]}", role,
                                                       f"{abs(geom.area(f['pts'])):.1f}"))
         if self.sel and self.sel[0] == "flake" and t.exists(self.sel[1]):
             t.selection_set(self.sel[1])
         self._fill_layer_tree()
+        self.av.refresh()
 
     def _pick_flake_row(self):
         s = self.flake_tree.selection()
@@ -1835,7 +1855,7 @@ class FlakePage:
     def route_context(self):
         contacts, names, segs, order = self.contacts_for_routing()
         tgt = self.target_flake()
-        others = [np.asarray(f["pts"], float) for f in self.d["flakes"] if f.get("role") == "other"]
+        others, soft_others = self.av.split()     # v0.26：不用避開的（太小、太遠）不放進去；盡量避開的當 soft
         stack = [np.asarray(f["pts"], float) for f in self.d["flakes"] if f.get("role") == "stack"]
         tmetal, soft, tview = [], [], []
         for k, (s, b) in enumerate(self.placed()):
@@ -1852,6 +1872,7 @@ class FlakePage:
         for t in self.tips:
             cshape[t["id"]] = t["shape"]
         free = [np.asarray(f["pts"], float) for f in self.d.get("free", [])]
+        soft = soft + soft_others
         return {"contacts": contacts, "names": names, "segs": segs, "order": order, "target": None if tgt is None else
                 np.asarray(tgt["pts"], float), "others": others, "stack": stack, "template_metal": tmetal,
                 "soft": soft, "template": tview, "free": free,
@@ -2263,6 +2284,8 @@ class FlakePage:
             self.canvas.redraw_soon()
             return
         # 選取
+        if self.mk.click(e.x, e.y, x, y):          # v0.26：marker 誤差箭頭（選、拖量到的中心）
+            return
         shift = bool(e.state & 0x0001)
         hit = self._hit_handle(e.x, e.y)
         self.sel_vertex = hit[1] if (hit is not None and hit[0] == "fv") else None
@@ -2306,6 +2329,9 @@ class FlakePage:
             self._box[1] = (x, y)
             self.canvas.redraw_soon(20)
             return
+        if self.mk.drag is not None:
+            self.mk.drag_to(x, y)
+            return
         dr = self.drag
         if dr is None:
             return
@@ -2335,6 +2361,9 @@ class FlakePage:
                 self.app.status("框太小：按住滑鼠拖一個框", "warn")
                 return
             self.find_in_box(box)
+            return
+        if self.mk.drag is not None:
+            self.mk.release()
             return
         dr = self.drag
         self.drag = None
@@ -2612,6 +2641,9 @@ class FlakePage:
             g["pts"][i] = [round(x, 3), round(y, 3)]
 
     def delete_selected(self):
+        if self.step == 1 and self.mk.sel is not None and self.mk.visible_now():
+            self.mk.toggle()                      # v0.26：選的是 marker：排除 / 加回
+            return
         if not self.sel:
             return
         if self.delete_vertex():                  # 選的是 flake 的一個頂點：只刪那一點
@@ -2671,10 +2703,16 @@ class FlakePage:
                 if not cv.visible(b, pad):
                     continue
                 e = self.layers.find(f["layer"][0], f["layer"][1]) or {}
-                col = "#dc2626" if f.get("role") == "other" else e.get("color", "#1D9E75")
                 sel = self.sel == ("flake", f["id"])
-                cv.poly(f["pts"], fill=lighten(col, 0.55) if fill else "", outline=col, width=3 if sel else 2,
-                        dash=(4, 3) if f.get("role") == "other" and not fill else None)
+                if f.get("role") == "other":                # v0.26：依分級畫（紅 必須、橘 盡量、灰點線 不用）
+                    col, wd, dash, show = self.av.style(f)
+                    if not show and not sel:
+                        continue
+                    cv.poly(f["pts"], fill=lighten(col, 0.55) if fill else "", outline=col, width=3 if sel else wd,
+                            dash=None if fill else dash)
+                    continue
+                col = e.get("color", "#1D9E75")
+                cv.poly(f["pts"], fill=lighten(col, 0.55) if fill else "", outline=col, width=3 if sel else 2)
         if self.show["electrode"]:
             for s in P.electrode_shapes(d, self.tips):
                 b = geom.bbox(s.pts)
@@ -2696,6 +2734,7 @@ class FlakePage:
                     cv.handle(pt["um"][0], pt["um"][1], r=3, fill="#22c55e", outline="#14532d", shape="circle")
 
     def draw_overlay(self, cv):
+        self.mk.draw(cv)                          # v0.26：每個 marker 的誤差箭頭
         # 選取
         if self.sel:
             k, oid = self.sel
@@ -3026,6 +3065,21 @@ class FlakePage:
         tk.Label(host, text=f"重心 ({c[0]:.3f}, {c[1]:.3f}) µm", bg=T.CARD, fg=T.MUTED, font=T.font(8), anchor="w").pack(fill="x")
         tv = self._field(self._form(host), "厚度", "" if f.get("thickness") is None else f"{f['thickness']:g}", 8,
                          unit="nm（選填）")
+        if f.get("role") == "other":                     # v0.26：要不要避開（自動分級，可以手動改）
+            from ..layout import obstacles as OB
+            g = self.av.info(f) or {}
+            lv = g.get("level", "must")
+            tk.Label(host, text=f"分級：{OB.LEVELS[lv]}（{g.get('why', '')}）", bg=T.CARD, fg=OB.COLORS[lv],
+                     font=T.font(9, "bold"), anchor="w", wraplength=T.px(260), justify="left").pack(fill="x", pady=(4, 0))
+            av_var = tk.StringVar(value=OB.CHOICES[f.get("avoid") if f.get("avoid") in OB.LEVELS else "auto"])
+            self.avoid_cb = ttk.Combobox(host, textvariable=av_var, values=list(OB.CHOICES.values()), state="readonly")
+            self.avoid_cb.pack(fill="x", pady=2)
+
+            def set_avoid(_e=None):
+                ch = next((k for k, t in OB.CHOICES.items() if t == av_var.get()), "auto")
+                if self.av.set_manual(f, ch):
+                    self.app.root.after_idle(self.fill_props)     # 不要在下拉選單自己的事件裡把它刪掉
+            self.avoid_cb.bind("<<ComboboxSelected>>", set_avoid)
 
         def apply():
             new_name = nv.get().strip() or f.get("name", "flake")

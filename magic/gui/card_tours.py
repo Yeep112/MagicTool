@@ -405,6 +405,22 @@ def _flake_tours():
         "每一步的小動畫": [
             _step("看動畫", "每一步上面的小動畫示範這一步在做什麼；第一次進到那一步自動播，點一下重播", ["@demos.1", "@demos.0"],
                   before=_flake_step(1))],
+        "marker 誤差箭頭（可以編輯）": [
+            _step("畫誤差箭頭", "勾著：對位後畫布上每個 marker 有一支放大的誤差箭頭（綠 < 1 pixel、橘 1–3、紅 > 3）",
+                  ["@mk.show_chk", "畫誤差箭頭"], before=_flake_step(1)),
+            _step("清單", "每個 marker 的誤差；點一列選它（畫布上也會標出來），雙擊 = 不用 / 再用", ["@mk.tree"],
+                  before=_flake_step(1)),
+            _step("🔍 看這個 marker", "拉近到選的 marker：拖紫色十字到照片上 marker 真正的中心，放開後重新擬合",
+                  ["@mk.look_btn", "🔍 看這個 marker"], before=_flake_step(1)),
+            _step("排除 / 加回", "配錯、被髒東西蓋住的 marker 不用它（也可以按 Delete），馬上用剩下的重新擬合",
+                  ["@mk.toggle_btn", "排除 / 加回"], done=_click(k, "排除 / 加回"), before=_flake_step(1))],
+        "要避開的東西：分級": [
+            _step("門檻", "太小、太遠的不用避開；近的、很大的必須避開（距離 = 到目標 flake 的邊）",
+                  ["@av.spins.max_dist", "@av.sum_lab"], before=_flake_step(2)),
+            _step("看分級", "紅 = 必須、橘 = 盡量、灰色點線 = 不用；清單的「用途」也寫了。選一片可以在右邊手動改",
+                  ["@av.sum_lab", "@flake_tree"], before=_flake_step(2)),
+            _step("🗑 刪掉不用避開的", "一次清掉太小、太遠的（Ctrl+Z 可以復原）", ["@av.del_btn", "🗑 刪掉不用避開的"],
+                  done=_click(k, "🗑 刪掉不用避開的"), before=_flake_step(2))],
         "要避開的東西": [
             _step("🔍 全部照片一起找", "每張照片找髒點、外面的 flake（同一個地方用最清楚的照片），繞線時一起避開",
                   ["🔍 全部照片一起找", "@others_all_btn"], done=_click(k, "🔍 全部照片一起找"), before=_flake_step(2)),

@@ -4294,7 +4294,126 @@ def _gui_v0250(app, root, pump):
     assert pump(lambda: "obs" in got, 120 * perf_factor()), "全部照片找要避開的東西沒有做完"
     assert len(got["obs"]) >= 3 and sum(1 for f in fp.d["flakes"] if f.get("role") == "other") > n0
     _LAYOUT_EXTRA.extend(_layout_audit(fp.frame, "Flake（照片清單、動畫）"))
+    _gui_v0260_flake(app, root, pump, fp, sc)
     fp.new_design(ask=False)
+
+
+def _gui_v0260_flake(app, root, pump, fp, sc):
+    """v0.26：marker 誤差箭頭（清單、選、排除、Delete、拖曳修正、復原、放大倍數）；
+    要避開的東西分級（目標 flake → 必須 / 盡量 / 不用、門檻、手動指定、建議路線只繞開要避開的、刪掉不用避開的）。"""
+    import math as _m
+    import types
+
+    import numpy as np
+    from .layout import obstacles as OB
+    E = types.SimpleNamespace
+    # ---- marker 誤差箭頭
+    fp.show_step(1)
+    fp.pick_photo(0)
+    _upd(root)
+    mk = fp.mk
+    ph = fp.photo()
+    pairs = mk.pairs(ph)
+    assert mk.photo() is ph and len(pairs) >= 9, (len(pairs), {k: v for k, v in (ph.get("auto") or {}).items() if k != "pairs"})
+    assert len(mk.tree.get_children()) == len(pairs), "清單要列出每個 marker"
+    assert "RMS" in mk.sum_lab.cget("text"), mk.sum_lab.cget("text")
+    fp.canvas.redraw()
+    cv = fp.canvas.cv
+    assert cv.find_withtag("mkerr"), "對位這一步要畫 marker 誤差箭頭"
+    mk.gain_var.set("×50")
+    mk._gain_changed()
+    fp.canvas.redraw()
+    txt = [cv.itemcget(i, "text") for i in cv.find_withtag("mkerr") if cv.type(i) == "text"]
+    assert any("×50" in t for t in txt), txt
+    mk.gain_var.set("自動")
+    mk._gain_changed()
+    mk.tree.selection_set("0")
+    _upd(root)
+    assert mk.sel == 0, "點清單的一列要選那個 marker"
+    n0 = ph["auto"]["n"]
+    assert mk.toggle()
+    ph = fp.photo()
+    assert ph["auto"]["pairs"][0]["on"] is False and ph["auto"]["n"] == n0 - 1 and ph["auto"].get("edited")
+    assert mk.tree.set("0", "use") == "—"
+    fp.undo()
+    _upd(root)
+    assert fp.photo()["auto"]["pairs"][0]["on"] is True and fp.photo()["auto"]["n"] == n0, "排除要可以復原"
+    mk.sel = 1
+    fp.delete_selected()                                 # Delete：選的是 marker → 排除
+    assert fp.photo()["auto"]["pairs"][1]["on"] is False
+    assert mk.all_on() and all(p["on"] for p in fp.photo()["auto"]["pairs"])
+    # 拖紫色十字（量到的中心）3 個照片 pixel → 放開後重新擬合
+    mk.sel = 2
+    mk.look(2)
+    _upd(root)
+    fp.canvas.redraw()
+    ph = fp.photo()
+    fit = mk.fit(ph)
+    c, r = ph["auto"]["pairs"][2]["um"], fit["res"][2]
+    m = (c[0] + r[0], c[1] + r[1])
+    u, v = fp.canvas.w2s(*m)
+    px0 = list(ph["auto"]["pairs"][2]["px"])
+    um_px = mk.um_per_px(ph)
+    fp._click(E(x=u, y=v, state=0), *fp.canvas.s2w(u, v))
+    assert mk.drag is not None and mk.drag["kind"] == "meas", mk.drag
+    w = m
+    for k in (1, 2, 3):
+        w = (m[0] + 3 * um_px * k / 3, m[1])
+        uu, vv = fp.canvas.w2s(*w)
+        fp._drag(E(x=uu, y=vv, state=0), *w)
+    fp._release(E(x=uu, y=vv, state=0), *w)
+    px1 = fp.photo()["auto"]["pairs"][2]["px"]
+    assert mk.drag is None and abs(_m.hypot(px1[0] - px0[0], px1[1] - px0[1]) - 3.0) < 0.6, (px0, px1)
+    assert fp.photo()["auto"].get("edited")
+    fp.undo()
+    _upd(root)
+    assert fp.photo()["auto"]["pairs"][2]["px"] == px0, "拖曳修正要可以復原"
+    _LAYOUT_EXTRA.extend(_layout_audit(fp.panels[1], "Flake 對位（marker 誤差清單）"))
+    # ---- 要避開的東西分級
+    fp.show_step(2)
+    _upd(root)
+    assert sum(1 for f in fp.d["flakes"] if f.get("role") == "other") >= 3
+    fc = sc["flake_center"]
+    t = np.linspace(0, 2 * np.pi, 40, endpoint=False)
+    fp.add_flake(np.c_[fc[0] + 16 * np.cos(t), fc[1] + 16 * np.sin(t)], name="graphene", role="target")
+    fp._fill_flakes()
+    fp.changed()
+    _upd(root)
+    grades, count = fp.av.grades()
+    assert count["must"] and count["soft"] and count["ignore"], count
+    assert "必須避開" in fp.av.sum_lab.cget("text"), fp.av.sum_lab.cget("text")
+    assert any(fp.flake_tree.set(i, "role").startswith("外面·") for i in fp.flake_tree.get_children())
+    ctx = fp.route_context()
+    assert len(ctx["others"]) == count["must"], "建議路線只用必須避開的當障礙（盡量避開的當 soft）"
+    n_ign = count["ignore"]
+    fp.av.vars["max_dist"].set("1000")
+    assert fp.av.set_param("max_dist")
+    assert fp.av.grades()[1]["ignore"] < n_ign, "門檻改大：遠的也要避開"
+    assert fp.av.set_param("max_dist", 120)
+    f0 = next(f for f in fp.d["flakes"] if f.get("role") == "other" and fp.av.level(f) == "ignore")
+    fp.sel = ("flake", f0["id"])
+    fp.fill_props()
+    _upd(root)
+    assert fp.avoid_cb.winfo_ismapped(), "外面的 flake 的屬性要可以手動改分級"
+    fp.avoid_cb.set(OB.CHOICES["must"])
+    fp.avoid_cb.event_generate("<<ComboboxSelected>>")
+    _upd(root)
+    assert f0.get("avoid") == "must" and fp.av.level(f0) == "must"
+    _LAYOUT_EXTRA.extend(_layout_audit(fp.frame, "Flake 外面的 flake（手動分級）"))
+    fp.sel = None
+    fp.fill_props()
+    fp.av.show_var.set(False)
+    fp.av._show_changed()
+    fp.canvas.redraw()
+    fp.av.show_var.set(True)
+    fp.av._show_changed()
+    n_before = len(fp.d["flakes"])
+    k = fp.av.delete_ignored()
+    assert k > 0 and len(fp.d["flakes"]) == n_before - k
+    fp.undo()
+    _upd(root)
+    assert len(fp.d["flakes"]) == n_before, "刪掉不用避開的要可以復原"
+    _LAYOUT_EXTRA.extend(_layout_audit(fp.panels[2], "Flake 描 flake（要避開的分級）"))
 
 
 def _gui_v0200(app, root, pump):

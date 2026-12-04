@@ -186,7 +186,11 @@ class AutoAligner:
             ph["size"] = [int(size[0]), int(size[1])]
         n = int(r.get("n") or 0)
         ph["auto"] = {"method": method, "n": n, "rms": None if not np.isfinite(r.get("rms", np.nan)) else
-                      round(float(r["rms"]), 4), "ref": ref, "synth": synth, "score": round(float(r.get("score", 0)), 3)}
+                      round(float(r["rms"]), 4), "ref": ref, "synth": synth, "score": round(float(r.get("score", 0)), 3),
+                      # v0.26：每一對（照片上的中心 ↔ 設計圖的 marker）留著：畫誤差箭頭、排除、拖曳修正後重新擬合
+                      "pairs": [{"px": [round(float(p[0]), 2), round(float(p[1]), 2)],
+                                 "um": [round(float(q[0]), 3), round(float(q[1]), 3)], "on": True}
+                                for p, q in (r.get("pairs") or [])]}
         if size and size[0]:
             self.remember(tuple(size), aff)
         pg._fill_photos()

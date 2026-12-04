@@ -616,3 +616,65 @@ def pick_points(pairs, k=4):
         d[chosen] = -1
         chosen.append(int(np.argmax(d)))
     return [pairs[i] for i in chosen]
+
+
+# ---------------------------------------------------------------------------------------------- 每個 marker 的誤差（可以編輯）
+def fit_pairs(pairs, fallback=None):
+    """pairs = [{"px": 照片 pixel, "um": 設計圖 µm, "on": 要不要用}] → 用「要用」的重新擬合。
+    → dict(ok, aff, res [(dx, dy) µm：照片算出來的位置 − 設計圖，全部的 pair 都算], err [µm], rms, max, n, note)。
+    三個以上：一般的仿射（可以修歪斜）；兩個：相似轉換；更少：用 fallback（原本的轉換）只算誤差。"""
+    pairs = list(pairs or [])
+    out = {"ok": False, "aff": fallback, "res": [], "err": [], "rms": float("nan"), "max": float("nan"), "n": 0, "note": ""}
+    on = [p for p in pairs if p.get("on", True) and p.get("px") is not None and p.get("um") is not None]
+    out["n"] = len(on)
+    aff = fallback
+    if len(on) >= 3:
+        try:
+            aff = Affine.solve(np.array([p["px"] for p in on], float), np.array([p["um"] for p in on], float))
+            out["ok"] = True
+        except ValueError:
+            out["note"] = "要用的 marker 排成一直線，沒辦法擬合"
+    elif len(on) == 2:
+        aff = similarity(np.array([p["px"] for p in on], float), np.array([p["um"] for p in on], float))
+        out["ok"] = True
+        out["note"] = "只用 2 個 marker：相似轉換（不修歪斜）"
+    else:
+        out["note"] = "要用的 marker 少於 2 個：沒有重新擬合"
+    if aff is None:
+        return out
+    out["aff"] = aff
+    res = []
+    for p in pairs:
+        q = aff(np.asarray(p["px"], float))
+        res.append((float(q[0] - p["um"][0]), float(q[1] - p["um"][1])))
+    out["res"] = res
+    out["err"] = [math.hypot(*r) for r in res]
+    e_on = [e for e, p in zip(out["err"], pairs) if p.get("on", True)]
+    if e_on:
+        out["rms"] = float(np.sqrt(np.mean(np.square(e_on))))
+        out["max"] = float(max(e_on))
+    return out
+
+
+NICE_GAINS = (1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000)
+
+
+def arrow_gain(errs, um_per_screen_px, target_px=40.0):
+    """箭頭要放大幾倍：最長的箭頭大約 target_px 個螢幕 pixel（取整齊的數字：1、2、5、10、20…）。"""
+    e = max([x for x in errs if np.isfinite(x)] or [0.0])
+    if e <= 0 or um_per_screen_px <= 0:
+        return NICE_GAINS[0]
+    want = target_px * um_per_screen_px / e
+    best = NICE_GAINS[0]
+    for g in NICE_GAINS:
+        if g <= want:
+            best = g
+    return best
+
+
+def err_level(err_um, um_per_px):
+    """誤差幾個照片 pixel：ok（< 1）、warn（1–3）、bad（> 3）。"""
+    if not np.isfinite(err_um):
+        return "bad"
+    k = err_um / max(um_per_px, 1e-12)
+    return "ok" if k < 1.0 else ("warn" if k < 3.0 else "bad")

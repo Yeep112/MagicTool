@@ -887,6 +887,23 @@ body.editing #deckStage .tx[data-overflow]{outline:2px dashed #e5484d;outline-of
 .ed-guide.v{width:calc(1.5px / var(--edf,1));top:0;height:1080px;}
 .ed-guide.h{height:calc(1.5px / var(--edf,1));left:0;width:1920px;}
 .ed-marq{position:absolute;border:calc(1.5px / var(--edf,1)) dashed #1e90ff;background:rgba(30,144,255,.08);}
+.ed-guide.page{background:#ffaa00;}
+.ed-grid{position:absolute;left:0;top:0;width:1920px;height:1080px;pointer-events:none;display:none;
+  background-image:linear-gradient(to right,rgba(30,144,255,.28) calc(1px / var(--edf,1)),transparent calc(1px / var(--edf,1))),
+    linear-gradient(to bottom,rgba(30,144,255,.28) calc(1px / var(--edf,1)),transparent calc(1px / var(--edf,1)));}
+.ed-margin{position:absolute;left:96px;top:96px;width:1728px;height:888px;pointer-events:none;display:none;
+  outline:calc(1.5px / var(--edf,1)) dashed rgba(255,170,0,.75);}
+.ed-gap{position:absolute;pointer-events:none;background:#ff3d7f;}
+.ed-gap.h{height:calc(2px / var(--edf,1));}
+.ed-gap.v{width:calc(2px / var(--edf,1));}
+.ed-tag{position:absolute;pointer-events:none;transform:translate(-50%,-50%);background:#ff3d7f;color:#fff;white-space:nowrap;
+  font:600 calc(12px / var(--edf,1))/1.3 system-ui,"Microsoft JhengHei",sans-serif;padding:calc(1px / var(--edf,1)) calc(5px / var(--edf,1));
+  border-radius:calc(4px / var(--edf,1));}
+.ed-lay.open{width:330px;}
+.ed-lay h4{margin:2px 0 6px;font-size:12px;font-weight:600;color:#aab;}
+.ed-lay .ed-pop-row+h4{margin-top:10px;}
+.ed-lay label{display:inline-flex;gap:5px;align-items:center;cursor:pointer;padding:3px 4px;}
+.ed-lay select{background:#2a2d36;color:#fff;border:1px solid rgba(255,255,255,.25);border-radius:6px;padding:3px 6px;font:inherit;}
 .ed-pop.open{display:block;position:fixed;z-index:1150;background:#1f2128;border-radius:10px;padding:10px;
   box-shadow:0 8px 28px rgba(0,0,0,.45);width:236px;}
 .ed-sw{display:grid;grid-template-columns:repeat(7,26px);gap:6px;margin-bottom:8px;}
@@ -927,15 +944,16 @@ EDITOR_HTML = """<div class="ed-bar ed-ui" id="edBar" role="toolbar" aria-label=
     <button type="button" data-act="alignR" title="靠右">⇥</button>
   </div>
   <div class="ed-grp">
-    <button type="button" data-act="front" title="移到最上面">⇡ 上層</button>
-    <button type="button" data-act="back" title="移到最下面">⇣ 下層</button>
+    <button type="button" data-act="front" title="移到最上面（上層）">⇡</button>
+    <button type="button" data-act="back" title="移到最下面（下層）">⇣</button>
+    <button type="button" data-act="layout" title="對齊、等距排列、格線、吸附（G = 格線開 / 關）">▦ 對齊 ▾</button>
     <button type="button" data-act="dup" title="複製一份（Ctrl+D）">⧉ 複製</button>
     <button type="button" data-act="del" title="刪除（Delete）">🗑 刪除</button>
   </div>
   <div class="ed-sp"></div>
   <div class="ed-grp">
     <button type="button" data-act="help" title="怎麼用（快速鍵）">？</button>
-    <button type="button" data-act="reset" title="丟掉在瀏覽器裡記住的修改，回到這個檔案原本的樣子">↺ 回到原本</button>
+    <button type="button" data-act="reset" title="丟掉在瀏覽器裡記住的修改，回到這個檔案原本的樣子">↺ 原本</button>
     <button type="button" data-act="saveAs" title="另存新檔（Ctrl+Shift+S）">另存</button>
     <button type="button" class="primary" data-act="save" title="存檔（Ctrl+S）">💾 存檔</button>
     <button type="button" data-act="done" title="離開編輯，回到播放（Esc）">✓ 完成</button>
@@ -959,12 +977,42 @@ EDITOR_HTML = """<div class="ed-bar ed-ui" id="edBar" role="toolbar" aria-label=
     <button type="button" data-act="popNone" id="edNone">無底色</button>
   </div>
 </div>
+<div class="ed-pop ed-lay ed-ui" id="edLay">
+  <h4>對齊（選一個 = 對齊頁面；選兩個以上 = 對齊彼此）</h4>
+  <div class="ed-pop-row">
+    <button type="button" data-act="layL" title="靠左對齊">⇤ 左</button>
+    <button type="button" data-act="layHC" title="左右置中">⇹ 置中</button>
+    <button type="button" data-act="layR" title="靠右對齊">⇥ 右</button>
+    <button type="button" data-act="layT" title="靠上對齊">⤒ 上</button>
+    <button type="button" data-act="layVC" title="上下置中">⇳ 中間</button>
+    <button type="button" data-act="layB" title="靠下對齊">⤓ 下</button>
+  </div>
+  <h4>等距排列（選三個以上）</h4>
+  <div class="ed-pop-row">
+    <button type="button" data-act="disH" title="左右間距一樣">↔ 左右等距</button>
+    <button type="button" data-act="disV" title="上下間距一樣">↕ 上下等距</button>
+  </div>
+  <h4>格線、吸附</h4>
+  <div class="ed-pop-row">
+    <label title="拖曳、拉大小時對齊別的東西、頁面中線、安全邊界（按住 Alt 暫時不吸附）"><input type="checkbox" id="edSnap"> 吸附對齊</label>
+    <label title="頁面四周 96 px 的虛線：文字、圖片放在裡面投影時不會被切到"><input type="checkbox" id="edMargin"> 安全邊界</label>
+  </div>
+  <div class="ed-pop-row">
+    <span>格線</span>
+    <select id="edGrid" aria-label="格線間距">
+      <option value="0">關</option><option value="20">20 px</option><option value="40">40 px</option><option value="80">80 px</option>
+    </select>
+    <label title="移動、拉大小時對齊到格線"><input type="checkbox" id="edGridSnap"> 對齊格線</label>
+  </div>
+</div>
 <div class="ed-help ed-ui" id="edHelp">
   <h3>編輯簡報</h3>
   <table>
     <tr><td>點一下</td><td>選取；Shift+點 多選；在空白處拖一個框 = 框起來的都選</td></tr>
-    <tr><td>拖曳</td><td>移動（會自動對齊別的東西、頁面中線；按住 Alt 不對齊）</td></tr>
-    <tr><td>拉角落</td><td>調整大小（圖片會保持比例；按住 Shift 不保持）</td></tr>
+    <tr><td>拖曳</td><td>移動（會吸附別的東西的邊和中線、頁面中線、安全邊界，粉紅線 = 對齊、粉紅標籤 = 間距一樣；按住 Alt 不吸附）</td></tr>
+    <tr><td>拉角落</td><td>調整大小（邊也會吸附；和別的東西一樣寬 / 高時會標「同寬」；圖片保持比例，按住 Shift 不保持）</td></tr>
+    <tr><td>▦ 對齊</td><td>靠左 / 置中 / 靠右 / 上 / 中 / 下、左右或上下等距；格線（20 / 40 / 80 px）、安全邊界、吸附開關</td></tr>
+    <tr><td>G</td><td>格線開 / 關</td></tr>
     <tr><td>按兩下</td><td>文字：直接改字；表格：改那一格；圖片：換一張</td></tr>
     <tr><td>Alt+點</td><td>選到被蓋住的那一個（例如文字下面的卡片）</td></tr>
     <tr><td>方向鍵</td><td>微調位置（Shift = 一次多一點）；沒有選東西時 = 換頁</td></tr>
@@ -1338,30 +1386,134 @@ DECK_JS = r"""
       if (show) { h.style.left = (g.x + g.w * POS[k][0]) + 'px'; h.style.top = (g.y + g.h * POS[k][1]) + 'px'; }
     });
   }
+  // ---- 對齊格線、吸附（v0.26）：別的東西的邊 / 中線、頁面中線、安全邊界、格線、一樣的間距、一樣的寬高
+  const MARGIN = 96;
+  const PREF_KEY = 'magic-deck2:prefs';
+  const PREF = Object.assign({ snap: true, grid: 0, gridSnap: true, margin: false, lastGrid: 40 },
+    (() => { try { return JSON.parse(localStorage.getItem(PREF_KEY) || '{}'); } catch (e) { return {}; } })());
+  const gridEl = document.createElement('div'); gridEl.className = 'ed-grid'; layer.insertBefore(gridEl, layer.firstChild);
+  const marginEl = document.createElement('div'); marginEl.className = 'ed-margin'; layer.insertBefore(marginEl, gridEl.nextSibling);
+  function setPref(k, v) {
+    PREF[k] = v;
+    if (k === 'grid' && v) PREF.lastGrid = v;
+    try { localStorage.setItem(PREF_KEY, JSON.stringify(PREF)); } catch (e) {}
+    drawGrid();
+  }
+  function drawGrid() {
+    const g = +PREF.grid || 0;
+    gridEl.style.display = g ? 'block' : 'none';
+    if (g) gridEl.style.backgroundSize = g + 'px ' + g + 'px';
+    marginEl.style.display = PREF.margin ? 'block' : 'none';
+    const set = (id, prop, v) => { const n = $(id); if (n) n[prop] = v; };
+    set('edSnap', 'checked', !!PREF.snap); set('edMargin', 'checked', !!PREF.margin);
+    set('edGrid', 'value', String(g)); set('edGridSnap', 'checked', !!PREF.gridSnap);
+    const gs = $('edGridSnap'); if (gs) gs.disabled = !g;
+  }
+  const snapOn = ev => PREF.snap && !(ev && ev.altKey);
+  const gridStep = () => (PREF.grid && PREF.gridSnap ? +PREF.grid : 0);
+
   function guides(xs, ys) {
-    layer.querySelectorAll('.ed-guide').forEach(n => n.remove());
-    (xs || []).forEach(x => { const d = document.createElement('div'); d.className = 'ed-guide v'; d.style.left = x + 'px'; layer.appendChild(d); });
-    (ys || []).forEach(y => { const d = document.createElement('div'); d.className = 'ed-guide h'; d.style.top = y + 'px'; layer.appendChild(d); });
+    layer.querySelectorAll('.ed-guide,.ed-gap,.ed-tag').forEach(n => n.remove());
+    (xs || []).forEach(t => {
+      const d = document.createElement('div'); d.className = 'ed-guide v' + (t.kind === 'el' ? '' : ' page');
+      d.style.left = (t.v === undefined ? t : t.v) + 'px'; layer.appendChild(d);
+    });
+    (ys || []).forEach(t => {
+      const d = document.createElement('div'); d.className = 'ed-guide h' + (t.kind === 'el' ? '' : ' page');
+      d.style.top = (t.v === undefined ? t : t.v) + 'px'; layer.appendChild(d);
+    });
+  }
+  function tag(x, y, text) {
+    const d = document.createElement('div'); d.className = 'ed-tag'; d.style.left = x + 'px'; d.style.top = y + 'px';
+    d.textContent = text; layer.appendChild(d);
+  }
+  function gapMark(axis, a, b, at) {       // axis 'h'：從 x=a 到 x=b，高度 at
+    const d = document.createElement('div'); d.className = 'ed-gap ' + axis;
+    if (axis === 'h') { d.style.left = a + 'px'; d.style.width = (b - a) + 'px'; d.style.top = at + 'px'; }
+    else { d.style.top = a + 'px'; d.style.height = (b - a) + 'px'; d.style.left = at + 'px'; }
+    layer.appendChild(d);
+    if (axis === 'h') tag((a + b) / 2, at, Math.round(b - a)); else tag(at, (a + b) / 2, Math.round(b - a));
   }
   function snapTargets() {
-    const xs = [0, 960, 1920], ys = [0, 540, 1080];
+    const xs = [], ys = [], boxes = [];
+    [0, 1920].forEach(v => xs.push({ v, kind: 'page' })); xs.push({ v: 960, kind: 'page' });
+    [0, 1080].forEach(v => ys.push({ v, kind: 'page' })); ys.push({ v: 540, kind: 'page' });
+    if (PREF.margin) { xs.push({ v: MARGIN, kind: 'page' }, { v: 1920 - MARGIN, kind: 'page' });
+                       ys.push({ v: MARGIN, kind: 'page' }, { v: 1080 - MARGIN, kind: 'page' }); }
     elsOf(curSlide()).forEach(el => {
       if (ED.sel.includes(el)) return;
       const g = geom(el);
-      xs.push(g.x, g.x + g.w / 2, g.x + g.w); ys.push(g.y, g.y + g.h / 2, g.y + g.h);
+      if (g.w < 2 || g.h < 2) return;
+      boxes.push(g);
+      xs.push({ v: g.x, kind: 'el' }, { v: g.x + g.w / 2, kind: 'el' }, { v: g.x + g.w, kind: 'el' });
+      ys.push({ v: g.y, kind: 'el' }, { v: g.y + g.h / 2, kind: 'el' }, { v: g.y + g.h, kind: 'el' });
     });
-    return { xs, ys };
+    return { xs, ys, boxes };
+  }
+  function nearest(cands, targets, th) {
+    let r = null;
+    cands.forEach(c => targets.forEach(t => {
+      const d = t.v - c;
+      if (Math.abs(d) <= th && (!r || Math.abs(d) < Math.abs(r.d) - 1e-6 || (Math.abs(Math.abs(d) - Math.abs(r.d)) < 1e-6 && t.kind === 'el')))
+        r = { d, v: t.v, kind: t.kind };
+    }));
+    return r;
+  }
+  // 一樣的間距：b 左右（或上下）最近的兩個東西，或已經有的間距
+  function spacing(b, boxes, axis, th) {
+    const X = axis === 'h' ? 'x' : 'y', W = axis === 'h' ? 'w' : 'h', Y = axis === 'h' ? 'y' : 'x', H = axis === 'h' ? 'h' : 'w';
+    const lane = boxes.filter(g => Math.min(g[Y] + g[H], b[Y] + b[H]) - Math.max(g[Y], b[Y]) > 1);
+    if (!lane.length) return null;
+    const before = lane.filter(g => g[X] + g[W] <= b[X] + th).sort((p, q) => (q[X] + q[W]) - (p[X] + p[W]));
+    const after = lane.filter(g => g[X] >= b[X] + b[W] - th).sort((p, q) => p[X] - q[X]);
+    const L = before[0], R = after[0];
+    const cands = [];
+    if (L && R) {
+      const gap = (R[X] - (L[X] + L[W]) - b[W]) / 2;
+      if (gap > 0) cands.push({ pos: L[X] + L[W] + gap, marks: [[L[X] + L[W], L[X] + L[W] + gap], [R[X] - gap, R[X]]] });
+    }
+    const sorted = lane.slice().sort((p, q) => p[X] - q[X]);
+    for (let i = 0; i + 1 < sorted.length; i++) {
+      const g1 = sorted[i], g2 = sorted[i + 1], gap = g2[X] - (g1[X] + g1[W]);
+      if (gap <= 0) continue;
+      if (L) cands.push({ pos: L[X] + L[W] + gap, marks: [[g1[X] + g1[W], g2[X]], [L[X] + L[W], L[X] + L[W] + gap]] });
+      if (R) cands.push({ pos: R[X] - gap - b[W], marks: [[g1[X] + g1[W], g2[X]], [R[X] - gap, R[X]]] });
+    }
+    let best = null;
+    cands.forEach(c => { const d = c.pos - b[X]; if (Math.abs(d) <= th && (!best || Math.abs(d) < Math.abs(best.d))) best = { d, marks: c.marks }; });
+    if (!best) return null;
+    const lo = Math.max(...lane.map(g => g[Y]).concat([b[Y]])), hi = Math.min(...lane.map(g => g[Y] + g[H]).concat([b[Y] + b[H]]));
+    best.at = hi > lo ? (lo + hi) / 2 : b[Y] + b[H] / 2;
+    return best;
   }
   function snap(b, t) {
     const th = 7 / deck.f;
-    const best = (cands, targets) => {
-      let r = null;
-      cands.forEach(c => targets.forEach(v => { const d = v - c; if (Math.abs(d) <= th && (!r || Math.abs(d) < Math.abs(r.d))) r = { d, v }; }));
-      return r;
-    };
-    const bx = best([b.x, b.x + b.w / 2, b.x + b.w], t.xs), by = best([b.y, b.y + b.h / 2, b.y + b.h], t.ys);
-    guides(bx ? [bx.v] : [], by ? [by.v] : []);
-    return { dx: bx ? bx.d : 0, dy: by ? by.d : 0 };
+    const ax = nearest([b.x, b.x + b.w / 2, b.x + b.w], t.xs, th), ay = nearest([b.y, b.y + b.h / 2, b.y + b.h], t.ys, th);
+    const sx = spacing(b, t.boxes, 'h', th), sy = spacing(b, t.boxes, 'v', th);
+    let dx = 0, dy = 0, gx = [], gy = [], gaps = [];
+    if (sx && (!ax || Math.abs(sx.d) < Math.abs(ax.d) - 0.5)) { dx = sx.d; gaps.push(['h', sx]); }
+    else if (ax) { dx = ax.d; gx.push(ax); }
+    if (sy && (!ay || Math.abs(sy.d) < Math.abs(ay.d) - 0.5)) { dy = sy.d; gaps.push(['v', sy]); }
+    else if (ay) { dy = ay.d; gy.push(ay); }
+    const g = gridStep();
+    if (g && !gx.length && !gaps.some(q => q[0] === 'h')) dx = Math.round(b.x / g) * g - b.x;
+    if (g && !gy.length && !gaps.some(q => q[0] === 'v')) dy = Math.round(b.y / g) * g - b.y;
+    guides(gx, gy);
+    gaps.forEach(([axis, r]) => r.marks.forEach(m => gapMark(axis, m[0], m[1], r.at)));
+    return { dx, dy };
+  }
+  // 拉大小：動到的那一邊吸附；寬 / 高和別的東西一樣時標「同寬」「同高」
+  function snapEdge(v, targets, th) {
+    const r = nearest([v], targets, th);
+    if (r) return r;
+    const g = gridStep();
+    if (g) { const w = Math.round(v / g) * g; if (Math.abs(w - v) <= g / 2) return { d: w - v, v: w, kind: 'grid' }; }
+    return null;
+  }
+  function snapSize(len, list, th) {
+    let r = null;
+    list.forEach(L => { const d = L - len; if (Math.abs(d) <= th && (!r || Math.abs(d) < Math.abs(r))) r = d; });
+    return r;
   }
 
   function pickEl(e) {
@@ -1410,7 +1562,7 @@ DECK_JS = r"""
       let dx = p.x - p0.x, dy = p.y - p0.y;
       if (!moved && Math.hypot(dx, dy) * deck.f < 3) return;
       moved = true;
-      if (!ev.altKey) { const s = snap({ x: b0.x + dx, y: b0.y + dy, w: b0.w, h: b0.h }, t); dx += s.dx; dy += s.dy; }
+      if (snapOn(ev)) { const s = snap({ x: b0.x + dx, y: b0.y + dy, w: b0.w, h: b0.h }, t); dx += s.dx; dy += s.dy; }
       else guides();
       items.forEach(i => setPos(i.el, i.g.x + dx, i.g.y + dy));
       drawSel();
@@ -1422,6 +1574,7 @@ DECK_JS = r"""
     if (!el) return;
     const g0 = geom(el), p0 = pt(e);
     const img = el.tagName === 'IMG', table = el.tagName === 'TABLE';
+    const t = snapTargets();
     drag(ev => {
       const p = pt(ev), dx = p.x - p0.x, dy = p.y - p0.y;
       let w = g0.w, h = g0.h;
@@ -1434,13 +1587,34 @@ DECK_JS = r"""
         if (Math.abs(w / g0.w) > Math.abs(h / g0.h)) h = w / r; else w = h * r;
       }
       w = Math.max(12, w); h = Math.max(12, h);
-      const x = dir.includes('w') ? g0.x + g0.w - w : g0.x, y = dir.includes('n') ? g0.y + g0.h - h : g0.y;
+      let x = dir.includes('w') ? g0.x + g0.w - w : g0.x, y = dir.includes('n') ? g0.y + g0.h - h : g0.y;
+      guides();
+      if (snapOn(ev)) {                                          // 動到的邊吸附、和別的東西同寬同高
+        const th = 7 / deck.f, gx = [], gy = [];
+        const keep = dir.length === 2 && img !== ev.shiftKey, r = g0.w / Math.max(1, g0.h);
+        let tagW = false, tagH = false;
+        if (dir.includes('e') || dir.includes('w')) {
+          const e2 = dir.includes('e') ? snapEdge(x + w, t.xs, th) : snapEdge(x, t.xs, th);
+          if (e2) { if (dir.includes('e')) w += e2.d; else { x += e2.d; w -= e2.d; } if (e2.kind !== 'grid') gx.push(e2); }
+          else { const sw = snapSize(w, t.boxes.map(q => q.w), th); if (sw !== null) { w += sw; if (dir.includes('w')) x -= sw; tagW = true; } }
+        }
+        if (keep) { const h2 = w / r; if (dir.includes('n')) y += h - h2; h = h2; }
+        else if (dir.includes('n') || dir.includes('s')) {
+          const e2 = dir.includes('s') ? snapEdge(y + h, t.ys, th) : snapEdge(y, t.ys, th);
+          if (e2) { if (dir.includes('s')) h += e2.d; else { y += e2.d; h -= e2.d; } if (e2.kind !== 'grid') gy.push(e2); }
+          else { const sh = snapSize(h, t.boxes.map(q => q.h), th); if (sh !== null) { h += sh; if (dir.includes('n')) y -= sh; tagH = true; } }
+        }
+        w = Math.max(12, w); h = Math.max(12, h);
+        guides(gx, gy);
+        if (tagW) tag(x + w / 2, y - 14 / deck.f, '同寬');
+        if (tagH) tag(x + w + 22 / deck.f, y + h / 2, '同高');
+      }
       setPos(el, x, y);
       el.style.width = w.toFixed(1) + 'px';
       if (!table) el.style.height = h.toFixed(1) + 'px';
       if (el.classList.contains('tx')) refit(el);
       drawSel();
-    }, () => commit());
+    }, () => { guides(); commit(); });
   }
   function startMarquee(e) {
     const p0 = pt(e), base = e.shiftKey ? ED.sel.slice() : [];
@@ -1739,7 +1913,7 @@ DECK_JS = r"""
     p.style.left = Math.max(6, Math.min(window.innerWidth - p.offsetWidth - 6, r.left)) + 'px';
     p.style.top = (r.bottom + 6) + 'px';
   }
-  function closePop() { ED.popMode = ''; $('edPop').classList.remove('open'); }
+  function closePop() { ED.popMode = ''; $('edPop').classList.remove('open'); $('edLay').classList.remove('open'); }
   $('edPick').addEventListener('change', e => { if (ED.popMode) { applyColor(ED.popMode, e.target.value); closePop(); } });
 
   function del() {
@@ -1762,6 +1936,69 @@ DECK_JS = r"""
     drawSel();
     commit();
   }
+  // ---- 對齊、等距排列（v0.26）
+  function alignSel(how) {
+    const items = ED.sel.filter(el => el.parentNode === curSlide());
+    if (!items.length) { toast('先選要對齊的東西（選一個 = 對齊頁面；選兩個以上 = 對齊彼此）'); return false; }
+    const gs = items.map(geom);
+    const ref = items.length === 1 ? (PREF.margin && !['hcenter', 'vcenter'].includes(how)
+      ? { x: MARGIN, y: MARGIN, w: 1920 - 2 * MARGIN, h: 1080 - 2 * MARGIN } : { x: 0, y: 0, w: 1920, h: 1080 }) : union(gs);
+    items.forEach((el, i) => {
+      const g = gs[i];
+      let x = g.x, y = g.y;
+      if (how === 'left') x = ref.x;
+      else if (how === 'hcenter') x = ref.x + (ref.w - g.w) / 2;
+      else if (how === 'right') x = ref.x + ref.w - g.w;
+      else if (how === 'top') y = ref.y;
+      else if (how === 'vcenter') y = ref.y + (ref.h - g.h) / 2;
+      else if (how === 'bottom') y = ref.y + ref.h - g.h;
+      setPos(el, x, y);
+    });
+    drawSel();
+    commit();
+    toast(items.length === 1 ? '已對齊頁面' + (PREF.margin && !['hcenter', 'vcenter'].includes(how) ? '（安全邊界）' : '') : `已對齊 ${items.length} 個`);
+    return true;
+  }
+  function distribute(axis) {
+    const items = ED.sel.filter(el => el.parentNode === curSlide());
+    if (items.length < 3) { toast('選三個以上才能等距排列'); return false; }
+    const X = axis === 'h' ? 'x' : 'y', W = axis === 'h' ? 'w' : 'h';
+    const gs = items.map(el => ({ el, g: geom(el) })).sort((a, b) => a.g[X] - b.g[X]);
+    const first = gs[0].g, last = gs[gs.length - 1].g;
+    const total = gs.reduce((sum, a) => sum + a.g[W], 0);
+    const gap = (last[X] + last[W] - first[X] - total) / (gs.length - 1);
+    let pos = first[X];
+    gs.forEach(a => { if (axis === 'h') setPos(a.el, pos, a.g.y); else setPos(a.el, a.g.x, pos); pos += a.g[W] + gap; });
+    drawSel();
+    commit();
+    toast(`已${axis === 'h' ? '左右' : '上下'}等距（間距 ${Math.round(gap)} px）`);
+    return true;
+  }
+  function openLay(btn) {
+    const p = $('edLay');
+    if (p.classList.contains('open')) { closePop(); return; }
+    closePop();
+    drawGrid();
+    updateLay();
+    const r = btn.getBoundingClientRect();
+    p.classList.add('open');
+    p.style.left = Math.max(6, Math.min(window.innerWidth - p.offsetWidth - 6, r.left)) + 'px';
+    p.style.top = (r.bottom + 6) + 'px';
+  }
+  function updateLay() {
+    const n = ED.sel.length, p = $('edLay');
+    ['layL', 'layHC', 'layR', 'layT', 'layVC', 'layB'].forEach(a => { p.querySelector(`[data-act="${a}"]`).disabled = !n; });
+    ['disH', 'disV'].forEach(a => { p.querySelector(`[data-act="${a}"]`).disabled = n < 3; });
+  }
+  $('edSnap').addEventListener('change', e => setPref('snap', e.target.checked));
+  $('edMargin').addEventListener('change', e => setPref('margin', e.target.checked));
+  $('edGrid').addEventListener('change', e => setPref('grid', +e.target.value || 0));
+  $('edGridSnap').addEventListener('change', e => setPref('gridSnap', e.target.checked));
+  function toggleGrid() {
+    setPref('grid', PREF.grid ? 0 : (+PREF.lastGrid || 40));
+    toast(PREF.grid ? `格線 ${PREF.grid} px（再按 G 關掉）` : '格線關掉了');
+  }
+
   function nudge(dx, dy) {
     ED.sel.forEach(el => { const g = geom(el); setPos(el, g.x + dx, g.y + dy); });
     drawSel();
@@ -1991,6 +2228,7 @@ DECK_JS = r"""
     ['front', 'back', 'dup', 'del'].forEach(a => set(a, n > 0));
     set('undo', ED.undo.length > 0);
     set('redo', ED.redo.length > 0);
+    if ($('edLay').classList.contains('open')) updateLay();
     $('edSide').querySelector('[data-act="delSlide"]').disabled = deck.slides.length <= 1;
   }
   const ACTS = {
@@ -2002,13 +2240,18 @@ DECK_JS = r"""
     done: () => exitEdit(), newSlide, dupSlide, delSlide,
     upSlide: () => moveSlide(deck.cur, deck.cur - 1), downSlide: () => moveSlide(deck.cur, deck.cur + 2),
     popNone: () => { applyColor('fill', 'transparent'); closePop(); },
+    layL: () => alignSel('left'), layHC: () => alignSel('hcenter'), layR: () => alignSel('right'),
+    layT: () => alignSel('top'), layVC: () => alignSel('vcenter'), layB: () => alignSel('bottom'),
+    disH: () => distribute('h'), disV: () => distribute('v'),
   };
-  document.querySelectorAll('#edBar button[data-act], #edSide button[data-act], #edPop button[data-act]').forEach(b => {
+  const KEEP_OPEN = new Set(['layL', 'layHC', 'layR', 'layT', 'layVC', 'layB', 'disH', 'disV']);
+  document.querySelectorAll('#edBar button[data-act], #edSide button[data-act], #edPop button[data-act], #edLay button[data-act]').forEach(b => {
     b.addEventListener('mousedown', e => e.preventDefault());        // 不要搶走正在改的字的游標
     b.addEventListener('click', e => {
       const a = b.dataset.act;
       if (a === 'color' || a === 'fill') { openPop(a, b); return; }
-      closePop();
+      if (a === 'layout') { openLay(b); return; }
+      if (!KEEP_OPEN.has(a)) closePop();                           // 對齊的小視窗：可以連按好幾個
       if (ACTS[a]) ACTS[a]();
     });
   });
@@ -2019,7 +2262,7 @@ DECK_JS = r"""
     if (isField(e.target)) return;
     if (k === 'Escape') {
       e.preventDefault();
-      if (ED.popMode) closePop();
+      if (ED.popMode || $('edLay').classList.contains('open')) closePop();
       else if ($('edHelp').classList.contains('open')) $('edHelp').classList.remove('open');
       else if (ED.sel.length) select([]);
       else exitEdit();
@@ -2036,10 +2279,11 @@ DECK_JS = r"""
     const arrows = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
     if (arrows[k]) {
       e.preventDefault();
-      if (ED.sel.length) { const s = e.shiftKey ? 20 : 2; nudge(arrows[k][0] * s, arrows[k][1] * s); }
+      if (ED.sel.length) { const s = e.shiftKey ? (gridStep() || 20) : 2; nudge(arrows[k][0] * s, arrows[k][1] * s); }
       else deck.go(arrows[k][0] + arrows[k][1]);
       return;
     }
+    if (k === 'g' || k === 'G') { e.preventDefault(); toggleGrid(); return; }
     if (k === 'PageDown') { e.preventDefault(); deck.go(1); }
     else if (k === 'PageUp') { e.preventDefault(); deck.go(-1); }
   }
@@ -2056,6 +2300,7 @@ DECK_JS = r"""
     deck.slides.forEach(s => s.classList.remove('visible'));
     buildThumbs();
     select([]);
+    drawGrid();
     setMsg(ED.saved ? '' : '已自動記住（還沒存檔）', !ED.saved);
     toast('編輯模式：拖曳移動、拉角落縮放、按兩下改字；Ctrl+Z 復原、Ctrl+S 存檔；按「？」看全部', 5000);
   }
@@ -2078,13 +2323,14 @@ DECK_JS = r"""
   }
 
   deck = window.deck = new SlidePresentation();
-  if (restored === 2) { ED.saved = false; setTimeout(() => toast('已套用你上次在這個檔案裡的修改（不要的話：E → ↺ 回到原本）', 5200), 600); }
+  if (restored === 2) { ED.saved = false; setTimeout(() => toast('已套用你上次在這個檔案裡的修改（不要的話：E → ↺ 原本）', 5200), 600); }
   else if (restored === 1) setTimeout(() => toast('已套用你上次在這個檔案裡改的字'), 600);
   (document.fonts && document.fonts.ready ? document.fonts.ready : Promise.resolve()).then(fit);
   setTimeout(fit, 2500);
   window.deckEditor = { enter: enterEdit, exit: exitEdit, select, commit, undo, redo, serialize, addText, addBox,
     addImageFile, newSlide, dupSlide, delSlide, moveSlide, del, dup, order, fontSize, align, applyColor, fmt,
-    startText, stopText, buildDoc, saveFile, copySel, pasteClip, state: ED, slides: slidesOf };
+    startText, stopText, buildDoc, saveFile, copySel, pasteClip, state: ED, slides: slidesOf,
+    alignSel, distribute, toggleGrid, setPref, prefs: PREF, snapTargets, geom };
 })();
 """
 
