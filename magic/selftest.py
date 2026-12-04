@@ -7126,7 +7126,7 @@ def _gui_flake(app, root, pump):
     return f"{len(res['routes'])} 條路線"
 
 
-class _Ev:
+class _FlakeEv:
     """假的滑鼠事件（畫布座標 u, v；state 1 = 按著 Shift）。"""
 
     def __init__(self, u=0, v=0, state=0, num=1):
@@ -7146,11 +7146,11 @@ def _gui_v0360_flake(app, root, pump, pg, sc, tmp):
 
     def drag(p0, p1, state=0, steps=4):
         u0, v0 = cv.w2s(*p0)
-        pg._click(_Ev(u0, v0, state), *p0)
+        pg._click(_FlakeEv(u0, v0, state), *p0)
         for k in range(1, steps + 1):
             q = (p0[0] + (p1[0] - p0[0]) * k / steps, p0[1] + (p1[1] - p0[1]) * k / steps)
-            pg._drag(_Ev(*cv.w2s(*q), state), *q)
-        pg._release(_Ev(*cv.w2s(*p1), state), *p1)
+            pg._drag(_FlakeEv(*cv.w2s(*q), state), *q)
+        pg._release(_FlakeEv(*cv.w2s(*p1), state), *p1)
 
     pg.show_step(0)
     pg.cancel_mode()
@@ -7213,7 +7213,7 @@ def _gui_v0360_flake(app, root, pump, pg, sc, tmp):
     assert gs.start_move_to() and pg.mode == "movebase"
     vx, vy = float(m0[0]), float(m0[1])                  # 第一個 marker 的左下角頂點
     u, v = cv.w2s(vx + 0.4, vy - 0.3)
-    pg._click(_Ev(u, v), vx + 0.4, vy - 0.3)
+    pg._click(_FlakeEv(u, v), vx + 0.4, vy - 0.3)
     dlg = gs.dlg
     assert isinstance(dlg, FS.MoveToDialog) and pg.mode == "movetarget", (dlg, pg.mode)
     assert abs(gs.base[0] - vx) < 1e-6 and abs(gs.base[1] - vy) < 1e-6, f"基準點要吸附到頂點：{gs.base}"
@@ -7235,10 +7235,10 @@ def _gui_v0360_flake(app, root, pump, pg, sc, tmp):
     # 右鍵 = 用選取的中心當基準點；畫布點 = 目標
     gs.items = [("tpl", i) for i in four]
     gs.start_move_to()
-    pg._right_click(_Ev(5, 5, num=3), 0.0, 0.0)
+    pg._right_click(_FlakeEv(5, 5, num=3), 0.0, 0.0)
     b = gs.bbox()
     assert gs.dlg is not None and abs(gs.base[0] - (b[0] + b[2]) / 2) < 1e-6, gs.base
-    pg._click(_Ev(*cv.w2s(cx[3], cy[3])), cx[3], cy[3])
+    pg._click(_FlakeEv(*cv.w2s(cx[3], cy[3])), cx[3], cy[3])
     assert abs(float(gs.dlg.vars["tx"].get()) - cx[3]) < 0.01, "在畫布上點目標要填進小視窗（吸附到 marker 中心）"
     gs.dlg.cancel()
     assert gs.dlg is None and not pg.d["template"].get("moves")
@@ -7269,8 +7269,8 @@ def _gui_v0360_flake(app, root, pump, pg, sc, tmp):
     q = fr[0] + 0.8 * (fr[1] - fr[0]) + 0.8 * (fr[3] - fr[0])        # 照片右下、沒有 flake / 引線的地方
     hit = (float(q[0]), float(q[1]))
     u, v = cv.w2s(*hit)
-    pg._click(_Ev(u, v), *hit)
-    pg._release(_Ev(u, v), *hit)
+    pg._click(_FlakeEv(u, v), *hit)
+    pg._release(_FlakeEv(u, v), *hit)
     assert gs.items == [("photo", ph["id"])], f"點一下照片要選它：{gs.items}"
     labs = _btn_labels(pg.prop_host)
     assert "⟲ 旋轉照片…" in labs and "⌖ 移到座標" in labs, labs
@@ -7307,7 +7307,7 @@ def _gui_v0360_flake(app, root, pump, pg, sc, tmp):
     # 在畫布上點 = 換原點（吸附到照片的角）
     dlg = gs.start_rotate()
     tr = gs.photo_frame(ph["id"])[1]
-    pg._click(_Ev(*cv.w2s(tr[0] + 0.2, tr[1])), tr[0] + 0.2, tr[1])
+    pg._click(_FlakeEv(*cv.w2s(tr[0] + 0.2, tr[1])), tr[0] + 0.2, tr[1])
     assert dlg.kind.get() == "pick" and abs(float(dlg.vars["px"].get()) - tr[0]) < 1e-3, "點畫布要改原點（吸附到角）"
     dlg.cancel()
     pg.undo()
@@ -7343,10 +7343,10 @@ def _gui_v0360_flake(app, root, pump, pg, sc, tmp):
     L = float(np.hypot(*(np.array(h[2:4]) - base)))
     tgt = base + L * np.array([np.cos(np.radians(90 + 30 + a["angle"])), np.sin(np.radians(90 + 30 + a["angle"]))])
     u, v = cv.w2s(h[2], h[3])
-    pg._click(_Ev(u, v), h[2], h[3])
+    pg._click(_FlakeEv(u, v), h[2], h[3])
     assert pg.drag is not None and pg.drag["kind"] == "handle" and pg.drag["hit"][0] == "tilt", pg.drag
-    pg._drag(_Ev(u + 20, v), *tgt)
-    pg._release(_Ev(u + 20, v), *tgt)
+    pg._drag(_FlakeEv(u + 20, v), *tgt)
+    pg._release(_FlakeEv(u + 20, v), *tgt)
     a = pg.array(a["id"])
     assert abs(E.tilts(a)[0] - 30) < 0.2 and all(abs(t) < 1e-9 for t in E.tilts(a)[1:]), E.tilts(a)
     s1, e1 = E.segment(a, 0)
