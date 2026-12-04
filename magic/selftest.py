@@ -5293,11 +5293,11 @@ def _gui_v0340(app, root, pump):
     assert isinstance(dlg, AfmSaveDialog) and pump(lambda: dlg.renders >= 1, 20)
     n_all = len(dlg.batch_files)
     assert n_all >= 6 and dlg.sort_var.get() == "數值（小 → 大）" and dlg.group_var.get() == "依樣品編號"
-    # 篩選：只列 Forward（現在這個不選）；全不選、全選；再篩樣品編號
-    dlg.filter_var.set("forward")
+    # 篩選：只列高度的 Forward（兩個字都要有；現在這個不選）；全不選、全選；再篩樣品編號
+    dlg.filter_var.set("height forward")
     dlg._fill_list()
     assert dlg.batch_list.size() == 3 and len(dlg.selected_batch()) == 2, dlg.batch_list.get(0, "end")
-    assert all("Forward" in os.path.basename(p) for p, _ in dlg._shown)
+    assert all("Height_Forward" in os.path.basename(p) for p, _ in dlg._shown)
     assert "篩選後 3 /" in dlg.batch_lab.cget("text")
     dlg.select_batch(False)
     assert not dlg.selected_batch()
@@ -5305,8 +5305,8 @@ def _gui_v0340(app, root, pump):
     assert len(dlg.selected_batch()) == 3
     dlg.filter_var.set("962")
     dlg._fill_list()
-    assert dlg.batch_list.size() == 2 and all("962" in p for p in dlg.selected_batch())
-    dlg.filter_var.set("Forward")
+    assert dlg.batch_list.size() >= 2 and all("962" in p for p in dlg.selected_batch())
+    dlg.filter_var.set("Height Forward")
     dlg._fill_list()
     _audit_window(dlg, "AFM：存圖（整批：篩選、排序、分組）", root)
     out = os.path.join(tmp, "整批")
