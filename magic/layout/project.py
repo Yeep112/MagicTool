@@ -13,6 +13,7 @@ import copy
 import csv
 import datetime as _dt
 import json
+import math
 import os
 import re
 
@@ -37,7 +38,7 @@ def new_design(name="flake 設計"):
         "version": VERSION, "name": name, "sample": "", "created": now(), "modified": now(),
         "wafer": {"w": 10000.0, "h": 10000.0},
         "template": {"path": "", "layers": [[1, 1]], "center": None, "auto_center": None, "pos": None,
-                     "include_field": True},
+                     "include_field": True, "moves": {}},   # moves：範本裡個別移過的形狀（第幾個 → [dx, dy]，v0.36）
         "stage": {"corner": [0.0, 0.0], "sample": [0.0, 0.0], "unit": "µm", "flip_x": False, "flip_y": False,
                   "swap": False, "text": ""},
         "photos": [],                      # OM 照片（各自三點對位；低倍率的可以拿來找外面的 flake）
@@ -193,10 +194,15 @@ def placed_template(d, tpl):
     if tpl is None:
         return []
     off = template_offset(d, tpl)
-    keys = [tuple(k[:2]) for k in d["template"].get("layers") or [[1, 1]]]
+    keys = {tuple(int(v) for v in k[:2]) for k in d["template"].get("layers") or [[1, 1]]}
+    moves = d["template"].get("moves") or {}
     out = []
-    for s in tpl.pick(keys):
-        out.append(s.copy(pts=geom.snap(s.pts + off), tag="template"))
+    for i, s in enumerate(tpl.shapes):
+        if (s.layer, s.datatype) not in keys:
+            continue
+        mv = moves.get(str(i))
+        o = off + np.asarray(mv, float) if mv else off
+        out.append(s.copy(pts=geom.snap(s.pts + o), tag="template", meta=dict(s.meta, tpl_i=i)))
     if d["template"].get("include_field", True) and tpl.field is not None:
         out.append(Shape(0, 0, geom.snap(tpl.field + off), "0", tag="field"))
     return out
@@ -238,6 +244,146 @@ def solve_photo(ph):
     aff = Affine.solve([p["px"] for p in pts], [p["um"] for p in pts])
     ph["affine"] = aff.to_list()
     return aff
+
+
+# ---- v0.36：照片微調（平移、旋轉）、倍率
+def rot_about(deg, pivot=(0.0, 0.0)):
+    """繞 pivot 逆時針轉 deg 度（設計圖座標，y 向上）。"""
+    t = math.radians(float(deg))
+    c, s = math.cos(t), math.sin(t)
+    px, py = float(pivot[0]), float(pivot[1])
+    return Affine([[c, -s, px - c * px + s * py], [s, c, py - s * px - c * py]])
+
+
+def shift(dx, dy):
+    return Affine([[1.0, 0.0, float(dx)], [0.0, 1.0, float(dy)]])
+
+
+def photo_place(ph):
+    """沒對位的照片暫時放的位置再多套的移動 / 旋轉（設計圖座標）；沒有 = None。"""
+    pl = ph.get("place")
+    return Affine(pl) if pl else None
+
+
+def _adjust_valid(ph):
+    adj = ph.get("adjust")
+    if not adj or not ph.get("affine") or not adj.get("to"):
+        return None
+    if not np.allclose(np.asarray(adj["to"], float), np.asarray(ph["affine"], float), atol=1e-6):
+        return None                                   # 之後又重新對位過了：舊的微調紀錄不算
+    return adj
+
+
+def transform_photo(ph, T):
+    """照片整張移動 / 旋轉（T：設計圖座標的轉換）。已對位：改對位、對位點的設計圖座標跟著動（重算對位也一樣）、
+    記住原本的對位（可以回去）；沒對位：只改暫時放的位置。"""
+    T = T if isinstance(T, Affine) else Affine(T)
+    if ph.get("affine"):
+        adj = _adjust_valid(ph)
+        if adj is None:
+            adj = {"from": [list(map(float, r)) for r in ph["affine"]],
+                   "pts": [list(p["um"]) if p.get("um") else None for p in ph.get("points", [])]}
+        ph["affine"] = Affine(ph["affine"]).then(T).to_list()
+        for p in ph.get("points", []):
+            if p.get("um"):
+                q = T(np.asarray(p["um"], float))
+                p["um"] = [round(float(q[0]), 4), round(float(q[1]), 4)]
+        adj["to"] = ph["affine"]
+        ph["adjust"] = adj
+    else:
+        cur = photo_place(ph)
+        ph["place"] = (cur.then(T) if cur is not None else T).to_list()
+    return ph
+
+
+def photo_adjust(ph, size=None, origin=(0.0, 0.0)):
+    """照片微調了多少 → {"deg", "dx", "dy"}（相對於對位 / 原本的位置；dx, dy 是照片左下角移了多少）或 None。
+    size：照片原尺寸 (寬, 高) pixel（沒給就用 ph["size"]）；origin：沒對位的照片暫時放的位置（左下角）。"""
+    h = float((size or ph.get("size") or [0, 0])[1] or 0)
+    if ph.get("affine"):
+        adj = _adjust_valid(ph)
+        if adj is None:
+            return None
+        A0, A1 = Affine(adj["from"]), Affine(adj["to"])
+        M = A1.M[:, :2] @ np.linalg.inv(A0.M[:, :2])
+        p0, p1 = A0(np.array([0.0, h])), A1(np.array([0.0, h]))
+    else:
+        pl = photo_place(ph)
+        if pl is None:
+            return None
+        M = pl.M[:, :2]                                   # 沒對位：1 pixel = 1 µm 暫時放（左下角在 origin）
+        p0 = np.asarray(origin, float)
+        p1 = pl(p0)
+    deg = math.degrees(math.atan2(M[1, 0], M[0, 0]))
+    d = {"deg": deg, "dx": float(p1[0] - p0[0]), "dy": float(p1[1] - p0[1])}
+    if abs(d["deg"]) < 1e-6 and abs(d["dx"]) < 1e-6 and abs(d["dy"]) < 1e-6:
+        return None
+    return d
+
+
+def reset_photo_adjust(ph):
+    """照片回到對位（或原本暫時放）的位置。→ 有沒有改。"""
+    if ph.get("affine"):
+        adj = _adjust_valid(ph)
+        if adj is None:
+            return False
+        ph["affine"] = adj["from"]
+        for p, um in zip(ph.get("points", []), adj.get("pts") or []):
+            p["um"] = um
+        ph.pop("adjust", None)
+        return True
+    if ph.get("place"):
+        ph.pop("place", None)
+        return True
+    return False
+
+
+_MAG = re.compile(r"(?<![0-9A-Za-z.])(\d{1,3}(?:\.\d)?)\s*(?:[xX×]|倍)(?![0-9A-Za-z])|(?<![0-9A-Za-z])[xX×](\d{1,3})(?![0-9A-Za-z.])")
+UM_PX_K = 5.0                                      # 沒有別的資料時：µm/pixel ≈ 5 / 物鏡倍率（只拿來排順序）
+
+
+def mag_from_name(name):
+    """檔名裡的物鏡倍率（「S1_100x」「50X」「x20」「100倍」）→ 數字或 None。"""
+    for m in _MAG.finditer(os.path.basename(str(name or ""))):
+        v = float(m.group(1) or m.group(2))
+        if 1 <= v <= 300:
+            return v
+    return None
+
+
+def photo_um_px(ph, photos=()):
+    """這張照片 µm / pixel 大概多少 → (數值, 從哪裡來)：對位 / 比例尺 / 檔名倍率；不知道 → (None, "")。
+    photos：同一個設計檔的其他照片（用它們「檔名倍率 × µm/px」校正檔名的換算）。"""
+    if ph.get("affine"):
+        return Affine(ph["affine"]).info()["um_per_px_x"], "對位"
+    sb = ph.get("scalebar")
+    if sb and sb.get("p1") and sb.get("p2") and sb.get("len"):
+        L = math.hypot(sb["p2"][0] - sb["p1"][0], sb["p2"][1] - sb["p1"][1])
+        if L > 0:
+            return float(sb["len"]) / L, "比例尺"
+    mg = mag_from_name(ph.get("path") or ph.get("name"))
+    if mg is None:
+        mg = mag_from_name(ph.get("name"))
+    if mg is None:
+        return None, ""
+    ks = []
+    for o in photos:
+        if o is ph or not o.get("affine"):
+            continue
+        om = mag_from_name(o.get("path") or o.get("name"))
+        if om:
+            ks.append(Affine(o["affine"]).info()["um_per_px_x"] * om)
+    k = float(np.median(ks)) if ks else UM_PX_K
+    return k / mg, "檔名"
+
+
+def mag_order(photos):
+    """照片依倍率排（高倍率 = µm/pixel 小的在前；不知道倍率的放最後、照原本順序）→ [第幾張]。"""
+    rows = []
+    for i, ph in enumerate(photos):
+        v, _ = photo_um_px(ph, photos)
+        rows.append((v is None, v if v is not None else 0.0, i))
+    return [i for _, _, i in sorted(rows)]
 
 
 def photo_checks(ph):

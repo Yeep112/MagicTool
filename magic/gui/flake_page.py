@@ -28,6 +28,7 @@ from ..layout.layers import ROLES, LayerTable
 from . import filehints as FH
 from . import theme as T
 from .flake_canvas import LayoutCanvas, lighten
+from .flake_select import GroupSelect, PhotoRotateDialog
 from .help_cards import help_button
 from .widgets import Chip, Paned, ScrollFrame, WrapRow, card, fit_label, section_title
 
@@ -110,6 +111,7 @@ class FlakePage:
         self.undo_stack, self.redo_stack = [], []
         self.route_params = dict(R.DEFAULTS, **(self.st.get("route") or {}))
         self.show = {"photo": True, "template": True, "flake": True, "electrode": True, "fill": True, "tips": True}
+        self.gs = GroupSelect(self)   # v0.36：框選、整組移動、移到座標、照片微調 / 旋轉（flake_select.py）
         self.step = 0
         self.dirty = False
         self._route_job = None
@@ -314,7 +316,7 @@ class FlakePage:
         self.photo_var = tk.StringVar()
         self.photo_cb = ttk.Combobox(f, textvariable=self.photo_var, state="readonly")
         self.photo_cb.pack(fill="x", pady=(4, 0))
-        self.photo_cb.bind("<<ComboboxSelected>>", lambda e: self.pick_photo(self.photo_cb.current()))
+        self.photo_cb.bind("<<ComboboxSelected>>", lambda e: self._photo_cb_picked())
         self._hint(f, "可以一次選好幾個倍率（低倍率看得到 pad、高倍率看得到 flake），自動對位會一張接一張接上。")
         # v0.25：自動對位（照片 ↔ 設計圖比對 marker 形狀；不同倍率之間照片配準）
         self._sec(f, "🧲 自動對位")
@@ -617,6 +619,8 @@ class FlakePage:
         tb.add(ttk.Button(tb, text="↷", width=3, style=f"{KEY}.Small.TButton", command=self.redo))
         tb.add(ttk.Button(tb, text="📏 量距離", style=f"{KEY}.Small.TButton", command=lambda: self.start_mode("measure")),
                compact="📏")
+        tb.add(ttk.Button(tb, text="⌖ 移到座標", style=f"{KEY}.Small.TButton", command=lambda: self.gs.start_move_to()),
+               compact="⌖")
         self.vis_vars = {}
         for k, t in (("photo", "照片"), ("template", "範本"), ("flake", "flake"), ("electrode", "電極"), ("fill", "填色")):
             v = tk.BooleanVar(value=self.show[k])
@@ -624,7 +628,7 @@ class FlakePage:
             tb.add(ttk.Checkbutton(tb, text=t, variable=v, style=f"{KEY}.TCheckbutton", command=self._vis_changed),
                    side="right")
         self.canvas = LayoutCanvas(p, on_click=self._click, on_drag=self._drag, on_release=self._release,
-                                   on_motion=self._motion, on_double=self._double)
+                                   on_motion=self._motion, on_double=self._double, on_right=self._right_click)
         self.canvas.pack(fill="both", expand=True)
         self.canvas.layers_fn = self.draw_layers
         self.canvas.overlay_fn = self.draw_overlay
@@ -634,7 +638,7 @@ class FlakePage:
         self.mode_lab = tk.Label(st, text="", bg=T.SUBTLE, fg=a["text"], font=T.font(9, "bold"), anchor="w")
         self.mode_lab.pack(side="left", fill="x", expand=True)
         cv = self.canvas.cv
-        cv.bind("<Escape>", lambda e: self.cancel_mode())
+        cv.bind("<Escape>", lambda e: self._escape())
         cv.bind("<Return>", lambda e: self.finish_poly())
         cv.bind("<BackSpace>", lambda e: self._backspace())
         cv.bind("<Delete>", lambda e: self.delete_selected())
@@ -658,13 +662,20 @@ class FlakePage:
         lf = tk.Frame(p, bg=T.CARD)
         lf.pack(fill="x")
         self.layer_tree = ttk.Treeview(lf, columns=("ly", "name", "n"), show="headings", height=6,
-                                       style=f"{KEY}.Treeview", selectmode="none")
+                                       style=f"{KEY}.Treeview", selectmode="extended")
         for c, t, w in (("ly", "編號", 50), ("name", "名稱", 90), ("n", "數量", 44)):
             self.layer_tree.heading(c, text=t)
             self.layer_tree.column(c, width=T.px(w), anchor="w", stretch=c == "name")
         self.layer_tree.pack(fill="x")
-        lb = ttk.Button(p, text="▤ 編輯圖層表…", style=f"{KEY}.Small.TButton", command=self.open_layers)
-        lb.pack(anchor="w", pady=(4, 0))
+        self.layer_tree.bind("<<TreeviewSelect>>", lambda e: self._layer_filter_changed())
+        # v0.36：選起來的圖層 = 框選、點範本只選這幾層（Ctrl / Shift 多選；都不選 = 全部）
+        lb = WrapRow(p, bg=T.CARD, padx=4)
+        lb.pack(fill="x", pady=(4, 0))
+        lb.add(ttk.Button(lb, text="▤ 編輯圖層表…", style=f"{KEY}.Small.TButton", command=self.open_layers))
+        lb.add(ttk.Button(lb, text="全部圖層", style=f"{KEY}.Small.TButton", command=self.clear_layer_filter))
+        self.layer_filter_lab = fit_label(tk.Label(p, text="", bg=T.CARD, fg=T.FAINT, font=T.font(8), anchor="w",
+                                                   justify="left"), 4)
+        self.layer_filter_lab.pack(fill="x")
         # v0.25：照片圖層（依倍率排；👁 點一下顯示 / 隱藏、雙擊 = 選這張）
         row3, _ = section_title(p, "照片（高倍率在上）", "▦", a["main"])
         row3.pack(fill="x")
@@ -679,8 +690,9 @@ class FlakePage:
         self.photo_tree.bind("<ButtonRelease-1>", self._photo_tree_click)
         self.photo_tree.bind("<Double-1>", self._photo_tree_double)
         # 圖層表、按鈕先排在最下面：視窗矮的時候縮的是上面可以捲動的屬性欄，按鈕不會被擠掉
-        for w in (lb, lf, row2, pf, row3):
+        for w in (lb, self.layer_filter_lab, lf, row2, pf, row3):
             w.pack_configure(side="bottom", before=self.prop_host)
+        self._layer_filter_changed()
         self.fill_props()
 
     # ================================================================== 步驟
@@ -748,6 +760,7 @@ class FlakePage:
         self.d = P.new_design()
         self.path = None
         self.photo_i = 0
+        self.gs.reset()
         self.sel = None
         self.multi = []
         self.undo_stack.clear()
@@ -819,6 +832,7 @@ class FlakePage:
         elif tp and not quiet:
             self.app.status(f"找不到範本檔：{tp}（請重新選範本）", "warn")
         self.photo_i = 0
+        self.gs.reset()
         self.refresh_all()
         self.zoom_all()
         self._preload_photos()
@@ -958,6 +972,9 @@ class FlakePage:
             raise
         self.tpl = tpl
         t = self.d["template"]
+        if t.get("path") != path:
+            self.gs.reset()                                  # 換了範本：之前選的範本形狀編號不對了
+            t["moves"] = {}
         if (not keep or t.get("path") != path) and not quiet:
             self.snapshot()
         t["path"] = path
@@ -1250,14 +1267,12 @@ class FlakePage:
         if tv is None:
             return
         tv.delete(*tv.get_children())
-        rows = []
-        for i, ph in enumerate((self.d or {}).get("photos", [])):
-            aff = P.photo_affine(ph)
-            res = aff.info()["um_per_px_x"] if aff is not None else None
-            rows.append((res if res is not None else 1e9, i, ph))
-        for res, i, ph in sorted(rows, key=lambda r: r[0]):          # 高倍率（µm/pixel 小）在上
-            tv.insert("", "end", iid=str(i), values=("✓" if ph.get("visible", True) else "—", ph["name"],
-                                                     f"{res:.3g}" if res < 1e8 else "未對位"))
+        photos = (self.d or {}).get("photos", [])
+        for i in P.mag_order(photos):                     # 倍率最大（µm/pixel 最小、看到的 marker 最少）在最上面
+            ph = photos[i]
+            res, how = P.photo_um_px(ph, photos)
+            txt = "未知" if res is None else (f"{res:.3g}" if how == "對位" else f"≈{res:.2g}")
+            tv.insert("", "end", iid=str(i), values=("✓" if ph.get("visible", True) else "—", ph["name"], txt))
         if self.d and self.d.get("photos") and tv.exists(str(self.photo_i)):
             tv.selection_set(str(self.photo_i))
 
@@ -1268,6 +1283,9 @@ class FlakePage:
             return None
         if tv.identify_column(e.x) == "#1":
             return self.toggle_photo_visible(int(iid))
+        ph = self.d["photos"][int(iid)] if int(iid) < len(self.d["photos"]) else None
+        if ph is not None and self.mode == "select" and ph.get("visible", True) and self.gs.photo_rec(ph["id"]):
+            self.gs.select_photo(ph["id"])               # v0.36：點一下 = 在畫布上選這張（可以拖、轉）
         return None
 
     def _photo_tree_double(self, e):
@@ -1287,13 +1305,25 @@ class FlakePage:
     def _fill_photos(self):
         self._fill_photo_tree()
         names = []
-        for i, ph in enumerate(self.d["photos"]):
-            names.append(f"{i + 1}. {ph['name']}" + ("　✓ 已對位" if ph.get("affine") else "　（未對位）"))
+        photos = self.d["photos"]
+        self._photo_order = P.mag_order(photos)           # v0.36：照倍率排（倍率最大的在最上面）
+        for i in self._photo_order:
+            ph = photos[i]
+            res, how = P.photo_um_px(ph, photos)
+            mag = "" if res is None else (f"　{res:.3g} µm/px" if how == "對位" else f"　≈{res:.2g} µm/px（{how}）")
+            names.append(f"{i + 1}. {ph['name']}" + ("　✓ 已對位" if ph.get("affine") else "　（未對位）") + mag)
         self.photo_cb.configure(values=names)
         if names:
-            self.photo_cb.current(min(self.photo_i, len(names) - 1))
+            k = self._photo_order.index(self.photo_i) if self.photo_i in self._photo_order else 0
+            self.photo_cb.current(k)
         else:
             self.photo_var.set("（還沒有照片）")
+
+    def _photo_cb_picked(self):
+        k = self.photo_cb.current()
+        order = getattr(self, "_photo_order", None) or list(range(len(self.d["photos"])))
+        if 0 <= k < len(order):
+            self.pick_photo(order[k])
 
     def _fill_points(self):
         ph = self.photo()
@@ -1400,6 +1430,9 @@ class FlakePage:
             if aff is None:
                 aff = Affine.identity_flip(1.0, img.height)
                 aff.M[:, 2] += np.array(self._photo_origin(), float)
+                pl = P.photo_place(ph)                 # v0.36：沒對位的照片也可以先拖、轉（暫時放的位置）
+                if pl is not None:
+                    aff = aff.then(pl)
             elif f != 1.0:                         # 縮小版：先放大回原尺寸的 pixel，再用原本的對位
                 aff = Affine([[f, 0.0, 0.0], [0.0, f, 0.0]]).then(aff)
             rec = {"img": img, "aff": aff, "scale": f, "visible": ph.get("visible", True), "alpha": float(ph.get("alpha", 1.0)),
@@ -1409,12 +1442,12 @@ class FlakePage:
                 out.append(rec)
             else:
                 out.insert(0, rec)
-        # 已對位的低倍率照片放下面：依 µm/pixel 由大到小（低倍率先畫）
-        out.sort(key=lambda r: (r["aligned"], -r["aff"].info()["um_per_px_x"] if r["aligned"] else 0))
+        # 已對位的照片依倍率疊：低倍率（µm/pixel 大）先畫在下面，倍率最大（看到的 marker 最少）的在最上面
+        out.sort(key=lambda r: (r["aligned"], -r["aff"].info()["um_per_px_x"] / max(r["scale"], 1e-9)
+                                if r["aligned"] else 0))
         cur = self.photo()
-        on_top = cur is not None and (self.step == 1 or self.mode in ("pt", "pick_um", "scalebar") or
-                                      not cur.get("affine"))
-        if on_top:                                         # 對位時目前這張在最上面；其他時候高倍率在上（拉近看得到細節）
+        on_top = cur is not None and (self.mode in ("pt", "pick_um", "scalebar") or not cur.get("affine"))
+        if on_top:                                         # 正在點對位點時目前這張在最上面；其他時候高倍率在上
             idx = next((k for k, r in enumerate(out) if r["id"] == cur["id"]), None)
             if idx is not None:
                 out.append(out.pop(idx))
@@ -1629,6 +1662,15 @@ class FlakePage:
         from .flake_autoalign import obstacles_all
         return obstacles_all(self, on_done)
 
+    def scan_sig(self):
+        """「找要避開的東西」是用哪些照片、哪個對位找的（照片換了、重新對位 → 繞線前要再找一次）。"""
+        return [[ph["id"], [round(float(v), 3) for r in ph["affine"] for v in r]]
+                for ph in self.d.get("photos", []) if ph.get("affine")]
+
+    def need_obstacle_scan(self):
+        sig = self.scan_sig()
+        return bool(sig) and self.d.get("obstacle_scan") != sig
+
     def delete_others(self):
         if not any(f.get("role") == "other" for f in self.d["flakes"]):
             return
@@ -1731,6 +1773,7 @@ class FlakePage:
 
     def _fill_layer_tree(self):
         t = self.layer_tree
+        keep = set(t.selection())
         t.delete(*t.get_children())
         counts = {}
         for s in self._all_shapes():
@@ -1742,6 +1785,36 @@ class FlakePage:
             t.insert("", "end", iid=iid, values=(iid, e.get("name", "") or ROLES.get(e.get("role"), ""), counts.get(k, 0)),
                      tags=(iid,))
             t.tag_configure(iid, foreground=e.get("color", T.TEXT))
+        keep = [i for i in keep if t.exists(i)]
+        if keep and set(t.selection()) != set(keep):
+            t.selection_set(keep)
+
+    def _layer_filter_changed(self):
+        lab = getattr(self, "layer_filter_lab", None)
+        if lab is None:
+            return
+        flt = self.gs.layer_filter()
+        txt = ("框選、點範本只選：" + "、".join(f"{a}/{b}" for a, b in sorted(flt)) if flt else
+               "框選、點範本：全部圖層（在上面點圖層 = 只選那幾層；Ctrl / Shift 多選）")
+        if str(lab.cget("text")) != txt:
+            lab.configure(text=txt, fg=self.a["text"] if flt else T.FAINT)
+
+    def clear_layer_filter(self):
+        t = self.layer_tree
+        if t.selection():
+            t.selection_remove(*t.selection())
+        self._layer_filter_changed()
+
+    def set_layer_filter(self, keys):
+        """程式用（自我測試）：框選只選這些圖層（[(layer, datatype)]；空的 = 全部）。"""
+        t = self.layer_tree
+        ids = [f"{int(a)}/{int(b)}" for a, b in keys if t.exists(f"{int(a)}/{int(b)}")]
+        if ids:
+            t.selection_set(ids)
+        else:
+            self.clear_layer_filter()
+        self._layer_filter_changed()
+        return ids
 
     # ================================================================== 4 電極
     def _electrode_layer(self):
@@ -1887,6 +1960,11 @@ class FlakePage:
             self.app.status("範本裡找不到外圍引線（第 1 步選範本）", "warn")
             return None
         self._read_lead_params()
+        if not sync and self.need_obstacle_scan():
+            # v0.36：照片上看得到、但還沒標的外面的 flake → 先在背景找（每張對好的照片），找完再繞線（不然會壓過去）
+            self.route_lab.configure(text="先找照片上看得到的 flake（繞線要避開）…")
+            if self.auto_others_all(on_done=lambda added: self.after(10, self.suggest_routes)):
+                return None
         ctx = self.route_context()
         ctx["contacts_draw"] = ctx["contact_polys"]
         self.st["route"] = {k: self.route_params[k] for k in ("gap", "flake_margin", "max_turn", "straight")}
@@ -2175,7 +2253,26 @@ class FlakePage:
         self.canvas.cv.focus_set()
         self.canvas.redraw_soon()
 
+    def _escape(self):
+        """Esc：在做的事取消；選取時取消框選的一組。"""
+        if self.mode == "select" and (self.gs.items or self.gs.box is not None):
+            self.gs.clear()
+            self.fill_props()
+            return
+        self.cancel_mode()
+
+    def _right_click(self, e, x, y):
+        """右鍵（沒有拖，拖 = 平移）：移到座標時 = 用選取的中心當基準點；選了東西 = 選單（移到座標、旋轉照片）。"""
+        if self.mode == "movebase":
+            self.gs.pick_base(x, y, use_center=True)
+            return
+        if self.mode == "select" and self.gs.targets():
+            self.gs.context_menu(e, x, y)
+
     def cancel_mode(self):
+        m0 = self.mode
+        if m0 in ("movebase", "movetarget", "rotpivot") and self.gs.dlg is not None:
+            self.gs.close_dialog(keep_mode=True)
         self._map_pairs = []
         self._map_drag = None
         self.mode = "select"
@@ -2194,7 +2291,11 @@ class FlakePage:
         # 對位點、設計圖的點：mode_arg 是第幾點（整數）；描多邊形時是 "flake" / "free"（文字），不能拿來加 1
         k = (self.mode_arg + 1) if isinstance(self.mode_arg, int) and not isinstance(self.mode_arg, bool) else 1
         txt = {
-            "select": "選取：點物件選它，拖曳移動；flake 的頂點可以拖、雙擊邊加點、點頂點按 Delete 刪點；Delete 刪除",
+            "select": "選取：點物件 / 範本形狀 / 照片選它，拖曳移動；空白處拖框 = 框選（左→右整個在框裡、右→左碰到就選，"
+                      "Shift 加選）；右鍵 = 移到座標；Delete 刪除",
+            "movebase": "移到座標：點基準點（左鍵；會吸附到頂點 / 中心）、右鍵 = 用選取的中心；Esc 取消",
+            "movetarget": "移到座標：在小視窗打目標座標，或在畫布上點目標（會吸附）；Esc 取消",
+            "rotpivot": "旋轉照片：在小視窗打角度；在畫布上點 = 改旋轉的原點（會吸附到照片的角）；Esc 取消",
             "boxfind": "框選找 flake：在照片上拖一個框（框裡的 flake 會自動描好）；Esc 取消",
             "mapmove": "移動 Raman 分布圖：按住拖曳；Esc 結束",
             "mapalign": "兩點對齊：先點分布圖上的特徵，再點照片上同一個特徵（兩組）；Esc 取消",
@@ -2222,6 +2323,17 @@ class FlakePage:
     # ================================================================== 畫布：滑鼠
     def _click(self, e, x, y):
         m = self.mode
+        if m == "movebase":                       # v0.36 移到座標：基準點
+            self.gs.pick_base(x, y)
+            return
+        if m == "movetarget":                     # 移到座標：目標點（填進小視窗）
+            self.gs.pick_target(x, y)
+            return
+        if m == "rotpivot":                       # 旋轉照片：原點
+            dlg = self.gs.dlg
+            if isinstance(dlg, PhotoRotateDialog) and dlg.winfo_exists():
+                dlg.set_pivot(x, y)
+            return
         if m in ("mapmove", "mapalign"):
             from .flake_raman_ui import on_click
             on_click(self, x, y)
@@ -2288,7 +2400,7 @@ class FlakePage:
         # 選取
         if self.mk.click(e.x, e.y, x, y):          # v0.26：marker 誤差箭頭（選、拖量到的中心）
             return
-        shift = bool(e.state & 0x0001)
+        shift = bool(getattr(e, "state", 0) & 0x0001)
         hit = self._hit_handle(e.x, e.y)
         self.sel_vertex = hit[1] if (hit is not None and hit[0] == "fv") else None
         if hit is not None:
@@ -2299,6 +2411,8 @@ class FlakePage:
         obj = self._hit_object(x, y)
         if obj is None and self._near_sel_edge(e.x, e.y):
             obj = self.sel                        # 點在選取的 flake 邊上（稍微在外面）：不要取消選取（雙擊加點用）
+        if self.gs.press(e, x, y, obj, shift):    # v0.36：框選、整組拖曳、選範本形狀 / 照片
+            return
         if obj is None:
             self.sel = None
             self.multi = []
@@ -2334,6 +2448,9 @@ class FlakePage:
         if self.mk.drag is not None:
             self.mk.drag_to(x, y)
             return
+        if self.gs.dragging():
+            self.gs.drag_to(e, x, y)
+            return
         dr = self.drag
         if dr is None:
             return
@@ -2366,6 +2483,9 @@ class FlakePage:
             return
         if self.mk.drag is not None:
             self.mk.release()
+            return
+        if self.gs.dragging():
+            self.gs.release(e, x, y)
             return
         dr = self.drag
         self.drag = None
@@ -2480,6 +2600,9 @@ class FlakePage:
             self.measure_result = (p1, p2, d)
 
     def nudge(self, dx, dy, step):
+        if not self.sel and self.gs.items:        # v0.36：框選的一組 / 選的照片
+            self.gs.nudge(dx * step, dy * step)
+            return
         if not self.sel:
             return
         self.snapshot()
@@ -2523,9 +2646,22 @@ class FlakePage:
             if a is None:
                 return out
             h = E.handles(a)
-            out.append(("rot", oid, h["rotate"][0], h["rotate"][1], "circle"))
+            c = np.array([a["cx"], a["cy"]], float)
+            rv = h["rotate"] - c                      # 整組旋轉的圓點：至少離中心 28 pixel（拉遠看也點得到）
+            rn = float(np.hypot(*rv)) or 1.0
+            rp = c + rv / rn * max(rn, 28.0 / self.canvas.s)
+            out.append(("rot", oid, rp[0], rp[1], "circle"))
             for i, p in enumerate(h["ends"]):
                 out.append(("end", (oid, i), p[0], p[1], "square"))
+            # v0.36：每條自己轉的圓點（在離陣列線最遠那一端再往外 16 pixel）
+            for i in range(a["n"]):
+                s0, e0 = E.segment(a, i)
+                base = e0 if a.get("anchor", "inner") == "outer" else s0
+                far = s0 if a.get("anchor", "inner") == "outer" else e0
+                dv = far - base
+                dn = float(np.hypot(*dv)) or 1.0
+                q = far + dv / dn * (16.0 / self.canvas.s)
+                out.append(("tilt", (oid, i), q[0], q[1], "circle"))
         elif k == "lead":
             ld = self.d["leads"].get(oid)
             if ld:
@@ -2572,6 +2708,9 @@ class FlakePage:
         if kind == "end":
             a = self.array(arg[0])
             return {"lengths": list(E.lengths(a))}
+        if kind == "tilt":
+            a = self.array(arg[0])
+            return {"tilts": list(E.tilts(a))}
         return None
 
     def _apply_move(self, obj, orig, dx, dy):
@@ -2631,6 +2770,23 @@ class FlakePage:
             else:
                 L[i] = max(0.1, round(L0 + delta, 3))
             a["lengths"] = L
+        elif kind == "tilt":                      # v0.36：轉單一條 contact（繞陣列線上那一端）
+            aid, i = arg
+            a = self.array(aid)
+            p, d = E.axes(a)
+            base = np.array([a["cx"], a["cy"]], float) + p * E.offsets(a)[i]
+            v = np.array([x, y]) - base
+            if float(np.hypot(*v)) > 1e-9:
+                ang = math.degrees(math.atan2(v[1], v[0]) - math.atan2(d[1], d[0]))
+                ang = (ang + 180.0) % 360.0 - 180.0
+                if abs(ang) < 1.0:
+                    ang = 0.0                         # 接近直的：吸附回 0°
+                t = list(orig["tilts"])
+                if self.together_var.get():
+                    t = [round(ang, 1)] * a["n"]
+                else:
+                    t[i] = round(ang, 1)
+                a["tilts"] = t if any(abs(v) > 1e-9 for v in t) else []
         elif kind == "lv":
             key, i = arg
             self.d["leads"][key]["pts"][i] = [round(x, 3), round(y, 3)]
@@ -2645,6 +2801,9 @@ class FlakePage:
     def delete_selected(self):
         if self.step == 1 and self.mk.sel is not None and self.mk.visible_now():
             self.mk.toggle()                      # v0.26：選的是 marker：排除 / 加回
+            return
+        if not self.sel and self.gs.items:        # v0.36：框選的一組
+            self.gs.delete()
             return
         if not self.sel:
             return
@@ -2749,11 +2908,19 @@ class FlakePage:
                     cv.poly(s.pts, outline="#f97316", width=2)
             if k == "array":
                 a = self.array(oid)
-                if a is not None:
-                    h = E.handles(a)
+                rh = next((hh for hh in self._handles() if hh[0] == "rot"), None) if a is not None else None
+                if rh is not None:
                     u0, v0 = cv.w2s(a["cx"], a["cy"])
-                    u1, v1 = cv.w2s(*h["rotate"])
+                    u1, v1 = cv.w2s(rh[2], rh[3])
                     cv.cv.create_line(u0, v0, u1, v1, fill="#f97316", dash=(3, 2))
+                    cv.cv.create_text(u1 + 9, v1, text="⟲", fill="#c2410c", anchor="w", font=T.font(9, "bold"))
+                    for hh in self._handles():          # 每條自己轉的小圓點：和外端連一條細虛線
+                        if hh[0] == "tilt":
+                            s0, e0 = E.segment(a, hh[1][1])
+                            far = s0 if a.get("anchor", "inner") == "outer" else e0
+                            ua, va = cv.w2s(*far)
+                            ub, vb = cv.w2s(hh[2], hh[3])
+                            cv.cv.create_line(ua, va, ub, vb, fill="#fb923c", dash=(2, 2))
             if k == "lead":
                 ld = self.d["leads"].get(oid)
                 if ld:
@@ -2796,6 +2963,7 @@ class FlakePage:
             if len(pts) == 2:
                 d = math.hypot(pts[1][0] - pts[0][0], pts[1][1] - pts[0][1])
                 cv.text((pts[0][0] + pts[1][0]) / 2, (pts[0][1] + pts[1][1]) / 2, f"{d:.3f} µm", "#0369a1", 9)
+        self.gs.draw(cv)                          # v0.36：框選的一組、框、移到座標 / 旋轉照片的預覽
 
     # ================================================================== 視角
     def zoom_all(self):
@@ -2829,7 +2997,10 @@ class FlakePage:
         if not hasattr(self, "together_var"):
             self.together_var = tk.BooleanVar(value=False)
         if not self.sel:
-            self._props_none(host)
+            if self.gs.items:
+                self.gs.props(host)               # v0.36：框選的一組 / 照片
+            else:
+                self._props_none(host)
             self._fill_layer_tree() if hasattr(self, "layer_tree") else None
             return
         k, oid = self.sel
@@ -2948,9 +3119,31 @@ class FlakePage:
                 e2.bind("<Return>", lambda ev: self._apply_array_fields())
                 e2.bind("<FocusOut>", lambda ev: self._apply_array_fields())
                 v["widths"].append(vw)
+        # v0.36：每條自己轉幾度（相對整組；0 = 和整組一樣）
+        tk.Label(host, text="每條的角度（°，相對整組、逆時針為正）", bg=T.CARD, fg=T.TEXT, font=T.font(9, "bold"),
+                 anchor="w").pack(fill="x", pady=(6, 0))
+        tr = WrapRow(host, bg=T.CARD, padx=6)
+        tr.pack(fill="x")
+        v["tilts"] = []
+        for i, t in enumerate(E.tilts(a)):
+            cell = tk.Frame(tr, bg=T.CARD)
+            tk.Label(cell, text=f"#{i + 1}", bg=T.CARD, fg=T.MUTED, font=T.font(9)).pack(side="left", padx=(0, 2))
+            vt = tk.StringVar(value=f"{t:g}")
+            et = ttk.Entry(cell, textvariable=vt, width=6)
+            et.pack(side="left")
+            et.bind("<Return>", lambda ev: self._apply_array_fields())
+            et.bind("<FocusOut>", lambda ev: self._apply_array_fields())
+            v["tilts"].append(vt)
+            tr.add(cell)
+        rt = WrapRow(host, bg=T.CARD, padx=4)
+        rt.pack(fill="x", pady=(2, 0))
+        rt.add(ttk.Button(rt, text="⟲ 整組 +5°", style=f"{KEY}.Small.TButton", command=lambda: self.rotate_selected(5)))
+        rt.add(ttk.Button(rt, text="⟳ 整組 −5°", style=f"{KEY}.Small.TButton", command=lambda: self.rotate_selected(-5)))
+        rt.add(ttk.Button(rt, text="每條轉回 0°", style=f"{KEY}.Small.TButton", command=self.reset_tilts))
         self._arr_vars = v
         self._arr_id = a["id"]
-        self._hint(host, "解除 🔒 以後可以改每一條的寬度；在畫布上左右拖曳單一條會改它的位置。")
+        self._hint(host, "解除 🔒 以後可以改每一條的寬度；在畫布上左右拖曳單一條會改它的位置。"
+                         "整組旋轉：拖中心旁邊的圓點或改「角度」；單一條：拖它外端旁邊的小圓點（勾「全部一起調整」= 每條轉一樣）。")
 
     def _fill_array_fields(self):
         v = getattr(self, "_arr_vars", None)
@@ -2964,6 +3157,31 @@ class FlakePage:
         v["angle"].set(f"{a['angle']:g}")
         for vl, L in zip(v["lengths"], E.lengths(a)):
             vl.set(_f3(L))
+        for vt, t in zip(v.get("tilts") or [], E.tilts(a)):
+            vt.set(f"{t:g}")
+
+    def rotate_selected(self, deg):
+        """選的 contact 陣列整組轉 deg 度（繞各自的中心）。"""
+        arrs = self.selected_arrays()
+        if not arrs:
+            return False
+        self.snapshot()
+        for a in arrs:
+            a["angle"] = round((float(a["angle"]) + deg) % 360, 3)
+        self.changed()
+        self._fill_array_fields()
+        return True
+
+    def reset_tilts(self):
+        arrs = [a for a in self.selected_arrays() if a.get("tilts")]
+        if not arrs:
+            return False
+        self.snapshot()
+        for a in arrs:
+            a["tilts"] = []
+        self.changed()
+        self._fill_array_fields()
+        return True
 
     def _apply_array_fields(self):
         v = getattr(self, "_arr_vars", None)
@@ -2992,6 +3210,12 @@ class FlakePage:
             ws = [_num(x.get()) for x in v["widths"]]
             if all(x is not None and x > 0 for x in ws):
                 a["widths"] = [round(x, 3) for x in ws]
+        if len(v.get("tilts") or []) == a["n"]:
+            ts = [_num(x.get()) for x in v["tilts"]]
+            if all(x is not None and -180 <= x <= 180 for x in ts):
+                ts = [round(x, 3) for x in ts]
+                if ts != E.tilts(a):
+                    a["tilts"] = ts if any(abs(x) > 1e-9 for x in ts) else []
         a["anchor"] = self.anchor_var.get()
         if a != before:
             snap = {k: copy.deepcopy(self.d[k]) for k in ("flakes", "arrays", "leads", "free", "photos", "template",

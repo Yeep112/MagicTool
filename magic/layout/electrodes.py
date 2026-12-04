@@ -62,6 +62,21 @@ def offsets(a):
     return [(i - (n - 1) / 2) * pitch for i in range(n)]
 
 
+def tilts(a):
+    """v0.36：每條 contact 自己再轉幾度（相對整組的角度、逆時針為正；繞它在陣列線上的那一端轉）。"""
+    n = a["n"]
+    t = a.get("tilts") or []
+    if not t:
+        return [0.0] * n
+    return [float(v) for v in (list(t) + [0.0] * n)[:n]]
+
+
+def axes_i(a, i):
+    """第 i 條的 (p, d)：整組的方向再轉它自己的角度。"""
+    t = tilts(a)[i] if a.get("tilts") else 0.0
+    return _rot(float(a["angle"]) + t) if t else axes(a)
+
+
 def lengths(a):
     n = a["n"]
     L = a.get("lengths") or []
@@ -82,6 +97,8 @@ def set_count(a, n):
         a["uniform"] = True if not a.get("widths") else a["uniform"]
     if a.get("names"):
         a["names"] = (list(a["names"]) + [""] * n)[:n]
+    if a.get("tilts"):
+        a["tilts"] = (list(a["tilts"]) + [0.0] * n)[:n]
     a["n"] = n
     return a
 
@@ -103,7 +120,8 @@ def lock(a):
 
 def segment(a, i):
     """第 i 條 contact 的中心線：(起點, 終點)。起點 = 陣列線上，終點 = 往 d 方向 L_i。"""
-    p, d = axes(a)
+    p, _ = axes(a)
+    _, d = axes_i(a, i)                   # 每條可以自己再轉（v0.36）：繞陣列線上那一端
     c = np.array([a["cx"], a["cy"]], float)
     base = c + p * offsets(a)[i]
     L = lengths(a)[i]
@@ -113,7 +131,7 @@ def segment(a, i):
 
 
 def contact_poly(a, i):
-    p, d = axes(a)
+    p, d = axes_i(a, i)
     s, e = segment(a, i)
     h = widths(a)[i] / 2
     return geom.snap(np.array([s - p * h, e - p * h, e + p * h, s + p * h]))
@@ -145,6 +163,7 @@ def trim_to_flake(a, flake_pts, overhang=None, which=None):
         if which is not None and i not in which:
             continue
         base = c + p * offsets(a)[i]
+        d = axes_i(a, i)[1]
         if outer:
             hits = geom.ray_hit(flake_pts, base, -d)      # 從外面往 flake 打：第一次碰到邊緣
             if hits:

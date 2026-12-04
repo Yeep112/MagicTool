@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import math
+import sys
 import tkinter as tk
 
 import numpy as np
@@ -20,7 +21,7 @@ def lighten(c, t):
 
 class LayoutCanvas(tk.Frame):
     def __init__(self, parent, on_click=None, on_drag=None, on_release=None, on_motion=None, on_double=None,
-                 bg="#f7f8fb"):
+                 bg="#f7f8fb", on_right=None):
         super().__init__(parent, bg=bg)
         self.cv = tk.Canvas(self, bg=bg, highlightthickness=0, bd=0, cursor="crosshair")
         self.cv.pack(fill="both", expand=True)
@@ -33,6 +34,8 @@ class LayoutCanvas(tk.Frame):
         self.overlay_fn = None       # fn(canvas) → 畫把手、選取框
         self.on_click, self.on_drag, self.on_release = on_click, on_drag, on_release
         self.on_motion, self.on_double = on_motion, on_double
+        self.on_right = on_right     # 右鍵按一下（沒有拖；拖 = 平移）→ fn(event, x, y)
+        self._right_btn = "2" if sys.platform == "darwin" else "3"      # macOS 的右鍵是 Button-2
         self._tk_imgs = []
         self._job = None
         self._pan = None
@@ -133,18 +136,24 @@ class LayoutCanvas(tk.Frame):
 
     def _pan_start(self, e):
         self._pan = (e.x, e.y, self.ox, self.oy)
+        self._pan_moved = False
         self.cv.configure(cursor="fleur")
 
     def _pan_move(self, e):
         if self._pan:
             x, y, ox, oy = self._pan
+            if abs(e.x - x) + abs(e.y - y) >= 4:
+                self._pan_moved = True
             self.ox = ox + (e.x - x)
             self.oy = oy + (e.y - y)
             self.redraw_soon(8)
 
     def _pan_end(self, e):
+        click = self._pan is not None and not getattr(self, "_pan_moved", False)
         self._pan = None
         self.cv.configure(cursor="fleur" if self.pan_tool else "crosshair")
+        if click and self.on_right and str(getattr(e, "num", "")) == self._right_btn and not self.pan_tool:
+            self.on_right(e, *self.s2w(e.x, e.y))
 
     # ------------------------------------------------------------------ 滑鼠
     def _b1(self, e):

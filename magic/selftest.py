@@ -1587,6 +1587,107 @@ def _audit_window(win, name, root):
         _LAYOUT_EXTRA.append(f"{name}：排版檢查失敗 {e}")
 
 
+def _sweep_buttons(app, root, pump, name, find, after=None, skip=(), wait=None, limit=30.0):
+    """v0.36：把 find() 找到的每個有字的按鈕都實際按一次（照文字找：按了之後介面可能重建，每次重新找）。
+    開檔 / 選資料夾 / 存檔 / 問是不是 / 輸入框 / 開瀏覽器、資料夾都先換成「取消」；按完等背景工作做完、關掉跳出來的小視窗、
+    呼叫 after()（例如取消模式、把設計檔放回去）。按鈕的程式出錯（Tk callback 的例外）都記下來，最後一起報。
+    → 按了哪些按鈕。"""
+    import tkinter as tk
+    import webbrowser
+    from tkinter import colorchooser, filedialog, messagebox, simpledialog
+    from .gui import filehints as FH
+    from .gui import tips
+    errs, pressed, cur = [], [], [None]
+    labels = []
+    for w in find():
+        lab = tips.label_of(w).strip()
+        if lab and lab not in labels:
+            labels.append(lab)
+    futs = []
+    patches = [
+        (filedialog, "askopenfilename", lambda *a, **k: ""), (filedialog, "askopenfilenames", lambda *a, **k: ()),
+        (filedialog, "askdirectory", lambda *a, **k: ""), (filedialog, "asksaveasfilename", lambda *a, **k: ""),
+        (FH, "ask_open", lambda *a, **k: () if k.get("multiple", True) else ""),
+        (FH, "ask_dir", lambda *a, **k: ""), (FH, "ask_save", lambda *a, **k: ""),
+        (messagebox, "askyesno", lambda *a, **k: False), (messagebox, "askokcancel", lambda *a, **k: False),
+        (messagebox, "askyesnocancel", lambda *a, **k: None), (messagebox, "askquestion", lambda *a, **k: "no"),
+        (messagebox, "showinfo", lambda *a, **k: "ok"), (messagebox, "showwarning", lambda *a, **k: "ok"),
+        (messagebox, "showerror", lambda *a, **k: "ok"),
+        (simpledialog, "askstring", lambda *a, **k: None), (simpledialog, "askfloat", lambda *a, **k: None),
+        (simpledialog, "askinteger", lambda *a, **k: None), (colorchooser, "askcolor", lambda *a, **k: (None, None)),
+        (webbrowser, "open", lambda *a, **k: True), (app, "open_folder", lambda *a, **k: None),
+        (app, "open_path", lambda *a, **k: None),
+        # 下拉選單（🕘 最近…）：Windows 的 tk_popup 會停住等人按 → 不彈出來
+        (tk.Menu, "tk_popup", lambda self, *a, **k: None), (tk.Menu, "post", lambda self, *a, **k: None),
+    ]
+    real_submit = app.submit
+    patches.append((app, "submit", lambda fn: (futs.append(real_submit(fn)), futs[-1])[1]))
+    saved = [(o, n, getattr(o, n)) for o, n, _ in patches if hasattr(o, n)]
+    import copy as _copy
+    try:
+        state0 = _copy.deepcopy(app.state)                # 按完把「用過的功能」、最近清單…放回去（不影響後面的測試）
+    except Exception:                                    # noqa: BLE001
+        state0 = None
+    old_cb = root.report_callback_exception
+
+    def collect(exc, val, tb):
+        errs.append((cur[0], "".join(traceback.format_exception(exc, val, tb))))
+    root.report_callback_exception = collect
+    for o, n, f in patches:
+        setattr(o, n, f)
+
+    def idle():
+        return (all(f.done() for f in futs) and app.queue.empty() and not any(p.busy for p in app.pages.values())
+                and (wait is None or wait()))
+    try:
+        for lab in labels:
+            if any(k in lab for k in skip):
+                continue
+            w = next((b for b in find() if tips.label_of(b).strip() == lab), None)
+            if w is None:
+                continue
+            try:
+                if not w.winfo_exists():
+                    continue
+                if w.winfo_class() == "TButton" and w.instate(["disabled"]):
+                    continue
+                if w.winfo_class() == "Button" and str(w.cget("state")) == "disabled":
+                    continue
+            except tk.TclError:
+                continue
+            tops0 = {str(t) for t in root.winfo_children() if isinstance(t, tk.Toplevel)}
+            cur[0] = lab
+            try:
+                w.invoke()
+            except Exception:                                # noqa: BLE001
+                errs.append((lab, traceback.format_exc()))
+            pressed.append(lab)
+            pump(idle, limit)                                # 背景工作（找 flake、繞線…）做完、結果回到畫面
+            pump(lambda: False, 0.05)
+            for t in root.winfo_children():
+                if isinstance(t, tk.Toplevel) and str(t) not in tops0:
+                    try:
+                        t.destroy()
+                    except tk.TclError:
+                        pass
+            if after is not None:
+                try:
+                    after()
+                except Exception:                            # noqa: BLE001
+                    errs.append((f"{lab}（按完整理時）", traceback.format_exc()))
+    finally:
+        for o, n, f in saved:
+            setattr(o, n, f)
+        root.report_callback_exception = old_cb
+        if state0 is not None:
+            app.state.clear()
+            app.state.update(state0)
+    if errs:
+        msg = "\n".join(f"按「{lab}」出錯：{tb.strip().splitlines()[-1]}\n{tb}" for lab, tb in errs[:6])
+        raise AssertionError(f"{name}：{len(errs)} 個按鈕一按就出錯（共按了 {len(pressed)} 個）\n{msg}")
+    return pressed
+
+
 _TEXTY = {"Label", "TLabel", "Button", "TButton", "Checkbutton", "TCheckbutton", "Radiobutton", "TRadiobutton"}
 
 
@@ -4291,7 +4392,8 @@ def _gui_v0250(app, root, pump):
     fp.show_step(2)
     _upd(root)
     tops = [r for r in fp.canvas.photos if r.get("aligned")]
-    assert tops and tops[-1]["aff"].info()["um_per_px_x"] == min(r["aff"].info()["um_per_px_x"] for r in tops)
+    um_px = [r["aff"].info()["um_per_px_x"] / r["scale"] for r in tops]     # 原尺寸的 µm/pixel（縮小版要換回來）
+    assert tops and um_px[-1] == min(um_px), um_px
     fp.show_step(1)
     fp.pick_photo(1)
     got.clear()
@@ -6988,6 +7090,7 @@ def _gui_flake(app, root, pump):
     d2 = P.load(os.path.join(out, "901_selftest_design" + P.EXT))
     assert len(d2["leads"]) == len(pg.d["leads"]) and d2["photos"][0]["affine"]
     _gui_flake_stability(app, root, pump, pg, tmp)
+    _gui_v0360_flake(app, root, pump, pg, sc, tmp)
     # 每一步的面板、右邊的屬性欄都不能被切掉（小視窗）
     from .gui.app import min_window
     geo = root.geometry()
@@ -7006,6 +7109,8 @@ def _gui_flake(app, root, pump):
     pg.fill_props()
     root.geometry(geo)
     pump(lambda: False, 0.3)
+    n_btn = len(_gui_flake_buttons(app, root, pump, pg, tmp))      # v0.36：每個按鈕都按一次
+    print(f"（Flake 頁按了 {n_btn} 個按鈕，都沒有出錯）", flush=True)
     # 說明卡片（每一頁）
     for k in HELP:
         win = open_help(app, k)
@@ -7019,6 +7124,375 @@ def _gui_flake(app, root, pump):
     assert str(_shown_at(root, app.pages["PPMS"].frames()[1])).startswith(str(app.pages["PPMS"].frames()[1])), \
         "切回機台頁時還被 Flake 定位頁蓋住"
     return f"{len(res['routes'])} 條路線"
+
+
+class _Ev:
+    """假的滑鼠事件（畫布座標 u, v；state 1 = 按著 Shift）。"""
+
+    def __init__(self, u=0, v=0, state=0, num=1):
+        self.x, self.y, self.state, self.num = int(u), int(v), state, num
+        self.x_root, self.y_root = 0, 0
+
+
+def _gui_v0360_flake(app, root, pump, pg, sc, tmp):
+    """v0.36 Flake：框選範本形狀（照圖層）、整組拖曳、移到座標、照片依倍率排 / 微調 / 旋轉、單條 contact 轉角度、
+    繞線前自動找外面的 flake。"""
+    import numpy as np
+    from .gui import flake_select as FS
+    from .layout import electrodes as E
+    from .layout import project as P
+    gs = pg.gs
+    cv = pg.canvas
+
+    def drag(p0, p1, state=0, steps=4):
+        u0, v0 = cv.w2s(*p0)
+        pg._click(_Ev(u0, v0, state), *p0)
+        for k in range(1, steps + 1):
+            q = (p0[0] + (p1[0] - p0[0]) * k / steps, p0[1] + (p1[1] - p0[1]) * k / steps)
+            pg._drag(_Ev(*cv.w2s(*q), state), *q)
+        pg._release(_Ev(*cv.w2s(*p1), state), *p1)
+
+    pg.show_step(0)
+    pg.cancel_mode()
+    pg.sel = None
+    tm = gs.tpl_items()
+    marks = {i: b for i, (s_, b) in tm.items() if (b[2] - b[0]) < 20}
+    assert len(marks) == 25, f"範本的 marker 應該 25 個：{len(marks)}"
+    cx = sorted({round((b[0] + b[2]) / 2, 3) for b in marks.values()})
+    cy = sorted({round((b[1] + b[3]) / 2, 3) for b in marks.values()})
+    cv.fit((cx[0] - 60, cy[0] - 60, cx[-1] + 60, cy[-1] + 60), 0.02)
+    _upd(root)
+    # ---- 框選（由左往右 = 整個在框裡）：左下角 2 × 2 個 marker
+    box = (cx[0] - 30, cy[0] - 30, cx[1] + 30, cy[1] + 30)      # 框的角離 marker 遠一點（不要按到 marker 本身）
+    drag((box[0], box[1]), (box[2], box[3]))
+    four = sorted(oid for k, oid in gs.items if k == "tpl")
+    assert len(four) == 4 and len(gs.items) == 4, f"框選 2 × 2 個 marker：{gs.items}"
+    assert "選了 4 個" in gs.props_lab.cget("text"), gs.props_lab.cget("text")
+    _LAYOUT_EXTRA.extend(_layout_audit(pg.prop_host, "Flake 框選的屬性欄"))
+    # ---- 由右往左 = 碰到就選：框只蓋到 marker 的一半
+    half = (cx[3] + 1, cy[1] - 2, cx[3] + 30, cy[1] + 2)        # 右下那顆（引線不會經過）只蓋到右半邊
+    drag((half[2], half[3]), (half[0], half[1]))
+    assert len(gs.items) == 1 and gs.items[0][0] == "tpl", f"碰到就選：{gs.items}"
+    drag((half[0], half[1]), (half[2], half[3]))
+    assert not gs.items, "由左往右只蓋到一半的不能選"
+    # ---- 圖層：只選 1/1 → 框得到；只選別的圖層 → 框不到 marker；改回全部
+    pg._fill_layer_tree()
+    assert pg.set_layer_filter([(1, 1)]) == ["1/1"], "圖層表要可以選"
+    assert gs.layer_filter() == {(1, 1)} and "1/1" in pg.layer_filter_lab.cget("text")
+    drag((box[0], box[1]), (box[2], box[3]))
+    assert len(gs.items) == 4
+    other = next((i for i in pg.layer_tree.get_children() if i != "1/1"), None)
+    if other is not None:
+        pg.set_layer_filter([tuple(int(v) for v in other.split("/"))])
+        drag((box[0], box[1]), (box[2], box[3]))
+        assert not gs.items, f"只選 {other} 時不能框到 1/1 的 marker：{gs.items}"
+    pg.clear_layer_filter()
+    assert gs.layer_filter() is None and "全部圖層" in pg.layer_filter_lab.cget("text")
+    drag((box[0], box[1]), (box[2], box[3]))
+    assert len(gs.items) == 4
+    # ---- 整組拖曳 +5 µm：範本形狀移過的記在 moves；復原
+    n_undo = len(pg.undo_stack)
+    m0 = marks[four[0]]
+    c0 = ((m0[0] + m0[2]) / 2, (m0[1] + m0[3]) / 2)
+    drag(c0, (c0[0] + 5.0, c0[1]))
+    mv = pg.d["template"]["moves"]
+    assert sorted(int(k) for k in mv) == four and all(abs(v[0] - 5.0) < 1e-6 and abs(v[1]) < 1e-6 for v in mv.values()), mv
+    moved = {s_.meta["tpl_i"]: geom_bbox(s_.pts) for s_, b in pg.placed() if s_.meta.get("tpl_i") in four}
+    assert all(abs(moved[i][0] - marks[i][0] - 5.0) < 1e-6 for i in four), "移過的 marker 位置不對"
+    assert len(pg.undo_stack) == n_undo + 1
+    assert "↺ 範本回原位" in _btn_labels(pg.prop_host)
+    pg.undo()
+    assert not pg.d["template"].get("moves"), "復原後 moves 要清掉"
+    gs.items = [("tpl", i) for i in four]
+    # ---- 方向鍵微調
+    pg.nudge(0, 1, 0.1)
+    assert all(abs(v[1] - 0.1) < 1e-6 for v in pg.d["template"]["moves"].values())
+    pg.undo()
+    # ---- 移到座標：基準點（吸附到 marker 的頂點）→ 小視窗打目標 → 預覽 → 套用
+    gs.items = [("tpl", i) for i in four]
+    assert gs.start_move_to() and pg.mode == "movebase"
+    vx, vy = float(m0[0]), float(m0[1])                  # 第一個 marker 的左下角頂點
+    u, v = cv.w2s(vx + 0.4, vy - 0.3)
+    pg._click(_Ev(u, v), vx + 0.4, vy - 0.3)
+    dlg = gs.dlg
+    assert isinstance(dlg, FS.MoveToDialog) and pg.mode == "movetarget", (dlg, pg.mode)
+    assert abs(gs.base[0] - vx) < 1e-6 and abs(gs.base[1] - vy) < 1e-6, f"基準點要吸附到頂點：{gs.base}"
+    _audit_window(dlg, "Flake：移到座標", root)
+    dlg.vars["tx"].set(f"{vx + 12.5:.3f}")
+    dlg.vars["ty"].set(f"{vy - 3:.3f}")
+    _upd(root)
+    assert gs.ghost is not None and abs(gs.ghost[0] - 12.5) < 1e-6 and abs(gs.ghost[1] + 3) < 1e-6, gs.ghost
+    assert "要把選的 4 個移過去嗎" in dlg.info.cget("text"), dlg.info.cget("text")
+    dlg.rel.set(True)
+    dlg._rel_changed()
+    assert abs(float(dlg.vars["tx"].get()) - 12.5) < 1e-6, "勾相對位移時要換算成 dx"
+    cv.redraw()
+    assert dlg.apply()
+    mv = pg.d["template"]["moves"]
+    assert all(abs(v[0] - 12.5) < 1e-6 and abs(v[1] + 3) < 1e-6 for v in mv.values()), mv
+    assert gs.dlg is None and pg.mode == "select"
+    pg.undo()
+    # 右鍵 = 用選取的中心當基準點；畫布點 = 目標
+    gs.items = [("tpl", i) for i in four]
+    gs.start_move_to()
+    pg._right_click(_Ev(5, 5, num=3), 0.0, 0.0)
+    b = gs.bbox()
+    assert gs.dlg is not None and abs(gs.base[0] - (b[0] + b[2]) / 2) < 1e-6, gs.base
+    pg._click(_Ev(*cv.w2s(cx[3], cy[3])), cx[3], cy[3])
+    assert abs(float(gs.dlg.vars["tx"].get()) - cx[3]) < 0.01, "在畫布上點目標要填進小視窗（吸附到 marker 中心）"
+    gs.dlg.cancel()
+    assert gs.dlg is None and not pg.d["template"].get("moves")
+    # 單選的 flake 也可以移到座標
+    f = next(x for x in pg.d["flakes"] if x.get("role") == "target")
+    pg.sel, gs.items = ("flake", f["id"]), []
+    p0 = list(f["pts"][0])
+    gs.start_move_to()
+    gs.pick_base(*p0)
+    gs.dlg.vars["tx"].set(f"{p0[0] + 1:.3f}")
+    gs.dlg.vars["ty"].set(f"{p0[1]:.3f}")
+    gs.dlg.apply()
+    assert abs(pg.flake(f["id"])["pts"][0][0] - p0[0] - 1) < 1e-3
+    pg.undo()
+    # ---- 照片：照倍率排、選照片（點一下）、方向鍵 / 拖曳微調、旋轉（左下角當原點）、回原位
+    pg.show_step(1)
+    _upd(root)
+    ph = pg.d["photos"][0]
+    assert ph.get("affine")
+    A0 = [list(r) for r in ph["affine"]]
+    um0 = [list(q["um"]) for q in ph["points"] if q.get("um")]
+    fr = gs.photo_frame(ph["id"])
+    assert fr is not None
+    cv.fit((fr[:, 0].min(), fr[:, 1].min(), fr[:, 0].max(), fr[:, 1].max()), 0.05)
+    _upd(root)
+    gs.items = []
+    pg.sel = None
+    q = fr[0] + 0.8 * (fr[1] - fr[0]) + 0.8 * (fr[3] - fr[0])        # 照片右下、沒有 flake / 引線的地方
+    hit = (float(q[0]), float(q[1]))
+    u, v = cv.w2s(*hit)
+    pg._click(_Ev(u, v), *hit)
+    pg._release(_Ev(u, v), *hit)
+    assert gs.items == [("photo", ph["id"])], f"點一下照片要選它：{gs.items}"
+    labs = _btn_labels(pg.prop_host)
+    assert "⟲ 旋轉照片…" in labs and "⌖ 移到座標" in labs, labs
+    pg.nudge(1, 0, 1.0)
+    adj = P.photo_adjust(ph, gs.photo_size(ph["id"]))
+    assert adj and abs(adj["dx"] - 1.0) < 1e-6 and abs(adj["dy"]) < 1e-6 and abs(adj["deg"]) < 1e-6, adj
+    assert abs(ph["points"][0]["um"][0] - um0[0][0] - 1.0) < 1e-3, "對位點的設計圖座標要跟著動"
+    assert "↺ 照片回原位" in _btn_labels(pg.prop_host)
+    pg.undo()
+    assert np.allclose(pg.d["photos"][0]["affine"], A0)
+    ph = pg.d["photos"][0]
+    gs.select_photo(ph["id"])
+    drag(hit, (hit[0] - 2.0, hit[1] + 1.0))
+    adj = P.photo_adjust(ph, gs.photo_size(ph["id"]))
+    assert adj and abs(adj["dx"] + 2.0) < 0.05 and abs(adj["dy"] - 1.0) < 0.05, adj
+    assert gs.reset_photos() and np.allclose(ph["affine"], A0) and ph["points"][0]["um"] == um0[0]
+    # 旋轉：預設原點 = 照片的左下角；打 90° → 預覽 → 套用；左下角不動
+    dlg = gs.start_rotate()
+    assert isinstance(dlg, FS.PhotoRotateDialog) and pg.mode == "rotpivot"
+    _audit_window(dlg, "Flake：旋轉照片", root)
+    ll = gs.photo_frame(ph["id"])[3]
+    assert abs(float(dlg.vars["px"].get()) - ll[0]) < 1e-3 and abs(float(dlg.vars["py"].get()) - ll[1]) < 1e-3
+    assert dlg.ok_btn.instate(["disabled"]), "0° 不能套用"
+    dlg.add_deg(90)
+    _upd(root)
+    assert gs.rot_ghost is not None and abs(gs.rot_ghost[0] - 90) < 1e-9
+    assert "逆時針轉 90° 嗎" in dlg.info.cget("text"), dlg.info.cget("text")
+    cv.redraw()
+    assert dlg.apply() and gs.dlg is None and pg.mode == "select"
+    fr2 = gs.photo_frame(ph["id"])
+    assert np.allclose(fr2[3], ll, atol=1e-6), "繞左下角轉：左下角不能動"
+    adj = P.photo_adjust(ph, gs.photo_size(ph["id"]))
+    assert adj and abs(adj["deg"] - 90) < 1e-6, adj
+    # 在畫布上點 = 換原點（吸附到照片的角）
+    dlg = gs.start_rotate()
+    tr = gs.photo_frame(ph["id"])[1]
+    pg._click(_Ev(*cv.w2s(tr[0] + 0.2, tr[1])), tr[0] + 0.2, tr[1])
+    assert dlg.kind.get() == "pick" and abs(float(dlg.vars["px"].get()) - tr[0]) < 1e-3, "點畫布要改原點（吸附到角）"
+    dlg.cancel()
+    pg.undo()
+    assert np.allclose(pg.d["photos"][0]["affine"], A0), "旋轉後復原要回到原本的對位"
+    # 照片清單 / 下拉照倍率排：再加一張比較低倍率的（同一張圖，當成 50× 檔名、還沒對位）
+    import shutil as _sh
+    low = os.path.join(tmp, "S1_5x.png")
+    _sh.copy(sc["photo"], low)
+    pg.add_photo(low)
+    order = P.mag_order(pg.d["photos"])
+    assert order[0] == 0, f"倍率最大的（已對位的那張）要在最上面：{order}"
+    assert pg.photo_tree.get_children()[0] == "0" and pg.photo_cb.cget("values")[0].startswith("1."), \
+        pg.photo_cb.cget("values")
+    assert "檔名" in pg.photo_cb.cget("values")[1], "沒對位的照片：從檔名的倍率估 µm/pixel"
+    pg.photo_cb.current(0)
+    pg._photo_cb_picked()
+    assert pg.photo_i == 0
+    pg.photo_i = 1
+    pg.remove_photo()
+    assert len(pg.d["photos"]) == 1
+    # ---- contact：單一條轉角度（拖外端旁的小圓點）、整組 ±5°、每條轉回 0°
+    pg.show_step(3)
+    a = pg.d["arrays"][0]
+    pg.sel = ("array", a["id"])
+    pg.fill_props()
+    s0, e0 = E.segment(a, 0)
+    cv.center_on(float(e0[0]), float(e0[1]), 12.0)
+    _upd(root)
+    hs = [h for h in pg._handles() if h[0] == "tilt"]
+    assert len(hs) == a["n"], hs
+    h = hs[0]
+    base = np.array(s0, float)
+    L = float(np.hypot(*(np.array(h[2:4]) - base)))
+    tgt = base + L * np.array([np.cos(np.radians(90 + 30 + a["angle"])), np.sin(np.radians(90 + 30 + a["angle"]))])
+    u, v = cv.w2s(h[2], h[3])
+    pg._click(_Ev(u, v), h[2], h[3])
+    assert pg.drag is not None and pg.drag["kind"] == "handle" and pg.drag["hit"][0] == "tilt", pg.drag
+    pg._drag(_Ev(u + 20, v), *tgt)
+    pg._release(_Ev(u + 20, v), *tgt)
+    a = pg.array(a["id"])
+    assert abs(E.tilts(a)[0] - 30) < 0.2 and all(abs(t) < 1e-9 for t in E.tilts(a)[1:]), E.tilts(a)
+    s1, e1 = E.segment(a, 0)
+    ang = np.degrees(np.arctan2(e1[1] - s1[1], e1[0] - s1[0]))
+    assert abs(((ang - 90 - a["angle"] - 30) + 180) % 360 - 180) < 0.2, ang
+    pg.fill_props()
+    assert pg._arr_vars["tilts"][0].get() in ("30", "30.0"), pg._arr_vars["tilts"][0].get()
+    pg._arr_vars["tilts"][1].set("-12.5")
+    pg._apply_array_fields()
+    assert abs(E.tilts(pg.array(a["id"]))[1] + 12.5) < 1e-9
+    ang0 = pg.array(a["id"])["angle"]
+    assert pg.rotate_selected(5) and abs((pg.array(a["id"])["angle"] - ang0 - 5) % 360) < 1e-6
+    assert pg.reset_tilts() and not pg.array(a["id"]).get("tilts")
+    for _ in range(4):
+        pg.undo()
+    assert not pg.array(a["id"]).get("tilts") and abs(pg.array(a["id"])["angle"] - ang0) < 1e-6
+    # ---- 建議路線：照片上看得到但還沒找過 → 先在背景找外面的 flake，再繞線
+    pg.d.pop("obstacle_scan", None)
+    assert pg.need_obstacle_scan(), "對好的照片還沒找過要避開的東西"
+    pg.preview = None
+    pg.suggest_routes()
+    assert pump(lambda: getattr(pg, "preview", None) is not None and pg._route_job is None, 90), \
+        f"繞線前自動找外面的 flake → 繞線預覽沒有出現：{pg.route_lab.cget('text')}"
+    assert pg.d.get("obstacle_scan") == pg.scan_sig() and not pg.need_obstacle_scan()
+    pg.preview.destroy()
+    pg.preview = None
+    gs.reset()
+    pg.sel = None
+    pg.fill_props()
+
+
+def geom_bbox(pts):
+    import numpy as np
+    p = np.asarray(pts, float)
+    return (float(p[:, 0].min()), float(p[:, 1].min()), float(p[:, 0].max()), float(p[:, 1].max()))
+
+
+def _btn_labels(container):
+    from .gui import tips
+    return [tips.label_of(w).strip() for w in tips.walk(container) if w.winfo_class() in ("TButton", "Button")]
+
+
+def _gui_flake_buttons(app, root, pump, pg, tmp):
+    """v0.36：Flake 頁每個按鈕都實際按一次（每一步的面板、工具列、右邊屬性欄：選 contact / flake / 引線 / 框選時）。
+    按完把設計檔放回去，下一個按鈕從一樣的狀態開始。v0.33「✏ 描多邊形」一按就出錯這種問題，發佈前就會被抓到。"""
+    import copy
+    from .gui import tips
+    saved_d, saved_path, saved_dirty = copy.deepcopy(pg.d), pg.path, pg.dirty
+    tpl_path = pg.d["template"].get("path")
+
+    def restore():
+        if app.current is not pg:
+            app.segment.select("Flake")
+            _upd(root)
+        pg.cancel_mode()
+        pg.gs.reset()
+        for nm in ("preview", "_find_dlg", "_map_dlg"):
+            w = getattr(pg, nm, None)
+            try:
+                if w is not None and w.winfo_exists():
+                    w.destroy()
+            except Exception:                            # noqa: BLE001
+                pass
+        try:
+            same = pg.d == saved_d and pg.path == saved_path
+        except Exception:                                # noqa: BLE001  numpy 陣列比不了：當成改過
+            same = False
+        if not same:
+            pg.d = copy.deepcopy(saved_d)
+            pg.path = saved_path
+            if tpl_path and (pg.tpl is None or pg.tpl.path != tpl_path):
+                pg.load_template(tpl_path, quiet=True, keep=True)
+            pg.undo_stack.clear()
+            pg.redo_stack.clear()
+            pg.refresh_all(keep_view=True)
+        pg.dirty = saved_dirty
+
+    def wait():
+        return getattr(pg, "_route_job", None) is None and not getattr(pg, "_loading", None)
+
+    skip = ("帶我", "收更新", "KLayout")           # 導覽（帶我走一次、帶我對位）另外測；KLayout 會真的開外部程式
+    common = []
+    in_panels = set()
+    for f in pg.panels:
+        in_panels |= {str(w) for w in tips.walk(f)}
+    host = str(pg.prop_host)
+
+    def outside(w):
+        return str(w) not in in_panels and not str(w).startswith(host)
+    pressed = []
+    # 工具列、左邊共用的按鈕
+    pg.show_step(0)
+    _upd(root)
+    common = [w for w in tips.walk(pg.frame) if w.winfo_class() in ("TButton", "Button") and outside(w)]
+    pressed += _sweep_buttons(app, root, pump, "Flake 工具列", lambda: [w for w in tips.walk(pg.frame)
+                              if w.winfo_class() in ("TButton", "Button") and outside(w)],
+                              after=restore, skip=skip, wait=wait)
+    # 每一步的面板
+    for k, f in enumerate(pg.panels):
+        def find(f=f):
+            return [w for w in tips.walk(f) if w.winfo_class() in ("TButton", "Button")]
+
+        def after(k=k):
+            restore()
+            if pg.step != k:
+                pg.show_step(k)
+        pg.show_step(k)
+        _upd(root)
+        pressed += _sweep_buttons(app, root, pump, f"Flake 第 {k + 1} 步", find, after=after, skip=skip, wait=wait)
+    # 右邊的屬性欄：選不同東西時的按鈕
+    a = pg.d["arrays"][0] if pg.d["arrays"] else None
+    fl = next((x for x in pg.d["flakes"] if x.get("role") == "target"), None)
+    key = next(iter(pg.d["leads"]), None)
+    sels = [("array", a["id"]) if a else None, ("flake", fl["id"]) if fl else None, ("lead", key) if key else None]
+    tm = pg.gs.tpl_items()
+    group = [("tpl", i) for i in list(tm)[:3]]
+    if pg.d["photos"]:
+        group.append(("photo", pg.d["photos"][0]["id"]))
+    for sel in sels + ["group"]:
+        if sel is None:
+            continue
+
+        def select(sel=sel):
+            if sel == "group":
+                pg.sel = None
+                pg.gs.items = list(group)
+            else:
+                pg.sel = sel
+                pg.gs.items = []
+            pg.fill_props()
+
+        def after(select=select):
+            restore()
+            select()
+        pg.show_step(3 if sel != "group" else 0)
+        select()
+        _upd(root)
+        pressed += _sweep_buttons(app, root, pump, f"Flake 屬性欄（{sel if isinstance(sel, str) else sel[0]}）",
+                                  lambda: [w for w in tips.walk(pg.prop_host) if w.winfo_class() in ("TButton", "Button")],
+                                  after=after, skip=skip, wait=wait)
+    restore()
+    pg.sel = None
+    pg.gs.items = []
+    pg.fill_props()
+    assert len(pressed) >= 40, f"Flake 頁只按到 {len(pressed)} 個按鈕：{pressed}"
+    return pressed
 
 
 def _gui_flake_stability(app, root, pump, pg, tmp):

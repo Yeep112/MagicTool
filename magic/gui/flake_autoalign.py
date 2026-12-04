@@ -476,6 +476,10 @@ def obstacles_all(page, on_done=None, min_um2=4.0):
 
 
 def _obstacles_done(page, found, err, on_done):
+    try:                                                   # v0.36：記住用哪些照片找過（繞線前不用再找）
+        page.d["obstacle_scan"] = page.scan_sig()
+    except Exception:                                      # noqa: BLE001
+        pass
     btn = getattr(page, "others_all_btn", None)
     if btn is not None:
         try:
