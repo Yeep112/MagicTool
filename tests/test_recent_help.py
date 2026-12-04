@@ -60,7 +60,7 @@ def test_card_index_examples():
     from magic.gui import help_cards as H
     title = lambda k, i: H.HELP[k][1][i][0]
     assert title("AFM", H.card_index("AFM", "自動框")) == "自動框"
-    assert title("Flake", H.card_index("Flake", "對位")) == "對位：點三個點"
+    assert title("Flake", H.card_index("Flake", "對位")) == "自動對位（各倍率一次）"   # v0.25：對位這一步先自動對位
     assert title("PPMS", H.card_index("PPMS", "R–T 與 Tc", kind="analysis")) == "選分析"
     assert H.card_index("PPMS", "完全不相干的東西") is None
     assert H.card_for_entry(None, ("收更新", "上方工具列", "", "App", ("button", "📥 收更新"))) is None

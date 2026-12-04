@@ -155,6 +155,11 @@ def _meas_tours(key):
                                       "用前幾筆當基準算 ±3σ、每組至少幾筆"),
             "反推蝕刻時間": _analysis_steps("反推蝕刻時間", "左邊選「反推蝕刻時間」，紀錄表選同一個配方的紀錄",
                                             "目標深度 (nm)、只用最近幾筆、起始延遲 t₀（空白 = 自動）"),
+            "配方速率總表": [
+                _step("📊 速率總表", "每個配方 × 材料一格：最近 5 筆的平均 ± 標準差、筆數，⚠ = 最近一筆偏離平均",
+                      ["📊 速率總表", "@data"], done=_click(key, "📊 速率總表")),
+                _step("點一格", "下面列出那一格的每一筆紀錄和管制圖；「開管制圖」在主畫面打開，「匯出 CSV」存整張表",
+                      ["📊 速率總表", "@data"])],
         }
     out = {
         "📂 可以讀的檔案": _file_steps([(file_kind, ["選資料夾"], None), (file_kind, ["選檔案"], None)]),
@@ -205,10 +210,17 @@ def _geom_set(p, a):
         return False
 
 
+def _custom_fit(key):
+    return _analysis_steps("自訂公式擬合", "左邊選「自訂公式擬合」（參數萃取那一組）",
+                           "選 X / Y 欄位；「範本」挑常用的公式，或選「自己打公式」在「公式」打、"
+                           "「參數」一行一個 A = 1e-3 [0, 1]（Ea = 100 固定）；下面畫殘差，匯出結果時參數進 result.json")
+
+
 def _extra_meas(key):
     """0.17 的分析：每一張卡片 = 選那個分析 → 參數 → 看結果。"""
     if key == "PPMS":
         return {
+            "自訂公式擬合": _custom_fit(key),
             "R–H：磁阻與 Hall": _analysis_steps("R–H：磁阻與 Hall", "左邊選「R–H：磁阻與 Hall」（來回掃的 R–H 檔）",
                                                  "選 Rxx、Rxy 欄位；有磁滯選「上升 / 下降支分開」；填寬 W、長 L 算遷移率"),
             "Hc2 相圖、GL 擬合": _analysis_steps("Hc2(T) 相圖與 GL 擬合", "左邊選「Hc2(T) 相圖與 GL 擬合」，選好幾條不同磁場的 R–T",
@@ -222,6 +234,7 @@ def _extra_meas(key):
         }
     if key == "SQUID":
         return {
+            "自訂公式擬合": _custom_fit(key),
             "換算 emu/g、χ": [_step("M–T 與 Tc", "左邊選「M–T 與 Tc」（M–H 迴線也有一樣的設定）",
                                     ["@features.cards.M–T 與 Tc.frame", "@features"], done=_pick("M–T 與 Tc")[0]),
                               _step("換算", "「換算」選 emu/g、emu/cm³ 或 χ；質量自動讀檔頭，沒有就填質量 (mg)", ["@p_scroll"],
@@ -235,6 +248,13 @@ def _extra_meas(key):
         }
     if key == "Raman":
         return {
+            "處理流程（存檔分享）": [
+                _step("處理流程", "參數上方這一排是處理的步驟（去宇宙射線 → Si 校正 → 平滑 → 背景 → 擬合），點一格跳到那個設定",
+                      ["@flow", "@p_scroll"], before=_pick("石墨烯 G / 2D 峰")[1]),
+                _step("💾 存流程…", "把這串步驟和參數存成 .magicflow.json，傳給同學", ["@flow.save_b", "💾 存流程…"],
+                      done=_click(key, "💾 存流程…"), before=_pick("石墨烯 G / 2D 峰")[1]),
+                _step("📂 讀流程…", "讀同學給的流程檔（或以前匯出的 result.json），參數一次套好", ["@flow.load_b", "📂 讀流程…"],
+                      before=_pick("石墨烯 G / 2D 峰")[1])],
             "前處理：校正、去宇宙射線": [
                 _step("石墨烯 G / 2D 峰", "左邊選「石墨烯 G / 2D 峰」（找峰、背景扣除也有一樣的設定）",
                       ["@features.cards.石墨烯 G / 2D 峰.frame", "@features"], done=_pick("石墨烯 G / 2D 峰")[0]),
@@ -340,6 +360,10 @@ def _afm_tours():
             _step("📈 PSD / 自相關", "功率譜密度、自相關函數：看表面起伏的特徵長度（另外開一個視窗）", ["📈 PSD / 自相關"],
                   done=_click(k, "📈 PSD / 自相關")),
             _step("🧊 3D", "立體看表面，Z 可以放大", ["🧊 3D"], done=_click(k, "🧊 3D"))],
+        "處理紀錄（套到整批）": [
+            _step("先處理好一張", "校正（整平、去刮痕）和量台階（線、框或直方圖）先在這一張調好", ["@canvas_w"]),
+            _step("📋 處理紀錄…", "把剛剛的步驟記成一條紀錄：存檔分享、讀同學的紀錄、一鍵套到整個資料夾（每張的台階 + summary.csv）",
+                  ["📋 處理紀錄…", "@canvas_w"], done=_click(k, "📋 處理紀錄…"))],
         "整批粗糙度": [_step("📚 整批粗糙度", "目前資料夾裡的每個檔案都用現在的校正算 Sa、Sq、Sz（背景跑），存成 summary.csv ＋ 縮圖",
                              ["📚 整批粗糙度"], done=_click(k, "📚 整批粗糙度"))],
         "層數、台階擬合": [
@@ -368,7 +392,24 @@ def _flake_tours():
             _step("選範本檔", "選 208a 之類的 marker 範本（DXF / GDS）", ["選範本檔（DXF / GDS）"],
                   done=_click(k, "選範本檔（DXF / GDS）"), before=_flake_step(0)),
             _step("範本中心", "預設是 500 µm 視野框中心；不對就按「用視野框中心」或自己打", ["用視野框中心"], before=_flake_step(0))],
+        "自動對位（各倍率一次）": [
+            _step("＋ 開啟照片", "各倍率的 OM 照片一次加進來（至少一張低倍率看得到 pad、marker）", ["＋ 開啟照片"],
+                  before=_flake_step(1)),
+            _step("🧲 全部照片一鍵對位", "低倍率用 marker 的形狀和設計圖比對，其他倍率一張接一張接上；三個點和座標自動填好",
+                  ["🧲 全部照片一鍵對位", "@auto_all_btn"], done=_click(k, "🧲 全部照片一鍵對位"), before=_flake_step(1)),
+            _step("🎯 用所有 marker 精修", "這張照片裡每個完整的 marker 都拿來擬合，列出每個的誤差", ["🎯 用所有 marker 精修", "@refine_btn"],
+                  before=_flake_step(1)),
+            _step("下一個可能 ▸", "marker 長得一樣排成格子時可能對到隔壁：按這個換下一個可能的位置", ["下一個可能 ▸", "@next_btn"],
+                  before=_flake_step(1))],
         "對位：點三個點": list(FLAKE_ALIGN_STEPS),
+        "每一步的小動畫": [
+            _step("看動畫", "每一步上面的小動畫示範這一步在做什麼；第一次進到那一步自動播，點一下重播", ["@demos.1", "@demos.0"],
+                  before=_flake_step(1))],
+        "要避開的東西": [
+            _step("🔍 全部照片一起找", "每張照片找髒點、外面的 flake（同一個地方用最清楚的照片），繞線時一起避開",
+                  ["🔍 全部照片一起找", "@others_all_btn"], done=_click(k, "🔍 全部照片一起找"), before=_flake_step(2)),
+            _step("看清單", "找到的標成外面的 flake；不用避開的刪掉", ["@flake_tree"], before=_flake_step(2)),
+            _step("照片清單", "右邊的照片清單：高倍率在上（拉近時看到最清楚的那張），勾掉可以隱藏", ["@photo_tree", "@canvas"])],
         "放大鏡": [_step("📍 在照片上點選", "點對位點時，左上角會出現放大 8 倍的照片和十字線，點得更準", ["@pt_btns.0.0"],
                          before=_flake_step(1)),
                    _step("吸附 marker", "要自動吸到最近的 marker 中心就勾這個（預設關閉）", ["點選時吸附到最近的 marker 中心（金色）"],
