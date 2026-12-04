@@ -1078,7 +1078,7 @@ class MoveToDialog(_Dialog):
                     row=r, column=1 + 2 * c, padx=(8, 2))
                 var = tk.StringVar(value=f"{(bx, by)[c]:.3f}")
                 self.vars[k] = var
-                ent = ttk.Entry(g, textvariable=var, width=11)
+                ent = ttk.Entry(g, textvariable=var, width=10)
                 ent.grid(row=r, column=2 + 2 * c, sticky="we")
                 self.entries[k] = ent
         for k in self.vars:
@@ -1183,9 +1183,9 @@ class RotateDialog(_Dialog):
         self.deg_box = ttk.Spinbox(g, textvariable=self.vars["deg"], from_=-360, to=360, increment=0.1, width=9,
                                    format="%.1f")
         self.deg_box.grid(row=0, column=1, sticky="we", padx=(8, 4))
-        tk.Label(g, text="°（逆時針為正，可以打到 0.1°）", bg=T.CARD, fg=T.MUTED, font=T.font(9)).grid(
-            row=0, column=2, sticky="w")
-        g.columnconfigure(1, weight=1)
+        fit_label(tk.Label(g, text="°（逆時針為正，可以打到 0.1°）", bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w",
+                           justify="left"), 4).grid(row=0, column=2, sticky="we")
+        g.columnconfigure(2, weight=1)
         qr = WrapRow(body, bg=T.CARD, padx=4)
         qr.pack(fill="x", pady=(4, 0))
         for t, v in (("⟲ +90°", 90.0), ("⟳ −90°", -90.0), ("+1°", 1.0), ("−1°", -1.0), ("+0.1°", 0.1), ("−0.1°", -0.1)):

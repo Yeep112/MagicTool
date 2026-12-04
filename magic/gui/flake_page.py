@@ -521,8 +521,9 @@ class FlakePage:
             self.na_vars[k] = v
             nr.add(cell)
         self.na_vars["trim"] = tk.BooleanVar(value=bool(na["trim"]))
-        ttk.Checkbutton(f, text="放好自動裁到 flake 邊緣（長 = 到邊緣 + 超出量）", variable=self.na_vars["trim"],
+        ttk.Checkbutton(f, text="放好裁到 flake 邊緣", variable=self.na_vars["trim"],
                         style=f"{KEY}.TCheckbutton", command=self._save_new_array).pack(anchor="w")
+        self._hint(f, "勾著：長度 = 到 flake 邊緣 + 超出量；不勾 = 用上面的長。")
         r = WrapRow(f, bg=T.CARD, padx=4)
         r.pack(fill="x")
         r.add(ttk.Button(r, text="＋ contact 陣列", style=f"{KEY}.Ghost.TButton", command=self.add_array))

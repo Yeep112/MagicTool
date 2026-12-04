@@ -7095,9 +7095,16 @@ def _gui_flake(app, root, pump):
     from .gui.app import min_window
     geo = root.geometry()
     root.geometry("%dx%d" % min_window(root.winfo_screenwidth(), root.winfo_screenheight()))
-    pump(lambda: False, 0.4)
+    pump(lambda: False, 1.2)                       # 會換行的字的保險絲（一秒內重排太多次先不排）過了再看
+    from .gui import tips as _tips
     for i in range(5):
         pg.show_step(i)
+        pump(lambda: False, 0.2)
+        # 前面的測試一秒內改了很多次字（真的使用不會這樣）：會換行的字的保險絲過一下才重排 → 先讓它們都重新量一次
+        for w_ in _tips.walk(pg.frame):
+            fc = getattr(w_, "_fit_check", None)
+            if fc is not None and w_.winfo_ismapped():
+                fc()
         pump(lambda: False, 0.2)
         _LAYOUT_EXTRA.extend(_layout_audit(pg.frame, f"Flake 第 {i + 1} 步"))
     for sel in [("array", a["id"]), ("flake", f["id"]), ("lead", key)]:
