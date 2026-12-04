@@ -109,6 +109,7 @@ class AfmPage:
         self.line = None             # ((c0, r0), (c1, r1)) pixel
         self.rect = None             # (c0, r0, c1, r1)
         self.three = []
+        self.v3d = None              # v0.31：這個檔案在 3D 視窗上的線、框、段（存在量測紀錄的「最後一次的設定」）
         self.result = {}
         self.params = dict(PR.DEFAULTS, **(self.st.get("params") or {}))
         self._press = None
@@ -864,6 +865,7 @@ class AfmPage:
         self.st["file"] = path
         self.line = None
         self.rect = None
+        self.v3d = None
         self._undo_reset()
         self.three = []
         self.spans = []
@@ -2284,6 +2286,8 @@ class AfmPage:
             "pair": bool(self.pair_var.get()),
             "rough": self.rough_opts(),
         }
+        if self.v3d:
+            snap["v3d"] = self.v3d
         return AH.jsonable(snap)
 
     def apply_snapshot(self, snap):
@@ -2308,6 +2312,8 @@ class AfmPage:
             self.st["meas"] = snap["mode"]
         ln = snap.get("line")
         self.line = ((float(ln[0][0]), float(ln[0][1])), (float(ln[1][0]), float(ln[1][1]))) if ln else None
+        if "v3d" in snap:
+            self.v3d = snap["v3d"] if isinstance(snap.get("v3d"), dict) else None
         for var, key, conv in ((self.width_var, "width", int), (self.nlines, "nlines", int),
                                (self.spacing_var, "spacing", str), (self.margin_var, "margin", str),
                                (self.flat_var, "flat", bool), (self.box_level, "box_level", bool),

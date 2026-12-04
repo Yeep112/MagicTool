@@ -8,6 +8,8 @@
   ‧ v0.29：📏 剖面線（右邊畫高度、存 CSV）、⬚ 框範圍（自動找台階只算框裡）。
   ‧ v0.30：剖面圖上點兩點 = 高度差、拖一段 = 平均（兩段 = 台階）；平行的好幾條剖面線（平均 / 中位數 / 各自畫）；
     框範圍可以改成「排除框起來的」（可以框好幾塊髒點）；剖面線送到 AFM 頁的 line profile（台階擬合、層數、寫入樣品）。
+  ‧ v0.31：⟂ 垂直邊緣（點 flake 邊緣一下 → 垂直於邊緣的剖面 + 自動放兩段量台階）；線、框、段存成這個檔案的紀錄
+    （AFM 頁的 page.v3d → 量測紀錄的「最後一次的設定」），下次打開同一個檔案放回去。
   ‧ 存圖（2 倍解析度 PNG）、存旋轉 GIF（簡報、組會用）。
 畫圖在 magic/afm/render3d.py（numpy + PIL）：拖曳時畫快速版（主執行緒，一格幾十 ms），停下來再在背景畫完整的。
 """
@@ -78,6 +80,8 @@ class Height3D(tk.Toplevel):
         self._pdrag = None
         self._pm_art = []
         self._path = page.img.path
+        self.cut_var = tk.DoubleVar(value=float(st.get("cut_um") or round(0.25 * min(img.xreal, img.yreal), 2)))
+        self.restored = False
         self.tool_var = tk.StringVar(value="rotate")
         self._prof_t = 0.0
         self.res = None
@@ -93,7 +97,8 @@ class Height3D(tk.Toplevel):
         self._inflight = False
         self._again = False
         self._build()
-        self.bind("<Destroy>", lambda e: self._remember() if e.widget is self else None, add="+")
+        self.bind("<Destroy>", lambda e: self._on_destroy() if e.widget is self else None, add="+")
+        self._restore()
         self.after(30, lambda: self.request(full=True))
 
     # ------------------------------------------------------------------ 版面
@@ -102,7 +107,7 @@ class Height3D(tk.Toplevel):
         top = WrapRow(self, bg=T.CARD, padx=4)
         top.pack(fill="x", padx=10, pady=(8, 4))
         self.tool_rbs = {}
-        for val, text in (("rotate", "↻ 旋轉"), ("line", "📏 剖面線"), ("box", "⬚ 框範圍")):
+        for val, text in (("rotate", "↻ 旋轉"), ("line", "📏 剖面線"), ("edge", "⟂ 垂直邊緣"), ("box", "⬚ 框範圍")):
             self.tool_rbs[val] = top.add(ttk.Radiobutton(top, text=text, value=val, variable=self.tool_var,
                                                          style=f"{KEY}.TRadiobutton", command=self._tool_changed))
         self.view_btns = {}
@@ -166,6 +171,12 @@ class Height3D(tk.Toplevel):
                                            wraplength=T.px(240)), 6)
         self.box_hint.pack(fill="x")
         self._sec(b, "剖面線", a)
+        er = WrapRow(b, bg=T.CARD, padx=4)
+        er.pack(fill="x")
+        er.add(tk.Label(er, text="垂直切的長度", bg=T.CARD, fg=T.TEXT, font=T.font(9)))
+        self.cut_spin = er.add(ttk.Spinbox(er, from_=0.1, to=max(1.0, round(max(self.scene.xreal, self.scene.yreal), 1)),
+                                           increment=0.5, textvariable=self.cut_var, width=5))
+        er.add(tk.Label(er, text="µm", bg=T.CARD, fg=T.TEXT, font=T.font(9)))
         nr = WrapRow(b, bg=T.CARD, padx=4)
         nr.pack(fill="x")
         nr.add(tk.Label(nr, text="平行線", bg=T.CARD, fg=T.TEXT, font=T.font(9)))
@@ -213,6 +224,8 @@ class Height3D(tk.Toplevel):
         lr.pack(fill="x", pady=(2, 0))
         self.line_btn = lr.add(ttk.Button(lr, text="📏 剖面線", style=f"{KEY}.Small.TButton",
                                           command=lambda: self.set_tool("line")))
+        self.edge_btn = lr.add(ttk.Button(lr, text="⟂ 垂直邊緣", style=f"{KEY}.Small.TButton",
+                                          command=lambda: self.set_tool("edge")))
         self.clear_line_btn = lr.add(ttk.Button(lr, text="清除線", style=f"{KEY}.Small.TButton", command=self.clear_line))
         self.clear_pm_btn = lr.add(ttk.Button(lr, text="清除量測", style=f"{KEY}.Small.TButton", command=self.clear_pm))
         self.csv_btn = lr.add(ttk.Button(lr, text="📄 存剖面 CSV…", style=f"{KEY}.Small.TButton", command=self.save_profile))
@@ -286,7 +299,7 @@ class Height3D(tk.Toplevel):
         st = self.page.st.setdefault("v3d", {})
         st.update(az=round(self.az, 1), el=round(self.el, 1), z=self.zs_var.get(), light=bool(self.light_var.get()),
                   axes=bool(self.axes_var.get()), dark=bool(self.dark_var.get()), box_mode=self.box_mode.get(),
-                  nlines=self.nl_var.get(), spacing=self._spacing(), combine=self.comb_var.get())
+                  nlines=self.nl_var.get(), spacing=self._spacing(), combine=self.comb_var.get(), cut_um=self._cut_len())
         try:
             self.app.save_state_soon()
         except Exception:
@@ -404,7 +417,7 @@ class Height3D(tk.Toplevel):
                           "drop": tool == "box" and self.box_mode.get() == "drop"}
             return
         self._drag = {"x": e.x, "y": e.y, "az": self.az, "el": self.el, "pan": self.pan, "moved": False,
-                      "shift": bool(e.state & 0x0001)}
+                      "shift": bool(e.state & 0x0001), "edge": tool == "edge"}
 
     def _move(self, e):
         d = self._drag
@@ -451,6 +464,7 @@ class Height3D(tk.Toplevel):
                 return
             if d["tool"] == "line":
                 self._profile_update()
+                self._save_record()
             else:
                 self._box_done(d["drop"])
             self.request(full=True)
@@ -458,13 +472,18 @@ class Height3D(tk.Toplevel):
         if d["moved"]:
             self.request(full=True)
             return
+        if d.get("edge"):
+            self.edge_at(e.x, e.y)                       # 垂直邊緣：點一下邊緣 = 垂直切
+            return
         self.pick_at(e.x, e.y)                           # 旋轉工具：點一下 = 讀高度、量兩點
 
     # ------------------------------------------------------------------ 工具（v0.29）
     def _tool_changed(self):
-        self.cv.configure(cursor="fleur" if self.tool_var.get() == "rotate" else "crosshair")
+        self.cv.configure(cursor="fleur" if self.tool_var.get() == "rotate" else
+                          "hand2" if self.tool_var.get() == "edge" else "crosshair")
         hint = {"rotate": "拖曳旋轉、Shift + 拖曳平移、滾輪縮放、雙擊回到初始；點表面讀高度（點兩點 = 高度差）",
                 "line": "在表面上從 1 拉到 2：右邊畫那條線的高度（正上方看最好拉；Shift + 拖曳還是平移）",
+                "edge": "點 flake 的邊緣一下：自動拉一條垂直於邊緣的剖面（基板 → 頂面），放好兩段量台階（拖曳還是旋轉）",
                 "box": ("在表面上框一塊：自動找台階、平面統計只算框裡（避開髒點、刮痕）" if self.box_mode.get() == "keep"
                          else "在表面上把髒點、刮痕框起來：不算框起來的（可以框好幾塊；「清除框」全部拿掉）")}[self.tool_var.get()]
         self.info.configure(text=hint, fg=T.MUTED)
@@ -513,6 +532,7 @@ class Height3D(tk.Toplevel):
         if self.line:
             self._profile_update()
             self._overlay_now()
+        self._save_record()
 
     def _profile_update(self):
         self._prof_t = time.perf_counter()
@@ -562,6 +582,7 @@ class Height3D(tk.Toplevel):
         self.pm_x = {"pts": [], "spans": []}
         self._profile_update()
         self.request(full=True)
+        self._save_record()
 
     # ---- 剖面圖上的量測：點兩點、拖一段
     def _p_x(self, e):
@@ -614,7 +635,9 @@ class Height3D(tk.Toplevel):
         if len(pts) >= 2:
             pts.clear()
         pts.append(x)
-        return self._pm_refresh()
+        out = self._pm_refresh()
+        self._save_record()
+        return out
 
     def add_span(self, x0, x1):
         """剖面圖上拖一段（µm）：那段的平均；兩段 = 台階高度（第二段 − 第一段）；第三段重新開始。"""
@@ -626,12 +649,15 @@ class Height3D(tk.Toplevel):
         if len(sp) >= 2:
             sp.clear()
         sp.append((a, b))
-        return self._pm_refresh()
+        out = self._pm_refresh()
+        self._save_record()
+        return out
 
     def clear_pm(self):
         self.pm_x = {"pts": [], "spans": []}
         self._pm_refresh()
         self.pcanvas.draw_idle()
+        self._save_record()
 
     def _pm_refresh(self):
         """用現在的剖面重算點、段的高度，畫在剖面圖上、寫在下面。"""
@@ -714,6 +740,124 @@ class Height3D(tk.Toplevel):
         self.app.status(f"已存剖面：{path}", "ok", open_path=path)
         return path
 
+    # ---- 垂直邊緣（v0.31）
+    def _cut_len(self):
+        try:
+            v = float(self.cut_var.get())
+        except (tk.TclError, ValueError):
+            v = 0.0
+        sc = self.scene
+        return v if v > 0 else round(0.25 * min(sc.xreal, sc.yreal), 2)
+
+    def edge_at(self, u, v):
+        """畫面上點 flake 邊緣 → 垂直於邊緣的剖面線（基板 → 頂面），自動放兩段（邊緣兩側各一段）量台階。"""
+        rc = R.pick(self.res, u, v) if self.res is not None else None
+        if rc is None:
+            self.info.configure(text="點在表面上的 flake 邊緣（背景、側面不行）", fg=T.WARNING)
+            return None
+        return self.edge_cut(rc)
+
+    def edge_cut(self, rc):
+        sc = self.scene
+        got = R.edge_cut(sc.z, rc, sc.xreal, sc.yreal, self._cut_len())
+        if not got["ok"]:
+            self.info.configure(text="這裡不像邊緣（坡度和一般的地方差不多）：點近一點 flake 的邊", fg=T.WARNING)
+            self.app.status("垂直邊緣：附近找不到邊緣，點近一點 flake 的邊", "warn")
+            return None
+        self.line = got["line"]
+        L = got["len_um"]
+        self.pm_x = {"pts": [], "spans": [(0.06 * L, 0.42 * L), (0.58 * L, 0.94 * L)]}   # 邊緣兩側（中間留給斜坡）
+        self._profile_update()
+        self.request(full=True)
+        self._save_record()
+        r, c = got["at"]
+        st = (self.pm or {}).get("step")
+        self.info.configure(text=f"垂直切：邊緣在 {self._xyz((r, c))}，長 {L:.2f} µm"
+                                 + (f"；台階 {st:+.3f} {sc.unit}" if st is not None else ""), fg=T.TEXT)
+        return got
+
+    # ---- 這個檔案的紀錄（v0.31）：線、框、段……下次打開同一個檔案放回去
+    def record(self):
+        def rc(p):
+            return [round(float(p[0]), 3), round(float(p[1]), 3)]
+        return {"line": [rc(self.line[0]), rc(self.line[1])] if self.line else None,
+                "nlines": self.nl_var.get(), "spacing": self._spacing(), "combine": self.comb_var.get(),
+                "pts": [round(float(x), 5) for x in self.pm_x["pts"]],
+                "spans": [[round(float(a), 5), round(float(b), 5)] for a, b in self.pm_x["spans"]],
+                "box": [rc(self.box[0]), rc(self.box[1])] if self.box else None,
+                "excl": [[rc(a), rc(b)] for a, b in self.excl],
+                "box_mode": self.box_mode.get(),
+                "marks": [[int(r), int(c)] for r, c in self.marks],
+                "plane": float(self.h_var.get()) if self.plane_var.get() else None}
+
+    def _empty(self, rec):
+        return not (rec.get("line") or rec.get("box") or rec.get("excl") or rec.get("marks") or rec.get("plane") is not None)
+
+    def _save_record(self):
+        """記到 AFM 頁（這個檔案的「最後一次的設定」，存在量測紀錄裡）。"""
+        pg = self.page
+        try:
+            if pg.img is None or pg.img.path != self._path:
+                return
+            rec = self.record()
+            pg.v3d = None if self._empty(rec) else rec
+            pg._remember()
+        except Exception:                                # noqa: BLE001  （記不了不影響畫圖）
+            pass
+
+    def _restore(self):
+        """打開時：這個檔案上次的線、框、段放回去。"""
+        rec = getattr(self.page, "v3d", None)
+        if not isinstance(rec, dict) or self._empty(rec):
+            return False
+        sc = self.scene
+        H, W = sc.z.shape
+
+        def ok(p):
+            return (isinstance(p, (list, tuple)) and len(p) == 2 and 0 <= float(p[0]) <= H - 1
+                    and 0 <= float(p[1]) <= W - 1)
+
+        def pair(v):
+            if isinstance(v, (list, tuple)) and len(v) == 2 and ok(v[0]) and ok(v[1]):
+                return (tuple(float(x) for x in v[0]), tuple(float(x) for x in v[1]))
+            return None
+        if str(rec.get("nlines")) in NLINES:
+            self.nl_var.set(str(rec["nlines"]))
+        if isinstance(rec.get("spacing"), (int, float)) and rec["spacing"] >= 1:
+            self.sp_var.set(int(rec["spacing"]))
+        if rec.get("combine") in COMBINE:
+            self.comb_var.set(rec["combine"])
+        if rec.get("box_mode") in ("keep", "drop"):
+            self.box_mode.set(rec["box_mode"])
+            self.box_hint.configure(text=BOX_HINT[self.box_mode.get()])
+        self.line = pair(rec.get("line"))
+        self.box = pair(rec.get("box"))
+        self.excl = [b for b in (pair(x) for x in rec.get("excl") or []) if b]
+        self.marks = [(int(r), int(c)) for r, c in (rec.get("marks") or [])[:2] if 0 <= r < H and 0 <= c < W]
+        self.pm_x = {"pts": [float(x) for x in rec.get("pts") or []][:2],
+                     "spans": [(float(a), float(b)) for a, b in rec.get("spans") or []][:2]} if self.line else \
+            {"pts": [], "spans": []}
+        self._band_text()
+        if self.line:
+            self._profile_update()
+        if self._restricted():
+            z, _, _, keep = self.region()
+            self.box_step = R.auto_step(z, keep)
+        if isinstance(rec.get("plane"), (int, float)):
+            self.h_var.set(float(rec["plane"]))
+            self.plane_var.set(True)
+        self._plane_text()
+        self._pick_text()
+        self.restored = True
+        what = [n for n, v in (("剖面線", self.line), ("框", self.box), ("排除框", self.excl), ("兩點", self.marks)) if v]
+        self.info.configure(text=f"放回上次在這個檔案上的{'、'.join(what) or '高度平面'}（「清除線」「清除框」可以拿掉）",
+                            fg=T.TEXT)
+        return True
+
+    def _on_destroy(self):
+        self._remember()
+        self._save_record()
+
     # ---- 送到 AFM 頁的 line profile（台階擬合、層數、寫入樣品）
     def send_to_page(self):
         """同一條線（和平行線）設到 AFM 頁的 Line profile：用 AFM 頁的台階判斷、擬合、層數換算；回傳 AFM 頁的台階結果。"""
@@ -771,6 +915,7 @@ class Height3D(tk.Toplevel):
     def _box_mode_changed(self):
         self.box_hint.configure(text=BOX_HINT[self.box_mode.get()])
         self._remember()
+        self._save_record()
         if self.tool_var.get() == "box":
             self._tool_changed()
 
@@ -785,7 +930,9 @@ class Height3D(tk.Toplevel):
             self.info.configure(text="框太小了：拉大一點", fg=T.WARNING)
             self._overlay_now()
             return None
-        return self.auto_plane()
+        out = self.auto_plane()
+        self._save_record()
+        return out
 
     def clear_box(self):
         self.box = None
@@ -793,6 +940,7 @@ class Height3D(tk.Toplevel):
         self.box_step = None
         self._plane_text()
         self.request(full=True)
+        self._save_record()
 
     def _hover(self, e):
         rc = R.pick(self.res, e.x, e.y) if self.res is not None else None
@@ -817,6 +965,7 @@ class Height3D(tk.Toplevel):
         self.marks.append(rc)
         self._pick_text()
         self.request(full=True)
+        self._save_record()
         return rc
 
     def two_point(self):
@@ -844,11 +993,13 @@ class Height3D(tk.Toplevel):
         self.marks = []
         self._pick_text()
         self.request(full=True)
+        self._save_record()
 
     # ------------------------------------------------------------------ 高度平面
     def _plane_changed(self):
         self._plane_text()
         self.request(full=True)
+        self._save_record()
 
     def _plane_moved(self):
         self._plane_text()

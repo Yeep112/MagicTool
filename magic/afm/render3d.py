@@ -504,6 +504,50 @@ def profiles(z, a, b, xreal, yreal, n_lines=1, spacing=3.0):
     return {"d": d, "hs": hs, "lines": lines, "main": main}
 
 
+def edge_cut(z, rc, xreal, yreal, length_um, search=5, sigma=1.5, min_ratio=4.0):
+    """點在 flake 邊緣附近 → 垂直於邊緣的剖面線（從低的那邊拉到高的那邊，中間 = 邊緣）。
+
+    先把高度圖稍微平滑（sigma 點），在點的附近 search 點內找坡度最陡的地方（吸附到邊緣），
+    方向 = 那裡附近平均的上坡方向（用實際的 µm 算，x、y 的 pixel 大小不一樣也對）。
+    → dict(ok, line ((列, 行) 低, (列, 行) 高), at 吸附的點, len_um, ratio 坡度 / 一般的坡度, grad 坡度（單位 / µm）)"""
+    from scipy import ndimage
+    z = np.asarray(z, float)
+    H, W = z.shape
+    dy, dx = yreal / H, xreal / W                               # µm / pixel
+    zs = ndimage.gaussian_filter(z, sigma)
+    gr = ndimage.sobel(zs, axis=0) / (8.0 * dy)                 # 每 µm 高多少（列的方向 = y）
+    gc = ndimage.sobel(zs, axis=1) / (8.0 * dx)
+    mag = np.hypot(gr, gc)
+    r0 = int(np.clip(round(rc[0]), 0, H - 1))
+    c0 = int(np.clip(round(rc[1]), 0, W - 1))
+    ra, rb = max(0, r0 - search), min(H, r0 + search + 1)
+    ca, cb = max(0, c0 - search), min(W, c0 + search + 1)
+    k = int(np.argmax(mag[ra:rb, ca:cb]))
+    r, c = ra + k // (cb - ca), ca + k % (cb - ca)
+    typical = float(np.median(mag)) + 1e-12
+    ratio = float(mag[r, c] / typical)
+    out = {"ok": False, "at": (int(r), int(c)), "ratio": ratio, "grad": float(mag[r, c]), "line": None, "len_um": 0.0}
+    w2 = 2
+    sr, sc_ = slice(max(0, r - w2), min(H, r + w2 + 1)), slice(max(0, c - w2), min(W, c + w2 + 1))
+    vy, vx = float(gr[sr, sc_].mean()), float(gc[sr, sc_].mean())   # 上坡方向（µm 空間）
+    n = math.hypot(vy, vx)
+    if ratio < min_ratio or n <= 0:
+        return out
+    uy, ux = vy / n, vx / n
+    pr, pc = uy / dy, ux / dx                                   # 沿著線走 1 µm = 幾 pixel（列、行）
+    half = max(float(length_um), 2 * max(dx, dy)) / 2
+    tmax = half
+    for p0, v, lim in ((r, pr, H - 1), (c, pc, W - 1)):        # 兩端都要在影像裡：一起縮短（中間還是邊緣）
+        if abs(v) > 1e-12:
+            tmax = min(tmax, p0 / abs(v), (lim - p0) / abs(v))
+    if tmax * 2 < 3 * max(dx, dy):
+        return out
+    a = (r - pr * tmax, c - pc * tmax)
+    b = (r + pr * tmax, c + pc * tmax)
+    out.update(ok=True, line=(a, b), len_um=2 * tmax)
+    return out
+
+
 def combine(hs, how="mean"):
     """好幾條剖面 → 一條：mean 平均（雜訊小）、median 中位數（一條壓到髒點也不影響）。"""
     a = np.vstack([np.asarray(h, float) for h in hs])

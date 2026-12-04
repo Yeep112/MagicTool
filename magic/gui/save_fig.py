@@ -4,6 +4,8 @@
 右邊：預覽縮圖 = 用存圖一模一樣的設定（dpi、裁邊、期刊尺寸）畫一張小的；下面寫存出來是幾 × 幾 pixel（期刊尺寸也寫 mm）。
 v0.30：每一頁記住上次存圖的選擇（app.state["save_dlg"][頁]：要存的、範圍、格式…；樣品頁也記標題開關），
 下次打開直接是那個設定；「↺ 回到預設」清掉。
+v0.31：「存到」：資料夾（最近存過的，預設 = 這一頁上次存的地方）、檔名（可以改；下拉 = 這一頁最近用的檔名）；
+「💾 直接存」不開存檔視窗、存到那裡（同名就加 _2、_3，不會蓋掉）；最近存過的記在 app.state["save_recent"]（最多 30 筆）。
 改了任何一項，0.3 秒後重畫預覽（matplotlib 在主執行緒畫；小圖很快）。
 
 每一種頁面一個「provider」，說明有哪些選項、怎麼畫、怎麼存：
@@ -23,6 +25,73 @@ from .widgets import Paned, ScrollFrame, WrapRow, fit_label, fit_window
 
 FORMATS = ("png", "jpg", "pdf", "svg")
 SCOPE = "只有這張圖"
+MAX_RECENT = 30
+BAD_CHARS = '<>:"/\\|?*'
+
+
+def clean_name(name):
+    """檔名裡 Windows 不能用的字換成 _，前後空白、句點、打進去的副檔名（.png…）去掉；空的回傳 ""。"""
+    t = "".join("_" if (ch in BAD_CHARS or ord(ch) < 32) else ch for ch in str(name)).strip()
+    low = t.lower()
+    for ext in (".png", ".jpg", ".jpeg", ".pdf", ".svg"):
+        if low.endswith(ext):
+            t = t[:-len(ext)]
+            break
+    return t.strip().strip(".")
+
+
+def unique_path(folder, stem, ext):
+    """folder/stem.ext 已經有了就加 _2、_3…（直接存不會蓋掉舊的圖）。"""
+    p = os.path.join(folder, f"{stem}.{ext}")
+    k = 2
+    while os.path.exists(p):
+        p = os.path.join(folder, f"{stem}_{k}.{ext}")
+        k += 1
+    return p
+
+
+def recent_list(state):
+    lst = state.get("save_recent") if isinstance(state, dict) else None
+    return [e for e in (lst or []) if isinstance(e, dict) and isinstance(e.get("path"), str)]
+
+
+def add_recent(state, path, key):
+    """最近存過的圖：新的放最前面、同一個檔案只留一筆、最多 MAX_RECENT 筆。"""
+    p = os.path.abspath(path)
+    lst = [e for e in recent_list(state) if os.path.normcase(os.path.abspath(e["path"])) != os.path.normcase(p)]
+    state["save_recent"] = [{"path": p, "key": key}] + lst[:MAX_RECENT - 1]
+    return state["save_recent"]
+
+
+def recent_dirs(state, key=None, exists=os.path.isdir, n=8):
+    """最近存過的資料夾（新的在前、不重複、還在的）；key 有給就把這一頁的排前面。"""
+    lst = recent_list(state)
+    if key is not None:
+        lst = [e for e in lst if e.get("key") == key] + [e for e in lst if e.get("key") != key]
+    out, seen = [], set()
+    for e in lst:
+        d = os.path.dirname(e["path"])
+        k = os.path.normcase(d)
+        if d and k not in seen and exists(d):
+            seen.add(k)
+            out.append(d)
+        if len(out) >= n:
+            break
+    return out
+
+
+def recent_names(state, key, n=8):
+    """這一頁最近用過的檔名（不含副檔名，新的在前、不重複）。"""
+    out = []
+    for e in recent_list(state):
+        if e.get("key") != key:
+            continue
+        stem = os.path.splitext(os.path.basename(e["path"]))[0]
+        if stem not in out:
+            out.append(stem)
+        if len(out) >= n:
+            break
+    return out
 
 
 def _px(w_in, h_in, dpi):
@@ -313,6 +382,8 @@ class PreviewSaveDialog(tk.Toplevel):
         bot.pack(side="bottom", fill="x")
         br = WrapRow(bot, bg=T.SUBTLE, padx=4)
         br.pack(side="right")
+        self.direct_btn = br.add(ttk.Button(br, text="💾 直接存", style=f"{self.key}.Small.TButton",
+                                            command=lambda: self.save(direct=True)))
         self.save_btn = br.add(ttk.Button(br, text="💾 存檔…", style=f"{self.key}.Accent.TButton", command=self.save))
         br.add(ttk.Button(br, text="取消", style="Neutral.Ghost.TButton", command=self.destroy))
         self.pref_chk = ttk.Checkbutton(bot, text="每次存圖都先看預覽", variable=self.pref_var,
@@ -380,6 +451,29 @@ class PreviewSaveDialog(tk.Toplevel):
         fr.pack(fill="x")
         for f in provider.formats:
             fr.add(ttk.Radiobutton(fr, text=f.upper(), value=f, variable=self.fmt_var, style=f"{self.key}.TRadiobutton"))
+        # 存到（v0.31）：最近存過的資料夾、檔名
+        self._sec(b, "存到", a)
+        dirs = recent_dirs(self.app.state, self.key)
+        out0 = str(provider.out_dir())
+        if not any(os.path.normcase(d) == os.path.normcase(out0) for d in dirs):
+            dirs.append(out0)
+        mine = [os.path.dirname(e["path"]) for e in recent_list(self.app.state) if e.get("key") == self.key]
+        start = next((d for d in mine if os.path.isdir(d)), out0)
+        self.dir_var = tk.StringVar(value=start)
+        tk.Label(b, text="資料夾（最近存過的）", bg=T.CARD, fg=T.MUTED, font=T.font(8), anchor="w").pack(fill="x")
+        self.dir_cb = ttk.Combobox(b, textvariable=self.dir_var, values=dirs, state="readonly")
+        self.dir_cb.pack(fill="x")
+        tk.Label(b, text="檔名（下拉 = 最近用的）", bg=T.CARD, fg=T.MUTED, font=T.font(8), anchor="w").pack(fill="x",
+                                                                                                    pady=(4, 0))
+        self._name_auto = True
+        self._setting_name = False
+        self.name_var = tk.StringVar(value=provider.default_name(self.opts()))
+        self.name_cb = ttk.Combobox(b, textvariable=self.name_var, values=recent_names(self.app.state, self.key))
+        self.name_cb.pack(fill="x")
+        self.name_var.trace_add("write", lambda *x: self._name_typed())
+        fit_label(tk.Label(b, text="「💾 直接存」不開存檔視窗，存到這個資料夾、用這個檔名（同名就自動加 _2，不會蓋掉）；"
+                                   "「💾 存檔…」可以另外選", bg=T.CARD, fg=T.FAINT, font=T.font(8), anchor="w", justify="left",
+                           wraplength=T.px(280)), 6).pack(fill="x")
         # 預覽
         tk.Label(right, text="存出來的樣子", bg=T.SUBTLE, fg=T.TEXT, font=T.font(10, "bold"), anchor="w").pack(fill="x")
         self.prev_host = tk.Frame(right, bg=T.SUBTLE)
@@ -507,19 +601,42 @@ class PreviewSaveDialog(tk.Toplevel):
             t = self.p.shown_title(self.show_title.get(), self.title_var.get())
             txt += f"　標題：{t}" if t else "　（沒有標題）"
         self.info.configure(text=txt, fg=T.TEXT)
+        if self._name_auto:                              # 沒改過檔名：跟著選項（要存的、範圍…）換預設的檔名
+            self._set_name(self.p.default_name(self.opts()))
         return self.out_px
 
+    def _name_typed(self):
+        if not self._setting_name:
+            self._name_auto = False
+
+    def _set_name(self, name):
+        self._setting_name = True
+        try:
+            if self.name_var.get() != name:
+                self.name_var.set(name)
+        finally:
+            self._setting_name = False
+
     # ------------------------------------------------------------------ 存
-    def save(self, path=None):
+    def save(self, path=None, direct=False):
+        """存。path 有給就存那裡；direct = 存到「存到」的資料夾和檔名（不開存檔視窗；同名加 _2）；都沒有就開存檔視窗。"""
         if self._title_job is not None:                  # 剛打完標題還沒套用：先套用
             self.after_cancel(self._title_job)
             self._apply_title()
         fmt = self.fmt_var.get()
         o = self.opts()
+        stem = clean_name(self.name_var.get()) or clean_name(self.p.default_name(o)) or "figure"
+        folder = self.dir_var.get()
+        if path is None and direct:
+            if not folder or not os.path.isdir(folder):
+                self.app.status(f"找不到資料夾 {folder}：改用「💾 存檔…」選一個", "warn")
+                direct = False
+            else:
+                path = unique_path(folder, stem, fmt)
         if path is None:
-            base = self.p.default_name(o)
-            path = filedialog.asksaveasfilename(parent=self, title="存圖（檔名可以直接改）", initialdir=self.p.out_dir(),
-                                                initialfile=f"{base}.{fmt}", defaultextension=f".{fmt}",
+            path = filedialog.asksaveasfilename(parent=self, title="存圖（檔名可以直接改）",
+                                                initialdir=folder if os.path.isdir(folder) else self.p.out_dir(),
+                                                initialfile=f"{stem}.{fmt}", defaultextension=f".{fmt}",
                                                 filetypes=[(f.upper(), f"*.{f}") for f in
                                                            (fmt,) + tuple(x for x in self.p.formats if x != fmt)])
             if not path:
@@ -529,6 +646,8 @@ class PreviewSaveDialog(tk.Toplevel):
         out = self.p.save(o, path)
         if out:
             self._remember()
+            add_recent(self.app.state, out if isinstance(out, str) else path, self.key)
+            self.app.save_state_soon()
             self.destroy()
         return out
 

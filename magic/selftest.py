@@ -1380,6 +1380,7 @@ def run_gui(rep, timeout=90):
         _gui_v0280(app, root, pump)
         _gui_v0290(app, root, pump)
         _gui_v0300(app, root, pump)
+        _gui_v0310(app, root, pump)
         _gui_rawview(app, root, pump)
         _gui_warm(app, root, pump)
         _gui_startup_trace(app, root, pump)
@@ -4850,6 +4851,163 @@ def _gui_v0300(app, root, pump):
     assert dlg.view_var.get() == RV.BOTH and dlg.used_memory
     dlg.destroy()
     app.state.pop("save_dlg", None)
+    _upd(root)
+
+
+def _gui_v0310(app, root, pump):
+    """v0.31：3D「⟂ 垂直邊緣」（點邊緣 → 垂直的剖面 + 兩段 = 台階）；3D 的線、框、段存成這個檔案的紀錄
+    （關掉再開、換檔案再回來都放回去）；存圖小視窗的「存到」（最近的資料夾、檔名）和「💾 直接存」（同名加 _2）。"""
+    import tempfile
+    import types
+
+    import numpy as np
+    from .afm import render3d as R
+    from .core import rawview as RV
+    from .gui.save_fig import AfmSaveDialog
+    from .testdata import afm_flake
+    tmp = tempfile.mkdtemp(prefix="magic_v0310_")
+    p = afm_flake(os.path.join(tmp, "afm"), h=20.0, n=128, sample="931", seed=74)
+    p2 = afm_flake(os.path.join(tmp, "afm2"), h=12.0, n=96, sample="932", seed=75)
+    ap = app.pages["AFM"]
+    app.segment.select("AFM")
+    _upd(root)
+    ap.auto_restore.set(True)
+
+    def open_afm(path):
+        ap.set_folder(os.path.dirname(path), select=path)
+        assert pump(lambda: ap.img is not None and ap.z is not None
+                    and os.path.basename(ap.img.path) == os.path.basename(path), 20), f"{path} 沒有打開"
+    open_afm(p)
+    E = types.SimpleNamespace
+
+    def open3d():
+        w = ap.open_3d()
+        assert w is not None and pump(lambda: w.full_done >= 1, 20 * perf_factor()), "3D 高度沒有畫出來"
+        w.set_view("正上方")
+        settle(w)
+        return w
+
+    def scr(w, fr, fc):
+        vw, sc = w.res["view"], w.scene
+        r, c = int(sc.H * fr), int(sc.W * fc)
+        x, y = R._xy(sc, np.array(float(r)), np.array(float(c)))
+        u, v, _ = vw.to_screen(np.array([float(x), float(y), float(vw.world_z(sc.z[r, c]))]))
+        return int(round(float(u))), int(round(float(v)))
+
+    def settle(w):
+        def ok():
+            if w._inflight or w._full_job is not None or w._fast_job is not None or w.res is None:
+                return False
+            cw, ch = w._size()
+            return (w.res["view"].w, w.res["view"].h) == (int(max(16, cw)), int(max(16, ch)))
+        for _ in range(3):
+            _upd(root)
+            if pump(ok, 20 * perf_factor()):
+                return
+            w.request(full=True)
+        raise AssertionError("3D 圖沒有畫成現在的視窗大小")
+
+    def drag(w, a, b):
+        w._press(E(x=a[0], y=a[1], state=0))
+        for k in range(1, 7):
+            w._move(E(x=a[0] + (b[0] - a[0]) * k // 6, y=a[1] + (b[1] - a[1]) * k // 6, state=0))
+        w._release(E(x=b[0], y=b[1], state=0))
+
+    w = open3d()
+    assert not w.restored, "新的檔案不應該有上次的線"
+    # ⟂ 垂直邊緣：點 flake 左邊的邊（滑鼠點一下，不拖）→ 水平的剖面、從基板往 flake、兩段 = 台階
+    w.set_tool("edge")
+    az0, el0 = w.az, w.el
+    u, v = scr(w, 0.47, 0.31)
+    w._press(E(x=u, y=v, state=0))
+    w._release(E(x=u, y=v, state=0))
+    assert (w.az, w.el) == (az0, el0)
+    assert w.line is not None and w.pm and w.pm["step"] is not None, "點邊緣要拉出剖面、放好兩段"
+    (r0, c0), (r1, c1) = w.line
+    assert abs(r1 - r0) < 4 and c1 > c0, w.line
+    assert abs(w.pm["step"] - 20.0) < 1.5, w.pm
+    assert "垂直切" in w.info.cget("text") and "台階（段 2 − 段 1）" in w.pm_lab.cget("text")
+    line0 = w.line
+    assert w.edge_at(*scr(w, 0.1, 0.1)) is None and w.line == line0, "平平的基板上不是邊緣"
+    w.cut_var.set(2.0)
+    got = w.edge_at(*scr(w, 0.25, 0.55))                    # 上面的邊：垂直的剖面（列的方向）
+    assert got and abs(got["len_um"] - 2.0) < 1e-6 and abs(float(w.prof[0][-1]) - 2.0) < 1e-6
+    (r0, c0), (r1, c1) = w.line
+    assert abs(c1 - c0) < 4 and r1 > r0, w.line
+    assert abs(w.pm["step"] - 20.0) < 1.5, w.pm
+    _audit_window(w, "AFM：3D 高度（垂直邊緣）", root)
+    settle(w)
+    # 排除框一塊
+    w.box_mode.set("drop")
+    w._box_mode_changed()
+    w.set_tool("box")
+    drag(w, scr(w, 0.05, 0.05), scr(w, 0.15, 0.18))
+    assert len(w.excl) == 1
+    rec = ap.v3d
+    assert rec and rec["line"] and len(rec["spans"]) == 2 and len(rec["excl"]) == 1 and rec["box_mode"] == "drop", rec
+    line1, excl1 = w.line, list(w.excl)
+    w.destroy()
+    # 關掉再開：放回去
+    w = open3d()
+    assert w.restored and "放回上次" in w.info.cget("text")
+    assert np.allclose(np.array(w.line), np.array(line1), atol=1e-2) and len(w.excl) == 1
+    assert w.pm and abs(w.pm["step"] - 20.0) < 1.5 and w.box_mode.get() == "drop"
+    assert "排除 1 塊" in w.stats_lab.cget("text")
+    n_full = w.full_done
+    assert pump(lambda: w.full_done > n_full or w.full_done >= 1, 20 * perf_factor())
+    w.destroy()
+    # 換別的檔案再回來（量測紀錄的「最後一次的設定」）：還是放回去；別的檔案沒有
+    open_afm(p2)
+    assert ap.v3d is None
+    w = open3d()
+    assert not w.restored and w.line is None
+    w.destroy()
+    open_afm(p)
+    assert ap.v3d and ap.v3d.get("line"), "回到原本的檔案要拿回 3D 的紀錄"
+    w = open3d()
+    assert w.restored and np.allclose(np.array(w.line), np.array(line1), atol=1e-2)
+    assert [tuple(map(tuple, b)) for b in w.excl] == [tuple(map(tuple, b)) for b in excl1]
+    w.clear_line()
+    w.clear_box()
+    assert not (ap.v3d or {}).get("line") and not (ap.v3d or {}).get("excl")
+    w.box_mode.set("keep")
+    w._box_mode_changed()
+    w.set_tool("rotate")
+    w.destroy()
+    # 存圖小視窗：存到（最近的資料夾、檔名）、直接存（同名加 _2）
+    out_dir = os.path.join(tmp, "圖")
+    os.makedirs(out_dir)
+    app.state["save_preview"] = True
+    app.state.pop("save_dlg", None)
+    app.state.pop("save_recent", None)
+    dlg = ap.export_png()
+    assert isinstance(dlg, AfmSaveDialog) and pump(lambda: dlg.renders >= 1, 20)
+    assert os.path.normcase(dlg.dir_var.get()) == os.path.normcase(str(ap._out_dir())), dlg.dir_var.get()
+    n0 = dlg.name_var.get()
+    assert n0 == dlg.p.default_name(dlg.opts())
+    dlg.vars["view"].set(RV.BOTH)
+    dlg.refresh()
+    assert dlg.name_var.get() == dlg.p.default_name(dlg.opts()) != n0, "沒改過檔名：跟著要存的換"
+    _audit_window(dlg, "AFM：存圖（存到、直接存）", root)
+    dlg.dir_var.set(out_dir)
+    dlg.name_var.set("批次A")
+    dlg.vars["part"].set("image")
+    dlg.refresh()
+    assert dlg.name_var.get() == "批次A", "改過的檔名不要被換掉"
+    fp = dlg.save(direct=True)
+    assert fp and os.path.normcase(fp) == os.path.normcase(os.path.join(out_dir, "批次A.png")) and os.path.exists(fp)
+    assert not dlg.winfo_exists()
+    assert app.state["save_recent"][0]["key"] == "AFM"
+    dlg = ap.export_png()
+    assert pump(lambda: dlg.renders >= 1, 20)
+    assert os.path.normcase(dlg.dir_var.get()) == os.path.normcase(out_dir), "這一頁上次存的資料夾"
+    assert "批次A" in root.tk.splitlist(dlg.name_cb.cget("values"))
+    assert out_dir in root.tk.splitlist(dlg.dir_cb.cget("values"))
+    dlg.name_var.set("批次A.png")
+    fp2 = dlg.save(direct=True)
+    assert os.path.basename(fp2) == "批次A_2.png" and os.path.exists(fp) and os.path.exists(fp2), fp2
+    app.state.pop("save_dlg", None)
+    app.state.pop("save_recent", None)
     _upd(root)
 
 
