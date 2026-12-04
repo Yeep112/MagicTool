@@ -1,4 +1,4 @@
-"""AFM 頁的其他工具視窗：PSD / 自相關、3D 檢視、論文用圖（期刊尺寸＋比例尺）、整批粗糙度。
+"""AFM 頁的其他工具視窗：PSD / 自相關、論文用圖（期刊尺寸＋比例尺）、整批粗糙度（3D 高度在 afm_3d.py）。
 
 計算在 magic/afm/extras.py；大的計算（整批）在背景做，結果用 app.post 回主執行緒。
 """
@@ -73,50 +73,6 @@ class PsdWindow(_FigWindow):
         self.result = dict(corr_um=corr, k=k, p=p)
         self.note.configure(text=f"相關長度（降到 1/e）≈ {corr:.3g} µm；用的是校正後的影像（快掃方向）。"
                                  "PSD 的斜率可以看表面是不是自我相似（碎形），峰代表有週期性的結構。")
-        self.canvas.draw_idle()
-
-
-class View3D(_FigWindow):
-    MAXPX = 100                     # 100×100 個面：旋轉一次 ~0.1 s（舊電腦模式 64×64）
-
-    def __init__(self, page):
-        super().__init__(page, f"3D：{os.path.basename(page.img.path)}", 720, 620)
-        top = tk.Frame(self, bg=T.CARD)
-        top.pack(side="top", fill="x", before=self.canvas.get_tk_widget())
-        tk.Label(top, text="Z 放大", bg=T.CARD, font=T.font(9)).pack(side="left")
-        self.zvar = tk.StringVar(value="自動")
-        cb = ttk.Combobox(top, textvariable=self.zvar, values=["自動", "1", "5", "20", "100"], state="readonly", width=6)
-        cb.pack(side="left", padx=(4, 0))
-        cb.bind("<<ComboboxSelected>>", lambda e: self.draw())
-        if getattr(page.app, "low_power", False):
-            self.MAXPX = 64
-        self.draw()
-        self.note.configure(text=f"拖曳可以旋轉、滾輪縮放；為了順暢，最多畫 {self.MAXPX}×{self.MAXPX} 點"
-                                 "（看形狀用，量數值請回主畫面）。")
-
-    def draw(self):
-        page = self.page
-        z, img = page.z, page.img
-        sy = max(1, int(np.ceil(z.shape[0] / self.MAXPX)))
-        sx = max(1, int(np.ceil(z.shape[1] / self.MAXPX)))
-        zz = z[::sy, ::sx]
-        x = np.linspace(0, img.xreal, zz.shape[1])
-        y = np.linspace(0, img.yreal, zz.shape[0])
-        Xg, Yg = np.meshgrid(x, y)
-        self.fig.clear()
-        ax = self.fig.add_subplot(projection="3d")
-        lo, hi = np.percentile(zz, [1, 99.5])
-        ax.plot_surface(Xg, Yg, np.clip(zz, lo, hi), cmap=page.st.get("cmap", "afmhot"), linewidth=0,
-                        antialiased=False, rcount=zz.shape[0], ccount=zz.shape[1])
-        span_xy = max(img.xreal, img.yreal) * 1000.0 if img.unit == "nm" else max(img.xreal, img.yreal)
-        zr = (hi - lo) or 1.0
-        f = self.zvar.get()
-        scale = (0.25 * span_xy / zr) if f == "自動" else float(f)
-        ax.set_box_aspect((img.xreal, img.yreal, max(zr * scale / (span_xy / max(img.xreal, img.yreal)), 1e-3)))
-        ax.set_xlabel("x (µm)")
-        ax.set_ylabel("y (µm)")
-        ax.set_zlabel(f"z ({img.unit})")
-        ax.invert_yaxis()
         self.canvas.draw_idle()
 
 

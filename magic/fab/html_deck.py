@@ -992,6 +992,12 @@ EDITOR_HTML = """<div class="ed-bar ed-ui" id="edBar" role="toolbar" aria-label=
     <button type="button" data-act="disH" title="左右間距一樣">↔ 左右等距</button>
     <button type="button" data-act="disV" title="上下間距一樣">↕ 上下等距</button>
   </div>
+  <h4>一樣大（選兩個以上；以第一個選的為準，圖片保持比例）</h4>
+  <div class="ed-pop-row">
+    <button type="button" data-act="sameW" title="寬度都和第一個選的一樣">⟷ 同寬</button>
+    <button type="button" data-act="sameH" title="高度都和第一個選的一樣">↕ 同高</button>
+    <button type="button" data-act="sameWH" title="寬、高都和第一個選的一樣（圖片：放進一樣大的框、保持比例）">▣ 同大小</button>
+  </div>
   <h4>格線、吸附</h4>
   <div class="ed-pop-row">
     <label title="拖曳、拉大小時對齊別的東西、頁面中線、安全邊界（按住 Alt 暫時不吸附）"><input type="checkbox" id="edSnap"> 吸附對齊</label>
@@ -1011,7 +1017,7 @@ EDITOR_HTML = """<div class="ed-bar ed-ui" id="edBar" role="toolbar" aria-label=
     <tr><td>點一下</td><td>選取；Shift+點 多選；在空白處拖一個框 = 框起來的都選</td></tr>
     <tr><td>拖曳</td><td>移動（會吸附別的東西的邊和中線、頁面中線、安全邊界，粉紅線 = 對齊、粉紅標籤 = 間距一樣；按住 Alt 不吸附）</td></tr>
     <tr><td>拉角落</td><td>調整大小（邊也會吸附；和別的東西一樣寬 / 高時會標「同寬」；圖片保持比例，按住 Shift 不保持）</td></tr>
-    <tr><td>▦ 對齊</td><td>靠左 / 置中 / 靠右 / 上 / 中 / 下、左右或上下等距；格線（20 / 40 / 80 px）、安全邊界、吸附開關</td></tr>
+    <tr><td>▦ 對齊</td><td>靠左 / 置中 / 靠右 / 上 / 中 / 下、左右或上下等距、同寬 / 同高 / 同大小（以第一個選的為準）；格線（20 / 40 / 80 px）、安全邊界、吸附開關</td></tr>
     <tr><td>G</td><td>格線開 / 關</td></tr>
     <tr><td>按兩下</td><td>文字：直接改字；表格：改那一格；圖片：換一張</td></tr>
     <tr><td>Alt+點</td><td>選到被蓋住的那一個（例如文字下面的卡片）</td></tr>
@@ -1974,6 +1980,35 @@ DECK_JS = r"""
     toast(`已${axis === 'h' ? '左右' : '上下'}等距（間距 ${Math.round(gap)} px）`);
     return true;
   }
+  // 同寬 / 同高 / 同大小（v0.27）：以第一個選的為準；圖片保持比例；表格只改寬（高度跟著內容）
+  function sameSize(how) {
+    const items = ED.sel.filter(el => el.parentNode === curSlide());
+    if (items.length < 2) { toast('選兩個以上（第一個選的當標準）'); return false; }
+    const ref = geom(items[0]);
+    let n = 0;
+    items.slice(1).forEach(el => {
+      const g = geom(el), img = el.tagName === 'IMG', table = el.tagName === 'TABLE';
+      let w = g.w, h = g.h;
+      if (img) {                                                  // 圖片：保持比例
+        const r = g.w / Math.max(1, g.h);
+        if (how === 'w') { w = ref.w; h = w / r; }
+        else if (how === 'h') { h = ref.h; w = h * r; }
+        else { const f = Math.min(ref.w / g.w, ref.h / Math.max(1, g.h)); w = g.w * f; h = g.h * f; }
+      } else {
+        if (how !== 'h') w = ref.w;
+        if (how !== 'w' && !table) h = ref.h;
+      }
+      el.style.width = w.toFixed(1) + 'px';
+      if (!table) el.style.height = h.toFixed(1) + 'px';
+      if (el.classList.contains('tx')) refit(el);
+      n++;
+    });
+    drawSel();
+    commit();
+    toast(`${n} 個改成和第一個${how === 'w' ? '同寬' : how === 'h' ? '同高' : '一樣大'}` +
+          (items.some(el => el.tagName === 'IMG') ? '（圖片保持比例）' : ''));
+    return true;
+  }
   function openLay(btn) {
     const p = $('edLay');
     if (p.classList.contains('open')) { closePop(); return; }
@@ -1989,6 +2024,7 @@ DECK_JS = r"""
     const n = ED.sel.length, p = $('edLay');
     ['layL', 'layHC', 'layR', 'layT', 'layVC', 'layB'].forEach(a => { p.querySelector(`[data-act="${a}"]`).disabled = !n; });
     ['disH', 'disV'].forEach(a => { p.querySelector(`[data-act="${a}"]`).disabled = n < 3; });
+    ['sameW', 'sameH', 'sameWH'].forEach(a => { p.querySelector(`[data-act="${a}"]`).disabled = n < 2; });
   }
   $('edSnap').addEventListener('change', e => setPref('snap', e.target.checked));
   $('edMargin').addEventListener('change', e => setPref('margin', e.target.checked));
@@ -2243,8 +2279,9 @@ DECK_JS = r"""
     layL: () => alignSel('left'), layHC: () => alignSel('hcenter'), layR: () => alignSel('right'),
     layT: () => alignSel('top'), layVC: () => alignSel('vcenter'), layB: () => alignSel('bottom'),
     disH: () => distribute('h'), disV: () => distribute('v'),
+    sameW: () => sameSize('w'), sameH: () => sameSize('h'), sameWH: () => sameSize('wh'),
   };
-  const KEEP_OPEN = new Set(['layL', 'layHC', 'layR', 'layT', 'layVC', 'layB', 'disH', 'disV']);
+  const KEEP_OPEN = new Set(['layL', 'layHC', 'layR', 'layT', 'layVC', 'layB', 'disH', 'disV', 'sameW', 'sameH', 'sameWH']);
   document.querySelectorAll('#edBar button[data-act], #edSide button[data-act], #edPop button[data-act], #edLay button[data-act]').forEach(b => {
     b.addEventListener('mousedown', e => e.preventDefault());        // 不要搶走正在改的字的游標
     b.addEventListener('click', e => {
@@ -2330,7 +2367,7 @@ DECK_JS = r"""
   window.deckEditor = { enter: enterEdit, exit: exitEdit, select, commit, undo, redo, serialize, addText, addBox,
     addImageFile, newSlide, dupSlide, delSlide, moveSlide, del, dup, order, fontSize, align, applyColor, fmt,
     startText, stopText, buildDoc, saveFile, copySel, pasteClip, state: ED, slides: slidesOf,
-    alignSel, distribute, toggleGrid, setPref, prefs: PREF, snapTargets, geom };
+    alignSel, distribute, sameSize, toggleGrid, setPref, prefs: PREF, snapTargets, geom };
 })();
 """
 

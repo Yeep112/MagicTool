@@ -359,7 +359,14 @@ def _afm_tours():
         "PSD / 自相關、3D": [
             _step("📈 PSD / 自相關", "功率譜密度、自相關函數：看表面起伏的特徵長度（另外開一個視窗）", ["📈 PSD / 自相關"],
                   done=_click(k, "📈 PSD / 自相關")),
-            _step("🧊 3D", "立體看表面，Z 可以放大", ["🧊 3D"], done=_click(k, "🧊 3D"))],
+            _step("🧊 3D 高度", "3D 高度分析：拖曳旋轉、高度平面、兩點高度差（另外開一個視窗）", ["🧊 3D 高度"],
+                  done=_click(k, "🧊 3D 高度"))],
+        "3D 高度分析": [
+            _step("🧊 3D 高度", "打開 3D 視窗：拖曳旋轉、Shift + 拖曳平移、滾輪縮放、雙擊回到初始；斜看 / 正上方 / 側面一鍵切換",
+                  ["🧊 3D 高度"], done=_click(k, "🧊 3D 高度")),
+            _step("高度平面", "視窗右邊「🪄 自動找台階」：平面放在基板和 flake 的分界，寫出台階高度、平面以上的面積和體積；"
+                             "點表面兩下量高度差", ["🧊 3D 高度"]),
+            _step("存圖、旋轉 GIF", "視窗下面「💾 存圖…」（2 倍解析度）、「🎞 存旋轉 GIF…」（簡報用）", ["🧊 3D 高度"])],
         "處理紀錄（套到整批）": [
             _step("先處理好一張", "校正（整平、去刮痕）和量台階（線、框或直方圖）先在這一張調好", ["@canvas_w"]),
             _step("📋 處理紀錄…", "把剛剛的步驟記成一條紀錄：存檔分享、讀同學的紀錄、一鍵套到整個資料夾（每張的台階 + summary.csv）",
@@ -413,14 +420,18 @@ def _flake_tours():
             _step("🔍 看這個 marker", "拉近到選的 marker：拖紫色十字到照片上 marker 真正的中心，放開後重新擬合",
                   ["@mk.look_btn", "🔍 看這個 marker"], before=_flake_step(1)),
             _step("排除 / 加回", "配錯、被髒東西蓋住的 marker 不用它（也可以按 Delete），馬上用剩下的重新擬合",
-                  ["@mk.toggle_btn", "排除 / 加回"], done=_click(k, "排除 / 加回"), before=_flake_step(1))],
+                  ["@mk.toggle_btn", "排除 / 加回"], done=_click(k, "排除 / 加回"), before=_flake_step(1)),
+            _step("🧹 找離群的", "誤差 > 幾倍其他的 RMS（右邊選）的自動排除、標灰；對位後也會自動找，上面出現黃色的確認列",
+                  ["@mk.out_btn", "🧹 找離群的"], before=_flake_step(1))],
         "要避開的東西：分級": [
             _step("門檻", "太小、太遠的不用避開；近的、很大的必須避開（距離 = 到目標 flake 的邊）",
                   ["@av.spins.max_dist", "@av.sum_lab"], before=_flake_step(2)),
             _step("看分級", "紅 = 必須、橘 = 盡量、灰色點線 = 不用；清單的「用途」也寫了。選一片可以在右邊手動改",
                   ["@av.sum_lab", "@flake_tree"], before=_flake_step(2)),
             _step("🗑 刪掉不用避開的", "一次清掉太小、太遠的（Ctrl+Z 可以復原）", ["@av.del_btn", "🗑 刪掉不用避開的"],
-                  done=_click(k, "🗑 刪掉不用避開的"), before=_flake_step(2))],
+                  done=_click(k, "🗑 刪掉不用避開的"), before=_flake_step(2)),
+            _step("很薄的降一級", "厚度 ≤ 門檻（手動填的、或用選的材料的 OM 校正估的），沒有厚度時看 OM 對比夠不夠淡；"
+                                 "「🎨 估外面的厚度」重新量", ["@av.thick_btn", "@av.thin_chk"], before=_flake_step(2))],
         "要避開的東西": [
             _step("🔍 全部照片一起找", "每張照片找髒點、外面的 flake（同一個地方用最清楚的照片），繞線時一起避開",
                   ["🔍 全部照片一起找", "@others_all_btn"], done=_click(k, "🔍 全部照片一起找"), before=_flake_step(2)),

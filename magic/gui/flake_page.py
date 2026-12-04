@@ -1855,7 +1855,7 @@ class FlakePage:
     def route_context(self):
         contacts, names, segs, order = self.contacts_for_routing()
         tgt = self.target_flake()
-        others, soft_others = self.av.split()     # v0.26：不用避開的（太小、太遠）不放進去；盡量避開的當 soft
+        others, soft_others, ignored = self.av.split3()   # v0.26：不用避開的不放進去；盡量避開的當 soft
         stack = [np.asarray(f["pts"], float) for f in self.d["flakes"] if f.get("role") == "stack"]
         tmetal, soft, tview = [], [], []
         for k, (s, b) in enumerate(self.placed()):
@@ -1875,7 +1875,7 @@ class FlakePage:
         soft = soft + soft_others
         return {"contacts": contacts, "names": names, "segs": segs, "order": order, "target": None if tgt is None else
                 np.asarray(tgt["pts"], float), "others": others, "stack": stack, "template_metal": tmetal,
-                "soft": soft, "template": tview, "free": free,
+                "soft": soft, "template": tview, "free": free, "soft_others": soft_others, "ignored": ignored,
                 "contact_polys": [E.contact_poly(a, i) for a in self.d["arrays"] for i in range(a["n"])]}
 
     def suggest_routes(self, sync=False):
@@ -3071,6 +3071,9 @@ class FlakePage:
             lv = g.get("level", "must")
             tk.Label(host, text=f"分級：{OB.LEVELS[lv]}（{g.get('why', '')}）", bg=T.CARD, fg=OB.COLORS[lv],
                      font=T.font(9, "bold"), anchor="w", wraplength=T.px(260), justify="left").pack(fill="x", pady=(4, 0))
+            if g.get("thin_why"):                        # v0.27：厚度 / OM 對比（很薄的降一級）
+                tk.Label(host, text=f"{g['thin_why']}" + ("：很薄" if g.get("thin") else "：不算薄"), bg=T.CARD,
+                         fg=T.MUTED, font=T.font(8), anchor="w").pack(fill="x")
             av_var = tk.StringVar(value=OB.CHOICES[f.get("avoid") if f.get("avoid") in OB.LEVELS else "auto"])
             self.avoid_cb = ttk.Combobox(host, textvariable=av_var, values=list(OB.CHOICES.values()), state="readonly")
             self.avoid_cb.pack(fill="x", pady=2)

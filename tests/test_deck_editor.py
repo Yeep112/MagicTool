@@ -300,6 +300,23 @@ def test_snap_guides_and_align(deck_path):
         pg.click("[data-act=disH]")
         xa, xb, xc = g("bA")[0], g("bB")[0], g("bC")[0]
         assert (xb - (xa + 200)) == pytest.approx(xc - (xb + 200), abs=0.2)
+        # 6b) 同寬 / 同高 / 同大小：以第一個選的為準（v0.27）
+        pg.evaluate("""(() => { const s = (i, w, h) => { const e = document.getElementById(i); e.style.width = w + 'px'; e.style.height = h + 'px'; };
+            s('bA', 260, 90); s('bB', 120, 200); s('bC', 300, 50);
+            deckEditor.select(['bA', 'bB'].map(i => document.getElementById(i))); })()""")
+        assert pg.evaluate("document.querySelector('[data-act=sameW]').disabled") is False
+        pg.click("[data-act=sameW]")
+        assert g("bB")[2] == pytest.approx(260) and g("bB")[3] == pytest.approx(200), "同寬只改寬"
+        pg.evaluate("deckEditor.select(['bA', 'bC'].map(i => document.getElementById(i)))")
+        pg.click("[data-act=sameH]")
+        assert g("bC")[3] == pytest.approx(90) and g("bC")[2] == pytest.approx(300)
+        pg.evaluate("deckEditor.select(['bC', 'bA', 'bB'].map(i => document.getElementById(i)))")
+        pg.click("[data-act=sameWH]")
+        assert g("bA")[2:] == pytest.approx([300, 90]) and g("bB")[2:] == pytest.approx([300, 90])
+        pg.keyboard.press("Control+z")
+        assert g("bB")[2:] == pytest.approx([260, 200]), "同大小要可以復原"
+        pg.evaluate("deckEditor.select([document.getElementById('bA')])")
+        assert pg.evaluate("document.querySelector('[data-act=sameW]').disabled"), "只選一個不能同寬"
         pg.keyboard.press("Escape")                         # 關小視窗
         assert not pg.evaluate("document.getElementById('edLay').classList.contains('open')")
         # 7) 格線：G 開 / 關、記住；對齊格線時移動到格線上

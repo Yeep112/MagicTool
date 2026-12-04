@@ -1376,6 +1376,7 @@ def run_gui(rep, timeout=90):
         _gui_v0190(app, root, pump)
         _gui_v0200(app, root, pump)
         _gui_v0250(app, root, pump)
+        _gui_v0270(app, root, pump)
         _gui_rawview(app, root, pump)
         _gui_warm(app, root, pump)
         _gui_startup_trace(app, root, pump)
@@ -3539,11 +3540,11 @@ def _gui_v0170(app, root, pump):
     t0 = time.perf_counter()
     w = ap.open_3d()
     _upd(root)
-    w.canvas.draw()
-    assert (time.perf_counter() - t0) < 4 * perf_factor(), "3D 視窗開太久"
-    _audit_window(w, "AFM：3D", root)
-    w.zvar.set("5")
-    w.draw()
+    assert pump(lambda: w.full_done >= 1, 20 * perf_factor()), "3D 高度沒有畫出來"
+    assert (time.perf_counter() - t0) < 8 * perf_factor(), "3D 視窗開太久"
+    _audit_window(w, "AFM：3D 高度", root)
+    w.zs_var.set("5")
+    w.request(full=True)
     w.destroy()
     got = {}
     path = ap.export_paper(folder=tmp, on_done=lambda r: got.update(paper=r))
@@ -4418,6 +4419,147 @@ def _gui_v0260_flake(app, root, pump, fp, sc):
     _upd(root)
     assert len(fp.d["flakes"]) == n_before, "刪掉不用避開的要可以復原"
     _LAYOUT_EXTRA.extend(_layout_audit(fp.panels[2], "Flake 描 flake（要避開的分級）"))
+    _gui_v0270_flake(app, root, pump, fp, sc)
+
+
+def _gui_v0270_flake(app, root, pump, fp, sc):
+    """v0.27：離群 marker（自動標灰 → 確認 / 加回來）、很薄的降一級（OM 對比、估外面的厚度）、繞線預覽的盡量避開。"""
+    import numpy as np
+    from .gui.flake_dialogs import RoutePreview
+    # ---- 離群的 marker
+    fp.show_step(1)
+    fp.pick_photo(0)
+    _upd(root)
+    mk = fp.mk
+    ph = fp.photo()
+    pairs = mk.pairs(ph)
+    assert len(pairs) >= 9 and not mk.pending(ph), "合成照片的 marker 很準：對位後不應該有離群的"
+    um_px = mk.um_per_px(ph)
+    pairs[4]["px"] = [pairs[4]["px"][0] + 8.0, pairs[4]["px"][1]]          # 量錯 8 個 pixel
+    mk.k_var.set("3×")
+    assert mk.find_outliers() >= 1 and 4 in mk.pending(), [p.get("auto_off") for p in pairs]
+    _upd(root)
+    assert mk.pend.winfo_ismapped() and "#5" in mk.pend_lab.cget("text"), mk.pend_lab.cget("text")
+    assert mk.tree.set("4", "use") == "待確認"
+    assert fp.photo()["auto"]["rms"] < 2 * um_px, "排除後重新擬合，誤差要變小"
+    _LAYOUT_EXTRA.extend(_layout_audit(fp.panels[1], "Flake 對位（離群的 marker 確認列）"))
+    assert mk.restore() and not mk.pending() and fp.photo()["auto"]["pairs"][4]["on"]
+    _upd(root)
+    assert not mk.pend.winfo_ismapped()
+    assert mk.find_outliers() >= 1 and mk.confirm() >= 1
+    assert not mk.pending() and fp.photo()["auto"]["pairs"][4]["on"] is False, "確認後就是排除（不用再確認）"
+    # ---- 很薄的降一級：找避開物時已經量了 OM 對比；按「🎨 估外面的厚度」重新量
+    fp.show_step(2)
+    _upd(root)
+    others = [f for f in fp.d["flakes"] if f.get("role") == "other"]
+    assert others and sum(1 for f in others if f.get("om_C")) >= len(others) // 2, "找避開物時要順便量 OM 對比"
+    got = {}
+    assert fp.av.measure_all(on_done=lambda out: got.update(out=out))
+    assert pump(lambda: "out" in got, 60 * perf_factor()), "估外面的厚度沒有做完"
+    vals = list(got["out"].values())
+    assert vals and sum(1 for v in vals if v[0] is not None) >= len(vals) // 2, vals[:5]
+    assert fp.av.set_param("thin_contrast", 100)                # 對比 < 100 %：量得到對比的都算很薄 → 降一級
+    g, n1 = fp.av.grades()
+    assert any(v.get("thin") for v in g.values()), "很薄的要標出來"
+    assert all(v["level"] != "must" or v["manual"] or not v.get("thin") for v in g.values()), "很薄的不能還是必須避開"
+    assert "很薄" in fp.av.sum_lab.cget("text"), fp.av.sum_lab.cget("text")
+    fp.av.thin_var.set(False)
+    fp.av._thin_changed()
+    assert all("降一級" not in v["why"] for v in fp.av.grades()[0].values()), "關掉「很薄的降一級」就不降"
+    fp.av.thin_var.set(True)
+    fp.av._thin_changed()
+    assert fp.av.set_param("thin_contrast", 8)
+    _LAYOUT_EXTRA.extend(_layout_audit(fp.panels[2], "Flake 描 flake（很薄的降一級）"))
+    # ---- 繞線預覽：盡量避開（橘）的範圍、哪一條壓過去
+    t = np.linspace(0, 2 * np.pi, 24, endpoint=False)
+    soft = [np.c_[5100 + 4 * np.cos(t), 5000 + 4 * np.sin(t)], np.c_[5100 + 4 * np.cos(t), 5040 + 4 * np.sin(t)]]
+    route = np.array([[5000, 4998], [5200, 4998], [5200, 5002], [5000, 5002]], float)
+    res = {"routes": {"k1": {"poly": route, "pts": [[5000, 5000], [5200, 5000]], "tip": "T1", "length": 200.0,
+                             "turns": [0.0], "clear": (float("inf"), None)}},
+           "failed": [], "params": {"flake_margin": 5.0}, "keepout": []}
+    ctx = {"order": ["k1"], "names": {"k1": "A1"}, "template": [], "stack": [], "target": None, "others": [],
+           "contacts": [], "segs": {}, "soft_others": soft, "ignored": [np.c_[5300 + 2 * np.cos(t), 5000 + 2 * np.sin(t)]]}
+    pv = RoutePreview(fp, res, ctx)
+    _upd(root)
+    row = pv.tree.get_children()[0]
+    assert pv.tree.set(row, "soft") == "壓過 橘1", pv.tree.set(row, "soft")
+    assert "不得不壓過去" in pv.msg.cget("text") and "不用避開 1" in pv.msg.cget("text"), pv.msg.cget("text")
+    assert pv.soft_hits == [0]
+    _audit_window(pv, "建議路線預覽（盡量避開）", root)
+    pv.destroy()
+
+
+def _gui_v0270(app, root, pump):
+    """v0.27：AFM 3D 高度（畫出來、拖曳旋轉夠快、視角、自動找台階、平面統計、讀高度、兩點高度差、存圖、存旋轉 GIF）。"""
+    import tempfile
+    import types
+
+    import numpy as np
+    from .afm import render3d as R
+    from .testdata import afm_flake
+    tmp = tempfile.mkdtemp(prefix="magic_v0270_")
+    p = afm_flake(os.path.join(tmp, "afm"), h=20.0, n=128, seed=71)
+    ap = app.pages["AFM"]
+    app.segment.select("AFM")
+    _upd(root)
+    ap.set_folder(os.path.dirname(p), select=p)
+    assert pump(lambda: ap.img is not None and ap.z is not None
+                and os.path.basename(ap.img.path) == os.path.basename(p), 20), "AFM 檔沒有打開"
+    w = ap.open_3d()
+    assert w is not None and pump(lambda: w.full_done >= 1, 20 * perf_factor()), "3D 高度沒有畫出來"
+    arr = np.asarray(w.res["img"])
+    assert np.any(arr != 255, axis=2).mean() > 0.15, "3D 圖是空的"
+    # 拖曳旋轉：快速版每一格要夠快
+    E = types.SimpleNamespace
+    cw, ch = w._size()
+    az0 = w.az
+    w._press(E(x=cw // 2, y=ch // 2, state=0))
+    for k in range(1, 9):
+        w._move(E(x=cw // 2 + 12 * k, y=ch // 2 - 4 * k, state=0))
+        w._fast_now()
+    w._release(E(x=cw // 2 + 96, y=ch // 2 - 32, state=0))
+    assert w.frames >= 8 and w.slowest < 0.1 * perf_factor(), (w.frames, w.slowest)
+    assert abs(w.az - (az0 - 48.0) % 360.0) < 1e-6, (az0, w.az)
+    n_full = w.full_done
+    assert pump(lambda: w.full_done > n_full, 20 * perf_factor()), "放開後要畫完整的"
+    # 自動找台階、平面統計
+    st = w.auto_plane()
+    assert st is not None and abs(st["step"] - 20.0) < 2.0, st
+    assert w.plane_var.get() and "台階高度" in w.stats_lab.cget("text")
+    ps = w.plane_stats()
+    assert 0.1 < ps["frac"] < 0.4 and ps["volume"] > 0
+    # 正上方看：點 flake 中間、點基板 → 高度差約 20 nm
+    w.set_view("正上方")
+    n_full = w.full_done
+    assert pump(lambda: w.full_done > n_full, 20 * perf_factor())
+    vw = w.res["view"]
+    sc = w.scene
+
+    def scr(r, c):
+        x, y = R._xy(sc, np.array(float(r)), np.array(float(c)))
+        u, v, _ = vw.to_screen(np.array([float(x), float(y), float(vw.world_z(sc.z[r, c]))]))
+        return int(round(float(u))), int(round(float(v)))
+    w.clear_marks()
+    a = w.pick_at(*scr(int(sc.H * 0.12), int(sc.W * 0.12)))
+    n_full = w.full_done
+    b = w.pick_at(*scr(int(sc.H * 0.47), int(sc.W * 0.54)))
+    assert a is not None and b is not None, (a, b)
+    tp = w.two_point()
+    assert tp and abs(tp["dz"] - 20.0) < 3.0, tp
+    assert "高度差" in w.pick_lab.cget("text")
+    assert pump(lambda: w.full_done > n_full, 20 * perf_factor())
+    _audit_window(w, "AFM：3D 高度（平面、兩點）", root)
+    # 存圖、存旋轉 GIF
+    got = {}
+    w.save_png(os.path.join(tmp, "3d.png"), on_done=lambda r: got.update(png=r))
+    w.save_gif(os.path.join(tmp, "3d.gif"), on_done=lambda r: got.update(gif=r), frames=6, width=200)
+    assert pump(lambda: "png" in got and "gif" in got, 60 * perf_factor()), "存圖 / GIF 沒有做完"
+    from PIL import Image
+    with Image.open(got["png"]) as im:
+        assert im.size[0] >= 2 * cw - 2, im.size
+    with Image.open(got["gif"]) as im:
+        assert im.n_frames == 6
+    w.destroy()
 
 
 def _gui_v0200(app, root, pump):

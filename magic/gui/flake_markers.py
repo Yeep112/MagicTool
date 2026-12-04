@@ -25,6 +25,7 @@ from .widgets import WrapRow, fit_label
 
 KEY = "Flake"
 GAINS = ("自動", "×1", "×10", "×50", "×200", "×1000")
+KS = ("2×", "2.5×", "3×", "4×", "關")              # 離群：誤差比其他的 RMS 大幾倍（「關」= 對位後不自動找）
 COLORS = {"ok": "#16a34a", "warn": "#f59e0b", "bad": "#dc2626", "off": "#9ca3af"}
 MEAS = "#7c3aed"
 HIT_PX = 10
@@ -41,6 +42,9 @@ class MarkerErrors:
         self.gain_var = tk.StringVar(value=page.st.get("mk_gain", "自動"))
         if self.gain_var.get() not in GAINS:
             self.gain_var.set("自動")
+        self.k_var = tk.StringVar(value=page.st.get("mk_k", "3×"))
+        if self.k_var.get() not in KS:
+            self.k_var.set("3×")
 
     # ------------------------------------------------------------------ 面板
     def build(self, f):
@@ -71,6 +75,23 @@ class MarkerErrors:
         self.tree.bind("<Double-1>", lambda e: self.toggle())
         self.tree.bind("<space>", lambda e: (self.toggle(), "break")[1])
         self.tree.bind("<Delete>", lambda e: (self.toggle(), "break")[1])
+        # v0.27：離群的 marker（誤差 > k × 其他的 RMS）對位後自動標灰，確認一下
+        self.pend = tk.Frame(f, bg=T.mix_color(T.WARNING, "#ffffff", 0.85), padx=6, pady=4)
+        self.pend_lab = fit_label(tk.Label(self.pend, text="", bg=self.pend.cget("bg"), fg=T.TEXT, font=T.font(9),
+                                           anchor="w", justify="left", wraplength=T.px(240)), 12)
+        self.pend_lab.pack(fill="x")
+        pr = WrapRow(self.pend, bg=self.pend.cget("bg"), padx=4)
+        pr.pack(fill="x", pady=(3, 0))
+        self.confirm_btn = pr.add(ttk.Button(pr, text="✓ 確認排除", style=f"{KEY}.Accent.TButton", command=self.confirm))
+        self.restore_btn = pr.add(ttk.Button(pr, text="↺ 加回來", style=f"{KEY}.Small.TButton", command=self.restore))
+        r3 = WrapRow(f, bg=T.CARD, padx=4)
+        r3.pack(fill="x", pady=(4, 0))
+        self.out_btn = r3.add(ttk.Button(r3, text="🧹 找離群的", style=f"{KEY}.Small.TButton", command=self.find_outliers))
+        r3.add(tk.Label(r3, text="誤差 >", bg=T.CARD, fg=T.TEXT, font=T.font(9)))
+        self.k_cb = r3.add(ttk.Combobox(r3, textvariable=self.k_var, values=KS, state="readonly", width=5))
+        self.k_cb.bind("<<ComboboxSelected>>", lambda e: self._k_changed())
+        r3.add(tk.Label(r3, text="× 其他的 RMS", bg=T.CARD, fg=T.TEXT, font=T.font(9)))
+        self._r3 = r3
         r2 = WrapRow(f, bg=T.CARD, padx=4)
         r2.pack(fill="x", pady=(4, 0))
         self.toggle_btn = r2.add(ttk.Button(r2, text="排除 / 加回", style=f"{KEY}.Small.TButton", command=self.toggle))
@@ -87,6 +108,14 @@ class MarkerErrors:
         self.page.st["mk_show"] = bool(self.var.get())
         self.page.app.save_state_soon()
         self.page.canvas.redraw_soon()
+
+    def _k_changed(self):
+        self.page.st["mk_k"] = self.k_var.get()
+        self.page.app.save_state_soon()
+
+    def k(self):
+        v = self.k_var.get()
+        return None if v == "關" else float(v.rstrip("×"))
 
     def _gain_changed(self):
         self.page.st["mk_gain"] = self.gain_var.get()
@@ -149,9 +178,10 @@ class MarkerErrors:
             else:
                 txt = "按「🧲 自動對位」或「🎯 用所有 marker 精修」後，這裡會列出每個 marker 的誤差"
             self.sum_lab.configure(text=txt, fg=T.MUTED)
-            for b in (self.toggle_btn, self.look_btn, self.all_btn):
+            for b in (self.toggle_btn, self.look_btn, self.all_btn, self.out_btn):
                 b.state(["disabled"])
             self.sel = None
+            self.pend.pack_forget()
             return
         pairs = self.pairs(ph)
         fit = self.fit(ph)
@@ -159,7 +189,7 @@ class MarkerErrors:
             self.sel = None
         for i, (p, r, e) in enumerate(zip(pairs, fit["res"], fit["err"])):
             tree.insert("", "end", iid=str(i), values=(i + 1, f"{e:.3f}", f"{r[0]:+.3f}", f"{r[1]:+.3f}",
-                                                      "✓" if p.get("on", True) else "—"),
+                                                      "✓" if p.get("on", True) else ("待確認" if p.get("auto_off") else "—")),
                         tags=(self.level(ph, p, e),))
         if self.sel is not None:
             self._prog = str(self.sel)                # 程式選的：等一下的 <<TreeviewSelect>> 不要當成點了清單
@@ -176,6 +206,17 @@ class MarkerErrors:
         self.toggle_btn.state(["!disabled"] if self.sel is not None else ["disabled"])
         self.look_btn.state(["!disabled"] if self.sel is not None else ["disabled"])
         self.all_btn.state(["!disabled"] if n_on < len(pairs) else ["disabled"])
+        self.out_btn.state(["!disabled"] if n_on >= 5 else ["disabled"])
+        pend = [i for i, p in enumerate(pairs) if p.get("auto_off")]
+        if pend:
+            k = (ph.get("auto") or {}).get("out_k") or self.k() or 3
+            es = "、".join(f"#{i + 1}（{fit['err'][i]:.2f} µm）" for i in pend[:6]) + ("…" if len(pend) > 6 else "")
+            self.pend_lab.configure(text=f"⚠ 自動排除了 {len(pend)} 個離群的 marker（誤差 > {k:g} × 其他的 RMS）：{es}。"
+                                         "看一下灰色的箭頭，沒問題就確認；不對就加回來。")
+            if not self.pend.winfo_manager():
+                self.pend.pack(fill="x", pady=(4, 0), before=self._r3)
+        else:
+            self.pend.pack_forget()
 
     def _tree_pick(self):
         s = self.tree.selection()
@@ -237,8 +278,9 @@ class MarkerErrors:
                 m = (c[0] + r[0], c[1] + r[1])
                 cv.cross(m[0], m[1], 10, MEAS)
                 cv.text(c[0], c[1], f"  #{i + 1}  {e:.3f} µm", "#7c2d12", 9, anchor="w")
-            elif not many:
-                cv.cv.create_text(u0 + 6, v0 - 6, text=f"{i + 1}", fill=col, anchor="sw", font=T.font(8, "bold"),
+            elif not many or p.get("auto_off"):
+                cv.cv.create_text(u0 + 6, v0 - 6, text=f"{i + 1}" + ("？" if p.get("auto_off") else ""),
+                                  fill="#6b7280" if p.get("auto_off") else col, anchor="sw", font=T.font(8, "bold"),
                                   tags=("mkerr",))
         n_on = fit["n"]
         txt = f"marker 誤差箭頭 ×{g:g}（綠 < 1 px、橘 1–3、紅 > 3）　用 {n_on} / {len(pairs)} 個、RMS {fit['rms']:.3g} µm"
@@ -336,6 +378,7 @@ class MarkerErrors:
             return False
         self.page.snapshot()
         pairs[i]["on"] = on
+        pairs[i].pop("auto_off", None)                 # 自己決定了：不用再確認
         self.sel = i
         self.refit(ph, f"marker #{i + 1} {'加回來了' if on else '不用了'}")
         return True
@@ -347,6 +390,7 @@ class MarkerErrors:
         self.page.snapshot()
         for p in self.pairs(ph):
             p["on"] = True
+            p.pop("auto_off", None)
         self.refit(ph, "全部 marker 都加回來了")
         return True
 
@@ -362,8 +406,73 @@ class MarkerErrors:
         cv.redraw_soon()
         return True
 
-    def refit(self, ph, why=""):
-        pg = self.page
+    # ------------------------------------------------------------------ 離群（v0.27）
+    def auto_outliers(self, ph, k=None, ui=True):
+        """要用的 marker 裡找離群的 → 標灰（on=False、auto_off=True）、重新擬合，等你確認。→ 標了幾個。
+        ui=False：只改資料（自動對位的 apply 裡呼叫，畫面之後一起更新）。"""
+        k = self.k() if k is None else k
+        pairs = self.pairs(ph)
+        if k is None or sum(1 for p in pairs if p.get("on", True)) < 5:
+            return 0
+        um_px = float(math.sqrt(abs(np.linalg.det(np.asarray(ph["affine"], float)[:, :2]))))
+        out = AA.outliers(pairs, k=k, um_per_px=um_px)
+        if not out:
+            return 0
+        for i in out:
+            pairs[i]["on"] = False
+            pairs[i]["auto_off"] = True
+        ph.setdefault("auto", {})["out_k"] = k
+        self._refit_data(ph)
+        if ui:
+            self.sel = out[0]
+            self._after_edit(ph, None, f"自動排除了 {len(out)} 個離群的 marker（{'、'.join(f'#{i + 1}' for i in out)}）")
+        return len(out)
+
+    def find_outliers(self):
+        ph = self.photo()
+        if ph is None:
+            return 0
+        k = self.k() or 3.0
+        self.page.snapshot()
+        n = self.auto_outliers(ph, k=k)
+        if not n:
+            if self.page.undo_stack:
+                self.page.undo_stack.pop()
+            self.page.app.status(f"沒有離群的 marker（誤差都沒有超過 {k:g} × 其他的 RMS，或不到 1 個 pixel）", "ok")
+        return n
+
+    def pending(self, ph=None):
+        return [i for i, p in enumerate(self.pairs(ph)) if p.get("auto_off")]
+
+    def confirm(self):
+        ph = self.photo()
+        pend = self.pending(ph)
+        if not pend:
+            return 0
+        self.page.snapshot()
+        for i in pend:
+            self.pairs(ph)[i].pop("auto_off", None)
+        self.page.changed()
+        self.refresh()
+        self.page.canvas.redraw_soon()
+        self.page.app.status(f"確認排除 {len(pend)} 個 marker（之後還是可以選了按「排除 / 加回」）", "ok")
+        return len(pend)
+
+    def restore(self):
+        ph = self.photo()
+        pend = self.pending(ph)
+        if not pend:
+            return 0
+        self.page.snapshot()
+        for i in pend:
+            p = self.pairs(ph)[i]
+            p.pop("auto_off", None)
+            p["on"] = True
+        self.refit(ph, f"{len(pend)} 個自動排除的 marker 加回來了")
+        return len(pend)
+
+    # ------------------------------------------------------------------ 重新擬合
+    def _refit_data(self, ph):
         pairs = self.pairs(ph)
         r = AA.fit_pairs(pairs, fallback=P.photo_affine(ph))
         if r["ok"]:
@@ -376,6 +485,11 @@ class MarkerErrors:
                 ph["points"].append({"px": None, "um": None})
             a = ph.setdefault("auto", {})
             a.update(n=r["n"], rms=round(float(r["rms"]), 4) if np.isfinite(r["rms"]) else None, edited=True)
+        return r
+
+    def _after_edit(self, ph, r, why):
+        pg = self.page
+        r = r or AA.fit_pairs(self.pairs(ph), fallback=P.photo_affine(ph))
         pg._fill_points()
         pg._fill_photos()
         pg._sync_photos()
@@ -384,8 +498,12 @@ class MarkerErrors:
         pg.canvas.redraw_soon()
         msg = (f"{why}：重新擬合，用 {r['n']} 個 marker、RMS {r['rms']:.3g} µm" if r["ok"] else f"{why}：{r['note']}")
         pg.app.status(msg + "（Ctrl+Z 復原）", "ok" if r["ok"] else "warn")
+
+    def refit(self, ph, why=""):
+        r = self._refit_data(ph)
+        self._after_edit(ph, r, why)
         try:
-            pg.auto_status(pg.auto.describe(ph) + "（手動改過 marker）", "ok")
+            self.page.auto_status(self.page.auto.describe(ph) + "（手動改過 marker）", "ok")
         except Exception:
             pass
         return r

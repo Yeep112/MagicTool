@@ -678,3 +678,41 @@ def err_level(err_um, um_per_px):
         return "bad"
     k = err_um / max(um_per_px, 1e-12)
     return "ok" if k < 1.0 else ("warn" if k < 3.0 else "bad")
+
+
+def outliers(pairs, k=3.0, min_px=1.0, um_per_px=None, min_keep=4, max_frac=1 / 3):
+    """離群的 marker → [編號]（最離譜的先）。
+    每一輪：現在誤差最大的那一個先拿掉，用其他的重新擬合，看它離那個擬合多遠：
+    比其他的 RMS 大 k 倍以上、而且超過 min_px 個照片 pixel → 離群，拿掉再找下一個。
+    （用「不含它」的擬合來比：離譜的那一個不會把擬合拉過去、把自己的誤差藏起來）
+    至少留 min_keep 個、最多拿掉 max_frac。"""
+    pairs = [dict(p) for p in pairs]
+    on = [i for i, p in enumerate(pairs) if p.get("on", True)]
+    if um_per_px is None:
+        r0 = fit_pairs(pairs)
+        um_per_px = math.sqrt(abs(np.linalg.det(r0["aff"].M[:, :2]))) if r0.get("aff") is not None else 0.0
+    floor = float(min_px) * float(um_per_px or 0.0)
+    out = []
+    limit = max(0, int(len(on) * max_frac))
+
+    def fit_on(idx):
+        for i, p in enumerate(pairs):
+            p["on"] = i in idx
+        return fit_pairs(pairs)
+    while len(on) - 1 >= min_keep and len(out) < limit:
+        r = fit_on(on)
+        if not r["ok"]:
+            break
+        j = max(on, key=lambda i: r["err"][i])
+        rest = [i for i in on if i != j]
+        r2 = fit_on(rest)
+        if not r2["ok"]:
+            break
+        e_j = r2["err"][j]
+        rms_rest = float(np.sqrt(np.mean(np.square([r2["err"][i] for i in rest]))))
+        if e_j > k * rms_rest and e_j > floor:
+            out.append(j)
+            on = rest
+        else:
+            break
+    return out

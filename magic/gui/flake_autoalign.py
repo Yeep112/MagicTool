@@ -191,14 +191,15 @@ class AutoAligner:
                       "pairs": [{"px": [round(float(p[0]), 2), round(float(p[1]), 2)],
                                  "um": [round(float(q[0]), 3), round(float(q[1]), 3)], "on": True}
                                 for p, q in (r.get("pairs") or [])]}
+        n_out = pg.mk.auto_outliers(ph, ui=False)          # v0.27：離群的 marker 自動標灰（等你確認）
         if size and size[0]:
-            self.remember(tuple(size), aff)
+            self.remember(tuple(size), P_aff(ph))
         pg._fill_photos()
         pg._fill_points()
         pg._sync_photos()
         pg.changed()
         pg.zoom_photo()
-        pg.auto_status(self.describe(ph), "ok")
+        pg.auto_status(self.describe(ph) + (f"；自動排除 {n_out} 個離群的 marker（下面確認）" if n_out else ""), "ok")
         return ph
 
     def describe(self, ph):
@@ -430,6 +431,10 @@ def obstacles_all(page, on_done=None, min_um2=4.0):
     excl_um = [np.asarray(f["pts"], float) for f in page.d["flakes"]]
     excl_um += [np.asarray(s.pts, float) for s, _ in page.placed() if s.tag == "template"]
     app = page.app
+    # v0.27：順便量每一個的 OM 對比（有校正點就估厚度）：很薄的分級會降一級
+    from .flake_avoid import contrast_of, estimate_t
+    from .flake_find_ui import current_setup
+    thin_mat, setup = page.av.thin_material(), current_setup(page)
     page.app.status(f"找要避開的東西中…（{len(jobs)} 張照片，在背景做）")
     btn = getattr(page, "others_all_btn", None)
     if btn is not None:
@@ -437,6 +442,8 @@ def obstacles_all(page, on_done=None, min_um2=4.0):
 
     def work():
         found, covered = [], []
+        from ..layout import om_thickness as OM
+        cal = OM.load()
         try:
             for j in jobs:
                 img, f, size = _load(j["path"])
@@ -457,7 +464,8 @@ def obstacles_all(page, on_done=None, min_um2=4.0):
                     c = geom.centroid(q)
                     if any(geom.inside(fp, c[0], c[1]) for fp in covered):
                         continue
-                    found.append((q, j["name"]))
+                    C = contrast_of(img, p)
+                    found.append((q, j["name"], C, estimate_t(cal, thin_mat, C, setup)))
                 covered.append(foot)
         except Exception as e:
             app.post(("call", lambda: _obstacles_done(page, None, str(e), on_done)))
@@ -486,9 +494,13 @@ def _obstacles_done(page, found, err, on_done):
         return
     page.snapshot()
     added = []
-    for q, src in found:
+    for q, src, C, t in found:
         f = page.add_flake(q, role="other", source=f"auto:{src}")
         if f:
+            if C is not None:
+                f["om_C"] = C
+            if t is not None:
+                f["om_t"] = t
             added.append(f)
     page._fill_flakes()
     page.changed()

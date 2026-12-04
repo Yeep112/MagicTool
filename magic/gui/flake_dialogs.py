@@ -301,37 +301,64 @@ class RoutePreview(tk.Toplevel):
             v = tk.StringVar(value=f"{p.get(k, 0):g}")
             ttk.Entry(g, textvariable=v, width=7).grid(row=i, column=1, sticky="w", padx=6, pady=1)
             self.vars[k] = v
-        self.tree = ttk.Treeview(right, columns=("n", "tip", "len", "turn", "clear"), show="headings", height=6,
+        self.tree = ttk.Treeview(right, columns=("n", "tip", "len", "turn", "clear", "soft"), show="headings", height=6,
                                  style=f"{KEY}.Treeview")
         for c, t, w in (("n", "#", 36), ("tip", "接到", 60), ("len", "長度 µm", 70), ("turn", "最大轉角", 70),
-                        ("clear", "離外面 flake", 90)):
+                        ("clear", "離必須避開的", 90), ("soft", "盡量避開的（橘）", 120)):
             self.tree.heading(c, text=t)
             self.tree.column(c, width=T.px(w), anchor="center")
         self.tree.pack(fill="both", expand=True, pady=(4, 8))
         self.fill()
         self.after(60, self.draw)
 
+    def soft_report(self):
+        """v0.27：每條路線和盡量避開（橘）的東西：壓過哪幾個、沒壓過的話最近多遠。"""
+        from ..layout import obstacles as OB
+        soft = self.ctx.get("soft_others") or []
+        rep = {key: OB.route_vs(r.get("poly"), soft) for key, r in self.res["routes"].items()}
+        self.soft_hits = sorted({j for v in rep.values() for j in v["hits"]})
+        return rep
+
     def fill(self):
         self.tree.delete(*self.tree.get_children())
         res = self.res
         names = self.ctx.get("names", {})
+        self.rep = self.soft_report()
+        n_soft = len(self.ctx.get("soft_others") or [])
         k = 0
         for key in self.ctx["order"]:
             k += 1
             r = res["routes"].get(key)
             nm = names.get(key, str(k))
             if r is None:
-                self.tree.insert("", "end", values=(nm, "—", "—", "—", "找不到路線"))
+                self.tree.insert("", "end", values=(nm, "—", "—", "—", "找不到路線", "—"))
                 continue
             turn = max(r["turns"] or [0])
             d, j = r.get("clear", (float("inf"), None))
             ctext = "—" if j is None else f"{d:.1f} µm（#{j + 1}）"
-            self.tree.insert("", "end", values=(nm, r["tip"], f"{r['length']:.0f}", f"{turn:.0f}°", ctext))
+            sr = self.rep.get(key) or {"hits": [], "near": None}
+            if not n_soft:
+                stext = "—"
+            elif sr["hits"]:
+                stext = "壓過 " + "、".join(f"橘{h + 1}" for h in sr["hits"])
+            elif sr["near"] is not None:
+                stext = f"繞開（最近 {sr['near'][0]:.1f} µm）"
+            else:
+                stext = "繞開"
+            self.tree.insert("", "end", values=(nm, r["tip"], f"{r['length']:.0f}", f"{turn:.0f}°", ctext, stext),
+                             tags=("hit",) if sr["hits"] else ())
+        self.tree.tag_configure("hit", foreground="#b45309")
         msg = []
         if res["failed"]:
             msg.append(f"{len(res['failed'])} 條找不到路線：可以把間距或離 flake 的距離調小、或之後自己畫。")
         n_other = len(self.ctx.get("others", []))
-        msg.append(f"避開 {n_other} 個外面的 flake（每個外擴 {res['params']['flake_margin']:g} µm）。")
+        msg.append(f"必須避開 {n_other} 個（紅，每個外擴 {res['params']['flake_margin']:g} µm）。")
+        if n_soft:
+            n_hit = sum(1 for v in self.rep.values() if v["hits"])
+            msg.append(f"盡量避開 {n_soft} 個（橘）：" + (f"{n_hit} 條不得不壓過去（橘色粗框）。" if n_hit else "全部繞開了。"))
+        n_ign = len(self.ctx.get("ignored") or [])
+        if n_ign:
+            msg.append(f"不用避開 {n_ign} 個（灰，路線不管）。")
         self.msg.configure(text="　".join(msg))
 
     def draw(self):
@@ -354,6 +381,17 @@ class RoutePreview(tk.Toplevel):
         for poly in res.get("keepout", []):
             if poly is not None and len(poly) >= 3:
                 ax.add_patch(Polygon(poly, closed=True, fill=False, ec="#dc2626", ls="--", lw=1, zorder=4))
+        # v0.27：盡量避開（橘）：畫出範圍；被壓過的用粗框；不用避開的淡灰（路線不管它）
+        hits = set(getattr(self, "soft_hits", []) or [])
+        for j, poly in enumerate(ctx.get("soft_others") or []):
+            hit = j in hits
+            ax.add_patch(Polygon(poly, closed=True, fc="#fdba74", ec="#c2410c" if hit else "#f59e0b",
+                                 ls="-" if hit else "--", lw=2.2 if hit else 1, alpha=0.75, zorder=3))
+            c = geom.centroid(poly)
+            ax.text(c[0], c[1], f"橘{j + 1}" + ("（壓過）" if hit else ""), color="#7c2d12", fontsize=7,
+                    ha="center", va="center", zorder=6)
+        for poly in ctx.get("ignored") or []:
+            ax.add_patch(Polygon(poly, closed=True, fc="#e5e7eb", ec="#9ca3af", ls=":", lw=0.8, alpha=0.6, zorder=2))
         for key, r in res["routes"].items():
             ax.add_patch(Polygon(r["poly"], closed=True, fc="#3b82f6", ec="#1e3a8a", lw=0.5, alpha=0.9, zorder=5))
         for poly in ctx.get("contacts", []):
@@ -374,6 +412,7 @@ class RoutePreview(tk.Toplevel):
             ax.set_ylim(b[1] - m, b[3] + m)
         else:
             bb = geom.bbox_union(boxes + [geom.bbox(p) for p in ctx.get("others", [])] +
+                                 [geom.bbox(p) for p in ctx.get("soft_others") or []] +
                                  ([geom.bbox(ctx["target"])] if ctx.get("target") is not None else []))
             if bb:
                 m = 0.06 * max(bb[2] - bb[0], bb[3] - bb[1]) + 5

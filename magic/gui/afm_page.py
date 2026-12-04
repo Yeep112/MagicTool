@@ -544,7 +544,7 @@ class AfmPage:
                         "量測一律用處理後的資料。存圖時可以選存處理後、原始或左右並排的對比")
         tb.add(rc)
         tb.add(ttk.Button(tb, text="📈 PSD / 自相關", style=f"{KEY}.Small.TButton", command=self.open_psd))
-        tb.add(ttk.Button(tb, text="🧊 3D", style=f"{KEY}.Small.TButton", command=self.open_3d))
+        tb.add(ttk.Button(tb, text="🧊 3D 高度", style=f"{KEY}.Small.TButton", command=self.open_3d))
         tb.add(ttk.Button(tb, text="📚 整批粗糙度", style=f"{KEY}.Small.TButton", command=self.run_batch))
         tb.add(ttk.Button(tb, text="📋 處理紀錄…", style=f"{KEY}.Small.TButton", command=self.open_recipe))
         # ---- 量測紀錄
@@ -2602,8 +2602,19 @@ class AfmPage:
         return PsdWindow(self) if _need(self) else None
 
     def open_3d(self):
-        from .afm_tools import View3D, _need
-        return View3D(self) if _need(self) else None
+        """v0.27：3D 高度分析（拖曳旋轉、光影、Z 比例尺、高度平面、兩點高度差、存圖 / 旋轉 GIF）。"""
+        from .afm_tools import _need
+        if not _need(self):
+            return None
+        from .afm_3d import Height3D
+        win = getattr(self, "_win3d", None)
+        try:
+            if win is not None and win.winfo_exists():
+                win.destroy()                             # 換了檔案或校正：重新開（高度圖是開的時候的那一份）
+        except tk.TclError:
+            pass
+        self._win3d = Height3D(self)
+        return self._win3d
 
     def run_batch(self, on_done=None):
         from .afm_tools import run_batch

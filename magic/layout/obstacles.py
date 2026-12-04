@@ -4,6 +4,8 @@
   盡量避開（soft）：中間的 → 建議路線盡量不要壓到（router 的 soft 圖層，和 marker 一樣），繞不過去還是可以經過
   不用避開（ignore）：太小（髒點）或太遠 → 建議路線不管它，走得比較直；設計規則檢查也不警告
 
+很薄的（單層、少層石墨烯之類，比較不會造成短路）自動降一級：必須 → 盡量、盡量 → 不用。
+厚度用 f["thickness"]（手動填的）或 f["om_t"]（OM 顏色估的，要有校正點）；都沒有時看 OM 對比 f["om_C"] 夠不夠淡。
 每一片都可以手動改（f["avoid"] = must / soft / ignore；auto 或沒有 = 照門檻自動分）。不碰 Tk。
 """
 from __future__ import annotations
@@ -17,7 +19,10 @@ from . import geom
 DEFAULTS = {"min_area": 3.0,     # µm²：比這個小 → 不用避開（髒點、殘膠）
             "max_dist": 120.0,   # µm：離目標 flake 比這個遠 → 不用避開
             "near_dist": 40.0,   # µm：這個距離以內 → 必須避開
-            "big_area": 150.0}   # µm²：這麼大的不管多遠（在 max_dist 以內）都必須避開
+            "big_area": 150.0,   # µm²：這麼大的不管多遠（在 max_dist 以內）都必須避開
+            "thin_down": 1.0,    # v0.27：很薄的降一級（1 = 開、0 = 關）
+            "thin_nm": 1.0,      # nm：厚度（手動填的或 OM 顏色估的）≤ 這個 → 很薄（單層石墨烯約 0.34 nm）
+            "thin_contrast": 0.08}   # 沒有厚度時：OM 對比（R、G、B 最大的那個）< 8 % → 很薄
 LEVELS = {"must": "必須避開", "soft": "盡量避開", "ignore": "不用避開"}
 SHORT = {"must": "必須", "soft": "盡量", "ignore": "不用"}
 COLORS = {"must": "#dc2626", "soft": "#f59e0b", "ignore": "#9ca3af"}
@@ -55,9 +60,40 @@ def classify(pts, target=None, p=None):
     return {"level": "soft", "why": f"離目標 flake {dist:.0f} µm、{area:.3g} µm²", "area": area, "dist": dist}
 
 
+def thin(f, p=None):
+    """→ (是不是很薄, 說明)；沒有厚度也沒有對比 → (None, "")。"""
+    p = params(p)
+    t = f.get("thickness")
+    src = "手動填的厚度"
+    if t is None:
+        t, src = f.get("om_t"), "OM 估的厚度"
+    try:
+        t = None if t is None else float(t)
+    except (TypeError, ValueError):
+        t = None
+    if t is not None and math.isfinite(t):
+        return t <= p["thin_nm"], f"{src} {t:.2g} nm"
+    c = f.get("om_C")
+    if c:
+        try:
+            m = max(abs(float(v)) for v in c)
+        except (TypeError, ValueError):
+            return None, ""
+        return m < p["thin_contrast"], f"OM 對比 {m * 100:.0f} %"
+    return None, ""
+
+
+DOWN = {"must": "soft", "soft": "ignore", "ignore": "ignore"}
+
+
 def grade(f, target=None, p=None):
-    """一片外面的 flake：手動指定的優先，不然照門檻。→ classify 的結果 + manual。"""
+    """一片外面的 flake：手動指定的優先，不然照門檻（很薄的降一級）。→ classify 的結果 + manual、thin。"""
+    p = params(p)
     info = classify(f["pts"], target, p)
+    is_thin, why = thin(f, p)
+    info["thin"], info["thin_why"] = is_thin, why
+    if is_thin and p["thin_down"] and info["level"] != "ignore":
+        info = dict(info, level=DOWN[info["level"]], why=f"{info['why']}；很薄（{why}）→ 降一級")
     man = f.get("avoid")
     if man in LEVELS:
         info = dict(info, level=man, why="手動指定：" + LEVELS[man])
@@ -90,6 +126,34 @@ def split(flakes, target=None, p=None):
         elif lv == "soft":
             soft.append(np.asarray(f["pts"], float))
     return must, soft
+
+
+def split3(flakes, target=None, p=None):
+    """預覽用：(必須避開, 盡量避開, 不用避開) 的多邊形。"""
+    out = {"must": [], "soft": [], "ignore": []}
+    for f in flakes:
+        if f.get("role") != "other":
+            continue
+        out[grade(f, target, p)["level"]].append(np.asarray(f["pts"], float))
+    return out["must"], out["soft"], out["ignore"]
+
+
+def route_vs(poly, polys):
+    """一條路線（多邊形）和盡量避開的東西：→ dict(hits=[壓過的編號], near=(最近距離, 編號) 或 None)。"""
+    hits, near = [], None
+    if poly is None or len(poly) < 3:
+        return {"hits": hits, "near": near}
+    pb = geom.bbox(poly)
+    for j, o in enumerate(polys):
+        ob = geom.bbox(o)
+        if ob[0] > pb[2] + 50 or pb[0] > ob[2] + 50 or ob[1] > pb[3] + 50 or pb[1] > ob[3] + 50:
+            continue                                     # 離很遠：不用算
+        d = float(geom.poly_dist(poly, o))
+        if d <= 1e-9:
+            hits.append(j)
+        elif near is None or d < near[0]:
+            near = (d, j)
+    return {"hits": hits, "near": near}
 
 
 def summary(count):
