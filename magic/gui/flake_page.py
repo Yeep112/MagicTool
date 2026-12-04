@@ -710,11 +710,11 @@ class FlakePage:
                    side="right")
         self.canvas = LayoutCanvas(p, on_click=self._click, on_drag=self._drag, on_release=self._release,
                                    on_motion=self._motion, on_double=self._double, on_right=self._right_click)
-        self.canvas.pack(fill="both", expand=True)
         self.canvas.layers_fn = self.draw_layers
         self.canvas.overlay_fn = self.draw_overlay
         st = tk.Frame(p, bg=T.SUBTLE, padx=8, pady=3)
-        st.pack(fill="x")
+        st.pack(side="bottom", fill="x")                 # v0.38：先排下面的提示列（工具列變多、視窗矮時縮的是畫布，不是提示）
+        self.canvas.pack(fill="both", expand=True)
         tk.Label(st, textvariable=self.canvas.coord_var, bg=T.SUBTLE, fg=T.TEXT, font=(T.MONO_FAMILY, 9)).pack(side="right")
         self.mode_lab = tk.Label(st, text="", bg=T.SUBTLE, fg=a["text"], font=T.font(9, "bold"), anchor="w")
         self.mode_lab.pack(side="left", fill="x", expand=True)
