@@ -66,9 +66,17 @@ class StepDemo(tk.Canvas):
         self.after(120, self.play)
         return True
 
-    def play(self):
+    def play(self, _tries=0):
         import time
         self.stop()
+        try:
+            mapped = self.winfo_ismapped()
+        except tk.TclError:
+            return
+        if not mapped:                                # 剛切到這一步、還沒畫出來：等一下再播
+            if _tries < 10:
+                self._job = self.after(60, lambda: self.play(_tries + 1))
+            return
         self._t0 = time.perf_counter()
         self.t = 0.0
         self._tick()

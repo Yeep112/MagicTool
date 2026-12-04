@@ -4192,7 +4192,7 @@ def _gui_v0250(app, root, pump):
     ap = app.pages["AFM"]
     app.segment.select("AFM")
     _upd(root)
-    ap.set_folder(flat)
+    ap.set_folder(flat, select=os.path.join(flat, "900_261014_Z_Height_Forward_001.tiff"))
     assert pump(lambda: ap.img is not None and ap.z is not None, 20), "AFM 檔沒有打開"
     dlg = ap.open_recipe()
     _upd(root)
@@ -4238,15 +4238,19 @@ def _gui_v0250(app, root, pump):
     fp = app.pages["Flake"]
     fp.new_design(ask=False)
     fp.load_template(sc["template"])
-    fp.set_sample_pos(5000.0, 5000.0)
+    from .layout import project as _PJ
+    fp.set_sample_pos(*_PJ.template_center(fp.d, fp.tpl))     # 不平移：設計圖座標 = 合成照片的真值座標
+    assert np.allclose(_PJ.template_offset(fp.d, fp.tpl), 0, atol=1e-3)
     fp.show_step(1)
     _upd(root)
     for k in range(5):                                   # 每一步的動畫都畫得出來、每格夠快
         fp.show_step(k)
+        _upd(root)
+        f0 = fp.demos[k].frames
         fp.demos[k].play()
         assert pump(lambda: not fp.demos[k].playing, 8), f"第 {k + 1} 步的動畫沒有播完"
-        assert fp.demos[k].frames >= 5 and fp.demos[k].slowest < 0.1 * perf_factor(), \
-            (k, fp.demos[k].frames, fp.demos[k].slowest)
+        assert fp.demos[k].frames - f0 >= 5 and fp.demos[k].slowest < 0.1 * perf_factor(), \
+            (k, fp.demos[k].frames - f0, fp.demos[k].slowest)
     fp.show_step(1)
     _upd(root)
     assert fp.auto_btn.winfo_ismapped() and fp.auto_all_btn.winfo_ismapped(), "🧲 自動對位要在第 2 步看得到"
