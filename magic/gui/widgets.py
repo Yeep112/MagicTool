@@ -606,6 +606,7 @@ def fit_label(label, pad=2):
                 except tk.TclError:
                     pass
             try:
+                label.after_idle(later)                    # 馬上（版面算好前）先檢查一次：長的摘要不會有一瞬間被切掉
                 label.after(15, later)
             except tk.TclError:
                 pass
