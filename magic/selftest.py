@@ -4338,13 +4338,17 @@ def _gui_v0260_flake(app, root, pump, fp, sc):
     fp.undo()
     _upd(root)
     assert fp.photo()["auto"]["pairs"][0]["on"] is True and fp.photo()["auto"]["n"] == n0, "排除要可以復原"
-    mk.sel = 1
+    mk.tree.selection_set("1")
+    _upd(root)
+    assert mk.sel == 1
     fp.delete_selected()                                 # Delete：選的是 marker → 排除
     assert fp.photo()["auto"]["pairs"][1]["on"] is False
     assert mk.all_on() and all(p["on"] for p in fp.photo()["auto"]["pairs"])
     # 拖紫色十字（量到的中心）3 個照片 pixel → 放開後重新擬合
-    mk.sel = 2
-    mk.look(2)
+    mk.tree.selection_set("2")                           # 點清單的第 3 列
+    _upd(root)
+    assert mk.sel == 2
+    mk.look()
     _upd(root)
     fp.canvas.redraw()
     ph = fp.photo()

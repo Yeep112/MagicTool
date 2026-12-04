@@ -91,7 +91,8 @@ class AvoidPanel:
                                                                                                     padx=(2, 0))
             self.vars[k] = v
             self.spins[k] = sp
-        self.sum_lab = fit_label(tk.Label(f, text="", bg=T.CARD, fg=T.TEXT, font=T.font(9), anchor="w", justify="left"), 14)
+        self.sum_lab = fit_label(tk.Label(f, text="", bg=T.CARD, fg=T.TEXT, font=T.font(9), anchor="w", justify="left",
+                                          wraplength=T.px(250)), 14)
         self.sum_lab.pack(fill="x", pady=(3, 0))
         r = WrapRow(f, bg=T.CARD, padx=4)
         r.pack(fill="x", pady=(2, 0))
@@ -137,9 +138,9 @@ class AvoidPanel:
             self.del_btn.state(["disabled"])
             return
         tgt = self.page.target_flake()
-        txt = OB.summary(count) + "；建議路線只繞開前兩種"
+        txt = OB.summary(count) + "\n建議路線只繞開前兩種"
         if tgt is None:
-            txt += "（還沒標目標 flake：距離沒辦法算）"
+            txt += "\n還沒標目標 flake：距離沒辦法算"
         lab.configure(text=txt, fg=T.TEXT)
         self.del_btn.state(["!disabled"] if count.get("ignore") else ["disabled"])
         for k, v in self.vars.items():

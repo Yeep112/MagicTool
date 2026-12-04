@@ -76,7 +76,8 @@ class MarkerErrors:
         self.toggle_btn = r2.add(ttk.Button(r2, text="排除 / 加回", style=f"{KEY}.Small.TButton", command=self.toggle))
         self.look_btn = r2.add(ttk.Button(r2, text="🔍 看這個 marker", style=f"{KEY}.Small.TButton", command=self.look))
         self.all_btn = r2.add(ttk.Button(r2, text="↺ 全部加回", style=f"{KEY}.Small.TButton", command=self.all_on))
-        self.sum_lab = fit_label(tk.Label(f, text="", bg=T.CARD, fg=T.TEXT, font=T.font(9), anchor="w", justify="left"), 14)
+        self.sum_lab = fit_label(tk.Label(f, text="", bg=T.CARD, fg=T.TEXT, font=T.font(9), anchor="w", justify="left",
+                                          wraplength=T.px(250)), 14)
         self.sum_lab.pack(fill="x", pady=(2, 0))
         pg._hint(f, "箭頭從設計圖的 marker 指向照片算出來的位置（放大顯示）：綠 < 1 pixel、橘 1–3、紅 > 3。"
                     "點箭頭選它；拖紫色十字到照片上 marker 真正的中心；Delete 不用這個 marker。放開或排除後馬上重新擬合。")
@@ -161,14 +162,15 @@ class MarkerErrors:
                                                       "✓" if p.get("on", True) else "—"),
                         tags=(self.level(ph, p, e),))
         if self.sel is not None:
+            self._prog = str(self.sel)                # 程式選的：等一下的 <<TreeviewSelect>> 不要當成點了清單
             tree.selection_set(str(self.sel))
             tree.see(str(self.sel))
         n_on = sum(1 for p in pairs if p.get("on", True))
         worst = int(np.argmax([e if p.get("on", True) else -1 for p, e in zip(pairs, fit["err"])])) if n_on else None
-        txt = (f"用 {n_on} / {len(pairs)} 個：RMS {fit['rms']:.3g} µm、最大 {fit['max']:.3g} µm（#{worst + 1}）"
+        txt = (f"用 {n_on} / {len(pairs)} 個 marker\nRMS {fit['rms']:.3g} µm、最大 {fit['max']:.3g} µm（#{worst + 1}）"
                if n_on else "全部都排除了：至少要用 2 個")
         if fit.get("note"):
-            txt += f"；{fit['note']}"
+            txt += f"\n{fit['note']}"
         lv = AA.err_level(fit["max"], self.um_per_px(ph)) if n_on else "bad"
         self.sum_lab.configure(text=txt, fg={"ok": T.SUCCESS, "warn": T.WARNING, "bad": T.ERROR}[lv])
         self.toggle_btn.state(["!disabled"] if self.sel is not None else ["disabled"])
@@ -177,7 +179,8 @@ class MarkerErrors:
 
     def _tree_pick(self):
         s = self.tree.selection()
-        if not s:
+        prog, self._prog = getattr(self, "_prog", None), None
+        if not s or s[0] == prog:
             return
         i = int(s[0])
         if i != self.sel:
