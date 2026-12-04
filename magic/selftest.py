@@ -1379,6 +1379,7 @@ def run_gui(rep, timeout=90):
         _gui_v0270(app, root, pump)
         _gui_v0280(app, root, pump)
         _gui_v0290(app, root, pump)
+        _gui_v0300(app, root, pump)
         _gui_rawview(app, root, pump)
         _gui_warm(app, root, pump)
         _gui_startup_trace(app, root, pump)
@@ -4645,6 +4646,7 @@ def _gui_v0290(app, root, pump):
     w.destroy()
     # AFM 頁的存圖：預覽小視窗
     app.state["save_preview"] = True
+    app.state.pop("save_dlg", None)
     raw0 = ap.showing_raw()
     dlg = ap.export_png()
     assert isinstance(dlg, AfmSaveDialog), "AFM 的存圖要先開預覽的小視窗"
@@ -4671,6 +4673,152 @@ def _gui_v0290(app, root, pump):
     _upd(root)
 
 
+def _gui_v0300(app, root, pump):
+    """v0.30：3D 剖面圖上量測（點兩點、拖兩段 = 台階）、平行線（平均 / 中位數 / 各自畫）、排除框（好幾塊）、
+    剖面線送到 AFM 頁 profile（台階、層數）→ 寫入樣品；存圖小視窗記住上次的選擇、回到預設。"""
+    import csv as _csv
+    import tempfile
+    import types
+
+    import numpy as np
+    from .afm import render3d as R
+    from .core import rawview as RV
+    from .gui.afm_page import WriteSampleDialog
+    from .testdata import afm_flake
+    tmp = tempfile.mkdtemp(prefix="magic_v0300_")
+    p = afm_flake(os.path.join(tmp, "afm"), h=20.0, n=128, seed=73)
+    ap = app.pages["AFM"]
+    app.segment.select("AFM")
+    _upd(root)
+    ap.set_folder(os.path.dirname(p), select=p)
+    assert pump(lambda: ap.img is not None and ap.z is not None
+                and os.path.basename(ap.img.path) == os.path.basename(p), 20), "AFM 檔沒有打開"
+    w = ap.open_3d()
+    assert w is not None and pump(lambda: w.full_done >= 1, 20 * perf_factor()), "3D 高度沒有畫出來"
+    w.nl_var.set("1")
+    w._lines_changed()
+    w.set_view("正上方")
+    n_full = w.full_done
+    assert pump(lambda: w.full_done > n_full, 20 * perf_factor())
+    vw, sc = w.res["view"], w.scene
+    E = types.SimpleNamespace
+
+    def scr(fr, fc):
+        r, c = int(sc.H * fr), int(sc.W * fc)
+        x, y = R._xy(sc, np.array(float(r)), np.array(float(c)))
+        u, v, _ = vw.to_screen(np.array([float(x), float(y), float(vw.world_z(sc.z[r, c]))]))
+        return int(round(float(u))), int(round(float(v)))
+
+    def drag(a, b):
+        w._press(E(x=a[0], y=a[1], state=0))
+        for k in range(1, 7):
+            w._move(E(x=a[0] + (b[0] - a[0]) * k // 6, y=a[1] + (b[1] - a[1]) * k // 6, state=0))
+        w._release(E(x=b[0], y=b[1], state=0))
+
+    # 剖面線穿過整片 flake（基板 → flake → 基板）
+    w.set_tool("line")
+    drag(scr(0.47, 0.12), scr(0.47, 0.92))
+    assert w.prof is not None
+    L = float(w.prof[0][-1])
+    # 剖面圖上：拖兩段（基板、flake 頂）→ 台階；點兩點 → 高度差
+    w.add_span(0.02 * L, 0.15 * L)
+    pm = w.add_span(0.4 * L, 0.7 * L)
+    assert pm and pm["step"] is not None and abs(pm["step"] - 20.0) < 1.5, pm
+    txt = w.pm_lab.cget("text")
+    assert "台階（段 2 − 段 1）" in txt and "層 hBN" in txt, txt
+    w.add_point(0.08 * L)
+    pm = w.add_point(0.55 * L)
+    assert pm["dh"] is not None and abs(pm["dh"] - 20.0) < 3.0, pm
+    # 用滑鼠（matplotlib 的事件）：點一下 = 第三點（重新開始）、拖一段 = 第三段（重新開始）
+    ev = lambda x, px: E(inaxes=w.pax, xdata=x, x=px, button=1)     # noqa: E731
+    w._p_press(ev(0.1 * L, 100))
+    w._p_release(ev(0.1 * L, 101))
+    assert len(w.pm["pts"]) == 1 and len(w.pm["spans"]) == 2
+    w._p_press(ev(0.05 * L, 90))
+    w._p_move(ev(0.2 * L, 130))
+    w._p_release(ev(0.2 * L, 131))
+    assert len(w.pm["spans"]) == 1, w.pm
+    w.add_span(0.4 * L, 0.7 * L)
+    # 平行線：5 條、中位數 / 平均 / 各自畫
+    w.nl_var.set("5")
+    w.sp_var.set(3)
+    w.comb_var.set("中位數（避開髒點）")
+    w._lines_changed()
+    assert len(w.profs["hs"]) == 5 and len(w._plines()) == 4, len(w.profs["hs"])
+    assert "5 條" in w.band_lab.cget("text") and "5 條" in w.prof_lab.cget("text")
+    h_med = w.prof[1].copy()
+    assert np.allclose(h_med, R.combine(w.profs["hs"], "median"))
+    assert w.pm and abs(w.pm["step"] - 20.0) < 1.5, w.pm
+    w.comb_var.set("各自畫")
+    w._lines_changed()
+    assert len(w._pextra) == 4 and np.allclose(w.prof[1], w.profs["hs"][w.profs["main"]])
+    w.comb_var.set("平均")
+    w._lines_changed()
+    assert len(w._pextra) == 4 and np.allclose(w.prof[1], np.mean(w.profs["hs"], axis=0))
+    t0 = time.perf_counter()
+    for _ in range(5):
+        w._overlay_now()
+    per = (time.perf_counter() - t0) / 5
+    assert per < 0.12 * perf_factor(), f"重畫 5 條剖面線一次要 {per * 1000:.0f} ms"
+    fp = w.save_profile(os.path.join(tmp, "剖面5條.csv"))
+    with open(fp, encoding="utf-8") as f:
+        rows = [r for r in _csv.reader(f) if r and not r[0].startswith("#")]
+    assert rows[0][2:] == [f"line{k}_nm" for k in range(1, 6)] and len(rows) == len(w.prof[0]) + 1, rows[0]
+    _audit_window(w, "AFM：3D 高度（平行線、剖面量測）", root)
+    # 排除框：兩塊（基板的角）→ 自動找台階不算框起來的
+    w.box_mode.set("drop")
+    w._box_mode_changed()
+    w.set_tool("box")
+    drag(scr(0.05, 0.05), scr(0.18, 0.2))
+    drag(scr(0.8, 0.06), scr(0.95, 0.25))
+    assert len(w.excl) == 2 and w.box is None, (w.excl, w.box)
+    assert w.box_step is not None and abs(w.box_step["step"] - 20.0) < 2.5, w.box_step
+    stx = w.stats_lab.cget("text")
+    assert "排除 2 塊" in stx and "台階高度" in stx, stx
+    ps = w.plane_stats()
+    assert ps["kept"] < sc.H * sc.W
+    n_full = w.full_done
+    assert pump(lambda: w.full_done > n_full, 20 * perf_factor())
+    _audit_window(w, "AFM：3D 高度（排除框）", root)
+    w.clear_box()
+    assert not w.excl and w.box is None and "排除" not in w.stats_lab.cget("text")
+    w.box_mode.set("keep")
+    w._box_mode_changed()
+    w.set_tool("rotate")
+    # 送到 AFM 頁的 profile：同一條線、5 條平行線 → 台階、層數；寫入樣品帶厚度
+    st = w.send_to_page()
+    assert ap.meas_var.get() == "line" and ap._n_lines() == 5 and w._sent_same()
+    assert st and st.get("ok") and abs(abs(st["h"]) - 20.0) < 2.0, st
+    assert "AFM 頁 profile" in w.send_lab.cget("text") and "層 hBN" in w.send_lab.cget("text"), w.send_lab.cget("text")
+    dlg = w.write_sample()
+    assert isinstance(dlg, WriteSampleDialog) and abs(float(dlg.v_var.get()) - 20.0) < 2.0, dlg
+    dlg.destroy()
+    w.destroy()
+    ap.nlines.set(1)
+    ap.measure()
+    # 存圖小視窗：記住上次的選擇 → 打開就是那個設定；回到預設；存了再記
+    from .gui.save_fig import AfmSaveDialog
+    app.state["save_preview"] = True
+    app.state["save_dlg"] = {"AFM": {"vars": {"view": RV.BOTH, "part": "image"}, "fmt": "pdf"}}
+    dlg = ap.export_png()
+    assert isinstance(dlg, AfmSaveDialog) and pump(lambda: dlg.renders >= 1, 20)
+    assert dlg.view_var.get() == RV.BOTH and dlg.vars["part"].get() == "image" and dlg.fmt_var.get() == "pdf"
+    assert dlg.used_memory and "上次" in dlg.mem_lab.cget("text")
+    _audit_window(dlg, "AFM：存圖（記住上次的選擇）", root)
+    dlg.reset()
+    assert dlg.vars["part"].get() == "all" and dlg.fmt_var.get() == "png" and "AFM" not in app.state.get("save_dlg", {})
+    assert dlg.view_var.get() in (RV.CORRECTED, RV.RAW) and "預設" in dlg.mem_lab.cget("text")
+    dlg.view_var.set(RV.BOTH)
+    fp = dlg.save(os.path.join(tmp, "記住.png"))
+    assert fp and os.path.exists(fp)
+    assert app.state["save_dlg"]["AFM"] == {"vars": {"view": RV.BOTH, "part": "all"}, "fmt": "png"}, app.state["save_dlg"]
+    dlg = ap.export_png()
+    assert dlg.view_var.get() == RV.BOTH and dlg.used_memory
+    dlg.destroy()
+    app.state.pop("save_dlg", None)
+    _upd(root)
+
+
 def _gui_v0290_samples(app, root, pump, pg):
     """v0.29：樣品頁示意圖的存圖預覽小視窗（剖面 / 俯視、期刊尺寸、標題；預覽寫的大小 = 存出來的大小）。"""
     import tempfile
@@ -4680,6 +4828,7 @@ def _gui_v0290_samples(app, root, pump, pg):
     from .gui.save_fig import SampleSaveDialog
     tmp = tempfile.mkdtemp(prefix="magic_v0290s_")
     app.state["save_preview"] = True
+    app.state.pop("save_dlg", None)
     st0 = pg.st.get("save_size")
     dlg = pg.save_visual()
     assert isinstance(dlg, SampleSaveDialog), "示意圖的存圖要先開預覽的小視窗"
@@ -4741,6 +4890,7 @@ def _gui_v0280(app, root, pump):
     ov0 = dict(rp._ov())
     mode0 = rp.right.size_var.get()
     app.state["save_preview"] = True
+    app.state.pop("save_dlg", None)                      # v0.30 起會記上次的選擇：從預設開始測
     dlg = rp.save_figure()
     assert isinstance(dlg, SaveFigDialog), "按「存圖」要先開預覽的小視窗"
     assert pump(lambda: dlg.renders >= 1, 20), "預覽沒有畫出來"

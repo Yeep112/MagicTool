@@ -2,6 +2,8 @@
 
 左邊：這種圖可以選的（例如 要存的、範圍）、標題（顯示 / 改字）、大小、格式。
 右邊：預覽縮圖 = 用存圖一模一樣的設定（dpi、裁邊、期刊尺寸）畫一張小的；下面寫存出來是幾 × 幾 pixel（期刊尺寸也寫 mm）。
+v0.30：每一頁記住上次存圖的選擇（app.state["save_dlg"][頁]：要存的、範圍、格式…；樣品頁也記標題開關），
+下次打開直接是那個設定；「↺ 回到預設」清掉。
 改了任何一項，0.3 秒後重畫預覽（matplotlib 在主執行緒畫；小圖很快）。
 
 每一種頁面一個「provider」，說明有哪些選項、怎麼畫、怎麼存：
@@ -32,6 +34,8 @@ def _px(w_in, h_in, dpi):
 class MeasProvider:
     """量測頁（PPMS / SQUID / Raman / Etching）：右邊的 matplotlib 圖。"""
     formats = FORMATS
+    remember = ("view",)                          # 「只存第幾張」每個分析不一樣：不記
+    remember_title = False                        # 標題是圖的設定（🎨 圖標題與樣式），本來就會留著
 
     def __init__(self, page):
         from ..core import rawview as RV
@@ -126,6 +130,8 @@ class MeasProvider:
 class AfmProvider:
     """AFM 頁：影像 + 下面的 profile / 直方圖；對比 = 原始和處理後左右並排。"""
     formats = ("png", "pdf", "svg")
+    remember = ("view", "part")
+    remember_title = False
     has_title = False
     sizes = None
     DPI = 200
@@ -176,6 +182,8 @@ SAMPLE_MM = {"期刊單欄 89 mm": (89.0, 66.0), "期刊雙欄 183 mm": (183.0, 
 class SampleProvider:
     """樣品頁的示意圖（剖面 / 俯視）。"""
     formats = ("png", "pdf", "svg")
+    remember = ("what", "upto", "lang")
+    remember_title = True                         # 記「顯示標題」開不開（字每顆樣品不一樣，不記）
     has_title = True
 
     def __init__(self, page):
@@ -320,8 +328,20 @@ class PreviewSaveDialog(tk.Toplevel):
         pw.add_pane(right, stretch=True, minsize=T.px(300))
         b = left.body
         b.configure(padx=12, pady=8)
+        mem = self.memory()
+        self.used_memory = False
+        rr = WrapRow(b, bg=T.CARD, padx=4)
+        rr.pack(fill="x")
+        self.mem_lab = rr.add(tk.Label(rr, text="", bg=T.CARD, fg=T.MUTED, font=T.font(8)))
+        self.reset_btn = rr.add(ttk.Button(rr, text="↺ 回到預設", style=f"{self.key}.Small.TButton", command=self.reset))
+        self.defaults = {}
         for label, key, choices, default in provider.groups:
             self._sec(b, label, a)
+            self.defaults[key] = default
+            got = mem.get("vars", {}).get(key)
+            if key in getattr(provider, "remember", ()) and got in [c[0] for c in choices] and got != default:
+                default = got
+                self.used_memory = True
             v = tk.StringVar(value=default)
             self.vars[key] = v
             for val, text in choices:
@@ -346,6 +366,15 @@ class PreviewSaveDialog(tk.Toplevel):
             self.size_lab = fit_label(tk.Label(b, text=provider.size_text(self.size_var.get()), bg=T.CARD, fg=T.FAINT,
                                                font=T.font(8), anchor="w", justify="left", wraplength=T.px(280)), 6)
             self.size_lab.pack(fill="x")
+        if mem.get("fmt") in provider.formats and mem["fmt"] != self.fmt_var.get():
+            self.fmt_var.set(mem["fmt"])
+            self.used_memory = True
+        if provider.has_title and getattr(provider, "remember_title", False) and "title_on" in mem \
+                and bool(mem["title_on"]) != bool(self.show_title.get()):
+            self.show_title.set(bool(mem["title_on"]))
+            provider.set_title(bool(mem["title_on"]), self.title_var.get())
+            self.used_memory = True
+        self._mem_text()
         self._sec(b, "格式", a)
         fr = WrapRow(b, bg=T.CARD, padx=4)
         fr.pack(fill="x")
@@ -376,6 +405,37 @@ class PreviewSaveDialog(tk.Toplevel):
 
     def opts(self):
         return {k: v.get() for k, v in self.vars.items()}
+
+    # ------------------------------------------------------------------ 記住上次的選擇（v0.30）
+    def memory(self):
+        m = self.app.state.get("save_dlg", {}).get(self.key)
+        return m if isinstance(m, dict) else {}
+
+    def _mem_text(self):
+        self.mem_lab.configure(text="用上次存圖的選擇" if self.used_memory else "預設的選擇")
+
+    def _remember(self):
+        p = self.p
+        m = {"vars": {k: v.get() for k, v in self.vars.items() if k in getattr(p, "remember", ())},
+             "fmt": self.fmt_var.get()}
+        if p.has_title and getattr(p, "remember_title", False):
+            m["title_on"] = bool(self.show_title.get())
+        self.app.state.setdefault("save_dlg", {})[self.key] = m
+        self.app.save_state_soon()
+
+    def reset(self):
+        """回到預設的選擇（不記上次的）。"""
+        for k, v in self.vars.items():
+            v.set(self.defaults[k])
+        self.fmt_var.set(self.p.fmt_default)
+        if self.p.has_title and getattr(self.p, "remember_title", False):
+            self.show_title.set(bool(getattr(self.p, "title_on", False)))
+            self.p.set_title(bool(self.show_title.get()), self.title_var.get())
+        self.app.state.get("save_dlg", {}).pop(self.key, None)
+        self.app.save_state_soon()
+        self.used_memory = False
+        self._mem_text()
+        self.refresh_soon(50)
 
     # ------------------------------------------------------------------ 選項
     def _pref_changed(self):
@@ -468,6 +528,7 @@ class PreviewSaveDialog(tk.Toplevel):
             path += f".{fmt}"
         out = self.p.save(o, path)
         if out:
+            self._remember()
             self.destroy()
         return out
 

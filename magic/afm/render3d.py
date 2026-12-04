@@ -155,7 +155,8 @@ def _xy(scene, rows, cols):
 
 
 def render(scene, w, h, az=-55.0, el=32.0, zscale="auto", zoom=1.0, pan=(0.0, 0.0), n=None, light=True,
-           cmap=None, plane=None, axes=True, bg=(255, 255, 255), marks=(), font_px=13, skirt=True, line=None, box=None):
+           cmap=None, plane=None, axes=True, bg=(255, 255, 255), marks=(), font_px=13, skirt=True, line=None, box=None,
+           excl=(), plines=()):
     """→ dict(img: PIL RGB, idx: (h, w) 原圖的 flat 編號或 -1, view: View, n: 用了幾點)。
     n = 長邊取樣幾點（None：依畫面大小，最多 ~畫面寬）。plane = 高度平面（原本的單位）或 None。
     marks = [(列, 行, 標籤)]：畫在表面上的點（兩點量高度差）。"""
@@ -260,16 +261,20 @@ def render(scene, w, h, az=-55.0, el=32.0, zscale="auto", zoom=1.0, pan=(0.0, 0.
     ibuf[upix] = I[src[first]]
     base = Image.fromarray(img.reshape(h, w, 3), "RGB")
     res = {"base": base, "idx": ibuf.reshape(h, w), "view": vw, "n": max(nr, nc), "points": len(P)}
-    res["img"] = draw_overlays(res, axes=axes, plane=plane, marks=marks, line=line, box=box, font_px=font_px, bg=bg)
+    res["img"] = draw_overlays(res, axes=axes, plane=plane, marks=marks, line=line, box=box, font_px=font_px, bg=bg,
+                               excl=excl, plines=plines)
     return res
 
 
-def draw_overlays(res, axes=True, plane=None, marks=(), line=None, box=None, font_px=13, bg=(255, 255, 255)):
+def draw_overlays(res, axes=True, plane=None, marks=(), line=None, box=None, font_px=13, bg=(255, 255, 255), excl=(),
+                  plines=()):
     """在畫好的表面（res["base"]）上重畫軸、比例尺、平面的框、A / B、剖面線、框的範圍 → 新的 PIL 圖。
-    只改這些（例如拖剖面線）時不用重畫整個表面，幾 ms 就好。"""
+    只改這些（例如拖剖面線）時不用重畫整個表面，幾 ms 就好。
+    excl = 排除的框（紅）；plines = 平行的剖面線（細的，主線 line 畫在中間）。"""
     im = res["base"].copy()
-    if axes or plane is not None or marks or line or box:
-        _overlay(im, res["view"], res["view"].scene, axes, plane, marks, font_px, bg, line=line, box=box)
+    if axes or plane is not None or marks or line or box or excl or plines:
+        _overlay(im, res["view"], res["view"].scene, axes, plane, marks, font_px, bg, line=line, box=box, excl=excl,
+                 plines=plines)
     return im
 
 
@@ -307,7 +312,16 @@ def _surface_pts(vw, scene, rows, cols, lift=0.0):
     return list(zip(u.tolist(), v.tolist()))
 
 
-def _overlay(im, vw, scene, axes, plane, marks, font_px, bg, line=None, box=None):
+def _box_pts(vw, scene, box, lift, m=80):
+    (r0, c0), (r1, c1) = box
+    ra, rb = sorted((float(r0), float(r1)))
+    ca, cb = sorted((float(c0), float(c1)))
+    rr = np.concatenate([np.full(m, ra), np.linspace(ra, rb, m), np.full(m, rb), np.linspace(rb, ra, m)])
+    cc = np.concatenate([np.linspace(ca, cb, m), np.full(m, cb), np.linspace(cb, ca, m), np.full(m, ca)])
+    return _surface_pts(vw, scene, rr, cc, lift)
+
+
+def _overlay(im, vw, scene, axes, plane, marks, font_px, bg, line=None, box=None, excl=(), plines=()):
     from PIL import ImageDraw
     d = ImageDraw.Draw(im)
     dark = sum(bg) < 300
@@ -350,17 +364,23 @@ def _overlay(im, vw, scene, axes, plane, marks, font_px, bg, line=None, box=None
                fill=(30, 110, 230), font=f)
     lift = 0.004 * max(scene.xreal, scene.yreal)                  # 畫在表面上一點點（不要被表面的雜訊蓋掉）
     if box:                                                        # 框的範圍（自動找台階只算這裡）
-        (r0, c0), (r1, c1) = box
-        ra, rb = sorted((float(r0), float(r1)))
-        ca, cb = sorted((float(c0), float(c1)))
-        m = 80
-        rr = np.concatenate([np.full(m, ra), np.linspace(ra, rb, m), np.full(m, rb), np.linspace(rb, ra, m)])
-        cc = np.concatenate([np.linspace(ca, cb, m), np.full(m, cb), np.linspace(cb, ca, m), np.full(m, ca)])
-        pts = _surface_pts(vw, scene, rr, cc, lift)
+        pts = _box_pts(vw, scene, box, lift)
         d.line(pts, fill=(255, 255, 255), width=5)
         d.line(pts, fill=(22, 163, 74), width=3)
         u, v = pts[0]
         d.text((u + 4, v + 2), "框", fill=(22, 163, 74), font=f)
+    for bx in excl or ():                                          # 排除的框（髒點、刮痕）：紅框 + 對角線
+        pts = _box_pts(vw, scene, bx, lift, m=40)
+        d.line(pts, fill=(255, 255, 255), width=5)
+        d.line(pts, fill=(220, 38, 38), width=3)
+        q = len(pts) // 4
+        d.line([pts[0], pts[2 * q]], fill=(220, 38, 38), width=1)
+        d.line([pts[q], pts[3 * q]], fill=(220, 38, 38), width=1)
+        u, v = pts[0]
+        d.text((u + 4, v + 2), "✕", fill=(220, 38, 38), font=f)
+    for (r0, c0), (r1, c1) in plines or ():                        # 平行的剖面線（細）
+        pts = _surface_pts(vw, scene, np.linspace(r0, r1, 80), np.linspace(c0, c1, 80), lift)
+        d.line(pts, fill=(249, 168, 212), width=1)
     if line:                                                       # 剖面線：沿著表面
         (r0, c0), (r1, c1) = line
         m = 160
@@ -404,9 +424,12 @@ def otsu(values, bins=256):
     return float(edges[i + 1])
 
 
-def auto_step(z):
-    """高度分成兩群（基板 / flake）：→ dict(h 分界, low 下面的中位數, high 上面的中位數, step 台階高度, frac 上面佔多少)。"""
+def auto_step(z, mask=None):
+    """高度分成兩群（基板 / flake）：→ dict(h 分界, low 下面的中位數, high 上面的中位數, step 台階高度, frac 上面佔多少)。
+    mask = 要算的點（True）；排除的框（髒點、刮痕）是 False。"""
     z = np.asarray(z, float)
+    if mask is not None:
+        z = z[np.asarray(mask, bool)]
     h = otsu(z)
     if not np.isfinite(h):
         return {"h": float("nan"), "low": float("nan"), "high": float("nan"), "step": float("nan"), "frac": float("nan")}
@@ -416,16 +439,27 @@ def auto_step(z):
     return {"h": h, "low": low, "high": high, "step": high - low, "frac": float(hi_v.size / max(z.size, 1))}
 
 
-def plane_stats(z, xreal, yreal, h, to_um=1e-3):
-    """平面 h 以上：面積（µm²）、佔多少、平均高出多少（原本的單位）、最高高出、體積（µm³）。"""
+def plane_stats(z, xreal, yreal, h, to_um=1e-3, mask=None):
+    """平面 h 以上：面積（µm²）、佔多少、平均高出多少（原本的單位）、最高高出、體積（µm³）。
+    mask = 要算的點（排除的框是 False）：面積、體積只算這些點，「佔多少」是佔算的點的比例。"""
     z = np.asarray(z, float)
     H, W = z.shape
     a_px = (xreal / W) * (yreal / H)                             # µm²
-    above = z > h
+    keep = np.ones(z.shape, bool) if mask is None else np.asarray(mask, bool)
+    above = (z > h) & keep
     n = int(above.sum())
     dz = (z[above] - h) if n else np.zeros(0)
-    return {"area": n * a_px, "frac": n / max(z.size, 1), "mean": float(dz.mean()) if n else 0.0,
-            "max": float(dz.max()) if n else 0.0, "volume": float(dz.sum() * to_um * a_px), "n": n}
+    return {"area": n * a_px, "frac": n / max(int(keep.sum()), 1), "mean": float(dz.mean()) if n else 0.0,
+            "max": float(dz.max()) if n else 0.0, "volume": float(dz.sum() * to_um * a_px), "n": n,
+            "kept": int(keep.sum())}
+
+
+def exclude_mask(shape, boxes):
+    """排除的框 → 要算的點（True）。"""
+    keep = np.ones(shape, bool)
+    for bx in boxes or ():
+        keep[box_slice(bx, shape)] = False
+    return keep
 
 
 def profile(z, a, b, xreal, yreal, n=None):
@@ -441,6 +475,57 @@ def profile(z, a, b, xreal, yreal, n=None):
     h = map_coordinates(z, [np.clip(rr, 0, H - 1), np.clip(cc, 0, W - 1)], order=1, mode="nearest")
     dist = math.hypot((c1 - c0) * xreal / W, (r1 - r0) * yreal / H)
     return np.linspace(0.0, dist, n), h
+
+
+def profiles(z, a, b, xreal, yreal, n_lines=1, spacing=3.0):
+    """平行的 n 條剖面線（以 a → b 為中心、垂直方向每條隔 spacing 點；超出影像的不要）
+    → dict(d 距離 µm, hs [每條的高度], lines [((列, 行), (列, 行))], main 中間那條在 hs 裡的位置)。"""
+    from .measure import parallel_lines
+    z = np.asarray(z, float)
+    (r0, c0), (r1, c1) = a, b
+    n_lines = max(1, int(n_lines))
+    if n_lines == 1:
+        got = [(0, ((c0, r0), (c1, r1)))]
+    else:
+        H, W = z.shape
+        got = parallel_lines(((c0, r0), (c1, r1)), n_lines, float(spacing), (H - 1, W - 1))
+    d, hs, lines, main = None, [], [], 0
+    n = max(2, round(math.hypot(r1 - r0, c1 - c0) * 2) + 1)
+    for k, ((ca, ra), (cb, rb)) in got:
+        dd, h = profile(z, (ra, ca), (rb, cb), xreal, yreal, n=n)
+        if k == (n_lines - 1) // 2:
+            main = len(hs)
+        d = dd if d is None else d
+        hs.append(h)
+        lines.append(((ra, ca), (rb, cb)))
+    if not hs:                                                     # 全部超出：至少畫中間那條
+        d, h = profile(z, a, b, xreal, yreal, n=n)
+        hs, lines = [h], [(a, b)]
+    return {"d": d, "hs": hs, "lines": lines, "main": main}
+
+
+def combine(hs, how="mean"):
+    """好幾條剖面 → 一條：mean 平均（雜訊小）、median 中位數（一條壓到髒點也不影響）。"""
+    a = np.vstack([np.asarray(h, float) for h in hs])
+    return np.median(a, axis=0) if how == "median" else a.mean(axis=0)
+
+
+def at(d, h, x):
+    """剖面上 x（µm）的高度（線性內插）。"""
+    return float(np.interp(float(x), np.asarray(d, float), np.asarray(h, float)))
+
+
+def span_stats(d, h, x0, x1):
+    """剖面上 x0–x1（µm）這一段：平均、標準差、點數、中位數。"""
+    d, h = np.asarray(d, float), np.asarray(h, float)
+    a, b = sorted((float(x0), float(x1)))
+    m = (d >= a) & (d <= b)
+    if not m.any():                                                # 太窄：取最近的一點
+        m = np.zeros(d.shape, bool)
+        m[int(np.argmin(np.abs(d - (a + b) / 2)))] = True
+    v = h[m]
+    return {"x0": a, "x1": b, "mean": float(v.mean()), "std": float(v.std(ddof=1)) if v.size > 1 else 0.0,
+            "median": float(np.median(v)), "n": int(v.size)}
 
 
 def box_slice(box, shape):
