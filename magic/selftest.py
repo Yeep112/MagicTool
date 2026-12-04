@@ -7906,6 +7906,7 @@ def _gui_v0380_flake(app, root, pump, pg):
     assert pg.gs.copy() == 1 and pg.gs.paste(offset=(0, -40)) == 1 and len(FX.cell_uses(pg, c["id"])) == 3
     pg.undo()
     m0_ = bool(FX.inst_by_id(pg, i2["id"])["mirror"])
+    pg.sel, pg.gs.items = None, [("inst", i2["id"])]          # 貼上的那一個已經復原掉了：重新選
     assert pg.gs.mirror_items("x") and bool(FX.inst_by_id(pg, i2["id"])["mirror"]) != m0_
     pg.undo()
     nf = len(pg.d["free"])
