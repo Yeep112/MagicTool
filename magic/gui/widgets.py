@@ -103,6 +103,12 @@ def set_if_changed(widget, **opts):
             changed[k] = v
     if changed:
         widget.configure(**changed)
+        if "text" in changed and getattr(widget, "_fit_check", None) is not None:
+            try:                                          # 會自己換行的文字：字變長、寬度沒變時不會有 <Configure>，馬上檢查一次
+                if widget.winfo_ismapped():
+                    widget._fit_check()
+            except tk.TclError:
+                pass
 
 
 class Chip(tk.Label):
