@@ -124,6 +124,11 @@ class SettingsDialog(tk.Toplevel):
         ttk.Entry(body, textvariable=dv, width=8).grid(row=r, column=1, sticky="w")
         self.vars["dpi"] = dv
         r += 1
+        pv = tk.BooleanVar(value=bool(self.app.state.get("save_preview", True)))   # v0.28
+        ttk.Checkbutton(body, text="按「存圖」先看預覽（可以改標題、大小，確認了再存）", variable=pv,
+                        style="Neutral.TCheckbutton").grid(row=r, column=0, columnspan=3, sticky="w", pady=4)
+        self.vars["_save_preview"] = pv
+        r += 1
         tk.Label(body, text="私人分析功能（不會上傳 GitHub）放在：", bg=T.CARD, fg=T.MUTED, font=T.font(9)).grid(
             row=r, column=0, columnspan=3, sticky="w", pady=(16, 0))
         r += 1
@@ -386,6 +391,7 @@ class SettingsDialog(tk.Toplevel):
             cur = getattr(self.app, "current", None)
             if cur is not None and hasattr(cur, "schedule_plot") and getattr(cur, "last", None) is not None:
                 cur.schedule_plot(0)                       # 換配色：目前的圖重畫一次
+        st["save_preview"] = bool(self.vars["_save_preview"].get())
         self.app.show_guide_bar(bool(self.vars["_guide_bar"].get()))
         self.app.save_state_soon()
         self.app.apply_settings(cfg)

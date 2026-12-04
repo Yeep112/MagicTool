@@ -5,6 +5,7 @@
 """
 from __future__ import annotations
 
+import contextlib
 import os
 import time
 import tkinter as tk
@@ -802,10 +803,23 @@ class Page:
         return d
 
     def save_figure(self, view=None, path=None):
-        """存圖。會修改原始資料的分析（有「顯示原始」）先選要存修正後、原始還是對比；檔名在存檔視窗裡可以改。"""
+        """存圖。v0.28：先開「存圖」小視窗（選要存的、改標題和大小，右邊看存出來的樣子）；
+        設定裡關掉預覽時：會修改原始資料的分析先選要存修正後、原始還是對比；檔名在存檔視窗裡可以改。"""
         if self.last is None:
             self.app.status("還沒有圖可以存", "warn")
             return None
+        if view is None and path is None and self.app.state.get("save_preview", True):
+            from .save_fig import SaveFigDialog
+            old = getattr(self, "_save_dlg", None)
+            try:
+                if old is not None and old.winfo_exists():
+                    old.lift()
+                    old.refresh()
+                    return old
+            except tk.TclError:
+                pass
+            self._save_dlg = SaveFigDialog(self)
+            return self._save_dlg
         from ..core import rawview as RV
         from .fig_tools import panel_axes
         a = self.last["analysis"]
@@ -849,18 +863,62 @@ class Page:
                 m.add_command(label=f"　{k + 1}. {name[:40]}", command=lambda k=k: self._save_figure(panel=k))
         return m
 
+    def save_kw(self):
+        """存圖的 dpi、裁不裁邊（期刊尺寸：600 dpi 以上、不裁邊，大小剛好）。"""
+        jm = self.right.journal()
+        return {"dpi": max(600, int(self.app.settings.get("dpi", 200)))} if jm else \
+            {"dpi": int(self.app.settings.get("dpi", 200)), "bbox_inches": "tight"}
+
+    @contextlib.contextmanager
+    def figure_as(self, view=None, panel=None):
+        """存圖 / 預覽：把右邊的圖暫時換成要存的樣子（原始 / 對比、只留一張放大），用完畫回來。→ (fig, 存圖的 kw)。"""
+        from ..core import rawview as RV
+        from .fig_tools import isolate_axes, panel_axes
+        last = self.last
+        a = last["analysis"]
+        has = RV.has(a)
+        cur = self._view_now
+        view = view if (has and view in RV.VIEWS) else cur
+        kw = self.save_kw()
+        swap = has and view != cur
+        if swap:                                         # 要存的不是現在畫的那種：換過去畫一次、存、再畫回來
+            self._draw(a, last["items"], {**last["params"], "_view": view}, last.get("data"))
+        try:
+            if panel is not None:                        # 只存一張：其他的藏起來、這張放大（存完重畫回來）
+                ps = panel_axes(self.right.fig)
+                if ps:
+                    isolate_axes(self.right.fig, ps[min(panel, len(ps) - 1)][0])
+                    swap = True
+            yield self.right.fig, kw
+        finally:
+            if swap and self.last is not None:
+                p0 = {k: v for k, v in last["params"].items() if k != "_view"}
+                self._draw(a, last["items"], p0, last.get("data"))
+
+    def default_fig_name(self, view=None, panel=None):
+        from ..core import rawview as RV
+        from ..core.records import safe_name
+        from .fig_tools import panel_axes
+        a = self.last["analysis"]
+        has = RV.has(a)
+        view = view if (has and view in RV.VIEWS) else self._view_now
+        base = safe_name(self.figure_title() or self.current.name) + (RV.suffix(view) if has else "")
+        if panel is not None:
+            ps = panel_axes(self.right.fig)
+            if 0 <= panel < len(ps):
+                base += "_" + (safe_name(ps[panel][1], 24) or f"圖{panel + 1}")
+        return base
+
     def _save_figure(self, view=None, path=None, panel=None):
         """view：修正後 / 原始 / 對比（有「顯示原始」的分析）；panel：只存第幾張圖（0 起算；放大成一整張，保留標題）。"""
         from ..core import rawview as RV
-        from ..core.records import safe_name
-        from .fig_tools import isolate_axes, panel_axes
+        from .fig_tools import panel_axes
         last = self.last
         if last is None:
             return None
         a = last["analysis"]
         has = RV.has(a)
-        cur = self._view_now
-        view = view if (has and view in RV.VIEWS) else cur
+        view = view if (has and view in RV.VIEWS) else self._view_now
         fmt = self.app.settings.get("fig_format", "png")
         fp = path
         pname = ""
@@ -873,9 +931,7 @@ class Page:
         if fp is None:
             d = self._out_dir()
             d.mkdir(parents=True, exist_ok=True)
-            base = safe_name(self.figure_title() or self.current.name) + (RV.suffix(view) if has else "")
-            if panel is not None:
-                base += "_" + (safe_name(pname, 24) or f"圖{panel + 1}")
+            base = self.default_fig_name(view, panel)
             fp = filedialog.asksaveasfilename(parent=self.app.root, title="存圖（檔名可以直接改）", initialdir=str(d),
                                               initialfile=f"{base}.{fmt}", defaultextension=f".{fmt}",
                                               filetypes=[("PNG", "*.png"), ("JPG", "*.jpg"), ("PDF", "*.pdf"),
@@ -887,22 +943,8 @@ class Page:
         md = MT.figure_metadata(self.key, a.name, self._param_texts(last), __version__,
                                 [it.path for it in last["items"]] if self.inst.source == "files" else [],
                                 os.path.splitext(fp)[1])
-        jm = self.right.journal()
-        kw = {"dpi": max(600, int(self.app.settings.get("dpi", 200)))} if jm else \
-            {"dpi": int(self.app.settings.get("dpi", 200)), "bbox_inches": "tight"}   # 期刊尺寸：不裁切，大小剛好
-        swap = has and view != cur
-        if swap:                                         # 要存的不是現在畫的那種：換過去畫一次、存、再畫回來
-            self._draw(a, last["items"], {**last["params"], "_view": view}, last.get("data"))
-        try:
-            if panel is not None:                        # 只存一張：其他的藏起來、這張放大（存完重畫回來）
-                ps = panel_axes(self.right.fig)
-                isolate_axes(self.right.fig, ps[min(panel, len(ps) - 1)][0])
-                swap = True
-            self.right.fig.savefig(fp, **kw, **({"metadata": md} if md else {}))
-        finally:
-            if swap and self.last is not None:
-                p0 = {k: v for k, v in last["params"].items() if k != "_view"}
-                self._draw(a, last["items"], p0, last.get("data"))
+        with self.figure_as(view, panel) as (fig, kw):
+            fig.savefig(fp, **kw, **({"metadata": md} if md else {}))
         what = (f"（{RV.NAMES[view]}）" if has else "") + (f"（只有「{pname}」）" if panel is not None else "")
         self.app.status(f"已存圖{what}：{fp}", "ok", open_path=os.path.dirname(fp))
         return fp

@@ -1377,6 +1377,7 @@ def run_gui(rep, timeout=90):
         _gui_v0200(app, root, pump)
         _gui_v0250(app, root, pump)
         _gui_v0270(app, root, pump)
+        _gui_v0280(app, root, pump)
         _gui_rawview(app, root, pump)
         _gui_warm(app, root, pump)
         _gui_startup_trace(app, root, pump)
@@ -4560,6 +4561,98 @@ def _gui_v0270(app, root, pump):
     with Image.open(got["gif"]) as im:
         assert im.n_frames == 6
     w.destroy()
+
+
+def _gui_v0280(app, root, pump):
+    """v0.28：存圖小視窗（預覽縮圖）：要存的（修正後 / 原始 / 對比）、只存其中一張、標題、大小（期刊尺寸）、格式；
+    預覽和存出來的一樣大；圖會畫回原本的樣子；「每次先看預覽」可以關。"""
+    import tempfile
+
+    from PIL import Image
+    from .core import rawview as RV
+    from .gui.save_fig import SaveFigDialog
+    tmp = tempfile.mkdtemp(prefix="magic_v0280_")
+    rp = app.pages["Raman"]
+    app.segment.select("Raman")
+    _upd(root)
+    rp.features.select("石墨烯 G / 2D 峰")
+    rp.select_analysis("石墨烯 G / 2D 峰")
+    _upd(root)
+    pick = [i for i in rp.data.tree.get_children() if "multilayer" in rp.data.tree.set(i, "name").lower()]
+    assert pick, "Raman 範例資料裡找不到 multilayer"
+    rp.data.tree.selection_set(pick[:1])
+    panel = rp.panel()
+    panel.vars["show_raw"].set(True)
+    pump(lambda: rp.busy is None, 15)
+    g0 = rp.gen
+    rp.plot()
+    assert pump(lambda: rp.gen > g0 and rp.busy is None and rp.last is not None, 30), "G / 2D 沒有畫完"
+    _upd(root)
+    n_axes = len([a for a in rp.right.fig.axes if a.get_visible() and (a.get_xlabel() or a.get_ylabel())])
+    view0 = rp._view_now
+    ov0 = dict(rp._ov())
+    mode0 = rp.right.size_var.get()
+    app.state["save_preview"] = True
+    dlg = rp.save_figure()
+    assert isinstance(dlg, SaveFigDialog), "按「存圖」要先開預覽的小視窗"
+    assert pump(lambda: dlg.renders >= 1, 20), "預覽沒有畫出來"
+    assert dlg.out_px and dlg.out_px[0] > 100 and "存出來" in dlg.info.cget("text"), dlg.info.cget("text")
+    assert dlg.last_ms < 1500 * perf_factor(), f"預覽畫太久（{dlg.last_ms:.0f} ms）"
+    _audit_window(dlg, "存圖（預覽）", root)
+    assert dlg.has_views and len(dlg.panels) == 2
+    # 要存的：原始；範圍：只存第 2 張 → 預覽改變、圖畫回原本的樣子
+    px_all = dlg.out_px
+    dlg.view_var.set(RV.RAW)
+    dlg.refresh()
+    assert rp._view_now == view0, "預覽完要畫回原本的樣子"
+    dlg.view_var.set(RV.BOTH)
+    dlg.panel_var.set("1")
+    dlg.refresh()
+    assert dlg.out_px != px_all, (px_all, dlg.out_px)
+    assert len([a for a in rp.right.fig.axes if a.get_visible() and (a.get_xlabel() or a.get_ylabel())]) == n_axes
+    dlg.panel_var.set("all")
+    # 標題：改字 → 圖上、預覽都改；取消勾 → 沒有標題
+    dlg.show_title.set(True)
+    dlg.title_var.set("預覽測試 {功能}")
+    dlg._apply_title()
+    assert rp.figure_title() == "預覽測試 石墨烯 G / 2D 峰", rp.figure_title()
+    dlg.refresh()
+    assert "預覽測試" in dlg.info.cget("text")
+    dlg.show_title.set(False)
+    dlg._title_toggled()
+    assert rp.figure_title() == ""
+    # 大小：期刊單欄 → 預覽寫的大小 = 89 mm × dpi
+    dlg.size_var.set("期刊單欄 89 mm")
+    dlg._size_changed()
+    pump(lambda: False, 0.8)
+    out = dlg.refresh()
+    dpi = max(600, int(app.settings.get("dpi", 200)))
+    assert abs(out[0] - 89 / 25.4 * dpi) < 0.02 * 89 / 25.4 * dpi, (out, dpi)
+    assert "89 × 66 mm" in dlg.info.cget("text")
+    # 存：和預覽寫的一樣大
+    dlg.fmt_var.set("png")
+    fp = dlg.save(os.path.join(tmp, "預覽存圖.png"))
+    assert fp and os.path.exists(fp) and not dlg.winfo_exists(), "存完要關掉小視窗"
+    with Image.open(fp) as im:
+        assert abs(im.size[0] - out[0]) <= 3 and abs(im.size[1] - out[1]) <= 3, (im.size, out)
+    assert rp._view_now == view0
+    # 每次先看預覽：取消勾就不開小視窗（直接選檔名）
+    dlg = rp.save_figure()
+    assert pump(lambda: dlg.renders >= 1, 20)
+    dlg.pref_var.set(False)
+    dlg._pref_changed()
+    assert app.state["save_preview"] is False
+    dlg.destroy()
+    app.state["save_preview"] = True
+    # 還原：標題、大小、只看修正後
+    rp._ov().pop("suptitle", None)
+    if "suptitle" in ov0:
+        rp._ov()["suptitle"] = ov0["suptitle"]
+    rp.right.sync_title()
+    rp.right.size_var.set(mode0)
+    rp.right._style_changed()
+    panel.vars["show_raw"].set(False)
+    _upd(root)
 
 
 def _gui_v0200(app, root, pump):
