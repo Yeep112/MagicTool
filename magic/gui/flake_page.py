@@ -2191,14 +2191,16 @@ class FlakePage:
         self.canvas.redraw_soon()
 
     def _update_mode_label(self):
+        # mode_arg：對位點是第幾個（數字）；描多邊形時是 "flake" / "free"（字）→ 不能直接 + 1（v0.33 按「✏ 描多邊形」會出錯）
+        k = (self.mode_arg + 1) if isinstance(self.mode_arg, int) else 1
         txt = {
             "select": "選取：點物件選它，拖曳移動；flake 的頂點可以拖、雙擊邊加點、點頂點按 Delete 刪點；Delete 刪除",
             "boxfind": "框選找 flake：在照片上拖一個框（框裡的 flake 會自動描好）；Esc 取消",
             "mapmove": "移動 Raman 分布圖：按住拖曳；Esc 結束",
             "mapalign": "兩點對齊：先點分布圖上的特徵，再點照片上同一個特徵（兩組）；Esc 取消",
             "pan": "平移：拖曳移動畫面（滾輪縮放）",
-            "pt": f"點選對位點 {((self.mode_arg or 0) + 1)}：在照片上點 marker（左上角是放大鏡）；Esc 取消",
-            "pick_um": f"從設計圖點選點 {((self.mode_arg or 0) + 1)} 的座標：點範本上的 marker（會吸附到頂點或中心）",
+            "pt": f"點選對位點 {k}：在照片上點 marker（左上角是放大鏡）；Esc 取消",
+            "pick_um": f"從設計圖點選點 {k} 的座標：點範本上的 marker（會吸附到頂點或中心）",
             "poly": "描多邊形：點每個頂點，雙擊或 Enter 結束、Backspace 刪最後一點、Esc 取消",
             "wand": "魔術棒：在 flake 上點一下（容許度在左邊調）",
             "scalebar": "比例尺：點比例尺的兩端",

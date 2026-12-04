@@ -2979,7 +2979,14 @@ def _gui_wheel(app, root, pump):
         return (ax0 + ax1) // 2, (ay0 + ay1) // 2
     top0, bot0 = sf.canvas.yview()
     assert bot0 < 1, f"Flake 說明卡片應該要比視窗長（{sf.canvas.yview()}）"
-    assert win.more.cget("text").startswith("還有"), "下面還有卡片時，標題列要寫「還有 N 張 ↓」"
+    # 「還有 N 張」是排好版之後才算（Mac 上卡片排版比較慢）：等一下；下面藏起來的只有邊界（沒有整張卡片）就不算
+    pump(lambda: win.more.cget("text").startswith("還有"), 1.5)
+    if not win.more.cget("text").startswith("還有"):
+        win._update_more()
+        _upd(win)
+    hidden = (1 - sf.canvas.yview()[1]) * max(sf.body.winfo_height(), 1)
+    assert win.more.cget("text").startswith("還有") or hidden < 24, \
+        f"下面還有卡片時，標題列要寫「還有 N 張 ↓」（下面還有 {hidden:.0f} pixel 沒看到）"
     card, lab = win.cards[1]
     assert "\u00a0" in lab.cget("text") and " " not in lab.cget("text"), "說明卡片的文字要用不換行空白（換行才整齊）"
     # 滑鼠在文字上、在小圖上：都要捲；Ctrl + 滾輪不捲（讓給圖縮放）
@@ -6812,6 +6819,11 @@ def _gui_flake(app, root, pump):
     pg = app.pages["Flake"]
     assert app.current is pg and pg.frame.winfo_ismapped(), "切不到 Flake 定位頁"
     assert app.full_host.winfo_ismapped() and _shown_at(root, pg.frame) is not None, "Flake 定位頁是整頁寬：要蓋在三欄上面"
+    # 描多邊形 / 自己畫電極：mode_arg 是字（v0.33 一按就出錯：TypeError）
+    for kind, word in (("flake", "描多邊形"), ("free", "描多邊形")):
+        pg.start_mode("poly", kind)
+        assert pg.mode == "poly" and word in pg.mode_lab.cget("text"), pg.mode_lab.cget("text")
+        pg.cancel_mode()
     # 1 版圖
     pg.load_template(sc["template"])
     assert len(pg.tips) == 4, f"外圍引線尖端 {len(pg.tips)}"

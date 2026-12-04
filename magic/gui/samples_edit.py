@@ -801,8 +801,9 @@ class ExportDialog(_Dialog):
         ttk.Button(bf, text="儲存模板", style=f"{KEY}.Small.TButton", command=self.save_tpl).pack(side="left")
         self.tour_btn = ttk.Button(bf, text="▶ 帶我走一次", style=f"{KEY}.Small.TButton", command=self.start_tour)
         self.tour_btn.pack(side="left", padx=(6, 0))
-        self.info = tk.Label(self, text="", bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w", justify="left",
-                             wraplength=T.px(900))
+        # 跟著視窗寬度換行（v0.35 的網頁簡報路徑很長：視窗縮到最小時以前會被切掉）
+        self.info = fit_label(tk.Label(self, text="", bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w",
+                                       justify="left"), 4)
         self.info.pack(side="bottom", fill="x", pady=(8, 0))
         body = tk.Frame(self, bg=T.CARD)
         body.pack(fill="both", expand=True)
