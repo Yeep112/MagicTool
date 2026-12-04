@@ -7043,6 +7043,11 @@ def _gui_flake(app, root, pump):
     tdlg.kind.set("hall")
     tdlg.show()
     tdlg.place()
+    from .gui import flake_shapes as FSH
+    ask = next((w_ for w_ in root.winfo_children() if isinstance(w_, FSH.LayerAskDialog)), None)
+    assert ask is not None, "工具列「新增到」沒選圖層：放好樣板要問放在哪一層"
+    _audit_window(ask, "Flake：放在哪一層", root)
+    assert ask.pick((11, 11)) and ask.ok()
     assert len(pg.d["arrays"]) == 5, len(pg.d["arrays"])
     for b in pg.d["arrays"][1:]:
         pass
@@ -7091,6 +7096,7 @@ def _gui_flake(app, root, pump):
     assert len(d2["leads"]) == len(pg.d["leads"]) and d2["photos"][0]["affine"]
     _gui_flake_stability(app, root, pump, pg, tmp)
     _gui_v0360_flake(app, root, pump, pg, sc, tmp)
+    _gui_v0370_flake(app, root, pump, pg)
     # 每一步的面板、右邊的屬性欄都不能被切掉（小視窗）
     from .gui.app import min_window
     geo = root.geometry()
@@ -7478,6 +7484,123 @@ def _gui_v0360_flake(app, root, pump, pg, sc, tmp):
     pg.preview.destroy()
     pg.preview = None
     gs.reset()
+    pg.sel = None
+    pg.fill_props()
+
+
+def _gui_v0370_flake(app, root, pump, pg):
+    """v0.37 Flake：畫矩形（拖 / 點兩個角）、新增前選圖層或新增完再問、取消 = 不要、每個點的座標、矩形的中心寬高角度、
+    打座標加形狀（貼上座標的多邊形、中心寬高的矩形）。"""
+    import numpy as np
+    from .gui import flake_shapes as FSH
+    from .layout import geom
+    cv = pg.canvas
+    pos = pg.d["template"]["pos"]
+    p0, p1 = (pos[0] - 250.0, pos[1] + 200.0), (pos[0] - 230.0, pos[1] + 212.0)
+    cv.fit((p0[0] - 60, p0[1] - 60, p1[0] + 60, p1[1] + 60), 0.05)
+    _upd(root)
+    pg.show_step(3)
+    pg.set_new_layer(None)
+    assert pg.new_layer() is None and pg.new_layer_var.get() == FSH.ASK
+
+    def asks():
+        return [w_ for w_ in root.winfo_children() if isinstance(w_, FSH.LayerAskDialog) and w_.winfo_exists()]
+
+    def draw_rect(a, b, steps=3):
+        pg._click(_FlakeEv(*cv.w2s(*a)), *a)
+        for k in range(1, steps + 1):
+            q = (a[0] + (b[0] - a[0]) * k / steps, a[1] + (b[1] - a[1]) * k / steps)
+            pg._drag(_FlakeEv(*cv.w2s(*q)), *q)
+        pg._release(_FlakeEv(*cv.w2s(*b)), *b)
+    n_free = len(pg.d["free"])
+    pg.start_mode("rect")
+    assert pg.mode == "rect" and "矩形" in pg.mode_lab.cget("text")
+    draw_rect(p0, p1)
+    assert len(pg.d["free"]) == n_free + 1, "拖一個框要加一個矩形"
+    g = pg.d["free"][-1]
+    assert g["kind"] == "rect" and FSH.is_rect(g["pts"])
+    b = geom.bbox(g["pts"])
+    assert abs(b[2] - b[0] - 20) < 0.01 and abs(b[3] - b[1] - 12) < 0.01, b
+    dl = asks()
+    assert len(dl) == 1, "沒有先選圖層：加好要問放在哪一層"
+    _audit_window(dl[0], "Flake：矩形放在哪一層", root)
+    other = next((ly for _l, ly in FSH.layer_choices(pg) if ly[:2] != [11, 11]), None)
+    assert other is not None and dl[0].pick(other) and dl[0].ok()
+    assert g["layer"][:2] == other[:2] and pg.sel == ("free", g["id"]), (g["layer"], pg.sel)
+    assert pg.mode == "rect", "畫完還在矩形模式（可以接著畫）"
+    # 再畫一個 → 取消 = 不要
+    q0, q1 = (p0[0], p0[1] - 30), (p1[0], p1[1] - 30)
+    pg._click(_FlakeEv(*cv.w2s(*q0)), *q0)              # 點兩下：兩個角
+    pg._release(_FlakeEv(*cv.w2s(*q0)), *q0)
+    pg._motion(_FlakeEv(*cv.w2s(*q1)), *q1)
+    pg._click(_FlakeEv(*cv.w2s(*q1)), *q1)
+    assert len(pg.d["free"]) == n_free + 2, "點兩個角也要能畫矩形"
+    dl = asks()
+    assert len(dl) == 1
+    dl[0].cancel()
+    assert len(pg.d["free"]) == n_free + 1 and not asks(), "「取消（不要新增）」要把剛剛加的拿掉"
+    # 先選「新增到」：不再問
+    pg.set_new_layer((11, 11))
+    assert pg.new_layer()[:2] == [11, 11] and pg.new_layer_var.get().startswith("11/11")
+    draw_rect(q0, q1)
+    assert len(pg.d["free"]) == n_free + 2 and not asks() and pg.d["free"][-1]["layer"][:2] == [11, 11]
+    pg.cancel_mode()
+    assert pg.mode == "select"
+    # 右邊：矩形的中心、寬高、角度；每個點的座標
+    pg.sel = ("free", g["id"])
+    pg.fill_props()
+    _upd(root)
+    assert getattr(pg, "_rect_ed", None) and pg._vx_ed and len(pg._vx_ed["rows"]) == 4
+    _LAYOUT_EXTRA.extend(_layout_audit(pg.prop_host, "Flake 矩形的屬性欄"))
+    pg._rect_ed["vars"]["w"].set("30")
+    pg._rect_ed["vars"]["ang"].set("15")
+    assert pg._rect_ed["apply"]()
+    pump(lambda: False, 0.1)
+    g = next(x for x in pg.d["free"] if x["id"] == g["id"])
+    cx_, cy_, w_, h_, a_ = FSH.rect_params(g["pts"])
+    assert abs(w_ - 30) < 2e-3 and abs(h_ - 12) < 2e-3 and abs(a_ - 15) < 0.01, (w_, h_, a_)
+    vx0 = float(pg._vx_ed["rows"][0][0].get())
+    pg._vx_ed["rows"][0][0].set(f"{vx0 - 3:.3f}")
+    assert pg._vx_ed["apply"]()
+    pump(lambda: False, 0.1)
+    g = next(x for x in pg.d["free"] if x["id"] == g["id"])
+    assert abs(g["pts"][0][0] - (vx0 - 3)) < 1e-3 and g["kind"] == "poly", "改了一個點：變成多邊形"
+    pg._vx_ed["focus"](1)
+    pg._vx_ed["insert"]()
+    pump(lambda: False, 0.1)
+    g = next(x for x in pg.d["free"] if x["id"] == g["id"])
+    assert len(g["pts"]) == 5
+    pg._vx_ed["focus"](2)
+    pg._vx_ed["remove"]()
+    pump(lambda: False, 0.1)
+    assert len(next(x for x in pg.d["free"] if x["id"] == g["id"])["pts"]) == 4
+    # 打座標加形狀：貼上座標的多邊形、中心寬高的矩形
+    dlg = pg.open_shape_dialog()
+    _audit_window(dlg, "Flake：打座標加形狀", root)
+    dlg.kind.set("poly")
+    dlg._kind_changed()
+    tri = [(p0[0], p0[1] + 40), (p0[0] + 10, p0[1] + 40), (p0[0] + 5, p0[1] + 48)]
+    dlg.text.delete("1.0", "end")
+    dlg.text.insert("1.0", "x\ty\n" + "\n".join(f"{x:.3f}\t{y:.3f}" for x, y in tri) + f"\n{tri[0][0]:.3f}, {tri[0][1]:.3f}\n")
+    assert dlg.update_preview() is not None and pg._shape_ghost is not None
+    cv.redraw()
+    n0 = len(pg.d["free"])
+    g2 = dlg.add()
+    assert len(pg.d["free"]) == n0 + 1 and np.allclose(g2["pts"], tri, atol=1e-3) and g2["layer"][:2] == [11, 11]
+    dlg.kind.set("center")
+    dlg._kind_changed()
+    for k_, v_ in (("cx", p0[0] + 30), ("cy", p0[1] + 30), ("w", 8), ("h", 4), ("ang", 30)):
+        dlg.vars[k_].set(str(v_))
+    g3 = dlg.add()
+    assert g3["kind"] == "rect" and abs(FSH.rect_params(g3["pts"])[4] - 30) < 0.01
+    dlg.close()
+    assert pg._shape_ghost is None
+    # flake 的點也有表格（點太多的只寫說明）
+    f = next(x for x in pg.d["flakes"] if x.get("role") == "target")
+    pg.sel = ("flake", f["id"])
+    pg.fill_props()
+    assert (pg._vx_ed is None) == (len(f["pts"]) > FSH.MAX_ROWS)
+    pg.set_new_layer(None)
     pg.sel = None
     pg.fill_props()
 

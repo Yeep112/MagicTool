@@ -520,13 +520,14 @@ class TemplateDialog(tk.Toplevel):
             if not sel:
                 return
             t = self.page.custom_templates()[sel[0]]
-            self.page.place_template(None, t)
-        else:
-            p = {key: _num(v.get(), 0) for key, v in self.vars.items()}
-            if "probes" in p:
-                p["probes"] = int(p["probes"])
-            self.page.place_template(k, None, **p)
+            self.destroy()
+            self.page.place_template(None, t, ask=True)
+            return
+        p = {key: _num(v.get(), 0) for key, v in self.vars.items()}
+        if "probes" in p:
+            p["probes"] = int(p["probes"])
         self.destroy()
+        self.page.place_template(k, None, ask=True, **p)          # 工具列「新增到」沒選 → 放好再問要哪一層
 
     def save_custom(self):
         from tkinter import simpledialog

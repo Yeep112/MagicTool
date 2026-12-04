@@ -1,0 +1,532 @@
+"""Flake 頁：畫矩形 / 多邊形、打座標加形狀、每個點的座標都可以改、新增時選圖層（v0.37）。
+
+  ‧ 工具列「新增到」選圖層：新增的矩形、多邊形、contact 都放在這一層；選「（新增完再問）」→ 加好之後跳出小視窗問要放哪一層
+    （可以勾「之後都用這一層」；「取消」= 不要剛剛加的）。
+  ‧ 「▭ 矩形」：在畫布上拖一個框（或點兩下：兩個角）；Shift = 正方形；會吸附到頂點 / marker 的角。畫完還在矩形模式，Esc 結束。
+  ‧ 「⬠ 多邊形」：一點一點點，雙擊或 Enter 結束（和以前的「自己畫電極」一樣）。
+  ‧ 「⌨ 打座標…」：矩形（兩個角 / 中心、寬高、角度）或多邊形（貼上一行一個「x, y」，可以從 Excel 複製），先預覽再加。
+  ‧ 選了矩形 / 多邊形（或 flake）：右邊每個點的 x, y 都可以打數字改；矩形還可以直接改中心、寬、高、角度。
+"""
+from __future__ import annotations
+
+import math
+import re
+import tkinter as tk
+from tkinter import ttk
+
+import numpy as np
+
+from ..layout import electrodes as E
+from ..layout import geom
+from . import theme as T
+from .widgets import ScrollFrame, WrapRow, fit_label, fit_window
+
+KEY = "Flake"
+ASK = "（新增完再問）"
+GHOST = "#7c3aed"
+MAX_ROWS = 60
+
+
+# ---------------------------------------------------------------------------- 幾何（不碰 Tk，pytest 直接測）
+def is_rect(pts, tol_deg=0.05):
+    """4 個點、四個角都是直角 → 矩形。"""
+    p = np.asarray(pts, float).reshape(-1, 2)
+    if len(p) != 4:
+        return False
+    for i in range(4):
+        a, b, c = p[i - 1], p[i], p[(i + 1) % 4]
+        u, v = a - b, c - b
+        nu, nv = np.linalg.norm(u), np.linalg.norm(v)
+        if nu < 1e-9 or nv < 1e-9:
+            return False
+        if abs(math.degrees(math.acos(max(-1.0, min(1.0, float(u @ v) / (nu * nv))))) - 90.0) > tol_deg:
+            return False
+    return True
+
+
+def rect_params(pts):
+    """矩形的 (中心 x, 中心 y, 寬, 高, 角度°)：寬 = 第 1 → 2 點那一邊，角度 = 那一邊的方向。"""
+    p = np.asarray(pts, float).reshape(-1, 2)
+    c = p.mean(axis=0)
+    e0, e1 = p[1] - p[0], p[2] - p[1]
+    ang = math.degrees(math.atan2(e0[1], e0[0]))
+    ang = (ang + 180.0) % 360.0 - 180.0
+    return float(c[0]), float(c[1]), float(np.linalg.norm(e0)), float(np.linalg.norm(e1)), ang
+
+
+def rect_from_corners(p0, p1, square=False):
+    """兩個角 → 4 個點（左下開始、逆時針）。square：取比較長的邊做正方形（方向跟著拖的方向）。"""
+    x0, y0 = float(p0[0]), float(p0[1])
+    x1, y1 = float(p1[0]), float(p1[1])
+    if square:
+        s = max(abs(x1 - x0), abs(y1 - y0))
+        x1 = x0 + math.copysign(s, (x1 - x0) or 1.0)
+        y1 = y0 + math.copysign(s, (y1 - y0) or 1.0)
+    xa, xb, ya, yb = min(x0, x1), max(x0, x1), min(y0, y1), max(y0, y1)
+    return np.array([(xa, ya), (xb, ya), (xb, yb), (xa, yb)], float)
+
+
+_NUM = re.compile(r"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?")
+
+
+def parse_coords(text):
+    """貼上的座標（一行一個點：「x, y」「x<Tab>y」「(x; y)」，可以有標題列、空行）→ [(x, y)]。"""
+    out = []
+    for line in str(text or "").splitlines():
+        nums = _NUM.findall(line.replace("，", ","))
+        if len(nums) >= 2:
+            out.append((float(nums[0]), float(nums[1])))
+    if len(out) >= 2 and math.hypot(out[0][0] - out[-1][0], out[0][1] - out[-1][1]) < 1e-9:
+        out = out[:-1]                                   # 最後一點和第一點一樣（封閉的寫法）
+    return out
+
+
+# ---------------------------------------------------------------------------- 畫矩形的工具
+class RectTool:
+    def __init__(self, page):
+        self.pg = page
+        self.p0 = None                # 第一個角
+        self.p1 = None                # 現在的角
+        self.dragged = False
+
+    def reset(self):
+        self.p0 = self.p1 = None
+        self.dragged = False
+
+    def _snap(self, x, y):
+        sx, sy, _ = self.pg.gs.snap(x, y, tol_px=10)
+        return sx, sy
+
+    def press(self, e, x, y):
+        x, y = self._snap(x, y)
+        if self.p0 is None:
+            self.p0, self.p1, self.dragged = (x, y), (x, y), False
+        else:                                            # 點兩下的第二下：完成
+            self.p1 = (x, y)
+            self.finish(bool(getattr(e, "state", 0) & 0x0001))
+        self.pg.canvas.redraw_soon()
+
+    def drag(self, e, x, y):
+        if self.p0 is None:
+            return
+        self.p1 = self._snap(x, y)
+        u0, v0 = self.pg.canvas.w2s(*self.p0)
+        u1, v1 = self.pg.canvas.w2s(*self.p1)
+        if abs(u1 - u0) + abs(v1 - v0) > 4:
+            self.dragged = True
+        self._status(e)
+        self.pg.canvas.redraw_soon(15)
+
+    def motion(self, e, x, y):
+        if self.p0 is not None and not self.dragged:
+            self.p1 = self._snap(x, y)
+            self._status(e)
+            self.pg.canvas.redraw_soon(20)
+
+    def release(self, e, x, y):
+        if self.p0 is None:
+            return
+        if self.dragged:
+            self.p1 = self._snap(x, y)
+            self.finish(bool(getattr(e, "state", 0) & 0x0001))
+        # 沒拖：等第二下（點兩個角）
+
+    def _status(self, e):
+        pts = rect_from_corners(self.p0, self.p1, bool(getattr(e, "state", 0) & 0x0001))
+        w, h = np.ptp(pts, axis=0)
+        self.pg.app.status(f"矩形 {w:,.3f} × {h:,.3f} µm（Shift = 正方形；Esc 取消）", "info")
+
+    def finish(self, square=False):
+        pg = self.pg
+        pts = rect_from_corners(self.p0, self.p1, square)
+        self.reset()
+        w, h = np.ptp(pts, axis=0)
+        if w * pg.canvas.s < 2 or h * pg.canvas.s < 2:
+            pg.app.status("矩形太小：拖大一點，或點兩個角", "warn")
+            pg.canvas.redraw_soon()
+            return None
+        g = pg.add_shape(pts, kind="rect", ask=True, what="矩形")
+        pg.canvas.redraw_soon()
+        return g
+
+    def draw(self, cv):
+        if self.p0 is None or self.p1 is None:
+            return
+        pts = rect_from_corners(self.p0, self.p1)
+        cv.poly(pts, outline=GHOST, width=2, dash=(5, 3))
+        w, h = np.ptp(pts, axis=0)
+        cv.text(float(pts[:, 0].mean()), float(pts[:, 1].max()), f"{w:,.3f} × {h:,.3f} µm", GHOST, 8, anchor="s")
+
+
+# ---------------------------------------------------------------------------- 右邊：每個點的座標
+def vertex_editor(page, host, get_pts, on_apply, title="每個點的座標（µm）", kind="free", oid=None):
+    """點的表格：#i、x、y 都可以打；Enter / 離開欄位 = 套用。「＋ 在後面加一點」「－ 刪這一點」照目前游標所在的那一列。
+    get_pts() → 現在的點（東西不在了 = None）；on_apply(新的點) → 寫回去（呼叫的人負責 snapshot / changed）。
+    點太多（> MAX_ROWS）只顯示說明。"""
+    pts = get_pts() or []
+    tk.Label(host, text=title, bg=T.CARD, fg=T.TEXT, font=T.font(9, "bold"), anchor="w").pack(fill="x", pady=(8, 0))
+    n = len(pts)
+    if n > MAX_ROWS:
+        fit_label(tk.Label(host, text=f"{n} 個點太多，不列出來：在畫布上拖白色方塊改；或先「簡化頂點」。", bg=T.CARD,
+                           fg=T.MUTED, font=T.font(8), anchor="w", justify="left"), 6).pack(fill="x")
+        return None
+    box = tk.Frame(host, bg=T.CARD)
+    box.pack(fill="x")
+    rows = []
+    state = {"cur": 0}
+
+    def focus(i):
+        state["cur"] = i
+        page._vx_hl = (kind, oid, i)
+        page.canvas.redraw_soon(20)
+
+    def read():
+        out = []
+        for vx, vy in rows:
+            try:
+                out.append((float(str(vx.get()).replace(",", "").strip()), float(str(vy.get()).replace(",", "").strip())))
+            except ValueError:
+                return None
+        return out
+
+    def apply(_e=None):
+        new = read()
+        if new is None:
+            page.app.status("座標要是數字（µm）", "warn")
+            return False
+        now = get_pts()
+        if now is None or len(now) != len(new):          # 東西不在了，或表格是舊的（點數不一樣）：不要寫回去
+            return False
+        old = [(round(float(p[0]), 4), round(float(p[1]), 4)) for p in now]
+        new = [(round(x, 4), round(y, 4)) for x, y in new]
+        if new == old:
+            return False
+        on_apply(new)
+        return True
+
+    for i, p in enumerate(pts):
+        tk.Label(box, text=f"#{i + 1}", bg=T.CARD, fg=T.MUTED, font=T.font(9)).grid(row=i, column=0, sticky="w")
+        vx, vy = tk.StringVar(value=f"{float(p[0]):.3f}"), tk.StringVar(value=f"{float(p[1]):.3f}")
+        for c, v in ((1, vx), (2, vy)):
+            ent = ttk.Entry(box, textvariable=v, width=10)
+            ent.grid(row=i, column=c, sticky="we", padx=(4, 0), pady=1)
+            ent.bind("<Return>", apply)
+            ent.bind("<FocusOut>", apply)
+            ent.bind("<FocusIn>", lambda e, i=i: focus(i))
+        rows.append((vx, vy))
+    box.columnconfigure(1, weight=1)
+    box.columnconfigure(2, weight=1)
+
+    def insert():
+        cur = read()
+        if cur is None:
+            return
+        i = min(state["cur"], len(cur) - 1)
+        a, b = np.asarray(cur[i]), np.asarray(cur[(i + 1) % len(cur)])
+        cur.insert(i + 1, tuple((a + b) / 2))
+        page._vx_hl = (kind, oid, i + 1)
+        on_apply(cur)
+
+    def remove():
+        cur = read()
+        if cur is None:
+            return
+        if len(cur) <= 3:
+            page.app.status("至少要留 3 個點", "warn")
+            return
+        i = min(state["cur"], len(cur) - 1)
+        del cur[i]
+        page._vx_hl = None
+        on_apply(cur)
+    r = WrapRow(host, bg=T.CARD, padx=4)
+    r.pack(fill="x", pady=(2, 0))
+    r.add(ttk.Button(r, text="＋ 在後面加一點", style=f"{KEY}.Small.TButton", command=insert))
+    r.add(ttk.Button(r, text="－ 刪這一點", style=f"{KEY}.Small.TButton", command=remove))
+    return {"rows": rows, "apply": apply, "insert": insert, "remove": remove, "focus": focus}
+
+
+def rect_editor(page, host, get_pts, on_apply):
+    """矩形：中心 x, y、寬、高、角度（°，逆時針）→ 打數字改。"""
+    cx, cy, w, h, ang = rect_params(get_pts())
+    tk.Label(host, text="矩形", bg=T.CARD, fg=T.TEXT, font=T.font(9, "bold"), anchor="w").pack(fill="x", pady=(6, 0))
+    fm = page._form(host)
+    vs = {}
+    hold = {}
+    for k, lab, val, unit in (("cx", "中心 x", cx, "µm"), ("cy", "中心 y", cy, "µm"), ("w", "寬", w, "µm"),
+                              ("h", "高", h, "µm"), ("ang", "角度", ang, "°（逆時針）")):
+        txt = f"{val:.3f}" if k != "ang" else (f"{val:.3f}".rstrip("0").rstrip(".") or "0")
+        vs[k] = page._field(fm, lab, txt, 11, lambda: hold["apply"](), unit)
+
+    def apply(_e=None):
+        try:
+            v = {k: float(str(x.get()).replace(",", "").strip()) for k, x in vs.items()}
+        except ValueError:
+            page.app.status("矩形的數字看不懂", "warn")
+            return False
+        if v["w"] <= 0 or v["h"] <= 0:
+            page.app.status("寬、高要大於 0", "warn")
+            return False
+        now = get_pts()
+        if now is None or len(now) != 4:
+            return False
+        if np.allclose(np.array(rect_params(now)), [v["cx"], v["cy"], v["w"], v["h"], v["ang"]], atol=5e-4):
+            return False
+        new = geom.rect(v["cx"], v["cy"], v["w"], v["h"], v["ang"])
+        on_apply([tuple(map(float, q)) for q in new])
+        return True
+    hold["apply"] = apply
+    return {"vars": vs, "apply": apply}
+
+
+# ---------------------------------------------------------------------------- 問要放哪一層
+def layer_choices(page, electrode_first=False):
+    """[(標籤, [layer, datatype, name])]（電極層先列，給 contact 用）。"""
+    ents = list(page.layers.entries)
+    if electrode_first:
+        ents.sort(key=lambda e: (e.get("role") != "electrode", int(e["layer"]), int(e["datatype"])))
+    return [(page.layers.label(e), [int(e["layer"]), int(e["datatype"]), e.get("name", "")]) for e in ents]
+
+
+class LayerAskDialog(tk.Toplevel):
+    """新增完才問：「這個矩形要放在哪一層？」選好按「✓ 放這一層」；「取消（不要新增）」= 把剛剛加的拿掉（復原）。"""
+
+    def __init__(self, page, objs, what="新增的東西", electrode_first=False):
+        super().__init__(page.app.root)
+        self.pg, self.objs = page, list(objs)
+        self.title("放在哪一層？")
+        self.configure(bg=T.CARD, padx=12, pady=10)
+        self.transient(page.app.root)
+        fit_window(self, T.px(380), T.px(380), T.px_min(300), T.px_min(260))
+        self.minsize(T.px_min(300), T.px_min(260))
+        a = T.accent(KEY)
+        bot = tk.Frame(self, bg=T.CARD)
+        bot.pack(side="bottom", fill="x", pady=(8, 0))
+        br = WrapRow(bot, bg=T.CARD, padx=4)
+        br.pack(side="right")
+        self.ok_btn = br.add(ttk.Button(br, text="✓ 放這一層", style=f"{KEY}.Accent.TButton", command=self.ok))
+        br.add(ttk.Button(br, text="取消（不要新增）", style=f"{KEY}.Ghost.TButton", command=self.cancel))
+        self.remember = tk.BooleanVar(value=False)
+        ttk.Checkbutton(bot, text="之後新增都用這一層", variable=self.remember,
+                        style=f"{KEY}.TCheckbutton").pack(side="left")
+        fit_label(tk.Label(self, text=f"這個{what}要放在哪一層？", bg=T.CARD, fg=a["text"], font=T.font(11, "bold"),
+                           anchor="w", justify="left"), 6).pack(fill="x")
+        fit_label(tk.Label(self, text="（工具列的「新增到」先選好圖層，以後就不會問）", bg=T.CARD, fg=T.FAINT, font=T.font(8),
+                           anchor="w", justify="left"), 6).pack(fill="x")
+        self.choices = layer_choices(page, electrode_first)
+        cur = self._current_layer()
+        tf = tk.Frame(self, bg=T.CARD)
+        tf.pack(fill="both", expand=True, pady=(6, 0))
+        self.tree = ttk.Treeview(tf, columns=("ly",), show="tree", selectmode="browse", style=f"{KEY}.Treeview")
+        sb = ttk.Scrollbar(tf, orient="vertical", command=self.tree.yview)
+        self.tree.configure(yscrollcommand=sb.set)
+        sb.pack(side="right", fill="y")
+        self.tree.pack(side="left", fill="both", expand=True)
+        for k, (lab, ly) in enumerate(self.choices):
+            e = page.layers.find(ly[0], ly[1]) or {}
+            tag = f"c{k}"
+            self.tree.insert("", "end", iid=str(k), text=lab, tags=(tag,))
+            self.tree.tag_configure(tag, foreground=e.get("color", T.TEXT))
+        pick = next((k for k, (_, ly) in enumerate(self.choices) if cur and ly[:2] == list(cur[:2])), 0)
+        if self.choices:
+            self.tree.selection_set(str(pick))
+            self.tree.see(str(pick))
+        self.tree.bind("<Double-1>", lambda e: self.ok())
+        self.bind("<Return>", lambda e: self.ok())
+        self.bind("<Escape>", lambda e: self.cancel())
+        self.protocol("WM_DELETE_WINDOW", self.close_keep)
+        self.after(60, lambda: self.winfo_exists() and self.tree.focus_set())
+
+    def _current_layer(self):
+        for k, oid in self.objs:
+            o = self.pg.array(oid) if k == "array" else next((g for g in self.pg.d["free"] if g["id"] == oid), None)
+            if o is not None:
+                return o.get("layer")
+        return None
+
+    def chosen(self):
+        sel = self.tree.selection()
+        if not sel:
+            return None
+        return self.choices[int(sel[0])][1]
+
+    def pick(self, key):
+        """程式用（自我測試）：選 (layer, datatype)。"""
+        k = next((i for i, (_, ly) in enumerate(self.choices) if ly[:2] == [int(key[0]), int(key[1])]), None)
+        if k is not None:
+            self.tree.selection_set(str(k))
+        return k is not None
+
+    def ok(self):
+        ly = self.chosen()
+        if ly is None:
+            return False
+        self.pg.set_objs_layer(self.objs, ly)
+        if self.remember.get():
+            self.pg.set_new_layer(ly)
+        self.pg.app.status(f"放在 {ly[0]}/{ly[1]} {ly[2]}".strip(), "ok")
+        self.destroy()
+        return True
+
+    def cancel(self):
+        """不要剛剛加的：復原（剛剛加的時候記的那一步）。"""
+        self.destroy()
+        self.pg.undo()
+        self.pg.app.status("沒有新增（已經拿掉）", "info")
+
+    def close_keep(self):
+        self.destroy()
+        self.pg.app.status("先放在預設的那一層（右邊可以改）", "info")
+
+
+# ---------------------------------------------------------------------------- 打座標加形狀
+class ShapeDialog(tk.Toplevel):
+    """⌨ 打座標加形狀：矩形（兩個角 / 中心、寬高、角度）或多邊形（貼上座標）；放哪一層（一定要選）；預覽；加上去。"""
+
+    KINDS = (("corners", "矩形：兩個角"), ("center", "矩形：中心、寬高、角度"), ("poly", "多邊形：貼上座標"))
+
+    def __init__(self, page):
+        super().__init__(page.app.root)
+        self.pg = page
+        self.title("打座標加形狀")
+        self.configure(bg=T.CARD, padx=12, pady=10)
+        self.transient(page.app.root)
+        fit_window(self, T.px(440), T.px(520), T.px_min(320), T.px_min(300))
+        self.minsize(T.px_min(320), T.px_min(300))
+        a = T.accent(KEY)
+        bot = tk.Frame(self, bg=T.CARD)
+        bot.pack(side="bottom", fill="x", pady=(8, 0))
+        br = WrapRow(bot, bg=T.CARD, padx=4)
+        br.pack(side="right")
+        self.ok_btn = br.add(ttk.Button(br, text="✓ 加上去", style=f"{KEY}.Accent.TButton", command=self.add))
+        br.add(ttk.Button(br, text="關閉", style=f"{KEY}.Ghost.TButton", command=self.close))
+        sf = ScrollFrame(self, bg=T.CARD)
+        sf.pack(fill="both", expand=True)
+        body = sf.body
+        tk.Label(body, text="⌨ 打座標加形狀", bg=T.CARD, fg=a["text"], font=T.font(11, "bold"), anchor="w").pack(fill="x")
+        st = page.st.get("shape_dlg") or {}
+        self.kind = tk.StringVar(value=st.get("kind", "corners"))
+        for k, t in self.KINDS:
+            ttk.Radiobutton(body, text=t, value=k, variable=self.kind, style=f"{KEY}.TRadiobutton",
+                            command=self._kind_changed).pack(anchor="w")
+        lr = tk.Frame(body, bg=T.CARD)
+        lr.pack(fill="x", pady=(6, 2))
+        tk.Label(lr, text="放在", bg=T.CARD, fg=T.TEXT, font=T.font(10)).pack(side="left")
+        self.choices = layer_choices(page)
+        cur = page.new_layer() or page._electrode_layer()
+        self.layer_var = tk.StringVar(value=next((lab for lab, ly in self.choices if ly[:2] == list(cur[:2])),
+                                                 self.choices[0][0] if self.choices else ""))
+        self.layer_cb = ttk.Combobox(lr, textvariable=self.layer_var, values=[c[0] for c in self.choices],
+                                     state="readonly", width=16)
+        self.layer_cb.pack(side="left", fill="x", expand=True, padx=(6, 0))
+        self.layer_cb.bind("<<ComboboxSelected>>", lambda e: self.update_preview())
+        self.vars = {}
+        self.forms = {}
+        f1 = tk.Frame(body, bg=T.CARD)
+        for r, (k, lab) in enumerate((("x0", "角 1　x"), ("y0", "角 1　y"), ("x1", "角 2　x"), ("y1", "角 2　y"))):
+            self._row(f1, r, k, lab, st.get(k, ""))
+        f2 = tk.Frame(body, bg=T.CARD)
+        for r, (k, lab) in enumerate((("cx", "中心 x"), ("cy", "中心 y"), ("w", "寬"), ("h", "高"), ("ang", "角度 °"))):
+            self._row(f2, r, k, lab, st.get(k, "0" if k == "ang" else ""))
+        f3 = tk.Frame(body, bg=T.CARD)
+        fit_label(tk.Label(f3, text="一行一個點：x, y（µm；Tab、空白、分號分開都可以，可以從 Excel 複製兩欄貼上；有標題列沒關係）",
+                           bg=T.CARD, fg=T.MUTED, font=T.font(8), anchor="w", justify="left"), 6).pack(fill="x")
+        self.text = tk.Text(f3, height=7, width=30, font=(T.MONO_FAMILY, 9), wrap="none", relief="solid", bd=1)
+        self.text.pack(fill="both", expand=True, pady=(2, 0))
+        self.text.insert("1.0", st.get("poly", ""))
+        self.text.bind("<<Modified>>", self._text_changed)
+        self.forms = {"corners": f1, "center": f2, "poly": f3}
+        self.info = fit_label(tk.Label(body, text="", bg=T.CARD, fg=T.TEXT, font=T.font(9), anchor="w",
+                                       justify="left"), 6)
+        self.info.pack(side="bottom", fill="x", pady=(6, 0))
+        for v in self.vars.values():
+            v.trace_add("write", lambda *x: self.update_preview())
+        self.bind("<Escape>", lambda e: self.close())
+        self.protocol("WM_DELETE_WINDOW", self.close)
+        self._kind_changed()
+
+    def _row(self, f, r, k, lab, val):
+        tk.Label(f, text=lab, bg=T.CARD, fg=T.TEXT, font=T.font(10)).grid(row=r, column=0, sticky="w", pady=1)
+        self.vars[k] = tk.StringVar(value=str(val))
+        ttk.Entry(f, textvariable=self.vars[k], width=12).grid(row=r, column=1, sticky="we", padx=(8, 4))
+        tk.Label(f, text="µm" if k != "ang" else "°（逆時針）", bg=T.CARD, fg=T.MUTED, font=T.font(9)).grid(
+            row=r, column=2, sticky="w")
+        f.columnconfigure(1, weight=1)
+
+    def _text_changed(self, _e=None):
+        try:
+            self.text.edit_modified(False)
+        except tk.TclError:
+            return
+        self.update_preview()
+
+    def _kind_changed(self):
+        for k, f in self.forms.items():
+            if k == self.kind.get():
+                f.pack(fill="both" if k == "poly" else "x", expand=k == "poly", pady=(4, 0), before=self.info)
+            else:
+                f.pack_forget()
+        self.update_preview()
+
+    def _num(self, k):
+        try:
+            return float(str(self.vars[k].get()).replace(",", "").strip())
+        except ValueError:
+            return None
+
+    def points(self):
+        k = self.kind.get()
+        if k == "corners":
+            v = [self._num(x) for x in ("x0", "y0", "x1", "y1")]
+            if None in v or abs(v[0] - v[2]) < 1e-9 or abs(v[1] - v[3]) < 1e-9:
+                return None
+            return rect_from_corners(v[:2], v[2:])
+        if k == "center":
+            v = [self._num(x) for x in ("cx", "cy", "w", "h", "ang")]
+            if None in v or v[2] <= 0 or v[3] <= 0:
+                return None
+            return geom.rect(*v)
+        pts = parse_coords(self.text.get("1.0", "end"))
+        if len(pts) < 3 or abs(geom.area(np.asarray(pts, float))) < 1e-9:
+            return None
+        return np.asarray(pts, float)
+
+    def layer(self):
+        i = self.layer_cb.current()
+        return self.choices[i][1] if 0 <= i < len(self.choices) else None
+
+    def update_preview(self):
+        pts = self.points()
+        ly = self.layer()
+        if pts is None or ly is None:
+            self.info.configure(text="還沒填好：矩形要兩個不同的角（或寬、高 > 0）；多邊形至少 3 點、面積不是 0", fg=T.WARNING)
+            self.ok_btn.state(["disabled"])
+            self.pg._shape_ghost = None
+        else:
+            b = geom.bbox(pts)
+            self.info.configure(text=f"{len(pts)} 個點，範圍 {b[2] - b[0]:,.3f} × {b[3] - b[1]:,.3f} µm，"
+                                     f"面積 {abs(geom.area(pts)):,.3f} µm²；放在 {ly[0]}/{ly[1]} {ly[2]}\n"
+                                     "畫布上紫色虛線是要加的形狀；按「✓ 加上去」", fg=T.TEXT)
+            self.ok_btn.state(["!disabled"])
+            self.pg._shape_ghost = pts
+        self.pg.canvas.redraw_soon(15)
+        return pts
+
+    def add(self):
+        pts = self.points()
+        ly = self.layer()
+        if pts is None or ly is None:
+            return None
+        st = {k: v.get() for k, v in self.vars.items()}
+        st["kind"] = self.kind.get()
+        st["poly"] = self.text.get("1.0", "end").strip()
+        self.pg.st["shape_dlg"] = st
+        g = self.pg.add_shape(pts, kind="rect" if self.kind.get() != "poly" else "poly", layer=ly, ask=False,
+                              what="形狀")
+        self.pg.app.status(f"加了一個{'矩形' if self.kind.get() != 'poly' else '多邊形'}（{ly[0]}/{ly[1]}）：右邊可以改每個點；"
+                           "這個視窗可以繼續加", "ok")
+        return g
+
+    def close(self):
+        self.pg._shape_ghost = None
+        self.pg.canvas.redraw_soon()
+        self.destroy()

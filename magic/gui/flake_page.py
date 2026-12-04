@@ -29,6 +29,7 @@ from . import filehints as FH
 from . import theme as T
 from .flake_canvas import LayoutCanvas, lighten
 from .flake_select import GroupSelect, RotateDialog
+from . import flake_shapes as FS
 from .help_cards import help_button
 from .widgets import Chip, Paned, ScrollFrame, WrapRow, card, fit_label, section_title
 
@@ -112,6 +113,10 @@ class FlakePage:
         self.route_params = dict(R.DEFAULTS, **(self.st.get("route") or {}))
         self.show = {"photo": True, "template": True, "flake": True, "electrode": True, "fill": True, "tips": True}
         self.gs = GroupSelect(self)   # v0.36：框選、整組移動、移到座標、照片微調 / 旋轉（flake_select.py）
+        self.rect = FS.RectTool(self)  # v0.37：畫矩形（flake_shapes.py）
+        self._vx_hl = None            # 右邊點的表格正在改的那一點：(種類, id, 第幾點)
+        self._shape_ghost = None      # 打座標加形狀的預覽
+        self._shape_dlg = None
         self.step = 0
         self.dirty = False
         self._route_job = None
@@ -526,7 +531,7 @@ class FlakePage:
         self._hint(f, "勾著：長度 = 到 flake 邊緣 + 超出量；不勾 = 用上面的長。")
         r = WrapRow(f, bg=T.CARD, padx=4)
         r.pack(fill="x")
-        r.add(ttk.Button(r, text="＋ contact 陣列", style=f"{KEY}.Ghost.TButton", command=self.add_array))
+        r.add(ttk.Button(r, text="＋ contact 陣列", style=f"{KEY}.Ghost.TButton", command=lambda: self.add_array(ask=True)))
         r.add(ttk.Button(r, text="▦ 樣板…", style=f"{KEY}.Ghost.TButton", command=self.open_templates))
         r.add(ttk.Button(r, text="✏ 自己畫電極", style=f"{KEY}.Small.TButton", command=lambda: self.start_mode("poly", "free")))
         self._hint(f, "選了 contact 陣列以後，右邊可以打數字（數量、寬、間距、長、角度、中心）；"
@@ -647,6 +652,20 @@ class FlakePage:
                compact="⟲")
         tb.add(ttk.Button(tb, text="⊞ 複製成陣列…", style=f"{KEY}.Small.TButton", command=lambda: self.gs.start_array()),
                compact="⊞")
+        # v0.37：畫矩形 / 多邊形、打座標加形狀；新增到哪一層（沒選 = 新增完再問）
+        tb.add(ttk.Button(tb, text="▭ 矩形", style=f"{KEY}.Small.TButton", command=lambda: self.start_mode("rect")),
+               compact="▭")
+        tb.add(ttk.Button(tb, text="⬠ 多邊形", style=f"{KEY}.Small.TButton",
+                          command=lambda: self.start_mode("poly", "free")), compact="⬠")
+        tb.add(ttk.Button(tb, text="⌨ 打座標…", style=f"{KEY}.Small.TButton", command=self.open_shape_dialog),
+               compact="⌨")
+        nl = tk.Frame(tb, bg=T.SUBTLE)
+        tk.Label(nl, text="新增到", bg=T.SUBTLE, fg=T.TEXT, font=T.font(9)).pack(side="left")
+        self.new_layer_var = tk.StringVar(value=FS.ASK)
+        self.new_layer_cb = ttk.Combobox(nl, textvariable=self.new_layer_var, state="readonly", width=14)
+        self.new_layer_cb.pack(side="left", padx=(4, 0))
+        self.new_layer_cb.bind("<<ComboboxSelected>>", lambda e: self._new_layer_picked())
+        tb.add(nl)
         self.vis_vars = {}
         for k, t in (("photo", "照片"), ("template", "範本"), ("flake", "flake"), ("electrode", "電極"), ("fill", "填色")):
             v = tk.BooleanVar(value=self.show[k])
@@ -1612,9 +1631,11 @@ class FlakePage:
         self.poly_pts = []
         self.snapshot()
         if target == "free":
-            ly = self._electrode_layer()
-            self.d["free"].append({"id": E.new_id("e"), "layer": ly, "pts": geom.snap(pts).tolist()})
+            ly = self.new_layer() or self._electrode_layer()
+            self.d["free"].append({"id": E.new_id("e"), "layer": ly, "pts": geom.snap(pts).tolist(), "kind": "poly"})
             self.sel = ("free", self.d["free"][-1]["id"])
+            if self.new_layer() is None:          # v0.37：沒有先選圖層 → 加好再問要放哪一層
+                self.app.root.after_idle(lambda gid=self.sel[1]: self.ask_layer([("free", gid)], "多邊形"))
         else:
             f = self.add_flake(pts)
             if f:
@@ -1816,6 +1837,7 @@ class FlakePage:
         keep = [i for i in keep if t.exists(i)]
         if keep and set(t.selection()) != set(keep):
             t.selection_set(keep)
+        self._fill_new_layer_cb()
 
     def _layer_filter_changed(self):
         lab = getattr(self, "layer_filter_lab", None)
@@ -1894,12 +1916,12 @@ class FlakePage:
     def _save_new_array(self):
         self.st["new_array"] = self.new_array_params()
 
-    def add_array(self, **kw):
+    def add_array(self, ask=False, **kw):
         cx, cy = self._flake_center()
         na = self.new_array_params()
         self._save_new_array()
         p = dict(n=na["n"], w=na["w"], s=na["s"], L=na["L"], angle=na["angle"], cx=round(cx, 3), cy=round(cy, 3),
-                 layer=self._electrode_layer())
+                 layer=self.new_layer() or self._electrode_layer())
         trim = kw.pop("trim", na["trim"])
         p.update(kw)
         self.snapshot()
@@ -1912,15 +1934,17 @@ class FlakePage:
         self.multi = []
         self.fill_props()
         self.changed()
+        if ask and self.new_layer() is None:      # v0.37：沒有先選圖層 → 加好再問
+            self.ask_layer([("array", a["id"])], "contact 陣列", electrode_first=True)
         return a
 
     def open_templates(self):
         from .flake_dialogs import TemplateDialog
         return TemplateDialog(self)
 
-    def place_template(self, kind, custom=None, **p):
+    def place_template(self, kind, custom=None, ask=False, **p):
         cx, cy = self._flake_center()
-        ly = self._electrode_layer()
+        ly = self.new_layer() or self._electrode_layer()
         if custom is not None:
             arrs = E.from_template(custom, round(cx, 3), round(cy, 3), 0.0, ly)
         else:
@@ -1935,7 +1959,83 @@ class FlakePage:
         self.sel = ("array", arrs[0]["id"]) if arrs else None
         self.fill_props()
         self.changed()
+        if ask and arrs and self.new_layer() is None:
+            self.ask_layer([("array", a["id"]) for a in arrs], "樣板（contact）", electrode_first=True)
         return arrs
+
+    # ---- v0.37：新增到哪一層、矩形 / 多邊形、打座標
+    def new_layer(self):
+        """工具列「新增到」選的圖層 [layer, datatype, name]；沒選（新增完再問）= None。"""
+        k = self.st.get("new_layer")
+        if not k:
+            return None
+        e = self.layers.find(int(k[0]), int(k[1]))
+        return [int(e["layer"]), int(e["datatype"]), e.get("name", "")] if e else None
+
+    def set_new_layer(self, ly):
+        """ly = [layer, datatype, …] 或 None（新增完再問）。"""
+        self.st["new_layer"] = [int(ly[0]), int(ly[1])] if ly else None
+        self._fill_new_layer_cb()
+
+    def _fill_new_layer_cb(self):
+        cb = getattr(self, "new_layer_cb", None)
+        if cb is None:
+            return
+        ch = FS.layer_choices(self)
+        vals = [FS.ASK] + [c[0] for c in ch]
+        if tuple(cb.cget("values") or ()) != tuple(vals):
+            cb.configure(values=vals)
+        cur = self.new_layer()
+        txt = next((lab for lab, ly in ch if cur and ly[:2] == cur[:2]), FS.ASK)
+        if self.new_layer_var.get() != txt:
+            self.new_layer_var.set(txt)
+
+    def _new_layer_picked(self):
+        i = self.new_layer_cb.current()
+        ch = FS.layer_choices(self)
+        self.set_new_layer(ch[i - 1][1] if i >= 1 and i - 1 < len(ch) else None)
+        ly = self.new_layer()
+        self.app.status(f"新增的矩形、多邊形、contact 放在 {ly[0]}/{ly[1]} {ly[2]}".strip() if ly else
+                        "新增完再問要放哪一層", "info")
+
+    def ask_layer(self, objs, what="新增的東西", electrode_first=False):
+        """新增完問要放哪一層（工具列「新增到」沒選時）。"""
+        return FS.LayerAskDialog(self, objs, what, electrode_first)
+
+    def set_objs_layer(self, objs, ly):
+        """把剛剛加的東西放到 ly（和加的時候算同一步：不另外記復原）。"""
+        ly = [int(ly[0]), int(ly[1]), ly[2] if len(ly) > 2 else ""]
+        for k, oid in objs:
+            o = self.array(oid) if k == "array" else next((g for g in self.d["free"] if g["id"] == oid), None)
+            if o is not None:
+                o["layer"] = list(ly)
+        if self.undo_stack is not None:
+            self.redo_stack.clear()
+        self.changed()
+        self.fill_props()
+
+    def add_shape(self, pts, kind="poly", layer=None, ask=True, what="形狀"):
+        """加一個自己畫的形狀（矩形 / 多邊形，存在 free）：放在 layer → 工具列「新增到」→ 都沒有就先放電極層、加好再問。"""
+        ly = layer or self.new_layer()
+        self.snapshot()
+        g = {"id": E.new_id("e"), "layer": list(ly or self._electrode_layer()), "pts": geom.snap(np.asarray(pts, float)).tolist(),
+             "kind": kind}
+        self.d["free"].append(g)
+        self.sel, self.multi = ("free", g["id"]), []
+        self.gs.items = []
+        self.fill_props()
+        self.changed()
+        if ly is None and ask:
+            self.ask_layer([("free", g["id"])], what)
+        return g
+
+    def open_shape_dialog(self):
+        d = self._shape_dlg
+        if d is not None and d.winfo_exists():
+            d.lift()
+            return d
+        self._shape_dlg = FS.ShapeDialog(self)
+        return self._shape_dlg
 
     def custom_templates(self):
         lst = self.app.state.get("electrode_templates")
@@ -2337,6 +2437,7 @@ class FlakePage:
         m0 = self.mode
         if m0 in ("movebase", "movetarget", "rotpivot") and self.gs.dlg is not None:
             self.gs.close_dialog(keep_mode=True)
+        self.rect.reset()
         self._map_pairs = []
         self._map_drag = None
         self.mode = "select"
@@ -2357,6 +2458,7 @@ class FlakePage:
         txt = {
             "select": "選取：點物件 / 範本形狀 / 照片選它，拖曳移動；空白處拖框 = 框選（左→右整個在框裡、右→左碰到就選，"
                       "Shift 加選）；右鍵 = 移到座標；Delete 刪除",
+            "rect": "矩形：在畫布上拖一個框（或點兩個角）；Shift = 正方形；會吸附到頂點；畫完可以接著畫，Esc 結束",
             "movebase": "移到座標：點基準點（左鍵；會吸附到頂點 / 中心）、右鍵 = 用選取的中心；Esc 取消",
             "movetarget": "移到座標：在小視窗打目標座標，或在畫布上點目標（會吸附）；Esc 取消",
             "rotpivot": "旋轉：在小視窗打角度（0.1°）；在畫布上點 = 改旋轉的原點（會吸附到頂點 / 照片的角）；Esc 取消",
@@ -2387,6 +2489,9 @@ class FlakePage:
     # ================================================================== 畫布：滑鼠
     def _click(self, e, x, y):
         m = self.mode
+        if m == "rect":                           # v0.37 畫矩形
+            self.rect.press(e, x, y)
+            return
         if m == "movebase":                       # v0.36 移到座標：基準點
             self.gs.pick_base(x, y)
             return
@@ -2501,6 +2606,9 @@ class FlakePage:
         self.canvas.redraw_soon()
 
     def _drag(self, e, x, y):
+        if self.mode == "rect":
+            self.rect.drag(e, x, y)
+            return
         if self.mode == "mapmove":
             from .flake_raman_ui import on_drag
             on_drag(self, x, y)
@@ -2531,6 +2639,9 @@ class FlakePage:
             self._fill_array_fields()
 
     def _release(self, e, x, y):
+        if self.mode == "rect":
+            self.rect.release(e, x, y)
+            return
         if self.mode == "mapmove":
             from .flake_raman_ui import on_release
             on_release(self, x, y)
@@ -2632,6 +2743,9 @@ class FlakePage:
         return True
 
     def _motion(self, e, x, y):
+        if self.mode == "rect":
+            self.rect.motion(e, x, y)
+            return
         if self.mode in ("poly", "measure", "scalebar") and (self.poly_pts or self.measure):
             self._rubber = (x, y)
             self.canvas.redraw_soon(20)
@@ -3029,6 +3143,18 @@ class FlakePage:
                 d = math.hypot(pts[1][0] - pts[0][0], pts[1][1] - pts[0][1])
                 cv.text((pts[0][0] + pts[1][0]) / 2, (pts[0][1] + pts[1][1]) / 2, f"{d:.3f} µm", "#0369a1", 9)
         self.gs.draw(cv)                          # v0.36：框選的一組、框、移到座標 / 旋轉照片的預覽
+        if self.mode == "rect":                   # v0.37：畫到一半的矩形
+            self.rect.draw(cv)
+        sd = self._shape_dlg
+        if self._shape_ghost is not None and sd is not None and sd.winfo_exists():
+            cv.poly(self._shape_ghost, outline="#7c3aed", width=2, dash=(5, 3))
+        hl = self._vx_hl                          # 右邊點的表格正在改的那一點
+        if hl and self.sel and self.sel[0] == hl[0] and self.sel[1] == hl[1]:
+            o = self.flake(hl[1]) if hl[0] == "flake" else next((g for g in self.d["free"] if g["id"] == hl[1]), None)
+            if o is not None and 0 <= hl[2] < len(o["pts"]):
+                q = o["pts"][hl[2]]
+                cv.handle(q[0], q[1], r=7, fill="#7c3aed", outline="#ffffff", shape="circle")
+                cv.text(q[0], q[1], f"  #{hl[2] + 1}", "#5b21b6", 9, anchor="w")
 
     # ================================================================== 視角
     def zoom_all(self):
@@ -3426,6 +3552,21 @@ class FlakePage:
         rb.add(ttk.Button(rb, text="刪除", style=f"{KEY}.Small.TButton", command=self.delete_selected))
         rb.add(ttk.Button(rb, text="加入 flake 資料庫", style=f"{KEY}.Small.TButton", command=lambda: self.add_to_library(f)))
         self._hint(host, "拖曳整個 flake 移動、拖白色方塊改頂點。")
+        fid = f["id"]
+
+        def cur_pts():
+            o = self.flake(fid)
+            return None if o is None else o["pts"]
+
+        def set_pts(new):
+            o = self.flake(fid)
+            if o is None:
+                return
+            self.snapshot()
+            o["pts"] = geom.snap(np.asarray(new, float)).tolist()
+            self.changed()
+            self.app.root.after_idle(self.fill_props)
+        self._vx_ed = FS.vertex_editor(self, host, cur_pts, set_pts, kind="flake", oid=fid)   # v0.37：每個點的座標
 
     def simplify_flake(self, f):
         self.snapshot()
@@ -3506,21 +3647,60 @@ class FlakePage:
         g = next((g for g in self.d["free"] if g["id"] == gid), None)
         if g is None:
             return
-        tk.Label(host, text="自己畫的電極", bg=T.CARD, fg=self.a["text"], font=T.font(10, "bold"), anchor="w").pack(fill="x")
-        els = self.layers.electrode_layers()
-        names = [self.layers.label(e) for e in els]
-        lv = tk.StringVar(value=self.layers.label(self.layers.find(g["layer"][0], g["layer"][1]) or els[0]) if els else "")
+        rect = g.get("kind") == "rect" or (g.get("kind") is None and FS.is_rect(g["pts"]))
+        tk.Label(host, text=("矩形" if rect else "多邊形") + "（自己畫的）", bg=T.CARD, fg=self.a["text"],
+                 font=T.font(10, "bold"), anchor="w").pack(fill="x")
+        # v0.37：可以放在任何一層（電極層先列）
+        ch = FS.layer_choices(self, electrode_first=True)
+        names = [c[0] for c in ch]
+        cur = next((lab for lab, ly in ch if ly[:2] == [int(g["layer"][0]), int(g["layer"][1])]),
+                   f"{g['layer'][0]}/{g['layer'][1]}")
+        lv = tk.StringVar(value=cur)
         self._keep = [lv]
-        cb = ttk.Combobox(host, textvariable=lv, values=names, state="readonly")
-        cb.pack(fill="x")
+        lr = tk.Frame(host, bg=T.CARD)
+        lr.pack(fill="x")
+        tk.Label(lr, text="圖層", bg=T.CARD, fg=T.TEXT, font=T.font(9)).pack(side="left", padx=(0, 6))
+        cb = ttk.Combobox(lr, textvariable=lv, values=names, state="readonly")
+        cb.pack(side="left", fill="x", expand=True)
 
         def set_layer(e=None):
+            i = cb.current()
+            if i < 0:
+                return
             self.snapshot()
-            el = els[cb.current()]
-            g["layer"] = [el["layer"], el["datatype"], el.get("name", "")]
+            g["layer"] = list(ch[i][1])
             self.changed()
         cb.bind("<<ComboboxSelected>>", set_layer)
-        ttk.Button(host, text="刪除", style=f"{KEY}.Small.TButton", command=self.delete_selected).pack(anchor="w", pady=4)
+        b = geom.bbox(g["pts"])
+        tk.Label(host, text=f"{len(g['pts'])} 點　範圍 {b[2] - b[0]:,.3f} × {b[3] - b[1]:,.3f} µm　"
+                            f"面積 {abs(geom.area(g['pts'])):,.3f} µm²", bg=T.CARD, fg=T.MUTED, font=T.font(8),
+                 anchor="w").pack(fill="x", pady=(2, 0))
+
+        def cur_pts():
+            o = next((x for x in self.d["free"] if x["id"] == gid), None)
+            return None if o is None else o["pts"]
+
+        def set_pts(new, keep_rect=False):
+            o = next((x for x in self.d["free"] if x["id"] == gid), None)
+            if o is None:
+                return
+            self.snapshot()
+            o["pts"] = geom.snap(np.asarray(new, float)).tolist()
+            if keep_rect or FS.is_rect(o["pts"]):
+                o["kind"] = "rect" if FS.is_rect(o["pts"]) else "poly"
+            else:
+                o["kind"] = "poly"
+            self.changed()
+            self.app.root.after_idle(self.fill_props)      # 不要在輸入框自己的事件裡把它刪掉
+        if rect and len(g["pts"]) == 4:
+            self._rect_ed = FS.rect_editor(self, host, cur_pts, lambda new: set_pts(new, True))
+        self._vx_ed = FS.vertex_editor(self, host, cur_pts, set_pts, kind="free", oid=gid)
+        rb = WrapRow(host, bg=T.CARD, padx=4)
+        rb.pack(fill="x", pady=(6, 0))
+        rb.add(ttk.Button(rb, text="刪除", style=f"{KEY}.Small.TButton", command=self.delete_selected))
+        rb.add(ttk.Button(rb, text="⟲ 旋轉…", style=f"{KEY}.Small.TButton", command=lambda: self.gs.start_rotate()))
+        rb.add(ttk.Button(rb, text="⊞ 複製成陣列…", style=f"{KEY}.Small.TButton", command=lambda: self.gs.start_array()))
+        self._hint(host, "每個點的 x, y 都可以打數字（Enter 套用）；在畫布上也可以拖白色方塊。")
 
     # ================================================================== 全部更新
     def _map_provider(self):
