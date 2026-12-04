@@ -585,10 +585,8 @@ def fit_label(label, pad=2):
             label.after(2000, lambda: setattr(label, "_fit_n", 0) if label.winfo_exists() else None)
 
     label.bind("<Configure>", on, add="+")
-    # 沒顯示的時候改了字（例如收起來的區塊的摘要）、之後再顯示但大小沒變（不會有 <Configure>）：顯示時再檢查一次
-    label.bind("<Map>", lambda e: label.after(15, lambda: check(label.winfo_width()) if label.winfo_exists() else None),
-               add="+")
     label._fit_label = True
+    label._fit_check = lambda: check(label.winfo_width())      # 給需要的地方自己再檢查一次（例如顯示出來時）
     # 之後換了比較長的文字、但欄位寬度沒變（不會有 <Configure>）：改完文字再檢查一次
     orig = label.configure
 

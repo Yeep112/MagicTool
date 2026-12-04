@@ -256,6 +256,8 @@ class EtchFormMixin:
         tl.pack(side="left")
         summ = fit_label(tk.Label(f, text="", bg=T.SUBTLE, fg=T.MUTED, font=T.font(9), anchor="w", justify="left"))
         summ.pack(side="left", fill="x", expand=True, padx=(8, 0))
+        # 摘要是在別一段（看不到）的時候改的：切回來時大小沒變不會重新換行 → 顯示出來時再檢查一次
+        summ.bind("<Map>", lambda e, s=summ: s.after(15, lambda: s._fit_check() if s.winfo_exists() else None), add="+")
         for w in (f, arrow, tl, summ):
             w.bind("<Button-1>", lambda e, n=name: self.toggle_fold(n))
         f.arrow, f.title, f.summary = arrow, tl, summ
