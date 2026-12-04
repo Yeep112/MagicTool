@@ -16,6 +16,9 @@ render_file、batch_default、batch_info、thumb_png。
 v0.34：整批清單可以篩選（空白分開 = 都要有）、全選 / 全不選；總表可以照數值、檔名排序、依樣品編號 / 日期分組；
 也存數值總表（CSV：batch_values = AFM 厚度、量測頁結果卡片的數值）；做好的網頁簡報「➕ 加進樣品的網頁簡報」
 （fab.html_deck.merge_decks：接在樣品頁做的那份後面，存成新的檔）。
+v0.35：篩選可以存成常用的（☆ 存成常用，每一頁分開記）；數值總表只要哪幾欄（關鍵字）、趨勢圖（網頁簡報多一頁、也存 PNG）；
+「↻ 重做總表」用新的設定重做總表（不用重存每張圖）；整批做的網頁簡報記在 app.state["batch_decks"]（樣品頁做簡報時可以附上）；
+provider 可以有 build_extra(dialog, parent, accent)（自己的控制項，例如 3D 比較圖每一格的視角）。
 改了任何一項，0.3 秒後重畫預覽（matplotlib 在主執行緒畫；小圖很快）。
 
 每一種頁面一個「provider」，說明有哪些選項、怎麼畫、怎麼存：
@@ -612,6 +615,8 @@ class PreviewSaveDialog(tk.Toplevel):
             for val, text in choices:
                 ttk.Radiobutton(b, text=text, value=val, variable=v, style=f"{self.key}.TRadiobutton",
                                 command=self.refresh_soon).pack(anchor="w")
+        if hasattr(provider, "build_extra"):
+            provider.build_extra(self, b, a)
         if provider.has_title:
             self._sec(b, "標題", a)
             ttk.Checkbutton(b, text="顯示標題", variable=self.show_title, style=f"{self.key}.TCheckbutton",
@@ -709,10 +714,16 @@ class PreviewSaveDialog(tk.Toplevel):
         fr.pack(fill="x", pady=(2, 0))
         tk.Label(fr, text="篩選", bg=T.CARD, fg=T.TEXT, font=T.font(9)).pack(side="left")
         self.filter_var = tk.StringVar(value="")
-        self.filter_entry = ttk.Entry(fr, textvariable=self.filter_var)
+        self.filter_entry = ttk.Combobox(fr, textvariable=self.filter_var, values=self.filter_presets())
         self.filter_entry.pack(side="left", fill="x", expand=True, padx=(6, 0))
+        self.filter_entry.bind("<<ComboboxSelected>>", lambda e: self._fill_list())
         self.filter_var.trace_add("write", lambda *x: self._filter_soon())
-        fit_label(tk.Label(b, text="例如 Forward、261014、901（空白分開 = 都要有）；清單只列符合的，並選好它們",
+        fpr = WrapRow(b, bg=T.CARD, padx=4)
+        fpr.pack(fill="x", pady=(2, 0))
+        self.preset_btn = fpr.add(ttk.Button(fpr, text="☆ 存成常用", style=f"{self.key}.Small.TButton",
+                                             command=self.toggle_preset))
+        fit_label(tk.Label(b, text="例如 height forward、261014、901（空白分開 = 都要有）；清單只列符合的，並選好它們。"
+                                   "常用的篩選在下拉裡，點一下就套用",
                            bg=T.CARD, fg=T.FAINT, font=T.font(8), anchor="w", justify="left", wraplength=T.px(280)),
                   6).pack(fill="x")
         lf = tk.Frame(b, bg=T.CARD)
@@ -758,7 +769,31 @@ class PreviewSaveDialog(tk.Toplevel):
                                               state="readonly", width=10))
         for cb in (self.sort_cb, self.group_cb):
             cb.bind("<<ComboboxSelected>>", lambda e: self._overview_pref())
-        fit_label(tk.Label(b, text="數值 = 總表上寫的那個（AFM 厚度、量測頁結果卡片的第一個）；樣品編號、日期從檔名讀",
+        fit_label(tk.Label(b, text="數值 = 總表上寫的那個（AFM 厚度、量測頁結果卡片的第一個；有選欄位就是選的第一個）；"
+                                   "樣品編號、日期從檔名讀",
+                           bg=T.CARD, fg=T.FAINT, font=T.font(8), anchor="w", justify="left", wraplength=T.px(280)),
+                  6).pack(fill="x")
+        cr = tk.Frame(b, bg=T.CARD)
+        cr.pack(fill="x", pady=(4, 0))
+        tk.Label(cr, text="欄位", bg=T.CARD, fg=T.TEXT, font=T.font(9)).pack(side="left")
+        self.cols_var = tk.StringVar(value=str(ov.get("cols", "") or ""))
+        self.cols_entry = ttk.Entry(cr, textvariable=self.cols_var)
+        self.cols_entry.pack(side="left", fill="x", expand=True, padx=(6, 0))
+        self.cols_entry.bind("<FocusOut>", lambda e: self._overview_pref())
+        self.cols_entry.bind("<Return>", lambda e: self._overview_pref())
+        self.cols_lab = fit_label(tk.Label(b, text="只要哪幾欄（數值總表、趨勢圖、排序）：打欄名裡的字，逗號分開，例如「Tc 50%, 厚度」；"
+                                                   "空白 = 全部", bg=T.CARD, fg=T.FAINT, font=T.font(8), anchor="w",
+                                           justify="left", wraplength=T.px(280)), 6)
+        self.cols_lab.pack(fill="x")
+        trow = WrapRow(b, bg=T.CARD, padx=4)
+        trow.pack(fill="x", pady=(2, 0))
+        trow.add(tk.Label(trow, text="趨勢圖", bg=T.CARD, fg=T.TEXT, font=T.font(9)))
+        tr = ov.get("trend") if ov.get("trend") in OV.TRENDS else "sample"
+        self.trend_var = tk.StringVar(value=OV.TRENDS[tr])
+        self.trend_cb = trow.add(ttk.Combobox(trow, textvariable=self.trend_var, values=list(OV.TRENDS.values()),
+                                              state="readonly", width=11))
+        self.trend_cb.bind("<<ComboboxSelected>>", lambda e: self._overview_pref())
+        fit_label(tk.Label(b, text="趨勢圖：每個數值欄一張（點 = 每個檔案、線 = 同一個樣品 / 日期的平均），放進網頁簡報，也存成 PNG",
                            bg=T.CARD, fg=T.FAINT, font=T.font(8), anchor="w", justify="left", wraplength=T.px(280)),
                   6).pack(fill="x")
         br = WrapRow(b, bg=T.CARD, padx=4)
@@ -767,6 +802,9 @@ class PreviewSaveDialog(tk.Toplevel):
                                            command=self.run_batch))
         self.stop_btn = br.add(ttk.Button(br, text="■ 停止", style=f"{self.key}.Small.TButton", command=self.stop_batch))
         self.stop_btn.state(["disabled"])
+        self.remake_btn = br.add(ttk.Button(br, text="↻ 重做總表", style=f"{self.key}.Small.TButton",
+                                            command=self.remake_overview))
+        self.remake_btn.state(["disabled"])
         self.batch_lab = fit_label(tk.Label(b, text="", bg=T.CARD, fg=T.TEXT, font=T.font(9), anchor="w", justify="left",
                                             wraplength=T.px(280)), 6)
         self.batch_lab.pack(fill="x")
@@ -784,14 +822,44 @@ class PreviewSaveDialog(tk.Toplevel):
         self._batch_text()
 
     def _overview_pref(self):
-        from ..core import overview as OV
-        inv_s = {v: k for k, v in OV.SORTS.items()}
-        inv_g = {v: k for k, v in OV.GROUPS.items()}
+        sort, group = self._sort_group()
         self.app.state["batch_overview"] = {"sheet": bool(self.sheet_var.get()), "deck": bool(self.deck_var.get()),
-                                            "csv": bool(self.csv_var.get()),
-                                            "sort": inv_s.get(self.sort_var.get(), "order"),
-                                            "group": inv_g.get(self.group_var.get(), "none")}
+                                            "csv": bool(self.csv_var.get()), "sort": sort, "group": group,
+                                            "cols": self.cols_var.get().strip(), "trend": self._trend()}
         self.app.save_state_soon()
+
+    def _trend(self):
+        from ..core import overview as OV
+        inv = {v: k for k, v in OV.TRENDS.items()}
+        return inv.get(self.trend_var.get(), "none")
+
+    # ---- 常用的篩選（v0.35）
+    def filter_presets(self):
+        d = self.app.state.get("batch_filters")
+        lst = d.get(self.mem_key) if isinstance(d, dict) else None
+        return [str(x) for x in (lst or []) if str(x).strip()]
+
+    def toggle_preset(self):
+        """現在的篩選存成常用的；已經是常用的就取消。每一頁最多記 10 個。"""
+        text = " ".join(self.filter_var.get().split())
+        if not text:
+            return None
+        d = self.app.state.get("batch_filters")
+        d = d if isinstance(d, dict) else {}
+        lst = [x for x in self.filter_presets() if x != text]
+        if text not in self.filter_presets():
+            lst = [text] + lst[:9]
+        d[self.mem_key] = lst
+        self.app.state["batch_filters"] = d
+        self.app.save_state_soon()
+        self.filter_entry.configure(values=lst)
+        self._preset_state()
+        return lst
+
+    def _preset_state(self):
+        text = " ".join(self.filter_var.get().split())
+        self.preset_btn.configure(text="★ 取消常用" if text and text in self.filter_presets() else "☆ 存成常用")
+        self.preset_btn.state(["!disabled"] if text else ["disabled"])
 
     def _sort_group(self):
         from ..core import overview as OV
@@ -821,6 +889,8 @@ class PreviewSaveDialog(tk.Toplevel):
                 self.batch_list.selection_set(i)
         if hasattr(self, "batch_lab"):
             self._batch_text()
+        if hasattr(self, "preset_btn"):
+            self._preset_state()
 
     def select_batch(self, on):
         if on:
@@ -895,7 +965,7 @@ class PreviewSaveDialog(tk.Toplevel):
         meta = self.p.batch_meta(path) if hasattr(self.p, "batch_meta") else OV.guess_meta(path)
         _, gr = self._sort_group()
         return {"name": self.p.base_of(path), "info": self.p.batch_info(), "src": src, "values": vals,
-                "value": OV.first_number(vals), "group": meta.get(gr) if gr != "none" else None}
+                "value": OV.first_number(vals), "group": meta.get(gr) if gr != "none" else None, "meta": meta}
 
     def _settings_text(self, o):
         """這次的設定（總表的副標題）：每一組選的字。"""
@@ -935,8 +1005,9 @@ class PreviewSaveDialog(tk.Toplevel):
                       "token": self.p.batch_begin(), "opts": o, "fmt": self.fmt_var.get(), "folder": folder,
                       "tpl": self.name_var.get(), "cur_base": self.p.base_of(cur) if cur else "", "on_done": on_done,
                       "slowest": 0.0, "entries": entries, "overview": overview, "sheet": None, "deck": None, "csv": None,
+                      "trend": None,
                       "settings": self._settings_text(o)}
-        for w in (self.batch_btn, self.direct_btn, self.save_btn):
+        for w in (self.batch_btn, self.direct_btn, self.save_btn, self.remake_btn):
             w.state(["disabled"])
         self.stop_btn.state(["!disabled"])
         self.app.root.after(10, self._batch_step)
@@ -1021,7 +1092,7 @@ class PreviewSaveDialog(tk.Toplevel):
         if B["done"]:
             add_recent(self.app.state, B["done"][-1], self.mem_key)
             self.app.save_state_soon()
-        B["msg"] = msg
+        B["msg"] = B["msg0"] = msg
         if B["overview"] and B["done"] and len(B["entries"]) >= 1:
             self._make_overview(B)                        # 總表在背景做，做完才算完成
             return B
@@ -1036,10 +1107,22 @@ class PreviewSaveDialog(tk.Toplevel):
         kind = {"AFM": "AFM"}.get(self.key, self.key)
         title = f"{kind} 整批：{src_dir}"
         sub = f"{len(B['entries'])} 個檔案　{B['settings']}　{time.strftime('%Y-%m-%d')}"
-        base = os.path.join(B["folder"], f"總表_{clean_name(src_dir) or '整批'}_{stamp}")
+        base0 = os.path.join(B["folder"], f"總表_{clean_name(src_dir) or '整批'}_{stamp}")
+        base, k = base0, 2
+        while any(os.path.exists(base + ext) for ext in (".png", ".html", "_數值.csv", "_趨勢.png")):
+            base, k = f"{base0}_{k}", k + 1                # 同一秒重做：不蓋掉剛剛那份
         want_sheet, want_deck, want_csv = bool(self.sheet_var.get()), bool(self.deck_var.get()), bool(self.csv_var.get())
         sort, group = self._sort_group()
-        entries = list(B["entries"])
+        trend = self._trend()
+        B["msg"] = B.get("msg0", B.get("msg", ""))
+        entries = [dict(e) for e in B["entries"]]
+        cols = OV.pick_columns(entries, self.cols_var.get())
+        allc = OV.all_columns(entries)
+        for e in entries:                                 # 排序的數值 = 選的欄的第一個；分組照現在選的
+            e["value"] = OV.first_number({c: (e.get("values") or {}).get(c) for c in cols})
+            e["group"] = (e.get("meta") or {}).get(group) if group != "none" else None
+        num = OV.numeric_columns(entries, cols)
+        B["columns"], B["all_columns"] = cols, allc
         if group != "none":
             sub += f"　{dict(OV.GROUPS)[group]}"
         if sort != "order":
@@ -1051,30 +1134,68 @@ class PreviewSaveDialog(tk.Toplevel):
         def work():
             out, err = {}, None
             try:
+                ordered = [e for _, es in OV.arrange(entries, sort, group) for e in es]
+                trends = []
+                if trend != "none" and num:
+                    xl = dict(OV.TRENDS)[trend]
+                    out["trend"] = OV.trend_png(ordered, num, trend, base + "_趨勢.png", f"{title}　{xl}")
+                    for c in num[:6]:
+                        buf = io.BytesIO()
+                        OV.trend_png(ordered, [c], trend, buf, size=(11.0, 5.4))
+                        trends.append((f"趨勢圖：{c}　{xl}", buf.getvalue()))
                 if want_sheet:
                     out["sheet"] = OV.contact_sheet(entries, base + ".png", title, sub, sort=sort, group=group)
                 if want_deck:
-                    out["deck"] = OV.html_deck(entries, base + ".html", title, sub, sort=sort, group=group)
+                    out["deck"] = OV.html_deck(entries, base + ".html", title, sub, sort=sort, group=group, trends=trends)
                 if want_csv:
-                    ordered = [e for _, es in OV.arrange(entries, sort, group) for e in es]
-                    out["csv"] = OV.values_csv(ordered, base + "_數值.csv")
+                    out["csv"] = OV.values_csv(ordered, base + "_數值.csv", cols)
             except Exception as e:                        # noqa: BLE001
                 err = e
             app.post(("call", lambda: self._overview_done(B, out, err)))
         app.submit(work)
 
     def _overview_done(self, B, out, err):
-        B["sheet"], B["deck"], B["csv"] = out.get("sheet"), out.get("deck"), out.get("csv")
+        B["sheet"], B["deck"], B["csv"], B["trend"] = out.get("sheet"), out.get("deck"), out.get("csv"), out.get("trend")
         if err is not None:
             B["msg"] += f"\n總表做不出來：{err}"
         else:
-            got = [f"總表 {os.path.basename(v)}" for v in (B["sheet"], B["deck"], B["csv"]) if v]
+            got = [f"總表 {os.path.basename(v)}" for v in (B["sheet"], B["deck"], B["csv"], B["trend"]) if v]
             if got:
                 B["msg"] += "\n" + "、".join(got)
-        if B["deck"] and self._alive():
-            self.last_deck = B["deck"]
-            self._merge_state()
+        if B["deck"]:
+            lst = [d for d in (self.app.state.get("batch_decks") or []) if isinstance(d, dict) and d.get("path") != B["deck"]]
+            self.app.state["batch_decks"] = [{"path": B["deck"], "title": os.path.basename(os.path.dirname(B["paths"][0]))
+                                              or "整批", "kind": self.key, "n": len(B["entries"]),
+                                              "time": time.strftime("%m/%d %H:%M")}] + lst[:9]
+            self.app.save_state_soon()
+        if self._alive():
+            if B["deck"]:
+                self.last_deck = B["deck"]
+                self._merge_state()
+            allc = B.get("all_columns") or []
+            if allc:
+                pick = B.get("columns") or []
+                self.cols_lab.configure(text="這次的欄位：" + "、".join(f"【{c}】" if c in pick and len(pick) < len(allc) else c
+                                                                   for c in allc)[:400]
+                                        + ("（【】= 選到的）" if len(pick) < len(allc) else "")
+                                        + "\n只要哪幾欄：打欄名裡的字，逗號分開；改了按「↻ 重做總表」", fg=T.TEXT)
         return self._batch_done(B)
+
+    def remake_overview(self, on_done=None):
+        """用現在的設定（排序、分組、欄位、趨勢圖、要做哪些）重做總表：不用重新打開、重存每張圖。"""
+        B = self.batch
+        if not B or B.get("running") or not B.get("entries"):
+            return False
+        if not (self.sheet_var.get() or self.deck_var.get() or self.csv_var.get()):
+            self.batch_lab.configure(text="先勾要做哪些總表", fg=T.WARNING)
+            return False
+        self._overview_pref()
+        B["running"] = True
+        B["on_done"] = on_done
+        for w in (self.batch_btn, self.direct_btn, self.save_btn, self.remake_btn):
+            w.state(["disabled"])
+        self._make_overview(B)
+        return True
 
     def _batch_done(self, B):
         B["running"] = False
@@ -1086,6 +1207,7 @@ class PreviewSaveDialog(tk.Toplevel):
             for w in (self.batch_btn, self.direct_btn, self.save_btn):
                 w.state(["!disabled"])
             self.stop_btn.state(["disabled"])
+            self.remake_btn.state(["!disabled"] if B.get("entries") else ["disabled"])
             self.refresh_soon(300)
         if B.get("on_done"):
             B["on_done"](B)

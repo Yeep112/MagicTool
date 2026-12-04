@@ -13,6 +13,7 @@ from ..fab import edit as E
 from ..fab import etchrate as ER
 from ..fab import folders as F
 from ..fab import steps as K
+from . import filehints as FH
 from . import theme as T
 from .drafts import DraftMixin, key_for
 from .widgets import ScrollFrame, fit_label, fit_to_content, fit_window
@@ -837,6 +838,21 @@ class ExportDialog(_Dialog):
             self.sec[k] = v
             ttk.Checkbutton(sg, text=zh.split("（")[0], variable=v, style=f"{KEY}.TCheckbutton",
                             command=self._update_pages).grid(row=i // 2, column=i % 2, sticky="w", padx=(0, 8))
+        # v0.35：附上整批存圖做的網頁簡報（總表、趨勢圖、每個檔案一頁）：接在這份網頁簡報後面
+        tk.Label(left, text="附上整批總表", bg=T.CARD, fg=T.TEXT, font=T.font(10, "bold"), anchor="w").pack(fill="x",
+                                                                                                    pady=(10, 0))
+        self.blist = tk.Listbox(left, selectmode="extended", height=4, width=26, exportselection=False, bd=0,
+                                highlightthickness=1, highlightbackground=T.BORDER, font=T.font(9), activestyle="none",
+                                selectbackground=T.mix_color(T.accent(KEY)["main"], "#ffffff", 0.7), selectforeground=T.TEXT)
+        self.blist.pack(fill="x")
+        self.blist.bind("<<ListboxSelect>>", lambda e: self._update_pages())
+        self.add_deck_btn = FH.attach(ttk.Button(left, text="➕ 加別份…", style=f"{KEY}.Small.TButton",
+                                                 command=self.add_batch_deck), "web_deck")
+        self.add_deck_btn.pack(anchor="w", pady=(2, 0))
+        tk.Label(left, text="選的會接在網頁簡報後面\n（存圖的「一次存整批」做的；\nPPT 不會附上）", bg=T.CARD, fg=T.FAINT,
+                 font=T.font(8), anchor="w", justify="left").pack(fill="x")
+        self.batch_decks = []
+        self.refresh_batch_decks()
         left.update_idletasks()
         self.left_sf.canvas.configure(width=left.winfo_reqwidth())
         # ---- 右：模板
@@ -1065,6 +1081,36 @@ class ExportDialog(_Dialog):
             self.pv_lab.configure(text="✓ 已用瀏覽器打開預覽。看好後在下面選一種，再按 ③。", fg=T.SUCCESS)
         self.preview_path = path
 
+    # ---- 附上整批總表（v0.35）
+    def refresh_batch_decks(self, keep=()):
+        """整批存圖做過的網頁簡報（app.state["batch_decks"]，還在的）+ 自己加的 → 清單。"""
+        recs = [d for d in (self.page.app.state.get("batch_decks") or []) if isinstance(d, dict)
+                and isinstance(d.get("path"), str) and os.path.isfile(d["path"])]
+        extra = [d for d in self.batch_decks if d.get("added") and os.path.isfile(d["path"])
+                 and all(d["path"] != r["path"] for r in recs)]
+        chosen = set(keep) | {self.batch_decks[i]["path"] for i in self.blist.curselection() if i < len(self.batch_decks)}
+        self.batch_decks = extra + recs
+        self.blist.delete(0, "end")
+        for i, d in enumerate(self.batch_decks):
+            lab = f"{d.get('kind', '')} {d.get('title', '')}".strip()
+            more = f"（{d['n']} 個，{d.get('time', '')}）" if d.get("n") else ""
+            self.blist.insert("end", (lab[:16] + more) if not d.get("added") else os.path.basename(d["path"])[:30])
+            if d["path"] in chosen:
+                self.blist.selection_set(i)
+        return self.batch_decks
+
+    def add_batch_deck(self, path=None):
+        if path is None:
+            path = FH.ask_open("web_deck", self, "選要附上的網頁簡報")
+            if not path:
+                return None
+        self.batch_decks.insert(0, {"path": path, "added": True})
+        self.refresh_batch_decks(keep=(path,))
+        return path
+
+    def chosen_decks(self):
+        return [self.batch_decks[i]["path"] for i in self.blist.curselection() if i < len(self.batch_decks)]
+
     def export_html(self, path=None):
         sel = self.selected()
         if not sel:
@@ -1089,8 +1135,10 @@ class ExportDialog(_Dialog):
                 return None
         for w in (self.go, self.go_html, self.go_html2):
             w.state(["disabled"])
-        self.info.configure(text=f"做網頁簡報中…（{self.HD.THEMES[theme]['name']}；照片會縮小後放進去）", fg=T.TEXT)
-        self.page.export_ppt(sel, path, lang, sections, done=self._done, fmt="html", theme=theme)
+        extra = self.chosen_decks()
+        self.info.configure(text=f"做網頁簡報中…（{self.HD.THEMES[theme]['name']}；照片會縮小後放進去）"
+                                 + (f"，附上 {len(extra)} 份整批總表" if extra else ""), fg=T.TEXT)
+        self.page.export_ppt(sel, path, lang, sections, done=self._done, fmt="html", theme=theme, extra_decks=extra)
         return path
 
     def _load_tpl(self):

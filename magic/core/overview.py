@@ -4,9 +4,11 @@
   ‧ html_deck：網頁簡報（fab.html_deck，和樣品頁的網頁簡報同一套：← → 翻頁、F 全螢幕、E 直接改字）：
     第一頁（檔案多就好幾頁，每頁最多 12 個）是總表，之後一個檔案一頁（大圖 + 數值）。
   ‧ v0.34：values_csv（每個檔案的數值總表，給 Excel / Origin 畫趨勢）；arrange（照數值、檔名排序，依樣品編號、日期分組）。
+  ‧ v0.35：pick_columns（只要哪幾欄：關鍵字）、trend_png（數值對樣品編號 / 日期 / 清單順序的趨勢圖；網頁簡報多一頁）。
 縮圖、排版、存檔都可以在背景執行緒做（只用 PIL 和 matplotlib 的 Figure，不碰 Tk）。
 entries = [{"name": 檔名, "info": 數值說明, "src": 圖檔路徑或 PNG bytes,
-            "values": {欄名: 數值或文字}（選用）, "value": 排序用的數值（選用）, "group": 分組（選用）}]
+            "values": {欄名: 數值或文字}（選用）, "value": 排序用的數值（選用）, "group": 分組（選用）,
+            "meta": {"sample": 樣品編號, "date": 日期}（選用，趨勢圖的 x）}]
 """
 from __future__ import annotations
 
@@ -115,13 +117,35 @@ def first_number(values):
     return None
 
 
-def values_csv(entries, path):
-    """每個檔案一列：檔案、說明、各個數值（欄 = 所有檔案的數值欄，照第一次出現的順序）。Excel 打得開（utf-8-sig）。"""
+def all_columns(entries):
     cols = []
     for e in entries:
         for k in (e.get("values") or {}):
             if k not in cols:
                 cols.append(k)
+    return cols
+
+
+def pick_columns(entries, keys_text=""):
+    """只要哪幾欄：關鍵字用逗號 / 頓號分開（不分大小寫，欄名裡有就算）；空的 = 全部。→ 欄名（照第一次出現的順序）。"""
+    cols = all_columns(entries)
+    terms = [t.strip().lower() for t in re.split(r"[,，、;；]", keys_text or "") if t.strip()]
+    if not terms:
+        return cols
+    return [c for c in cols if any(t in c.lower() for t in terms)]
+
+
+def _num(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(float(v))
+
+
+def numeric_columns(entries, cols):
+    return [c for c in cols if any(_num((e.get("values") or {}).get(c)) for e in entries)]
+
+
+def values_csv(entries, path, cols=None):
+    """每個檔案一列：檔案、（分組）、各個數值（cols = 要哪幾欄，None = 全部，照第一次出現的順序）。Excel 打得開（utf-8-sig）。"""
+    cols = all_columns(entries) if cols is None else list(cols)
     with open(path, "w", encoding="utf-8-sig", newline="") as f:
         w = csv.writer(f)
         w.writerow(["檔案"] + (["分組"] if any(e.get("group") for e in entries) else []) + cols)
@@ -175,6 +199,87 @@ def arrange(entries, sort="order", group="none"):
             out.append((g, []))
         out[seen[g]][1].append(e)
     return sorted(out, key=lambda kv: kv[0]) if group in ("sample", "date") else out
+
+
+# ---------------------------------------------------------------------------------------------- 趨勢圖
+TRENDS = {"none": "不畫", "sample": "對樣品編號", "date": "對日期", "order": "對清單順序"}
+X_LABEL = {"sample": "樣品編號", "date": "日期", "order": "檔案"}
+
+
+def parse_date(text):
+    """"261014" → 2026-10-14、"20261014" → 2026-10-14；看不懂 → None。"""
+    import datetime as dt
+    t = str(text or "").strip()
+    try:
+        if len(t) == 8 and t.isdigit():
+            return dt.date(int(t[:4]), int(t[4:6]), int(t[6:]))
+        if len(t) == 6 and t.isdigit():
+            return dt.date(2000 + int(t[:2]), int(t[2:4]), int(t[4:]))
+    except ValueError:
+        return None
+    return None
+
+
+def _natural(s):
+    return [int(t) if t.isdigit() else t.lower() for t in re.split(r"(\d+)", str(s))]
+
+
+def trend_points(entries, col, xkind):
+    """→ (xs, ys, 刻度 [(位置, 字)] 或 None, x 是不是日期)。同一個 x 的點都留著（畫平均線）。"""
+    pts = [(e, (e.get("values") or {}).get(col)) for e in entries]
+    pts = [(e, float(v)) for e, v in pts if _num(v)]
+    if not pts:
+        return [], [], None, False
+    if xkind == "order":
+        xs = list(range(len(pts)))
+        return xs, [v for _, v in pts], [(i, e["name"]) for i, (e, _) in enumerate(pts)], False
+    keys = [str((e.get("meta") or {}).get(xkind) or "") for e, _ in pts]
+    if xkind == "date":
+        ds = [parse_date(k) for k in keys]
+        if all(ds):
+            return ds, [v for _, v in pts], None, True
+    cats = sorted(set(keys), key=_natural)
+    pos = {c: i for i, c in enumerate(cats)}
+    return [pos[k] for k in keys], [v for _, v in pts], [(i, c or "（沒有）") for i, c in enumerate(cats)], False
+
+
+def trend_png(entries, cols, xkind, fp, title="", size=(9.0, 5.0), dpi=150):
+    """數值對樣品編號 / 日期 / 清單順序的趨勢圖：每個欄一張小圖（上下排、x 一樣）；點 = 每個檔案、線 = 同一個 x 的平均。→ fp。"""
+    import numpy as np
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+    from matplotlib.figure import Figure
+    cols = list(cols)[:6]
+    n = max(1, len(cols))
+    w, h = size
+    fig = Figure(figsize=(w, max(h, 2.3 * n + 0.8)) if n > 1 else (w, h))
+    FigureCanvasAgg(fig)
+    axs = fig.subplots(n, 1, sharex=True, squeeze=False)[:, 0]
+    for ax, col in zip(axs, cols or [""]):
+        xs, ys, ticks, is_date = trend_points(entries, col, xkind)
+        if not xs:
+            ax.text(0.5, 0.5, "沒有數值", ha="center", va="center", transform=ax.transAxes, color="#" + MUT)
+            continue
+        ax.plot(xs, ys, "o", color="#2563eb", ms=6, alpha=0.85, zorder=3)
+        ux = sorted(set(xs))
+        if len(ux) >= 2:
+            means = [float(np.mean([y for x, y in zip(xs, ys) if x == u])) for u in ux]
+            ax.plot(ux, means, "-", color="#db2777", lw=1.6, zorder=2)
+        ax.set_ylabel(col, fontsize=9)
+        ax.grid(True, alpha=0.3, lw=0.6)
+        ax.tick_params(labelsize=8)
+        if ticks is not None:
+            ax.set_xticks([t for t, _ in ticks])
+            many = len(ticks) > 8 or max(len(str(lb)) for _, lb in ticks) > 8
+            ax.set_xticklabels([str(lb) for _, lb in ticks], rotation=35 if many else 0, ha="right" if many else "center",
+                               fontsize=7 if many else 8)
+        if is_date:
+            fig.autofmt_xdate()
+    axs[-1].set_xlabel(X_LABEL.get(xkind, ""), fontsize=9)
+    if title:
+        fig.suptitle(title, fontsize=12, color="#" + DK)
+    fig.tight_layout()
+    fig.savefig(fp, dpi=dpi, facecolor="white", **({} if isinstance(fp, str) else {"format": "png"}))
+    return fp
 
 
 def _prepared(entries):
@@ -235,8 +340,9 @@ def contact_sheet(entries, path, title="", subtitle="", dpi=150, cell_in=3.4, so
     return path
 
 
-def html_deck(entries, path, title, subtitle="", per_page=PER_PAGE, theme="ppt", sort="order", group="none"):
-    """網頁簡報：總表頁（每頁最多 per_page 張；分組的話一組一頁起）+ 一個檔案一頁（照排好的順序）。→ path。"""
+def html_deck(entries, path, title, subtitle="", per_page=PER_PAGE, theme="ppt", sort="order", group="none", trends=()):
+    """網頁簡報：總表頁（每頁最多 per_page 張；分組的話一組一頁起）+ 趨勢圖頁（trends = [(標題, PNG bytes)]）
+    + 一個檔案一頁（照排好的順序）。→ path。"""
     from ..fab.html_deck import HtmlDeck
     groups = [(g, _prepared(es)) for g, es in arrange(entries, sort, group)]
     items = [it for _, es in groups for it in es]
@@ -275,6 +381,15 @@ def html_deck(entries, path, title, subtitle="", per_page=PER_PAGE, theme="ppt",
                 s.image(files[j], x + 0.06, y, cw - 0.12, ch - CAP, fit=True, border=LINE)
                 s.text(x, y + ch - CAP + 0.03, cw, CAP - 0.05, [it["name"]] + ([it["info"]] if it.get("info") else []),
                        size=9.5 if cols <= 4 else 8, color=TXT, align="c", autofit=True, inset=0)
+        for k, (head, data) in enumerate(trends or ()):
+            tp = os.path.join(tmp, f"trend_{k}.png")
+            with open(tp, "wb") as f:
+                f.write(data)
+            s = deck.slide(f"趨勢圖 {k + 1}" if len(trends) > 1 else "趨勢圖")
+            s.text(0.6, 0.3, 12.1, 0.66, head, size=22, bold=True, color=DK, anchor="m", autofit=True, inset=0,
+                   name="Title")
+            s.image(tp, 0.6, 1.15, 12.13, 5.9, fit=True)
+        n_tr = len(trends or ())
         for j, it in enumerate(items):
             s = deck.slide(it["name"])
             s.text(0.6, 0.3, 12.1, 0.66, it["name"], size=22, bold=True, color=DK, anchor="m", autofit=True, inset=0,
@@ -283,7 +398,7 @@ def html_deck(entries, path, title, subtitle="", per_page=PER_PAGE, theme="ppt",
             if it.get("info"):
                 s.text(0.6, 6.7, 12.1, 0.42, it["info"], size=14, bold=True, color=TXT, align="c", anchor="m",
                        autofit=True, inset=0)
-            s.text(11.73, 7.05, 1.0, 0.28, str(len(pages) + j + 1), size=8, color=MUT, align="r", autofit=False,
+            s.text(11.73, 7.05, 1.0, 0.28, str(len(pages) + n_tr + j + 1), size=8, color=MUT, align="r", autofit=False,
                    inset=0, name="PageNo")
         deck.save(path, theme=theme)
     return path

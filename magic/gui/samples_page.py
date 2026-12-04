@@ -1694,8 +1694,9 @@ class SamplePage:
     def _ppt_items(self, samples):
         return [{"rec": copy.deepcopy(self.lib.preview(x)), "dir": x.get("dir") or ""} for x in samples]
 
-    def export_ppt(self, samples, path, lang="zh", sections=None, done=None, fmt="pptx", theme="ppt"):
-        """匯出 PPT（fmt = "pptx"）或網頁簡報（fmt = "html"，theme = 風格）；背景做，做完呼叫 done(path, n, err)。"""
+    def export_ppt(self, samples, path, lang="zh", sections=None, done=None, fmt="pptx", theme="ppt", extra_decks=()):
+        """匯出 PPT（fmt = "pptx"）或網頁簡報（fmt = "html"，theme = 風格）；背景做，做完呼叫 done(path, n, err)。
+        v0.35：extra_decks = 整批存圖做的網頁簡報（只有網頁簡報會接在後面）。"""
         from ..fab import report_ppt as RP
         from ..fab import visual as V
         items = self._ppt_items(samples)
@@ -1706,6 +1707,12 @@ class SamplePage:
                 for it in items:
                     it["outlines"] = V.find_outlines(it["dir"]) if it["dir"] else []
                 _, n = RP.export(items, path, lang, sections, fmt=fmt, theme=theme)
+                if fmt == "html":
+                    import time as _t
+                    from ..fab.html_deck import merge_decks
+                    for i, d in enumerate(extra_decks or ()):
+                        _, k = merge_decks(path, d, path, tag=f"{_t.strftime('%H%M%S')}{i}")
+                        n += k
             except Exception as e:
                 import traceback
                 self.app.log(traceback.format_exc())

@@ -1384,6 +1384,7 @@ def run_gui(rep, timeout=90):
         _gui_v0320(app, root, pump)
         _gui_v0330(app, root, pump)
         _gui_v0340(app, root, pump)
+        _gui_v0350(app, root, pump)
         _gui_rawview(app, root, pump)
         _gui_warm(app, root, pump)
         _gui_startup_trace(app, root, pump)
@@ -5140,7 +5141,7 @@ def _gui_v0330(app, root, pump):
     tmp = tempfile.mkdtemp(prefix="magic_v0330_")
     app.state["save_preview"] = True
     app.state.pop("save_dlg", None)
-    app.state["batch_overview"] = {"sheet": True, "deck": True}
+    app.state["batch_overview"] = {"sheet": True, "deck": True, "trend": "none"}
     # ---- AFM：整批 + 總表
     folder = os.path.join(tmp, "afm")
     p1 = afm_flake(folder, h=20.0, n=96, sample="951", seed=91)
@@ -5276,7 +5277,8 @@ def _gui_v0340(app, root, pump):
     tmp = tempfile.mkdtemp(prefix="magic_v0340_")
     app.state["save_preview"] = True
     app.state.pop("save_dlg", None)
-    app.state["batch_overview"] = {"sheet": False, "deck": True, "csv": True, "sort": "up", "group": "sample"}
+    app.state["batch_overview"] = {"sheet": False, "deck": True, "csv": True, "sort": "up", "group": "sample",
+                                   "trend": "none"}
     folder = os.path.join(tmp, "afm")
     p1 = afm_flake(folder, h=30.0, n=96, sample="961", seed=101)
     afm_flake(folder, h=10.0, n=96, sample="962", seed=102)
@@ -5378,6 +5380,184 @@ def _gui_v0340(app, root, pump):
             assert im.size == o3
     w.destroy()
     for k in ("save_dlg", "save_recent", "batch_overview", "last_web_deck"):
+        app.state.pop(k, None)
+    _upd(root)
+
+
+def _gui_v0350_attach(app, root, pump, dlg, n_ppt):
+    """v0.35：做簡報視窗「附上整批總表」：勾一份整批做的網頁簡報 → 接在這份網頁簡報後面。"""
+    import io
+    import tempfile
+
+    from PIL import Image
+    from .core import overview as OV
+    tmp = tempfile.mkdtemp(prefix="magic_v0350a_")
+    ents = []
+    for k in range(2):
+        b = io.BytesIO()
+        Image.new("RGB", (120, 60), (40 + 80 * k, 90, 160)).save(b, "PNG")
+        ents.append({"name": f"整批附件 {k}", "info": f"{20 + k} nm", "src": b.getvalue()})
+    deck = OV.html_deck(ents, os.path.join(tmp, "總表_附件.html"), "AFM 整批：附件測試")
+    saved = app.state.get("batch_decks")
+    app.state["batch_decks"] = [{"path": deck, "title": "附件測試", "kind": "AFM", "n": 2, "time": "12/04 20:00"},
+                                {"path": os.path.join(tmp, "不見了.html"), "title": "不見了", "kind": "AFM", "n": 1}]
+    try:
+        dlg.refresh_batch_decks()
+        assert dlg.blist.size() == 1 and "附件測試" in dlg.blist.get(0), dlg.blist.get(0, "end")
+        assert not dlg.chosen_decks(), "預設不附上"
+        dlg.blist.selection_set(0)
+        _audit_window(dlg, "做簡報（附上整批總表）", root)
+        out = os.path.join(tmp, "附上.html")
+        dlg.info.configure(text="")
+        dlg.export_html(out)
+        assert pump(lambda: "網頁簡報" in dlg.info.cget("text") and "中…" not in dlg.info.cget("text")
+                    or "失敗" in dlg.info.cget("text"), 60), dlg.info.cget("text")
+        assert "已做好" in dlg.info.cget("text"), dlg.info.cget("text")
+        doc = open(out, encoding="utf-8").read()
+        assert doc.count('<section class="slide') == n_ppt + 3, (doc.count('<section class="slide'), n_ppt)
+        assert "整批附件 1" in doc and "901 製程報告（selftest）" in doc
+        assert doc.index("901 製程報告（selftest）") < doc.index("整批附件 1"), "整批總表接在後面"
+        assert dlg.add_batch_deck(deck) == deck and dlg.blist.size() == 1, "同一份不要列兩次"
+        dlg.blist.selection_clear(0, "end")
+    finally:
+        if saved is None:
+            app.state.pop("batch_decks", None)
+        else:
+            app.state["batch_decks"] = saved
+
+
+def _gui_v0350(app, root, pump):
+    """v0.35：常用的篩選；數值總表只要幾欄、趨勢圖頁（也存 PNG）；「↻ 重做總表」不用重存；整批做的網頁簡報記下來；
+    3D 比較圖自己選每一格的視角、2 × 2 四格、分開存照這些視角。"""
+    import csv as _csv
+    import tempfile
+
+    from PIL import Image
+    from .core import rawview as RV
+    from .gui.afm_3d_save import LAYOUTS, View3DProvider, slot_file
+    from .gui.save_fig import SAMPLE_SIZES, AfmSaveDialog, PreviewSaveDialog, _px
+    from .testdata import afm_flake
+    tmp = tempfile.mkdtemp(prefix="magic_v0350_")
+    app.state["save_preview"] = True
+    for k in ("save_dlg", "batch_filters", "batch_decks"):
+        app.state.pop(k, None)
+    app.state["batch_overview"] = {"sheet": False, "deck": True, "csv": True, "sort": "up", "group": "sample",
+                                   "cols": "厚度", "trend": "sample"}
+    folder = os.path.join(tmp, "afm")
+    p1 = afm_flake(folder, h=25.0, n=96, sample="971", seed=111)
+    afm_flake(folder, h=10.0, n=96, sample="972", seed=112)
+    afm_flake(folder, h=18.0, n=96, sample="973", seed=113)
+    ap = app.pages["AFM"]
+    app.segment.select("AFM")
+    _upd(root)
+    ap.set_folder(folder, select=p1)
+    assert pump(lambda: ap.img is not None and os.path.basename(ap.img.path) == os.path.basename(p1), 20)
+    if ap.meas_var.get() != "line":
+        ap.meas_var.set("line")
+        ap._meas_changed()
+    dlg = ap.export_png()
+    assert isinstance(dlg, AfmSaveDialog) and pump(lambda: dlg.renders >= 1, 20)
+    assert dlg.cols_var.get() == "厚度" and dlg.trend_var.get() == "對樣品編號"
+    # 常用的篩選：存起來、下拉裡有、取消
+    dlg.filter_var.set("height  forward")
+    dlg._fill_list()
+    assert dlg.preset_btn.cget("text") == "☆ 存成常用"
+    assert dlg.toggle_preset() == ["height forward"] and dlg.preset_btn.cget("text") == "★ 取消常用"
+    assert "height forward" in root.tk.splitlist(dlg.filter_entry.cget("values"))
+    dlg.filter_var.set("")
+    dlg._fill_list()
+    assert dlg.preset_btn.instate(["disabled"])
+    dlg.filter_var.set("height forward")                 # 從下拉選常用的 = 套用
+    dlg.filter_entry.event_generate("<<ComboboxSelected>>")
+    _upd(root)
+    assert dlg.batch_list.size() == 3 and len(dlg.selected_batch()) == 2
+    _audit_window(dlg, "AFM：存圖（常用篩選、欄位、趨勢圖）", root)
+    out = os.path.join(tmp, "整批")
+    os.makedirs(out)
+    dlg.dir_var.set(out)
+    dlg.vars["view"].set(RV.CORRECTED)
+    dlg.vars["part"].set("image")
+    dlg.refresh()
+    got = {}
+    assert dlg.run_batch(on_done=lambda B: got.update(B=B)) == 2
+    assert pump(lambda: "B" in got, 90 * perf_factor()), "整批沒有做完"
+    B = got["B"]
+    assert not B["errors"] and B["trend"] and os.path.exists(B["trend"]) and B["csv"] and B["deck"], \
+        (B["errors"], B["trend"], B["csv"])
+    with open(B["csv"], encoding="utf-8-sig") as f:
+        rows = list(_csv.reader(f))
+    assert rows[0] == ["檔案", "分組", "厚度 (nm)"], rows[0]
+    assert [r[1] for r in rows[1:]] == ["971", "972", "973"]
+    html = open(B["deck"], encoding="utf-8").read()
+    assert html.count("<section") == 3 + 1 + 3 and "趨勢圖：厚度 (nm)" in html, html.count("<section")
+    assert "這次的欄位" in dlg.cols_lab.cget("text") and "【厚度 (nm)】" in dlg.cols_lab.cget("text")
+    assert app.state["batch_decks"][0]["path"] == B["deck"] and app.state["batch_decks"][0]["n"] == 3
+    assert dlg.remake_btn.instate(["!disabled"])
+    with Image.open(B["trend"]) as im:
+        assert im.size[0] > 600
+    # 改設定、重做總表：不用重存每張圖
+    n_files = len(os.listdir(out))
+    dlg.cols_var.set("")
+    dlg.trend_var.set("不畫")
+    dlg.group_var.set("不分組")
+    got.clear()
+    assert dlg.remake_overview(on_done=lambda B: got.update(B=B))
+    assert pump(lambda: "B" in got, 60 * perf_factor()), "重做總表沒有做完"
+    B2 = got["B"]
+    with open(B2["csv"], encoding="utf-8-sig") as f:
+        rows2 = list(_csv.reader(f))
+    assert rows2[0][0] == "檔案" and "分組" not in rows2[0] and len(rows2[0]) > 2 and "方法" in rows2[0], rows2[0]
+    h2 = open(B2["deck"], encoding="utf-8").read()
+    assert h2.count("<section") == 1 + 3 and B2["trend"] is None, h2.count("<section")
+    assert len(os.listdir(out)) == n_files + 2, "重做只多了新的網頁簡報和 CSV（圖沒有重存）"
+    assert len(app.state["batch_decks"]) == 2
+    dlg.destroy()
+    # 重開：常用的篩選還在
+    dlg = ap.export_png()
+    assert "height forward" in root.tk.splitlist(dlg.filter_entry.cget("values"))
+    dlg.filter_var.set("height forward")
+    dlg._fill_list()
+    dlg.toggle_preset()
+    assert not dlg.filter_presets() and dlg.preset_btn.cget("text") == "☆ 存成常用"
+    dlg.destroy()
+    # 3D 比較圖：2 × 2、自己選視角；分開存照這些視角
+    w = ap.open_3d()
+    assert w is not None and pump(lambda: w.full_done >= 1, 20 * perf_factor())
+    d3 = w.save_view()
+    assert isinstance(d3, PreviewSaveDialog) and isinstance(d3.p, View3DProvider)
+    assert pump(lambda: d3.renders >= 1, 20 * perf_factor())
+    prov = d3.p
+    prov.layout_var.set(LAYOUTS["4"])
+    for v, name in zip(prov.slot_vars, ("斜看", "斜看（另一邊）", "正上方", "現在的視角")):
+        v.set(name)
+    prov._grid_changed()
+    assert prov.views() == ["斜看", "斜看（另一邊）", "正上方", "現在的視角"] and prov.slot_cbs[3].instate(["!disabled"])
+    assert ap.st["v3d_grid"]["layout"] == "4"
+    d3.vars["count"].set("grid")
+    o3 = d3.refresh()
+    assert o3 == _px(*SAMPLE_SIZES[d3.size_var.get()], prov.save_dpi())
+    _audit_window(d3, "AFM：存 3D 畫面（比較圖的視角）", root)
+    gp = d3.save(os.path.join(tmp, "四格.png"))
+    assert pump(lambda: prov.jobs and prov.jobs[-1]["done"], 90 * perf_factor()) and prov.jobs[-1]["error"] is None
+    with Image.open(gp) as im:
+        assert im.size == o3
+    d3 = w.save_view()
+    assert pump(lambda: d3.renders >= 1, 20 * perf_factor())
+    prov = d3.p
+    assert prov.layout == "4" and prov.slot_vars[1].get() == "斜看（另一邊）", "記住版面和視角"
+    d3.vars["count"].set("set3")
+    d3.refresh()
+    first = d3.save(os.path.join(tmp, "分開.png"))
+    assert pump(lambda: prov.jobs and prov.jobs[-1]["done"], 120 * perf_factor()) and prov.jobs[-1]["error"] is None
+    paths = prov.jobs[-1]["paths"]
+    assert len(paths) == 4 and first == paths[0]
+    assert [os.path.basename(p) for p in paths] == [f"分開_{slot_file(n)}.png" for n in prov.views()]
+    for p in paths:
+        with Image.open(p) as im:
+            assert im.size == o3
+    prov.set_grid("3", ["斜看", "正上方", "側面 x", "側面 y"])     # 回到預設（後面的測試用）
+    w.destroy()
+    for k in ("save_dlg", "save_recent", "batch_overview", "batch_filters", "batch_decks"):
         app.state.pop(k, None)
     _upd(root)
 
@@ -7599,6 +7779,7 @@ def _gui_samples_ppt(app, root, pump, pg, p):
                 or "失敗" in dlg.info.cget("text"), 60), dlg.info.cget("text")
     assert "已做好" in dlg.info.cget("text"), dlg.info.cget("text")
     assert app.state.get("last_web_deck") == out_html, "v0.34：記住樣品頁最近做的網頁簡報（整批的簡報可以加進來）"
+    _gui_v0350_attach(app, root, pump, dlg, n_ppt)
     doc = open(out_html, encoding="utf-8").read()
     assert doc.count('<section class="slide') == n_ppt, (doc.count('<section class="slide'), n_ppt)
     for want in ("901 製程報告（selftest）", "給教授：這一步重做過一次", "08 Lift-off 有殘膠", "ArrowRight",
