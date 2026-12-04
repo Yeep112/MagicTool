@@ -4754,7 +4754,7 @@ def _gui_v0300(app, root, pump):
     assert len(w._pextra) == 4 and np.allclose(w.prof[1], w.profs["hs"][w.profs["main"]])
     w.comb_var.set("平均")
     w._lines_changed()
-    assert len(w._pextra) == 4 and np.allclose(w.prof[1], np.mean(w.profs["hs"], axis=0))
+    assert len(w._pextra) == 5 and np.allclose(w.prof[1], np.mean(w.profs["hs"], axis=0))   # 5 條淡的 + 平均（粗）
     t0 = time.perf_counter()
     for _ in range(5):
         w._overlay_now()
