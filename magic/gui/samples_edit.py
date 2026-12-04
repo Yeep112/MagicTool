@@ -1291,11 +1291,12 @@ class ExportDialog(_Dialog):
                 self.page.app.save_state_soon()
             except Exception:                             # noqa: BLE001
                 pass
-            self.info.configure(text=f"✓ 已做好 {n} 頁的網頁簡報，已用瀏覽器打開：{path}"
+            # 路徑很長又沒有空白（Tk 不會在中間換行）：只寫檔名、自己一行；資料夾在狀態列（可以點開）
+            self.info.configure(text=f"✓ 已做好 {n} 頁的網頁簡報，已用瀏覽器打開：\n{os.path.basename(path)}\n"
                                      "（按 E 編輯：拖曳、改字、加圖、加頁；Ctrl+S 存檔；Ctrl+P 存成 PDF）", fg=T.SUCCESS)
         else:
             self._exported = True
-            self.info.configure(text=f"✓ 已匯出 {n} 頁 PPT：{path}", fg=T.SUCCESS)
+            self.info.configure(text=f"✓ 已匯出 {n} 頁 PPT：\n{os.path.basename(path)}", fg=T.SUCCESS)
 
 
 def _swatch(cv, t):
