@@ -61,8 +61,9 @@ class SaveFigDialog(tk.Toplevel):
         br.pack(side="right")
         self.save_btn = br.add(ttk.Button(br, text="💾 存檔…", style=f"{self.key}.Accent.TButton", command=self.save))
         br.add(ttk.Button(br, text="取消", style="Neutral.Ghost.TButton", command=self.destroy))
-        self.pref_chk = ttk.Checkbutton(bot, text="每次按「存圖」都先看預覽（取消勾 = 直接選檔名；⚙ 設定可以再打開）",
-                                        variable=self.pref_var, style=f"{self.key}.TCheckbutton", command=self._pref_changed)
+        self.pref_chk = ttk.Checkbutton(bot, text="每次存圖都先看預覽", variable=self.pref_var,
+                                        style=f"{self.key}.TCheckbutton", command=self._pref_changed)
+        self.pref_chk._tip_text = "取消勾：之後按「存圖」直接選檔名（⚙ 設定 → 資料夾可以再打開）"
         self.pref_chk.pack(side="left", anchor="w")
         # ---- 中間：左邊選項、右邊預覽
         pw = Paned(self, orient="horizontal", bg=T.BORDER)
@@ -211,6 +212,7 @@ class SaveFigDialog(tk.Toplevel):
         if f < 1.0:
             im = im.resize((max(1, int(im.width * f)), max(1, int(im.height * f))), Image.LANCZOS)
         self.out_px = (int(round(im.width / f * save_dpi / dpi)), int(round(im.height / f * save_dpi / dpi)))
+        self.prev_img = im
         self._img = ImageTk.PhotoImage(im)
         self.prev.configure(image=self._img, text="")
         self.last_ms = (time.perf_counter() - t0) * 1000

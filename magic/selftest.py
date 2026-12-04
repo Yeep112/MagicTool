@@ -4601,14 +4601,16 @@ def _gui_v0280(app, root, pump):
     _audit_window(dlg, "存圖（預覽）", root)
     assert dlg.has_views and len(dlg.panels) == 2
     # 要存的：原始；範圍：只存第 2 張 → 預覽改變、圖畫回原本的樣子
-    px_all = dlg.out_px
+    import numpy as _np
+    im_all = _np.asarray(dlg.prev_img.convert("RGB"), float)
     dlg.view_var.set(RV.RAW)
     dlg.refresh()
     assert rp._view_now == view0, "預覽完要畫回原本的樣子"
     dlg.view_var.set(RV.BOTH)
     dlg.panel_var.set("1")
     dlg.refresh()
-    assert dlg.out_px != px_all, (px_all, dlg.out_px)
+    im_one = _np.asarray(dlg.prev_img.convert("RGB"), float)
+    assert im_one.shape != im_all.shape or _np.abs(im_one - im_all).mean() > 2, "只存一張的預覽要和整張不一樣"
     assert len([a for a in rp.right.fig.axes if a.get_visible() and (a.get_xlabel() or a.get_ylabel())]) == n_axes
     dlg.panel_var.set("all")
     # 標題：改字 → 圖上、預覽都改；取消勾 → 沒有標題
