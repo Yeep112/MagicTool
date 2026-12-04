@@ -6851,6 +6851,14 @@ def _gui_flake(app, root, pump):
     truth = np.array(sc["affine"])
     assert np.allclose(aff.M, truth, atol=1e-6), aff.M
     _upd(root)
+    # 每個工具按鈕的模式都要能進去（以前「✏ 描多邊形」「✏ 自己畫電極」一按就出錯：mode_arg 是文字還拿來加 1）
+    for mode, arg, want in (("poly", "flake", "描多邊形"), ("poly", "free", "描多邊形"), ("pt", 2, "點選對位點 3"),
+                            ("pick_um", 1, "點 2 的座標"), ("measure", None, "量距離"), ("scalebar", None, "比例尺"),
+                            ("wand", None, "魔術棒"), ("boxfind", None, "框選"), ("pan", None, "平移")):
+        pg.start_mode(mode, arg) if arg is not None else pg.start_mode(mode)
+        _upd(root)
+        assert want in pg.mode_lab.cget("text"), (mode, arg, pg.mode_lab.cget("text"))
+        pg.cancel_mode()
     # 畫布：點選對位點的模式（放大鏡）
     pg.start_mode("pt", 0)
     u, v = pg.canvas.w2s(*sc["markers"][0][1])

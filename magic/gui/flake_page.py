@@ -2191,8 +2191,8 @@ class FlakePage:
         self.canvas.redraw_soon()
 
     def _update_mode_label(self):
-        # mode_arg：對位點是第幾個（數字）；描多邊形時是 "flake" / "free"（字）→ 不能直接 + 1（v0.33 按「✏ 描多邊形」會出錯）
-        k = (self.mode_arg + 1) if isinstance(self.mode_arg, int) else 1
+        # 對位點、設計圖的點：mode_arg 是第幾點（整數）；描多邊形時是 "flake" / "free"（文字），不能拿來加 1
+        k = (self.mode_arg + 1) if isinstance(self.mode_arg, int) and not isinstance(self.mode_arg, bool) else 1
         txt = {
             "select": "選取：點物件選它，拖曳移動；flake 的頂點可以拖、雙擊邊加點、點頂點按 Delete 刪點；Delete 刪除",
             "boxfind": "框選找 flake：在照片上拖一個框（框裡的 flake 會自動描好）；Esc 取消",
