@@ -237,7 +237,8 @@ class App:
         tips.install(root, self)
         self._tour = None
         self._dlg_tour = None
-        root.title(f"Magic Tool 實驗分析　v{__version__}")
+        root.title(f"Magic Tool 實驗分析　v{__version__}" +
+                   ("　（試用 pending：還沒發佈，改的設定不會留下）" if os.environ.get("MAGIC_TRIAL") else ""))
         try:
             sw, sh = int(root.winfo_screenwidth()), int(root.winfo_screenheight())
         except Exception:

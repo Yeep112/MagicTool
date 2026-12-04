@@ -12,6 +12,7 @@ REM  run_magic.bat diag            show diagnostics
 REM  run_magic.bat update          check GitHub for a new version
 REM  run_magic.bat publish         developer: upload this version to GitHub
 REM  run_magic.bat receive         developer: take the update Claude put on "pending", test, publish
+REM  run_magic.bat try             developer: open the "pending" version in a separate folder (no publish)
 REM ============================================================
 setlocal EnableExtensions
 set "PYTHONUTF8=1"
@@ -38,6 +39,7 @@ if /i "%ARG%"=="update" goto update
 if /i "%ARG%"=="diag" goto diag
 if /i "%ARG%"=="publish" goto publish
 if /i "%ARG%"=="receive" goto receive
+if /i "%ARG%"=="try" goto trypending
 goto guipath
 
 :gui
@@ -80,6 +82,11 @@ exit /b
 
 :receive
 "%PYEXE%" -m magic receive
+pause
+exit /b
+
+:trypending
+"%PYEXE%" -m magic try-pending
 pause
 exit /b
 

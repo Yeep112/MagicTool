@@ -1106,3 +1106,70 @@ def launch_receive(root=None):
         return True
     except Exception as e:
         return str(e)
+
+
+# ---------------------------------------------------------------------------
+# v0.39：試用 pending（不改你的資料夾、不會發佈）
+# ---------------------------------------------------------------------------
+def trial_dir():
+    from .core.settings import data_dir
+    return os.path.join(str(data_dir()), "try_pending")
+
+
+def try_pending(log=print, root=None, launch=True, run_app=None):
+    """把 GitHub 上 pending（Claude 準備好、還沒發佈的那一版）放到另一個資料夾打開來試：
+    你的工具資料夾、main、同事都不受影響；設定複製一份給試用版用（試用版改的設定不會寫回來）。
+    → 試用資料夾的路徑，或 None（沒辦法試）。"""
+    import sys as _sys
+    root = root or TOOL_ROOT
+    if not os.path.isdir(os.path.join(root, ".git")):
+        log("這個資料夾不是用 GitHub Desktop 複製（Clone）下來的開發資料夾，沒辦法試用 pending。")
+        return None
+    git = find_git()
+    if not git:
+        log("找不到 git。請安裝 GitHub Desktop（https://desktop.github.com）或 Git for Windows（https://git-scm.com）。")
+        return None
+
+    def run(*args, cwd=None, check=True):
+        out = subprocess.run([git, *args], cwd=cwd or root, capture_output=True, text=True, encoding="utf-8",
+                             errors="replace")
+        if check and out.returncode != 0:
+            raise RuntimeError((out.stderr or out.stdout).strip() or f"git {args[0]} 失敗")
+        return out
+    log("向 GitHub 抓待發佈的版本（pending）…")
+    if run("fetch", "origin", PENDING_BRANCH, check=False).returncode != 0:
+        log("GitHub 上沒有待發佈的版本，或連不上 GitHub。")
+        return None
+    dest = trial_dir()
+    ref = f"origin/{PENDING_BRANCH}"
+    if os.path.isdir(os.path.join(dest, "magic")) and os.path.exists(os.path.join(dest, ".git")):
+        run("checkout", "--detach", "--force", ref, cwd=dest)
+    else:
+        if os.path.exists(dest):
+            shutil.rmtree(dest, ignore_errors=True)
+        run("worktree", "prune", check=False)
+        run("worktree", "add", "--detach", "--force", dest, ref)
+    rel = read_release(os.path.join(dest, "release.json"))
+    log(f"試用版：v{rel.get('version', '?')}（{dest}）")
+    for n in rel.get("notes", [])[:12]:
+        log(f"  · {n}")
+    from .core.settings import data_dir
+    tdata = os.path.join(dest, "_trial_data")
+    os.makedirs(tdata, exist_ok=True)
+    src = str(data_dir())
+    for name in os.listdir(src):                   # 設定（.json / .toml）複製一份；暫存、紀錄不複製
+        p = os.path.join(src, name)
+        if os.path.isfile(p) and name.lower().endswith((".json", ".toml")):
+            try:
+                shutil.copy2(p, os.path.join(tdata, name))
+            except OSError:
+                pass
+    if launch:
+        env = dict(os.environ, MAGIC_DATA=tdata, MAGIC_TRIAL="1")
+        exe = _sys.executable
+        if os.name == "nt":
+            w = os.path.join(os.path.dirname(exe), "pythonw.exe")
+            exe = w if os.path.exists(w) else exe
+        (run_app or (lambda: subprocess.Popen([exe, "-m", "magic", "app"], cwd=dest, env=env)))()
+        log("\n已經打開試用版（視窗標題有「試用」）。試完直接關掉就好；確認沒問題再雙擊 收更新.bat 發佈。")
+    return dest

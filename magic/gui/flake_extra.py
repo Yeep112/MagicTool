@@ -363,12 +363,21 @@ def clear_rulers(pg):
     return n
 
 
+def ruler_pts(r):
+    """尺規 → (種類, 點)：舊的 [[x1, y1], [x2, y2]] = 直線；v0.39 起 {"kind": "angle" / "poly", "pts": […]}。"""
+    if isinstance(r, dict):
+        return r.get("kind", "line"), [tuple(q) for q in r.get("pts", [])]
+    return "line", [tuple(q) for q in r]
+
+
 def ruler_near(pg, u, v, tol_px=10):
     best = None
-    for i, (a, b) in enumerate(pg.d.get("rulers", [])):
-        ua, va = pg.canvas.w2s(*a)
-        ub, vb = pg.canvas.w2s(*b)
-        d = float(geom.points_to_segments([[u, v]], np.array([[ua, va]]), np.array([[ub, vb]]))[0])
+    for i, r in enumerate(pg.d.get("rulers", [])):
+        _, pts = ruler_pts(r)
+        if len(pts) < 2:
+            continue
+        sp = pg.canvas.pts2s(pts)
+        d = float(geom.points_to_segments([[u, v]], sp[:-1], sp[1:]).min())
         if d <= tol_px and (best is None or d < best[0]):
             best = (d, i)
     return None if best is None else best[1]
@@ -391,7 +400,17 @@ def ruler_label(a, b):
 
 
 def draw_rulers(pg, cv):
-    for k, (a, b) in enumerate(pg.d.get("rulers", [])):
+    for r in pg.d.get("rulers", []):
+        kind, pts = ruler_pts(r)
+        if kind == "angle" and len(pts) == 3:
+            _draw_angle(cv, pts)
+            continue
+        if kind == "poly" and len(pts) >= 2:
+            _draw_polyline(cv, pts)
+            continue
+        if len(pts) != 2:
+            continue
+        a, b = pts
         ua, va = cv.w2s(*a)
         ub, vb = cv.w2s(*b)
         L = math.hypot(ub - ua, vb - va)
@@ -409,6 +428,38 @@ def draw_rulers(pg, cv):
         if bb:
             bg = cv.cv.create_rectangle(bb[0] - 2, bb[1] - 1, bb[2] + 2, bb[3] + 1, fill="#f0f9ff", outline=RULER)
             cv.cv.tag_lower(bg, tid)
+
+
+def _label_box(cv, u, v, text, anchor="center"):
+    tid = cv.cv.create_text(u, v, text=text, fill="#075985", font=T.font(8, "bold"), justify="center", anchor=anchor)
+    bb = cv.cv.bbox(tid)
+    if bb:
+        bg = cv.cv.create_rectangle(bb[0] - 2, bb[1] - 1, bb[2] + 2, bb[3] + 1, fill="#f0f9ff", outline=RULER)
+        cv.cv.tag_lower(bg, tid)
+
+
+def _draw_angle(cv, pts):
+    from .flake_edit import angle_of
+    a, v, b = pts
+    sp = cv.pts2s(pts)
+    cv.cv.create_line(*sp[0], *sp[1], *sp[2], fill=RULER, width=2)
+    r = 22
+    a0 = math.degrees(math.atan2(-(sp[0][1] - sp[1][1]), sp[0][0] - sp[1][0]))
+    a1 = math.degrees(math.atan2(-(sp[2][1] - sp[1][1]), sp[2][0] - sp[1][0]))
+    ext = (a1 - a0 + 540.0) % 360.0 - 180.0
+    cv.cv.create_arc(sp[1][0] - r, sp[1][1] - r, sp[1][0] + r, sp[1][1] + r, start=a0, extent=ext, style="arc",
+                     outline=RULER, width=2)
+    mid = math.radians(a0 + ext / 2)
+    _label_box(cv, sp[1][0] + (r + 18) * math.cos(mid), sp[1][1] - (r + 18) * math.sin(mid), f"{angle_of(a, v, b):.2f}°")
+
+
+def _draw_polyline(cv, pts):
+    sp = cv.pts2s(pts)
+    cv.cv.create_line(*sp.ravel().tolist(), fill=RULER, width=2)
+    for u, v in sp:
+        cv.cv.create_oval(u - 3, v - 3, u + 3, v + 3, outline=RULER, fill="#ffffff")
+    L = geom.path_length(np.asarray(pts, float))
+    _label_box(cv, sp[-1][0] + 8, sp[-1][1] - 8, f"共 {L:,.3f} µm（{len(pts) - 1} 段）", anchor="sw")
 
 
 # ================================================================== 視角

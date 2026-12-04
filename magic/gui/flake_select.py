@@ -33,7 +33,8 @@ CROSS = "#16a34a"
 GHOST = "#7c3aed"
 NAMES = {"tpl": "範本形狀", "flake": "flake", "free": "多邊形", "array": "contact 組", "photo": "照片",
          "text": "文字", "inst": "區塊"}
-SINGLE = ("flake", "free", "array", "text", "inst")      # 頁面也可以單選的種類（v0.38：文字、區塊）
+SINGLE = ("flake", "free", "array", "text", "inst")
+SNAP_MODES = ("rect", "poly", "path", "measure", "movebase", "movetarget", "rotpivot", "textpos", "placeinst", "cut")      # 頁面也可以單選的種類（v0.38：文字、區塊）
 
 
 def segs_hit_box(pts, box, closed=True):
@@ -743,14 +744,19 @@ class GroupSelect:
         return len(new)
 
     def delete(self):
-        """刪選的 flake、多邊形、contact（範本的形狀、照片不能刪）。"""
+        """刪選的 flake、多邊形、contact、文字、區塊；v0.39：範本的形狀也可以刪（匯出時拿掉，畫面上變灰色虛線，
+        選了按「↺ 範本回原位」加回來）。照片不能刪。"""
         pg = self.pg
+        tpl = [oid for k, oid in self.items if k == "tpl"]
         dels = [it for it in self.items if it[0] not in ("tpl", "photo")]
-        keep = len(self.items) - len(dels)
-        if not dels:
-            pg.app.status("範本的形狀、照片不能用 Delete 刪（可以移；照片要拿掉請用左邊照片的「移除」）", "warn")
+        keep = sum(1 for k, _ in self.items if k == "photo")
+        if not dels and not tpl:
+            pg.app.status("照片不能用 Delete 刪（照片要拿掉請用左邊照片的「移除」）", "warn")
             return False
-        pg.snapshot()
+        pg.snapshot("刪除")
+        if tpl:
+            from . import flake_edit as FE
+            FE.tpl_delete(pg, tpl)
         fl = {oid for k, oid in dels if k == "flake"}
         fr = {oid for k, oid in dels if k == "free"}
         ar = {oid for k, oid in dels if k == "array"}
@@ -765,23 +771,29 @@ class GroupSelect:
         if ar:
             pg.d["arrays"] = [a for a in pg.d["arrays"] if a["id"] not in ar]
             pg.d["leads"] = {kk: v for kk, v in pg.d["leads"].items() if kk.rsplit(":", 1)[0] not in ar}
-        self.items = [it for it in self.items if it[0] in ("tpl", "photo")]
+        self.items = [it for it in self.items if it[0] == "photo"]
         pg._fill_flakes()
         pg.fill_props()
         pg.changed()
-        pg.app.status(f"刪了 {len(dels)} 個" + (f"（範本的形狀、照片 {keep} 個不能刪，還選著）" if keep else ""), "ok")
+        pg.app.status(f"刪了 {len(dels) + len(tpl)} 個" +
+                      (f"（{len(tpl)} 個範本形狀：匯出時拿掉，畫面上是灰色虛線，選了按「↺ 範本回原位」加回來）" if tpl else "") +
+                      (f"（照片 {keep} 張不能刪，還選著）" if keep else ""), "ok")
         return True
 
     def reset_tpl(self):
         """選的範本形狀回到原本（範本檔裡）的位置。"""
         pg = self.pg
         moves = pg.d["template"].get("moves") or {}
-        idx = [str(oid) for k, oid in self.items if k == "tpl" and str(oid) in moves]
+        edits = pg.d["template"].get("edits") or {}
+        idx = [str(oid) for k, oid in self.items if k == "tpl" and (str(oid) in moves or str(oid) in edits)]
         if not idx:
             return False
-        pg.snapshot()
+        pg.snapshot("範本回原位")
         for i in idx:
             moves.pop(i, None)
+            edits.pop(i, None)                                # v0.39：刪掉的加回來、換的圖層換回來
+        pg._tpl_cache = None
+        self._tm = (None, {})
         pg._update_tips()
         pg.changed()
         pg.fill_props()
@@ -958,33 +970,71 @@ class GroupSelect:
         return True
 
     # ------------------------------------------------------------------ 吸附
-    def snap(self, x, y, tol_px=12):
-        """吸附到附近的頂點、小形狀的中心（選的東西優先，再來 flake、範本）→ (x, y, 有沒有吸到)。"""
+    def snap_polys(self):
+        """吸附用的形狀（看得到的）：[(點, 封閉?, 算中心?)] + 範圍陣列；設計改了（pg._rev）才重算。"""
+        from ..layout import geom as G
         pg = self.pg
-        tol2 = (tol_px / pg.canvas.s) ** 2
-        cands = []
+        hid = frozenset(pg.hidden_layers()) if hasattr(pg, "hidden_layers") else frozenset()
+        show = tuple(sorted((k, bool(v)) for k, v in pg.show.items()))
+        key = (getattr(pg, "_rev", 0), id(pg.placed()), hid, show)
+        c = getattr(self, "_snap_cache", None)
+        if c is not None and c[0] == key:
+            return c[1], c[2]
+        polys = []
+        if pg.show.get("template", True):
+            for s_, b in pg.placed():
+                if s_.tag != "template" or (hid and (s_.layer, s_.datatype) in hid) or len(s_.pts) == 0:
+                    continue
+                small = max(b[2] - b[0], b[3] - b[1]) < 60
+                polys.append((np.asarray(s_.pts, float), bool(s_.closed), small))
+        if pg.show.get("flake", True):
+            for f in pg.d["flakes"]:
+                if f.get("visible", True) and not (hid and (int(f["layer"][0]), int(f["layer"][1])) in hid):
+                    polys.append((np.asarray(f["pts"], float), True, False))
+        if pg.show.get("electrode", True):
+            for sh in P.electrode_shapes(pg.d, pg.tips):
+                if sh.tag == "text" or (hid and (sh.layer, sh.datatype) in hid):
+                    continue
+                polys.append((np.asarray(sh.pts, float), True, sh.tag in ("free", "inst")))
+            for t in pg.d.get("texts", []):                       # 文字：只吸它的位置那一點
+                polys.append((np.array([[float(t["x"]), float(t["y"])]]), False, False))
+        bbs = np.array([G.bbox(p) for p, _, _ in polys], float) if polys else np.zeros((0, 4))
+        self._snap_cache = (key, polys, bbs)
+        return polys, bbs
+
+    def snap(self, x, y, tol_px=12):
+        """吸附（v0.39）：頂點 → 邊的中點 → 交點 → 中心 → 邊上 → 格點（按住 Alt = 不吸附，只對格點）。
+        → (x, y, 有沒有吸到)；吸到什麼記在 self.mark（畫布上畫小記號）。"""
+        from ..layout import snapping as SN
+        pg = self.pg
+        self.mark = None
+        if getattr(pg, "_no_snap", False):
+            if getattr(pg, "grid", None) and pg.grid():
+                gx, gy = pg.grid_xy(x, y)
+                self.mark = (gx, gy, "grid")
+                return gx, gy, True
+            return x, y, False
+        tol = tol_px / pg.canvas.s
+        polys, bbs = self.snap_polys()
+        sel = []
         cache = {}
         for it in self.items:
-            for p, _ in self.polys(it, cache):
-                p = np.asarray(p, float)
-                if not len(p):
-                    continue
-                cands.extend(p.tolist())
-                cands.append(list(geom.centroid(p)) if len(p) >= 3 else list(p.mean(axis=0)))
-        for f in pg.d["flakes"]:
-            cands.extend(f["pts"])
-        if cands:
-            c = np.asarray(cands, float)
-            dd = (c[:, 0] - x) ** 2 + (c[:, 1] - y) ** 2
-            k = int(np.argmin(dd))
-            if dd[k] <= tol2:
-                return float(c[k, 0]), float(c[k, 1]), True
-        sx, sy = pg._snap_design(x, y)
-        hit = abs(sx - x) > 1e-12 or abs(sy - y) > 1e-12
-        if not hit and getattr(pg, "grid", None) and pg.grid():      # v0.37：沒有吸到東西 → 對齊格點
+            for p, closed in self.polys(it, cache):
+                if len(p):
+                    sel.append((np.asarray(p, float), bool(closed), True))
+        near = []
+        if len(bbs):
+            m = (bbs[:, 0] - tol <= x) & (bbs[:, 2] + tol >= x) & (bbs[:, 1] - tol <= y) & (bbs[:, 3] + tol >= y)
+            near = [polys[i] for i in np.nonzero(m)[0][:400]]
+        hit = SN.find(sel + near, x, y, tol)
+        if hit is not None:
+            self.mark = hit
+            return hit[0], hit[1], True
+        if getattr(pg, "grid", None) and pg.grid():      # v0.37：沒有吸到東西 → 對齊格點
             gx, gy = pg.grid_xy(x, y)
+            self.mark = (gx, gy, "grid")
             return gx, gy, True
-        return sx, sy, hit
+        return x, y, False
 
     # ------------------------------------------------------------------ 移到座標
     def targets(self):
@@ -1100,6 +1150,8 @@ class GroupSelect:
             m.add_command(label="▣ 存成區塊", command=lambda: FX.make_cell(pg))
         if FX.linked_cell_of(pg, tg):
             m.add_command(label="✓ 存回區塊", command=lambda: FX.save_back(pg))
+        from . import flake_edit as FE                     # v0.39
+        FE.context_items(pg, m, tg)
         m.add_separator()
         m.add_command(label="取消選取", command=lambda: (self.clear(), setattr(pg, "sel", None), pg.fill_props()))
         try:
@@ -1232,6 +1284,27 @@ class GroupSelect:
                     cv.poly(np.asarray(p, float) + (dx, dy), outline=GHOST, width=1, dash=(4, 3))
         if self.base is not None and self.pg.mode == "movetarget":
             cv.cross(self.base[0], self.base[1], r=7, color=GHOST, label="基準點")
+        mk = getattr(self, "mark", None)                       # v0.39：吸到什麼（頂點 / 中點 / 交點 / 邊上 / 格點）
+        if mk is not None and self.pg.mode in SNAP_MODES:
+            from ..layout.snapping import MARK
+            u, v = cv.w2s(mk[0], mk[1])
+            col = "#e11d48"
+            k = mk[2]
+            if k == "vertex":
+                cv.cv.create_rectangle(u - 5, v - 5, u + 5, v + 5, outline=col, width=2)
+            elif k == "mid":
+                cv.cv.create_polygon(u, v - 6, u + 6, v + 5, u - 6, v + 5, outline=col, fill="", width=2)
+            elif k == "cross":
+                cv.cv.create_line(u - 5, v - 5, u + 5, v + 5, fill=col, width=2)
+                cv.cv.create_line(u - 5, v + 5, u + 5, v - 5, fill=col, width=2)
+            elif k == "center":
+                cv.cv.create_oval(u - 5, v - 5, u + 5, v + 5, outline=col, width=2)
+            elif k == "edge":
+                cv.cv.create_line(u - 7, v, u + 7, v, fill=col, width=3)
+            else:
+                cv.cv.create_line(u - 4, v, u + 4, v, fill=col)
+                cv.cv.create_line(u, v - 4, u, v + 4, fill=col)
+            cv.cv.create_text(u + 9, v + 9, text=MARK.get(k, ""), fill=col, anchor="nw", font=T.font(8, "bold"))
 
     # ------------------------------------------------------------------ 右邊的屬性欄
     def props(self, host):
@@ -1245,9 +1318,16 @@ class GroupSelect:
             txt += (f"\n範圍 x {b[0]:,.3f} ～ {b[2]:,.3f}\n　　 y {b[1]:,.3f} ～ {b[3]:,.3f} µm"
                     f"\n中心 ({(b[0] + b[2]) / 2:,.3f}, {(b[1] + b[3]) / 2:,.3f})")
         moves = pg.d["template"].get("moves") or {}
-        n_mv = sum(1 for k, oid in self.items if k == "tpl" and str(oid) in moves)
+        edits = pg.d["template"].get("edits") or {}
+        n_mv = sum(1 for k, oid in self.items if k == "tpl" and (str(oid) in moves or str(oid) in edits))
+        n_del = sum(1 for k, oid in self.items if k == "tpl" and (edits.get(str(oid)) or {}).get("del"))
         if n_mv:
-            txt += f"\n其中 {n_mv} 個範本形狀移過（和範本檔不一樣）"
+            txt += f"\n其中 {n_mv} 個範本形狀改過（和範本檔不一樣）" + (f"，{n_del} 個刪掉了（匯出時拿掉）" if n_del else "")
+        from . import flake_edit as FE                     # v0.39：總面積、周長
+        if any(k != "photo" for k, _ in self.items):
+            sm = FE.area_summary(pg, self.items)
+            if sm is not None:
+                txt += f"\n總面積 {sm[0]:,.3f} µm²（重疊只算一次）、周長 {sm[1]:,.3f} µm"
         phs = self.photos_selected()
         n_adj = 0
         for ph in phs:
@@ -1288,12 +1368,14 @@ class GroupSelect:
             r.add(ttk.Button(r, text="✓ 存回區塊", style=f"{KEY}.Accent.TButton", command=lambda: FX.save_back(pg)))
         elif any(k in ("free", "text") for k, _ in self.items):
             r.add(ttk.Button(r, text="▣ 存成區塊", style=f"{KEY}.Small.TButton", command=lambda: FX.make_cell(pg)))
+        FE.group_buttons(pg, r, self.items)                # v0.39：長大 / 縮小、圓角、放大縮小、拆開、轉成路徑、範本形狀…
         if n_adj:
             r.add(ttk.Button(r, text="↺ 照片回原位", style=f"{KEY}.Small.TButton", command=self.reset_photos))
         if n_mv:
             r.add(ttk.Button(r, text="↺ 範本回原位", style=f"{KEY}.Small.TButton", command=self.reset_tpl))
         r.add(ttk.Button(r, text="取消選取", style=f"{KEY}.Small.TButton",
                          command=lambda: (self.clear(), pg.fill_props())))
+        FE.group_extras(pg, host, self.items)              # v0.39：對齊 / 等距、換到哪一層
         if n_free >= 2:
             first = next(oid for k, oid in self.items if k == "free")
             ly = (self._free(first) or {}).get("layer") or ["?", "?"]

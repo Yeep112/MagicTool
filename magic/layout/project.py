@@ -194,16 +194,24 @@ def template_offset(d, tpl=None):
     return np.array([float(pos[0]) - float(c[0]), float(pos[1]) - float(c[1])])
 
 
-def placed_template(d, tpl):
-    """放好位置的範本形狀（平移後）。"""
+def placed_template(d, tpl, include_deleted=False):
+    """放好位置的範本形狀（平移後）。
+
+    v0.39：d["template"]["edits"] = {"第幾個": {"del": True} / {"layer": [ly, dt, 名稱]}}：刪掉的匯出時拿掉
+    （include_deleted=True 時還是給，meta["deleted"] = True：畫面上畫灰色虛線、可以選了加回來；對位、外圍引線照樣用，
+    因為晶片上真的有）；換了圖層的照新的圖層。範本檔本身不改。"""
     if tpl is None:
         return []
     off = template_offset(d, tpl)
     keys = {tuple(int(v) for v in k[:2]) for k in d["template"].get("layers") or [[1, 1]]}
     moves = d["template"].get("moves") or {}
+    edits = d["template"].get("edits") or {}
     out = []
     for i, s in enumerate(tpl.shapes):
         if (s.layer, s.datatype) not in keys:
+            continue
+        ed = edits.get(str(i)) or {}
+        if ed.get("del") and not include_deleted:
             continue
         mv = moves.get(str(i))
         pts = s.pts + off
@@ -211,7 +219,14 @@ def placed_template(d, tpl):
             if len(mv) > 2 and mv[2]:
                 pts = geom.rotate(pts, float(mv[2]), center=shape_center(pts, s.closed))
             pts = pts + np.asarray(mv[:2], float)
-        out.append(s.copy(pts=geom.snap(pts), tag="template", meta=dict(s.meta, tpl_i=i)))
+        meta = dict(s.meta, tpl_i=i)
+        kw = {}
+        if ed.get("del"):
+            meta["deleted"] = True
+        ly = ed.get("layer")
+        if ly:
+            kw = dict(layer=int(ly[0]), datatype=int(ly[1]), name=ly[2] if len(ly) > 2 else "")
+        out.append(s.copy(pts=geom.snap(pts), tag="template", meta=meta, **kw))
     if d["template"].get("include_field", True) and tpl.field is not None:
         out.append(Shape(0, 0, geom.snap(tpl.field + off), "0", tag="field"))
     return out
@@ -245,7 +260,7 @@ def rotate_move(mv, c0, deg, pivot):
 def placed_tips(d, tpl):
     if tpl is None:
         return []
-    shapes = placed_template(d, tpl)
+    shapes = placed_template(d, tpl, include_deleted=True)          # 刪掉的 pad 晶片上還是有：外圍引線照樣接
     c = np.array(template_center(d, tpl)) + template_offset(d, tpl)
     return E.find_tips(shapes, c)
 

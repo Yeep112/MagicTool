@@ -7098,6 +7098,7 @@ def _gui_flake(app, root, pump):
     _gui_v0360_flake(app, root, pump, pg, sc, tmp)
     _gui_v0370_flake(app, root, pump, pg)
     _gui_v0380_flake(app, root, pump, pg)
+    _gui_v0390_flake(app, root, pump, pg)
     # 每一步的面板、右邊的屬性欄都不能被切掉（小視窗）
     from .gui.app import min_window
     geo = root.geometry()
@@ -7961,6 +7962,382 @@ def _gui_v0380_flake(app, root, pump, pg):
     pg.set_new_layer(None)
     pg.sel, pg.gs.items = None, []
     pg.fill_props()
+    cv.redraw()
+
+
+def _gui_v0390_flake(app, root, pump, pg):
+    """v0.39 Flake：長大 / 縮小、圓角、放大縮小、對齊 / 等距、一次換層、吸附（記號、Alt）、拖邊 / 點、切開、拆開、轉成路徑、
+    整層 Boolean（背景算、常用）、範本形狀刪掉 / 換層 / 轉成自己畫的、量間距 / 角度 / 折線、總面積、步驟選單、快捷鍵。
+    做完全部復原，不留東西給後面的測試。"""
+    import math
+    import tkinter as tk
+    import numpy as np
+    from .gui import flake_edit as FE
+    from .layout import boolean as BL
+    from .layout import geom
+    from .layout import project as P
+    cv = pg.canvas
+    pos = pg.d["template"]["pos"]
+    o = (pos[0] - 250.0, pos[1] + 520.0)
+    cv.fit((o[0] - 60, o[1] - 60, o[0] + 140, o[1] + 80), 0.05)
+    _upd(root)
+    pg.show_step(3)
+    pg.set_grid(0)
+    pg.set_new_layer((11, 11))
+    LC = [11, 11, "LC"]
+    other = next(e for e in pg.layers.entries if (int(e["layer"]), int(e["datatype"])) != (11, 11))
+    OL = [int(other["layer"]), int(other["datatype"]), other.get("name", "")]
+    import copy as _copy
+    saved_d, saved_stack, saved_dirty = _copy.deepcopy(pg.d), list(pg.undo_stack), pg.dirty
+    n_free0 = len(pg.d["free"])
+
+    def fr(oid):
+        return FE.free_of(pg, oid)
+
+    def area_of(oid):
+        return abs(geom.area(fr(oid)["pts"]))
+
+    def bb(oid):
+        return geom.bbox(fr(oid)["pts"])
+
+    def sel(items):
+        pg.sel, pg.gs.items = None, list(items)
+        pg.fill_props()
+        _upd(root)
+
+    def ev(x, y, state=0):
+        return _FlakeEv(*cv.w2s(x, y), state=state)
+
+    A = pg.add_shape(geom.rect(o[0], o[1], 10, 10), kind="rect", layer=LC, ask=False)
+    D = pg.add_shape(geom.rect(o[0] + 20, o[1], 10, 10), kind="rect", layer=LC, ask=False)
+    a_id, d_id = A["id"], D["id"]
+    # ---- 右邊的按鈕
+    sel([("free", a_id)])
+    labs = _btn_labels(pg.prop_host)
+    for lb in ("◫ 長大 / 縮小…", "◠ 圓角…", "⇲ 放大縮小…", "✂ 切開", "拆開", "轉成路徑"):
+        assert lb in labs, (lb, labs)
+    _LAYOUT_EXTRA.extend(_layout_audit(pg.prop_host, "Flake 屬性欄（v0.39 編輯按鈕）"))
+    # ---- 長大 / 縮小：另外加一份放到別層；原地縮小
+    dlg = FE.open_dialog(pg, FE.SizeDialog)
+    _audit_window(dlg, "Flake：長大 / 縮小", root)
+    dlg.vars["d"].set("0.5")
+    dlg.join.set("miter")
+    dlg.copy_var.set(True)
+    dlg.layer_var.set(next(c[0] for c in dlg.choices if c[1][:2] == OL[:2]))
+    assert dlg.update_preview() and pg._edit_ghost, "長大要有紫色預覽"
+    cv.redraw()
+    n = len(pg.d["free"])
+    new = dlg.apply()
+    assert new and len(pg.d["free"]) == n + 1 and not dlg.winfo_exists() and pg._edit_ghost is None
+    g = fr(new[0][1])
+    assert abs(abs(geom.area(g["pts"])) - 121.0) < 1e-3 and g["layer"][:2] == OL[:2], g
+    assert area_of(a_id) == 100.0, "另外加一份：原本的不能動"
+    assert "長大" in pg.undo_stack[-1].get("__label__", ""), pg.undo_stack[-1].get("__label__")
+    pg.undo()
+    assert len(pg.d["free"]) == n
+    sel([("free", a_id)])
+    dlg = FE.open_dialog(pg, FE.SizeDialog)
+    dlg.vars["d"].set("-1")
+    dlg.copy_var.set(False)
+    dlg.layer_var.set(FE.SAME)
+    new = dlg.apply()
+    assert new == [("free", a_id)] and abs(area_of(a_id) - 64.0) < 1e-3, (new, area_of(a_id))
+    pg.undo()
+    sel([("free", a_id)])
+    dlg = FE.open_dialog(pg, FE.SizeDialog)
+    dlg.vars["d"].set("2")
+    dlg.update_preview()
+    dlg.destroy()                                          # 不是按「關閉」直接關掉：預覽也要拿掉
+    _upd(root)
+    assert pg._edit_ghost is None, "小視窗關掉後畫布上不能留預覽"
+    # ---- 圓角
+    rd = FE.open_dialog(pg, FE.RoundDialog)
+    _audit_window(rd, "Flake：圓角", root)
+    rd.vars["ro"].set("2")
+    rd.vars["ri"].set("2")
+    rd.update_preview()
+    assert pg._edit_ghost
+    rd.apply()
+    assert abs(area_of(a_id) - (100 - (4 - math.pi) * 4)) < 0.05, area_of(a_id)
+    pg.undo()
+    assert area_of(a_id) == 100.0
+    # ---- 放大縮小
+    sel([("free", a_id)])
+    sd = FE.open_dialog(pg, FE.ScaleDialog)
+    _audit_window(sd, "Flake：放大縮小", root)
+    sd.vars["f"].set("2")
+    sd.pivot.set("center")
+    assert sd.apply() and abs(area_of(a_id) - 400.0) < 1e-3
+    c = geom.centroid(np.asarray(fr(a_id)["pts"], float))
+    assert abs(c[0] - o[0]) < 1e-3 and abs(c[1] - o[1]) < 1e-3, "繞中心放大：中心不動"
+    pg.undo()
+    # ---- 對齊 / 等距、一次換層
+    E3 = pg.add_shape(geom.rect(o[0] + 70, o[1] + 7, 6, 6), kind="rect", layer=LC, ask=False)
+    e_id = E3["id"]
+    trio = [("free", a_id), ("free", d_id), ("free", e_id)]
+    sel(trio)
+    labs = _btn_labels(pg.prop_host)
+    for lb in ("靠左", "水平置中", "靠右", "靠上", "垂直置中", "靠下", "水平等距", "垂直等距"):
+        assert lb in labs, (lb, labs)
+    assert getattr(pg, "_layer_to_cb", None) is not None and pg._layer_to_cb.winfo_exists()
+    _LAYOUT_EXTRA.extend(_layout_audit(pg.prop_host, "Flake 屬性欄（對齊 / 換層）"))
+    FE.align(pg, "top", "bbox", trio)
+    tops = [bb(i)[3] for i in (a_id, d_id, e_id)]
+    assert max(tops) - min(tops) < 1e-6, tops
+    pg.undo()
+    FE.align(pg, "left", "last", trio)                     # 對齊到最後選的那一個（E3）
+    assert abs(bb(a_id)[0] - bb(e_id)[0]) < 1e-6 and abs(bb(d_id)[0] - bb(e_id)[0]) < 1e-6
+    pg.undo()
+    FE.distribute(pg, "x", trio)
+    g1 = bb(d_id)[0] - bb(a_id)[2]
+    g2 = bb(e_id)[0] - bb(d_id)[2]
+    assert abs(g1 - g2) < 1e-3, (g1, g2)
+    pg.undo()
+    FE.set_layer_items(pg, trio, OL)
+    assert all(fr(i)["layer"][:2] == OL[:2] for i in (a_id, d_id, e_id))
+    pg.undo()
+    assert all(fr(i)["layer"][:2] == [11, 11] for i in (a_id, d_id, e_id))
+    # ---- 總面積、周長
+    r_ = FE.area_summary(pg, [("free", a_id), ("free", d_id)])
+    assert r_ and abs(r_[0] - 200.0) < 1e-3 and abs(r_[1] - 80.0) < 1e-3, r_
+    # ---- 吸附：頂點、中點、按住 Alt 不吸附、畫布上的記號（拉近一點，像素距離才準）
+    sel([])
+    cv.fit((o[0] - 20, o[1] - 20, o[0] + 40, o[1] + 20), 0.0)
+    _upd(root)
+    b0 = bb(a_id)
+    tol = 4.0 / cv.s
+    hit = pg.gs.snap(b0[0] + tol, b0[1] + tol)
+    assert hit[2] and pg.gs.mark and pg.gs.mark[2] == "vertex" and abs(hit[0] - b0[0]) < 1e-6, (hit, pg.gs.mark)
+    cv.redraw()
+    hit = pg.gs.snap((b0[0] + b0[2]) / 2 + tol * 0.5, b0[1] - tol * 0.5)
+    assert pg.gs.mark and pg.gs.mark[2] == "mid", pg.gs.mark
+    pg._mods(_FlakeEv(state=FE.ALT_MASK))
+    assert pg._no_snap
+    hit = pg.gs.snap(b0[0] + tol, b0[1] + tol)
+    assert not hit[2] and pg.gs.mark is None, "按住 Alt 不能吸附"
+    pg._mods(_FlakeEv())
+    assert not pg._no_snap
+    # ---- 拖邊 / 點
+    pg.start_mode("partial")
+    assert pg.mode == "partial" and "拖邊" in pg.mode_lab.cget("text")
+    b0 = bb(a_id)
+    q = (b0[2], (b0[1] + b0[3]) / 2)                       # 右邊那條邊的中間
+    pg._motion(ev(*q), *q)
+    assert pg.pe.hover and pg.pe.hover[0] == "e", pg.pe.hover
+    cv.redraw()
+    pg._click(ev(*q), *q)
+    q2 = (q[0] + 3.0, q[1] + 1.0)
+    pg._drag(ev(*q2), *q2)
+    pg._release(ev(*q2), *q2)
+    b1 = bb(a_id)
+    assert abs((b1[2] - b1[0]) - 13.0) < 1e-3 and abs((b1[3] - b1[1]) - 10.0) < 1e-3, ("拖邊：只有寬度變", b1)
+    assert fr(a_id)["kind"] == "rect", "拖一條邊：矩形還是矩形"
+    pg.undo()
+    b0 = bb(a_id)
+    px = 15.0 / cv.s
+    p0 = (b0[0] - px, b0[3] - 3.0)                         # 空白處框住上面兩個頂點
+    p1 = (b0[2] + px, b0[3] + 3.0)
+    assert pg.pe.hit(*cv.w2s(*p0)) is None
+    pg._click(ev(*p0), *p0)
+    pg._drag(ev(*p1), *p1)
+    cv.redraw()
+    pg._release(ev(*p1), *p1)
+    assert len(pg.pe.verts) == 2, pg.pe.verts
+    vq = (b0[2], b0[3])
+    pg._click(ev(*vq), *vq)
+    vq2 = (vq[0], vq[1] + 4.0)
+    pg._drag(ev(*vq2), *vq2)
+    pg._release(ev(*vq2), *vq2)
+    b1 = bb(a_id)
+    assert abs((b1[3] - b1[1]) - 14.0) < 1e-3 and abs((b1[2] - b1[0]) - 10.0) < 1e-3, ("框住兩個頂點一起拖", b1)
+    pg.undo()
+    pg.cancel_mode()
+    assert pg.mode == "select"
+    # ---- 切開
+    sel([("free", a_id)])
+    assert FE.start_cut(pg) and pg.mode == "cut"
+    b0 = bb(a_id)
+    xm = (b0[0] + b0[2]) / 2
+    for q in ((xm, b0[1] - 15.0), (xm, b0[3] + 15.0)):
+        pg._click(ev(*q, state=FE.ALT_MASK), *q)                # 按住 Alt：不吸附，點哪就是哪
+    cv.redraw()
+    assert pg.mode == "select" and len(pg.gs.items) == 2, pg.gs.items
+    ar = sorted(area_of(oid) for _, oid in pg.gs.items)
+    assert abs(sum(ar) - 100) < 1e-3 and abs(ar[0] - 50) < 0.5, ar
+    pg.undo()
+    # ---- 拆開、轉成路徑
+    eight = [(0, 0), (1, 0), (1, 1), (2, 1), (2, 2), (1, 2), (1, 1), (0, 1)]
+    G8 = pg.add_shape(np.asarray(eight, float) * 5 + (o[0], o[1] + 30), kind="poly", layer=LC, ask=False)
+    new = FE.separate_selected(pg, [("free", G8["id"])])
+    assert len(new) == 2 and all(abs(area_of(oid) - 25) < 1e-3 for _, oid in new), new
+    pg.undo()
+    PT = pg.add_shape(geom.rect(o[0] + 40, o[1] + 30, 20, 2), kind="rect", layer=LC, ask=False)
+    assert FE.to_path_selected(pg, [("free", PT["id"])]) == 1
+    assert fr(PT["id"])["kind"] == "path" and abs(fr(PT["id"])["path"]["w"] - 2) < 1e-6
+    pg.undo()
+    pg.undo()
+    pg.undo()
+    # ---- 整層 Boolean：背景算、套用、常用
+    sel([("free", a_id), ("free", d_id)])
+    bd = FE.open_boolean(pg)
+    _audit_window(bd, "Flake：整層 Boolean", root)
+    sel_lab = next(v for v in bd.src_vals if v.startswith(FE.SEL))
+    bd.a_var.set(sel_lab)
+    bd.b_var.set(sel_lab)
+    bd.op_var.set("not")
+    bd.size_var.set("1")
+    bd.out_var.set(next(c[0] for c in bd.choices if c[1][:2] == OL[:2]))
+    bd._changed()
+    assert bd.preview()                                    # 背景算 → 回到主執行緒畫預覽
+    pump(lambda: bd.result is not None, 20)
+    assert bd.result is not None and pg._edit_ghost, "Boolean 預覽要在背景算完畫出來"
+    assert abs(BL.area(bd.result) - 88.0) < 0.01, BL.area(bd.result)
+    cv.redraw()
+    n = len(pg.d["free"])
+    new = bd.apply()
+    assert new and len(pg.d["free"]) == n + len(new) and all(fr(oid)["layer"][:2] == OL[:2] for _, oid in new)
+    assert not bd.winfo_exists() and pg._edit_ghost is None
+    pg.undo()
+    assert len(pg.d["free"]) == n
+    sel([("free", a_id), ("free", d_id)])
+    bd = FE.open_boolean(pg)
+    bd.a_var.set(next(v for v in bd.src_vals if v.startswith(FE.SEL)))
+    bd.b_var.set(next(c[0] for c in bd.choices if c[1][:2] == [11, 11]))
+    bd.op_var.set("and")
+    bd.size_var.set("0")
+    ask = bd.save_preset()
+    _upd(root)
+    ask.var.set("v039 自我測試")
+    ask.ok()
+    names = [p_.get("name") for p_ in FE.presets(pg)]
+    assert "v039 自我測試" in names, names
+    bd.op_var.set("xor")
+    bd.preset_var.set("v039 自我測試")
+    assert bd.load_preset() and bd.op_var.get() == "and" and bd.a_var.get().startswith(FE.SEL)
+    assert bd.preview(sync=True) and abs(BL.area(bd.result) - 200.0) < 0.01, bd.result and BL.area(bd.result)
+    assert bd.delete_preset() and "v039 自我測試" not in [p_.get("name") for p_ in FE.presets(pg)]
+    bd.close()
+    # ---- 範本形狀：刪掉（匯出拿掉）、回原位、換層、轉成自己畫的
+    tm = pg.gs.tpl_items()
+    ti = next(i for i, (s_, b_) in tm.items() if s_.closed and len(s_.pts) >= 3
+              and (int(s_.layer), int(s_.datatype)) != tuple(OL[:2]) and not s_.meta.get("deleted"))
+
+    def n_tpl(ly=None):
+        return sum(1 for s_ in P.all_shapes(pg.d, pg.tpl, pg.tips) if s_.tag == "template"
+                   and (ly is None or (int(s_.layer), int(s_.datatype)) == tuple(ly[:2])))
+    nt = n_tpl()
+    sel([("tpl", ti)])
+    assert "✎ 轉成自己畫的形狀" in _btn_labels(pg.prop_host)
+    assert pg.gs.delete() and n_tpl() == nt - 1, "刪掉的範本形狀匯出要拿掉"
+    assert any(s_.meta.get("deleted") for s_, _ in pg.placed()), "刪掉的還留在畫面上（灰色虛線）"
+    cv.redraw()
+    sel([("tpl", ti)])
+    assert pg.gs.reset_tpl() and n_tpl() == nt, "範本回原位：刪掉的加回來"
+    n_ol = n_tpl(OL)
+    FE.set_layer_items(pg, [("tpl", ti)], OL)
+    assert n_tpl(OL) == n_ol + 1 and n_tpl() == nt
+    pg.undo()
+    assert n_tpl(OL) == n_ol
+    nf = len(pg.d["free"])
+    new = FE.tpl_to_free(pg, [("tpl", ti)])
+    assert len(new) == 1 and len(pg.d["free"]) == nf + 1 and n_tpl() == nt - 1
+    pg.undo()
+    assert n_tpl() == nt and len(pg.d["free"]) == nf
+    # ---- 量測：量間距 / 寬度、角度、折線
+    cv.fit((o[0] - 60, o[1] - 60, o[0] + 140, o[1] + 80), 0.05)
+    _upd(root)
+    n_r = len(pg.d["rulers"])
+    b0, b1 = bb(a_id), bb(d_id)
+    gp = FE.gap_at(pg, (b0[2] + b1[0]) / 2, (b0[1] + b0[3]) / 2)
+    assert gp and gp[2] == "gap" and abs(math.dist(gp[0], gp[1]) - (b1[0] - b0[2])) < 1e-3, gp
+    gw = FE.gap_at(pg, b0[0] + 1.0, (b0[1] + b0[3]) / 2)
+    assert gw and gw[2] == "width" and abs(math.dist(gw[0], gw[1]) - 10.0) < 1e-3, gw
+    pg.st["ruler_kind"] = "gap"
+    pg.start_mode("measure")
+    q = ((b0[2] + b1[0]) / 2, (b0[1] + b0[3]) / 2)
+    pg._motion(ev(*q), *q)
+    assert pg._gap_preview is not None
+    cv.redraw()
+    pg._click(ev(*q), *q)
+    assert len(pg.d["rulers"]) == n_r + 1
+    pg.cancel_mode()
+    pg.st["ruler_kind"] = "angle"
+    pg.start_mode("measure")
+    a3 = [(o[0] + 60, o[1] + 45), (o[0] + 90, o[1] + 45), (o[0] + 90, o[1] + 75)]
+    for q in a3:
+        pg._click(ev(*q, state=FE.ALT_MASK), *q)
+    r_ = pg.d["rulers"][-1]
+    assert len(pg.d["rulers"]) == n_r + 2 and isinstance(r_, dict) and r_["kind"] == "angle"
+    assert abs(FE.angle_of(*r_["pts"]) - 90) < 2, FE.angle_of(*r_["pts"])
+    pg.cancel_mode()
+    pg.st["ruler_kind"] = "poly"
+    pg.start_mode("measure")
+    for q in a3:
+        pg._click(ev(*q, state=FE.ALT_MASK), *q)
+    pg._enter()
+    r_ = pg.d["rulers"][-1]
+    assert len(pg.d["rulers"]) == n_r + 3 and r_["kind"] == "poly" and len(r_["pts"]) == 3
+    cv.redraw()
+    pg.cancel_mode()
+    pg.st["ruler_kind"] = "line"
+    for _ in range(3):
+        pg.undo()
+    assert len(pg.d["rulers"]) == n_r
+    # ---- 步驟選單（一次往回好幾步）
+    pg.sel, pg.gs.items = ("free", a_id), []
+    pg.fill_props()
+    x0 = bb(a_id)[0]
+    pg.nudge(1, 0, 1.0)
+    pg.nudge(1, 0, 1.0)
+    assert abs(bb(a_id)[0] - x0 - 2) < 1e-6
+    real_popup = tk.Menu.tk_popup
+    tk.Menu.tk_popup = lambda self_, *a, **k: None
+    try:
+        m = FE.history_menu(pg, pg.hist_btn)
+        labels = [m.entrycget(k, "label") for k in range(m.index("end") + 1) if m.type(k) == "command"]
+        assert labels and "復原「" in labels[0], labels
+        m.destroy()
+    finally:
+        tk.Menu.tk_popup = real_popup
+    assert FE.undo_n(pg, 2) == 2 and abs(bb(a_id)[0] - x0) < 1e-6
+    # ---- 快捷鍵表、按鍵
+    kd = FE.open_shortcuts(pg)
+    _audit_window(kd, "Flake：快捷鍵表", root)
+    n_all = kd.fill()
+    kd.q.set("路徑")
+    assert 0 < kd.fill() < n_all
+    kd.destroy()
+    for k in "bpartlmogBPARTLMOG":
+        assert cv.cv.bind(f"<KeyPress-{k}>"), f"快捷鍵 {k} 沒有接上"
+    hit_ = []
+    assert pg._key_cmd(_FlakeEv(), lambda: hit_.append(1)) == "break" and hit_
+    assert pg._key_cmd(_FlakeEv(state=0x0004), lambda: hit_.append(2)) is None and hit_ == [1], "Ctrl + 字母不是單一字母快捷鍵"
+    if sys.platform == "win32":
+        assert pg._key_cmd(_FlakeEv(state=0x0008), lambda: hit_.append(3)) == "break", "開著 NumLock 快捷鍵也要有用"
+    pg.cancel_mode()
+    FE.toggle_grid(pg)
+    assert pg.grid() > 0
+    FE.toggle_grid(pg)
+    assert pg.grid() == 0
+    sel([("free", a_id)])
+    FE.zoom_selection(pg)
+    vb = cv.view_box()
+    ab = bb(a_id)
+    assert vb[0] <= ab[0] and vb[2] >= ab[2] and (vb[2] - vb[0]) < 200, (vb, ab)
+    # ---- 收拾：設計放回測試前的樣子（加的形狀都拿掉）
+    pg.cancel_mode()
+    pg.d = saved_d
+    pg.undo_stack[:] = saved_stack
+    pg.redo_stack.clear()
+    pg._tpl_cache = None
+    pg.gs._tm = (None, {})
+    pg.refresh_all(keep_view=True)
+    pg.dirty = saved_dirty
+    assert len(pg.d["free"]) == n_free0, (len(pg.d["free"]), n_free0)
+    pg.set_new_layer(None)
+    pg.sel, pg.gs.items = None, []
+    pg.fill_props()
+    cv.fit((o[0] - 80, o[1] - 120, o[0] + 120, o[1] + 60), 0.05)
     cv.redraw()
 
 

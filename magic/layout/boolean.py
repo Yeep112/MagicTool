@@ -292,3 +292,82 @@ def _merged(polys):
 
 def area(polys):
     return float(sum(abs(geom.area(p)) for p in polys))
+
+
+# ------------------------------------------------------------------ v0.39：整層運算（很多形狀時先依範圍分組，快很多）
+def _bb(p, tol=1e-9):
+    a = np.asarray(p, float)
+    return (float(a[:, 0].min()) - tol, float(a[:, 1].min()) - tol, float(a[:, 0].max()) + tol, float(a[:, 1].max()) + tol)
+
+
+def _overlap(a, b):
+    return not (a[2] < b[0] or b[2] < a[0] or a[3] < b[1] or b[3] < a[1])
+
+
+def clusters(polys):
+    """範圍有重疊（連鎖）的分成一組 → [[第幾個…]]。依 x 排序掃過去，幾千個也很快。"""
+    bbs = [_bb(p) for p in polys]
+    order = sorted(range(len(polys)), key=lambda i: bbs[i][0])
+    parent = list(range(len(polys)))
+
+    def find(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+    active = []
+    for i in order:
+        x0 = bbs[i][0]
+        active = [j for j in active if bbs[j][2] >= x0]
+        for j in active:
+            if _overlap(bbs[i], bbs[j]):
+                ri, rj = find(i), find(j)
+                if ri != rj:
+                    parent[ri] = rj
+        active.append(i)
+    groups = {}
+    for i in range(len(polys)):
+        groups.setdefault(find(i), []).append(i)
+    return list(groups.values())
+
+
+def fast_union(polys, progress=None):
+    """union，但只把範圍重疊的放在一起算（分開的直接留著）。progress(做了幾組, 全部幾組)。"""
+    polys = [p for p in polys if _ring(p) is not None]
+    out = []
+    groups = clusters(polys)
+    for k, g in enumerate(groups):
+        if len(g) == 1:
+            out.append(geom.snap(_ring(polys[g[0]])))
+        else:
+            out += union([polys[i] for i in g])
+        if progress is not None:
+            progress(k + 1, len(groups))
+    return out
+
+
+def _pairwise(A, B, fn):
+    out = []
+    bbs = [_bb(b) for b in B]
+    for a in A:
+        ba = _bb(a)
+        near = [B[j] for j, bb in enumerate(bbs) if _overlap(ba, bb)]
+        out += fn(a, near)
+    return out
+
+
+def layer_op(A, B, op, progress=None):
+    """整層對整層：op = or（合併）/ and（取交集）/ not（A − B）/ xor（只留不重疊的）。→ [多邊形]。"""
+    mA = fast_union(A) if A else []
+    if op == "or":
+        return fast_union(list(mA) + list(B), progress)
+    mB = fast_union(B) if B else []
+    if op == "and":
+        return _pairwise(mA, mB, lambda a, near: intersect([a], near) if near else [])
+    if op == "not":
+        return _pairwise(mA, mB, lambda a, near: subtract([a], near) if near else [geom.snap(a)])
+    if op == "xor":
+        d1 = _pairwise(mA, mB, lambda a, near: subtract([a], near) if near else [geom.snap(a)])
+        d2 = _pairwise(mB, mA, lambda b, near: subtract([b], near) if near else [geom.snap(b)])
+        return d1 + d2
+    raise ValueError(op)
