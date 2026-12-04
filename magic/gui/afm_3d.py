@@ -10,6 +10,7 @@
     框範圍可以改成「排除框起來的」（可以框好幾塊髒點）；剖面線送到 AFM 頁的 line profile（台階擬合、層數、寫入樣品）。
   ‧ v0.31：⟂ 垂直邊緣（點 flake 邊緣一下 → 垂直於邊緣的剖面 + 自動放兩段量台階）；線、框、段存成這個檔案的紀錄
     （AFM 頁的 page.v3d → 量測紀錄的「最後一次的設定」），下次打開同一個檔案放回去。
+  ‧ v0.32：剖面圖「⤢ 放大」成獨立視窗（afm_profile.ProfileWindow，跟著更新、上面也能量）、「💾 存剖面圖…」用存圖小視窗存。
   ‧ 存圖（2 倍解析度 PNG）、存旋轉 GIF（簡報、組會用）。
 畫圖在 magic/afm/render3d.py（numpy + PIL）：拖曳時畫快速版（主執行緒，一格幾十 ms），停下來再在背景畫完整的。
 """
@@ -231,6 +232,10 @@ class Height3D(tk.Toplevel):
         self.csv_btn = lr.add(ttk.Button(lr, text="📄 存剖面 CSV…", style=f"{KEY}.Small.TButton", command=self.save_profile))
         sr = WrapRow(b, bg=T.CARD, padx=4)
         sr.pack(fill="x", pady=(2, 0))
+        self.big_btn = sr.add(ttk.Button(sr, text="⤢ 放大剖面圖", style=f"{KEY}.Small.TButton",
+                                         command=self.open_profile_window))
+        self.pfig_btn = sr.add(ttk.Button(sr, text="💾 存剖面圖…", style=f"{KEY}.Small.TButton",
+                                          command=self.save_profile_fig))
         self.send_btn = sr.add(ttk.Button(sr, text="→ AFM 頁 profile", style=f"{KEY}.Accent.TButton",
                                           command=self.send_to_page))
         self.write_btn = sr.add(ttk.Button(sr, text="✍ 寫入樣品…", style=f"{KEY}.Small.TButton", command=self.write_sample))
@@ -575,6 +580,7 @@ class Height3D(tk.Toplevel):
         self.prof_lab.configure(text=txt)
         self._pm_refresh()
         self.pcanvas.draw_idle()
+        self._pwin_soon()
         return self.prof
 
     def clear_line(self):
@@ -673,6 +679,7 @@ class Height3D(tk.Toplevel):
             self.pm_lab.configure(text=PM_HINT, fg=T.FAINT)
             if self.prof is not None:
                 self.pcanvas.draw_idle()
+            self._pwin_soon()
             return None
         d, h = self.prof
         u = self.scene.unit
@@ -704,6 +711,7 @@ class Height3D(tk.Toplevel):
         self.pm = out
         self.pm_lab.configure(text="\n".join(lines), fg=T.TEXT)
         self.pcanvas.draw_idle()
+        self._pwin_soon()
         if out["step"] is not None:
             self.app.status(f"3D 剖面：台階（兩段平均的差）{out['step']:+.3f} {u}", "ok")
         elif out["dh"] is not None:
@@ -857,6 +865,63 @@ class Height3D(tk.Toplevel):
     def _on_destroy(self):
         self._remember()
         self._save_record()
+        pw = getattr(self, "_pwin", None)
+        try:
+            if pw is not None and pw.winfo_exists():
+                pw.destroy()
+        except tk.TclError:
+            pass
+
+    # ---- 剖面圖：放大、存圖（v0.32）
+    def profile_data(self):
+        """剖面圖要畫的東西（大視窗、存圖用）→ dict 或 None。"""
+        if self.prof is None:
+            return None
+        d, h = self.prof
+        P = self.profs or {"hs": [h], "main": 0}
+        return {"d": d, "h": h, "hs": P["hs"], "main": P["main"], "how": COMBINE[self.comb_var.get()],
+                "pm": self.pm, "unit": self.scene.unit, "name": os.path.basename(self.page.img.path)}
+
+    def _pwin_soon(self):
+        pw = getattr(self, "_pwin", None)
+        try:
+            if pw is not None and pw.winfo_exists():
+                pw.redraw_soon()
+        except tk.TclError:
+            pass
+
+    def open_profile_window(self):
+        """剖面圖放大成獨立視窗（跟著 3D 的剖面一起更新；上面也可以點、拖量測）。"""
+        from .afm_profile import ProfileWindow
+        pw = getattr(self, "_pwin", None)
+        try:
+            if pw is not None and pw.winfo_exists():
+                pw.lift()
+                pw.redraw()
+                return pw
+        except tk.TclError:
+            pass
+        self._pwin = ProfileWindow(self)
+        return self._pwin
+
+    def save_profile_fig(self, path=None):
+        """用「存圖」小視窗存剖面圖（內容、標題、簡報 / 期刊大小、格式）；關掉預覽的話直接選檔名。"""
+        if self.prof is None:
+            self.app.status("先拉一條剖面線（📏 剖面線 或 ⟂ 垂直邊緣）", "warn")
+            return None
+        from .afm_profile import ProfileProvider
+        from .save_fig import PreviewSaveDialog
+        prov = ProfileProvider(self)
+        if path is None and self.app.state.get("save_preview", True):
+            return PreviewSaveDialog(prov)
+        if path is None:
+            from tkinter import filedialog
+            path = filedialog.asksaveasfilename(parent=self, title="存剖面圖", initialdir=prov.out_dir(),
+                                                initialfile=prov.default_name({}) + ".png", defaultextension=".png",
+                                                filetypes=[("PNG", "*.png"), ("PDF", "*.pdf"), ("SVG", "*.svg")])
+            if not path:
+                return None
+        return prov.save({g[1]: g[3] for g in prov.groups}, path)
 
     # ---- 送到 AFM 頁的 line profile（台階擬合、層數、寫入樣品）
     def send_to_page(self):

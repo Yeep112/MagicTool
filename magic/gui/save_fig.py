@@ -6,6 +6,9 @@ v0.30：每一頁記住上次存圖的選擇（app.state["save_dlg"][頁]：要�
 下次打開直接是那個設定；「↺ 回到預設」清掉。
 v0.31：「存到」：資料夾（最近存過的，預設 = 這一頁上次存的地方）、檔名（可以改；下拉 = 這一頁最近用的檔名）；
 「💾 直接存」不開存檔視窗、存到那裡（同名就加 _2、_3，不會蓋掉）；最近存過的記在 app.state["save_recent"]（最多 30 筆）。
+v0.32：AFM 頁「一次存整批」：同資料夾的其他檔案用這次的設定（要存的、範圍、格式、存到的資料夾）一個一個打開、存圖
+（各自用自己的線和框；檔名把現在這個檔名換成各自的）；每一步之間讓畫面喘口氣，可以停；做完回到原本的檔案。
+provider 可以有 mem_key（記住的選擇、最近的檔名用這個名字分開；例如 3D 剖面圖和 AFM 頁的圖）。
 改了任何一項，0.3 秒後重畫預覽（matplotlib 在主執行緒畫；小圖很快）。
 
 每一種頁面一個「provider」，說明有哪些選項、怎麼畫、怎麼存：
@@ -48,6 +51,13 @@ def unique_path(folder, stem, ext):
         p = os.path.join(folder, f"{stem}_{k}.{ext}")
         k += 1
     return p
+
+
+def batch_stem(tpl, cur_base, base, default_name):
+    """整批存圖的檔名：檔名裡有現在這個檔名（cur_base）就換成那個檔案的（base）；沒有的話用那個檔案的預設檔名。"""
+    if cur_base and cur_base in tpl:
+        return clean_name(tpl.replace(cur_base, base)) or base
+    return clean_name(default_name) or base
 
 
 def recent_list(state):
@@ -199,6 +209,7 @@ class MeasProvider:
 class AfmProvider:
     """AFM 頁：影像 + 下面的 profile / 直方圖；對比 = 原始和處理後左右並排。"""
     formats = ("png", "pdf", "svg")
+    batch = True                                  # 可以一次存同資料夾的其他檔案
     remember = ("view", "part")
     remember_title = False
     has_title = False
@@ -241,6 +252,31 @@ class AfmProvider:
 
     def save(self, o, path):
         return self.page.export_png(path=path, view=o.get("view"), part=None if o.get("part", "all") == "all" else o["part"])
+
+    # ---- 一次存整批（v0.32）
+    def batch_files(self):
+        """同資料夾、清單上看得到的檔案（照清單的順序）→ [(路徑, 檔名)]。"""
+        pg = self.page
+        try:
+            shown = list(pg.tree.get_children())
+        except (AttributeError, tk.TclError):
+            shown = []
+        known = {f["path"]: f["name"] for f in pg.files or []}
+        return [(p, known[p]) for p in shown if p in known]
+
+    def current_file(self):
+        return self.page.img.path if self.page.img is not None else None
+
+    def base_of(self, path):
+        return os.path.splitext(os.path.basename(path))[0]
+
+    def open_one(self, path):
+        return self.page.open_file(path) is not None
+
+    def render_file(self, o, path, fmt):
+        part = None if o.get("part", "all") == "all" else o["part"]
+        self.page.render_png(path, o.get("view"), part, fmt=fmt)
+        return path
 
 
 SAMPLE_SIZES = {"簡報 16:9（9 × 5.4 in）": (9.0, 5.4), "寬版（12 × 5 in）": (12.0, 5.0), "正方形（6 × 6 in）": (6.0, 6.0),
@@ -353,6 +389,8 @@ class PreviewSaveDialog(tk.Toplevel):
         self.p = provider
         self.page, self.app = page, page.app
         self.key = provider.key
+        self.mem_key = getattr(provider, "mem_key", provider.key)   # 記住的選擇、最近的檔名用這個分開
+        self.batch = None
         self.title("存圖")
         self.configure(bg=T.CARD)
         self.transient(page.app.root)
@@ -453,11 +491,11 @@ class PreviewSaveDialog(tk.Toplevel):
             fr.add(ttk.Radiobutton(fr, text=f.upper(), value=f, variable=self.fmt_var, style=f"{self.key}.TRadiobutton"))
         # 存到（v0.31）：最近存過的資料夾、檔名
         self._sec(b, "存到", a)
-        dirs = recent_dirs(self.app.state, self.key)
+        dirs = recent_dirs(self.app.state, self.mem_key)
         out0 = str(provider.out_dir())
         if not any(os.path.normcase(d) == os.path.normcase(out0) for d in dirs):
             dirs.append(out0)
-        mine = [os.path.dirname(e["path"]) for e in recent_list(self.app.state) if e.get("key") == self.key]
+        mine = [os.path.dirname(e["path"]) for e in recent_list(self.app.state) if e.get("key") == self.mem_key]
         start = next((d for d in mine if os.path.isdir(d)), out0)
         self.dir_var = tk.StringVar(value=start)
         tk.Label(b, text="資料夾（最近存過的）", bg=T.CARD, fg=T.MUTED, font=T.font(8), anchor="w").pack(fill="x")
@@ -468,12 +506,14 @@ class PreviewSaveDialog(tk.Toplevel):
         self._name_auto = True
         self._setting_name = False
         self.name_var = tk.StringVar(value=provider.default_name(self.opts()))
-        self.name_cb = ttk.Combobox(b, textvariable=self.name_var, values=recent_names(self.app.state, self.key))
+        self.name_cb = ttk.Combobox(b, textvariable=self.name_var, values=recent_names(self.app.state, self.mem_key))
         self.name_cb.pack(fill="x")
         self.name_var.trace_add("write", lambda *x: self._name_typed())
         fit_label(tk.Label(b, text="「💾 直接存」不開存檔視窗，存到這個資料夾、用這個檔名（同名就自動加 _2，不會蓋掉）；"
                                    "「💾 存檔…」可以另外選", bg=T.CARD, fg=T.FAINT, font=T.font(8), anchor="w", justify="left",
                            wraplength=T.px(280)), 6).pack(fill="x")
+        if getattr(provider, "batch", False):
+            self._build_batch(b, a)
         # 預覽
         tk.Label(right, text="存出來的樣子", bg=T.SUBTLE, fg=T.TEXT, font=T.font(10, "bold"), anchor="w").pack(fill="x")
         self.prev_host = tk.Frame(right, bg=T.SUBTLE)
@@ -483,6 +523,7 @@ class PreviewSaveDialog(tk.Toplevel):
         self.info = fit_label(tk.Label(right, text="", bg=T.SUBTLE, fg=T.TEXT, font=T.font(9), anchor="w", justify="left"), 6)
         self.info.pack(fill="x")
         self.prev_host.bind("<Configure>", lambda e: self.refresh_soon(150))
+        self.bind("<Destroy>", lambda e: self.stop_batch() if e.widget is self else None, add="+")
         self.after(60, self.refresh)
 
     # 舊的名字（v0.28 的自我測試、程式用）
@@ -500,9 +541,154 @@ class PreviewSaveDialog(tk.Toplevel):
     def opts(self):
         return {k: v.get() for k, v in self.vars.items()}
 
+    # ------------------------------------------------------------------ 一次存整批（v0.32，AFM 頁）
+    def _build_batch(self, b, a):
+        self._sec(b, "一次存整批（同資料夾）", a)
+        fit_label(tk.Label(b, text="用這次的設定（要存的、範圍、格式、存到的資料夾）存下面選的檔案：一個一個打開，各自用自己的線和框"
+                                   "（有存過的話）；檔名把現在這個檔名換成各自的。Ctrl / Shift 點可以多選。",
+                           bg=T.CARD, fg=T.FAINT, font=T.font(8), anchor="w", justify="left", wraplength=T.px(280)),
+                  6).pack(fill="x")
+        lf = tk.Frame(b, bg=T.CARD)
+        lf.pack(fill="x", pady=(2, 0))
+        self.batch_list = tk.Listbox(lf, height=6, selectmode="extended", exportselection=False, font=T.font(9),
+                                     activestyle="none", relief="solid", bd=1, highlightthickness=0)
+        sb = ttk.Scrollbar(lf, orient="vertical", command=self.batch_list.yview)
+        self.batch_list.configure(yscrollcommand=sb.set)
+        sb.pack(side="right", fill="y")
+        self.batch_list.pack(side="left", fill="x", expand=True)
+        self.batch_files = self.p.batch_files()
+        cur = self.p.current_file()
+        for i, (path, name) in enumerate(self.batch_files):
+            self.batch_list.insert("end", name + ("（現在這個）" if path == cur else ""))
+            if path != cur:
+                self.batch_list.selection_set(i)
+        self.batch_list.bind("<<ListboxSelect>>", lambda e: self._batch_text())
+        br = WrapRow(b, bg=T.CARD, padx=4)
+        br.pack(fill="x", pady=(4, 0))
+        self.batch_btn = br.add(ttk.Button(br, text="📚 套用到其他檔案", style=f"{self.key}.Small.TButton",
+                                           command=self.run_batch))
+        self.stop_btn = br.add(ttk.Button(br, text="■ 停止", style=f"{self.key}.Small.TButton", command=self.stop_batch))
+        self.stop_btn.state(["disabled"])
+        self.batch_lab = fit_label(tk.Label(b, text="", bg=T.CARD, fg=T.TEXT, font=T.font(9), anchor="w", justify="left",
+                                            wraplength=T.px(280)), 6)
+        self.batch_lab.pack(fill="x")
+        self._batch_text()
+
+    def _batch_text(self):
+        n = len(self.batch_list.curselection())
+        self.batch_lab.configure(text=f"選了 {n} 個檔案" if n else "清單裡選要一起存的檔案", fg=T.MUTED)
+
+    def batch_name(self, tpl, cur_base, path, o):
+        return batch_stem(tpl, cur_base, self.p.base_of(path), self.p.default_name(o))
+
+    def run_batch(self, paths=None, on_done=None):
+        """一個一個打開、存圖（主執行緒：AFM 頁的圖是 Tk 的）；每一步之間讓畫面處理事件。回傳要存的檔案數。"""
+        if self.batch and self.batch.get("running"):
+            return 0
+        if paths is None:
+            paths = [self.batch_files[i][0] for i in self.batch_list.curselection()]
+        folder = self.dir_var.get()
+        if not paths:
+            self.batch_lab.configure(text="先在清單裡選檔案", fg=T.WARNING)
+            return 0
+        if not folder or not os.path.isdir(folder):
+            self.batch_lab.configure(text=f"找不到資料夾 {folder}：先在「存到」選一個", fg=T.WARNING)
+            return 0
+        if self._title_job is not None:
+            self.after_cancel(self._title_job)
+            self._apply_title()
+        o = self.opts()
+        cur = self.p.current_file()
+        self.batch = {"paths": list(paths), "i": 0, "done": [], "errors": [], "stop": False, "running": True,
+                      "orig": cur, "opts": o, "fmt": self.fmt_var.get(), "folder": folder,
+                      "tpl": self.name_var.get(), "cur_base": self.p.base_of(cur) if cur else "", "on_done": on_done,
+                      "slowest": 0.0}
+        for w in (self.batch_btn, self.direct_btn, self.save_btn):
+            w.state(["disabled"])
+        self.stop_btn.state(["!disabled"])
+        self.app.root.after(10, self._batch_step)
+        return len(paths)
+
+    def stop_batch(self):
+        if self.batch and self.batch.get("running"):
+            self.batch["stop"] = True
+
+    def _alive(self):
+        try:
+            return bool(self.winfo_exists())
+        except tk.TclError:
+            return False
+
+    def _batch_step(self):
+        import time
+        B = self.batch
+        if B["stop"] or B["i"] >= len(B["paths"]):
+            return self._batch_finish()
+        path = B["paths"][B["i"]]
+        t0 = time.perf_counter()
+        try:
+            ok = self.p.open_one(path)
+            err = "" if ok else "讀不了"
+        except Exception as e:                            # noqa: BLE001  （一個檔案壞掉不影響其他的）
+            ok, err = False, str(e)
+        B["slowest"] = max(B["slowest"], time.perf_counter() - t0)
+        if not ok:
+            B["errors"].append((path, err))
+            B["i"] += 1
+            self.app.root.after(10, self._batch_step)
+            return
+        self.app.root.after(1, self._batch_render)
+
+    def _batch_render(self):
+        import time
+        B = self.batch
+        if B["stop"]:
+            return self._batch_finish()
+        path = B["paths"][B["i"]]
+        t0 = time.perf_counter()
+        try:
+            stem = self.batch_name(B["tpl"], B["cur_base"], path, B["opts"])
+            out = unique_path(B["folder"], stem, B["fmt"])
+            self.p.render_file(B["opts"], out, B["fmt"])
+            B["done"].append(out)
+        except Exception as e:                            # noqa: BLE001
+            B["errors"].append((path, str(e)))
+        B["slowest"] = max(B["slowest"], time.perf_counter() - t0)
+        B["i"] += 1
+        if self._alive():
+            self.batch_lab.configure(text=f"存整批：{B['i']} / {len(B['paths'])}（{os.path.basename(path)}）", fg=T.TEXT)
+        self.app.status(f"存整批：{B['i']} / {len(B['paths'])}", "info")
+        self.app.root.after(10, self._batch_step)
+
+    def _batch_finish(self):
+        B = self.batch
+        B["running"] = False
+        try:
+            if B["orig"] and self.p.current_file() != B["orig"]:
+                self.p.open_one(B["orig"])               # 回到原本的檔案
+        except Exception:                                 # noqa: BLE001
+            pass
+        n, m = len(B["done"]), len(B["errors"])
+        msg = f"整批存好 {n} 個" + (f"、{m} 個失敗（{os.path.basename(B['errors'][0][0])}：{B['errors'][0][1]}）" if m else "") + \
+              ("（按了停止）" if B["stop"] and B["i"] < len(B["paths"]) else "") + f" → {B['folder']}"
+        if B["done"]:
+            add_recent(self.app.state, B["done"][-1], self.mem_key)
+            self.app.save_state_soon()
+        self.app.status(msg, "ok" if not m else "warn", open_path=B["folder"])
+        if self._alive():
+            self._remember()
+            self.batch_lab.configure(text=msg, fg=T.TEXT if not m else T.WARNING)
+            for w in (self.batch_btn, self.direct_btn, self.save_btn):
+                w.state(["!disabled"])
+            self.stop_btn.state(["disabled"])
+            self.refresh_soon(50)
+        if B.get("on_done"):
+            B["on_done"](B)
+        return B
+
     # ------------------------------------------------------------------ 記住上次的選擇（v0.30）
     def memory(self):
-        m = self.app.state.get("save_dlg", {}).get(self.key)
+        m = self.app.state.get("save_dlg", {}).get(self.mem_key)
         return m if isinstance(m, dict) else {}
 
     def _mem_text(self):
@@ -514,7 +700,7 @@ class PreviewSaveDialog(tk.Toplevel):
              "fmt": self.fmt_var.get()}
         if p.has_title and getattr(p, "remember_title", False):
             m["title_on"] = bool(self.show_title.get())
-        self.app.state.setdefault("save_dlg", {})[self.key] = m
+        self.app.state.setdefault("save_dlg", {})[self.mem_key] = m
         self.app.save_state_soon()
 
     def reset(self):
@@ -525,7 +711,7 @@ class PreviewSaveDialog(tk.Toplevel):
         if self.p.has_title and getattr(self.p, "remember_title", False):
             self.show_title.set(bool(getattr(self.p, "title_on", False)))
             self.p.set_title(bool(self.show_title.get()), self.title_var.get())
-        self.app.state.get("save_dlg", {}).pop(self.key, None)
+        self.app.state.get("save_dlg", {}).pop(self.mem_key, None)
         self.app.save_state_soon()
         self.used_memory = False
         self._mem_text()
@@ -573,8 +759,8 @@ class PreviewSaveDialog(tk.Toplevel):
         import time
         from PIL import Image, ImageTk
         self._job = None
-        if not self.winfo_exists() or not self.p.ready():
-            return None
+        if not self.winfo_exists() or not self.p.ready() or (self.batch and self.batch.get("running")):
+            return None                                  # 整批在跑：AFM 頁現在是別的檔案，先不畫預覽
         hw = max(120, self.prev_host.winfo_width() - 16)
         hh = max(120, self.prev_host.winfo_height() - 16)
         t0 = time.perf_counter()
@@ -646,7 +832,7 @@ class PreviewSaveDialog(tk.Toplevel):
         out = self.p.save(o, path)
         if out:
             self._remember()
-            add_recent(self.app.state, out if isinstance(out, str) else path, self.key)
+            add_recent(self.app.state, out if isinstance(out, str) else path, self.mem_key)
             self.app.save_state_soon()
             self.destroy()
         return out

@@ -1381,6 +1381,7 @@ def run_gui(rep, timeout=90):
         _gui_v0290(app, root, pump)
         _gui_v0300(app, root, pump)
         _gui_v0310(app, root, pump)
+        _gui_v0320(app, root, pump)
         _gui_rawview(app, root, pump)
         _gui_warm(app, root, pump)
         _gui_startup_trace(app, root, pump)
@@ -5006,6 +5007,118 @@ def _gui_v0310(app, root, pump):
     dlg.name_var.set("批次A.png")
     fp2 = dlg.save(direct=True)
     assert os.path.basename(fp2) == "批次A_2.png" and os.path.exists(fp) and os.path.exists(fp2), fp2
+    app.state.pop("save_dlg", None)
+    app.state.pop("save_recent", None)
+    _upd(root)
+
+
+def _gui_v0320(app, root, pump):
+    """v0.32：存圖小視窗「一次存整批」（同資料夾的其他 AFM 檔案、各自的檔名、可以停、做完回到原本的檔案）；
+    3D 剖面圖放大成獨立視窗（跟著更新、上面也能量）、用存圖小視窗存（期刊尺寸、標題、和 AFM 頁分開記）。"""
+    import tempfile
+    import types
+
+    import numpy as np
+    from PIL import Image
+    from .core import rawview as RV
+    from .gui.save_fig import SAMPLE_SIZES, AfmSaveDialog, PreviewSaveDialog, _px
+    from .testdata import afm_flake
+    tmp = tempfile.mkdtemp(prefix="magic_v0320_")
+    folder = os.path.join(tmp, "afm")
+    p1 = afm_flake(folder, h=20.0, n=128, sample="941", seed=81)
+    afm_flake(folder, h=12.0, n=96, sample="942", seed=82)
+    afm_flake(folder, h=30.0, n=128, sample="943", seed=83)
+    ap = app.pages["AFM"]
+    app.segment.select("AFM")
+    _upd(root)
+    ap.set_folder(folder, select=p1)
+    assert pump(lambda: ap.img is not None and os.path.basename(ap.img.path) == os.path.basename(p1), 20), "AFM 檔沒有打開"
+    out = os.path.join(tmp, "整批")
+    os.makedirs(out)
+    app.state["save_preview"] = True
+    app.state.pop("save_dlg", None)
+    dlg = ap.export_png()
+    assert isinstance(dlg, AfmSaveDialog) and pump(lambda: dlg.renders >= 1, 20)
+    shown = list(ap.tree.get_children())
+    assert dlg.batch_list.size() == len(shown) >= 4, (dlg.batch_list.size(), len(shown))
+    assert len(dlg.batch_list.curselection()) == len(shown) - 1, "預設選其他全部（不含現在這個）"
+    assert "現在這個" in dlg.batch_list.get(shown.index(p1))
+    _audit_window(dlg, "AFM：存圖（一次存整批）", root)
+    dlg.dir_var.set(out)
+    dlg.vars["view"].set(RV.CORRECTED)
+    dlg.vars["part"].set("image")
+    dlg.refresh()
+    got = {}
+    n = dlg.run_batch(on_done=lambda B: got.update(B=B))
+    assert n == len(shown) - 1
+    assert pump(lambda: "B" in got, 90 * perf_factor()), "整批存圖沒有做完"
+    B = got["B"]
+    assert not B["errors"] and len(B["done"]) == n, B["errors"]
+    for path in B["paths"]:
+        want = os.path.join(out, os.path.splitext(os.path.basename(path))[0] + "_分析" + RV.suffix(RV.CORRECTED) + "_影像.png")
+        assert os.path.exists(want), want
+    ims = [np.asarray(Image.open(f).convert("L").resize((64, 64)), float) for f in B["done"][:2]]
+    assert np.abs(ims[0] - ims[1]).mean() > 1, "不同的檔案存出來要不一樣"
+    assert ap.img.path == p1, "做完要回到原本的檔案"
+    assert dlg.winfo_exists() and "整批存好" in dlg.batch_lab.cget("text")
+    assert B["slowest"] < 3.0 * perf_factor(), f"整批一步卡了 {B['slowest']:.2f} 秒"
+    assert os.path.dirname(app.state["save_recent"][0]["path"]) == out
+    # 停止：按了馬上停 → 沒存、回到原本的檔案
+    got.clear()
+    dlg.run_batch(paths=[x for x in shown if x != p1], on_done=lambda B: got.update(B=B))
+    dlg.stop_batch()
+    assert pump(lambda: "B" in got, 30 * perf_factor())
+    assert len(got["B"]["done"]) < n and ap.img.path == p1 and "停止" in dlg.batch_lab.cget("text")
+    dlg.destroy()
+    # 3D 剖面圖：放大、存
+    w = ap.open_3d()
+    assert w is not None and pump(lambda: w.full_done >= 1, 20 * perf_factor())
+    w.set_view("正上方")
+    _upd(root)
+    pump(lambda: not w._inflight and w._full_job is None, 20 * perf_factor())
+    sc = w.scene
+    w.nl_var.set("1")
+    w._lines_changed()
+    got3 = w.edge_cut((int(sc.H * 0.47), int(sc.W * 0.31)))
+    assert got3 and w.prof is not None and w.pm and w.pm["step"] is not None
+    pw = w.open_profile_window()
+    assert pump(lambda: pw.draws >= 1, 10) and len(pw.ax.lines) >= 1
+    assert "台階" in pw.info.cget("text")
+    _audit_window(pw, "AFM：3D 剖面圖（放大）", root)
+    assert w.open_profile_window() is pw, "已經開了就不要再開一個"
+    E = types.SimpleNamespace
+    L = float(w.prof[0][-1])
+    pw._press(E(inaxes=pw.ax, xdata=0.2 * L, x=200, button=1))
+    pw._release(E(inaxes=pw.ax, xdata=0.2 * L, x=201, button=1))
+    assert w.pm and len(w.pm["pts"]) == 1, "在大圖上點一下 = 3D 視窗的 P1"
+    k0 = pw.draws
+    w.add_span(0.05 * L, 0.4 * L)
+    assert pump(lambda: pw.draws > k0, 5), "3D 的量測改了，大圖要跟著畫"
+    # 存剖面圖（存圖小視窗）：期刊尺寸、標題；記住的選擇和 AFM 頁分開
+    app.state["save_dlg"] = {"AFM": {"vars": {"view": RV.BOTH, "part": "all"}, "fmt": "png"}}
+    d2 = w.save_profile_fig()
+    assert isinstance(d2, PreviewSaveDialog) and pump(lambda: d2.renders >= 1, 20)
+    assert set(d2.vars) == {"what"} and not d2.used_memory
+    _audit_window(d2, "AFM：存 3D 剖面圖", root)
+    d2.size_var.set("期刊單欄 89 mm")
+    d2._size_changed()
+    o2 = d2.refresh()
+    assert o2 == _px(*SAMPLE_SIZES["期刊單欄 89 mm"], max(600, int(app.settings.get("dpi", 200)))), o2
+    d2.show_title.set(True)
+    d2.title_var.set("剖面測試")
+    d2._apply_title()
+    d2.refresh()
+    assert "剖面測試" in d2.info.cget("text")
+    fp = d2.save(os.path.join(tmp, "剖面圖.png"))
+    with Image.open(fp) as im:
+        assert im.size == o2
+    assert app.state["save_dlg"]["AFM 3D 剖面"]["vars"] == {"what": "full"}
+    assert app.state["save_dlg"]["AFM"]["vars"]["view"] == RV.BOTH, "AFM 頁記住的選擇不要被蓋掉"
+    d3 = pw.save_fig()
+    assert isinstance(d3, PreviewSaveDialog) and d3.used_memory is not None
+    d3.destroy()
+    w.destroy()
+    assert not pw.winfo_exists(), "3D 視窗關掉時大的剖面圖也要關"
     app.state.pop("save_dlg", None)
     app.state.pop("save_recent", None)
     _upd(root)
