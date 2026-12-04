@@ -28,7 +28,7 @@ def contrast_of(img, poly_px):
 
 
 def estimate_t(cal, material, c, setup):
-    """有這個材料的校正點 → 估的厚度（nm），沒有 → None。"""
+    """有這個材料的校正點、顏色也在校正範圍裡 → 估的厚度（nm），不然 → None。"""
     if c is None or not material:
         return None
     from ..layout import om_thickness as OM
@@ -36,7 +36,10 @@ def estimate_t(cal, material, c, setup):
         est = OM.estimate(cal, material, c, setup)
     except Exception:
         return None
-    return round(float(est["t_nm"]), 3) if est.get("ok") and np.isfinite(est.get("t_nm", np.nan)) else None
+    # 顏色離校正線很遠（超出校正範圍）= 多半不是這種材料：不要硬套厚度，改用對比判斷
+    if not est.get("ok") or est.get("note") or not np.isfinite(est.get("t_nm", np.nan)):
+        return None
+    return round(float(est["t_nm"]), 3)
 
 
 ROWS = (("min_area", "太小，不用避開", "<", "µm²", 0.5),

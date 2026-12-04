@@ -137,3 +137,16 @@ def test_turntable_gif(tmp_path):
     from PIL import Image
     with Image.open(p) as im:
         assert im.n_frames == 4 and im.size == (160, 120)
+
+
+def test_estimate_thickness_only_inside_calibration():
+    pytest.importorskip("tkinter")
+    from magic.gui.flake_avoid import estimate_t
+    from magic.layout import om_thickness as OM
+    cal = {"points": []}
+    for t, c in ((0.34, (-0.05, -0.08, -0.02)), (0.68, (-0.10, -0.15, -0.04)), (1.02, (-0.15, -0.21, -0.06))):
+        OM.add_point(cal, "graphene", t, c)
+    assert 0.34 < estimate_t(cal, "graphene", (-0.07, -0.11, -0.03), None) < 0.68
+    assert estimate_t(cal, "graphene", (0.5, 0.14, -0.6), None) is None      # 顏色差很多：多半不是石墨烯，不硬套
+    assert estimate_t(cal, "hBN", (-0.07, -0.11, -0.03), None) is None       # 沒有這個材料的校正
+    assert estimate_t(cal, "graphene", None, None) is None
