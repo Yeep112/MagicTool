@@ -135,15 +135,15 @@ class Page:
                    compact="📚")
             tf.add(ttk.Button(tf, text="📏 厚度校正", style=f"{key}.Ghost.TButton", command=self.open_thickness_cal),
                    compact="📏")
-        self.flow = None
-        if key == "Raman":                                       # v0.25：處理流程（看得到的一串步驟，可以存檔分享）
-            from .flow_strip import FlowStrip
-            self.flow = FlowStrip(bottom, self)
-            self.flow.pack(fill="x", pady=(0, 4))
         self.p_scroll = ScrollFrame(bottom)
         self.p_scroll.pack(fill="both", expand=True)
         self.p_host = self.p_scroll.body
         self.p_host.columnconfigure(0, weight=1)
+        self.flow = None
+        if key == "Raman":                                       # v0.25：處理流程（看得到的一串步驟，可以存檔分享）
+            from .flow_strip import FlowStrip                    # 放在參數的捲動區裡：小視窗時跟著參數一起捲，不會被切掉
+            self.flow = FlowStrip(self.p_host, self)
+            self.flow.grid(row=0, column=0, sticky="ew", pady=(0, 4))
 
         # ---- 右：圖
         self.right = FigurePanel(app.right_host, key, app.view, app.on_view_change)
@@ -456,7 +456,7 @@ class Page:
             panel = ParamPanel(self.p_host, a, f"{self.key}.", lambda k, ok, a=a: self.on_param(a, k, ok), saved,
                                adv_open=bool(self.st.get("adv_open", False)),
                                on_adv=lambda v: self.remember(adv_open=bool(v)))
-            panel.grid(row=0, column=0, sticky="nsew")
+            panel.grid(row=1, column=0, sticky="nsew")              # row 0 = 處理流程（Raman）
             panel.on_push = lambda pn=panel: self._pushed(("param", pn))
             panel.can_coalesce = lambda pn=panel: bool(self._order) and self._order[-1][1] is pn
             if self._columns:
@@ -495,7 +495,11 @@ class Page:
     def _flow_refresh(self):
         if self.flow is not None and self.current is not None and self.current.name in self.param_panels:
             try:
-                self.flow.refresh_steps()
+                st = self.flow.refresh_steps()
+                if st:                                           # 沒有前處理步驟的分析（例如 mapping）：整列藏起來
+                    self.flow.grid()
+                else:
+                    self.flow.grid_remove()
             except tk.TclError:
                 pass
 

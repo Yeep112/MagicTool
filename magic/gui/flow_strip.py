@@ -3,6 +3,7 @@
 每一格寫現在怎麼做（開 / 關、幾點、哪一種背景、峰形），點一下跳到那個設定（閃一下）；
 右邊「💾 存流程…」「📂 讀流程…」存成檔案分享給同學（分析＋全部參數，core/flow.py）。
 """
+import re
 import tkinter as tk
 from tkinter import ttk
 
@@ -12,6 +13,18 @@ from . import theme as T
 from .widgets import WrapRow
 
 MARKS = "①②③④⑤⑥⑦⑧⑨"
+
+
+def short(how, n=10):
+    """格子上的短字（完整的寫在滑鼠提示）：「多項式（只用無峰區）（3 階）」→「多項式 3 階」。"""
+    if not how:
+        return "關"
+    s = str(how)
+    deg = re.search(r"(\d+)\s*階", s)
+    s = s.split("（")[0].strip()
+    if deg and "階" not in s:
+        s += f" {deg.group(1)} 階"
+    return s if len(s) <= n else s[:n - 1] + "…"
 
 
 class FlowStrip(WrapRow):
@@ -34,8 +47,8 @@ class FlowStrip(WrapRow):
         self.load_b = FH.attach(ttk.Button(self, text="📂 讀流程…", style=f"{key}.Small.TButton",
                                            command=page.load_flow), "flow")
         self.save_b = ttk.Button(self, text="💾 存流程…", style=f"{key}.Small.TButton", command=page.save_flow)
-        self.add(self.load_b, side="right")
-        self.add(self.save_b, side="right")
+        self.add(self.load_b, side="right", compact="📂")
+        self.add(self.save_b, side="right", compact="💾")
         self.text = ""
 
     def refresh_steps(self):
@@ -57,8 +70,9 @@ class FlowStrip(WrapRow):
                 self.set_visible(lab, False)
                 continue
             i, how, _ = by[name]
-            lab.configure(text=("" if first else "→ ") + f"{MARKS[i - 1]} {name}：{how or '關'}",
+            lab.configure(text=("" if first else "→ ") + f"{MARKS[i - 1]} {name}：{short(how)}",
                           bg=on_bg if how else T.CARD, fg=T.TEXT if how else T.FAINT)
+            lab._tip_text = f"{name}：{how or '關'}。點一下跳到這一步的設定"
             self.set_visible(lab, True)
             first = False
         self.set_visible(self.head, bool(st))
