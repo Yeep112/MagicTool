@@ -4156,7 +4156,7 @@ def _gui_v0250(app, root, pump):
     rec = _json.load(open(outs[0], encoding="utf-8"))
     assert rec["params"]["formula"] == "a + b*T" and "a + b*T" in _json.dumps(rec, ensure_ascii=False), \
         "result.json 要有公式和參數設定"
-    _LAYOUT_EXTRA.extend(_layout_audit(page.frame, "PPMS 自訂公式擬合（參數欄）"))
+    _LAYOUT_EXTRA.extend(_layout_audit(page.mid, "PPMS 自訂公式擬合（參數欄）"))
     # ---- Raman：處理流程（步驟列、點一格跳到設定、存檔 / 讀檔）
     rp = app.pages["Raman"]
     app.segment.select("Raman")
@@ -4178,7 +4178,7 @@ def _gui_v0250(app, root, pump):
     rp.panel().set_texts({"smooth": "0", "despike": False})
     assert rp.load_flow(path) is not None
     assert rp.panel().texts()["smooth"] == "9" and rp.panel().texts()["despike"] in (True, "True", 1), rp.panel().texts()
-    _LAYOUT_EXTRA.extend(_layout_audit(rp.frame, "Raman 處理流程（步驟列）"))
+    _LAYOUT_EXTRA.extend(_layout_audit(rp.mid, "Raman 處理流程（步驟列）"))
     for b in (rp.flow.save_b, rp.flow.load_b):
         assert b.winfo_ismapped(), "「💾 存流程…」「📂 讀流程…」要看得到"
     # ---- AFM：處理紀錄 → 套到整批
