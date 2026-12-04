@@ -656,6 +656,8 @@ class EtchFormMixin:
             parts.append(f"{v('pressure')} {v('pressure_unit')}")
         txt = " · ".join(p for p in parts if p.strip())
         set_if_changed(self.proc_head.summary, text=(txt or "還沒填") + "　（點一下修改）")
+        summ = self.proc_head.summary                    # 版面算好之後再檢查一次換行（125 %、150 % 偶爾一瞬間被切掉）
+        summ.after(60, lambda: summ._fit_check() if summ.winfo_exists() and summ.winfo_ismapped() else None)
         n_om = sum(1 for s in getattr(self, "om_slots", {}).values() if s.value)
         om = (f"照片 {n_om} 張" if n_om else "沒有照片") + ("、有備註" if v("notes") else "")
         if hasattr(self, "om_head"):

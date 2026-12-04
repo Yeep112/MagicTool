@@ -560,6 +560,21 @@ def fit_label(label, pad=2):
 
     def check(width):
         if layout_storm(label, 60):
+            # 保險絲斷了（一秒內重排太多次）：先不排，但過一下再檢查一次（不然停下來時剛好被切掉的就一直切著）
+            if not getattr(label, "_fit_retry", False):
+                label._fit_retry = True
+
+                def retry():
+                    label._fit_retry = False
+                    try:
+                        if label.winfo_exists():
+                            check(label.winfo_width())
+                    except tk.TclError:
+                        pass
+                try:
+                    label.after(1100, retry)
+                except tk.TclError:
+                    label._fit_retry = False
             return
         n = getattr(label, "_fit_n", 0)
         try:
