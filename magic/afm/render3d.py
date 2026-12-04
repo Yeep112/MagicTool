@@ -155,7 +155,7 @@ def _xy(scene, rows, cols):
 
 
 def render(scene, w, h, az=-55.0, el=32.0, zscale="auto", zoom=1.0, pan=(0.0, 0.0), n=None, light=True,
-           cmap=None, plane=None, axes=True, bg=(255, 255, 255), marks=(), font_px=13, skirt=True):
+           cmap=None, plane=None, axes=True, bg=(255, 255, 255), marks=(), font_px=13, skirt=True, line=None, box=None):
     """→ dict(img: PIL RGB, idx: (h, w) 原圖的 flat 編號或 -1, view: View, n: 用了幾點)。
     n = 長邊取樣幾點（None：依畫面大小，最多 ~畫面寬）。plane = 高度平面（原本的單位）或 None。
     marks = [(列, 行, 標籤)]：畫在表面上的點（兩點量高度差）。"""
@@ -258,10 +258,19 @@ def render(scene, w, h, az=-55.0, el=32.0, zscale="auto", zoom=1.0, pan=(0.0, 0.
     img[upix] = np.clip(C[src[first]], 0, 255).astype(np.uint8)
     ibuf = np.full(h * w, -1, np.int64)
     ibuf[upix] = I[src[first]]
-    im = Image.fromarray(img.reshape(h, w, 3), "RGB")
-    if axes or plane is not None or marks:
-        _overlay(im, vw, scene, axes, plane, marks, font_px, bg)
-    return {"img": im, "idx": ibuf.reshape(h, w), "view": vw, "n": max(nr, nc), "points": len(P)}
+    base = Image.fromarray(img.reshape(h, w, 3), "RGB")
+    res = {"base": base, "idx": ibuf.reshape(h, w), "view": vw, "n": max(nr, nc), "points": len(P)}
+    res["img"] = draw_overlays(res, axes=axes, plane=plane, marks=marks, line=line, box=box, font_px=font_px, bg=bg)
+    return res
+
+
+def draw_overlays(res, axes=True, plane=None, marks=(), line=None, box=None, font_px=13, bg=(255, 255, 255)):
+    """在畫好的表面（res["base"]）上重畫軸、比例尺、平面的框、A / B、剖面線、框的範圍 → 新的 PIL 圖。
+    只改這些（例如拖剖面線）時不用重畫整個表面，幾 ms 就好。"""
+    im = res["base"].copy()
+    if axes or plane is not None or marks or line or box:
+        _overlay(im, res["view"], res["view"].scene, axes, plane, marks, font_px, bg, line=line, box=box)
+    return im
 
 
 _FONTS = {}
@@ -286,7 +295,19 @@ def _load_font(px):
             return ImageFont.load_default()
 
 
-def _overlay(im, vw, scene, axes, plane, marks, font_px, bg):
+def _surface_pts(vw, scene, rows, cols, lift=0.0):
+    """原圖上的一串（列, 行）（可以是小數）→ 螢幕座標（沿著表面的高度，雙線性）。"""
+    from scipy.ndimage import map_coordinates
+    rows = np.clip(np.asarray(rows, float), 0, scene.H - 1)
+    cols = np.clip(np.asarray(cols, float), 0, scene.W - 1)
+    zz = map_coordinates(scene.z, [rows, cols], order=1, mode="nearest")
+    x, y = _xy(scene, rows, cols)
+    zw = vw.world_z(zz) + lift
+    u, v, _ = vw.to_screen(np.stack([x, y, zw], axis=-1))
+    return list(zip(u.tolist(), v.tolist()))
+
+
+def _overlay(im, vw, scene, axes, plane, marks, font_px, bg, line=None, box=None):
     from PIL import ImageDraw
     d = ImageDraw.Draw(im)
     dark = sum(bg) < 300
@@ -327,6 +348,28 @@ def _overlay(im, vw, scene, axes, plane, marks, font_px, bg):
         d.line(pts + [pts[0]], fill=(30, 144, 255), width=2)
         d.text((pts[0][0] + 4, pts[0][1] + 2), f"{plane:.3g} {scene.unit}",
                fill=(30, 110, 230), font=f)
+    lift = 0.004 * max(scene.xreal, scene.yreal)                  # 畫在表面上一點點（不要被表面的雜訊蓋掉）
+    if box:                                                        # 框的範圍（自動找台階只算這裡）
+        (r0, c0), (r1, c1) = box
+        ra, rb = sorted((float(r0), float(r1)))
+        ca, cb = sorted((float(c0), float(c1)))
+        m = 80
+        rr = np.concatenate([np.full(m, ra), np.linspace(ra, rb, m), np.full(m, rb), np.linspace(rb, ra, m)])
+        cc = np.concatenate([np.linspace(ca, cb, m), np.full(m, cb), np.linspace(cb, ca, m), np.full(m, ca)])
+        pts = _surface_pts(vw, scene, rr, cc, lift)
+        d.line(pts, fill=(255, 255, 255), width=5)
+        d.line(pts, fill=(22, 163, 74), width=3)
+        u, v = pts[0]
+        d.text((u + 4, v + 2), "框", fill=(22, 163, 74), font=f)
+    if line:                                                       # 剖面線：沿著表面
+        (r0, c0), (r1, c1) = line
+        m = 160
+        pts = _surface_pts(vw, scene, np.linspace(r0, r1, m), np.linspace(c0, c1, m), lift)
+        d.line(pts, fill=(255, 255, 255), width=6)
+        d.line(pts, fill=(236, 72, 153), width=3)
+        for (u, v), lab in ((pts[0], "1"), (pts[-1], "2")):
+            d.ellipse([u - 6, v - 6, u + 6, v + 6], fill=(236, 72, 153), outline=(255, 255, 255), width=2)
+            d.text((u + 8, v - font_px - 2), lab, fill=(190, 24, 93), font=f)
     if marks:
         pts = []
         for r, c, lab in marks:
@@ -383,6 +426,32 @@ def plane_stats(z, xreal, yreal, h, to_um=1e-3):
     dz = (z[above] - h) if n else np.zeros(0)
     return {"area": n * a_px, "frac": n / max(z.size, 1), "mean": float(dz.mean()) if n else 0.0,
             "max": float(dz.max()) if n else 0.0, "volume": float(dz.sum() * to_um * a_px), "n": n}
+
+
+def profile(z, a, b, xreal, yreal, n=None):
+    """沿著 (列, 行) a → b 取高度（雙線性）→ (距離 µm, 高度)。n = 取幾點（預設：每個 pixel 兩點）。"""
+    from scipy.ndimage import map_coordinates
+    z = np.asarray(z, float)
+    H, W = z.shape
+    (r0, c0), (r1, c1) = a, b
+    L = math.hypot(r1 - r0, c1 - c0)
+    n = int(n or max(2, round(L * 2) + 1))
+    rr = np.linspace(r0, r1, n)
+    cc = np.linspace(c0, c1, n)
+    h = map_coordinates(z, [np.clip(rr, 0, H - 1), np.clip(cc, 0, W - 1)], order=1, mode="nearest")
+    dist = math.hypot((c1 - c0) * xreal / W, (r1 - r0) * yreal / H)
+    return np.linspace(0.0, dist, n), h
+
+
+def box_slice(box, shape):
+    """框 ((列, 行), (列, 行)) → 原圖的 slice（至少 2 × 2）。"""
+    (r0, c0), (r1, c1) = box
+    H, W = shape
+    ra, rb = sorted((int(round(r0)), int(round(r1))))
+    ca, cb = sorted((int(round(c0)), int(round(c1))))
+    ra, ca = max(0, ra), max(0, ca)
+    rb, cb = min(H, max(rb + 1, ra + 2)), min(W, max(cb + 1, ca + 2))
+    return np.s_[ra:rb, ca:cb]
 
 
 def pick(res, u, v):

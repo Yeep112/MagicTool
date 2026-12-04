@@ -1378,6 +1378,7 @@ def run_gui(rep, timeout=90):
         _gui_v0250(app, root, pump)
         _gui_v0270(app, root, pump)
         _gui_v0280(app, root, pump)
+        _gui_v0290(app, root, pump)
         _gui_rawview(app, root, pump)
         _gui_warm(app, root, pump)
         _gui_startup_trace(app, root, pump)
@@ -4563,6 +4564,153 @@ def _gui_v0270(app, root, pump):
     w.destroy()
 
 
+def _gui_v0290(app, root, pump):
+    """v0.29：3D 剖面線（在表面拉一條線 → 右邊畫高度、存 CSV）、框範圍（自動找台階只算框裡）、
+    AFM 頁的存圖預覽小視窗（處理後 / 原始 / 對比、只存影像；預覽寫的大小 = 存出來的大小）。"""
+    import csv as _csv
+    import tempfile
+    import types
+
+    import numpy as np
+    from PIL import Image
+    from .afm import render3d as R
+    from .core import rawview as RV
+    from .gui.save_fig import AfmSaveDialog
+    from .testdata import afm_flake
+    tmp = tempfile.mkdtemp(prefix="magic_v0290_")
+    p = afm_flake(os.path.join(tmp, "afm"), h=20.0, n=128, seed=72)
+    ap = app.pages["AFM"]
+    app.segment.select("AFM")
+    _upd(root)
+    ap.set_folder(os.path.dirname(p), select=p)
+    assert pump(lambda: ap.img is not None and ap.z is not None
+                and os.path.basename(ap.img.path) == os.path.basename(p), 20), "AFM 檔沒有打開"
+    w = ap.open_3d()
+    assert w is not None and pump(lambda: w.full_done >= 1, 20 * perf_factor()), "3D 高度沒有畫出來"
+    w.set_view("正上方")
+    n_full = w.full_done
+    assert pump(lambda: w.full_done > n_full, 20 * perf_factor())
+    vw, sc = w.res["view"], w.scene
+    E = types.SimpleNamespace
+
+    def scr(fr, fc):
+        r, c = int(sc.H * fr), int(sc.W * fc)
+        x, y = R._xy(sc, np.array(float(r)), np.array(float(c)))
+        u, v, _ = vw.to_screen(np.array([float(x), float(y), float(vw.world_z(sc.z[r, c]))]))
+        return int(round(float(u))), int(round(float(v)))
+
+    def drag(a, b):
+        w._press(E(x=a[0], y=a[1], state=0))
+        for k in range(1, 7):
+            w._move(E(x=a[0] + (b[0] - a[0]) * k // 6, y=a[1] + (b[1] - a[1]) * k // 6, state=0))
+        w._release(E(x=b[0], y=b[1], state=0))
+
+    # 剖面線：從基板拉到 flake 上 → 右邊的高度圖、高低差約 20 nm；只重畫線很快
+    w.set_tool("line")
+    az0, el0 = w.az, w.el
+    drag(scr(0.47, 0.12), scr(0.47, 0.55))
+    assert (w.az, w.el) == (az0, el0), "剖面線工具拉線時不能旋轉"
+    assert w.line is not None and w.prof is not None, "拉完要有剖面線"
+    d, h = w.prof
+    dz = float(np.median(h[-8:]) - np.median(h[:8]))
+    assert abs(dz - 20.0) < 3.0, dz
+    assert d[-1] > 4.0 and "高度差" in w.prof_lab.cget("text"), (d[-1], w.prof_lab.cget("text"))
+    assert len(w.pline.get_xdata()) == len(d)
+    t0 = time.perf_counter()
+    for _ in range(5):
+        w._overlay_now()
+    per = (time.perf_counter() - t0) / 5
+    assert per < 0.1 * perf_factor(), f"只重畫剖面線一次要 {per * 1000:.0f} ms"
+    fp = w.save_profile(os.path.join(tmp, "剖面.csv"))
+    with open(fp, encoding="utf-8") as f:
+        rows = [r for r in _csv.reader(f) if r and not r[0].startswith("#")]
+    assert rows[0][0] == "distance_um" and len(rows) == len(d) + 1, rows[:2]
+    _audit_window(w, "AFM：3D 高度（剖面線）", root)
+    w.clear_line()
+    assert w.line is None and w.prof is None
+    # 框範圍：框一塊（基板 + flake）→ 自動找台階只算框裡
+    w.set_tool("box")
+    drag(scr(0.15, 0.16), scr(0.85, 0.9))
+    assert w.box is not None and w.box_step is not None, "框完要自動找台階"
+    assert abs(w.box_step["step"] - 20.0) < 2.5, w.box_step
+    assert "只算框裡" in w.stats_lab.cget("text") and "台階高度" in w.stats_lab.cget("text"), w.stats_lab.cget("text")
+    z, xr, yr = w.region()
+    assert z.shape[0] < sc.H and z.shape[1] < sc.W and xr < sc.xreal
+    n_full = w.full_done
+    assert pump(lambda: w.full_done > n_full, 20 * perf_factor())
+    _audit_window(w, "AFM：3D 高度（框範圍）", root)
+    w.clear_box()
+    assert w.box is None and "只算框裡" not in w.stats_lab.cget("text")
+    w.set_tool("rotate")
+    w.destroy()
+    # AFM 頁的存圖：預覽小視窗
+    app.state["save_preview"] = True
+    raw0 = ap.showing_raw()
+    dlg = ap.export_png()
+    assert isinstance(dlg, AfmSaveDialog), "AFM 的存圖要先開預覽的小視窗"
+    assert pump(lambda: dlg.renders >= 1, 20), "預覽沒有畫出來"
+    assert dlg.last_ms < 2500 * perf_factor(), f"預覽畫太久（{dlg.last_ms:.0f} ms）"
+    _audit_window(dlg, "AFM：存圖（預覽）", root)
+    im_all = np.asarray(dlg.prev_img.convert("RGB"), float)
+    dlg.vars["part"].set("image")
+    dlg.refresh()
+    im_img = np.asarray(dlg.prev_img.convert("RGB"), float)
+    assert im_img.shape != im_all.shape or np.abs(im_img - im_all).mean() > 2, "只存影像的預覽要和整張不一樣"
+    dlg.vars["view"].set(RV.RAW)
+    dlg.refresh()
+    assert ap.showing_raw() == raw0, "預覽完要畫回原本的樣子"
+    dlg.vars["part"].set("all")
+    dlg.vars["view"].set(RV.BOTH)
+    out = dlg.refresh()
+    assert out == (2000, 880), out
+    assert "2000 × 880" in dlg.info.cget("text"), dlg.info.cget("text")
+    fp = dlg.save(os.path.join(tmp, "afm_預覽.png"))
+    assert fp and os.path.exists(fp) and not dlg.winfo_exists(), "存完要關掉小視窗"
+    with Image.open(fp) as im:
+        assert im.size == out, (im.size, out)
+    _upd(root)
+
+
+def _gui_v0290_samples(app, root, pump, pg):
+    """v0.29：樣品頁示意圖的存圖預覽小視窗（剖面 / 俯視、期刊尺寸、標題；預覽寫的大小 = 存出來的大小）。"""
+    import tempfile
+
+    import numpy as np
+    from PIL import Image
+    from .gui.save_fig import SampleSaveDialog
+    tmp = tempfile.mkdtemp(prefix="magic_v0290s_")
+    app.state["save_preview"] = True
+    st0 = pg.st.get("save_size")
+    dlg = pg.save_visual()
+    assert isinstance(dlg, SampleSaveDialog), "示意圖的存圖要先開預覽的小視窗"
+    assert pump(lambda: dlg.renders >= 1, 20), "預覽沒有畫出來"
+    _audit_window(dlg, "樣品：存示意圖（預覽）", root)
+    im_both = np.asarray(dlg.prev_img.convert("RGB"), float)
+    dlg.vars["what"].set("section")
+    dlg.refresh()
+    im_sec = np.asarray(dlg.prev_img.convert("RGB"), float)
+    assert im_sec.shape != im_both.shape or np.abs(im_sec - im_both).mean() > 2, "只存剖面的預覽要和兩張不一樣"
+    dlg.size_var.set("期刊單欄 89 mm")
+    dlg._size_changed()
+    out = dlg.refresh()
+    dpi = max(600, int(app.settings.get("dpi", 200)))
+    assert out[0] == int(89 / 25.4 * dpi), (out, dpi)
+    assert "89 × 66 mm" in dlg.info.cget("text"), dlg.info.cget("text")
+    dlg.show_title.set(True)
+    dlg.title_var.set("示意圖預覽測試")
+    dlg._apply_title()
+    dlg.refresh()
+    assert "示意圖預覽測試" in dlg.info.cget("text")
+    fp = dlg.save(os.path.join(tmp, "示意圖預覽.png"))
+    assert fp and os.path.exists(fp) and not dlg.winfo_exists(), "存完要關掉小視窗"
+    with Image.open(fp) as im:
+        assert im.size == out, (im.size, out)
+    if st0 is None:
+        pg.st.pop("save_size", None)
+    else:
+        pg.st["save_size"] = st0
+
+
 def _gui_v0280(app, root, pump):
     """v0.28：存圖小視窗（預覽縮圖）：要存的（修正後 / 原始 / 對比）、只存其中一張、標題、大小（期刊尺寸）、格式；
     預覽和存出來的一樣大；圖會畫回原本的樣子；「每次先看預覽」可以關。"""
@@ -6807,6 +6955,7 @@ def _gui_samples_visual(app, root, pump, pg, p):
     pg.stop_play()
     out = pg.save_visual(os.path.join(tempfile.mkdtemp(), "vis.png"))
     assert os.path.getsize(out) > 5000
+    _gui_v0290_samples(app, root, pump, pg)
     # v0.9.1：剖面照切線畫（digitalize 輪廓）；在俯視圖上點兩下設定切線、↺ 恢復自動
     from .fab import records as FR
     from .fab import visual as FV

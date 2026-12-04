@@ -54,6 +54,12 @@ class Height3D(tk.Toplevel):
         h0 = self.step["h"] if np.isfinite(self.step["h"]) else (self.scene.lo + self.scene.hi) / 2
         self.h_var = tk.DoubleVar(value=float(h0))
         self.marks = []                       # [(列, 行)]
+        self.line = None                      # 剖面線 ((列, 行), (列, 行))
+        self.box = None                       # 框的範圍（自動找台階、平面統計只算這裡）
+        self.box_step = None
+        self.prof = None                      # (距離 µm, 高度)
+        self.tool_var = tk.StringVar(value="rotate")
+        self._prof_t = 0.0
         self.res = None
         self.gen = 0
         self.frames = 0
@@ -75,6 +81,10 @@ class Height3D(tk.Toplevel):
         a = T.accent(KEY)
         top = WrapRow(self, bg=T.CARD, padx=4)
         top.pack(fill="x", padx=10, pady=(8, 4))
+        self.tool_rbs = {}
+        for val, text in (("rotate", "↻ 旋轉"), ("line", "📏 剖面線"), ("box", "⬚ 框範圍")):
+            self.tool_rbs[val] = top.add(ttk.Radiobutton(top, text=text, value=val, variable=self.tool_var,
+                                                         style=f"{KEY}.TRadiobutton", command=self._tool_changed))
         self.view_btns = {}
         for name, icon in (("斜看", "↗"), ("正上方", "⬇"), ("側面 x", "→"), ("側面 y", "↓")):
             self.view_btns[name] = top.add(ttk.Button(top, text=f"{icon} {name}", style=f"{KEY}.Small.TButton",
@@ -121,6 +131,35 @@ class Height3D(tk.Toplevel):
         self.stats_lab = fit_label(tk.Label(b, text="", bg=T.CARD, fg=T.TEXT, font=T.font(9), anchor="w", justify="left",
                                             wraplength=T.px(240)), 6)
         self.stats_lab.pack(fill="x", pady=(4, 0))
+        xr = WrapRow(b, bg=T.CARD, padx=4)
+        xr.pack(fill="x", pady=(2, 0))
+        self.box_btn = xr.add(ttk.Button(xr, text="⬚ 框範圍", style=f"{KEY}.Small.TButton",
+                                         command=lambda: self.set_tool("box")))
+        self.clear_box_btn = xr.add(ttk.Button(xr, text="清除框", style=f"{KEY}.Small.TButton", command=self.clear_box))
+        fit_label(tk.Label(b, text="在表面上框一塊（避開髒點、刮痕）：自動找台階、平面以上的面積 / 體積只算框裡",
+                           bg=T.CARD, fg=T.FAINT, font=T.font(8), anchor="w", justify="left", wraplength=T.px(240)),
+                  6).pack(fill="x")
+        self._sec(b, "剖面線", a)
+        from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
+        from matplotlib.figure import Figure
+        self.pfig = Figure(figsize=(T.px(260) / 100, T.px(160) / 100), dpi=100)
+        self.pax = self.pfig.add_axes([0.2, 0.26, 0.76, 0.66])
+        self.pax.tick_params(labelsize=7)
+        self.pax.set_xlabel("距離 (µm)", fontsize=8)
+        self.pax.set_ylabel(f"高度 ({self.scene.unit})", fontsize=8)
+        (self.pline,) = self.pax.plot([], [], color="#db2777", lw=1.4)
+        self.pcanvas = FigureCanvasTkAgg(self.pfig, master=b)
+        self.pcanvas.get_tk_widget().pack(fill="x")
+        self.prof_lab = fit_label(tk.Label(b, text="按「📏 剖面線」，在表面上從 1 拉到 2：這裡畫那條線的高度",
+                                           bg=T.CARD, fg=T.TEXT, font=T.font(9), anchor="w", justify="left",
+                                           wraplength=T.px(240)), 6)
+        self.prof_lab.pack(fill="x")
+        lr = WrapRow(b, bg=T.CARD, padx=4)
+        lr.pack(fill="x", pady=(2, 0))
+        self.line_btn = lr.add(ttk.Button(lr, text="📏 剖面線", style=f"{KEY}.Small.TButton",
+                                          command=lambda: self.set_tool("line")))
+        self.clear_line_btn = lr.add(ttk.Button(lr, text="清除線", style=f"{KEY}.Small.TButton", command=self.clear_line))
+        self.csv_btn = lr.add(ttk.Button(lr, text="📄 存剖面 CSV…", style=f"{KEY}.Small.TButton", command=self.save_profile))
         self._sec(b, "量兩點", a)
         self.pick_lab = fit_label(tk.Label(b, text="在表面上點一下 = A，再點一下 = B（高度差、距離）", bg=T.CARD,
                                            fg=T.TEXT, font=T.font(9), anchor="w", justify="left",
@@ -192,7 +231,8 @@ class Height3D(tk.Toplevel):
                     light=bool(self.light_var.get()), cmap=self.cmap_var.get(), axes=bool(self.axes_var.get()),
                     bg=(16, 17, 20) if self.dark_var.get() else (255, 255, 255),
                     plane=float(self.h_var.get()) if self.plane_var.get() else None,
-                    marks=[(r, c, "AB"[i]) for i, (r, c) in enumerate(self.marks)], font_px=max(10, T.px(12)))
+                    marks=[(r, c, "AB"[i]) for i, (r, c) in enumerate(self.marks)], font_px=max(10, T.px(12)),
+                    line=self.line, box=self.box)
 
     def _size(self):
         return max(64, self.cv.winfo_width()), max(64, self.cv.winfo_height())
@@ -279,12 +319,36 @@ class Height3D(tk.Toplevel):
     # ------------------------------------------------------------------ 滑鼠
     def _press(self, e):
         self.cv.focus_set()
+        tool = self.tool_var.get()
+        if tool in ("line", "box") and not (e.state & 0x0001):
+            rc = R.pick(self.res, e.x, e.y) if self.res is not None else None
+            if rc is None:
+                self.info.configure(text="從表面上開始拉（背景、側面不行）", fg=T.WARNING)
+                self._drag = None
+                return
+            self._drag = {"tool": tool, "a": rc, "moved": False, "x": e.x, "y": e.y}
+            return
         self._drag = {"x": e.x, "y": e.y, "az": self.az, "el": self.el, "pan": self.pan, "moved": False,
                       "shift": bool(e.state & 0x0001)}
 
     def _move(self, e):
         d = self._drag
         if d is None:
+            return
+        if d.get("tool"):
+            if not d["moved"] and math.hypot(e.x - d["x"], e.y - d["y"]) < 3:
+                return
+            rc = R.pick(self.res, e.x, e.y) if self.res is not None else None
+            if rc is None:
+                return
+            d["moved"] = True
+            if d["tool"] == "line":
+                self.line = (d["a"], rc)
+                if time.perf_counter() - self._prof_t > 0.06:
+                    self._profile_update()
+            else:
+                self.box = (d["a"], rc)
+            self._overlay_now()
             return
         dx, dy = e.x - d["x"], e.y - d["y"]
         if not d["moved"] and math.hypot(dx, dy) < 3:
@@ -301,10 +365,105 @@ class Height3D(tk.Toplevel):
         d, self._drag = self._drag, None
         if d is None:
             return
+        if d.get("tool"):
+            if not d["moved"]:
+                return
+            if d["tool"] == "line":
+                self._profile_update()
+            else:
+                self._box_done()
+            self.request(full=True)
+            return
         if d["moved"]:
             self.request(full=True)
             return
-        self.pick_at(e.x, e.y)
+        self.pick_at(e.x, e.y)                           # 旋轉工具：點一下 = 讀高度、量兩點
+
+    # ------------------------------------------------------------------ 工具（v0.29）
+    def _tool_changed(self):
+        self.cv.configure(cursor="fleur" if self.tool_var.get() == "rotate" else "crosshair")
+        hint = {"rotate": "拖曳旋轉、Shift + 拖曳平移、滾輪縮放、雙擊回到初始；點表面讀高度（點兩點 = 高度差）",
+                "line": "在表面上從 1 拉到 2：右邊畫那條線的高度（正上方看最好拉；Shift + 拖曳還是平移）",
+                "box": "在表面上框一塊：自動找台階、平面統計只算框裡（避開髒點、刮痕）"}[self.tool_var.get()]
+        self.info.configure(text=hint, fg=T.MUTED)
+
+    def set_tool(self, tool):
+        self.tool_var.set(tool)
+        self._tool_changed()
+
+    def _overlay_now(self):
+        """只重畫線、框這些（表面不用重畫）。"""
+        if self.res is None:
+            return
+        from PIL import ImageTk
+        p = self._params()
+        img = R.draw_overlays(self.res, axes=p["axes"], plane=p["plane"], marks=p["marks"], line=self.line, box=self.box,
+                              font_px=p["font_px"], bg=p["bg"])
+        self._img_tk = ImageTk.PhotoImage(img)
+        self.cv.delete("all")
+        self.cv.create_image(0, 0, image=self._img_tk, anchor="nw")
+
+    def _profile_update(self):
+        self._prof_t = time.perf_counter()
+        if not self.line:
+            self.prof = None
+            self.pline.set_data([], [])
+            self.pcanvas.draw_idle()
+            self.prof_lab.configure(text="按「📏 剖面線」，在表面上從 1 拉到 2：這裡畫那條線的高度")
+            return None
+        sc = self.scene
+        d, h = R.profile(sc.z, self.line[0], self.line[1], sc.xreal, sc.yreal)
+        self.prof = (d, h)
+        self.pline.set_data(d, h)
+        self.pax.set_xlim(0, max(float(d[-1]), 1e-6))
+        lo, hi = float(np.min(h)), float(np.max(h))
+        pad = 0.08 * (hi - lo) + 1e-6
+        self.pax.set_ylim(lo - pad, hi + pad)
+        self.pcanvas.draw_idle()
+        self.prof_lab.configure(text=f"長度 {d[-1]:.3f} µm\n2 − 1 高度差 {h[-1] - h[0]:+.3f} {sc.unit}、"
+                                     f"最高 − 最低 {hi - lo:.3f} {sc.unit}")
+        return self.prof
+
+    def clear_line(self):
+        self.line = None
+        self._profile_update()
+        self.request(full=True)
+
+    def save_profile(self, path=None):
+        if self.prof is None:
+            self.app.status("先拉一條剖面線（📏 剖面線）", "warn")
+            return None
+        if path is None:
+            from tkinter import filedialog
+            d = self._default("_剖面.csv")
+            path = filedialog.asksaveasfilename(parent=self, title="存剖面（CSV）", initialdir=os.path.dirname(d),
+                                                initialfile=os.path.basename(d), defaultextension=".csv",
+                                                filetypes=[("CSV", "*.csv")])
+            if not path:
+                return None
+        d, h = self.prof
+        (r0, c0), (r1, c1) = self.line
+        with open(path, "w", encoding="utf-8", newline="") as f:
+            f.write(f"# 3D 剖面線：{os.path.basename(self.page.img.path)}，從 (列 {r0}, 行 {c0}) 到 (列 {r1}, 行 {c1})\n")
+            f.write(f"distance_um,height_{self.scene.unit}\n")
+            for a_, b_ in zip(d, h):
+                f.write(f"{a_:.6g},{b_:.6g}\n")
+        self.app.status(f"已存剖面：{path}", "ok", open_path=path)
+        return path
+
+    def _box_done(self):
+        (r0, c0), (r1, c1) = self.box
+        if abs(r1 - r0) < 3 or abs(c1 - c0) < 3:
+            self.box = None
+            self.info.configure(text="框太小了：拉大一點", fg=T.WARNING)
+            return None
+        return self.auto_plane()
+
+    def clear_box(self):
+        self.box = None
+        self.box_step = None
+        self._plane_text()
+        self.request(full=True)
 
     def _hover(self, e):
         rc = R.pick(self.res, e.x, e.y) if self.res is not None else None
@@ -367,9 +526,19 @@ class Height3D(tk.Toplevel):
         if self.plane_var.get():
             self.request(full=False)
 
+    def region(self):
+        """平面統計、自動找台階用的範圍 → (z, x 長度, y 長度)：有框就是框裡。"""
+        sc = self.scene
+        if not self.box:
+            return sc.z, sc.xreal, sc.yreal
+        sl = R.box_slice(self.box, sc.z.shape)
+        sub = sc.z[sl]
+        return sub, sc.xreal * sub.shape[1] / sc.W, sc.yreal * sub.shape[0] / sc.H
+
     def plane_stats(self):
         sc = self.scene
-        return R.plane_stats(sc.z, sc.xreal, sc.yreal, float(self.h_var.get()), sc.to_um)
+        z, xr, yr = self.region()
+        return R.plane_stats(z, xr, yr, float(self.h_var.get()), sc.to_um)
 
     def _plane_text(self):
         sc = self.scene
@@ -379,20 +548,26 @@ class Height3D(tk.Toplevel):
         txt = (f"平面以上：{s['area']:.3g} µm²（{s['frac'] * 100:.1f} %）\n"
                f"平均高出 {s['mean']:.3g} {sc.unit}、最高高出 {s['max']:.3g} {sc.unit}\n"
                f"體積 {s['volume']:.3g} µm³")
-        st = self.step
-        if np.isfinite(st["step"]) and abs(h - st["h"]) < 1e-9:
+        st = self.box_step if self.box else self.step
+        if st is not None and np.isfinite(st["step"]) and abs(h - st["h"]) < 1e-9:
             txt = f"台階高度（自動）：{st['step']:.3g} {sc.unit}（下面 {st['low']:.3g}、上面 {st['high']:.3g}）\n" + txt
+        if self.box:
+            z, xr, yr = self.region()
+            txt = f"只算框裡（{z.shape[1]} × {z.shape[0]} 點、{xr:.3g} × {yr:.3g} µm）\n" + txt
         self.stats_lab.configure(text=txt)
 
     def auto_plane(self):
-        st = self.step
+        if self.box:                                     # 框了一塊：只用框裡的高度分兩群（避開髒點、刮痕）
+            self.box_step = R.auto_step(self.region()[0])
+        st = self.box_step if self.box else self.step
         if not np.isfinite(st["h"]):
             self.app.status("高度分不成兩群（這張可能沒有台階）", "warn")
             return None
         self.h_var.set(float(st["h"]))
         self.plane_var.set(True)
         self._plane_changed()
-        self.app.status(f"自動找台階：分界 {st['h']:.3g} {self.scene.unit}、台階高度約 {st['step']:.3g} {self.scene.unit}"
+        self.app.status(("框裡" if self.box else "") +
+                        f"自動找台階：分界 {st['h']:.3g} {self.scene.unit}、台階高度約 {st['step']:.3g} {self.scene.unit}"
                         "（參考；要準請用平台框選）", "ok")
         return st
 

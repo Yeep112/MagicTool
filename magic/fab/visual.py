@@ -609,8 +609,10 @@ def draw_top(ax, rec, outlines, upto=None, lang="zh", title=True):
     return vis
 
 
-def render_png(path, rec, outlines=None, upto=None, lang="zh", what="both", size=(8, 5.2), dpi=170):
-    """存成 PNG（PPT、存圖用）。what = "section" / "top" / "both"。"""
+def render_png(path, rec, outlines=None, upto=None, lang="zh", what="both", size=(8, 5.2), dpi=170, title=None,
+               fmt=None):
+    """存成 PNG（PPT、存圖用）。what = "section" / "top" / "both"；title = 圖最上面的標題；
+    path 可以是檔名或 BytesIO（存圖小視窗的預覽）；fmt = "png" / "pdf" / "svg"（None = 看副檔名）。"""
     from matplotlib.figure import Figure
     from matplotlib.backends.backend_agg import FigureCanvasAgg
     from ..core import plotstyle
@@ -625,8 +627,10 @@ def render_png(path, rec, outlines=None, upto=None, lang="zh", what="both", size
         draw_section(fig.add_subplot(111), rec, upto, lang, highlight=upto is not None, outlines=outlines)
     else:
         draw_top(fig.add_subplot(111), rec, outlines or [], upto, lang)
+    if title:
+        fig.suptitle(title, fontsize=13)
     fig.tight_layout()
-    fig.savefig(path, dpi=dpi, facecolor="white")
+    fig.savefig(path, dpi=dpi, facecolor="white", **({"format": fmt} if fmt else {}))
     return path
 
 

@@ -1,9 +1,13 @@
-"""「存圖」小視窗（v0.28）：先看存出來的樣子，確認標題和大小再存。
+"""「存圖」小視窗（v0.28；v0.29 起 AFM 頁、樣品頁也用）：先看存出來的樣子，確認標題和大小再存。
 
-左邊：要存的（修正後 / 原始 / 對比）、範圍（整張 / 只存其中一張）、標題（顯示 / 改字）、大小（填滿視窗 / 固定 / 期刊尺寸）、格式。
+左邊：這種圖可以選的（例如 要存的、範圍）、標題（顯示 / 改字）、大小、格式。
 右邊：預覽縮圖 = 用存圖一模一樣的設定（dpi、裁邊、期刊尺寸）畫一張小的；下面寫存出來是幾 × 幾 pixel（期刊尺寸也寫 mm）。
-改了任何一項，0.3 秒後重畫預覽（在主執行緒：matplotlib 的圖是 Tk 的，只能在這裡畫；小圖很快）。
-標題、大小會直接改右邊的圖（和「🎨 圖標題與樣式」是同一個設定），存完不會變回去。
+改了任何一項，0.3 秒後重畫預覽（matplotlib 在主執行緒畫；小圖很快）。
+
+每一種頁面一個「provider」，說明有哪些選項、怎麼畫、怎麼存：
+  MeasProvider（PPMS / SQUID / Raman / Etching）：修正後 / 原始 / 對比、只存其中一張、標題和大小直接改右邊的圖
+  AfmProvider：處理後 / 原始 / 對比、整張 / 只有影像和色條 / 只有下面的圖
+  SampleProvider：剖面 + 俯視 / 只有剖面 / 只有俯視、畫到哪一步、中文 / English、標題、大小（簡報 / 期刊）
 """
 from __future__ import annotations
 
@@ -19,14 +23,259 @@ FORMATS = ("png", "jpg", "pdf", "svg")
 SCOPE = "只有這張圖"
 
 
-class SaveFigDialog(tk.Toplevel):
+def _px(w_in, h_in, dpi):
+    """matplotlib 存出來的 pixel（寬 × dpi 無條件捨去；4.1 × 170 = 696.99999… 要算 697）。"""
+    return int(float(w_in) * dpi + 1e-6), int(float(h_in) * dpi + 1e-6)
+
+
+# ============================================================================================ 各頁的 provider
+class MeasProvider:
+    """量測頁（PPMS / SQUID / Raman / Etching）：右邊的 matplotlib 圖。"""
+    formats = FORMATS
+
     def __init__(self, page):
-        super().__init__(page.app.root)
         from ..core import rawview as RV
-        from .figure_panel import SIZE_MODES
         from .fig_tools import panel_axes
-        self.page, self.app = page, page.app
+        from .figure_panel import SIZE_MODES
+        self.page = page
         self.key = page.key
+        a = page.last["analysis"]
+        self.has_views = RV.has(a)
+        self.panels = [name for _, name in panel_axes(page.right.fig)]
+        self.sizes = list(SIZE_MODES)
+        self.size_default = page.right.size_var.get()
+        text, _ = page.title_effective()
+        self.has_title = True
+        self.title_on, self.title_default = bool(text), text or page.current.name
+        self.groups = []
+        if self.has_views:
+            self.groups.append(("要存的", "view", [(v, RV.SAVE_LABELS[v].replace("存", "", 1)) for v in RV.VIEWS],
+                                page._view_now))
+        if len(self.panels) >= 2:
+            self.groups.append(("範圍", "panel", [("all", "整張圖")] +
+                                [(str(k), f"只存 {k + 1}. {n[:30]}") for k, n in enumerate(self.panels)], "all"))
+        fmt = str(page.app.settings.get("fig_format", "png")).lower()
+        self.fmt_default = fmt if fmt in FORMATS else "png"
+
+    @staticmethod
+    def _vp(o):
+        return o.get("view") if "view" in o else None, (None if o.get("panel", "all") == "all" else int(o["panel"]))
+
+    def set_title(self, show, text):
+        pg = self.page
+        if show:
+            pg.title_set(SCOPE, text.strip() or pg.current.name)
+        else:
+            pg.title_remove(SCOPE)
+        try:
+            pg.right.title_scope.set(SCOPE)
+        except (AttributeError, tk.TclError):
+            pass
+        pg.right.sync_title()
+        pg.right.restyle()
+
+    def shown_title(self, show, text):
+        return self.page.figure_title() if show else ""
+
+    def set_size(self, mode):
+        r = self.page.right
+        if r.size_var.get() != mode:
+            r.size_var.set(mode)
+            r._style_changed()
+        return 350
+
+    def size_text(self, mode):
+        from .figure_panel import JOURNAL
+        mm = JOURNAL.get(mode)
+        kw = self.page.save_kw()
+        if mm:
+            return f"期刊尺寸：{mm[0]:g} × {mm[1]:g} mm、{kw['dpi']} dpi，不裁邊（放進論文不用再縮放，字的 pt 就是印出來的大小）"
+        return f"{kw['dpi']} dpi、四周空白自動裁掉（「固定大小」的寬高在「🎨 圖標題與樣式」改；dpi 在 ⚙ 設定）"
+
+    def mm(self, mode):
+        from .figure_panel import JOURNAL
+        return JOURNAL.get(mode)
+
+    def ready(self):
+        return self.page.last is not None
+
+    def render(self, o, fp, fit):
+        """用存圖的設定畫進 fp（預覽：fit(寬, 高 英寸) 給的小 dpi）→ (預覽 dpi, 存檔時的 dpi, 存出來的 pixel 或 None)。"""
+        view, panel = self._vp(o)
+        with self.page.figure_as(view, panel) as (fig, kw):
+            w_in, h_in = fig.get_size_inches()             # 在 figure_as 裡量：期刊尺寸會先把圖改成那個大小
+            dpi = fit(w_in, h_in)
+            crop = "bbox_inches" in kw
+            fig.savefig(fp, format="png", dpi=dpi, **({"bbox_inches": kw["bbox_inches"]} if crop else {}))
+            return dpi, kw["dpi"], None if crop else _px(w_in, h_in, kw["dpi"])
+
+    def default_name(self, o):
+        view, panel = self._vp(o)
+        return self.page.default_fig_name(view, panel)
+
+    def out_dir(self):
+        d = self.page._out_dir()
+        d.mkdir(parents=True, exist_ok=True)
+        return str(d)
+
+    def save(self, o, path):
+        view, panel = self._vp(o)
+        return self.page._save_figure(view, path, panel)
+
+
+class AfmProvider:
+    """AFM 頁：影像 + 下面的 profile / 直方圖；對比 = 原始和處理後左右並排。"""
+    formats = ("png", "pdf", "svg")
+    has_title = False
+    sizes = None
+    DPI = 200
+
+    def __init__(self, page):
+        from ..core import rawview as RV
+        self.page = page
+        self.key = "AFM"
+        self.has_views, self.panels = True, ["影像", "下面的圖"]
+        cur = RV.RAW if page.showing_raw() else RV.CORRECTED
+        self.groups = [("要存的", "view", [(RV.CORRECTED, "處理後的圖（整平後）"), (RV.RAW, "原始的圖（整平前）"),
+                                         (RV.BOTH, "對比（原始和處理後左右並排）")], cur),
+                       ("範圍", "part", [("all", "整張"), ("image", "只有影像和色條"),
+                                       ("bottom", "只有下面的圖（profile / 直方圖）")], "all")]
+        self.fmt_default = "png"
+
+    def ready(self):
+        return self.page.img is not None and self.page.z is not None
+
+    def render(self, o, fp, fit):
+        from ..core import rawview as RV
+        part = None if o.get("part", "all") == "all" else o["part"]
+        w_in, h_in = (10.0, 4.4) if o.get("view") == RV.BOTH else self.page.fig.get_size_inches()
+        dpi = fit(w_in, h_in)
+        self.page.render_png(fp, o.get("view"), part, dpi=dpi, fmt="png")
+        return dpi, self.DPI, (_px(w_in, h_in, self.DPI) if part is None else None)
+
+    def mm(self, mode):
+        return None
+
+    def default_name(self, o):
+        from ..core import rawview as RV
+        tail = {"image": "_影像", "bottom": "_profile"}.get(o.get("part"), "")
+        return f"{self.page._base()}_分析{RV.suffix(o.get('view'))}{tail}"
+
+    def out_dir(self):
+        return self.page._out_dir()
+
+    def save(self, o, path):
+        return self.page.export_png(path=path, view=o.get("view"), part=None if o.get("part", "all") == "all" else o["part"])
+
+
+SAMPLE_SIZES = {"簡報 16:9（9 × 5.4 in）": (9.0, 5.4), "寬版（12 × 5 in）": (12.0, 5.0), "正方形（6 × 6 in）": (6.0, 6.0),
+                "期刊單欄 89 mm": (89.0 / 25.4, 66.0 / 25.4), "期刊雙欄 183 mm": (183.0 / 25.4, 100.0 / 25.4)}
+SAMPLE_MM = {"期刊單欄 89 mm": (89.0, 66.0), "期刊雙欄 183 mm": (183.0, 100.0)}
+
+
+class SampleProvider:
+    """樣品頁的示意圖（剖面 / 俯視）。"""
+    formats = ("png", "pdf", "svg")
+    has_title = True
+
+    def __init__(self, page):
+        self.page = page
+        self.key = "Samples"
+        self.has_views, self.panels = False, []
+        from ..fab import steps as K
+        rec = page.record() or {}
+        steps = rec.get("steps") or []
+        cur = page.vis_step
+        name = ""
+        if cur is not None and 0 <= cur < len(steps):
+            try:
+                name = K.step_name(steps[cur])
+            except Exception:                               # noqa: BLE001  （舊紀錄的步驟沒有 kind）
+                name = f"第 {cur + 1} 步"
+        self.groups = [("要存的", "what", [("both", "剖面 + 俯視"), ("section", "只有剖面"), ("top", "只有俯視")], "both"),
+                       ("畫到", "upto", [("cur", f"目前這一步（{name}）" if name else "目前這一步"), ("all", "全部做完")],
+                        "cur"),
+                       ("語言", "lang", [("zh", "中文"), ("en", "English")], "zh")]
+        self.sizes = list(SAMPLE_SIZES)
+        vs = page.st.get("save_size")
+        self.size_default = vs if vs in SAMPLE_SIZES else self.sizes[0]
+        self.title_on = False
+        self.title_default = page.sample["label"] + (f"　{name}" if name else "")
+        self.fmt_default = "png"
+        self._title = (False, self.title_default)
+        self._size = self.size_default
+
+    def set_title(self, show, text):
+        self._title = (bool(show), text)
+
+    def shown_title(self, show, text):
+        return text.strip() if show else ""
+
+    def set_size(self, mode):
+        self._size = mode
+        self.page.st["save_size"] = mode
+        return 50
+
+    def save_dpi(self):
+        base = int(self.page.app.settings.get("dpi", 200))
+        return max(600, base) if self._size in SAMPLE_MM else max(200, base)
+
+    def size_text(self, mode):
+        mm = SAMPLE_MM.get(mode)
+        if mm:
+            return f"期刊尺寸：{mm[0]:g} × {mm[1]:g} mm、{max(600, int(self.page.app.settings.get('dpi', 200)))} dpi"
+        w, h = SAMPLE_SIZES[mode]
+        return f"{w:g} × {h:g} 英寸、{max(200, int(self.page.app.settings.get('dpi', 200)))} dpi（簡報、報告用）"
+
+    def mm(self, mode):
+        return SAMPLE_MM.get(mode)
+
+    def _args(self, o):
+        pg = self.page
+        upto = pg.vis_step if o.get("upto", "cur") == "cur" else None
+        show, text = self._title
+        return dict(rec=pg.record(), outlines=pg.outlines(pg.sample), upto=upto, lang=o.get("lang", "zh"),
+                    what=o.get("what", "both"), size=SAMPLE_SIZES[self._size], title=text.strip() if show else None)
+
+    def ready(self):
+        return bool(self.page.sample) and bool(self.page.record())
+
+    def render(self, o, fp, fit):
+        from ..fab import visual as V
+        a = self._args(o)
+        dpi = fit(*a["size"])
+        V.render_png(fp, a["rec"], a["outlines"], a["upto"], a["lang"], a["what"], a["size"], dpi, title=a["title"],
+                     fmt="png")
+        return dpi, self.save_dpi(), _px(*a["size"], self.save_dpi())
+
+    def default_name(self, o):
+        from ..fab import records as R
+        tail = {"section": "_剖面", "top": "_俯視"}.get(o.get("what"), "")
+        return f"{R.safe_name(self.page.sample['label'])}_示意圖{tail}"
+
+    def out_dir(self):
+        d = self.page.sample.get("dir")
+        return d if d and os.path.isdir(d) else os.path.expanduser("~")
+
+    def save(self, o, path):
+        from ..fab import visual as V
+        a = self._args(o)
+        fmt = os.path.splitext(path)[1].lstrip(".").lower() or "png"
+        V.render_png(path, a["rec"], a["outlines"], a["upto"], a["lang"], a["what"], a["size"], self.save_dpi(),
+                     title=a["title"], fmt=fmt)
+        self.page.app.status(f"已存圖：{path}", "ok", open_path=path)
+        return path
+
+
+# ============================================================================================ 小視窗
+class PreviewSaveDialog(tk.Toplevel):
+    def __init__(self, provider):
+        page = provider.page
+        super().__init__(page.app.root)
+        self._tip_scope = "SaveFigDialog"                # 按鈕說明（guide.TIPS）三種頁面共用
+        self.p = provider
+        self.page, self.app = page, page.app
+        self.key = provider.key
         self.title("存圖")
         self.configure(bg=T.CARD)
         self.transient(page.app.root)
@@ -35,20 +284,17 @@ class SaveFigDialog(tk.Toplevel):
         self.renders = 0
         self.last_ms = 0.0
         self.out_px = None
+        self.prev_img = None
         self._job = None
         self._title_job = None
         self._img = None
-        last = page.last
-        self.has_views = RV.has(last["analysis"])
-        self.panels = [name for _, name in panel_axes(page.right.fig)]
-        self.view_var = tk.StringVar(value=page._view_now if self.has_views else RV.CORRECTED)
-        self.panel_var = tk.StringVar(value="all")
-        text, _ = page.title_effective()
-        self.show_title = tk.BooleanVar(value=bool(text))
-        self.title_var = tk.StringVar(value=text or page.current.name)
-        self.size_var = tk.StringVar(value=page.right.size_var.get())
-        fmt = str(self.app.settings.get("fig_format", "png")).lower()
-        self.fmt_var = tk.StringVar(value=fmt if fmt in FORMATS else "png")
+        self.has_views = provider.has_views
+        self.panels = provider.panels
+        self.vars = {}
+        self.show_title = tk.BooleanVar(value=bool(getattr(provider, "title_on", False)))
+        self.title_var = tk.StringVar(value=getattr(provider, "title_default", ""))
+        self.size_var = tk.StringVar(value=getattr(provider, "size_default", ""))
+        self.fmt_var = tk.StringVar(value=provider.fmt_default)
         self.pref_var = tk.BooleanVar(value=bool(self.app.state.get("save_preview", True)))
         # ---- 標題列
         head = tk.Frame(self, bg=a["main"], padx=14, pady=8)
@@ -74,38 +320,36 @@ class SaveFigDialog(tk.Toplevel):
         pw.add_pane(right, stretch=True, minsize=T.px(300))
         b = left.body
         b.configure(padx=12, pady=8)
-        if self.has_views:
-            self._sec(b, "要存的", a)
-            for v in RV.VIEWS:
-                ttk.Radiobutton(b, text=RV.SAVE_LABELS[v].replace("存", "", 1), value=v, variable=self.view_var,
-                                style=f"{self.key}.TRadiobutton", command=self.refresh_soon).pack(anchor="w")
-        if len(self.panels) >= 2:
-            self._sec(b, "範圍", a)
-            ttk.Radiobutton(b, text="整張圖", value="all", variable=self.panel_var, style=f"{self.key}.TRadiobutton",
-                            command=self.refresh_soon).pack(anchor="w")
-            for k, name in enumerate(self.panels):
-                ttk.Radiobutton(b, text=f"只存 {k + 1}. {name[:30]}", value=str(k), variable=self.panel_var,
-                                style=f"{self.key}.TRadiobutton", command=self.refresh_soon).pack(anchor="w")
-        self._sec(b, "標題", a)
-        ttk.Checkbutton(b, text="顯示標題", variable=self.show_title, style=f"{self.key}.TCheckbutton",
-                        command=self._title_toggled).pack(anchor="w")
-        self.title_entry = ttk.Entry(b, textvariable=self.title_var)
-        self.title_entry.pack(fill="x", pady=(2, 0))
-        self.title_var.trace_add("write", lambda *x: self._title_typed())
-        fit_label(tk.Label(b, text="可以用 {日期}、{檔名}、{功能}；只改這張圖的標題（和「🎨 圖標題與樣式」同一個設定）",
-                           bg=T.CARD, fg=T.FAINT, font=T.font(8), anchor="w", justify="left", wraplength=T.px(280)),
-                  6).pack(fill="x")
-        self._sec(b, "大小", a)
-        self.size_cb = ttk.Combobox(b, textvariable=self.size_var, values=SIZE_MODES, state="readonly")
-        self.size_cb.pack(fill="x")
-        self.size_cb.bind("<<ComboboxSelected>>", lambda e: self._size_changed())
-        self.size_lab = fit_label(tk.Label(b, text="", bg=T.CARD, fg=T.FAINT, font=T.font(8), anchor="w", justify="left",
-                                           wraplength=T.px(280)), 6)
-        self.size_lab.pack(fill="x")
+        for label, key, choices, default in provider.groups:
+            self._sec(b, label, a)
+            v = tk.StringVar(value=default)
+            self.vars[key] = v
+            for val, text in choices:
+                ttk.Radiobutton(b, text=text, value=val, variable=v, style=f"{self.key}.TRadiobutton",
+                                command=self.refresh_soon).pack(anchor="w")
+        if provider.has_title:
+            self._sec(b, "標題", a)
+            ttk.Checkbutton(b, text="顯示標題", variable=self.show_title, style=f"{self.key}.TCheckbutton",
+                            command=self._title_toggled).pack(anchor="w")
+            self.title_entry = ttk.Entry(b, textvariable=self.title_var)
+            self.title_entry.pack(fill="x", pady=(2, 0))
+            self.title_var.trace_add("write", lambda *x: self._title_typed())
+            hint = ("可以用 {日期}、{檔名}、{功能}；只改這張圖的標題（和「🎨 圖標題與樣式」同一個設定）"
+                    if isinstance(provider, MeasProvider) else "標題放在圖的最上面（只有存出來的圖有）")
+            fit_label(tk.Label(b, text=hint, bg=T.CARD, fg=T.FAINT, font=T.font(8), anchor="w", justify="left",
+                               wraplength=T.px(280)), 6).pack(fill="x")
+        if provider.sizes:
+            self._sec(b, "大小", a)
+            self.size_cb = ttk.Combobox(b, textvariable=self.size_var, values=provider.sizes, state="readonly")
+            self.size_cb.pack(fill="x")
+            self.size_cb.bind("<<ComboboxSelected>>", lambda e: self._size_changed())
+            self.size_lab = fit_label(tk.Label(b, text=provider.size_text(self.size_var.get()), bg=T.CARD, fg=T.FAINT,
+                                               font=T.font(8), anchor="w", justify="left", wraplength=T.px(280)), 6)
+            self.size_lab.pack(fill="x")
         self._sec(b, "格式", a)
         fr = WrapRow(b, bg=T.CARD, padx=4)
         fr.pack(fill="x")
-        for f in FORMATS:
+        for f in provider.formats:
             fr.add(ttk.Radiobutton(fr, text=f.upper(), value=f, variable=self.fmt_var, style=f"{self.key}.TRadiobutton"))
         # 預覽
         tk.Label(right, text="存出來的樣子", bg=T.SUBTLE, fg=T.TEXT, font=T.font(10, "bold"), anchor="w").pack(fill="x")
@@ -116,20 +360,24 @@ class SaveFigDialog(tk.Toplevel):
         self.info = fit_label(tk.Label(right, text="", bg=T.SUBTLE, fg=T.TEXT, font=T.font(9), anchor="w", justify="left"), 6)
         self.info.pack(fill="x")
         self.prev_host.bind("<Configure>", lambda e: self.refresh_soon(150))
-        self._size_text()
         self.after(60, self.refresh)
+
+    # 舊的名字（v0.28 的自我測試、程式用）
+    @property
+    def view_var(self):
+        return self.vars.get("view")
+
+    @property
+    def panel_var(self):
+        return self.vars.get("panel") or self.vars.get("part")
 
     def _sec(self, parent, text, a):
         tk.Label(parent, text=text, bg=T.CARD, fg=a["text"], font=T.font(10, "bold"), anchor="w").pack(fill="x", pady=(10, 2))
 
+    def opts(self):
+        return {k: v.get() for k, v in self.vars.items()}
+
     # ------------------------------------------------------------------ 選項
-    def view(self):
-        return self.view_var.get() if self.has_views else None
-
-    def panel(self):
-        v = self.panel_var.get()
-        return None if v == "all" else int(v)
-
     def _pref_changed(self):
         self.app.state["save_preview"] = bool(self.pref_var.get())
         self.app.save_state_soon()
@@ -146,36 +394,13 @@ class SaveFigDialog(tk.Toplevel):
 
     def _apply_title(self):
         self._title_job = None
-        pg = self.page
-        if self.show_title.get():
-            pg.title_set(SCOPE, self.title_var.get().strip() or pg.current.name)
-        else:
-            pg.title_remove(SCOPE)
-        try:
-            pg.right.title_scope.set(SCOPE)
-        except (AttributeError, tk.TclError):
-            pass
-        pg.right.sync_title()
-        pg.right.restyle()
+        self.p.set_title(bool(self.show_title.get()), self.title_var.get())
         self.refresh_soon(250)
 
     def _size_changed(self):
-        r = self.page.right
-        if r.size_var.get() != self.size_var.get():
-            r.size_var.set(self.size_var.get())
-            r._style_changed()
-        self._size_text()
-        self.refresh_soon(350)
-
-    def _size_text(self):
-        from .figure_panel import JOURNAL
-        mm = JOURNAL.get(self.size_var.get())
-        kw = self.page.save_kw()
-        if mm:
-            txt = f"期刊尺寸：{mm[0]:g} × {mm[1]:g} mm、{kw['dpi']} dpi，不裁邊（放進論文不用再縮放，字的 pt 就是印出來的大小）"
-        else:
-            txt = f"{kw['dpi']} dpi、四周空白自動裁掉（「固定大小」的寬高在「🎨 圖標題與樣式」改；dpi 在 ⚙ 設定）"
-        self.size_lab.configure(text=txt)
+        ms = self.p.set_size(self.size_var.get())
+        self.size_lab.configure(text=self.p.size_text(self.size_var.get()))
+        self.refresh_soon(ms or 300)
 
     # ------------------------------------------------------------------ 預覽
     def refresh_soon(self, ms=300):
@@ -194,57 +419,75 @@ class SaveFigDialog(tk.Toplevel):
         import time
         from PIL import Image, ImageTk
         self._job = None
-        if not self.winfo_exists() or self.page.last is None:
+        if not self.winfo_exists() or not self.p.ready():
             return None
         hw = max(120, self.prev_host.winfo_width() - 16)
         hh = max(120, self.prev_host.winfo_height() - 16)
         t0 = time.perf_counter()
         buf = io.BytesIO()
-        with self.page.figure_as(self.view(), self.panel()) as (fig, kw):
-            w_in, h_in = fig.get_size_inches()
-            dpi = max(20.0, min(150.0, min(hw / max(w_in, 1e-3), hh / max(h_in, 1e-3))))
-            fig.savefig(buf, format="png", dpi=dpi, **({"bbox_inches": kw["bbox_inches"]} if "bbox_inches" in kw else {}))
-            save_dpi = kw["dpi"]
+        dpi, save_dpi, exact = self.p.render(self.opts(), buf, lambda w_in, h_in: max(20.0, min(
+            150.0, hw / max(w_in, 1e-3), hh / max(h_in, 1e-3))))
         buf.seek(0)
         im = Image.open(buf)
         im.load()
         f = min(1.0, hw / im.width, hh / im.height)
         if f < 1.0:
             im = im.resize((max(1, int(im.width * f)), max(1, int(im.height * f))), Image.LANCZOS)
-        self.out_px = (int(round(im.width / f * save_dpi / dpi)), int(round(im.height / f * save_dpi / dpi)))
+        # 存出來的大小：沒裁邊的照圖的英寸算（準）；裁邊的用預覽換算（差 1、2 pixel）
+        self.out_px = exact or (int(round(im.width / f * save_dpi / dpi)), int(round(im.height / f * save_dpi / dpi)))
         self.prev_img = im
         self._img = ImageTk.PhotoImage(im)
         self.prev.configure(image=self._img, text="")
         self.last_ms = (time.perf_counter() - t0) * 1000
         self.renders += 1
-        from .figure_panel import JOURNAL
-        mm = JOURNAL.get(self.size_var.get())
+        mm = self.p.mm(self.size_var.get()) if self.p.sizes else None
         txt = f"存出來：{self.out_px[0]} × {self.out_px[1]} pixel（{save_dpi} dpi" + \
               (f"、{mm[0]:g} × {mm[1]:g} mm）" if mm else "）")
-        t = self.page.figure_title() if self.show_title.get() else ""
-        txt += f"　標題：{t}" if t else "　（沒有標題）"
-        self.info.configure(text=txt)
+        if self.p.has_title:
+            t = self.p.shown_title(self.show_title.get(), self.title_var.get())
+            txt += f"　標題：{t}" if t else "　（沒有標題）"
+        self.info.configure(text=txt, fg=T.TEXT)
         return self.out_px
 
     # ------------------------------------------------------------------ 存
     def save(self, path=None):
-        pg = self.page
         if self._title_job is not None:                  # 剛打完標題還沒套用：先套用
             self.after_cancel(self._title_job)
             self._apply_title()
         fmt = self.fmt_var.get()
+        o = self.opts()
         if path is None:
-            d = pg._out_dir()
-            d.mkdir(parents=True, exist_ok=True)
-            base = pg.default_fig_name(self.view(), self.panel())
-            path = filedialog.asksaveasfilename(parent=self, title="存圖（檔名可以直接改）", initialdir=str(d),
+            base = self.p.default_name(o)
+            path = filedialog.asksaveasfilename(parent=self, title="存圖（檔名可以直接改）", initialdir=self.p.out_dir(),
                                                 initialfile=f"{base}.{fmt}", defaultextension=f".{fmt}",
-                                                filetypes=[(f.upper(), f"*.{f}") for f in (fmt,) + tuple(x for x in FORMATS if x != fmt)])
+                                                filetypes=[(f.upper(), f"*.{f}") for f in
+                                                           (fmt,) + tuple(x for x in self.p.formats if x != fmt)])
             if not path:
                 return None
         if not os.path.splitext(path)[1]:
             path += f".{fmt}"
-        out = pg._save_figure(self.view(), path, self.panel())
+        out = self.p.save(o, path)
         if out:
             self.destroy()
         return out
+
+
+class SaveFigDialog(PreviewSaveDialog):
+    """量測頁的「存圖」。"""
+
+    def __init__(self, page):
+        super().__init__(MeasProvider(page))
+
+
+class AfmSaveDialog(PreviewSaveDialog):
+    """AFM 頁的「🖼 存圖」。"""
+
+    def __init__(self, page):
+        super().__init__(AfmProvider(page))
+
+
+class SampleSaveDialog(PreviewSaveDialog):
+    """樣品頁示意圖的「存圖」。"""
+
+    def __init__(self, page):
+        super().__init__(SampleProvider(page))

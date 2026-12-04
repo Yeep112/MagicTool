@@ -1369,9 +1369,21 @@ class SamplePage:
             self.vis["play"].configure(text="▶ 播放")
 
     def save_visual(self, path=None):
+        """存示意圖。沒給檔名（按鈕）：v0.29 起先開「存圖」預覽小視窗（剖面 / 俯視、標題、簡報 / 期刊大小）；
+        取消「每次存圖都先看預覽」的話直接選檔名。"""
         if not self.sample:
             return None
         from ..fab import visual as V
+        if path is None and self.app.state.get("save_preview", True) and self.record():
+            from .save_fig import SampleSaveDialog
+            old = getattr(self, "_save_dlg", None)
+            try:
+                if old is not None and old.winfo_exists():
+                    old.destroy()
+            except tk.TclError:
+                pass
+            self._save_dlg = SampleSaveDialog(self)
+            return self._save_dlg
         if path is None:
             path = filedialog.asksaveasfilename(parent=self.app.root, defaultextension=".png",
                                                 initialfile=f"{R.safe_name(self.sample['label'])}_示意圖.png",

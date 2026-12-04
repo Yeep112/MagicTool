@@ -2495,12 +2495,23 @@ class AfmPage:
         self.app.status("影像：原始（還沒整平；量測仍用處理後的資料）" if self.showing_raw() else "影像：處理後", "info")
 
     def export_png(self, path=None, view=None, part=None):
-        """存圖：先選處理後 / 原始（整平前）/ 對比（左右並排）；part = "image"（只存影像和色條）/ "bottom"（只存下面的
-        profile / 直方圖）/ None（整張）。檔名在存檔視窗裡可以改。"""
+        """存圖：處理後 / 原始（整平前）/ 對比（左右並排）；part = "image"（只存影像和色條）/ "bottom"（只存下面的
+        profile / 直方圖）/ None（整張）。沒指定時（按鈕）：v0.29 起開「存圖」預覽小視窗（和量測頁同一個），
+        取消「每次存圖都先看預覽」的話照舊跳選單。檔名在存檔視窗裡可以改。"""
         if self.img is None:
             self.app.status("先選一個 AFM 檔", "warn")
             return None
-        if view is None and path is None:
+        if view is None and path is None and part is None:
+            if self.app.state.get("save_preview", True):
+                from .save_fig import AfmSaveDialog
+                old = getattr(self, "_save_dlg", None)
+                try:
+                    if old is not None and old.winfo_exists():
+                        old.destroy()
+                except tk.TclError:
+                    pass
+                self._save_dlg = AfmSaveDialog(self)
+                return self._save_dlg
             m = self._png_menu()
             b = getattr(self, "png_btn", None)
             try:
@@ -2523,29 +2534,37 @@ class AfmPage:
                                                 filetypes=[("PNG", "*.png"), ("PDF", "*.pdf"), ("SVG", "*.svg")])
             if not path:
                 return None
-        if view == RV.BOTH:
-            self._save_compare(path)
-        else:
-            want = view == RV.RAW
-            swap = want != self.showing_raw()
-            if swap:
-                self._force_view = "raw" if want else "corrected"
-                self.draw_image()
-            try:
-                kw = {}
-                if part in ("image", "bottom"):                  # 只存其中一塊：用那幾張圖的範圍裁（含標題、刻度、色條）
-                    from matplotlib.transforms import Bbox
-                    r = self.fig.canvas.get_renderer()
-                    axs = [self.ax_img, self.ax_cb] if part == "image" else [self.ax_pr]
-                    bb = Bbox.union([a.get_tightbbox(r) for a in axs if a.get_visible()])
-                    kw["bbox_inches"] = bb.transformed(self.fig.dpi_scale_trans.inverted()).padded(0.08)
-                self.fig.savefig(path, dpi=200, **kw)
-            finally:
-                if swap:
-                    self._force_view = None
-                    self.draw_image()
+        self.render_png(path, view, part)
         self.app.status(f"已存圖（{RV.NAMES[view]}）：{path}", "ok", open_path=os.path.dirname(path))
         return path
+
+    def render_png(self, fp, view, part=None, dpi=200, fmt=None):
+        """把「存圖」會存的東西畫進 fp（檔名或 BytesIO）；存圖和預覽小視窗共用，所以預覽 = 存出來的樣子。"""
+        from ..core import rawview as RV
+        view = view if view in RV.VIEWS else (RV.RAW if self.showing_raw() else RV.CORRECTED)
+        fkw = {"format": fmt} if fmt else {}
+        if view == RV.BOTH:
+            return self._save_compare(fp, dpi=dpi, fmt=fmt)
+        want = view == RV.RAW
+        swap = want != self.showing_raw()
+        if swap:
+            self._force_view = "raw" if want else "corrected"
+            self.draw_image()
+        try:
+            kw = {}
+            if part in ("image", "bottom"):                      # 只存其中一塊：用那幾張圖的範圍裁（含標題、刻度、色條）
+                from matplotlib.transforms import Bbox
+                r = self.fig.canvas.get_renderer()
+                axs = [self.ax_img, self.ax_cb] if part == "image" else [self.ax_pr]
+                bbs = [a.get_tightbbox(r) for a in axs if a is not None and a.get_visible()]
+                if bbs:
+                    kw["bbox_inches"] = Bbox.union(bbs).transformed(self.fig.dpi_scale_trans.inverted()).padded(0.08)
+            self.fig.savefig(fp, dpi=dpi, **kw, **fkw)
+        finally:
+            if swap:
+                self._force_view = None
+                self.draw_image()
+        return fp
 
     def _png_menu(self):
         from ..core import rawview as RV
@@ -2566,8 +2585,8 @@ class AfmPage:
         m.add_command(label="　下面的圖（profile / 直方圖）", command=lambda: self.export_png(part="bottom"))
         return m
 
-    def _save_compare(self, path):
-        """原始和處理後左右並排（各自的色條），存成一張圖。"""
+    def _save_compare(self, path, dpi=200, fmt=None):
+        """原始和處理後左右並排（各自的色條），存成一張圖（path 可以是 BytesIO）。"""
         from matplotlib.figure import Figure
         img = self.img
         f = Figure(figsize=(10, 4.4), layout="constrained")
@@ -2583,7 +2602,7 @@ class AfmPage:
             ax.set_xlabel("x (µm)")
             ax.set_ylabel("y (µm)")
         f.suptitle(os.path.basename(img.path), fontsize=10)
-        f.savefig(path, dpi=200)
+        f.savefig(path, dpi=dpi, **({"format": fmt} if fmt else {}))
         return path
 
     # ---------------------------------------------------------------- v0.17 工具
