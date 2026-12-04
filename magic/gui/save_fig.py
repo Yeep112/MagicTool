@@ -683,10 +683,12 @@ class PreviewSaveDialog(tk.Toplevel):
         ov = self.app.state.get("batch_overview") if isinstance(self.app.state.get("batch_overview"), dict) else {}
         self.sheet_var = tk.BooleanVar(value=bool(ov.get("sheet", True)))
         self.deck_var = tk.BooleanVar(value=bool(ov.get("deck", True)))
-        for text, var in (("也存總表（每個檔案的縮圖排成一張大圖）", self.sheet_var),
-                          ("也做網頁簡報（HTML：第一頁總表、之後一個檔案一頁）", self.deck_var)):
+        for text, var in (("也存總表（縮圖大圖）", self.sheet_var), ("也做網頁簡報（HTML）", self.deck_var)):
             ttk.Checkbutton(b, text=text, variable=var, style=f"{self.key}.TCheckbutton",
                             command=self._overview_pref).pack(anchor="w")
+        fit_label(tk.Label(b, text="總表：每個檔案的縮圖排成一張大圖（寫檔名和數值）；網頁簡報：第一頁總表、之後一個檔案一頁",
+                           bg=T.CARD, fg=T.FAINT, font=T.font(8), anchor="w", justify="left", wraplength=T.px(280)),
+                  6).pack(fill="x")
         br = WrapRow(b, bg=T.CARD, padx=4)
         br.pack(fill="x", pady=(4, 0))
         self.batch_btn = br.add(ttk.Button(br, text="📚 套用到其他檔案", style=f"{self.key}.Small.TButton",
