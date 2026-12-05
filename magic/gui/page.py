@@ -105,7 +105,8 @@ class Page:
                                wraplength=T.px(420))
         self.p_help.pack(fill="x", pady=(2, 4))
         bf = WrapRow(bottom, bg=T.CARD, padx=6)                    # 欄位窄的時候按鈕自動換行（不會被擠扁）
-        bf.pack(side="bottom", fill="x", pady=(6, 0))
+        bf.pack(side="bottom", fill="x", pady=(6, 0), before=ph)  # 排在最前面：視窗矮時先縮說明，按鈕不會被切掉
+        self._p_ph, self._p_bf, self._p_bottom = ph, bf, bottom
         bf.add(ttk.Button(bf, text="▶ 繪圖", style=f"{key}.Accent.TButton", command=self.plot))
         self.save_btn = bf.add(ttk.Button(bf, text="存圖", style=f"{key}.Ghost.TButton", command=self.save_figure))
         bf.add(ttk.Button(bf, text="匯出結果", style=f"{key}.Ghost.TButton", command=self.export))
@@ -128,7 +129,8 @@ class Page:
                                command=lambda: self.remember(auto=bool(self.auto_var.get()))), side="right")
         if key == "Raman":
             tf = WrapRow(bottom, bg=T.CARD, padx=6)
-            tf.pack(side="bottom", fill="x", pady=(6, 0))
+            tf.pack(side="bottom", fill="x", pady=(6, 0), before=ph)
+            self._p_tf = tf
             tf.add(ttk.Button(tf, text="✎ 編修光譜（橡皮擦 / 手動背景）", style=f"{key}.Ghost.TButton",
                               command=self.open_raman_editor))
             tf.add(ttk.Button(tf, text="＃ 峰標註", style=f"{key}.Ghost.TButton", command=self.open_peak_labels))
@@ -175,8 +177,35 @@ class Page:
         self._fig_last = None
         self.right.canvas.mpl_connect("button_press_event", self._fig_click)
         bottom.bind("<Configure>", lambda e: set_if_changed(self.p_help, wraplength=max(e.width - 10, 150)))
+        bottom.bind("<Configure>", lambda e: self._fit_help_soon(), add="+")
         if self.current:
             self._show_params(self.current)
+
+    def _fit_help_soon(self):
+        if getattr(self, "_help_job", None) is None:
+            try:
+                self._help_job = self.app.root.after_idle(self._fit_help)
+            except tk.TclError:
+                self._help_job = None
+
+    def _fit_help(self):
+        """分析說明（參數上面那一兩行）：參數區太矮放不下時先藏起來（滑鼠停在標題上看得到），按鈕、參數優先。"""
+        self._help_job = None
+        try:
+            bottom, lab = self._p_bottom, self.p_help
+            need = self._p_ph.winfo_reqheight() + self._p_bf.winfo_reqheight() + T.px(56)
+            tf = getattr(self, "_p_tf", None)
+            if tf is not None:
+                need += tf.winfo_reqheight()
+            room = bottom.winfo_height() - need
+            show = room >= lab.winfo_reqheight() or bottom.winfo_height() <= 1
+            if show and not lab.winfo_manager():
+                lab.pack(fill="x", pady=(2, 4), after=self._p_ph)
+            elif not show and lab.winfo_manager():
+                lab.pack_forget()
+            self.p_title._tip_text = None if show else str(lab.cget("text") or "") or None
+        except (tk.TclError, AttributeError):
+            pass
 
     def write_to_sample(self):
         """把分析結果（Tc、低溫電阻）寫進樣品的結果欄位（製程 → 樣品）。"""
@@ -471,6 +500,7 @@ class Page:
         self.p_icon.configure(text=a.icon)
         self.p_title.configure(text=f"{a.name}")
         self.p_help.configure(text=a.help)
+        self._fit_help_soon()
         if self.flow is not None:
             self.current_for_flow = a
             self.app.root.after_idle(self._flow_refresh)
