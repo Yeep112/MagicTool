@@ -209,8 +209,9 @@ class SamplePage:
         self.tree.pack(side="left", fill="both", expand=True)
         sb.pack(side="right", fill="y")
         self.tree.bind("<<TreeviewSelect>>", lambda e: self._on_pick_sample())
-        legend = fit_label(tk.Label(self.left, text="灰色 = 放棄　「·」= 沒有資料夾（紀錄存在這台電腦）", bg=T.CARD,
+        legend = fit_label(tk.Label(self.left, text="灰 = 放棄　· = 沒有資料夾", bg=T.CARD,      # 一行就好（左欄矮時不會被切掉）
                                     fg=T.FAINT, font=T.font(8), anchor="w", justify="left"))
+        legend._tip_text = "灰色的樣品 = 放棄了；名稱前面有「·」= 沒有樣品資料夾（紀錄只存在這台電腦）"
         bf = tk.Frame(self.left, bg=T.CARD)
         # 下面的按鈕先排（side="bottom" 而且排在清單前面）：視窗矮、字型比較高時，縮的是樣品清單（可以捲動），
         # 不是「⚠ 待確認」「範例樣品」這些按鈕（以前最後排的會被切掉）
