@@ -324,9 +324,16 @@ class LayoutCanvas(tk.Frame):
             px_per_screen = math.hypot(a, d)
             resample = Image.NEAREST if px_per_screen < 0.5 else Image.BILINEAR
             src = ph.get("rgba")
-            if src is None:
+            key = (round(float(ph.get("bright", 1.0)), 3), round(float(ph.get("contrast", 1.0)), 3))
+            if src is None or ph.get("rgba_key", (1.0, 1.0)) != key:
                 src = img.convert("RGBA")
-                ph["rgba"] = src
+                if key != (1.0, 1.0):                             # v0.43：照片亮度 / 對比（只改顯示）
+                    from PIL import ImageEnhance
+                    al_ = src.split()[3]
+                    rgb = ImageEnhance.Contrast(ImageEnhance.Brightness(src.convert("RGB")).enhance(key[0])).enhance(key[1])
+                    src = rgb.convert("RGBA")
+                    src.putalpha(al_)
+                ph["rgba"], ph["rgba_key"] = src, key
             out = src.transform((u1 - u0, v1 - v0), Image.AFFINE, (a, b, c2, d, e, f2), resample=resample)
             alpha = float(ph.get("alpha", 1.0))
             if alpha < 0.999:

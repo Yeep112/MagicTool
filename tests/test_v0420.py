@@ -143,7 +143,8 @@ def test_release_and_tips():
     root = os.path.dirname(os.path.dirname(__file__))
     with open(os.path.join(root, "release.json"), encoding="utf-8") as f:
         r = json.load(f)
-    assert r["version"] == "0.42.0" and len(r["notes"]) >= 5
+    ent = r if r["version"] == "0.42.0" else next(h for h in r["history"] if h["version"] == "0.42.0")
+    assert len(ent["notes"]) >= 5
     from magic.gui import guide
     for b in ("ƒ 變數…", "⫽ 偏移…"):
         assert b in guide.TIPS["Flake"]

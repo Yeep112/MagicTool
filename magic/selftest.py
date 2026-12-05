@@ -7159,6 +7159,7 @@ def _gui_flake(app, root, pump):
     _gui_v0400(app, root, pump, pg)
     _gui_v0410(app, root, pump, pg, tmp)
     _gui_v0420(app, root, pump, pg)
+    _gui_v0430(app, root, pump, pg, tmp)
     # 每一步的面板、右邊的屬性欄都不能被切掉（小視窗）
     from .gui.app import min_window
     geo = root.geometry()
@@ -8962,6 +8963,200 @@ def _gui_v0420(app, root, pump, pg):
     pg.sel, pg.gs.items = None, []
     pg.fill_props()
     return "v0.42：變數、參數化元件、打座標、對稱、偏移、漸變陣列"
+
+
+def _gui_v0430(app, root, pump, pg, tmp):
+    """v0.43：編輯與曲線、二維材料、規則、檢視與互通、區塊與匯出。"""
+    import copy as _cp
+
+    import numpy as np
+    from .gui import flake_draw as FD
+    from .gui import flake_extra as FX
+    from .gui import flake_more as FM
+    from .gui import tips as _tp
+    from .layout import geom
+    from .layout import project as P
+    for b_ in ("⊟ 剖面", "◈ 3D", "◫ 第二個視窗", "∿ 曲線", "⇱ 匯入 SVG / PNG…", "⊙ 全部顯示", "⌘ 改快捷鍵…", "⌕ 規則…",
+               "⇩ 匯出圖（PDF / SVG）…", "⇄ 比較…", "⌨ 腳本…", "⇱ 從別的設計匯入…"):
+        assert _tp.find_button(pg.frame, b_) is not None, b_
+    pg.set_new_layer((11, 11))
+    pg.set_grid(0)
+    LC = [11, 11, "LC"]
+    W_, H_ = float(pg.d["wafer"]["w"]), float(pg.d["wafer"]["h"])
+    cx, cy = W_ * 0.5 + 400, H_ * 0.5 - 400
+    n_undo0 = len(pg.undo_stack)
+    # ---- 鎖定 / 隱藏 / 群組 / 選取過濾 / 倒角
+    r1 = pg.add_shape(geom.rect(cx, cy, 10, 10), kind="rect", layer=LC, ask=False)
+    r2 = pg.add_shape(geom.rect(cx + 30, cy, 10, 10), kind="rect", layer=LC, ask=False)
+    assert pg._hit_object(cx, cy) == ("free", r1["id"])
+    FM.set_flag(pg, {r1["id"]}, "locked", True)
+    assert pg._hit_object(cx, cy) is None, "鎖住點不到"
+    assert FM.show_all_hidden(pg) == 1 and pg._hit_object(cx, cy) == ("free", r1["id"])
+    FM.set_flag(pg, {r1["id"]}, "hidden", True)
+    pg.canvas.redraw()
+    FM.show_all_hidden(pg)
+    assert FM.group(pg, {r1["id"], r2["id"]})
+    assert set(FM.group_members(pg, r1["id"])) == {r1["id"], r2["id"]}
+    pg.sel, pg.gs.items = None, [("free", r1["id"]), ("free", r2["id"])]
+    pg.fill_props()
+    _upd(root)
+    labs = _btn_labels(pg.prop_host)
+    assert "解散群組" in labs and "◣ 倒角…" in labs
+    _LAYOUT_EXTRA.extend(_layout_audit(pg.prop_host, "Flake 框選（v0.43 鎖定 / 群組）"))
+    assert FM.ungroup(pg, {r1["id"]}) == 2
+    pg._sel_filter_picked("text")
+    assert pg._hit_object(cx, cy) is None, "只選文字：點不到矩形"
+    pg._sel_filter_picked("all")
+    assert pg.chamfer_selected([r1["id"]], 1.0) == 1
+    assert len(next(g for g in pg.d["free"] if g["id"] == r1["id"])["pts"]) == 8
+    # ---- 路徑：延伸到邊、等電阻、曲線、角度限制
+    cl = [[cx - 30, cy + 2], [cx - 10, cy + 2]]
+    p1 = pg.add_shape(FS_path(cl, 1.0), kind="path", layer=LC, ask=False, extra={"path": {"pts": cl, "w": 1.0}})
+    assert FM.extend_path(pg, p1["id"], "end") == 1
+    end = next(g for g in pg.d["free"] if g["id"] == p1["id"])["path"]["pts"][-1]
+    assert abs(end[0] - (cx - 5)) < 1e-3, end
+    cl2 = [[cx - 30, cy + 20], [cx + 30, cy + 20]]
+    p2 = pg.add_shape(FS_path(cl2, 1.0), kind="path", layer=LC, ask=False, extra={"path": {"pts": cl2, "w": 1.0}})
+    out = FM.equal_resistance(pg, {p1["id"], p2["id"]})
+    assert len(out) == 2
+    pg.st["curve_kind"] = "arc"
+    pg.start_mode("path", "curve")
+    assert pg.ribbon.active == "draw"
+    for t_ in (f"{cx}, {cy + 50}", "@10, 10", "@10, -10"):
+        FD.type_point(pg, t_)
+    gc = FD.finish_typed(pg)
+    assert gc and gc["path"].get("curve", {}).get("kind") == "arc" and len(gc["path"]["pts"]) > 5
+    pg.cancel_mode()
+    pg.st["curve_kind"] = "spline"
+    pg.st["angle_lock"] = "45"
+    q = FM.lock_angle(pg, [(0.0, 0.0)], 10.0, 3.0)
+    assert abs(q[1]) < 1e-9 or abs(abs(q[0]) - abs(q[1])) < 1e-9
+    pg.st["angle_lock"] = "any"
+    # ---- 二維材料：Hall bar、沿外框
+    f = next((x for x in pg.d["flakes"] if x.get("role") == "target"), None)
+    if f is not None:
+        hb = FM.add_hallbar_for(pg, f["id"], layer=LC)
+        assert hb and hb[0]["param"]["kind"] == "pc_hallbar"
+        ol = FM.outline_of(pg, f["id"], 1.0, layer=LC)
+        assert ol and abs(geom.area(ol["pts"])) > abs(geom.area(f["pts"]))
+        pg.sel, pg.gs.items = ("flake", f["id"]), []
+        pg.fill_props()
+        _upd(root)
+        assert "▦ 建議 Hall bar" in _btn_labels(pg.prop_host)
+    # ---- 規則、即時檢查、寫場、極座標
+    rd = FM.RulesDialog(pg)
+    _upd(root)
+    _audit_window(rd, "Flake：設計規則", root)
+    assert rd.save_rule("11/11", "0.5", "0.5") and "11/11" in FM.rules(pg)
+    assert rd.save_set("selftest 規則") and rd.load_set("selftest 規則")
+    rd.live_var.set(True)
+    rd.toggle_live()
+    pg._live_issues = None
+    FM._live_run(pg)
+    pump(lambda: pg._live_issues is not None, 20)
+    assert pg._live_issues is not None, "即時檢查有跑完"
+    pg.canvas.redraw()
+    rd.live_var.set(False)
+    rd.toggle_live()
+    FM.rules(pg).pop("11/11", None)
+    rd.destroy()
+    pg._field_picked("500")
+    pg.canvas.redraw()
+    assert isinstance(FM.field_crossings(pg), list)
+    pg._field_picked("0")
+    pg.set_grid(5)
+    pg._grid_kind_picked("polar")
+    pg.canvas.redraw()
+    gx, gy = pg.grid_xy(cx + 7, cy + 2)
+    pg._grid_kind_picked("square")
+    pg.set_grid(0)
+    # ---- 剖面、3D、第二個視窗、照片亮度
+    w_, data = FM.show_section(pg, (cx - 40, cy), (cx + 40, cy))
+    _upd(root)
+    assert data, "剖面有碰到形狀"
+    w_.destroy()
+    w3, n3 = FM.show_3d(pg)
+    _upd(root)
+    w3.destroy()
+    v2 = FM.open_second_view(pg)
+    pump(lambda: False, 0.4)
+    v2.destroy()
+    if pg.photo() is not None:
+        pg._set_bc(1.4, 1.3)
+        pg.canvas.redraw()
+        pg._set_bc(1.0, 1.0)
+    # ---- 匯入 SVG、匯出圖、比較、從別的設計匯入
+    svg = '<svg xmlns="http://www.w3.org/2000/svg"><rect x="0" y="0" width="10" height="4"/><circle cx="20" cy="2" r="2"/></svg>'
+    made = FM.place_imported(pg, FM.svg_paths(svg), 30, center=(cx, cy - 60), layer=LC)
+    assert len(made) == 2
+    pdf = os.path.join(tmp, "selftest_design.pdf")
+    FM.export_figure(pg, pdf)
+    assert os.path.getsize(pdf) > 500
+    other = _cp.deepcopy(pg.d)
+    other["free"] = [g for g in other["free"] if g["id"] != made[0]["id"]]
+    res = FM.compare_design(pg, other)
+    assert res["added"], "這份多的要找得到"
+    pg.canvas.redraw()
+    pg._compare = None
+    # ---- 腳本、巨集、快捷鍵
+    n, msg = FM.run_script(pg, f"rect({cx}, {cy - 90}, 2, 2, layer=(11, 11))\nprint('ok')")
+    assert n == 1 and "ok" in msg, msg
+    n2, msg2 = FM.run_script(pg, "import os")
+    assert n2 == 0 and msg2.startswith("✗"), "腳本不能 import"
+    sdlg = FM.open_script(pg)
+    _upd(root)
+    _audit_window(sdlg, "Flake：腳本與巨集", root)
+    sdlg.toggle_rec()
+    pg.add_shape(geom.rect(cx, cy - 120, 3, 3), kind="rect", layer=LC, ask=False)
+    sdlg.toggle_rec()
+    assert "poly(" in sdlg.code()
+    sdlg.destroy()
+    assert FM.set_key(pg, "rect", "k") is None and FM.key_map(pg)["rect"] == "k"
+    assert FM.set_key(pg, "path", "k"), "重複的快捷鍵要提醒"
+    kd = FM.KeysEditDialog(pg)
+    _upd(root)
+    _audit_window(kd, "Flake：改快捷鍵", root)
+    kd.reset()
+    kd.destroy()
+    assert FM.key_map(pg)["rect"] == "b"
+    # ---- 區塊：巢狀、陣列、文字標籤、匯出保留區塊
+    a1 = pg.add_shape(geom.rect(cx, cy + 100, 4, 4), kind="rect", layer=LC, ask=False)
+    c1 = FX.make_cell(pg, "ST_PAD", [("free", a1["id"])])
+    i1 = pg.d["insts"][-1]
+    c2 = FX.make_cell(pg, "ST_PAIR", [("inst", i1["id"])])
+    assert c2 and c2["insts"] and any(k > 0 for c_, k in P.cell_tree(pg.d) if c_["id"] == c1["id"])
+    top = pg.d["insts"][-1]
+    top.update(cols=3, rows=2, dx=10, dy=10)
+    assert len(P.inst_parts(pg.d, top)) == 6
+    cd = FX.open_cell_dialog(pg)
+    _upd(root)
+    _audit_window(cd, "Flake：區塊表（v0.43）", root)
+    assert "✺ 全部拆開" in _btn_labels(cd)
+    FX.add_text(pg, "PAD-A", cx, cy + 140, h=5, layer=[63, 0, ""], label=True)
+    assert not [s_ for s_ in P.text_shapes(pg.d) if s_.meta.get("id") == pg.d["texts"][-1]["id"]]
+    pg.canvas.redraw()
+    res = P.export(pg.d, tmp, "selftest_v0430", pg.tpl, csv_out=False,
+                   opts={"keep_cells": True, "layer_map": {"11/11": "5/0"}, "dbu": 0.001})
+    from .layout import gds as _G
+    info = _G.read_cells(res["gds"])
+    assert "ST_PAD" in info["cells"] and "ST_PAIR" in info["cells"]
+    cd.flatten_all()
+    assert not pg.d.get("insts")
+    cd.destroy()
+    dpath = os.path.join(tmp, "selftest_other" + P.EXT)
+    P.save(other, dpath)
+    assert FM.import_design(pg, dpath) > 0
+    # ---- 收尾：全部復原
+    while len(pg.undo_stack) > n_undo0:
+        pg.undo()
+    pg.sel, pg.gs.items = None, []
+    pg.fill_props()
+    return "v0.43：編輯、曲線、二維材料、規則、檢視、互通、區塊"
+
+
+def FS_path(cl, w):
+    from .gui import flake_shapes as FS
+    return FS.path_polygon(cl, w)
 
 
 def _btn_labels(container):

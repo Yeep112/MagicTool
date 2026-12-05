@@ -1684,6 +1684,32 @@ def group_buttons(pg, row, items):
 
 def group_extras(pg, host, items):
     """框選一組時：對齊 / 等距（兩個以上）、換到哪一層。"""
+    free_ids = [oid for k, oid in items if k == "free"]
+    if free_ids:                                             # v0.43：鎖定 / 隱藏 / 群組 / 倒角
+        pg._flags_row(host, free_ids)
+    paths = [g for g in pg.d.get("free", []) if g["id"] in set(free_ids) and g.get("path")]
+    if paths:                                                # v0.43：批次改路徑寬、端點、等電阻
+        from . import flake_more as FM
+        pr = tk.Frame(host, bg=T.CARD)
+        pr.pack(fill="x", pady=(4, 0))
+        tk.Label(pr, text=f"{len(paths)} 條路徑：寬", bg=T.CARD, fg=T.TEXT, font=T.font(9)).pack(side="left")
+        wv = tk.StringVar(value=f"{float(paths[0]['path']['w']):g}")
+        we = ttk.Entry(pr, textvariable=wv, width=6)
+        we.pack(side="left", padx=(4, 2))
+        tk.Label(pr, text="µm", bg=T.CARD, fg=T.MUTED, font=T.font(9)).pack(side="left")
+
+        def set_w(e=None):
+            w = pg.num(wv.get())
+            if w and w > 0 and any(abs(float(g["path"]["w"]) - w) > 1e-9 for g in paths):
+                n = FM.batch_path(pg, set(free_ids), w=w)
+                pg.app.status(f"{n} 條路徑寬度改成 {w:g} µm", "ok")
+        we.bind("<Return>", set_w)
+        pg._batch_w, pg._batch_set_w = wv, set_w
+        if len(paths) >= 2:
+            br2 = WrapRow(host, bg=T.CARD, padx=4)
+            br2.pack(fill="x", pady=(2, 0))
+            br2.add(ttk.Button(br2, text="≈ 等電阻寬度", style=f"{KEY}.Small.TButton",
+                               command=lambda: FM.equal_resistance(pg, set(free_ids))))
     movable = [it for it in items if it[0] != "photo"]
     if len(movable) >= 2:
         rr = tk.Frame(host, bg=T.CARD)

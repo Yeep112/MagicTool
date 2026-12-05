@@ -112,6 +112,30 @@ def gate(p):
     return _union(parts)
 
 
+def mark(p):
+    """對位標記：十字 + 四個角的小方塊（多層曝光對位用）。"""
+    L, w, b, g = p["L"], p["w"], p["box"], p["gap"]
+    parts = [_rect(0, 0, L, w), _rect(0, 0, w, L)]
+    r = w / 2 + g + b / 2
+    out = _union(parts)
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            out.append(_rect(sx * r, sy * r, b, b))
+    return out
+
+
+def vernier(p):
+    """游標尺（vernier）：一排 n 條刻度，間距 pitch（另一層用 pitch + 差值 再放一組，就能讀出對位誤差）。"""
+    n = max(3, int(round(p["n"])))
+    pitch, w, h = p["pitch"], p["w"], p["h"]
+    out = []
+    for i in range(n):
+        x = (i - (n - 1) / 2) * pitch
+        hh = h * (1.6 if i == (n - 1) // 2 else 1.0)          # 中間那條長一點
+        out.append(_rect(x, hh / 2, w, hh))
+    return out
+
+
 PCELLS = {
     "hallbar": ("Hall bar", (("L", "通道長", "20"), ("W", "通道寬", "4"), ("arm_w", "電壓臂寬", "1"),
                              ("arm_l", "電壓臂長", "6"), ("n", "幾對電壓臂", "2"), ("pad", "兩端 pad", "8")), hallbar),
@@ -123,6 +147,10 @@ PCELLS = {
                      ("bus", "匯流條寬", "4")), idt),
     "spiral": ("螺旋線圈", (("turns", "圈數", "3"), ("w", "線寬", "1"), ("s", "間距", "1"), ("inner", "最裡面邊長", "4")),
                spiral),
+    "mark": ("對位標記", (("L", "十字長", "40"), ("w", "十字寬", "4"), ("box", "角落方塊", "8"), ("gap", "方塊離十字", "4")),
+             mark),
+    "vernier": ("游標尺（vernier）", (("n", "幾條", "11"), ("pitch", "間距", "4"), ("w", "線寬", "1"), ("h", "線長", "10")),
+                vernier),
     "gate": ("上閘極", (("gl", "閘極長（沿通道）", "2"), ("gw", "閘極寬（跨過通道）", "10"), ("lw", "引線寬", "2"),
                      ("ll", "引線長", "15"), ("pad", "pad（0 = 不要）", "10")), gate),
 }
@@ -142,7 +170,7 @@ def generate(kind, vals, x=0.0, y=0.0, angle=0.0):
             raise ValueError(f"{lab} 要填數字")
         p[f] = float(v)
     for f, lab, _ in fields:
-        if f not in ("pad", "dg", "g0") and p[f] <= 0:
+        if f not in ("pad", "dg", "g0", "gap") and p[f] <= 0:
             raise ValueError(f"{lab} 要 > 0")
         if p[f] < 0:
             raise ValueError(f"{lab} 不能是負的")

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
@@ -212,6 +213,14 @@ class LayerDialog(tk.Toplevel):
         ed.add(ttk.Combobox(ed, textvariable=self.v_line, values=list(FST.LINES.values()), state="readonly", width=5))
         ed.add(tk.Label(ed, text="群組", bg=T.CARD))
         ed.add(ttk.Entry(ed, textvariable=self.v_group, width=8))
+        # v0.43：匯出時換成別的編號（圖層對應）、剖面 / 3D 用的厚度
+        self.v_map, self.v_thick = tk.StringVar(), tk.StringVar()
+        ed.add(tk.Label(ed, text="匯出成", bg=T.CARD))
+        em = ttk.Entry(ed, textvariable=self.v_map, width=6)
+        em._tip_text = "匯出 GDS / DXF 時換成這個編號（例如 5/0；空白 = 不換）"
+        ed.add(em)
+        ed.add(tk.Label(ed, text="厚度 nm", bg=T.CARD))
+        ed.add(ttk.Entry(ed, textvariable=self.v_thick, width=5))
         self.tree = ttk.Treeview(body, columns=("ly", "name", "role", "style", "group"), show="headings", height=4,
                                  style=f"{KEY}.Treeview")
         for c, t, w in (("ly", "編號", 64), ("name", "名稱", 110), ("role", "用途", 84), ("style", "填色", 100),
@@ -252,6 +261,8 @@ class LayerDialog(tk.Toplevel):
         self.v_line.set(FST.line_label(e.get("line")))
         self.v_group.set(e.get("group", ""))
         self._set_color(e.get("color", ""), custom=False)
+        self.v_map.set((self.page.st.get("layer_map") or {}).get(f"{ly}/{dt}", ""))
+        self.v_thick.set(f"{float(e['thick']):g}" if e.get("thick") is not None else "")
 
     def _set_color(self, col, custom=True):
         self.v_color.set(col or "")
@@ -336,6 +347,19 @@ class LayerDialog(tk.Toplevel):
             kw.update(color=self.v_color.get(), color_custom=True)
         self.page.layers.set(int(ly), int(dt), **kw)
         self.page.layers.set_group(int(ly), int(dt), self.v_group.get())
+        mp = self.page.st.setdefault("layer_map", {})          # v0.43：圖層對應
+        key, tgt = f"{int(ly)}/{int(dt)}", self.v_map.get().strip().replace(" ", "")
+        if re.fullmatch(r"\d+/\d+", tgt) and tgt != key:
+            mp[key] = tgt
+        else:
+            mp.pop(key, None)
+        e_ = self.page.layers.find(int(ly), int(dt))
+        th = _num(self.v_thick.get())
+        if e_ is not None:
+            if th is not None and th >= 0:
+                e_["thick"] = th
+            else:
+                e_.pop("thick", None)
         self.page.layers_changed()
         self.fill()
 

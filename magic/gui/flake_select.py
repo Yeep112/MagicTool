@@ -425,6 +425,12 @@ class GroupSelect:
         dr["moved"] = True
         if getattr(pg, "grid", None) and pg.grid():               # v0.37：格點：拖的距離是格點的倍數
             dx, dy = pg.grid_xy(dx, dy)
+        elif not getattr(pg, "_no_snap", False):                  # v0.43：智慧參考線（對齊別的東西的邊、中心）
+            from . import flake_more as FM
+            if "bb0" not in dr:
+                dr["bb0"] = self.bbox(self.items) if self.items else None
+            if dr["bb0"] is not None:
+                dx, dy, pg._guides = FM.smart_snap(pg, dr["bb0"], dx, dy)
         self.apply(dr["orig"], dx, dy, final=False)
         pg.changed()
 
@@ -463,6 +469,7 @@ class GroupSelect:
             return
         dr = self.drag
         self.drag = None
+        pg._guides = None
         if dr is None:
             return
         if not dr["moved"]:

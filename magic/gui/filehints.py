@@ -109,6 +109,15 @@ HINTS = {
         example="208a.dxf",
         cant="AutoCAD 的 .dwg 請先另存成 .dxf",
         where=("Flake", "選範本檔（DXF / GDS）")),
+    "vector_import": Hint(
+        "向量圖 SVG 或黑白圖片（PNG / JPG）：變成多邊形",
+        (("SVG / 圖片", "*.svg *.png *.jpg *.jpeg *.bmp"),),
+        looks="SVG：有填色的形狀（path、rect、circle、polygon）；圖片：黑色的部分變成形狀（白底黑字最好）",
+        example="logo.svg、sample_id.png",
+        where=("Flake", "⇱ 匯入 SVG / PNG…")),
+    "figure_out": Hint(
+        "設計圖（PDF / SVG）",
+        (("PDF", "*.pdf"), ("SVG", "*.svg"))),
     "lyp": Hint(
         "KLayout 的圖層樣式檔（.lyp）：每一層的顏色、花紋、線型、群組",
         (("圖層樣式（.lyp）", "*.lyp"),),
