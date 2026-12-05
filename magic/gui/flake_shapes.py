@@ -341,7 +341,7 @@ def vertex_editor(page, host, get_pts, on_apply, title="每個點的座標（µm
     r = WrapRow(host, bg=T.CARD, padx=4)
     r.pack(fill="x", pady=(2, 0))
     r.add(ttk.Button(r, text="＋ 在後面加一點", style=f"{KEY}.Small.TButton", command=insert))
-    r.add(ttk.Button(r, text="－ 刪這一點", style=f"{KEY}.Small.TButton", command=remove))
+    r.add(ttk.Button(r, text="－ 刪這一點", style=f"{KEY}.Danger.TButton", command=remove))
     return {"rows": rows, "apply": apply, "insert": insert, "remove": remove, "focus": focus}
 
 

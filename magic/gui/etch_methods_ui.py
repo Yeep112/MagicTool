@@ -3,7 +3,7 @@
   StackDiagram   剖面示意圖（蝕刻前 / 蝕刻後並排），每個要填的量是一支有名字的箭頭；
                  亮起來的箭頭 = 這個算法（或這個欄位）用到的量。點箭頭會跳到對應的欄位。
   MethodsView    變數總表 → 總表（每個算法的結果）→ 吃穿與剩餘時間 → 每個算法一塊（示意圖 + 計算過程，預設收起來）
-  MethodsDialog  獨立視窗（新增 / 修改紀錄的「🧮 計算過程」、紀錄表的「🧮 計算過程」）
+  MethodsDialog  獨立視窗（新增 / 修改紀錄的「∑ 計算過程」、紀錄表的「∑ 計算過程」）
 
 算法本身在 magic/etching/methods.py（不用 Tk）。
 """
@@ -91,13 +91,13 @@ class StackDiagram(tk.Canvas):
         if self.phases:                                   # 小圖：只畫一邊，左邊留位置給箭頭的名字
             phase, title = next(p for p in both if p[0] == self.phases[0])
             lm = min(T.px(26), W * 0.18)
-            self.create_text(4, 3, text=title, anchor="nw", font=T.font(7, "bold"), fill=T.MUTED)
+            self.create_text(4, 3, text=title, anchor="nw", font=T.font_exact(7, "bold"), fill=T.MUTED)
             (self._stack if self.kind == "stack" else self._test)(phase, lm, 15, W - lm - 2, H - 17)
             return
         pw = (W - gap) / 2
         for k, (phase, title) in enumerate(both):
             x0 = k * (pw + gap)
-            self.create_text(x0 + 6, 4, text=title, anchor="nw", font=T.font(8, "bold"), fill=T.MUTED)
+            self.create_text(x0 + 6, 4, text=title, anchor="nw", font=T.font_exact(8, "bold"), fill=T.MUTED)
             (self._stack if self.kind == "stack" else self._test)(phase, x0, 18, pw, H - 22)
         self.create_line(pw + gap / 2, 4, pw + gap / 2, H - 4, fill=T.BORDER, dash=(3, 3))
 
@@ -135,7 +135,7 @@ class StackDiagram(tk.Canvas):
     def _rect(self, x0, y0, x1, y1, kind, text=""):
         self.create_rectangle(x0, y0, x1, y1, fill=COL[kind], outline=COL[kind + "_line"])
         if text and (x1 - x0) > 34 and (y1 - y0) > 11:
-            self.create_text((x0 + x1) / 2, (y0 + y1) / 2, text=text, font=T.font(7), fill=COL[kind + "_line"])
+            self.create_text((x0 + x1) / 2, (y0 + y1) / 2, text=text, font=T.font_exact(7), fill=COL[kind + "_line"])
 
     def _stack(self, phase, ox, oy, w, h):
         """疊層：bottom hBN（左邊多出一段只有 bottom）、top hBN、右邊一半蓋光阻、最右邊是 marker。"""
@@ -154,7 +154,7 @@ class StackDiagram(tk.Canvas):
         if after:
             for a, b_ in ((xa, xd), (mx0, mx1)):
                 self.create_rectangle(a, base, b_, floor, fill=COL["sio2"], outline=COL["sio2_line"])
-        self.create_text(ox + w / 2, (floor + oy + h) / 2, text="SiO2", font=T.font(7), fill=COL["sio2_line"])
+        self.create_text(ox + w / 2, (floor + oy + h) / 2, text="SiO2", font=T.font_exact(7), fill=COL["sio2_line"])
         # bottom hBN
         self._rect(xa, base - t_bot + d_h, xb, base, "bot")
         self._rect(xb, base - t_bot, xd, base, "bot", "bottom hBN")
@@ -214,7 +214,7 @@ class StackDiagram(tk.Canvas):
         if after:
             for a, b_ in ((xa, xb), (mx0, mx1), (X(0.03), X(0.12))):
                 self.create_rectangle(a, base, b_, floor, fill=COL["sio2"], outline=COL["sio2_line"])
-        self.create_text(ox + w / 2, (floor + oy + h) / 2, text="SiO2", font=T.font(7), fill=COL["sio2_line"])
+        self.create_text(ox + w / 2, (floor + oy + h) / 2, text="SiO2", font=T.font_exact(7), fill=COL["sio2_line"])
         self._rect(xa, base - t + d_h, xm, base, "bot")
         self._rect(xm, base - t, xb, base, "bot", "材料")
         self._rect(mx0, base - t_m, mx1, base, "marker", "marker")
@@ -348,16 +348,16 @@ class StackAnim(tk.Canvas):
             self.create_rectangle(x0, y0, x1, y1, fill=COL[kind], outline=COL[kind + "_line"])
         for (x0, y0, x1, y1, kind), text in zip(g["R"][-6:], ("", "bottom hBN", "", "top", "光阻", "marker")):
             if text and x1 - x0 > 30 and y1 - y0 > 10:
-                self.create_text((x0 + x1) / 2, (y0 + y1) / 2, text=text, font=T.font(7), fill=COL[kind + "_line"])
-        self.create_text(g["W"] / 2, (g["floor"] + g["H"]) / 2, text="SiO2", font=T.font(7), fill=COL["sio2_line"])
+                self.create_text((x0 + x1) / 2, (y0 + y1) / 2, text=text, font=T.font_exact(7), fill=COL[kind + "_line"])
+        self.create_text(g["W"] / 2, (g["floor"] + g["H"]) / 2, text="SiO2", font=T.font_exact(7), fill=COL["sio2_line"])
         title = {0: "① 顯影後（還沒蝕刻）", 1: "② 沿著開口掃 AFM（蝕刻前）", 2: f"③ 蝕刻中（{self.tau * 100:.0f}%）",
                  3: "④ 同一條線再掃一次（蝕刻後，光阻還在）"}.get(self.stage, "")
-        self.create_text(8, 4, text=title, anchor="nw", font=T.font(9, "bold"), fill=T.TEXT)
+        self.create_text(8, 4, text=title, anchor="nw", font=T.font_exact(9, "bold"), fill=T.TEXT)
         if self.stage == 0:
             y = g["base"] + 10 * g["u"]
             self.create_line(g["xa"] - 30, g["oy"] + 20, g["xc"], g["oy"] + 20, fill=COL["hi"], width=2, arrow="last")
             self.create_text(g["xa"] - 30, g["oy"] + 6, text="開口要跨過 hBN 的邊緣（看得到 SiO2 → bottom → top）",
-                             anchor="w", font=T.font(8), fill=COL["hi"])
+                             anchor="w", font=T.font_exact(8), fill=COL["hi"])
             _ = y
         elif self.stage == 2:
             self._plasma(g)
@@ -374,7 +374,7 @@ class StackAnim(tk.Canvas):
             if y < 16:
                 continue
             self.create_line(x, y, x, y + 9, fill="#f59e0b", width=2, arrow="last", arrowshape=(4, 5, 2))
-        self.create_text(g["W"] - 8, 4, text="電漿（離子、自由基）→ 沒有光阻的地方被吃", anchor="ne", font=T.font(8),
+        self.create_text(g["W"] - 8, 4, text="電漿（離子、自由基）→ 沒有光阻的地方被吃", anchor="ne", font=T.font_exact(8),
                          fill="#b45309")
 
     def _afm(self, g, phase):
@@ -390,7 +390,7 @@ class StackAnim(tk.Canvas):
         span = max(lo - hi, 1.0)
         py = lambda y: p1 - (lo - y) / span * (p1 - p0)        # noqa: E731
         self.create_rectangle(4, p0 - 2, W - 4, p1 + 2, outline=T.BORDER, fill=T.TEXT_BG)
-        self.create_text(8, p0, text="AFM line profile（高度 vs 位置）", anchor="nw", font=T.font(7), fill=T.MUTED)
+        self.create_text(8, p0, text="AFM line profile（高度 vs 位置）", anchor="nw", font=T.font_exact(7), fill=T.MUTED)
         pts = [(x, py(y)) for x, y in zip(xs, ys) if x <= xt]
         if len(pts) > 1:
             self.create_line(*[c for p in pts for c in p], fill=COL["hi"], width=2)
@@ -421,7 +421,7 @@ class StackAnim(tk.Canvas):
                              arrowshape=(4, 5, 2))
             label = LABELS.get(key, name) + (" ✓" if ARROW_FIELD.get(key) in self.filled else "")
             tid = self.create_text(x + 5, (py(ya) + py(yb)) / 2, text=label, anchor="w",
-                                   font=T.font(8, "bold" if hi_ else "normal"), fill=col)
+                                   font=T.font_exact(8, "bold" if hi_ else "normal"), fill=col)
             bb = self.bbox(tid)
             if bb:
                 self._hit.append((bb[0] - 4, bb[1] - 2, bb[2] + 2, bb[3] + 2, key))
@@ -430,7 +430,7 @@ class StackAnim(tk.Canvas):
         self.create_polygon(xt, ys_ - 1, xt - 6, ys_ - 16, xt + 6, ys_ - 16, fill="#475569", outline="#1f2937")
         self.create_rectangle(xt - 4, ys_ - 22, xt + 40, ys_ - 16, fill="#94a3b8", outline="#1f2937")
         if tip < 0.25:
-            self.create_text(xt + 44, ys_ - 19, text="AFM 探針", anchor="w", font=T.font(8), fill="#334155")
+            self.create_text(xt + 44, ys_ - 19, text="AFM 探針", anchor="w", font=T.font_exact(8), fill="#334155")
 
 
 class ParamIcon(tk.Canvas):
@@ -460,7 +460,7 @@ class ParamIcon(tk.Canvas):
         k = self.key
         cx, cy = W / 2, H / 2
         r = min(W, H) * 0.28
-        txt = lambda x, y, t, **kw: self.create_text(x, y, text=t, font=kw.pop("font", T.font(8)),   # noqa: E731
+        txt = lambda x, y, t, **kw: self.create_text(x, y, text=t, font=kw.pop("font", T.font_exact(8)),   # noqa: E731
                                                        fill=kw.pop("fill", COL["text"]), **kw)
         if k == "t":                                              # 電漿往下打 + 時鐘
             sub = H * 0.78
@@ -1013,7 +1013,7 @@ class MethodAnimDialog(tk.Toplevel):
             self.go(0)
         self.finished = False
         self.playing = True
-        self.play_btn.configure(text="⏸ 暫停")
+        self.play_btn.configure(text="‖ 暫停")
         self._job = self.after(self.step_ms(self.steps()[self.i]), self._auto)
 
     def toggle_play(self):

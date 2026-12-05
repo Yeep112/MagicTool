@@ -1259,7 +1259,7 @@ class BooleanDialog(tk.Toplevel):
         br = WrapRow(bot, bg=T.CARD, padx=4)
         br.pack(side="right")
         self.ok_btn = br.add(ttk.Button(br, text="✓ 套用", style=f"{KEY}.Accent.TButton", command=self.apply))
-        br.add(ttk.Button(br, text="預覽", style=f"{KEY}.Small.TButton", command=self.preview))
+        self.pv_btn = br.add(ttk.Button(br, text="預覽", style=f"{KEY}.Small.TButton", command=self.preview))
         br.add(ttk.Button(br, text="關閉", style=f"{KEY}.Ghost.TButton", command=self.close))
         sf = ScrollFrame(self, bg=T.CARD)
         sf.pack(fill="both", expand=True)
@@ -1275,7 +1275,7 @@ class BooleanDialog(tk.Toplevel):
         pr2 = WrapRow(body, bg=T.CARD, padx=4)
         pr2.pack(fill="x", pady=(2, 0))
         pr2.add(ttk.Button(pr2, text="☆ 存成常用", style=f"{KEY}.Small.TButton", command=self.save_preset))
-        pr2.add(ttk.Button(pr2, text="刪除常用", style=f"{KEY}.Small.TButton", command=self.delete_preset))
+        pr2.add(ttk.Button(pr2, text="刪除常用", style=f"{KEY}.Danger.TButton", command=self.delete_preset))
         self.choices = FS.layer_choices(page)
         labs = [c[0] for c in self.choices]
         src = ([f"{SEL}（{len(self.sel_items)} 個）"] if self.sel_items else []) + labs
@@ -1510,7 +1510,7 @@ def label_for(caller):
 
 
 def history_menu(pg, widget=None):
-    """🕘 步驟：最近做過的每一步（最新在上），點一步 = 回到做那一步之前。"""
+    """◷ 步驟：最近做過的每一步（最新在上），點一步 = 回到做那一步之前。"""
     m = tk.Menu(pg.canvas.cv, tearoff=False)
     stack = pg.undo_stack
     if not stack:
@@ -1550,7 +1550,7 @@ def undo_n(pg, n):
 
 # ================================================================== 快捷鍵
 SHORTCUTS = [
-    ("檔案", "Ctrl+S", "存設計檔"), ("檔案", "Ctrl+E", "匯出"), ("檔案", "F1 / Ctrl+K", "🔎 找功能"),
+    ("檔案", "Ctrl+S", "存設計檔"), ("檔案", "Ctrl+E", "匯出"), ("檔案", "F1 / Ctrl+K", "⌕ 找功能"),
     ("檔案", "Ctrl+1～6、Ctrl+0", "切換頁面（Flake 是 Ctrl+5）"),
     ("復原", "Ctrl+Z", "復原"), ("復原", "Ctrl+Y / Ctrl+Shift+Z", "重做"),
     ("畫圖", "B", "畫矩形"), ("畫圖", "P", "畫多邊形"), ("畫圖", "A", "畫路徑"), ("畫圖", "T", "加文字"),
@@ -1582,7 +1582,7 @@ class ShortcutDialog(tk.Toplevel):
         bot = tk.Frame(self, bg=T.CARD)
         bot.pack(side="bottom", fill="x", pady=(8, 0))
         ttk.Button(bot, text="關閉", style=f"{KEY}.Ghost.TButton", command=self.destroy).pack(side="right")
-        tk.Label(self, text="🔑 Flake 頁的快捷鍵（單一字母只在畫布上有效，打字時不會誤觸）", bg=T.CARD, fg=T.accent(KEY)["text"],
+        tk.Label(self, text="⌘ Flake 頁的快捷鍵（單一字母只在畫布上有效，打字時不會誤觸）", bg=T.CARD, fg=T.accent(KEY)["text"],
                  font=T.font(10, "bold"), anchor="w", justify="left", wraplength=T.px(460)).pack(fill="x")
         sr = tk.Frame(self, bg=T.CARD)
         sr.pack(fill="x", pady=(6, 4))
@@ -1684,7 +1684,6 @@ def group_extras(pg, host, items):
     """框選一組時：對齊 / 等距（兩個以上）、換到哪一層。"""
     movable = [it for it in items if it[0] != "photo"]
     if len(movable) >= 2:
-        tk.Label(host, text="對齊", bg=T.CARD, fg=T.TEXT, font=T.font(9, "bold"), anchor="w").pack(fill="x", pady=(6, 0))
         rr = tk.Frame(host, bg=T.CARD)
         rr.pack(fill="x")
         tk.Label(rr, text="對齊到", bg=T.CARD, fg=T.TEXT, font=T.font(9)).pack(side="left")

@@ -2,16 +2,16 @@
 
   ‧ 拖曳旋轉、Shift + 拖曳平移、滾輪縮放、雙擊回到初始；方向鍵也可以轉。斜看 / 正上方 / 側面 一鍵切換。
   ‧ Z 放大（自動 = 高低差畫成長邊的 25 %；1 = 真實比例）、色盤、光影、軸與 Z 比例尺、黑底。
-  ‧ 高度平面：平面以下變藍；平面以上的面積、佔多少、平均高出多少、體積；「🪄 自動找台階」= 高度分兩群（基板 / flake），
+  ‧ 高度平面：平面以下變藍；平面以上的面積、佔多少、平均高出多少、體積；「✧ 自動找台階」= 高度分兩群（基板 / flake），
     平面放在分界、寫出台階高度。
   ‧ 點表面讀 x / y / z；點兩點 = 高度差、距離。
-  ‧ v0.29：📏 剖面線（右邊畫高度、存 CSV）、⬚ 框範圍（自動找台階只算框裡）。
+  ‧ v0.29：⟷ 剖面線（右邊畫高度、存 CSV）、⬚ 框範圍（自動找台階只算框裡）。
   ‧ v0.30：剖面圖上點兩點 = 高度差、拖一段 = 平均（兩段 = 台階）；平行的好幾條剖面線（平均 / 中位數 / 各自畫）；
     框範圍可以改成「排除框起來的」（可以框好幾塊髒點）；剖面線送到 AFM 頁的 line profile（台階擬合、層數、寫入樣品）。
   ‧ v0.31：⟂ 垂直邊緣（點 flake 邊緣一下 → 垂直於邊緣的剖面 + 自動放兩段量台階）；線、框、段存成這個檔案的紀錄
     （AFM 頁的 page.v3d → 量測紀錄的「最後一次的設定」），下次打開同一個檔案放回去。
-  ‧ v0.32：剖面圖「⤢ 放大」成獨立視窗（afm_profile.ProfileWindow，跟著更新、上面也能量）、「💾 存剖面圖…」用存圖小視窗存。
-  ‧ v0.33：「💾 存圖…」用存圖小視窗（afm_3d_save.View3DProvider：視角、Z 放大、背景、要畫的東西、標題、大小）。
+  ‧ v0.32：剖面圖「⤢ 放大」成獨立視窗（afm_profile.ProfileWindow，跟著更新、上面也能量）、「⇩ 存剖面圖…」用存圖小視窗存。
+  ‧ v0.33：「⇩ 存圖…」用存圖小視窗（afm_3d_save.View3DProvider：視角、Z 放大、背景、要畫的東西、標題、大小）。
   ‧ 存圖（2 倍解析度 PNG）、存旋轉 GIF（簡報、組會用）。
 畫圖在 magic/afm/render3d.py（numpy + PIL）：拖曳時畫快速版（主執行緒，一格幾十 ms），停下來再在背景畫完整的。
 """
@@ -109,11 +109,11 @@ class Height3D(tk.Toplevel):
         top = WrapRow(self, bg=T.CARD, padx=4)
         top.pack(fill="x", padx=10, pady=(8, 4))
         self.tool_rbs = {}
-        for val, text in (("rotate", "↻ 旋轉"), ("line", "📏 剖面線"), ("edge", "⟂ 垂直邊緣"), ("box", "⬚ 框範圍")):
+        for val, text in (("rotate", "↻ 旋轉"), ("line", "⟷ 剖面線"), ("edge", "⟂ 垂直邊緣"), ("box", "⬚ 框範圍")):
             self.tool_rbs[val] = top.add(ttk.Radiobutton(top, text=text, value=val, variable=self.tool_var,
                                                          style=f"{KEY}.TRadiobutton", command=self._tool_changed))
         self.view_btns = {}
-        for name, icon in (("斜看", "↗"), ("正上方", "⬇"), ("側面 x", "→"), ("側面 y", "↓")):
+        for name, icon in (("斜看", "↗"), ("正上方", "↓"), ("側面 x", "→"), ("側面 y", "↓")):
             self.view_btns[name] = top.add(ttk.Button(top, text=f"{icon} {name}", style=f"{KEY}.Small.TButton",
                                                       command=lambda n=name: self.set_view(n)))
         top.add(tk.Label(top, text="Z 放大", bg=T.CARD, fg=T.TEXT, font=T.font(9)))
@@ -129,8 +129,8 @@ class Height3D(tk.Toplevel):
         bot.pack(side="bottom", fill="x", padx=10, pady=(4, 8))
         br = WrapRow(bot, bg=T.CARD, padx=4)
         br.pack(side="right")
-        self.png_btn = br.add(ttk.Button(br, text="💾 存圖…", style=f"{KEY}.Small.TButton", command=self.save_view))
-        self.gif_btn = br.add(ttk.Button(br, text="🎞 存旋轉 GIF…", style=f"{KEY}.Small.TButton", command=self.save_gif))
+        self.png_btn = br.add(ttk.Button(br, text="⇩ 存圖…", style=f"{KEY}.Small.TButton", command=self.save_view))
+        self.gif_btn = br.add(ttk.Button(br, text="◩ 存旋轉 GIF…", style=f"{KEY}.Small.TButton", command=self.save_gif))
         br.add(ttk.Button(br, text="關閉", style=f"{KEY}.Ghost.TButton", command=self.destroy))
         self.info = fit_label(tk.Label(bot, text="拖曳旋轉、Shift + 拖曳平移、滾輪縮放、雙擊回到初始；點表面讀高度（點兩點 = 高度差）",
                                        bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w", justify="left"), 8)
@@ -154,7 +154,7 @@ class Height3D(tk.Toplevel):
         hr = WrapRow(b, bg=T.CARD, padx=4)
         hr.pack(fill="x", pady=(2, 0))
         self.h_lab = hr.add(tk.Label(hr, text="", bg=T.CARD, fg=T.TEXT, font=T.font(9, "bold")))
-        self.auto_btn = hr.add(ttk.Button(hr, text="🪄 自動找台階", style=f"{KEY}.Accent.TButton", command=self.auto_plane))
+        self.auto_btn = hr.add(ttk.Button(hr, text="✧ 自動找台階", style=f"{KEY}.Accent.TButton", command=self.auto_plane))
         self.stats_lab = fit_label(tk.Label(b, text="", bg=T.CARD, fg=T.TEXT, font=T.font(9), anchor="w", justify="left",
                                             wraplength=T.px(240)), 6)
         self.stats_lab.pack(fill="x", pady=(4, 0))
@@ -215,7 +215,7 @@ class Height3D(tk.Toplevel):
         self.pcanvas.mpl_connect("button_press_event", self._p_press)
         self.pcanvas.mpl_connect("motion_notify_event", self._p_move)
         self.pcanvas.mpl_connect("button_release_event", self._p_release)
-        self.prof_lab = fit_label(tk.Label(b, text="按「📏 剖面線」，在表面上從 1 拉到 2：這裡畫那條線的高度",
+        self.prof_lab = fit_label(tk.Label(b, text="按「⟷ 剖面線」，在表面上從 1 拉到 2：這裡畫那條線的高度",
                                            bg=T.CARD, fg=T.TEXT, font=T.font(9), anchor="w", justify="left",
                                            wraplength=T.px(240)), 6)
         self.prof_lab.pack(fill="x")
@@ -224,18 +224,18 @@ class Height3D(tk.Toplevel):
         self.pm_lab.pack(fill="x")
         lr = WrapRow(b, bg=T.CARD, padx=4)
         lr.pack(fill="x", pady=(2, 0))
-        self.line_btn = lr.add(ttk.Button(lr, text="📏 剖面線", style=f"{KEY}.Small.TButton",
+        self.line_btn = lr.add(ttk.Button(lr, text="⟷ 剖面線", style=f"{KEY}.Small.TButton",
                                           command=lambda: self.set_tool("line")))
         self.edge_btn = lr.add(ttk.Button(lr, text="⟂ 垂直邊緣", style=f"{KEY}.Small.TButton",
                                           command=lambda: self.set_tool("edge")))
         self.clear_line_btn = lr.add(ttk.Button(lr, text="清除線", style=f"{KEY}.Small.TButton", command=self.clear_line))
         self.clear_pm_btn = lr.add(ttk.Button(lr, text="清除量測", style=f"{KEY}.Small.TButton", command=self.clear_pm))
-        self.csv_btn = lr.add(ttk.Button(lr, text="📄 存剖面 CSV…", style=f"{KEY}.Small.TButton", command=self.save_profile))
+        self.csv_btn = lr.add(ttk.Button(lr, text="▯ 存剖面 CSV…", style=f"{KEY}.Small.TButton", command=self.save_profile))
         sr = WrapRow(b, bg=T.CARD, padx=4)
         sr.pack(fill="x", pady=(2, 0))
         self.big_btn = sr.add(ttk.Button(sr, text="⤢ 放大剖面圖", style=f"{KEY}.Small.TButton",
                                          command=self.open_profile_window))
-        self.pfig_btn = sr.add(ttk.Button(sr, text="💾 存剖面圖…", style=f"{KEY}.Small.TButton",
+        self.pfig_btn = sr.add(ttk.Button(sr, text="⇩ 存剖面圖…", style=f"{KEY}.Small.TButton",
                                           command=self.save_profile_fig))
         self.send_btn = sr.add(ttk.Button(sr, text="→ AFM 頁 profile", style=f"{KEY}.Accent.TButton",
                                           command=self.send_to_page))
@@ -550,7 +550,7 @@ class Height3D(tk.Toplevel):
             self.pline.set_data([], [])
             self._pm_refresh()
             self.pcanvas.draw_idle()
-            self.prof_lab.configure(text="按「📏 剖面線」，在表面上從 1 拉到 2：這裡畫那條線的高度")
+            self.prof_lab.configure(text="按「⟷ 剖面線」，在表面上從 1 拉到 2：這裡畫那條線的高度")
             return None
         sc = self.scene
         P = self.profs = R.profiles(sc.z, self.line[0], self.line[1], sc.xreal, sc.yreal, self._nlines(), self._spacing())
@@ -721,7 +721,7 @@ class Height3D(tk.Toplevel):
 
     def save_profile(self, path=None):
         if self.prof is None:
-            self.app.status("先拉一條剖面線（📏 剖面線）", "warn")
+            self.app.status("先拉一條剖面線（⟷ 剖面線）", "warn")
             return None
         if path is None:
             from tkinter import filedialog
@@ -908,7 +908,7 @@ class Height3D(tk.Toplevel):
     def save_profile_fig(self, path=None):
         """用「存圖」小視窗存剖面圖（內容、標題、簡報 / 期刊大小、格式）；關掉預覽的話直接選檔名。"""
         if self.prof is None:
-            self.app.status("先拉一條剖面線（📏 剖面線 或 ⟂ 垂直邊緣）", "warn")
+            self.app.status("先拉一條剖面線（⟷ 剖面線 或 ⟂ 垂直邊緣）", "warn")
             return None
         from .afm_profile import ProfileProvider
         from .save_fig import PreviewSaveDialog
@@ -930,7 +930,7 @@ class Height3D(tk.Toplevel):
         from ..afm.extras import layer_text
         pg = self.page
         if not self.line:
-            self.app.status("先拉一條剖面線（📏 剖面線）", "warn")
+            self.app.status("先拉一條剖面線（⟷ 剖面線）", "warn")
             return None
         if pg.img is None or pg.z is None or pg.img.path != self._path or pg.z.shape != self.scene.z.shape:
             self.app.status("AFM 頁已經換了檔案：重新開 3D 再送", "warn")
@@ -971,7 +971,7 @@ class Height3D(tk.Toplevel):
     def write_sample(self):
         """寫進樣品紀錄：先送到 AFM 頁（還沒送、或線改過），再開 AFM 頁的「寫入樣品」。"""
         if not self.line:
-            self.app.status("先拉一條剖面線（📏 剖面線），再寫入樣品", "warn")
+            self.app.status("先拉一條剖面線（⟷ 剖面線），再寫入樣品", "warn")
             return None
         if not self._sent_same() and self.send_to_page() is None and not self._sent_same():
             return None

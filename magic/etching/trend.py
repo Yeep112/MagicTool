@@ -15,7 +15,7 @@ from ._common import GROUPS, PALETTE, X_CHOICES, Y_CHOICES, groups, material_nam
               P("labels", "標上紀錄編號", True),
               P("show_calc", "文字結果列出每一筆的計算過程", True,
                 tip="每一筆用的算法、代入數字的算式、其他算法的結果、吃穿和剩餘時間（最多列 15 筆）。"
-                    "完整的每個算法區塊和示意圖：選那一筆按中間的「🧮 計算過程」"),
+                    "完整的每個算法區塊和示意圖：選那一筆按中間的「∑ 計算過程」"),
           ],
           help="中間的紀錄表選哪幾筆就畫哪幾筆（沒選 = 篩選後的全部）。誤差棒是多點量測的標準差；"
                "空心三角形 = 已蝕穿，只是下限。滑鼠移到點上可以看數值。")
@@ -78,7 +78,7 @@ def calc_lines(df, limit=15):
     out = ["", "── 每一筆的計算過程 ──"]
     for k, (_, row) in enumerate(df.iterrows()):
         if k >= limit:
-            out.append(f"（還有 {len(df) - limit} 筆沒列：選少一點，或選那一筆按「🧮 計算過程」）")
+            out.append(f"（還有 {len(df) - limit} 筆沒列：選少一點，或選那一筆按「∑ 計算過程」）")
             break
         inp, res = record_result(row)
         head = f"#{row.get('#', k + 1)}　{row.get('Material', '')}　{row.get('DateTime', '')}"

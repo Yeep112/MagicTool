@@ -150,7 +150,7 @@ class FigTools:
         self.save = lambda: None
         self.status = lambda text, kind="info": None
         self.title_raw = lambda: ""                 # 目前這張圖要顯示的標題（頁面依套用範圍決定）
-        self.title_hidden = lambda: False           # 「🏷 隱藏標題」：整張圖的標題、每張小圖的標題都不顯示
+        self.title_hidden = lambda: False           # 「＃ 隱藏標題」：整張圖的標題、每張小圖的標題都不顯示
         self.title_ctx = lambda: {}
         self.drag = None
         c = panel.canvas

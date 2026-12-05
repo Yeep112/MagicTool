@@ -20,7 +20,7 @@ def test_roundtrip_and_escape(tmp_path):
     assert a.text == e1.text and not a.by_ai
     assert b.by_ai and b.author == NB.AI and b.text == "建議把溫度範圍改成 2, 11"
     txt = p.read_text(encoding="utf-8")
-    assert txt.startswith("# Magic Tool 分析筆記：樣品 A") and "🤖 AI" in txt and "\\## 這不是新的一筆" in txt
+    assert txt.startswith("# Magic Tool 分析筆記：樣品 A") and "✱ AI" in txt and "\\## 這不是新的一筆" in txt
     gone = NB.remove(p, a.time, "樣品 A")
     assert gone.text == e1.text and [e.time for e in NB.load(p)] == [b.time]
 

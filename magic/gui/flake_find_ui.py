@@ -1,4 +1,4 @@
-"""Flake 頁：🧩 拼接照片、⬚ 框選找 flake（用 OM 顏色校正挑目標厚度），和顯微鏡設定。
+"""Flake 頁：◇ 拼接照片、⬚ 框選找 flake（用 OM 顏色校正挑目標厚度），和顯微鏡設定。
 
 計算在 magic/layout/stitch.py、flake_find.py（背景執行緒）；這裡只管視窗、畫布上的預覽、把結果放進設計。
 """
@@ -88,7 +88,7 @@ class StitchDialog(tk.Toplevel):
                                                  "順序不重要，會自動找哪張接哪張。", bg=T.CARD, fg=T.MUTED,
                                       font=T.font(9), anchor="w", justify="left"))
         self.msg.pack(fill="x")
-        self.cv = tk.Canvas(self, bg="#f3f4f6", highlightthickness=0)
+        self.cv = tk.Canvas(self, bg=T.CHIP, highlightthickness=0)
         self.cv.pack(fill="both", expand=True, pady=(8, 0))
         self.cv.bind("<Configure>", lambda e: self._draw())
         self._tk = None
@@ -172,7 +172,7 @@ class StitchDialog(tk.Toplevel):
             x, y, w, h = b
             cv.create_rectangle(ox + x * k, oy + y * k, ox + (x + w) * k, oy + (y + h) * k, outline="#f59e0b", dash=(3, 2))
             cv.create_text(ox + x * k + 4, oy + y * k + 3, text=str(i + 1), anchor="nw", fill="#f59e0b",
-                           font=T.font(8, "bold"))
+                           font=T.font_exact(8, "bold"))
 
     def use(self, path=None):
         if not self.result:
@@ -340,7 +340,7 @@ class FindFlakeDialog(tk.Toplevel):
             else:
                 t, tag = "厚度不明", f"顏色 {', '.join(f'{c:+.2f}' for c in f['C'])}"
             if i in self.afm:
-                tag += f"　📏 AFM {self.afm[i]:g} nm（已加入校正）"
+                tag += f"　⟷ AFM {self.afm[i]:g} nm（已加入校正）"
             detail = f"{area:.1f} µm²　{tag}" + (f"　⚠ {f['note'][:24]}…" if f.get("note") else "")
             row = tk.Frame(self.sf.body, bg=T.CARD)              # 勾選框只放編號和厚度，其他字放旁邊會換行（小視窗不會被切掉）
             row.pack(fill="x", pady=1)

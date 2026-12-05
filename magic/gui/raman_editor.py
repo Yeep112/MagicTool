@@ -9,9 +9,9 @@
   ⌫ 橡皮擦（點 / 塗抹）：左鍵點一下 = 擦掉滑鼠附近的點；按住左鍵拖曳 = 沿路擦掉；右鍵 = 恢復（筆刷大小可以調）
   ⬚ 橡皮擦（框選）：拖曳畫框 → 框裡的點被擦掉（上下兩張圖都可以框）；只點一下也會擦掉滑鼠附近的點
   ↺ 還原筆：拖曳畫框 → 框裡被擦掉的點恢復；只點一下 = 恢復滑鼠附近的點
-  🔍 找尖峰：自動找出宇宙射線（1～3 個點寬、突然衝高的尖峰），用紅圈標出來，確認後一鍵擦掉
+  ⌕ 找尖峰：自動找出宇宙射線（1～3 個點寬、突然衝高的尖峰），用紅圈標出來，確認後一鍵擦掉
   ✚ 背景錨點：左鍵點一下新增、拖曳移動；右鍵刪除最近的錨點
-  🔍 縮放 / 平移：用工具列（這時滑鼠不會改到資料）
+  ⌕ 縮放 / 平移：用工具列（這時滑鼠不會改到資料）
 """
 from __future__ import annotations
 
@@ -34,7 +34,7 @@ from ..readers.raman_txt import xy
 from . import theme as T
 from .widgets import Paned, WrapRow, fit_label, keep_figure_fit
 
-MODES = [("view", "🔍 縮放 / 平移"), ("brush", "⌫ 橡皮擦（點 / 塗抹）"), ("erase", "⬚ 橡皮擦（框選）"),
+MODES = [("view", "⌕ 縮放 / 平移"), ("brush", "⌫ 橡皮擦（點 / 塗抹）"), ("erase", "⬚ 橡皮擦（框選）"),
          ("restore", "↺ 還原筆（框選）"), ("anchor", "✚ 背景錨點")]
 HINTS = {
     "view": "用下面的工具列放大（放大鏡）或平移（十字），看清楚要擦的雜訊；Home 回到全部範圍",
@@ -69,7 +69,7 @@ class RamanEditor(tk.Toplevel):
         self.drag = None
         self.stroke = None                    # 筆刷正在畫的那一筆（放開滑鼠才算一步）
         self._click = None                    # 框選模式：按下的位置（沒有拖曳 = 點一下）
-        self.spikes = None                    # 🔍 找到、還沒擦掉的尖峰（True = 尖峰的點）
+        self.spikes = None                    # ⌕ 找到、還沒擦掉的尖峰（True = 尖峰的點）
         self._bg = None                       # 筆刷圓圈用：沒有圓圈時的畫面（blit 才不用整張重畫）
         self.changed = False
         a = T.accent(self.key)
@@ -203,7 +203,7 @@ class RamanEditor(tk.Toplevel):
         r3.pack(fill="x", padx=8, pady=(2, 4))
         self.spike_row = r3
         r3.add(lab("尖峰", bold=True)(r3), padx=0)
-        r3.add(ttk.Button(r3, text="🔍 找尖峰（宇宙射線）", style=f"{self.key}.Small.TButton", command=self.find_spikes))
+        r3.add(ttk.Button(r3, text="⌕ 找尖峰（宇宙射線）", style=f"{self.key}.Small.TButton", command=self.find_spikes))
         self.spike_k = tk.StringVar(value="6")
         self.spike_w = tk.StringVar(value="3")
         r3.add(group(r3, lab("靈敏度 "),
@@ -659,7 +659,7 @@ class RamanEditor(tk.Toplevel):
         except Exception:
             pass
 
-    # ================================================================== 🔍 找尖峰
+    # ================================================================== ⌕ 找尖峰
     def find_spikes(self):
         """在還沒擦掉的點裡找宇宙射線尖峰，用紅圈標出來（還沒擦掉，按「擦掉」才擦）。"""
         if self.path is None:

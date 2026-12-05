@@ -25,19 +25,84 @@ SUCCESS = "#16a34a"
 WARNING = "#d97706"
 ERROR = "#dc2626"
 
+# v0.40：其他地方用到的顏色（不要在程式裡寫死，深色外觀才會跟著變）
+HEADER_HOVER = "#33416b"
+HEADER_PRESS = "#3b4a78"
+HEADER_SUB = "#6f80a8"        # 上方分頁的副標
+CANVAS = "#f7f8fb"            # Flake 設計圖、示意圖的底色
+WARN_BG = "#fef3c7"           # 黃色提醒框
+WARN_FG = "#92400e"
+NOTE_BG = "#fffbeb"           # 淡黃色的「待確認」
+BAD_BG = "#fef2f2"            # 打錯的欄位
+TIP_BG = "#111827"            # 滑鼠提示
+TIP_FG = "#ffffff"
+DARK = False                  # 深色外觀
+TAB_STYLE = "pill"            # 上方分頁：pill = 選到的整塊上色；underline = 下面一條線（會滑過去）
+
 ACCENTS: dict = {}
+
+# ---------------------------------------------------------------------------
+# v0.40：三種外觀（設定 → 外觀，重新開啟後套用）
+# ---------------------------------------------------------------------------
+THEMES = {
+    "B": dict(label="B 深藍專業（預設）", BG="#f1f5f9", CARD="#ffffff", BORDER="#e2e8f0", HEADER="#0f172a",
+              HEADER_2="#1e293b", HEADER_TEXT="#ffffff", HEADER_MUTED="#94a3b8", HEADER_SUB="#64748b",
+              HEADER_HOVER="#334155", HEADER_PRESS="#475569", TEXT="#1e293b", MUTED="#64748b", FAINT="#94a3b8",
+              HOVER="#f1f5f9", STRIPE="#f8fafc", SUBTLE="#f8fafc", FIELD="#ffffff", CHIP="#f1f5f9",
+              TEXT_BG="#f8fafc", CANVAS="#f8fafc", TAB_STYLE="pill", DARK=False),
+    "A": dict(label="A 清爽淺色", BG="#f7f8fa", CARD="#ffffff", BORDER="#e5e7eb", HEADER="#ffffff",
+              HEADER_2="#ffffff", HEADER_TEXT="#111827", HEADER_MUTED="#6b7280", HEADER_SUB="#9ca3af",
+              HEADER_HOVER="#f3f4f6", HEADER_PRESS="#e5e7eb", TEXT="#1f2937", MUTED="#6b7280", FAINT="#9ca3af",
+              HOVER="#f3f4f6", STRIPE="#fafafa", SUBTLE="#f9fafb", FIELD="#ffffff", CHIP="#f3f4f6",
+              TEXT_BG="#f9fafb", CANVAS="#fbfbfc", TAB_STYLE="underline", DARK=False),
+    "C": dict(label="C 深色模式", BG="#0f1115", CARD="#181b21", BORDER="#2a2f38", HEADER="#16191f",
+              HEADER_2="#16191f", HEADER_TEXT="#f3f4f6", HEADER_MUTED="#9ca3af", HEADER_SUB="#6b7280",
+              HEADER_HOVER="#232831", HEADER_PRESS="#2d333d", TEXT="#e5e7eb", MUTED="#9ca3af", FAINT="#6b7280",
+              HOVER="#20242c", STRIPE="#1c1f26", SUBTLE="#1c1f26", FIELD="#11141a", CHIP="#232831",
+              TEXT_BG="#11141a", CANVAS="#e6e8ec", TAB_STYLE="underline", DARK=True,
+              SUCCESS="#22c55e", WARNING="#f59e0b", ERROR="#f87171", WARN_BG="#3a2c12", WARN_FG="#fcd34d",
+              NOTE_BG="#2e2614", BAD_BG="#3b1f22", TIP_BG="#f3f4f6", TIP_FG="#111827"),
+}
+THEME = "B"
+
+
+def theme_choices():
+    return [(v["label"], k) for k, v in THEMES.items()]
+
+
+def apply_theme(key):
+    """換外觀：改這個模組的顏色常數（要在建立任何視窗元件之前呼叫）。→ 用的是哪一個。"""
+    global THEME
+    key = key if key in THEMES else "B"
+    g = globals()
+    base = dict(SUCCESS="#16a34a", WARNING="#d97706", ERROR="#dc2626", WARN_BG="#fef3c7", WARN_FG="#92400e",
+                NOTE_BG="#fffbeb", BAD_BG="#fef2f2", TIP_BG="#111827", TIP_FG="#ffffff")
+    for k, v in {**base, **THEMES[key]}.items():
+        if k != "label":
+            g[k] = v
+    THEME = key
+    return key
+
+
+def make_accent(color):
+    """一個主色 → 介面用的深淺（深色外觀：淡色底改成暗的、文字改亮的）。"""
+    a = shades(color)
+    if DARK:
+        a["soft"] = mix(a["main"], CARD, 0.78)
+        a["text"] = mix(a["main"], "#ffffff", 0.35)
+        a["dark"] = mix(a["main"], "#ffffff", 0.15)
+    a["on"] = "#ffffff"
+    return a
 
 
 def set_accents(instruments):
     """每台機台一個主色（registry 的 Instrument.color）。"""
     for key, inst in instruments.items():
-        a = shades(inst.color)
-        a["on"] = "#ffffff"
-        ACCENTS[key] = a
+        ACCENTS[key] = make_accent(inst.color)
 
 
 def accent(key):
-    return ACCENTS.get(key) or {**shades("#2563eb"), "on": "#ffffff"}
+    return ACCENTS.get(key) or make_accent("#2563eb")
 
 
 FONT_FAMILY = "TkDefaultFont"
@@ -62,8 +127,38 @@ def mix_color(c1, c2, t):
     return mix(c1, c2, t)
 
 
+# v0.40：字只分 4 級（說明 9、內文 10、小標 11、標題 13）；15 以上是特別大的數字（結果卡片、啟動畫面），照原樣
+LEVELS = (9, 10, 11, 13)
+
+
+def level(size):
+    try:
+        s = float(size)
+    except (TypeError, ValueError):
+        return 10
+    if s >= 15:
+        return int(round(s))
+    if s <= 9:
+        return 9
+    if s < 10.5:
+        return 10
+    if s < 12.5:
+        return 11
+    return 13
+
+
 def font(size=10, weight="normal"):
+    return (FONT_FAMILY, level(size), weight)
+
+
+def font_exact(size=10, weight="normal"):
+    """畫在畫布上的示意圖（說明卡片、動畫、剖面圖）：照原本的大小，不套 4 級（圖裡的空間是算好的）。"""
     return (FONT_FAMILY, size, weight)
+
+
+def mono(size=10, weight="normal"):
+    """數字用的等寬字（座標、µm 上下對齊）。"""
+    return (MONO_FAMILY, level(size), weight)
 
 
 # ---------------------------------------------------------------------------
@@ -150,7 +245,7 @@ def setup_ttk(style, key=None, prefix=""):
         style.configure("TEntry", fieldbackground=FIELD, foreground=TEXT, insertcolor=TEXT, bordercolor=BORDER,
                         lightcolor=BORDER, darkcolor=BORDER, padding=(6, 4))
         style.map("TEntry", bordercolor=[("focus", a["main"])], lightcolor=[("focus", a["main"])])
-        style.configure("Bad.TEntry", fieldbackground="#fef2f2", bordercolor=ERROR, lightcolor=ERROR,
+        style.configure("Bad.TEntry", fieldbackground=BAD_BG, bordercolor=ERROR, lightcolor=ERROR,
                         darkcolor=ERROR)
         style.configure("TCombobox", fieldbackground=FIELD, background=FIELD, foreground=TEXT, bordercolor=BORDER,
                         lightcolor=BORDER, darkcolor=BORDER, arrowcolor=MUTED, padding=(6, 3))
@@ -158,7 +253,7 @@ def setup_ttk(style, key=None, prefix=""):
                   selectbackground=[("readonly", FIELD)], selectforeground=[("readonly", TEXT)])
         style.configure("Header.TButton", background=HEADER_2, foreground=HEADER_TEXT, borderwidth=0,
                         padding=(12, 6))
-        style.map("Header.TButton", background=[("active", "#33416b"), ("pressed", "#3b4a78")])
+        style.map("Header.TButton", background=[("active", HEADER_HOVER), ("pressed", HEADER_PRESS)])
         for orient in ("Vertical", "Horizontal"):
             style.configure(f"{orient}.TScrollbar", background=BORDER, troughcolor=CARD, borderwidth=0,
                             arrowcolor=MUTED, gripcount=0)
@@ -182,6 +277,14 @@ def setup_ttk(style, key=None, prefix=""):
     style.configure(f"{p}Small.TButton", background=CARD, foreground=MUTED, borderwidth=1, bordercolor=BORDER,
                     lightcolor=CARD, darkcolor=CARD, padding=(8, 3), font=font(9))
     style.map(f"{p}Small.TButton", background=[("active", a["soft"])], foreground=[("active", a["text"])])
+    # v0.40：按鈕三種——主要（Accent，實心）、次要（Ghost / Small，外框）、文字按鈕（Link）；刪除一律紅字（Danger）
+    style.configure(f"{p}Link.TButton", background=CARD, foreground=a["text"], borderwidth=0, focusthickness=0,
+                    lightcolor=CARD, darkcolor=CARD, padding=(4, 3), font=font(9))
+    style.map(f"{p}Link.TButton", background=[("active", a["soft"])], foreground=[("active", a["text"])])
+    style.configure(f"{p}Danger.TButton", background=CARD, foreground=ERROR, borderwidth=1, bordercolor=BORDER,
+                    lightcolor=CARD, darkcolor=CARD, padding=(8, 3), font=font(9))
+    style.map(f"{p}Danger.TButton", background=[("active", mix(ERROR, CARD, 0.88))],
+              bordercolor=[("active", ERROR)], foreground=[("disabled", FAINT)])
     style.configure(f"{p}Treeview", background=CARD, fieldbackground=CARD, foreground=TEXT, rowheight=px(26),
                     borderwidth=0, font=font(10))
     style.map(f"{p}Treeview", background=[("selected", a["soft"])], foreground=[("selected", a["text"])])

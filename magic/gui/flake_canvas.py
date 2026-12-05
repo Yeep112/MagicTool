@@ -1,6 +1,6 @@
 """Flake 定位頁的畫布：設計圖座標（µm，y 向上），可以放大縮小、平移，OM 照片依對位疊在下面。
 
-‧ 滾輪：以游標為中心縮放；中鍵或右鍵拖曳：平移（「✋ 平移」工具時左鍵也可以）
+‧ 滾輪：以游標為中心縮放；中鍵或右鍵拖曳：平移（「✥ 平移」工具時左鍵也可以）
 ‧ 圖層：draw_layers 由頁面提供（每次重畫時呼叫），畫布只負責座標轉換、照片、把手、游標座標
 ‧ 放大鏡：點對位點時，左上角顯示游標附近放大 8 倍的照片與十字線
 """
@@ -21,7 +21,8 @@ def lighten(c, t):
 
 class LayoutCanvas(tk.Frame):
     def __init__(self, parent, on_click=None, on_drag=None, on_release=None, on_motion=None, on_double=None,
-                 bg="#f7f8fb", on_right=None):
+                 bg=None, on_right=None):
+        bg = bg or T.CANVAS                           # v0.40：跟著外觀
         super().__init__(parent, bg=bg)
         self.cv = tk.Canvas(self, bg=bg, highlightthickness=0, bd=0, cursor="crosshair")
         self.cv.pack(fill="both", expand=True)
@@ -350,7 +351,7 @@ class LayoutCanvas(tk.Frame):
         self.cv.create_rectangle(x0 - 6, y - 18, x1 + 6, y + 6, fill="#ffffff", outline="", stipple="")
         self.cv.create_line(x0, y, x1, y, fill="#111827", width=3)
         txt = f"{L:g} µm" if L >= 1 else f"{L * 1000:g} nm"
-        self.cv.create_text((x0 + x1) / 2, y - 9, text=txt, fill="#111827", font=T.font(8, "bold"))
+        self.cv.create_text((x0 + x1) / 2, y - 9, text=txt, fill="#111827", font=T.font_exact(8, "bold"))
 
     # ------------------------------------------------------------------ 畫圖小工具（給頁面用）
     def poly(self, pts, fill="", outline="#333", width=1, tags=(), dash=None, closed=True):
@@ -375,7 +376,7 @@ class LayoutCanvas(tk.Frame):
 
     def text(self, x, y, s, color="#111827", size=8, anchor="center", tags=()):
         u, v = self.w2s(x, y)
-        return self.cv.create_text(u, v, text=s, fill=color, font=T.font(size, "bold"), anchor=anchor, tags=tags)
+        return self.cv.create_text(u, v, text=s, fill=color, font=T.font_exact(size, "bold"), anchor=anchor, tags=tags)
 
     def cross(self, x, y, r=8, color="#dc2626", label=None):
         u, v = self.w2s(x, y)
@@ -383,7 +384,7 @@ class LayoutCanvas(tk.Frame):
         self.cv.create_line(u, v - r, u, v + r, fill=color, width=2)
         self.cv.create_oval(u - r * 0.6, v - r * 0.6, u + r * 0.6, v + r * 0.6, outline=color, width=1)
         if label:
-            self.cv.create_text(u + r + 3, v - r, text=label, fill=color, anchor="w", font=T.font(9, "bold"))
+            self.cv.create_text(u + r + 3, v - r, text=label, fill=color, anchor="w", font=T.font_exact(9, "bold"))
 
     # ------------------------------------------------------------------ 放大鏡
     def _hide_loupe(self):
@@ -416,4 +417,4 @@ class LayoutCanvas(tk.Frame):
         self.cv.create_line(cx, ly, cx, ly + size, fill="#ef4444", tags="loupe")
         k = ph.get("scale", 1.0)                         # 縮小版的照片：換回原尺寸的 pixel
         self.cv.create_text(lx + 4, ly + size + 11, text=f"pixel ({px * k:.1f}, {py * k:.1f})　放大 ×{zoom}",
-                            fill="#ffffff", anchor="w", font=T.font(8), tags="loupe")
+                            fill="#ffffff", anchor="w", font=T.font_exact(8), tags="loupe")

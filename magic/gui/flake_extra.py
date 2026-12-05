@@ -2,8 +2,8 @@
 
   ‧ 文字（d["texts"]）：「A 文字」→ 打內容、字高、角度、放哪一層，在畫布上點 = 放在那裡；匯出成封閉多邊形（GDS / DXF 都有）。
   ‧ 布林運算：選同一層的兩個以上矩形 / 多邊形 → 合併、相減（第一個選的減掉其他的）、取交集；結果取代原本的形狀。
-  ‧ 尺規（d["rulers"]）：「📏 量距離」量過的每一段都留在畫面上（可以一次量好幾段來比較）；
-    量距離時右鍵點一條 = 刪掉那一條；「🧹 清尺規」全部清掉。
+  ‧ 尺規（d["rulers"]）：「⟷ 量距離」量過的每一段都留在畫面上（可以一次量好幾段來比較）；
+    量距離時右鍵點一條 = 刪掉那一條；「⌧ 清尺規」全部清掉。
   ‧ 視角：◀ ▶ = 上一個 / 下一個縮放；「★ 視角」= 記住現在的視角（存在設計檔 d["views"]），之後一點就跳回去。
   ‧ 區塊（d["cells"] + d["insts"]）：選一組形狀 / 文字 →「▣ 存成區塊」；同一個區塊可以放很多個（每個可以轉、翻），
     「✎ 編輯區塊」改完按「✓ 存回區塊」→ 每一個放好的都跟著改。contact（參數化陣列）不能放進區塊。
@@ -423,7 +423,7 @@ def draw_rulers(pg, cv):
         t1, t2 = ruler_label(a, b)
         um, vm = (ua + ub) / 2 + nx * 2.2, (va + vb) / 2 + ny * 2.2
         tid = cv.cv.create_text(um, vm, text=f"{t1}\n{t2}" if L > 60 else t1, fill="#075985",
-                                font=T.font(8, "bold"), justify="center")
+                                font=T.font_exact(8, "bold"), justify="center")
         bb = cv.cv.bbox(tid)
         if bb:
             bg = cv.cv.create_rectangle(bb[0] - 2, bb[1] - 1, bb[2] + 2, bb[3] + 1, fill="#f0f9ff", outline=RULER)
@@ -431,7 +431,7 @@ def draw_rulers(pg, cv):
 
 
 def _label_box(cv, u, v, text, anchor="center"):
-    tid = cv.cv.create_text(u, v, text=text, fill="#075985", font=T.font(8, "bold"), justify="center", anchor=anchor)
+    tid = cv.cv.create_text(u, v, text=text, fill="#075985", font=T.font_exact(8, "bold"), justify="center", anchor=anchor)
     bb = cv.cv.bbox(tid)
     if bb:
         bg = cv.cv.create_rectangle(bb[0] - 2, bb[1] - 1, bb[2] + 2, bb[3] + 1, fill="#f0f9ff", outline=RULER)
@@ -805,11 +805,11 @@ def props_inst(pg, host, inst):
     r = WrapRow(host, bg=T.CARD, padx=4)
     r.pack(fill="x", pady=(4, 0))
     r.add(ttk.Button(r, text="✎ 編輯區塊", style=f"{KEY}.Accent.TButton", command=lambda: edit_inst(pg, inst["id"])))
-    r.add(ttk.Button(r, text="💥 拆開", style=f"{KEY}.Small.TButton", command=lambda: explode_inst(pg, inst["id"])))
+    r.add(ttk.Button(r, text="✺ 拆開", style=f"{KEY}.Small.TButton", command=lambda: explode_inst(pg, inst["id"])))
     r.add(ttk.Button(r, text="⧉ 複製一份", style=f"{KEY}.Small.TButton", command=pg.gs.duplicate))
     r.add(ttk.Button(r, text="▣ 區塊表…", style=f"{KEY}.Small.TButton", command=lambda: open_cell_dialog(pg)))
     pg._hint(host, "「✎ 編輯區塊」：這一個拆開讓你改，改好按「✓ 存回區塊」→ 放好的每一個都跟著改。"
-                   "「💥 拆開」：只有這一個變成一般的形狀（不再跟著區塊改）。")
+                   "「✺ 拆開」：只有這一個變成一般的形狀（不再跟著區塊改）。")
 
 
 def refresh_cell_dialog(pg):
@@ -859,7 +859,7 @@ class CellDialog(tk.Toplevel):
         r.add(ttk.Button(r, text="＋ 用選的建立", style=f"{KEY}.Small.TButton", command=self.create))
         r.add(ttk.Button(r, text="⊕ 在畫布上點著放", style=f"{KEY}.Small.TButton", command=self.start_place))
         r.add(ttk.Button(r, text="✎ 改名…", style=f"{KEY}.Small.TButton", command=self.rename))
-        r.add(ttk.Button(r, text="刪除", style=f"{KEY}.Small.TButton", command=self.delete))
+        r.add(ttk.Button(r, text="刪除", style=f"{KEY}.Danger.TButton", command=self.delete))
         g = tk.Frame(body, bg=T.CARD)
         g.pack(fill="x", pady=(4, 0))
         g.columnconfigure(1, weight=1)

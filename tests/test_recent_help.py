@@ -63,6 +63,6 @@ def test_card_index_examples():
     assert title("Flake", H.card_index("Flake", "對位")) == "自動對位（各倍率一次）"   # v0.25：對位這一步先自動對位
     assert title("PPMS", H.card_index("PPMS", "R–T 與 Tc", kind="analysis")) == "選分析"
     assert H.card_index("PPMS", "完全不相干的東西") is None
-    assert H.card_for_entry(None, ("收更新", "上方工具列", "", "App", ("button", "📥 收更新"))) is None
+    assert H.card_for_entry(None, ("收更新", "上方工具列", "", "App", ("button", "⇓ 收更新"))) is None
     r = H.card_for_entry(None, ("開 PPMS 量測檔（.dat）", "PPMS", "可以讀 dat", "PPMS", ("button", "選檔案")))
     assert r and title(*r) == H.FILE_CARD

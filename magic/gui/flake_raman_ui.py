@@ -1,4 +1,4 @@
-"""Flake 頁：🗺 疊 Raman mapping。
+"""Flake 頁：⌗ 疊 Raman mapping。
 
 把 Raman 頁畫好的分布圖（峰位、應變、層數…）放到設計圖上，和已對位的 OM 照片疊在一起：
 拖曳移動、旋轉 / 比例 / 上下翻轉，或「兩點對齊」（分布圖上一個特徵 → 照片上同一個特徵，點兩組）。
@@ -64,7 +64,7 @@ def draw_overlay(page, cv):
         return
     fp = footprint(rec)
     cv.poly([tuple(q) for q in fp], outline="#7c3aed", width=2, dash=(6, 3))
-    cv.text(fp[3][0], fp[3][1], f"🗺 {rec['label']}", "#5b21b6", 9, anchor="sw")
+    cv.text(fp[3][0], fp[3][1], f"⌗ {rec['label']}", "#5b21b6", 9, anchor="sw")
     pend = getattr(page, "_map_pairs", None) or []
     for k, (m, d) in enumerate(pend):
         q = to_design(rec, [m])[0]
@@ -108,7 +108,7 @@ def add_from_raman(page):
     page._map_cur = rec["id"]
     page._sync_photos()
     page.changed()
-    page.app.status(f"已放上「{rec['label']}」的 {rec['qty']}：拖曳移動，或用「📍 兩點對齊」對準照片", "ok")
+    page.app.status(f"已放上「{rec['label']}」的 {rec['qty']}：拖曳移動，或用「⊙ 兩點對齊」對準照片", "ok")
     return rec
 
 
@@ -284,7 +284,7 @@ class RamanOverlayDialog(tk.Toplevel):
         r4.pack(fill="x", pady=(8, 0))
         r4.add(ttk.Button(r4, text="✥ 拖曳移動", style=f"{KEY}.Ghost.TButton", command=lambda: self.mode("mapmove")),
                padx=0)
-        r4.add(ttk.Button(r4, text="📍 兩點對齊", style=f"{KEY}.Ghost.TButton", command=lambda: self.mode("mapalign")))
+        r4.add(ttk.Button(r4, text="⊙ 兩點對齊", style=f"{KEY}.Ghost.TButton", command=lambda: self.mode("mapalign")))
         r4.add(ttk.Button(r4, text="◩ 選的 flake → Raman 區域", style=f"{KEY}.Accent.TButton", command=self.roi))
         fit_label(tk.Label(b, text="兩點對齊：先點分布圖上一個認得出來的地方（flake 的角、邊），再點照片上同一個地方；"
                                    "點兩組就會自動轉正、對比例。Raman 的 y 方向和照片相反時勾「上下翻轉」。",

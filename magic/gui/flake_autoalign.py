@@ -1,4 +1,4 @@
-"""Flake 第 2 步：🧲 自動對位（這張 / 全部倍率）、🎯 用所有 marker 精修、下一個可能 ▸、點照片時自動帶入座標。
+"""Flake 第 2 步：⊛ 自動對位（這張 / 全部倍率）、◎ 用所有 marker 精修、下一個可能 ▸、點照片時自動帶入座標。
 
 計算在背景執行緒（app.submit）：讀照片（縮到最長邊 MAX_SIDE）、比對設計圖 / 照片之間配準、marker 精修；
 結果回到主執行緒（app.post）才改設計檔、畫面。演算法在 layout/autoalign.py。
@@ -88,7 +88,7 @@ class AutoAligner:
         if self.busy:
             return False
         self.busy = True
-        pg.auto_status("🧲 自動對位中…（找照片裡的 marker、和設計圖比對形狀）", "busy")
+        pg.auto_status("⊛ 自動對位中…（找照片裡的 marker、和設計圖比對形狀）", "busy")
         path, pid = ph["path"], ph["id"]
         app = self.app
 
@@ -159,7 +159,7 @@ class AutoAligner:
         pg = self.page
         ph = pg.photo()
         if ph is None or ph["id"] != self.cand_photo or len(self.cands) < 2:
-            self.app.status("沒有其他可能了（先按 🧲 自動對位這張）", "warn")
+            self.app.status("沒有其他可能了（先按 ⊛ 自動對位這張）", "warn")
             return None
         self.cand_i = (self.cand_i + 1) % len(self.cands)
         size = tuple(ph.get("size") or (0, 0))
@@ -229,13 +229,13 @@ class AutoAligner:
         if self.busy:
             return False
         self.busy = True
-        pg.auto_status(f"🧲 全部照片對位中…（{len(photos)} 張：先找看得到 pad / marker 的那張，其他倍率一張接一張接上）", "busy")
+        pg.auto_status(f"⊛ 全部照片對位中…（{len(photos)} 張：先找看得到 pad / marker 的那張，其他倍率一張接一張接上）", "busy")
         app = self.app
         jobs = [(p["id"], p["path"], p["name"], P_aff(p)) for p in photos]
         hints = {p["id"]: self.scale_hints(tuple(p.get("size") or (0, 0))) for p in photos}
 
         def prog(k, n):
-            app.post(("call", lambda: pg.auto_status(f"🧲 全部照片對位中…（{k} / {n} 張）", "busy")))
+            app.post(("call", lambda: pg.auto_status(f"⊛ 全部照片對位中…（{k} / {n} 張）", "busy")))
 
         def work():
             try:
@@ -334,7 +334,7 @@ class AutoAligner:
         if des is None or self.busy:
             return False
         self.busy = True
-        pg.auto_status("🎯 精修中…（照片裡每個完整的 marker 都拿來擬合）", "busy")
+        pg.auto_status("◎ 精修中…（照片裡每個完整的 marker 都拿來擬合）", "busy")
         path, pid, aff0 = ph["path"], ph["id"], Affine(ph["affine"])
         app = self.app
 

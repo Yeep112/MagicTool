@@ -49,7 +49,7 @@ class MarkerErrors:
     # ------------------------------------------------------------------ 面板
     def build(self, f):
         pg = self.page
-        pg._sec(f, "📍 每個 marker 的誤差（箭頭放大）")
+        pg._sec(f, "⊙ 每個 marker 的誤差（箭頭放大）")
         r = WrapRow(f, bg=T.CARD, padx=4)
         r.pack(fill="x")
         self.show_chk = r.add(ttk.Checkbutton(r, text="畫誤差箭頭", variable=self.var, style=f"{KEY}.TCheckbutton",
@@ -86,7 +86,7 @@ class MarkerErrors:
         self.restore_btn = pr.add(ttk.Button(pr, text="↺ 加回來", style=f"{KEY}.Small.TButton", command=self.restore))
         r3 = WrapRow(f, bg=T.CARD, padx=4)
         r3.pack(fill="x", pady=(4, 0))
-        self.out_btn = r3.add(ttk.Button(r3, text="🧹 找離群的", style=f"{KEY}.Small.TButton", command=self.find_outliers))
+        self.out_btn = r3.add(ttk.Button(r3, text="⌧ 找離群的", style=f"{KEY}.Small.TButton", command=self.find_outliers))
         r3.add(tk.Label(r3, text="誤差 >", bg=T.CARD, fg=T.TEXT, font=T.font(9)))
         self.k_cb = r3.add(ttk.Combobox(r3, textvariable=self.k_var, values=KS, state="readonly", width=5))
         self.k_cb.bind("<<ComboboxSelected>>", lambda e: self._k_changed())
@@ -95,7 +95,7 @@ class MarkerErrors:
         r2 = WrapRow(f, bg=T.CARD, padx=4)
         r2.pack(fill="x", pady=(4, 0))
         self.toggle_btn = r2.add(ttk.Button(r2, text="排除 / 加回", style=f"{KEY}.Small.TButton", command=self.toggle))
-        self.look_btn = r2.add(ttk.Button(r2, text="🔍 看這個 marker", style=f"{KEY}.Small.TButton", command=self.look))
+        self.look_btn = r2.add(ttk.Button(r2, text="⌕ 看這個 marker", style=f"{KEY}.Small.TButton", command=self.look))
         self.all_btn = r2.add(ttk.Button(r2, text="↺ 全部加回", style=f"{KEY}.Small.TButton", command=self.all_on))
         self.sum_lab = fit_label(tk.Label(f, text="", bg=T.CARD, fg=T.TEXT, font=T.font(9), anchor="w", justify="left",
                                           wraplength=T.px(250)), 14)
@@ -176,7 +176,7 @@ class MarkerErrors:
             elif (cur.get("auto") or {}).get("ref"):
                 txt = "這張沒有完整的 marker（從別張照片接過來的），沒有誤差箭頭"
             else:
-                txt = "按「🧲 自動對位」或「🎯 用所有 marker 精修」後，這裡會列出每個 marker 的誤差"
+                txt = "按「⊛ 自動對位」或「◎ 用所有 marker 精修」後，這裡會列出每個 marker 的誤差"
             self.sum_lab.configure(text=txt, fg=T.MUTED)
             for b in (self.toggle_btn, self.look_btn, self.all_btn, self.out_btn):
                 b.state(["disabled"])
@@ -280,11 +280,11 @@ class MarkerErrors:
                 cv.text(c[0], c[1], f"  #{i + 1}  {e:.3f} µm", "#7c2d12", 9, anchor="w")
             elif not many or p.get("auto_off"):
                 cv.cv.create_text(u0 + 6, v0 - 6, text=f"{i + 1}" + ("？" if p.get("auto_off") else ""),
-                                  fill="#6b7280" if p.get("auto_off") else col, anchor="sw", font=T.font(8, "bold"),
+                                  fill="#6b7280" if p.get("auto_off") else col, anchor="sw", font=T.font_exact(8, "bold"),
                                   tags=("mkerr",))
         n_on = fit["n"]
         txt = f"marker 誤差箭頭 ×{g:g}（綠 < 1 px、橘 1–3、紅 > 3）　用 {n_on} / {len(pairs)} 個、RMS {fit['rms']:.3g} µm"
-        tid = cv.cv.create_text(14, 18, text=txt, anchor="w", fill="#111827", font=T.font(9, "bold"), tags=("mkerr",))
+        tid = cv.cv.create_text(14, 18, text=txt, anchor="w", fill="#111827", font=T.font_exact(9, "bold"), tags=("mkerr",))
         bb = cv.cv.bbox(tid)
         if bb:
             rid = cv.cv.create_rectangle(bb[0] - 6, bb[1] - 3, bb[2] + 6, bb[3] + 3, fill="#ffffff", outline="#e5e7eb",

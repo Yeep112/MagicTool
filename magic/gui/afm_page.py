@@ -1,4 +1,4 @@
-"""📐 AFM 頁（v0.10）：直接讀 Park TIFF / .gwy → 校正（每一步都可以手動調）→ line profile、台階、厚度直方圖、粗糙度
+"""∠ AFM 頁（v0.10）：直接讀 Park TIFF / .gwy → 校正（每一步都可以手動調）→ line profile、台階、厚度直方圖、粗糙度
 → 寫入樣品、送到蝕刻精靈、匯出 PNG / CSV；需要時「在 Gwyddion 開啟」。
 
 三欄：左 = 檔案，中 = 處理與量測，右 = 影像與 profile。
@@ -172,7 +172,7 @@ class AfmPage:
         fr.add(FH.attach(ttk.Button(fr, text="選檔案", style=f"{KEY}.Small.TButton", command=self.pick_files), "afm"))
         from .recent import RecentButton                      # 最近開過的資料夾：點一下就開
         self.recent_btn = fr.add(RecentButton(fr, app, "AFM", self.set_folder, style=f"{KEY}.Small.TButton"),
-                                 compact="🕘")
+                                 compact="◷")
         fr.add(ttk.Button(fr, text="↻", width=3, style=f"{KEY}.Small.TButton", command=lambda: self.set_folder(self.folder)))
         self.folder_lab = fit_label(tk.Label(self.left, text="（還沒有選資料夾）", bg=T.CHIP, fg=T.MUTED, font=T.font(9),
                                              anchor="w", justify="left", padx=8, pady=4), 18)
@@ -283,7 +283,7 @@ class AfmPage:
         self.log_lab.bind("<Button-1>", lambda e: self.toggle_calib(True))
         self.log_lab._tip_text = "校正的摘要；點一下展開，改校正方式"
         self.toggle_calib(bool(self.st.get("calib_open", False)), save=False)
-        row3, _ = section_title(b, "量測", "📏", a["main"])
+        row3, _ = section_title(b, "量測", "⟷", a["main"])
         row3.pack(fill="x", pady=(12, 0))
         self.meas_var = tk.StringVar(value=self.st.get("meas", "line")
                                      if self.st.get("meas") in ("line", "boxes", "rect", "map", "rough") else "line")
@@ -383,7 +383,7 @@ class AfmPage:
                        "拖框的中間可以移動、拖邊或角可以改大小；點一下選取，右鍵或 Delete 刪掉。")
         ab = WrapRow(bf, bg=T.CARD, padx=4)
         ab.pack(fill="x", pady=(0, 2))
-        ab.add(ttk.Button(ab, text="🪄 自動框…", style=f"{KEY}.Accent.TButton", command=self.suggest_boxes))
+        ab.add(ttk.Button(ab, text="✧ 自動框…", style=f"{KEY}.Accent.TButton", command=self.suggest_boxes))
         br = WrapRow(bf, bg=T.CARD, padx=4)
         br.pack(fill="x")
         br.add(tk.Label(br, text="下一個框：", bg=T.CARD, font=T.font(9)))
@@ -394,7 +394,7 @@ class AfmPage:
                                                        style=f"{KEY}.TRadiobutton"))
         br2 = WrapRow(bf, bg=T.CARD, padx=4)
         br2.pack(fill="x", pady=(2, 0))
-        br2.add(ttk.Button(br2, text="刪掉選取的", style=f"{KEY}.Small.TButton", command=self.delete_box))
+        br2.add(ttk.Button(br2, text="刪掉選取的", style=f"{KEY}.Danger.TButton", command=self.delete_box))
         br2.add(ttk.Button(br2, text="選取的：基板 ↔ flake", style=f"{KEY}.Small.TButton", command=self.toggle_box))
         br2.add(ttk.Button(br2, text="刪最後一個", style=f"{KEY}.Small.TButton", command=self.undo_box))
         br2.add(ttk.Button(br2, text="全部清除", style=f"{KEY}.Small.TButton", command=self.clear_boxes))
@@ -517,15 +517,15 @@ class AfmPage:
         ob.pack(fill="x", pady=(6, 0))
         ob.add(ttk.Button(ob, text="✍ 寫入樣品…", style=f"{KEY}.Accent.TButton", command=self.write_sample))
         self.send_btn = ob.add(ttk.Button(ob, text="→ 蝕刻精靈…", style=f"{KEY}.Ghost.TButton", command=self.send_etching))
-        self.png_btn = ob.add(ttk.Button(ob, text="🖼 匯出 PNG", style=f"{KEY}.Small.TButton", command=self.export_png),
-                              compact="🖼")
-        ob.add(ttk.Button(ob, text="📰 論文用圖", style=f"{KEY}.Small.TButton", command=self.export_paper), compact="📰")
-        ob.add(ttk.Button(ob, text="📄 匯出 CSV", style=f"{KEY}.Small.TButton", command=self.export_csv), compact="📄")
+        self.png_btn = ob.add(ttk.Button(ob, text="▨ 匯出 PNG", style=f"{KEY}.Small.TButton", command=self.export_png),
+                              compact="▨")
+        ob.add(ttk.Button(ob, text="≣ 論文用圖", style=f"{KEY}.Small.TButton", command=self.export_paper), compact="≣")
+        ob.add(ttk.Button(ob, text="▯ 匯出 CSV", style=f"{KEY}.Small.TButton", command=self.export_csv), compact="▯")
         self.undo_btn = ob.add(ttk.Button(ob, text="↶", width=3, style=f"{KEY}.Small.TButton", command=self.undo))
         self.undo_btn._tip_text = "復原上一次的線、框、範圍（Ctrl+Z；Ctrl+Y 重做）"
         # ---- v0.17：色盤、PSD / 自相關、3D、整批（放在可以捲動的中間欄：左欄在小視窗放不下）
         from .afm_tools import CMAPS
-        row5, _ = section_title(b, "顯示與其他工具", "🎨", a["main"])
+        row5, _ = section_title(b, "顯示與其他工具", "◐", a["main"])
         row5.pack(fill="x", pady=(12, 0))
         tb = WrapRow(b, bg=T.CARD, padx=4)
         tb.pack(fill="x", pady=(4, 0))
@@ -544,12 +544,12 @@ class AfmPage:
         rc._tip_text = ("打開 = 影像換成原始檔（還沒整平、逐行校正）；關掉 = 處理後。切換著看就能對比；"
                         "量測一律用處理後的資料。存圖時可以選存處理後、原始或左右並排的對比")
         tb.add(rc)
-        tb.add(ttk.Button(tb, text="📈 PSD / 自相關", style=f"{KEY}.Small.TButton", command=self.open_psd))
-        tb.add(ttk.Button(tb, text="🧊 3D 高度", style=f"{KEY}.Small.TButton", command=self.open_3d))
-        tb.add(ttk.Button(tb, text="📚 整批粗糙度", style=f"{KEY}.Small.TButton", command=self.run_batch))
-        tb.add(ttk.Button(tb, text="📋 處理紀錄…", style=f"{KEY}.Small.TButton", command=self.open_recipe))
+        tb.add(ttk.Button(tb, text="↗ PSD / 自相關", style=f"{KEY}.Small.TButton", command=self.open_psd))
+        tb.add(ttk.Button(tb, text="◈ 3D 高度", style=f"{KEY}.Small.TButton", command=self.open_3d))
+        tb.add(ttk.Button(tb, text="▥ 整批粗糙度", style=f"{KEY}.Small.TButton", command=self.run_batch))
+        tb.add(ttk.Button(tb, text="☰ 處理紀錄…", style=f"{KEY}.Small.TButton", command=self.open_recipe))
         # ---- 量測紀錄
-        row4, _ = section_title(b, "量測紀錄", "🗂", a["main"])
+        row4, _ = section_title(b, "量測紀錄", "▦", a["main"])
         row4.pack(fill="x", pady=(12, 0))
         self._hint(b, "「存這次量測」把檔案、方法、線或框的位置、校正參數和結果存起來；選一筆按「還原」（或連點兩下）"
                       "就回到當時的線和框，可以比較。寫入樣品時也會自動存一筆。")
@@ -562,9 +562,9 @@ class AfmPage:
         en.bind("<Return>", lambda ev: self.save_record())
         hb = WrapRow(b, bg=T.CARD, padx=4)
         hb.pack(fill="x", pady=(4, 0))
-        hb.add(ttk.Button(hb, text="💾 存這次量測", style=f"{KEY}.Accent.TButton", command=self.save_record))
+        hb.add(ttk.Button(hb, text="⇩ 存這次量測", style=f"{KEY}.Accent.TButton", command=self.save_record))
         hb.add(ttk.Button(hb, text="↺ 還原", style=f"{KEY}.Small.TButton", command=self.restore_record))
-        hb.add(ttk.Button(hb, text="🗑 刪除", style=f"{KEY}.Small.TButton", command=self.delete_record))
+        hb.add(ttk.Button(hb, text="⌫ 刪除", style=f"{KEY}.Danger.TButton", command=self.delete_record))
         hf = tk.Frame(b, bg=T.CARD)
         hf.pack(fill="x", pady=(4, 0))
         self.htree = ttk.Treeview(hf, columns=("time", "file", "how", "value", "note"), show="headings",
@@ -1316,7 +1316,7 @@ class AfmPage:
         unit = self.img.unit
         n_sub = sum(1 for b in r["boxes"] if b[0] == "sub")
         n_top = sum(1 for b in r["boxes"] if b[0] == "top")
-        txt = [f"🪄 自動判讀：flake 框 {n_top} 個（紅色虛線，從 flake 的邊內縮 {r['inset']} pixel）、"
+        txt = [f"✧ 自動判讀：flake 框 {n_top} 個（紅色虛線，從 flake 的邊內縮 {r['inset']} pixel）、"
                f"基板框 {n_sub} 個（藍色虛線，離遮罩 {r['gap']} pixel，框寬 {r['width']} pixel）"]
         if r["n_others"]:
             txt.append(f"避開了 {r['n_others']} 片別的東西（橘色線）")

@@ -152,7 +152,7 @@ class AvoidPanel:
         self.mat_cb = mr.add(ttk.Combobox(mr, textvariable=self.mat_var, values=self.materials(), width=10))
         self.mat_cb.bind("<<ComboboxSelected>>", lambda e: self._mat_changed())
         self.mat_cb.bind("<Return>", lambda e: self._mat_changed())
-        self.thick_btn = mr.add(ttk.Button(mr, text="🎨 估外面的厚度", style=f"{KEY}.Small.TButton",
+        self.thick_btn = mr.add(ttk.Button(mr, text="◐ 估外面的厚度", style=f"{KEY}.Small.TButton",
                                            command=self.measure_all))
         self.sum_lab = fit_label(tk.Label(f, text="", bg=T.CARD, fg=T.TEXT, font=T.font(9), anchor="w", justify="left",
                                           wraplength=T.px(250)), 14)
@@ -161,7 +161,7 @@ class AvoidPanel:
         r.pack(fill="x", pady=(2, 0))
         self.show_chk = r.add(ttk.Checkbutton(r, text="畫布上也畫不用避開的", variable=self.show_var,
                                               style=f"{KEY}.TCheckbutton", command=self._show_changed))
-        self.del_btn = r.add(ttk.Button(r, text="🗑 刪掉不用避開的", style=f"{KEY}.Small.TButton", command=self.delete_ignored))
+        self.del_btn = r.add(ttk.Button(r, text="⌫ 刪掉不用避開的", style=f"{KEY}.Danger.TButton", command=self.delete_ignored))
         pg._hint(f, "距離 = 到目標 flake 的邊。紅 = 必須避開（建議路線保持安全距離）、橘 = 盡量避開（盡量不壓到）、"
                     "灰點線 = 不用避開（太小或太遠，路線不管它，走得比較直）。選一片可以在右邊手動改。")
         self.refresh()
@@ -200,7 +200,7 @@ class AvoidPanel:
         grades, count = self.grades()
         n = sum(count.values())
         if not n:
-            lab.configure(text="還沒有外面的 flake（按上面的「🔍 全部照片一起找」）", fg=T.MUTED)
+            lab.configure(text="還沒有外面的 flake（按上面的「⌕ 全部照片一起找」）", fg=T.MUTED)
             self.del_btn.state(["disabled"])
             return
         tgt = self.page.target_flake()
@@ -240,7 +240,7 @@ class AvoidPanel:
         if m and m != self.page.st.get("thin_material"):
             self.page.st["thin_material"] = m
             self.page.app.save_state_soon()
-            self.page.app.status(f"估厚度改用「{m}」的校正；按「🎨 估外面的厚度」重新估", "ok")
+            self.page.app.status(f"估厚度改用「{m}」的校正；按「◐ 估外面的厚度」重新估", "ok")
 
     def measure_all(self, on_done=None):
         """每一片外面的 flake：用看得到它、倍率最高的那張照片量 OM 對比，有校正點就估厚度（背景做）。"""

@@ -70,7 +70,7 @@ class Page:
 
         # ---- 中：資料 + 參數
         self.mid = tk.Frame(app.mid_host, bg=T.CARD)
-        vp = Paned(self.mid, orient="vertical", bg=T.CARD)
+        vp = Paned(self.mid, orient="vertical", bg=T.CARD, name=f"{key}.mid")
         vp.pack(fill="both", expand=True)
         self.vpaned = vp
         top = tk.Frame(vp, bg=T.CARD)
@@ -113,15 +113,15 @@ class Page:
                                                      command=self.reproduce), "result_json"),
                                 compact=None if key in NO_COMPACT else "↻")
         if key in ("PPMS", "SQUID"):
-            bf.add(ttk.Button(bf, text="📌 寫到樣品", style=f"{key}.Ghost.TButton", command=self.write_to_sample),
-                   compact="📌")
+            bf.add(ttk.Button(bf, text="⊤ 寫到樣品", style=f"{key}.Ghost.TButton", command=self.write_to_sample),
+                   compact="⊤")
         if self.inst.source == "files":
-            bt = self.batch_btn = bf.add(ttk.Button(bf, text="📚 整批…", style=f"{key}.Ghost.TButton",
-                                                    command=self.open_batch), compact="📚")
+            bt = self.batch_btn = bf.add(ttk.Button(bf, text="▥ 整批…", style=f"{key}.Ghost.TButton",
+                                                    command=self.open_batch), compact="▥")
             bt._tip_text = "同一個分析＋參數套到資料夾裡每個檔案，結果接成一張摘要表（每個檔案一列）"
         self.live_var = tk.BooleanVar(value=bool(self.st.get("live", False)))
         if key in ("PPMS", "SQUID"):
-            self.live_chk = bf.add(ttk.Checkbutton(bf, text="📡 即時更新", variable=self.live_var,
+            self.live_chk = bf.add(ttk.Checkbutton(bf, text="≈ 即時更新", variable=self.live_var,
                                                    style=f"{key}.TCheckbutton", command=self.toggle_live), side="right")
         self.auto_var = tk.BooleanVar(value=self.st.get("auto", True))
         bf.add(ttk.Checkbutton(bf, text="自動重畫", variable=self.auto_var, style=f"{key}.TCheckbutton",
@@ -131,11 +131,11 @@ class Page:
             tf.pack(side="bottom", fill="x", pady=(6, 0))
             tf.add(ttk.Button(tf, text="✎ 編修光譜（橡皮擦 / 手動背景）", style=f"{key}.Ghost.TButton",
                               command=self.open_raman_editor))
-            tf.add(ttk.Button(tf, text="🏷 峰標註", style=f"{key}.Ghost.TButton", command=self.open_peak_labels))
-            tf.add(ttk.Button(tf, text="📚 材料資料庫", style=f"{key}.Ghost.TButton", command=self.open_material_db),
-                   compact="📚")
-            tf.add(ttk.Button(tf, text="📏 厚度校正", style=f"{key}.Ghost.TButton", command=self.open_thickness_cal),
-                   compact="📏")
+            tf.add(ttk.Button(tf, text="＃ 峰標註", style=f"{key}.Ghost.TButton", command=self.open_peak_labels))
+            tf.add(ttk.Button(tf, text="▥ 材料資料庫", style=f"{key}.Ghost.TButton", command=self.open_material_db),
+                   compact="▥")
+            tf.add(ttk.Button(tf, text="⟷ 厚度校正", style=f"{key}.Ghost.TButton", command=self.open_thickness_cal),
+                   compact="⟷")
         self.p_scroll = ScrollFrame(bottom)
         self.p_scroll.pack(fill="both", expand=True)
         self.p_host = self.p_scroll.body
@@ -160,7 +160,7 @@ class Page:
         tools.title_hidden = lambda: bool(self._ov().get("hide_title"))
         self.right.raw_cb = self.toggle_raw
         self.right.title_cb = self.toggle_title
-        self.right.toolbar.save_cb = self.save_figure          # 工具列的 💾 也走同一個存圖（可以選哪一張）
+        self.right.toolbar.save_cb = self.save_figure          # 工具列的 ⇩ 也走同一個存圖（可以選哪一張）
         tools.title_ctx = self.title_context
         self.right.title_api = self
         self.post_draw = []                   # 畫完、套樣式之前的額外步驟（例如 Raman 的峰標註）
@@ -249,7 +249,7 @@ class Page:
                 pid = key.split(":")[1]
                 d = next((x for x in self.peak_label_defs() if x["id"] == pid), None)
                 if d is not None:
-                    m.add_command(label=f"🗑 刪除峰標註「{d['text']}」", command=lambda: self.peak_delete(pid))
+                    m.add_command(label=f"⌫ 刪除峰標註「{d['text']}」", command=lambda: self.peak_delete(pid))
                     m.add_command(label=f"✎ 改「{d['text']}」的文字…", command=lambda: self.peak_rename(pid))
             ax = event.inaxes
             if ax is not None and event.xdata is not None and L.is_raman_axes(ax):
@@ -266,10 +266,10 @@ class Page:
                             n += 1
                 if n:
                     m.add_cascade(label="＋ 加常見的峰", menu=sub)
-            m.add_command(label="🏷 峰標註（全部）…", command=self.open_peak_labels)
+            m.add_command(label="＃ 峰標註（全部）…", command=self.open_peak_labels)
         if self.last is not None:
             hidden = bool(self._ov().get("hide_title"))
-            m.add_command(label="🏷 顯示標題" if hidden else "🏷 隱藏標題", command=self.toggle_title)
+            m.add_command(label="＃ 顯示標題" if hidden else "＃ 隱藏標題", command=self.toggle_title)
         if m.index("end") is not None:
             m.add_separator()
         m.add_command(label="↶ 復原（Ctrl+Z）", command=self.undo)
@@ -284,7 +284,7 @@ class Page:
         return m
 
     def _sync_fig_buttons(self, a=None):
-        """圖上面的「▴ 收起原始圖」「🏷 隱藏標題」：這個分析有原始圖才出現；圖上有標題（或藏起來了）才出現。"""
+        """圖上面的「▴ 收起原始圖」「＃ 隱藏標題」：這個分析有原始圖才出現；圖上有標題（或藏起來了）才出現。"""
         from ..core import rawview as RV
         a = a or self.current
         raw = None
@@ -312,7 +312,7 @@ class Page:
         return bool(pv.get())
 
     def toggle_title(self):
-        """🏷 隱藏標題 / 顯示標題（這個分析的圖；存圖也照這個），可以 Ctrl+Z。"""
+        """＃ 隱藏標題 / 顯示標題（這個分析的圖；存圖也照這個），可以 Ctrl+Z。"""
         ov = self._ov()
         if ov.get("hide_title"):
             ov.pop("hide_title", None)
@@ -996,7 +996,7 @@ class Page:
         return dict(texts or last["params"])
 
     def method_text(self):
-        """這次分析的方法敘述（📋 複製方法）。"""
+        """這次分析的方法敘述（☰ 複製方法）。"""
         if self.last is None:
             return ""
         from .. import __version__
@@ -1294,7 +1294,7 @@ class Page:
         except OSError as e:
             self.app.status(f"存不了處理流程：{e}", "error")
             return None
-        self.app.status(f"已存處理流程：{path}（同學按「📂 讀流程…」或「★ 範本 → 讀流程檔」就是同樣的步驟和參數）",
+        self.app.status(f"已存處理流程：{path}（同學按「⇱ 讀流程…」或「★ 範本 → 讀流程檔」就是同樣的步驟和參數）",
                         "ok", open_path=path)
         return path
 
@@ -1370,8 +1370,8 @@ class Page:
             m.add_separator()
             m.add_cascade(label="刪除範本", menu=dm)
         m.add_separator()
-        m.add_command(label="💾 存成流程檔（分享給同學）…", command=self.save_flow)
-        m.add_command(label="📂 讀流程檔（同學給的 / result.json）…", command=self.load_flow)
+        m.add_command(label="⇩ 存成流程檔（分享給同學）…", command=self.save_flow)
+        m.add_command(label="⇱ 讀流程檔（同學給的 / result.json）…", command=self.load_flow)
         return m
 
     # ================================================================== 整批
@@ -1418,9 +1418,9 @@ class Page:
         self._live_sig = None
         if on:
             self._live_schedule(300)
-            self.app.status(f"📡 即時更新：選的檔案有新的資料就自動重畫（每 {LIVE_MS // 1000} 秒看一次）", "ok")
+            self.app.status(f"≈ 即時更新：選的檔案有新的資料就自動重畫（每 {LIVE_MS // 1000} 秒看一次）", "ok")
         else:
-            self.app.status("📡 即時更新已關閉", "ok")
+            self.app.status("≈ 即時更新已關閉", "ok")
 
     def _live_schedule(self, ms=LIVE_MS):
         if self._live_job is None and not self.app.dead:
@@ -1458,5 +1458,5 @@ class Page:
             self._live_sig = old                    # 現在正在畫（或不在這一頁）：下一次再看，不要漏掉最後一段
             return []
         self.schedule_plot(0)
-        self.app.status(f"📡 {'、'.join(grown[:2])}{' 等' if len(grown) > 2 else ''} 有新的資料，已重畫", "ok")
+        self.app.status(f"≈ {'、'.join(grown[:2])}{' 等' if len(grown) > 2 else ''} 有新的資料，已重畫", "ok")
         return grown

@@ -329,7 +329,7 @@ class WrapRow(tk.Frame):
             tk.Frame.configure(self, width=want[0], height=want[1])
 
     def add(self, w, side="left", expand=False, padx=None, compact=None):
-        """compact = 很窄時改顯示的短字（通常是圖示，例如 "🗑"）；滑鼠停上去會顯示完整文字。"""
+        """compact = 很窄時改顯示的短字（通常是圖示，例如 "⌫"）；滑鼠停上去會顯示完整文字。"""
         self._items.append((w, side, expand, self.padx if padx is None else padx))
         if compact:
             full = str(w.cget("text"))
@@ -697,7 +697,7 @@ class Segmented(tk.Frame):
         self.active = 0
         self._bg = bg
         self._fg_off = T.HEADER_MUTED if bg == T.HEADER_2 else T.MUTED
-        self._sub_off = "#6f80a8" if bg == T.HEADER_2 else T.FAINT
+        self._sub_off = T.HEADER_SUB if bg == T.HEADER_2 else T.FAINT
         for i, (key, title, sub) in enumerate(options):
             b = tk.Frame(self, bg=bg, cursor="hand2", padx=12, pady=5)
             t = tk.Label(b, text=title, bg=bg, fg=self._fg_off, font=T.font(11, "bold"), cursor="hand2")
@@ -709,7 +709,7 @@ class Segmented(tk.Frame):
             for w in (b, t, s):
                 w.bind("<Button-1>", lambda e, i=i: self.select(i))
             self.buttons.append((key, b, t, s))
-        self.paint()
+        self._setup_motion()
 
     def index(self, key):
         return next((i for i, b in enumerate(self.buttons) if b[0] == key), 0)
@@ -725,18 +725,115 @@ class Segmented(tk.Frame):
             self.command(self.buttons[i][0])
 
     def paint(self):
+        under = getattr(self, "_under", False)
+        from . import motion
+        for _k, b_, _t, _s in self.buttons:                 # 正在淡入淡出的：先停，不然會蓋掉選到的顏色
+            motion._cancel(b_, "_hov_job")
         for i, (key, b, t, s) in enumerate(self.buttons):
             if i == self.active:
                 a = T.accent(key)
-                for w in (b, t, s):
-                    w.configure(bg=a["main"])
-                t.configure(fg=a.get("on", "#ffffff"))
-                s.configure(fg=T.mix_color(a.get("on", "#ffffff"), a["main"], 0.25))
+                if under:                                   # v0.40 外觀 A / C：底色不變，字用主色，下面一條線
+                    for w in (b, t, s):
+                        w.configure(bg=self._bg)
+                    t.configure(fg=a["text"] if T.DARK else a["main"])
+                    s.configure(fg=self._fg_off)
+                else:
+                    for w in (b, t, s):
+                        w.configure(bg=a["main"])
+                    t.configure(fg=a.get("on", "#ffffff"))
+                    s.configure(fg=T.mix_color(a.get("on", "#ffffff"), a["main"], 0.25))
             else:
                 for w in (b, t, s):
                     w.configure(bg=self._bg)
                 t.configure(fg=self._fg_off)
                 s.configure(fg=self._sub_off)
+        if under:
+            self._move_bar(animate=getattr(self, "_bar_ready", False))
+
+    # ---- v0.40：滑過淡入、底線滑過去
+    def _hover(self, i, on):
+        from . import motion
+        if i == self.active and not getattr(self, "_under", False):
+            return
+        key, b, t, s = self.buttons[i]
+        hov = T.HEADER_HOVER if self._bg == T.HEADER_2 else T.HOVER
+        c0, c1 = (self._bg, hov) if on else (hov, self._bg)
+        motion.fade([b, t, s], "bg", c0, c1, attr="_hov_job")
+
+    def _bar_target(self):
+        if not self.buttons:
+            return None
+        key, b, t, s = self.buttons[self.active]
+        try:
+            x = b.winfo_x() + int(b.cget("padx")) // 2
+            w = max(4, b.winfo_width() - int(b.cget("padx")))
+            y = b.winfo_y() + b.winfo_height() - 3
+        except (tk.TclError, ValueError):
+            return None
+        return x, y, w, T.accent(key)
+
+    def _move_bar(self, animate=True):
+        tg = self._bar_target()
+        if tg is None or tg[2] <= 4:
+            return
+        x1, y, w1, a = tg
+        bar = self._bar
+        bar.configure(bg=a["text"] if T.DARK else a["main"])
+        from . import motion
+        cur = getattr(self, "_bar_xw", None)
+        if not animate or cur is None or not motion.ENABLED:
+            bar.place(in_=self, x=x1, y=y, width=w1, height=3)
+            self._bar_xw = (x1, w1)
+            return
+        x0, w0 = cur
+        if getattr(self, "_bar_job", None) is not None:
+            try:
+                self.after_cancel(self._bar_job)
+            except tk.TclError:
+                pass
+
+        def step(k, n=4):
+            self._bar_job = None
+            f = k / n
+            f = 1 - (1 - f) ** 2                            # 先快後慢
+            xx, ww = x0 + (x1 - x0) * f, w0 + (w1 - w0) * f
+            try:
+                bar.place(in_=self, x=int(xx), y=y, width=int(ww), height=3)
+            except tk.TclError:
+                return
+            if k < n:
+                self._bar_job = self.after(motion.STEP_MS, lambda: step(k + 1))
+            else:
+                self._bar_xw = (x1, w1)
+        step(1)
+
+    def _setup_motion(self):
+        """建好按鈕之後：滑過淡入；外觀 A / C 加一條會滑動的底線。"""
+        for i, (key, b, t, s) in enumerate(self.buttons):
+            for w in (b, t, s):
+                w.bind("<Enter>", lambda e, i=i: self._hover(i, True), add="+")
+                w.bind("<Leave>", lambda e, i=i: self._leave_tab(i), add="+")
+        self._under = T.TAB_STYLE == "underline"
+        if self._under:
+            self._bar = tk.Frame(self, height=3, bg=T.accent(self.buttons[0][0])["main"] if self.buttons else T.BORDER)
+            self._bar_ready = False
+
+            def first(e=None):
+                self._move_bar(animate=False)
+                self._bar_ready = True
+            self.bind("<Configure>", lambda e: self.after_idle(first), add="+")
+        self.paint()
+
+    def _leave_tab(self, i):
+        key, b, t, s = self.buttons[i]
+        try:
+            x, y = self.winfo_pointerxy()
+            under = self.winfo_containing(x, y)
+        except (tk.TclError, KeyError):
+            under = None
+        if under in (b, t, s):                              # 只是從框移到裡面的字：還在上面
+            return
+        self._hover(i, False)
 
 
 class NavBar(Segmented):
@@ -751,7 +848,7 @@ class NavBar(Segmented):
         self.active = 0
         self._bg = bg
         self._fg_off = T.HEADER_MUTED if bg == T.HEADER_2 else T.MUTED
-        self._sub_off = "#6f80a8" if bg == T.HEADER_2 else T.FAINT
+        self._sub_off = T.HEADER_SUB if bg == T.HEADER_2 else T.FAINT
         col = 0
         for gi, (gname, options) in enumerate(groups):
             if gi:
@@ -773,7 +870,7 @@ class NavBar(Segmented):
                 self.buttons.append((key, b, t, s_))
                 col += 1
         self._compact = False
-        self.paint()
+        self._setup_motion()
 
     def compact(self, on=True):
         """窄的時候：只留標題（副標藏起來）、按鈕左右留白變小。"""
@@ -874,13 +971,58 @@ class FeatureList(tk.Frame):
             self.on_select(name)
 
 
-class Paned(tk.PanedWindow):
-    """可拖曳的分隔區塊。拖曳時只顯示一條線，放開才重新排版 → 不會卡頓。"""
+SASH_STORE = None            # v0.40：記住分隔位置（app 設成 app.state["sashes"]）
+SASH_SAVE = None             # 存檔的函式（app.save_state_soon）
 
-    def __init__(self, parent, orient="horizontal", bg=None):
+
+class Paned(tk.PanedWindow):
+    """可拖曳的分隔區塊。拖曳時只顯示一條線，放開才重新排版 → 不會卡頓。
+    v0.40：給 name 的話，拖過的位置會記住，下次開啟（或切回這一頁）還在原來的地方。"""
+
+    def __init__(self, parent, orient="horizontal", bg=None, name=None):
         super().__init__(parent, orient=orient, opaqueresize=False, sashwidth=T.px(8), sashrelief="flat",
                          bg=bg or T.BG, bd=0, showhandle=False, sashpad=0)
         self._horizontal = orient == "horizontal"
+        self._name = name
+        if name:
+            self.bind("<ButtonRelease-1>", lambda e: self.after(50, self._remember), add="+")
+            self._restored = False
+            self.bind("<Map>", lambda e: self._restore_soon(), add="+")
+
+    def _remember(self):
+        if not self._name or SASH_STORE is None:
+            return
+        try:
+            n = len(self.panes()) - 1
+            pos = [self.get_sash(i) for i in range(n)]
+        except tk.TclError:
+            return
+        if any(p is None for p in pos):
+            return
+        SASH_STORE[self._name] = pos
+        if SASH_SAVE:
+            try:
+                SASH_SAVE()
+            except Exception:                                # noqa: BLE001
+                pass
+
+    def _restore_soon(self):
+        if self._restored or not self._name or SASH_STORE is None or self._name not in SASH_STORE:
+            return
+        self._restored = True
+        self.after(250, self._restore)
+
+    def _restore(self):
+        pos = SASH_STORE.get(self._name) if SASH_STORE is not None else None
+        if not pos:
+            return
+        try:
+            total = self.winfo_width() if self._horizontal else self.winfo_height()
+            for i, p in enumerate(pos):
+                if p and 40 < int(p) < total - 40:              # 視窗變小了放不下：不要硬放
+                    self.set_sash(i, int(p))
+        except (tk.TclError, ValueError, TypeError):
+            pass
 
     def add_pane(self, child, stretch=True, size=None, minsize=120):
         kw = {"stretch": "always" if stretch else "never", "minsize": minsize}
@@ -1028,3 +1170,43 @@ class Flow(tk.Frame):
         total = y + rowh + self._pady
         if int(self.cget("height")) != total:
             self.configure(height=total)
+
+
+class EmptyHint:
+    """v0.40：表格還是空的時候，中間放一句引導和一個按鈕（例如「還沒有照片」→「＋ 開啟照片」）。有東西就自動藏起來。
+    用法：hint = EmptyHint(tree, "還沒有照片", "＋ 開啟照片", command)；每次填完表格呼叫 hint.refresh()。"""
+
+    def __init__(self, tree, text, btn_text=None, command=None, style="Neutral.Link.TButton"):
+        self.tree = tree
+        self.box = tk.Frame(tree, bg=T.CARD)
+        tk.Label(self.box, text=text, bg=T.CARD, fg=T.MUTED, font=T.font(9), justify="center").pack()
+        self.btn = None
+        if btn_text and command:
+            self.btn = ttk.Button(self.box, text=btn_text, style=style, command=command)
+            self.btn.pack(pady=(2, 0))
+        tree.bind("<Map>", lambda e: self.refresh(), add="+")
+
+    def refresh(self):
+        try:
+            if self.tree.get_children():
+                self.box.place_forget()
+            else:
+                self.box.place(in_=self.tree, relx=0.5, rely=0.62, anchor="center")
+                self.box.lift()
+        except tk.TclError:
+            pass
+
+
+PAD = 12                     # v0.40：卡片裡面的留白
+GAP = 8                      # 元件之間
+
+
+def prop_card(host, title):
+    """v0.40：右邊屬性欄的一張小卡片（細框 + 小標題），回傳放內容的框。內容不要再長一串，分成幾張卡片。"""
+    outer = tk.Frame(host, bg=T.CARD, highlightthickness=1, highlightbackground=T.BORDER, highlightcolor=T.BORDER)
+    outer.pack(fill="x", pady=(0, T.px(GAP)))
+    tk.Label(outer, text=title, bg=T.CARD, fg=T.MUTED, font=T.font(9, "bold"), anchor="w").pack(
+        fill="x", padx=T.px(PAD), pady=(T.px(8), T.px(2)))
+    inner = tk.Frame(outer, bg=T.CARD)
+    inner.pack(fill="x", padx=T.px(PAD), pady=(0, T.px(10)))
+    return inner

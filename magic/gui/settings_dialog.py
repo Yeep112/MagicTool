@@ -158,20 +158,20 @@ class SettingsDialog(tk.Toplevel):
         tk.Label(body, text="Google Sheet（團隊共用紀錄，選用）", bg=T.CARD, fg=T.FAINT, font=T.font(9, "bold")).grid(
             row=r, column=0, columnspan=3, sticky="w", pady=(14, 2))
         r += 1
-        tk.Label(body, text=("同事接上的方法：MagicTool 資料夾裡有團隊設定檔（管理者按「💾 存成團隊設定檔」產生）就會自動接上；"
-                      "或按「📥 貼上團隊設定碼」（管理者按「📋 複製」產生）。").replace(
+        tk.Label(body, text=("同事接上的方法：MagicTool 資料夾裡有團隊設定檔（管理者按「⇩ 存成團隊設定檔」產生）就會自動接上；"
+                      "或按「⇓ 貼上團隊設定碼」（管理者按「☰ 複製」產生）。").replace(
                      " ", "\u00a0"),
                  bg=T.CARD, fg=T.MUTED, font=T.font(9), justify="left", wraplength=T.px(560)).grid(
             row=r, column=0, columnspan=3, sticky="w", pady=(0, 4))
         r += 1
         row = WrapRow(body, bg=T.CARD, padx=6)
         row.grid(row=r, column=1, columnspan=2, sticky="ew", pady=4)
-        row.add(ttk.Button(row, text="📥 貼上團隊設定碼", style="Neutral.Small.TButton", command=self.paste_code), padx=0)
-        row.add(ttk.Button(row, text="📋 複製團隊設定碼", style="Neutral.Small.TButton", command=self.copy_code))
-        row.add(ttk.Button(row, text="💾 存成團隊設定檔", style="Neutral.Small.TButton", command=self.save_team_file))
-        row.add(ttk.Button(row, text="🧭 一步一步接 Apps Script", style="Neutral.Small.TButton",
+        row.add(ttk.Button(row, text="⇓ 貼上團隊設定碼", style="Neutral.Small.TButton", command=self.paste_code), padx=0)
+        row.add(ttk.Button(row, text="☰ 複製團隊設定碼", style="Neutral.Small.TButton", command=self.copy_code))
+        row.add(ttk.Button(row, text="⇩ 存成團隊設定檔", style="Neutral.Small.TButton", command=self.save_team_file))
+        row.add(ttk.Button(row, text="⊹ 一步一步接 Apps Script", style="Neutral.Small.TButton",
                            command=self.open_script_guide))
-        row.add(ttk.Button(row, text="📖 設定教學", style="Neutral.Small.TButton", command=self.open_sheet_guide))
+        row.add(ttk.Button(row, text="❏ 設定教學", style="Neutral.Small.TButton", command=self.open_sheet_guide))
         r += 1
         gv = tk.BooleanVar(value=bool(et.get("gsheet_enabled")))
         ttk.Checkbutton(body, text="新增 / 修改 / 刪除紀錄時也同步到 Google Sheet", variable=gv,
@@ -208,9 +208,9 @@ class SettingsDialog(tk.Toplevel):
         row.grid(row=r, column=1, columnspan=2, sticky="ew", pady=4)
         tok = ttk.Entry(row, textvariable=tv, width=30, show="•")
         row.add(tok, padx=0)
-        row.add(ttk.Button(row, text="👁", width=3, style="Neutral.Small.TButton",
+        row.add(ttk.Button(row, text="◉", width=3, style="Neutral.Small.TButton",
                            command=lambda: tok.configure(show="" if tok.cget("show") else "•")))
-        row.add(ttk.Button(row, text="📋 複製 Apps Script 程式碼", style="Neutral.Small.TButton",
+        row.add(ttk.Button(row, text="☰ 複製 Apps Script 程式碼", style="Neutral.Small.TButton",
                            command=self.copy_script))
         self.vars["etching.gsheet_token"] = tv
         r += 1
@@ -237,31 +237,57 @@ class SettingsDialog(tk.Toplevel):
 
     def _look_tab(self, nb):
         body = self._tab(nb, "外觀")
-        tk.Label(body, text="介面大小", bg=T.CARD, fg=T.TEXT, font=T.font(10)).grid(row=0, column=0, sticky="w", pady=4)
+        # v0.40：外觀 A / B / C
+        tk.Label(body, text="外觀", bg=T.CARD, fg=T.TEXT, font=T.font(10)).grid(row=0, column=0, sticky="w", pady=4)
+        cur_t = self.app.state.get("theme", "B")
+        tv = tk.StringVar(value=next((l for l, k in T.theme_choices() if k == cur_t), T.theme_choices()[0][0]))
+        tf = tk.Frame(body, bg=T.CARD)
+        tf.grid(row=0, column=1, sticky="w")
+        ttk.Combobox(tf, textvariable=tv, values=[l for l, _ in T.theme_choices()], state="readonly", width=20).pack(
+            side="left")
+        sw_t = tk.Frame(tf, bg=T.CARD)
+        sw_t.pack(side="left", padx=(8, 0))
+
+        def theme_swatch(*_):
+            for w in sw_t.winfo_children():
+                w.destroy()
+            k = next((k for l, k in T.theme_choices() if l == tv.get()), "B")
+            th = T.THEMES[k]
+            for c in (th["HEADER"], th["BG"], th["CARD"], th["TEXT"]):
+                tk.Frame(sw_t, bg=c, width=T.px(14), height=T.px(14), highlightthickness=1,
+                         highlightbackground=T.BORDER).pack(side="left", padx=1)
+        tv.trace_add("write", theme_swatch)
+        theme_swatch()
+        self.vars["_theme"] = tv
+        tk.Label(body, text="A 白色標頭、多留白；B 深藍標頭（預設）；C 深色（晚上看比較不刺眼，圖表、設計圖維持淺色）。"
+                            "重新開啟軟體後套用。",
+                 bg=T.CARD, fg=T.MUTED, font=T.font(9), justify="left", anchor="w", wraplength=T.px(380)).grid(
+            row=1, column=1, sticky="w")
+        tk.Label(body, text="介面大小", bg=T.CARD, fg=T.TEXT, font=T.font(10)).grid(row=2, column=0, sticky="w", pady=4)
         cur = self.app.state.get("ui_scale", "auto")
         label = next((l for l, v in T.SCALE_CHOICES if v == cur), T.SCALE_CHOICES[0][0])
         sv = tk.StringVar(value=label)
         ttk.Combobox(body, textvariable=sv, values=[l for l, _ in T.SCALE_CHOICES], state="readonly", width=20).grid(
-            row=0, column=1, sticky="w")
+            row=2, column=1, sticky="w")
         self.vars["_ui_scale"] = sv
-        tk.Label(body, text="重新開啟軟體後套用。", bg=T.CARD, fg=T.MUTED, font=T.font(9)).grid(row=1, column=1, sticky="w")
+        tk.Label(body, text="重新開啟軟體後套用。", bg=T.CARD, fg=T.MUTED, font=T.font(9)).grid(row=3, column=1, sticky="w")
         av = tk.BooleanVar(value=self.app.state.get("auto_update_check", True))
         ttk.Checkbutton(body, text="開啟時與每 30 分鐘自動檢查更新", variable=av, style="Neutral.TCheckbutton").grid(
-            row=2, column=1, sticky="w", pady=(12, 0))
+            row=4, column=1, sticky="w", pady=(12, 0))
         self.vars["_auto_update"] = av
         gv = tk.BooleanVar(value=self.app.state.get("guide_bar", True))
         gf = tk.Frame(body, bg=T.CARD)                       # 勾選框的字不會換行：說明另外放一行（小視窗才不會被切掉）
-        gf.grid(row=3, column=1, sticky="ew", pady=(8, 0))
+        gf.grid(row=5, column=1, sticky="ew", pady=(8, 0))
         ttk.Checkbutton(gf, text="顯示上方的「下一步」提示列", variable=gv, style="Neutral.TCheckbutton").pack(anchor="w")
-        tk.Label(gf, text="每一頁的流程、🔎 我想要…、▶ 帶我走一次", bg=T.CARD, fg=T.MUTED, font=T.font(8), justify="left",
+        tk.Label(gf, text="每一頁的流程、⌕ 我想要…、▶ 帶我走一次", bg=T.CARD, fg=T.MUTED, font=T.font(8), justify="left",
                  anchor="w").pack(anchor="w", fill="x", padx=(T.px(22), 0))
         self.vars["_guide_bar"] = gv
         # 多條曲線的配色（預設色盲友善）
         from ..core import plotstyle as PS
-        tk.Label(body, text="曲線配色", bg=T.CARD, fg=T.TEXT, font=T.font(10)).grid(row=4, column=0, sticky="w",
+        tk.Label(body, text="曲線配色", bg=T.CARD, fg=T.TEXT, font=T.font(10)).grid(row=6, column=0, sticky="w",
                                                                                  pady=(12, 0))
         pf = tk.Frame(body, bg=T.CARD)
-        pf.grid(row=4, column=1, sticky="w", pady=(12, 0))
+        pf.grid(row=6, column=1, sticky="w", pady=(12, 0))
         pv = tk.StringVar(value=self.app.state.get("palette") or PS.DEFAULT_PALETTE)
         self.palette_cb = ttk.Combobox(pf, textvariable=pv, values=list(PS.PALETTES), state="readonly", width=20)
         self.palette_cb.pack(side="left")
@@ -277,26 +303,26 @@ class SettingsDialog(tk.Toplevel):
         swatch()
         self.vars["_palette"] = pv
         tk.Label(body, text="好幾條曲線疊在一起時的顏色；色盲友善的配色紅綠色盲也分得出來（印成黑白也比較好認）。",
-                 bg=T.CARD, fg=T.MUTED, font=T.font(8), justify="left", anchor="w").grid(row=5, column=1, sticky="w")
+                 bg=T.CARD, fg=T.MUTED, font=T.font(8), justify="left", anchor="w").grid(row=7, column=1, sticky="w")
         tk.Label(body, text="效能", bg=T.CARD, fg=T.FAINT, font=T.font(9, "bold")).grid(
-            row=6, column=0, columnspan=2, sticky="w", pady=(16, 4))
+            row=8, column=0, columnspan=2, sticky="w", pady=(16, 4))
         from ..core import machine
         inf = machine.info()
         why = machine.is_old_pc(inf, getattr(self.app, "last_switch_ms", None))
         lv = tk.BooleanVar(value=bool(self.app.state.get("low_power")))
         ttk.Checkbutton(body, text="舊電腦模式（比較省資源；重新開啟後完全生效）", variable=lv, style="Neutral.TCheckbutton").grid(
-            row=7, column=1, sticky="w")
+            row=9, column=1, sticky="w")
         self.vars["_low_power"] = lv
         tk.Label(body, text=f"這台電腦：{machine.describe(inf)}" + ("　→ 建議開啟（" + "、".join(why) + "）" if why else ""),
                  bg=T.CARD, fg=T.WARNING if why else T.MUTED, font=T.font(9), justify="left", anchor="w").grid(
-            row=8, column=1, sticky="w")
+            row=10, column=1, sticky="w")
         tk.Label(body, text="開了以後：背景工作少開一條、Flake 定位的照片在畫面上用小一點的版本（對位還是用原尺寸）、"
                             "滑鼠移到圖上的讀值少更新幾次、照片縮圖少留一些、讀過的檔案快取上限 100 MB。",
-                 bg=T.CARD, fg=T.MUTED, font=T.font(8), justify="left", anchor="w").grid(row=9, column=1, sticky="w")
+                 bg=T.CARD, fg=T.MUTED, font=T.font(8), justify="left", anchor="w").grid(row=11, column=1, sticky="w")
         self.cache_lab = tk.Label(body, text="", bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w", justify="left")
-        self.cache_lab.grid(row=10, column=1, sticky="ew", pady=(8, 0))
+        self.cache_lab.grid(row=12, column=1, sticky="ew", pady=(8, 0))
         ttk.Button(body, text="清除快取", style="Neutral.Small.TButton", command=self.clear_cache).grid(
-            row=11, column=1, sticky="w", pady=(4, 0))
+            row=13, column=1, sticky="w", pady=(4, 0))
         self._show_cache()
 
     def _show_cache(self):
@@ -312,7 +338,7 @@ class SettingsDialog(tk.Toplevel):
         self.app.status("已清除讀過的檔案快取（下次會重讀檔案）", "ok")
 
     def _ai_tab(self, nb):
-        """🤖 AI 連線：權限（馬上生效）、操作紀錄、接上 Claude Desktop / Claude Code。"""
+        """✱ AI 連線：權限（馬上生效）、操作紀錄、接上 Claude Desktop / Claude Code。"""
         from .ai_link import build_settings_tab
         body = self._tab(nb, "AI 連線")
         if getattr(self.app, "ai", None) is not None:
@@ -330,19 +356,19 @@ class SettingsDialog(tk.Toplevel):
         row.grid(row=2, column=0, columnspan=3, sticky="w", pady=8)
         ttk.Button(row, text="檢查更新", style="Neutral.Small.TButton", command=self.app.check_update_manual).pack(side="left")
         ttk.Button(row, text="還原上一版", style="Neutral.Small.TButton", command=self.rollback).pack(side="left", padx=6)
-        rep = tk.Frame(body, bg="#fef3c7", padx=10, pady=8)
+        rep = tk.Frame(body, bg=T.WARN_BG, padx=10, pady=8)
         rep.grid(row=4, column=0, columnspan=3, sticky="ew", pady=(10, 0))
-        tk.Label(rep, text="出問題了嗎？", bg="#fef3c7", fg="#92400e", font=T.font(10, "bold")).pack(anchor="w")
+        tk.Label(rep, text="出問題了嗎？", bg=T.WARN_BG, fg=T.WARN_FG, font=T.font(10, "bold")).pack(anchor="w")
         tk.Label(rep, text="把 error.log、crash.log、卡頓紀錄和電腦環境打包成一個 zip（放在桌面），直接傳給維護軟體的人。"
-                           "不包含量測資料、蝕刻紀錄和金鑰。", bg="#fef3c7", fg="#92400e", font=T.font(9),
+                           "不包含量測資料、蝕刻紀錄和金鑰。", bg=T.WARN_BG, fg=T.WARN_FG, font=T.font(9),
                  wraplength=T.px(520), justify="left").pack(anchor="w", pady=(2, 6))
-        ttk.Button(rep, text="📦 打包錯誤紀錄", style="Neutral.Small.TButton", command=self.make_report).pack(anchor="w")
+        ttk.Button(rep, text="▢ 打包錯誤紀錄", style="Neutral.Small.TButton", command=self.make_report).pack(anchor="w")
         from .stallwatch import summary
         n, worst, top = summary(str(S.log_dir() / "stall.log"))
         tk.Label(rep, text=(f"卡頓紀錄：最近 30 天畫面停住超過 1 秒 {n} 次，最久 {worst:.1f} 秒" +
                             (f"（最常在 {top}）" if top else "") + "；打包時會一起帶上。") if n else
                  "卡頓紀錄：最近 30 天沒有畫面停住超過 1 秒的情況。",
-                 bg="#fef3c7", fg="#92400e", font=T.font(8), justify="left", anchor="w").pack(anchor="w", pady=(6, 0))
+                 bg=T.WARN_BG, fg=T.WARN_FG, font=T.font(8), justify="left", anchor="w").pack(anchor="w", pady=(6, 0))
         txt = tk.Text(body, height=16, wrap="word", font=T.font(9), bg=T.TEXT_BG, bd=0, highlightthickness=1,
                       highlightbackground=T.BORDER)
         txt.grid(row=3, column=0, columnspan=3, sticky="nsew")
@@ -378,6 +404,10 @@ class SettingsDialog(tk.Toplevel):
         new_scale = next((v for l, v in T.SCALE_CHOICES if l == label), "auto")
         restart_needed = new_scale != st.get("ui_scale", "auto")
         st["ui_scale"] = new_scale
+        new_theme = next((k for l, k in T.theme_choices() if l == self.vars["_theme"].get()), "B")
+        if new_theme != st.get("theme", "B"):
+            restart_needed = True
+        st["theme"] = new_theme
         st["auto_update_check"] = bool(self.vars["_auto_update"].get())
         low = bool(self.vars["_low_power"].get())
         if low != bool(st.get("low_power")):
@@ -396,7 +426,7 @@ class SettingsDialog(tk.Toplevel):
         self.app.save_state_soon()
         self.app.apply_settings(cfg)
         self.destroy()
-        self.app.status("設定已儲存" + ("（介面大小、舊電腦模式重新開啟後套用）" if restart_needed else ""), "ok")
+        self.app.status("設定已儲存" + ("（外觀、介面大小、舊電腦模式重新開啟後套用）" if restart_needed else ""), "ok")
 
     def test_sheet(self):
         from .sheet_setup import run_check
@@ -450,7 +480,7 @@ class SettingsDialog(tk.Toplevel):
             return None
         self.clipboard_clear()
         self.clipboard_append(code)
-        messagebox.showinfo("團隊設定碼", "已複製。請私下傳給同事（LINE、email…），他們在這裡按「📥 貼上團隊設定碼」。\n\n"
+        messagebox.showinfo("團隊設定碼", "已複製。請私下傳給同事（LINE、email…），他們在這裡按「⇓ 貼上團隊設定碼」。\n\n"
                                      "設定碼裡有通行碼，不要貼在公開的地方（GitHub、公開群組）。", parent=self)
         return code
 
@@ -480,7 +510,7 @@ class SettingsDialog(tk.Toplevel):
         self.clipboard_clear()
         self.clipboard_append(gsync.script_code())
         messagebox.showinfo("Apps Script 程式碼", "已複製。\n\n打開試算表 → 擴充功能 → Apps Script → 把原本的程式刪掉、貼上 → 儲存，"
-                                           "接著照「📖 設定教學」做（執行 setupToken、部署成網頁應用程式）。", parent=self)
+                                           "接著照「❏ 設定教學」做（執行 setupToken、部署成網頁應用程式）。", parent=self)
 
     def open_sheet_guide(self):
         from ..core.settings import TOOL_ROOT

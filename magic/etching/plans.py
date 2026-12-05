@@ -6,8 +6,8 @@ from . import methods as MT
 
 # ---------------------------------------------------------------------------------------------- ① 樣品種類
 KINDS = {
-    "test": dict(icon="🧪", title="測試片", sub="單純 hBN + marker", note="去光阻後量"),
-    "stack": dict(icon="🥪", title="實際樣品", sub="hBN / graphene / hBN", note="光阻還在"),
+    "test": dict(icon="⚗", title="測試片", sub="單純 hBN + marker", note="去光阻後量"),
+    "stack": dict(icon="≡", title="實際樣品", sub="hBN / graphene / hBN", note="光阻還在"),
 }
 
 # ---------------------------------------------------------------------------------------------- ② 怎麼量

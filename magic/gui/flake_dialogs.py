@@ -40,7 +40,7 @@ class StageDialog(tk.Toplevel):
         a = T.accent(KEY)
         head = tk.Frame(self, bg=a["main"], padx=14, pady=8)
         head.pack(fill="x")
-        tk.Label(head, text="📍 平台座標 → 樣品在晶片上的位置", bg=a["main"], fg="white", font=T.font(12, "bold")).pack(side="left")
+        tk.Label(head, text="⊙ 平台座標 → 樣品在晶片上的位置", bg=a["main"], fg="white", font=T.font(12, "bold")).pack(side="left")
         bottom = tk.Frame(self, bg=T.SUBTLE, padx=12, pady=8)
         bottom.pack(side="bottom", fill="x")
         ttk.Button(bottom, text="取消", style="Neutral.Ghost.TButton", command=self.destroy).pack(side="right", padx=(6, 0))
@@ -167,7 +167,7 @@ class LayerDialog(tk.Toplevel):
         br = WrapRow(body, bg=T.CARD, padx=4)
         br.pack(side="bottom", fill="x", pady=(6, 0))
         br.add(ttk.Button(br, text="儲存這一層", style=f"{KEY}.Ghost.TButton", command=self.save_row))
-        br.add(ttk.Button(br, text="刪除", style=f"{KEY}.Small.TButton", command=self.delete_row))
+        br.add(ttk.Button(br, text="刪除", style=f"{KEY}.Danger.TButton", command=self.delete_row))
         ed = WrapRow(body, bg=T.CARD, padx=4)
         ed.pack(side="bottom", fill="x")
         self.v_ly, self.v_dt, self.v_nm = tk.StringVar(), tk.StringVar(), tk.StringVar()
@@ -272,7 +272,7 @@ class RoutePreview(tk.Toplevel):
         head = tk.Frame(self, bg=a["main"], padx=14, pady=8)
         head.pack(fill="x")
         n_ok, n_bad = len(res["routes"]), len(res["failed"])
-        tk.Label(head, text=f"🧭 建議路線：{n_ok} 條" + (f"，{n_bad} 條找不到" if n_bad else ""), bg=a["main"], fg="white",
+        tk.Label(head, text=f"⊹ 建議路線：{n_ok} 條" + (f"，{n_bad} 條找不到" if n_bad else ""), bg=a["main"], fg="white",
                  font=T.font(12, "bold")).pack(side="left")
         bottom = tk.Frame(self, bg=T.SUBTLE, padx=12, pady=8)
         bottom.pack(side="bottom", fill="x")
@@ -516,7 +516,7 @@ class TemplateDialog(tk.Toplevel):
             r.add(ttk.Button(r, text="匯出…", style=f"{KEY}.Small.TButton", command=self.export_custom))
             r.add(FH.attach(ttk.Button(r, text="匯入…", style=f"{KEY}.Small.TButton", command=self.import_custom),
                             "contact_template"))
-            r.add(ttk.Button(r, text="刪除", style=f"{KEY}.Small.TButton", command=self.delete_custom))
+            r.add(ttk.Button(r, text="刪除", style=f"{KEY}.Danger.TButton", command=self.delete_custom))
             return
         fields = {
             "hall": [("probes", "每邊探針數", 2), ("w", "探針寬 µm", 1.0), ("s", "探針間距 µm", 3.0),

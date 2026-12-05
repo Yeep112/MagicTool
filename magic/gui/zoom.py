@@ -15,6 +15,7 @@ import tkinter as tk
 import numpy as np
 
 from ..core.plotzoom import STEP, reset_axes, zoom_axes  # noqa: F401（給其他頁面用）
+from . import theme as T
 
 
 def is_zoom_mod(state):
@@ -117,7 +118,8 @@ class ZoomImage(tk.Canvas):
 
     MAX_SCALE = 16.0
 
-    def __init__(self, parent, image=None, bg="#f3f4f6", **kw):
+    def __init__(self, parent, image=None, bg=None, **kw):
+        bg = bg or T.CHIP
         super().__init__(parent, bg=bg, highlightthickness=0, bd=0, **kw)
         self.img = image                  # PIL.Image
         self.s = 1.0

@@ -1135,12 +1135,13 @@ class GroupSelect:
         if not self.targets():
             return None
         m = tk.Menu(pg.canvas.cv, tearoff=False)
+        # v0.40：常用的在上面、刪除（紅字）在最下面
+        m.add_command(label="⧉ 複製一份（Ctrl+D）", command=self.duplicate)
         m.add_command(label="⌖ 移到座標…（基準點 = 這裡）", command=lambda: self._menu_base(x, y, False))
         m.add_command(label="⌖ 移到座標…（基準點 = 選取的中心）", command=lambda: self._menu_base(x, y, True))
         m.add_command(label="⟲ 旋轉…", command=self.start_rotate)
         m.add_command(label="⇋ 左右翻", command=lambda: self.mirror_items("x"))
         m.add_command(label="⇅ 上下翻", command=lambda: self.mirror_items("y"))
-        m.add_command(label="⧉ 複製一份（Ctrl+D）", command=self.duplicate)
         if self.copyable() or self.targets():
             m.add_command(label="⊞ 複製成陣列…", command=self.start_array)
         from . import flake_extra as FX                    # v0.38：布林運算、區塊
@@ -1157,7 +1158,11 @@ class GroupSelect:
         from . import flake_edit as FE                     # v0.39
         FE.context_items(pg, m, tg)
         m.add_separator()
-        m.add_command(label="取消選取", command=lambda: (self.clear(), setattr(pg, "sel", None), pg.fill_props()))
+        m.add_command(label="取消選取（Esc）", command=lambda: (self.clear(), setattr(pg, "sel", None), pg.fill_props()))
+        if any(k != "photo" for k, _ in tg):
+            m.add_separator()
+            m.add_command(label="⌫ 刪除（Delete）", foreground=T.ERROR, activeforeground=T.ERROR,
+                          command=self._menu_delete)
         try:
             m.tk_popup(int(getattr(e, "x_root", 0)), int(getattr(e, "y_root", 0)))
         except tk.TclError:
@@ -1168,6 +1173,11 @@ class GroupSelect:
             except tk.TclError:
                 pass
         return m
+
+    def _menu_delete(self):
+        if not self.items:
+            self._take_single()
+        return self.delete()
 
     def _menu_base(self, x, y, center):
         self._moving = self.targets()
@@ -1308,7 +1318,7 @@ class GroupSelect:
             else:
                 cv.cv.create_line(u - 4, v, u + 4, v, fill=col)
                 cv.cv.create_line(u, v - 4, u, v + 4, fill=col)
-            cv.cv.create_text(u + 9, v + 9, text=MARK.get(k, ""), fill=col, anchor="nw", font=T.font(8, "bold"))
+            cv.cv.create_text(u + 9, v + 9, text=MARK.get(k, ""), fill=col, anchor="nw", font=T.font_exact(8, "bold"))
 
     # ------------------------------------------------------------------ 右邊的屬性欄
     def props(self, host):
@@ -1358,11 +1368,15 @@ class GroupSelect:
             if fr is not None:
                 line += f"\n　左下角 ({fr[3][0]:,.3f}, {fr[3][1]:,.3f})"
             txt += line
-        self.props_lab = fit_label(tk.Label(host, text=txt, bg=T.CARD, fg=T.TEXT, font=T.font(9), anchor="w",
+        from .widgets import prop_card                     # v0.40：分成幾張有標題的小卡片
+        top = host
+        c1 = prop_card(top, "摘要")
+        self.props_lab = fit_label(tk.Label(c1, text=txt, bg=T.CARD, fg=T.TEXT, font=T.mono(9), anchor="w",
                                             justify="left"), 8)
         self.props_lab.pack(fill="x")
-        r = WrapRow(host, bg=T.CARD, padx=4)
-        r.pack(fill="x", pady=(4, 0))
+        c2 = prop_card(top, "編輯")
+        r = WrapRow(c2, bg=T.CARD, padx=4)
+        r.pack(fill="x")
         r.add(ttk.Button(r, text="⌖ 移到座標", style=f"{KEY}.Accent.TButton", command=self.start_move_to))
         r.add(ttk.Button(r, text="⟲ 旋轉…", style=f"{KEY}.Small.TButton", command=self.start_rotate))
         if any(k in ("array", "free", "flake", "text", "inst") for k, _ in self.items):
@@ -1389,9 +1403,11 @@ class GroupSelect:
             r.add(ttk.Button(r, text="↺ 照片回原位", style=f"{KEY}.Small.TButton", command=self.reset_photos))
         if n_mv:
             r.add(ttk.Button(r, text="↺ 範本回原位", style=f"{KEY}.Small.TButton", command=self.reset_tpl))
-        r.add(ttk.Button(r, text="取消選取", style=f"{KEY}.Small.TButton",
+        r.add(ttk.Button(r, text="取消選取", style=f"{KEY}.Link.TButton",
                          command=lambda: (self.clear(), pg.fill_props())))
-        FE.group_extras(pg, host, self.items)              # v0.39：對齊 / 等距、換到哪一層
+        if len([it for it in self.items if it[0] != "photo"]) >= 2 or \
+                any(k in ("free", "text", "array", "flake", "tpl") for k, _ in self.items):
+            FE.group_extras(pg, prop_card(top, "對齊與圖層"), self.items)    # v0.39：對齊 / 等距、換到哪一層
         if n_free >= 2:
             first = next(oid for k, oid in self.items if k == "free")
             ly = (self._free(first) or {}).get("layer") or ["?", "?"]

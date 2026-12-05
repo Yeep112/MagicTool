@@ -79,8 +79,8 @@ class ProfileWindow(tk.Toplevel):
         bot.pack(side="bottom", fill="x", padx=10, pady=(4, 8))
         br = WrapRow(bot, bg=T.CARD, padx=4)
         br.pack(side="right")
-        br.add(ttk.Button(br, text="💾 存圖…", style=f"{KEY}.Accent.TButton", command=self.save_fig))
-        br.add(ttk.Button(br, text="📄 存剖面 CSV…", style=f"{KEY}.Small.TButton", command=lambda: self.w3.save_profile()))
+        br.add(ttk.Button(br, text="⇩ 存圖…", style=f"{KEY}.Accent.TButton", command=self.save_fig))
+        br.add(ttk.Button(br, text="▯ 存剖面 CSV…", style=f"{KEY}.Small.TButton", command=lambda: self.w3.save_profile()))
         br.add(ttk.Button(br, text="關閉", style=f"{KEY}.Ghost.TButton", command=self.destroy))
         self.info = fit_label(tk.Label(self, text="", bg=T.CARD, fg=T.TEXT, font=T.font(9), anchor="w", justify="left"), 10)
         self.info.pack(side="top", fill="x", padx=12, pady=(8, 2))
@@ -118,7 +118,7 @@ class ProfileWindow(tk.Toplevel):
         data = self.w3.profile_data() if self.w3.winfo_exists() else None
         self.ax.clear()
         if data is None:
-            self.ax.text(0.5, 0.5, "3D 視窗還沒有剖面線（📏 剖面線 或 ⟂ 垂直邊緣）", ha="center", va="center",
+            self.ax.text(0.5, 0.5, "3D 視窗還沒有剖面線（⟷ 剖面線 或 ⟂ 垂直邊緣）", ha="center", va="center",
                          transform=self.ax.transAxes, fontsize=10, color="#6b7280")
             self.ax.set_axis_off()
             self.info.configure(text="")

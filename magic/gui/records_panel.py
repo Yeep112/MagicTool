@@ -62,18 +62,18 @@ class RecordsPanel(tk.Frame):
         bar2.pack(fill="x", pady=(0, 4))
         # 常用的按鈕放外面；不常用的收進「⋯ 更多」：中間欄很矮的小螢幕（1024×768）按鈕列不會變三行、把表格擠沒
         for text, cmd, tip in (("✎ 修改", self.edit_selected, "修改選取的那一筆（也可以在表格上雙擊）；修改前的值會留在修改歷史"),
-                               ("🗑 刪除", self.delete_selected, "刪除選取的紀錄；刪掉的紀錄會留在修改歷史，可以還原"),
-                               ("🧮 計算過程", self.show_methods, "選取那一筆的每個算法：示意圖、代入數字的計算過程、"
+                               ("⌫ 刪除", self.delete_selected, "刪除選取的紀錄；刪掉的紀錄會留在修改歷史，可以還原"),
+                               ("∑ 計算過程", self.show_methods, "選取那一筆的每個算法：示意圖、代入數字的計算過程、"
                                                                 "吃穿和剩餘時間（計算過程預設收起來，點一下展開）"),
-                               ("🖼 OM", self.show_om, "看選取那一筆的蝕刻前 / 後 OM 照片"),
-                               ("📊 速率總表", self.show_rates, "配方速率總表：每個配方 × 材料最近幾筆的平均蝕刻率；"
+                               ("▨ OM", self.show_om, "看選取那一筆的蝕刻前 / 後 OM 照片"),
+                               ("▮ 速率總表", self.show_rates, "配方速率總表：每個配方 × 材料最近幾筆的平均蝕刻率；"
                                                               "⚠ = 最近一筆要注意；點一格看歷史和管制圖")):
             b = ttk.Button(bar2, text=text, style=f"{key}.Small.TButton", command=cmd)
             Tooltip(b, f"{text}：{tip}")
             b._has_tip = True
             bar2.add(b)               # 窄的時候只換行、不縮成圖示：縮成圖示會和旁邊自動換行的文字互相牽動，Mac 小螢幕切到這頁會卡住
         self.more_btn = ttk.Button(bar2, text="⋯ 更多", style=f"{key}.Small.TButton", command=self.more_menu)
-        Tooltip(self.more_btn, "⋯ 更多：🕘 修改歷史（可以還原）、複製條件（用選取那一筆的條件開新紀錄）、匯出 Excel")
+        Tooltip(self.more_btn, "⋯ 更多：◷ 修改歷史（可以還原）、複製條件（用選取那一筆的條件開新紀錄）、匯出 Excel")
         self.more_btn._has_tip = True
         bar2.add(self.more_btn)
 
@@ -81,8 +81,8 @@ class RecordsPanel(tk.Frame):
                                  padx=8, pady=3)
         self.path_lab.pack(fill="x", pady=(0, 4))
         fit_label(self.path_lab, 16)
-        self.banner = tk.Frame(self, bg="#fef3c7", padx=8, pady=4)
-        self.banner_lab = fit_label(tk.Label(self.banner, text="", bg="#fef3c7", fg="#92400e", font=T.font(9),
+        self.banner = tk.Frame(self, bg=T.WARN_BG, padx=8, pady=4)
+        self.banner_lab = fit_label(tk.Label(self.banner, text="", bg=T.WARN_BG, fg=T.WARN_FG, font=T.font(9),
                                              anchor="w", justify="left", wraplength=T.px(330)))
         self.banner_lab.pack(side="left", fill="x", expand=True)
         ttk.Button(self.banner, text="備份並升級", style=f"{key}.Small.TButton", command=self.upgrade).pack(side="right")
@@ -245,7 +245,7 @@ class RecordsPanel(tk.Frame):
                 if c == "Etched through":
                     v = "▲" if bool(v) else ""
                 elif c == "OM after":
-                    v = "📷" if (str(r.get("OM before", "")).strip() or str(v).strip()) else ""
+                    v = "◙" if (str(r.get("OM before", "")).strip() or str(v).strip()) else ""
                 elif isinstance(v, float):
                     v = "" if v != v else (f"{v:.4g}" if ("R_" in c or "σ" in c) else f"{v:g}")
                 vals.append(v)
@@ -361,7 +361,7 @@ class RecordsPanel(tk.Frame):
         from .etch_wizard import EtchWizard
         return EtchWizard(self, edit={"rid": row["Record ID"], "row": row, "n": n})
 
-    MORE = (("🕘 修改歷史", "show_history"), ("複製條件", "new_from_selected"), ("匯出 Excel", "export_xlsx"))
+    MORE = (("◷ 修改歷史", "show_history"), ("複製條件", "new_from_selected"), ("匯出 Excel", "export_xlsx"))
 
     def _more_menu(self):
         """「⋯ 更多」的選單（自我測試直接看內容：Windows 的 tk_popup 會停住等人按）。"""
@@ -400,7 +400,7 @@ class RecordsPanel(tk.Frame):
         return m
 
     def show_methods(self):
-        """🧮 選取那一筆：用當時存的輸入重算，列出每個算法的區塊。"""
+        """∑ 選取那一筆：用當時存的輸入重算，列出每個算法的區塊。"""
         df = self.selection_df()
         if df is None or len(df) == 0:
             self.app.status("先在表格選一筆紀錄", "warn")
@@ -423,7 +423,7 @@ class RecordsPanel(tk.Frame):
                          f"r = {r.get('R_hBN(nm/sec)', float('nan')):.4g} nm/s" for n, r in rows[:8])
         more = f"\n…等 {len(rows)} 筆" if len(rows) > 8 else ""
         if confirm and not messagebox.askyesno(
-                "刪除紀錄", f"刪除這 {len(rows)} 筆紀錄？\n\n{desc}{more}\n\n刪掉的紀錄會留在「🕘 修改歷史」，可以還原。",
+                "刪除紀錄", f"刪除這 {len(rows)} 筆紀錄？\n\n{desc}{more}\n\n刪掉的紀錄會留在「◷ 修改歷史」，可以還原。",
                 parent=self):
             return 0
         path = self.csv_path()
@@ -453,7 +453,7 @@ class RecordsPanel(tk.Frame):
                                           f"Google Sheet 有 {bad} 筆找不到，請手動刪除（本機 CSV 已刪除）",
                                           "ok" if not bad else "warn")))
             self.app.submit(work)
-        self.app.status(f"已刪除 {len(gone)} 筆（可以在「🕘 修改歷史」還原）", "ok")
+        self.app.status(f"已刪除 {len(gone)} 筆（可以在「◷ 修改歷史」還原）", "ok")
         self.reload()
         return len(gone)
 
@@ -505,10 +505,10 @@ class RecordsPanel(tk.Frame):
                     lines.append("\n上傳需要寫入權限：⚙ 設定 → 蝕刻紀錄，貼上團隊設定碼（Apps Script）或指定金鑰。")
                 msg.configure(text="\n".join(lines), fg=T.TEXT)
                 if only_sheet:
-                    ttk.Button(bf, text=f"⬇ 加到本機 CSV（{len(only_sheet)} 筆）", style=f"{self.key}.Accent.TButton",
+                    ttk.Button(bf, text=f"↓ 加到本機 CSV（{len(only_sheet)} 筆）", style=f"{self.key}.Accent.TButton",
                                command=win.do_import).pack(side="left")
                 if only_local and gsync.can_write(settings):
-                    ttk.Button(bf, text=f"⬆ 上傳到 Google Sheet（{len(only_local)} 筆）", style=f"{self.key}.Small.TButton",
+                    ttk.Button(bf, text=f"↑ 上傳到 Google Sheet（{len(only_local)} 筆）", style=f"{self.key}.Small.TButton",
                                command=win.do_upload).pack(side="left", padx=(6, 0))
             ttk.Button(bf, text="關閉", style=f"{self.key}.Ghost.TButton", command=win.destroy).pack(side="right")
 

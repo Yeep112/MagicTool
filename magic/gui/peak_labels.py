@@ -1,4 +1,4 @@
-"""🏷 峰標註：每個峰代表什麼（G、2D、hBN、Si…）；新增、刪除、改文字、顏色、大小、字型。
+"""＃ 峰標註：每個峰代表什麼（G、2D、hBN、Si…）；新增、刪除、改文字、顏色、大小、字型。
 
 ‧ 改了馬上套用到 Raman 的圖（不重新計算）；設定會記住，下次開啟一樣
 ‧ 「跟隨擬合」= 放在擬合到的峰位（G / 2D 峰的圖）；其他圖放在「位置」附近光譜最高的地方
@@ -49,7 +49,7 @@ class PeakLabelDialog(tk.Toplevel):
         a = T.accent(self.key)
         head = tk.Frame(self, bg=a["main"], padx=14, pady=7)
         head.pack(fill="x")
-        tk.Label(head, text="🏷 峰標註", bg=a["main"], fg="white", font=T.font(12, "bold")).pack(side="left")
+        tk.Label(head, text="＃ 峰標註", bg=a["main"], fg="white", font=T.font(12, "bold")).pack(side="left")
         sub = tk.Label(head, text="　每個峰代表什麼；改了馬上套用到圖上。圖上的標註可以直接拖曳", bg=a["main"],
                        fg=T.mix_color("#ffffff", a["main"], 0.25), font=T.font(9), justify="left")
         sub.pack(side="left", fill="x", expand=True)
@@ -71,7 +71,7 @@ class PeakLabelDialog(tk.Toplevel):
         bar.add(mb, padx=0)
         self.pick_btn = ttk.Button(bar, text="⌖ 在圖上點選新增", style=f"{self.key}.Ghost.TButton", command=self.pick)
         bar.add(self.pick_btn)
-        bar.add(ttk.Button(bar, text="刪除", style=f"{self.key}.Ghost.TButton", command=self.delete))
+        bar.add(ttk.Button(bar, text="刪除", style=f"{self.key}.Danger.TButton", command=self.delete))
         bar.add(ttk.Button(bar, text="標註回原位", style=f"{self.key}.Small.TButton", command=self.reset_positions),
                 side="right")
         bar.add(ttk.Button(bar, text="恢復預設", style=f"{self.key}.Small.TButton", command=self.reset), side="right")

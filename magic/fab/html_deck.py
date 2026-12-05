@@ -948,14 +948,14 @@ EDITOR_HTML = """<div class="ed-bar ed-ui" id="edBar" role="toolbar" aria-label=
     <button type="button" data-act="back" title="移到最下面（下層）">⇣</button>
     <button type="button" data-act="layout" title="對齊、等距排列、格線、吸附（G = 格線開 / 關）">▦ 對齊 ▾</button>
     <button type="button" data-act="dup" title="複製一份（Ctrl+D）">⧉ 複製</button>
-    <button type="button" data-act="del" title="刪除（Delete）">🗑 刪除</button>
+    <button type="button" data-act="del" title="刪除（Delete）">⌫ 刪除</button>
   </div>
   <div class="ed-sp"></div>
   <div class="ed-grp">
     <button type="button" data-act="help" title="怎麼用（快速鍵）">？</button>
     <button type="button" data-act="reset" title="丟掉在瀏覽器裡記住的修改，回到這個檔案原本的樣子">↺ 原本</button>
     <button type="button" data-act="saveAs" title="另存新檔（Ctrl+Shift+S）">另存</button>
-    <button type="button" class="primary" data-act="save" title="存檔（Ctrl+S）">💾 存檔</button>
+    <button type="button" class="primary" data-act="save" title="存檔（Ctrl+S）">⇩ 存檔</button>
     <button type="button" data-act="done" title="離開編輯，回到播放（Esc）">✓ 完成</button>
   </div>
 </div>
@@ -965,7 +965,7 @@ EDITOR_HTML = """<div class="ed-bar ed-ui" id="edBar" role="toolbar" aria-label=
     <button type="button" data-act="dupSlide" title="複製這一頁">⧉</button>
     <button type="button" data-act="upSlide" title="這一頁往前移">▲</button>
     <button type="button" data-act="downSlide" title="這一頁往後移">▼</button>
-    <button type="button" data-act="delSlide" title="刪掉這一頁">🗑</button>
+    <button type="button" data-act="delSlide" title="刪掉這一頁">⌫</button>
   </div>
   <ol class="ed-thumbs" id="edThumbs"></ol>
   <div class="ed-msg" id="edMsg"></div>
@@ -1030,7 +1030,7 @@ EDITOR_HTML = """<div class="ed-bar ed-ui" id="edBar" role="toolbar" aria-label=
     <tr><td>左邊縮圖</td><td>點一下換頁；拖曳排順序；上面的按鈕加頁、複製、刪頁</td></tr>
     <tr><td>Esc</td><td>取消選取；再按一次回到播放</td></tr>
   </table>
-  <p style="margin:10px 0 0;color:#aab">修改會自動記在這台電腦的瀏覽器（重開還在）；要給別人、換電腦用，記得按 💾 存檔。</p>
+  <p style="margin:10px 0 0;color:#aab">修改會自動記在這台電腦的瀏覽器（重開還在）；要給別人、換電腦用，記得按 ⇩ 存檔。</p>
 </div>
 <input type="file" id="edFile" accept="image/*" multiple hidden>"""
 
@@ -1352,7 +1352,7 @@ DECK_JS = r"""
         evict(1);
         if (!put(keyOf(deckId), data) && !ED.warned) {
           ED.warned = true;
-          toast('這次的修改太大（多半是貼了大照片），瀏覽器記不住：記得按 💾 存檔', 6000);
+          toast('這次的修改太大（多半是貼了大照片），瀏覽器記不住：記得按 ⇩ 存檔', 6000);
         }
       }
       try {

@@ -1,4 +1,4 @@
-"""AFM「📋 處理紀錄」：目前的 整平 → 去刮痕 → 量台階 記成一條紀錄；存檔 / 讀檔（分享），一鍵套到整批檔案。
+"""AFM「☰ 處理紀錄」：目前的 整平 → 去刮痕 → 量台階 記成一條紀錄；存檔 / 讀檔（分享），一鍵套到整批檔案。
 
 整批在背景做（app.submit），結果回到主執行緒（app.post）再填表；summary.csv 和紀錄一起存在輸出資料夾。
 """
@@ -49,7 +49,7 @@ class RecipeDialog(tk.Toplevel):
         self.rows = []
         self.busy = False
         self.out_dir = None
-        tk.Label(self, text="📋 處理紀錄：整平 → 去刮痕 → 量台階", bg=T.CARD, fg=T.TEXT, font=T.font(13, "bold"),
+        tk.Label(self, text="☰ 處理紀錄：整平 → 去刮痕 → 量台階", bg=T.CARD, fg=T.TEXT, font=T.font(13, "bold"),
                  anchor="w").pack(fill="x")
         fit_label(tk.Label(self, text="把這張影像的處理步驟記下來，一鍵套到整個資料夾（每個高度檔量一次台階，結果一張表）；"
                                       "也可以存成檔案給同學，讀進來就是同樣的處理。", bg=T.CARD, fg=T.MUTED, font=T.font(9),
@@ -58,7 +58,7 @@ class RecipeDialog(tk.Toplevel):
         bf = WrapRow(self, bg=T.CARD, padx=6)
         bf.pack(side="bottom", fill="x", pady=(8, 0))
         bf.add(ttk.Button(bf, text="關閉", style="Neutral.Ghost.TButton", command=self.destroy), side="right")
-        self.open_btn = bf.add(ttk.Button(bf, text="📂 打開結果資料夾", style=f"{KEY}.Small.TButton",
+        self.open_btn = bf.add(ttk.Button(bf, text="⇱ 打開結果資料夾", style=f"{KEY}.Small.TButton",
                                           command=self.open_out), side="right")
         self.open_btn.state(["disabled"])
         self.info = fit_label(tk.Label(self, text="", bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w", justify="left"))
@@ -97,8 +97,8 @@ class RecipeDialog(tk.Toplevel):
                            anchor="w", justify="left")).pack(fill="x")
         r = WrapRow(b, bg=T.CARD, padx=4)
         r.pack(fill="x", pady=(8, 0))
-        r.add(ttk.Button(r, text="💾 存紀錄…", style=f"{KEY}.Small.TButton", command=self.save))
-        r.add(FH.attach(ttk.Button(r, text="📂 讀紀錄…", style=f"{KEY}.Small.TButton", command=self.load),
+        r.add(ttk.Button(r, text="⇩ 存紀錄…", style=f"{KEY}.Small.TButton", command=self.save))
+        r.add(FH.attach(ttk.Button(r, text="⇱ 讀紀錄…", style=f"{KEY}.Small.TButton", command=self.load),
                         "afm_recipe"))
         self.apply_btn = r.add(ttk.Button(r, text="↧ 套到目前這張", style=f"{KEY}.Small.TButton",
                                           command=self.apply_here))

@@ -15,7 +15,7 @@ def _compute(items, p, progress):
 
 
 def _mark(ax, f, name, offset=0.0, show_fit=True, series=0):
-    """畫擬合曲線，並告訴標註系統峰的位置（文字由「🏷 峰標註」決定：文字、顏色、大小、字型都可以改）。"""
+    """畫擬合曲線，並告訴標註系統峰的位置（文字由「＃ 峰標註」決定：文字、顏色、大小、字型都可以改）。"""
     if not f["ok"]:
         return
     if show_fit and f["x_fit"].size:

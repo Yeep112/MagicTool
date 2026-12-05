@@ -1,4 +1,4 @@
-"""最近開過的資料夾（或檔案）：每一頁一個清單，「🕘 最近」點一下就開，不用每次從頭點。
+"""最近開過的資料夾（或檔案）：每一頁一個清單，「◷ 最近」點一下就開，不用每次從頭點。
 
 ‧ 清單存在 app.state["recent"][種類]（最新的在前面，最多 MAX 個；同一個路徑不會重複，Windows 不分大小寫）。
 ‧ 打開選單時不檢查資料夾還在不在（網路磁碟、隨身碟可能要等好幾秒，會卡住畫面）；
@@ -75,9 +75,9 @@ def label(path, width=56):
 
 
 # ------------------------------------------------------------------------------------------- 介面
-def RecentButton(parent, app, kind, on_pick, style="Neutral.Small.TButton", text="🕘 最近", what="資料夾",
+def RecentButton(parent, app, kind, on_pick, style="Neutral.Small.TButton", text="◷ 最近", what="資料夾",
                  exists=os.path.isdir):
-    """「🕘 最近」按鈕：按了跳出選單，列出最近開過的（最新的在上面），點一下呼叫 on_pick(路徑)。"""
+    """「◷ 最近」按鈕：按了跳出選單，列出最近開過的（最新的在上面），點一下呼叫 on_pick(路徑)。"""
     import tkinter as tk
     from tkinter import ttk
     btn = ttk.Button(parent, text=text, style=style)

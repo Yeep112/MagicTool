@@ -1,7 +1,7 @@
 """蝕刻紀錄 ↔ Google 試算表：測試連線（含欄位對照）、第一次開 Etching 的「貼團隊設定碼」、一步一步接 Apps Script。
 
 ‧ 團隊設定碼裡有通行碼，所以不內建在程式裡（GitHub 是公開的）：同事第一次開 Etching 時跳出視窗請他貼上
-‧ 要用自己的試算表：⚙ 設定 → 蝕刻紀錄 → 🧭 一步一步接 Apps Script（每完成一步打勾，填好網址就自動測試連線）
+‧ 要用自己的試算表：⚙ 設定 → 蝕刻紀錄 → ⊹ 一步一步接 Apps Script（每完成一步打勾，填好網址就自動測試連線）
 """
 from __future__ import annotations
 
@@ -83,8 +83,8 @@ class ColumnsView(tk.Frame):
         head.pack(fill="x")
         head.add(tk.Label(head, text="欄位對照（先在 AppSheet 對好欄位再開始寫入）", bg=bg, fg=T.TEXT,
                           font=T.font(9, "bold")), padx=0)
-        self.copy_btn = head.add(ttk.Button(head, text="📋 複製欄位清單", style="Neutral.Small.TButton",
-                                            command=self.copy), side="right", compact="📋")
+        self.copy_btn = head.add(ttk.Button(head, text="☰ 複製欄位清單", style="Neutral.Small.TButton",
+                                            command=self.copy), side="right", compact="☰")
         box = tk.Frame(self, bg=bg)
         box.pack(fill="both", expand=True, pady=(4, 0))
         self.text = tk.Text(box, height=12, width=40, font=T.font(9), bg=T.TEXT_BG, fg=T.TEXT, bd=0, wrap="none",
@@ -152,13 +152,13 @@ class TeamCodePrompt(tk.Toplevel):
         sf.pack(fill="both", expand=True, padx=14, pady=10)
         b = sf.body
         steps = ("1. 向表單管理者要「團隊設定碼」（開頭是 MAGIC-SHEET:，用 LINE、email 私下傳）\n"
-                 "2. 整段複製起來，按下面的「📥 貼上團隊設定碼」（或貼在框框裡）\n"
+                 "2. 整段複製起來，按下面的「⇓ 貼上團隊設定碼」（或貼在框框裡）\n"
                  "3. 顯示「✓ 可以寫入」就按「儲存並開始使用」")
         fit_label(tk.Label(b, text=steps, bg=T.CARD, fg=T.TEXT, font=T.font(10), anchor="w", justify="left")).pack(
             fill="x")
         row = WrapRow(b, bg=T.CARD, padx=6)
         row.pack(fill="x", pady=(10, 4))
-        row.add(ttk.Button(row, text="📥 貼上團隊設定碼", style="Neutral.Small.TButton", command=self.paste), padx=0)
+        row.add(ttk.Button(row, text="⇓ 貼上團隊設定碼", style="Neutral.Small.TButton", command=self.paste), padx=0)
         self.entry_var = tk.StringVar()
         ent = ttk.Entry(row, textvariable=self.entry_var, width=34)
         row.add(ent, expand=True)
@@ -167,7 +167,7 @@ class TeamCodePrompt(tk.Toplevel):
         self.msg = fit_label(tk.Label(b, text="", bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w", justify="left"))
         self.msg.pack(fill="x", pady=(6, 0))
         tip = ("設定碼裡有通行碼：請不要貼在公開的地方。之後要改：⚙ 設定 → 蝕刻紀錄。\n"
-               "要用自己的試算表（自己當管理者）：⚙ 設定 → 蝕刻紀錄 → 🧭 一步一步接 Apps Script。")
+               "要用自己的試算表（自己當管理者）：⚙ 設定 → 蝕刻紀錄 → ⊹ 一步一步接 Apps Script。")
         fit_label(tk.Label(b, text=tip, bg=T.CARD, fg=T.FAINT, font=T.font(8), anchor="w", justify="left")).pack(
             fill="x", pady=(14, 0))
         self.protocol("WM_DELETE_WINDOW", lambda: self.close("later"))
@@ -263,14 +263,14 @@ class ScriptGuide(tk.Toplevel):
 
     STEPS = [
         ("試算表", "貼上試算表的網址（瀏覽器網址列整段），工作表名稱填下方分頁的名字（例如 etching rate）。"),
-        ("複製程式碼", "按「📋 複製 Apps Script 程式碼」→ 在試算表點「擴充功能 → Apps Script」→ "
-                  "把原本的 function myFunction() {…} 全部刪掉 → 貼上 → 💾 儲存。"),
+        ("複製程式碼", "按「☰ 複製 Apps Script 程式碼」→ 在試算表點「擴充功能 → Apps Script」→ "
+                  "把原本的 function myFunction() {…} 全部刪掉 → 貼上 → ⇩ 儲存。"),
         ("產生通行碼", "上方函式選單選 setupToken → ▶ 執行 → 授權（審查權限 → 選帳號 → 進階 → 前往…（不安全）→ 允許）。"
                   "下方「執行記錄」會出現「Magic Tool 通行碼：…」，把通行碼貼到這裡。"),
         ("部署", "右上角「部署 → 新增部署作業」→ ⚙ 選「網頁應用程式」→ 執行身分：我、誰可以存取：所有人 → 部署 → "
                "複製「網頁應用程式網址」（…/exec 結尾）貼到這裡。"),
         ("測試連線", "上面都填好會自動測試：讀得到、可以寫入，就會打勾。下面列出欄位對照，可以先在 AppSheet 對好欄位。"),
-        ("套用", "按「套用並儲存」寫進設定；再按「📋 複製團隊設定碼」私下傳給同事（裡面有通行碼，不要公開張貼）。"),
+        ("套用", "按「套用並儲存」寫進設定；再按「☰ 複製團隊設定碼」私下傳給同事（裡面有通行碼，不要公開張貼）。"),
     ]
 
     def __init__(self, app, dialog=None, check=None):
@@ -287,7 +287,7 @@ class ScriptGuide(tk.Toplevel):
         self.configure(bg=T.CARD)
         self.transient(app.root if dialog is None else dialog)
         fit_window(self, T.px(760), T.px(720), T.px_min(560), T.px_min(420))
-        _header(self, "🧭 一步一步接 Apps Script",
+        _header(self, "⊹ 一步一步接 Apps Script",
                 "用自己的 Google 試算表當蝕刻紀錄：做完一步就會打勾。只需要試算表的擁有者（或編輯者）做一次。")
         bf = WrapRow(self, bg=T.CARD, padx=6)
         bf.pack(side="bottom", fill="x", padx=14, pady=(0, 12))
@@ -332,12 +332,12 @@ class ScriptGuide(tk.Toplevel):
         self._field(c[0], "工作表名稱", self.v["gsheet_worksheet"], width=20)
         r = WrapRow(c[0], bg=T.SUBTLE, padx=6)
         r.pack(fill="x", pady=(4, 0))
-        r.add(ttk.Button(r, text="🌐 打開試算表", style="Neutral.Small.TButton", command=self.open_sheet), padx=0)
+        r.add(ttk.Button(r, text="◍ 打開試算表", style="Neutral.Small.TButton", command=self.open_sheet), padx=0)
         r = WrapRow(c[1], bg=T.SUBTLE, padx=6)
         r.pack(fill="x")
-        r.add(ttk.Button(r, text="📋 複製 Apps Script 程式碼", style="Neutral.Small.TButton", command=self.copy_script),
+        r.add(ttk.Button(r, text="☰ 複製 Apps Script 程式碼", style="Neutral.Small.TButton", command=self.copy_script),
               padx=0)
-        r.add(ttk.Button(r, text="🌐 打開試算表", style="Neutral.Small.TButton", command=self.open_sheet))
+        r.add(ttk.Button(r, text="◍ 打開試算表", style="Neutral.Small.TButton", command=self.open_sheet))
         self._field(c[2], "通行碼", self.v["gsheet_token"], width=30)
         self._field(c[3], "網址", self.v["gsheet_script_url"])
         r = WrapRow(c[4], bg=T.SUBTLE, padx=6)
@@ -352,7 +352,7 @@ class ScriptGuide(tk.Toplevel):
         r.pack(fill="x")
         self.apply_btn = r.add(ttk.Button(r, text="套用並儲存", style="Neutral.Accent.TButton", command=self.apply),
                                padx=0)
-        r.add(ttk.Button(r, text="📋 複製團隊設定碼", style="Neutral.Small.TButton", command=self.copy_code))
+        r.add(ttk.Button(r, text="☰ 複製團隊設定碼", style="Neutral.Small.TButton", command=self.copy_code))
         self.apply_lab = fit_label(tk.Label(c[5], text="", bg=T.SUBTLE, fg=T.MUTED, font=T.font(9), anchor="w",
                                             justify="left"))
         self.apply_lab.pack(fill="x", pady=(4, 0))
@@ -393,7 +393,7 @@ class ScriptGuide(tk.Toplevel):
             mark.configure(text="✓" if ok else "○", fg=T.SUCCESS if ok else T.FAINT)
             card.configure(highlightbackground=T.SUCCESS if ok else T.BORDER)
         n = sum(steps)
-        self.progress.configure(text=f"完成 {n} / {len(steps)} 步" + ("　🎉 全部完成" if n == len(steps) else ""))
+        self.progress.configure(text=f"完成 {n} / {len(steps)} 步" + ("　✶ 全部完成" if n == len(steps) else ""))
         return steps
 
     def _changed(self):
@@ -474,7 +474,7 @@ class ScriptGuide(tk.Toplevel):
         self.app.apply_settings(cfg)
         self.app.state["etch_sheet_prompt"] = "done"
         self.applied = True
-        self.apply_lab.configure(text="✓ 已寫進設定。接下來按「📋 複製團隊設定碼」私下傳給同事。", fg=T.SUCCESS)
+        self.apply_lab.configure(text="✓ 已寫進設定。接下來按「☰ 複製團隊設定碼」私下傳給同事。", fg=T.SUCCESS)
         self._refresh_marks()
         return cfg
 
