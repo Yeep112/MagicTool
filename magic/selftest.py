@@ -9152,6 +9152,7 @@ def _gui_v0430(app, root, pump, pg, tmp):
     P.save(other, dpath)
     assert FM.import_design(pg, dpath) > 0
     # ---- 厚度：自己填的 > AFM（照材料）> 圖層表
+    f = next((x for x in pg.d["flakes"] if x.get("role") == "target"), None)   # 復原過：拿現在的那一份
     if f is not None:
         real_afm = FM.afm_thickness
         try:
