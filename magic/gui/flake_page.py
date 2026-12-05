@@ -680,67 +680,59 @@ class FlakePage:
         a = self.a
         bar = tk.Frame(p, bg=T.SUBTLE, padx=6, pady=4)
         bar.pack(fill="x")
-        tb = WrapRow(bar, bg=T.SUBTLE, padx=3)
-        tb.pack(fill="x")
+        # v0.41：分頁式工具列（檢視｜畫圖｜編輯｜量測｜匯出），常用的（步驟欄、選取、平移、復原）一直都在
+        from .flake_ribbon import Ribbon
+        rb = self.ribbon = Ribbon(bar, a["main"], on_change=self._ribbon_changed, initial=self.st.get("ribbon_tab", "view"))
+        rb.pack(fill="x")
+        tb = rb.top
         self.tool_btns = {}
         tb.add(ttk.Button(tb, text="◧ 步驟欄", style=f"{KEY}.Small.TButton", command=self.toggle_left), compact="◧")
         for k, t, c in (("select", "↖ 選取", "↖"), ("pan", "✥ 平移", "✥")):
             self.tool_btns[k] = tb.add(ttk.Button(tb, text=t, style=f"{KEY}.Small.TButton",
                                                   command=lambda k=k: self.start_mode(k)), compact=c)
-        tb.add(ttk.Button(tb, text="⤢ 全部", style=f"{KEY}.Small.TButton", command=self.zoom_all), compact="⤢")
-        tb.add(ttk.Button(tb, text="◎ 樣品", style=f"{KEY}.Small.TButton", command=self.zoom_sample), compact="◎")
-        # v0.38：視角上一步 / 下一步、書籤
-        tb.add(ttk.Button(tb, text="◀", width=3, style=f"{KEY}.Small.TButton", command=self.view_back))
-        tb.add(ttk.Button(tb, text="▶", width=3, style=f"{KEY}.Small.TButton", command=self.view_forward))
-        self.view_btn = tb.add(ttk.Button(tb, text="★ 視角", style=f"{KEY}.Small.TButton",
-                                          command=lambda: FX.view_menu(self, self.view_btn)), compact="★")
         tb.add(ttk.Button(tb, text="↶", width=3, style=f"{KEY}.Small.TButton", command=self.undo))
         tb.add(ttk.Button(tb, text="↷", width=3, style=f"{KEY}.Small.TButton", command=self.redo))
-        self.hist_btn = tb.add(ttk.Button(tb, text="◷ 步驟", style=f"{KEY}.Small.TButton",
-                                          command=lambda: FE.history_menu(self, self.hist_btn)), compact="◷")   # v0.39
-        tb.add(ttk.Button(tb, text="⟷ 量距離", style=f"{KEY}.Small.TButton", command=lambda: self.start_mode("measure")),
-               compact="⟷")
-        tb.add(ttk.Button(tb, text="⌧ 清尺規", style=f"{KEY}.Small.TButton", command=lambda: FX.clear_rulers(self)),
-               compact="⌧")
-        rk = tk.Frame(tb, bg=T.SUBTLE)                    # v0.39：尺的種類（直線 / 角度 / 折線 / 量間距）
-        tk.Label(rk, text="尺", bg=T.SUBTLE, fg=T.TEXT, font=T.font(9)).pack(side="left")
-        self.ruler_var = tk.StringVar(value=dict(FE.RULER_KINDS).get(FE.ruler_kind(self), "直線"))
-        self.ruler_cb = ttk.Combobox(rk, textvariable=self.ruler_var, values=[t for _, t in FE.RULER_KINDS],
-                                     state="readonly", width=6)
-        self.ruler_cb.pack(side="left", padx=(4, 0))
-        self.ruler_cb.bind("<<ComboboxSelected>>", lambda e: self._ruler_kind_picked())
-        tb.add(rk)
-        tb.add(ttk.Button(tb, text="⌖ 移到座標", style=f"{KEY}.Small.TButton", command=lambda: self.gs.start_move_to()),
-               compact="⌖")
-        tb.add(ttk.Button(tb, text="⟲ 旋轉…", style=f"{KEY}.Small.TButton", command=lambda: self.gs.start_rotate()),
-               compact="⟲")
-        tb.add(ttk.Button(tb, text="⊞ 複製成陣列…", style=f"{KEY}.Small.TButton", command=lambda: self.gs.start_array()),
-               compact="⊞")
+        tb.add(ttk.Button(tb, text="⌘ 快捷鍵", style=f"{KEY}.Small.TButton", command=lambda: FE.open_shortcuts(self)),
+               side="right", compact="⌘")                     # v0.39：快捷鍵表
+        rb.finish()
+        # ---- 檢視
+        tv = rb.page("view")
+        tv.add(ttk.Button(tv, text="⤢ 全部", style=f"{KEY}.Small.TButton", command=self.zoom_all), compact="⤢")
+        tv.add(ttk.Button(tv, text="◎ 樣品", style=f"{KEY}.Small.TButton", command=self.zoom_sample), compact="◎")
+        # v0.38：視角上一步 / 下一步、書籤
+        tv.add(ttk.Button(tv, text="◀", width=3, style=f"{KEY}.Small.TButton", command=self.view_back))
+        tv.add(ttk.Button(tv, text="▶", width=3, style=f"{KEY}.Small.TButton", command=self.view_forward))
+        self.view_btn = tv.add(ttk.Button(tv, text="★ 視角", style=f"{KEY}.Small.TButton",
+                                          command=lambda: FX.view_menu(self, self.view_btn)), compact="★")
+        self.vis_vars = {}
+        for k, t in (("photo", "照片"), ("template", "範本"), ("flake", "flake"), ("electrode", "電極"), ("fill", "填色")):
+            v = tk.BooleanVar(value=self.show[k])
+            self.vis_vars[k] = v
+            tv.add(ttk.Checkbutton(tv, text=t, variable=v, style=f"{KEY}.TCheckbutton", command=self._vis_changed),
+                   side="right")
+        # ---- 畫圖
+        td = rb.page("draw")
         # v0.37：畫矩形 / 多邊形、打座標加形狀；新增到哪一層（沒選 = 新增完再問）
-        tb.add(ttk.Button(tb, text="▭ 矩形", style=f"{KEY}.Small.TButton", command=lambda: self.start_mode("rect")),
+        td.add(ttk.Button(td, text="▭ 矩形", style=f"{KEY}.Small.TButton", command=lambda: self.start_mode("rect")),
                compact="▭")
-        tb.add(ttk.Button(tb, text="⬠ 多邊形", style=f"{KEY}.Small.TButton",
+        td.add(ttk.Button(td, text="⬠ 多邊形", style=f"{KEY}.Small.TButton",
                           command=lambda: self.start_mode("poly", "free")), compact="⬠")
-        tb.add(ttk.Button(tb, text="〰 路徑", style=f"{KEY}.Small.TButton", command=lambda: self.start_mode("path")),
+        td.add(ttk.Button(td, text="〰 路徑", style=f"{KEY}.Small.TButton", command=lambda: self.start_mode("path")),
                compact="〰")
-        self.tool_btns["partial"] = tb.add(ttk.Button(tb, text="⬚ 拖邊 / 點", style=f"{KEY}.Small.TButton",
-                                                      command=lambda: self.start_mode("partial")), compact="⬚")   # v0.39
-        tb.add(ttk.Button(tb, text="⌨ 打座標…", style=f"{KEY}.Small.TButton", command=self.open_shape_dialog),
-               compact="⌨")
-        tb.add(ttk.Button(tb, text="A 文字…", style=f"{KEY}.Small.TButton", command=lambda: FX.open_text_dialog(self)),
+        td.add(ttk.Button(td, text="A 文字…", style=f"{KEY}.Small.TButton", command=lambda: FX.open_text_dialog(self)),
                compact="A")                                   # v0.38
-        tb.add(ttk.Button(tb, text="▣ 區塊…", style=f"{KEY}.Small.TButton", command=lambda: FX.open_cell_dialog(self)),
+        td.add(ttk.Button(td, text="⌨ 打座標…", style=f"{KEY}.Small.TButton", command=self.open_shape_dialog),
+               compact="⌨")
+        td.add(ttk.Button(td, text="▣ 區塊…", style=f"{KEY}.Small.TButton", command=lambda: FX.open_cell_dialog(self)),
                compact="▣")
-        tb.add(ttk.Button(tb, text="⊕ Boolean…", style=f"{KEY}.Small.TButton", command=lambda: FE.open_boolean(self)),
-               compact="⊕")                                    # v0.39：整層 Boolean
-        nl = tk.Frame(tb, bg=T.SUBTLE)
+        nl = tk.Frame(td, bg=T.SUBTLE)
         tk.Label(nl, text="新增到", bg=T.SUBTLE, fg=T.TEXT, font=T.font(9)).pack(side="left")
         self.new_layer_var = tk.StringVar(value=FS.ASK)
         self.new_layer_cb = ttk.Combobox(nl, textvariable=self.new_layer_var, state="readonly", width=14)
         self.new_layer_cb.pack(side="left", padx=(4, 0))
         self.new_layer_cb.bind("<<ComboboxSelected>>", lambda e: self._new_layer_picked())
-        tb.add(nl)
-        gc = tk.Frame(tb, bg=T.SUBTLE)                    # 格點、路徑寬
+        td.add(nl)
+        gc = tk.Frame(td, bg=T.SUBTLE)                    # 格點、路徑寬
         tk.Label(gc, text="格點", bg=T.SUBTLE, fg=T.TEXT, font=T.font(9)).pack(side="left")
         self.grid_var = tk.StringVar(value="關" if not self.grid() else f"{self.grid():g}")
         gcb = ttk.Combobox(gc, textvariable=self.grid_var, values=["關", "0.01", "0.1", "0.5", "1", "5", "10"], width=5)
@@ -748,19 +740,49 @@ class FlakePage:
         self.grid_cb = gcb
         gcb.bind("<<ComboboxSelected>>", lambda e: self._grid_picked())
         gcb.bind("<Return>", lambda e: self._grid_picked())
-        tk.Label(gc, text="µm　路徑寬", bg=T.SUBTLE, fg=T.TEXT, font=T.font(9)).pack(side="left")
-        self.path_w_var = tk.StringVar(value=f"{float(self.st.get('path_w') or 2.0):g}")
-        ttk.Entry(gc, textvariable=self.path_w_var, width=5).pack(side="left", padx=(4, 2))
         tk.Label(gc, text="µm", bg=T.SUBTLE, fg=T.TEXT, font=T.font(9)).pack(side="left")
-        tb.add(gc)
-        tb.add(ttk.Button(tb, text="⌘ 快捷鍵", style=f"{KEY}.Small.TButton", command=lambda: FE.open_shortcuts(self)),
-               compact="⌘")                                   # v0.39：快捷鍵表
-        self.vis_vars = {}
-        for k, t in (("photo", "照片"), ("template", "範本"), ("flake", "flake"), ("electrode", "電極"), ("fill", "填色")):
-            v = tk.BooleanVar(value=self.show[k])
-            self.vis_vars[k] = v
-            tb.add(ttk.Checkbutton(tb, text=t, variable=v, style=f"{KEY}.TCheckbutton", command=self._vis_changed),
-                   side="right")
+        td.add(gc)
+        pw = tk.Frame(td, bg=T.SUBTLE)
+        tk.Label(pw, text="路徑寬", bg=T.SUBTLE, fg=T.TEXT, font=T.font(9)).pack(side="left")
+        self.path_w_var = tk.StringVar(value=f"{float(self.st.get('path_w') or 2.0):g}")
+        ttk.Entry(pw, textvariable=self.path_w_var, width=5).pack(side="left", padx=(4, 2))
+        tk.Label(pw, text="µm", bg=T.SUBTLE, fg=T.TEXT, font=T.font(9)).pack(side="left")
+        td.add(pw)
+        # ---- 編輯
+        te = rb.page("edit")
+        self.tool_btns["partial"] = te.add(ttk.Button(te, text="⬚ 拖邊 / 點", style=f"{KEY}.Small.TButton",
+                                                      command=lambda: self.start_mode("partial")), compact="⬚")   # v0.39
+        te.add(ttk.Button(te, text="⌖ 移到座標", style=f"{KEY}.Small.TButton", command=lambda: self.gs.start_move_to()),
+               compact="⌖")
+        te.add(ttk.Button(te, text="⟲ 旋轉…", style=f"{KEY}.Small.TButton", command=lambda: self.gs.start_rotate()),
+               compact="⟲")
+        te.add(ttk.Button(te, text="⊞ 複製成陣列…", style=f"{KEY}.Small.TButton", command=lambda: self.gs.start_array()),
+               compact="⊞")
+        te.add(ttk.Button(te, text="⊕ Boolean…", style=f"{KEY}.Small.TButton", command=lambda: FE.open_boolean(self)),
+               compact="⊕")                                    # v0.39：整層 Boolean
+        self.hist_btn = te.add(ttk.Button(te, text="◷ 步驟", style=f"{KEY}.Small.TButton",
+                                          command=lambda: FE.history_menu(self, self.hist_btn)), compact="◷")   # v0.39
+        # ---- 量測
+        tm = rb.page("measure")
+        tm.add(ttk.Button(tm, text="⟷ 量距離", style=f"{KEY}.Small.TButton", command=lambda: self.start_mode("measure")),
+               compact="⟷")
+        rk = tk.Frame(tm, bg=T.SUBTLE)                    # v0.39：尺的種類（直線 / 角度 / 折線 / 量間距）
+        tk.Label(rk, text="尺", bg=T.SUBTLE, fg=T.TEXT, font=T.font(9)).pack(side="left")
+        self.ruler_var = tk.StringVar(value=dict(FE.RULER_KINDS).get(FE.ruler_kind(self), "直線"))
+        self.ruler_cb = ttk.Combobox(rk, textvariable=self.ruler_var, values=[t for _, t in FE.RULER_KINDS],
+                                     state="readonly", width=6)
+        self.ruler_cb.pack(side="left", padx=(4, 0))
+        self.ruler_cb.bind("<<ComboboxSelected>>", lambda e: self._ruler_kind_picked())
+        tm.add(rk)
+        tm.add(ttk.Button(tm, text="⌧ 清尺規", style=f"{KEY}.Small.TButton", command=lambda: FX.clear_rulers(self)),
+               compact="⌧")
+        # ---- 匯出（完整的設定在左邊第 5 步）
+        tx = rb.page("export")
+        tx.add(ttk.Button(tx, text="⌕ 設計規則檢查", style=f"{KEY}.Small.TButton", command=self.run_drc), compact="⌕")
+        tx.add(ttk.Button(tx, text="⇑ 到第 5 步匯出", style=f"{KEY}.Small.TButton", command=self._goto_export),
+               compact="⇑")
+        tx.add(ttk.Button(tx, text="◈ 用 KLayout 看", style=f"{KEY}.Small.TButton", command=self.open_klayout),
+               compact="◈")
         self.canvas = LayoutCanvas(p, on_click=self._click, on_drag=self._drag, on_release=self._release,
                                    on_motion=self._motion, on_double=self._double, on_right=self._right_click)
         self.canvas.layers_fn = self.draw_layers
@@ -806,6 +828,20 @@ class FlakePage:
             cv.bind(f"<{k}>", lambda e, dx=dx, dy=dy: self.nudge(dx, dy, 1.0))
             cv.bind(f"<Shift-{k}>", lambda e, dx=dx, dy=dy: self.nudge(dx, dy, 0.1))
         self._update_mode_label()
+
+    def _ribbon_changed(self, key):
+        self.st["ribbon_tab"] = key
+        try:
+            self.app.save_state_soon()
+        except Exception:
+            pass
+
+    def _goto_export(self):
+        """工具列「匯出」→ 打開左邊的步驟欄、切到第 5 步（檔名、要輸出的、設計規則都在那裡）。"""
+        if hasattr(self, "left_shown") and not self.left_shown():
+            self.toggle_left()
+        self.show_step(4)
+        self.app.status("第 5 步：選存到哪裡、檔名，按「⇑ 匯出」（會先自動檢查設計規則）", "info")
 
     # ---------------------------------------------------------------- 右：圖層、屬性
     def _build_right(self, p):
@@ -2671,6 +2707,9 @@ class FlakePage:
                 return
         self.mode = mode
         self.mode_arg = arg
+        rb = getattr(self, "ribbon", None)                 # v0.41：開始畫 / 量（快捷鍵也是）→ 工具列切到那一頁
+        if rb is not None and (mode != "poly" or arg == "free"):
+            rb.show_for_mode(mode)
         self.poly_pts = []
         self.measure = []
         self.pe.reset()                           # v0.39

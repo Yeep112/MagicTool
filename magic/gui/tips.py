@@ -350,6 +350,8 @@ def reveal(w):
         try:
             if isinstance(m, ttk.Notebook):
                 m.select(child)
+            elif callable(getattr(m, "_ribbon_show", None)):      # v0.41：Flake 分頁式工具列的某一頁
+                m._ribbon_show()
         except tk.TclError:
             pass
     try:

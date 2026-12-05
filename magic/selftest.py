@@ -8556,6 +8556,37 @@ def _gui_v0410(app, root, pump, pg, tmp):
     from .gui import flake_shapes as FS
     from .layout import geom
     from .layout import textfont as TF
+    from .gui import tips as _tp
+    from .gui.app import min_window
+    # ---- 分頁式工具列：每一頁都放得下（縮到最小）、按快捷鍵 / 開始畫會切過去、導覽要指別頁的按鈕會切過去
+    rb = pg.ribbon
+    assert set(rb.pages) == {"view", "draw", "edit", "measure", "export"}
+    geo = root.geometry()
+    root.geometry("%dx%d" % min_window(root.winfo_screenwidth(), root.winfo_screenheight()))
+    pump(lambda: False, 0.6)
+    for key in rb.pages:
+        rb.select(key)
+        _upd(root)
+        pump(lambda: False, 0.15)
+        assert rb.pages[key].winfo_ismapped()
+        _LAYOUT_EXTRA.extend(_layout_audit(rb, f"Flake 工具列（{key}，最小視窗）"))
+    root.geometry(geo)
+    pump(lambda: False, 0.3)
+    rb.select("view")
+    pg.start_mode("rect")
+    assert rb.active == "draw", "開始畫矩形 → 切到畫圖"
+    pg.cancel_mode()
+    bb = _tp.find_button(pg.frame, "⊕ Boolean…")
+    assert bb is not None
+    rb.select("view")
+    _tp.reveal(bb)
+    _upd(root)
+    assert rb.active == "edit" and bb.winfo_ismapped(), "要指的按鈕在別頁：自動切過去"
+    assert pg.st.get("ribbon_tab") == "edit"
+    pg._goto_export()
+    _upd(root)
+    assert pg.left_shown()
+    rb.select("view")
     t = pg.layer_tree
     cv = pg.canvas
     pg.st["hidden_layers"] = []
