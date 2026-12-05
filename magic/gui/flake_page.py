@@ -290,7 +290,7 @@ class FlakePage:
         lab.pack(fill="x", pady=(1, 2))
         return lab
 
-    def _xy_row(self, parent, label, vx, vy, unit="µm", width=11):
+    def _xy_row(self, parent, label, vx, vy, unit="µm", width=10):
         r = tk.Frame(parent, bg=T.CARD)
         r.pack(fill="x", pady=1)
         tk.Label(r, text=label, bg=T.CARD, fg=T.TEXT, font=T.font(9), anchor="w").pack(side="left", padx=(0, 4))
@@ -418,10 +418,10 @@ class FlakePage:
             r2 = tk.Frame(box, bg=box.cget("bg"))
             r2.pack(fill="x", pady=(2, 0))
             tk.Label(r2, text="x", bg=box.cget("bg"), fg=T.MUTED).pack(side="left")
-            ex = ttk.Entry(r2, textvariable=vx, width=11)
-            ex.pack(side="left", padx=(2, 6))
+            ex = ttk.Entry(r2, textvariable=vx, width=10)
+            ex.pack(side="left", padx=(2, 4))
             tk.Label(r2, text="y", bg=box.cget("bg"), fg=T.MUTED).pack(side="left")
-            ey = ttk.Entry(r2, textvariable=vy, width=11)
+            ey = ttk.Entry(r2, textvariable=vy, width=10)
             ey.pack(side="left", padx=2)
             tk.Label(r2, text="µm", bg=box.cget("bg"), fg=T.MUTED).pack(side="left")
             for ent in (ex, ey):

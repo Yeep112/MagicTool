@@ -1456,7 +1456,7 @@ def prepare(root):
     T.pick_fonts(tkfont)
     T.apply_scaling(root, gs_.get("ui_scale", "auto"))
     try:                                                   # v0.40：輸入框的數字用等寬字（座標、µm 上下對齊）
-        spec = "{%s} %d" % (T.MONO_FAMILY, T.level(10))
+        spec = "{%s} %d" % (T.MONO_FAMILY, T.level(9))   # 和原本的輸入框差不多大，版面不會被撐開
         root.option_add("*TEntry.font", spec)
         root.option_add("*TCombobox.font", spec)
     except tk.TclError:
