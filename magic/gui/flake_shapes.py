@@ -209,13 +209,13 @@ class RectTool:
         if abs(u1 - u0) + abs(v1 - v0) > 4:
             self.dragged = True
         self._status(e)
-        self.pg.canvas.redraw_soon(15)
+        self.pg.canvas.redraw_soon(15, light=True)       # v0.44：畫到一半的矩形在上面那一層：只重畫它
 
     def motion(self, e, x, y):
         if self.p0 is not None and not self.dragged:
             self.p1 = self._snap(x, y)
             self._status(e)
-            self.pg.canvas.redraw_soon(20)
+            self.pg.canvas.redraw_soon(20, light=True)
 
     def release(self, e, x, y):
         if self.p0 is None:

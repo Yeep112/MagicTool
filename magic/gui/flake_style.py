@@ -133,6 +133,7 @@ def render(groups, size):
 
 
 def _render(groups, w, h):
+    import numpy as np
     from PIL import Image, ImageChops, ImageDraw
     out = None
     for col, alpha, pattern, polys in groups:
@@ -142,7 +143,7 @@ def _render(groups, w, h):
         d = ImageDraw.Draw(mask)
         for p in polys:
             if len(p) >= 3:
-                d.polygon([(float(x), float(y)) for x, y in p], fill=255)
+                d.polygon(np.asarray(p, float).ravel().tolist(), fill=255)
         if pattern != "solid":
             mask = ImageChops.multiply(mask, _tile_mask(pattern, w, h))
         if alpha < 0.999:

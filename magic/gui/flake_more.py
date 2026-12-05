@@ -1017,6 +1017,7 @@ def open_second_view(pg):
     fit_window(w, T.px(640), T.px(520), T.px_min(360), T.px_min(300))
     cv = LayoutCanvas(w)
     cv.layers_fn = pg.draw_layers
+    cv.dyn_fn = pg.draw_dynamic                     # v0.44：拖曳中會動的（主畫面不畫在設計圖那一層）
     cv.overlay_fn = lambda c: None
     cv.photos = pg.canvas.photos
     cv.pack(fill="both", expand=True)

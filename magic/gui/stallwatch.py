@@ -80,6 +80,8 @@ class StallWatch:
 
     def _record(self, gap, stack, page):
         if waiting_for_user(stack) or self.count >= MAX_PER_SESSION:
+            self.skipped = getattr(self, "skipped", 0) + 1          # 自我測試看得到（沒記的原因）
+            self.last_skip = stack[-600:]
             return
         self.count += 1
         where = "（在 Tk 內部：重畫或排版）" if in_tk(stack) else ""
@@ -93,7 +95,9 @@ class StallWatch:
     def _watch(self):
         while not self.stopped:
             time.sleep(0.1)
+            self.ticks = getattr(self, "ticks", 0) + 1
             gap = time.monotonic() - self.last
+            self.max_gap = max(getattr(self, "max_gap", 0.0), gap)
             if gap >= self.threshold and self.captured is None and gap < SLEEP_GAP:
                 frame = sys._current_frames().get(self.main_id)
                 if frame is not None:

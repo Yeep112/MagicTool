@@ -44,6 +44,13 @@ class LayoutCanvas(tk.Frame):
         self._content = True         # v0.44：下一次重畫設計有沒有可能改過（平移、縮放 = 沒改：形狀用快取）
         self.content_dirty = True    # 這一次重畫（給 layers_fn 看）
         self.serial = 0              # 第幾次重畫
+        # v0.44 拖曳時只重畫會動的：整個重畫時先畫不會動的（照片、設計圖），放一個看不到的記號，之後畫會動的（dyn_fn）
+        # 和選取框、把手（overlay_fn）。拖曳中（light=True）只刪掉記號之後的東西重畫。
+        self.dyn_fn = None
+        self._dyn_mark = None
+        self._full_view = None
+        self._need_full = True
+        self._n_static_imgs = 0
         self._pan = None
         self._loupe = None
         self.loupe_on = False
@@ -218,28 +225,57 @@ class LayoutCanvas(tk.Frame):
             self._show_loupe(e.x, e.y)
 
     # ------------------------------------------------------------------ 畫
-    def redraw_soon(self, ms=15, content=True):
-        """content=False：只有視角變了（平移、縮放），設計沒改 → 形狀可以用上一次算好的。"""
-        if content:
+    def redraw_soon(self, ms=15, content=True, light=False):
+        """content=False：只有視角變了（平移、縮放），設計沒改 → 形狀可以用上一次算好的。
+        light=True（v0.44）：只有會動的東西（拖曳中的形狀、選取框、框選的框）變了 → 只重畫記號之後的那些。"""
+        if content and not light:
             self._content = True
+        if not light:
+            self._need_full = True
         if self._job is None:
             self._job = self.after(ms, self._redraw_job)
 
     def _redraw_job(self):
         self._job = None
-        self.redraw(content=False)
+        self.redraw(content=False, light=not self._need_full)
 
-    def redraw(self, content=True):
+    def flush(self):
+        """排好的重畫現在就做（照排的時候的種類：只重畫會動的 / 整個）。→ 有沒有做。"""
+        if self._job is None:
+            return False
+        try:
+            self.after_cancel(self._job)
+        except tk.TclError:
+            pass
+        self._redraw_job()
+        return True
+
+    def redraw(self, content=True, light=False):
         if self._job is not None:
             try:
                 self.after_cancel(self._job)
             except tk.TclError:
                 pass
         self._job = None
+        cv = self.cv
+        view = (self.s, self.ox, self.oy, self.size())
+        if light and not self._need_full and self._dyn_mark is not None and view == self._full_view:
+            try:
+                items = cv.find_all()
+                k = items.index(self._dyn_mark)
+            except (ValueError, tk.TclError):
+                k = None
+            if k is not None:
+                if k + 1 < len(items):
+                    cv.delete(*items[k + 1:])
+                del self._tk_imgs[self._n_static_imgs:]
+                self._draw_dynamic()
+                return
         self.content_dirty = bool(content or self._content)
         self._content = False
+        self._need_full = False
+        self._full_view = view
         self.serial += 1
-        cv = self.cv
         cv.delete("all")
         self._tk_imgs = []
         self._loupe = None
@@ -249,6 +285,13 @@ class LayoutCanvas(tk.Frame):
             pass
         if self.layers_fn:
             self.layers_fn(self)
+        self._dyn_mark = cv.create_line(0, 0, 0, 0, state="hidden", tags=("dynmark",))
+        self._n_static_imgs = len(self._tk_imgs)
+        self._draw_dynamic()
+
+    def _draw_dynamic(self):
+        if self.dyn_fn:
+            self.dyn_fn(self)
         if self.overlay_fn:
             self.overlay_fn(self)
         self._draw_scalebar()

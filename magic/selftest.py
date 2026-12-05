@@ -7030,11 +7030,13 @@ def _gui_stall(app, root, pump):
     sw.count = 0
     n0 = len(sw.entries)
     pump(lambda: False, 0.3)
+    t0_, sw.max_gap, sk0 = getattr(sw, "ticks", 0), 0.0, getattr(sw, "skipped", 0)
     _selftest_slow()
     assert pump(lambda: len(sw.entries) > n0, 5), (
         f"停住 1.6 秒沒有記到（stopped={sw.stopped}、背景執行緒 {'在' if sw.thread.is_alive() else '停了'}、"
         f"上次打卡 {time.monotonic() - sw.last:.1f} 秒前、captured={sw.captured is not None}、"
-        f"first={getattr(sw, 'first', None)}、job={sw._job}）")
+        f"first={getattr(sw, 'first', None)}、job={sw._job}、背景看了 {getattr(sw, 'ticks', 0) - t0_} 次、"
+        f"最久 {getattr(sw, 'max_gap', 0):.1f} 秒、略過 {getattr(sw, 'skipped', 0) - sk0} 次：{getattr(sw, 'last_skip', '')!r}）")
     gap, page, stack = sw.entries[-1]
     assert gap >= 1.0 and "_selftest_slow" in stack, (gap, stack[-400:])
     assert pump(lambda: os.path.isfile(sw.log_path) and "_selftest_slow" in open(sw.log_path, encoding="utf-8").read(), 5), \
@@ -7268,6 +7270,7 @@ def _gui_flake(app, root, pump):
     root.geometry(geo)
     pump(lambda: False, 0.3)
     _gui_flake_perf(app, root, pump, pg)                          # v0.44：大設計的流暢度（拖曳、平移、縮放、切換）
+    _gui_flake_menu_sweep(app, root, pump, pg)                    # v0.44：右鍵選單每一項都按一次
     n_btn = len(_gui_flake_buttons(app, root, pump, pg, tmp))      # v0.36：每個按鈕都按一次
     print(f"（Flake 頁按了 {n_btn} 個按鈕，都沒有出錯）", flush=True)
     # 說明卡片（每一頁）
@@ -7283,6 +7286,118 @@ def _gui_flake(app, root, pump):
     assert str(_shown_at(root, app.pages["PPMS"].frames()[1])).startswith(str(app.pages["PPMS"].frames()[1])), \
         "切回機台頁時還被 Flake 定位頁蓋住"
     return f"{len(res['routes'])} 條路線"
+
+
+def _gui_flake_menu_sweep(app, root, pump, pg):
+    """v0.44：畫布右鍵選單（選了兩個形狀 / 一片 flake / 一組 contact）的每一項都實際按一次，按完把設計放回去。
+    出錯（Tk callback 的例外）、停太久都記下來。"""
+    import copy
+    import tkinter as tk
+    from tkinter import messagebox, simpledialog
+    from .gui import filehints as FH
+    cv = pg.canvas
+    frees = [g["id"] for g in pg.d["free"] if list(g["layer"])[:2] == [11, 11] and not g.get("locked")][:2]
+    fl = next((f["id"] for f in pg.d["flakes"] if f.get("role") == "target"), None)
+    arr = pg.d["arrays"][0]["id"] if pg.d["arrays"] else None
+    cases = [("兩個形狀", [("free", i) for i in frees])] if len(frees) == 2 else []
+    cases += [("flake", [("flake", fl)])] if fl else []
+    cases += [("contact", [("array", arr)])] if arr else []
+    saved_d, saved_dirty = copy.deepcopy(pg.d), pg.dirty
+    menus, errs, n = [], [], 0
+    real_popup = tk.Menu.tk_popup
+    patches = [(tk.Menu, "tk_popup", lambda self, *a, **k: menus.append(self)),
+               (messagebox, "askyesno", lambda *a, **k: False), (messagebox, "askokcancel", lambda *a, **k: False),
+               (messagebox, "showinfo", lambda *a, **k: "ok"), (messagebox, "showwarning", lambda *a, **k: "ok"),
+               (simpledialog, "askstring", lambda *a, **k: None), (simpledialog, "askfloat", lambda *a, **k: None),
+               (FH, "ask_open", lambda *a, **k: ""), (FH, "ask_save", lambda *a, **k: ""),
+               (tk.Misc, "wait_window", lambda self, w=None: None)]
+    saved = [(o, k, getattr(o, k)) for o, k, _ in patches]
+    old_cb = root.report_callback_exception
+    cur = [""]
+    root.report_callback_exception = lambda e, v, tb: errs.append((cur[0], "".join(traceback.format_exception(e, v, tb))))
+
+    def restore():
+        pg.cancel_mode()
+        pg.gs.close_dialog() if hasattr(pg.gs, "close_dialog") else None
+        pg.d = copy.deepcopy(saved_d)
+        pg.undo_stack.clear()
+        pg.redo_stack.clear()
+        pg.refresh_all(keep_view=True)
+        pg.dirty = saved_dirty
+
+    def open_menu(items):
+        pg.sel, pg.gs.items = None, list(items)
+        pg.fill_props()
+        b = pg.gs.bbox(items)
+        x, y = (b[0] + b[2]) / 2, (b[1] + b[3]) / 2
+        menus.clear()
+        u, v = cv.w2s(x, y)
+        pg.gs.context_menu(_MouseEv(u, v), x, y)
+        return menus[-1] if menus else None
+
+    def entries(m, path=()):
+        out = []
+        last = m.index("end")
+        for i in range(0 if last is None else last + 1):
+            t = m.type(i)
+            if t == "command":
+                out.append(path + (i,))
+            elif t == "cascade":
+                sub = root.nametowidget(m.entrycget(i, "menu"))
+                out += [q for q in entries(sub, path + (i,))][:3]          # 子選單（換到哪一層）：前三個就好
+        return out
+
+    def label(m, path):
+        labs = []
+        for i in path:
+            labs.append(m.entrycget(i, "label"))
+            if m.type(i) == "cascade":
+                m = root.nametowidget(m.entrycget(i, "menu"))
+        return " › ".join(labs)
+    try:
+        for o, k, f in patches:
+            setattr(o, k, f)
+        for case, items in cases:
+            m = open_menu(items)
+            assert m is not None, f"右鍵選單（{case}）沒有出來"
+            paths = entries(m)
+            assert len(paths) >= 5, (case, len(paths))
+            for path in paths:
+                m = open_menu(items)
+                lab = label(m, path)
+                cur[0] = f"右鍵（{case}）› {lab}"
+                tops0 = {str(t) for t in root.winfo_children() if isinstance(t, tk.Toplevel)}
+                mm = m
+                for i in path[:-1]:
+                    mm = root.nametowidget(mm.entrycget(i, "menu"))
+                t0 = time.perf_counter()
+                try:
+                    mm.invoke(path[-1])
+                except Exception:                                    # noqa: BLE001
+                    errs.append((cur[0], traceback.format_exc()))
+                _SWEEP_TIMES.append((f"右鍵（{case}）", lab, (time.perf_counter() - t0) * 1000))
+                n += 1
+                pump(lambda: False, 0.05)
+                for t in root.winfo_children():
+                    if isinstance(t, tk.Toplevel) and str(t) not in tops0:
+                        try:
+                            t.destroy()
+                        except tk.TclError:
+                            pass
+                restore()
+    finally:
+        for o, k, f in saved:
+            setattr(o, k, f)
+        root.report_callback_exception = old_cb
+        restore()
+        pg.sel, pg.gs.items = None, []
+        pg.fill_props()
+    assert tk.Menu.tk_popup is real_popup
+    if errs:
+        raise AssertionError(f"右鍵選單：{len(errs)} 項一按就出錯（共 {n} 項）\n" +
+                             "\n".join(f"{lab}：{tb.strip().splitlines()[-1]}\n{tb}" for lab, tb in errs[:5]))
+    print(f"  （右鍵選單按了 {n} 項，都沒有出錯）", flush=True)
+    return n
 
 
 FLAKE_PERF = {}      # v0.44：上一次 _gui_flake_perf 量到的（給測試、報告看）
@@ -7326,8 +7441,7 @@ def _gui_flake_perf(app, root, pump, pg, n_free=400, n_text=40):
     def frame(fn):
         t0 = time.perf_counter()
         fn()
-        if cv._job is not None:                     # 排好的重畫也算進這一下（真的使用時就是下一格）
-            cv.redraw()
+        cv.flush()                                  # 排好的重畫也算進這一下（真的使用時就是下一格）
         return (time.perf_counter() - t0) * 1000
 
     def stat(key, xs):

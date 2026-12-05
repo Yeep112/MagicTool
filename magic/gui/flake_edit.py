@@ -833,7 +833,7 @@ class PartialTool:
         h = self.hit(e.x, e.y)
         if h != self.hover:
             self.hover = h
-            self.pg.canvas.redraw_soon(15)
+            self.pg.canvas.redraw_soon(15, light=True)       # v0.44：滑過去的邊 / 點：只重畫上面那一層
 
     def press(self, e, x, y):
         pg = self.pg
@@ -877,7 +877,7 @@ class PartialTool:
         pg = self.pg
         if self.box is not None:
             self.box[1] = (x, y)
-            pg.canvas.redraw_soon(20)
+            pg.canvas.redraw_soon(20, light=True)
             return
         dr = self.drag
         if dr is None:

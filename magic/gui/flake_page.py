@@ -894,6 +894,7 @@ class FlakePage:
         self.canvas = LayoutCanvas(p, on_click=self._click, on_drag=self._drag, on_release=self._release,
                                    on_motion=self._motion, on_double=self._double, on_right=self._right_click)
         self.canvas.layers_fn = self.draw_layers
+        self.canvas.dyn_fn = self.draw_dynamic             # v0.44：拖曳中只重畫會動的
         self.canvas.overlay_fn = self.draw_overlay
         st = tk.Frame(p, bg=T.SUBTLE, padx=8, pady=3)
         st.pack(side="bottom", fill="x")                 # v0.38：先排下面的提示列（工具列變多、視窗矮時縮的是畫布，不是提示）
@@ -1201,7 +1202,7 @@ class FlakePage:
             self._paint_steps()
         self._autosave_soon()
         if redraw:
-            self.canvas.redraw_soon()
+            self.canvas.redraw_soon(light=self._dragset is not None and self._dragging_now(any_drag=True))
         # 框選的一組改了：右邊的摘要（範圍、總面積）晚一點再更新。v0.40：拖曳中不更新（每動一下就重建右邊整欄會卡），
         # 連按方向鍵也只在停下來 0.15 秒後更新一次；放開滑鼠時 release 會更新
         job = getattr(self, "_props_job", None)
@@ -1214,10 +1215,79 @@ class FlakePage:
         if self.sel is None and self.drag is None and not self._dragging_now():
             self._props_job = self.app.root.after(150, self._refresh_summary)
 
-    def _dragging_now(self):
+    def _dragging_now(self, any_drag=False):
         gs = getattr(self, "gs", None)
         pe = getattr(self, "pe", None)
+        if any_drag and getattr(self, "drag", None) is not None:
+            return True
         return bool((gs is not None and gs.drag is not None) or (pe is not None and pe.drag is not None))
+
+    # ---------------------------------------------------------------- v0.44 拖曳時只重畫會動的
+    _dragset = None
+
+    def begin_fast_drag(self, items, arrays=()):
+        """開始拖：記下哪些會動（自己畫的、flake、contact、文字、區塊）。之後每一格只重畫這些（不會動的畫一次就好）。
+        有範本形狀、照片、引線這種不好分開的 → 不用（照舊整個重畫）。"""
+        ds = {"free": set(), "flake": set(), "array": set(arrays), "xy": set()}
+        for k, oid in items:
+            if k in ("free", "flake", "array"):
+                ds[k].add(oid)
+            elif k in ("text", "inst"):
+                ds["xy"].add(oid)
+            else:
+                self._dragset = None
+                return False
+        self._dragset = ds
+        self.canvas.redraw_soon()                          # 下一格先整個重畫一次（不會動的那一層拿掉會動的）
+        return True
+
+    def end_fast_drag(self):
+        if self._dragset is not None:
+            self._dragset = None
+            self.canvas.redraw_soon()
+
+    def _moving(self, s):
+        """這個形狀（electrode_shapes 的一個）是不是拖曳中會動的。"""
+        ds = self._dragset
+        if ds is None:
+            return False
+        m = s.meta or {}
+        if s.tag == "free":
+            return m.get("id") in ds["free"]
+        if s.tag == "electrode":
+            return m.get("array") in ds["array"]
+        if s.tag in ("text", "inst"):
+            return m.get("id") in ds["xy"]
+        return False
+
+    def draw_dynamic(self, cv):
+        """拖曳中會動的形狀（每一格重畫；填色用淡色，不用半透明的圖）。"""
+        ds = self._dragset
+        if ds is None:
+            return
+        d = self.d
+        fill = self.show["fill"] and not cv.photos
+        if self.show["flake"]:
+            for f in d["flakes"]:
+                if f["id"] in ds["flake"]:
+                    e = self.layers.find(f["layer"][0], f["layer"][1]) or {}
+                    col = e.get("color", "#1D9E75")
+                    cv.poly(f["pts"], fill=lighten(col, 0.55) if fill else "", outline=col, width=2)
+        if self.show["electrode"] and (ds["free"] or ds["array"] or ds["xy"]):
+            sub = dict(d)
+            sub["arrays"] = [a for a in d["arrays"] if a["id"] in ds["array"]]
+            sub["free"] = [g for g in d.get("free", []) if g["id"] in ds["free"]]
+            sub["texts"] = [t for t in d.get("texts", []) if t["id"] in ds["xy"]]
+            sub["insts"] = [i for i in d.get("insts", []) if i["id"] in ds["xy"]]
+            sty = {}
+            for s_ in P.electrode_shapes(sub, self.tips):
+                k = (s_.layer, s_.datatype)
+                st = sty.get(k)
+                if st is None:
+                    e = self.layers.find(*k) or {}
+                    col = e.get("color", "#3b82f6")
+                    st = sty[k] = (lighten(col, 0.5) if self.show["fill"] else "", T.mix_color("#000000", col, 0.55))
+                cv.poly(s_.pts, fill=st[0], outline=st[1], width=1)
 
     def _refresh_summary(self):
         self._props_job = None
@@ -2951,7 +3021,7 @@ class FlakePage:
             "select": "選取：點物件 / 範本形狀 / 照片選它，拖曳移動；空白處拖框 = 框選（左→右整個在框裡、右→左碰到就選，"
                       "Shift 加選）；右鍵 = 移到座標；Delete 刪除",
             "rect": "矩形：在畫布上拖一個框（或點兩個角）；Shift = 正方形；會吸附到頂點；畫完可以接著畫，Esc 結束",
-            "section": "剖面：點兩點拉一條線，看那一段每一層的疊法（厚度照圖層表，示意）；Esc 取消",
+            "section": "剖面：點兩點拉一條線，看那一段每一層的疊法（flake 用 AFM 量的厚度，其他照圖層表）；Esc 取消",
             "path": "路徑（有寬度的線）：點每個轉折點，Shift = 水平 / 垂直 / 45°，雙擊或 Enter 結束、Backspace 刪最後一點、Esc 取消",
             "movebase": "移到座標：點基準點（左鍵；會吸附到頂點 / 中心）、右鍵 = 用選取的中心；Esc 取消",
             "movetarget": "移到座標：在小視窗打目標座標，或在畫布上點目標（會吸附）；Esc 取消",
@@ -3156,7 +3226,7 @@ class FlakePage:
             return
         if self.mode == "boxfind" and self._box:
             self._box[1] = (x, y)
-            self.canvas.redraw_soon(20)
+            self.canvas.redraw_soon(20, light=True)
             return
         if self.mk.drag is not None:
             self.mk.drag_to(x, y)
@@ -3170,6 +3240,10 @@ class FlakePage:
         dx, dy = x - dr["x0"], y - dr["y0"]
         if not dr["moved"] and math.hypot(dx, dy) * self.canvas.s < 3:
             return
+        if not dr["moved"] and dr["kind"] == "move" and dr["obj"][0] in ("free", "flake", "array"):
+            arrs = [t[0] for t in (dr["orig"] or {}).get("arrays", [])] if dr["obj"][0] == "array" and \
+                isinstance(dr["orig"], dict) else ()
+            self.begin_fast_drag([dr["obj"]], arrays=arrs)
         dr["moved"] = True
         if self.grid():                           # v0.37：格點：拖的距離 / 拖到的點對齊格點
             dx, dy = self.grid_xy(dx, dy)
@@ -3223,6 +3297,7 @@ class FlakePage:
             return
         dr = self.drag
         self.drag = None
+        self.end_fast_drag()                      # v0.44：放開 = 整個重畫一次
         if dr is None:
             return
         if not dr["moved"] and self.undo_stack:
@@ -3320,30 +3395,30 @@ class FlakePage:
         if self.mode == "measure" and FE.ruler_kind(self) == "gap":
             g = FE.gap_at(self, x, y)
             self._gap_preview = g
-            self.canvas.redraw_soon(20)
+            self.canvas.redraw_soon(20, light=True)
             return
         if self.mode == "cut" and self.measure:
             self._rubber = self._draw_pt(e, x, y, self.measure)
-            self.canvas.redraw_soon(20)
+            self.canvas.redraw_soon(20, light=True)
             return
         if self.mode == "rect":
             self.rect.motion(e, x, y)
             return
         if self.mode == "path" and self.path_pts:
             self._rubber = self._draw_pt(e, x, y, self.path_pts)
-            self.canvas.redraw_soon(20)
+            self.canvas.redraw_soon(20, light=True)
             return
         if self.mode == "section" and getattr(self, "_sec_pts", None):
             self._rubber = (x, y)
-            self.canvas.redraw_soon(20)
+            self.canvas.redraw_soon(20, light=True)
             return
         if self.mode in ("poly", "measure", "scalebar") and (self.poly_pts or self.measure):
             self._rubber = (self._draw_pt(e, x, y, self.measure) if self.mode == "measure" else
                             self._draw_pt(e, x, y, self.poly_pts) if self.mode_arg == "free" else (x, y))
-            self.canvas.redraw_soon(20)
+            self.canvas.redraw_soon(20, light=True)
         if self.mode == "placeinst":              # v0.38：放區塊的預覽跟著游標
             self._inst_ghost = FX.inst_ghost(self, x, y)
-            self.canvas.redraw_soon(20)
+            self.canvas.redraw_soon(20, light=True)
 
     def _backspace(self):
         if self.mode in ("measure", "cut") and self.measure:
@@ -3977,8 +4052,11 @@ class FlakePage:
             if self.step == 3 and self.tips:
                 for t in self.tips:
                     cv.handle(t["mid"][0], t["mid"][1], r=3, fill="#be185d", outline="#be185d", shape="circle")
+        ds = self._dragset                                 # v0.44：拖曳中會動的畫在記號之後（draw_dynamic）
         if self.show["flake"]:
             for f in sorted(d["flakes"], key=lambda f_: rank.get((int(f_["layer"][0]), int(f_["layer"][1])), -1)):
+                if ds is not None and f["id"] in ds["flake"]:
+                    continue
                 b = geom.bbox(f["pts"])
                 if not cv.visible(b, pad):
                     continue
@@ -4019,6 +4097,8 @@ class FlakePage:
             for s, b in zip(esh, ebb):
                 if hidden_ids and s.tag == "free" and (s.meta or {}).get("id") in hidden_ids:
                     continue
+                if ds is not None and self._moving(s):
+                    continue
                 if not cv.visible(b, pad):
                     continue
                 if hid and (s.layer, s.datatype) in hid:
@@ -4046,11 +4126,20 @@ class FlakePage:
                     img = None
                 if img is not None:
                     from PIL import ImageTk
-                    tkimg = ImageTk.PhotoImage(img)
+                    last = getattr(self, "_fill_tk", None)       # v0.44：填色的圖沒變（選取、游標）→ 不用再轉一次給 Tk
+                    if last is not None and last[0] is img:
+                        tkimg = last[1]
+                    else:
+                        tkimg = ImageTk.PhotoImage(img)
+                        self._fill_tk = (img, tkimg)
                     cv._tk_imgs.append(tkimg)
                     cv.cv.create_image(0, 0, image=tkimg, anchor="nw", tags=("fills",))
+            ocol = {}                                          # v0.44：外框顏色每種算一次（以前每個形狀算一次）
             for pts, col, (lw, dash) in outlines:
-                cv.poly(pts, outline=T.mix_color("#000000", col, 0.55), width=lw, dash=dash)
+                oc = ocol.get(col)
+                if oc is None:
+                    oc = ocol[col] = T.mix_color("#000000", col, 0.55)
+                cv.poly(pts, outline=oc, width=lw, dash=dash)
         # 對位點
         ph = self.photo()
         if ph is not None and (self.step == 1 or self.mode in ("pt", "pick_um")):
@@ -4079,7 +4168,21 @@ class FlakePage:
         if self.sel:
             k, oid = self.sel
             ids = [oid] + [m for m in self.multi if m != oid] if k == "array" else [oid]
-            for s in self.eshapes(cv)[0]:
+            # v0.44：只算選的那幾個（拖曳中每一格都要畫，不用每次把整個設計的形狀重算一次）
+            d0 = self.d
+            sub = dict(d0, arrays=[], free=[], texts=[], insts=[])
+            if k == "array":
+                sub["arrays"] = [a for a in d0["arrays"] if a["id"] in ids]
+            elif k == "lead":
+                aid = str(oid).split(":")[0]
+                sub["arrays"] = [a for a in d0["arrays"] if a["id"] == aid]
+            elif k == "free":
+                sub["free"] = [g for g in d0.get("free", []) if g["id"] == oid]
+            elif k == "text":
+                sub["texts"] = [t for t in d0.get("texts", []) if t["id"] == oid]
+            elif k == "inst":
+                sub["insts"] = [i for i in d0.get("insts", []) if i["id"] == oid]
+            for s in (P.electrode_shapes(sub, self.tips) if k in ("array", "lead", "free", "text", "inst") else []):
                 if s.tag == "electrode" and ((k == "array" and s.meta["array"] in ids) or
                                              (k == "lead" and P.lead_key(s.meta["array"], s.meta["i"]) == oid)):
                     cv.poly(s.pts, outline="#f97316", width=2)
@@ -5076,6 +5179,7 @@ class FlakePage:
 
     def refresh_all(self, keep_view=False):
         self._rev = getattr(self, "_rev", 0) + 1          # v0.44：形狀快取一定重算（換設計、復原、載入）
+        self._dragset = None
         self.d.setdefault("raman_maps", [])
         for k in ("texts", "cells", "insts", "rulers", "views"):     # v0.38
             self.d.setdefault(k, [])

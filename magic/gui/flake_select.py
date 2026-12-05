@@ -414,7 +414,7 @@ class GroupSelect:
         pg = self.pg
         if self.box is not None:
             self.box[1] = (x, y)
-            pg.canvas.redraw_soon(20)
+            pg.canvas.redraw_soon(20, light=True)             # v0.44：只重畫框（設計沒變）
             return
         dr = self.drag
         if dr is None:
@@ -422,6 +422,8 @@ class GroupSelect:
         dx, dy = x - dr["x0"], y - dr["y0"]
         if not dr["moved"] and math.hypot(dx, dy) * pg.canvas.s < 3:
             return
+        if not dr["moved"] and hasattr(pg, "begin_fast_drag"):    # v0.44：拖曳中只重畫會動的
+            pg.begin_fast_drag(list(self.items))
         dr["moved"] = True
         if getattr(pg, "grid", None) and pg.grid():               # v0.37：格點：拖的距離是格點的倍數
             dx, dy = pg.grid_xy(dx, dy)
@@ -474,6 +476,8 @@ class GroupSelect:
         dr = self.drag
         self.drag = None
         pg._guides = None
+        if hasattr(pg, "end_fast_drag"):
+            pg.end_fast_drag()
         if dr is None:
             return
         if not dr["moved"]:
