@@ -15,7 +15,7 @@ def test_every_hint_complete():
             for p in pats.split():
                 assert re.fullmatch(r"\*(\.[a-z0-9]+)+", p), (k, p)
         t = FH.text(k, folder=True)
-        assert t.startswith("📂 可以讀：")
+        assert t.startswith("⇱ 可以讀：")
         if h.example:
             assert h.example in t
         assert FH.filetypes(k)[-1] == ("所有檔案", "*.*")

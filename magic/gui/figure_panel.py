@@ -140,7 +140,7 @@ class FitToolbar(NavigationToolbar2Tk):
         self._on_home()
 
     def save_figure(self, *args):
-        """工具列的 💾：和「存圖」一樣（可以選存修正後 / 原始 / 對比、只存其中一張；檔名可以改）。"""
+        """工具列的 ⇩：和「存圖」一樣（可以選存修正後 / 原始 / 對比、只存其中一張；檔名可以改）。"""
         cb = getattr(self, "save_cb", None)
         if cb is not None:
             return cb()
@@ -178,7 +178,7 @@ class FigurePanel(tk.Frame):
         figf = tk.Frame(vp, bg=T.CARD)
         txtf = tk.Frame(vp, bg=T.CARD)
         vp.add_pane(figf, stretch=True, minsize=T.px(220))
-        vp.add_pane(txtf, stretch=False, size=T.px(150), minsize=T.px(60))
+        vp.add_pane(txtf, stretch=False, size=T.px(120), minsize=T.px(60))   # v0.40：字變大後圖區要多留一點
         self.vpaned = vp
         self._txtf = txtf
         self._empty = False
@@ -229,7 +229,7 @@ class FigurePanel(tk.Frame):
         tk.Label(th, text="≡ 文字結果", bg=T.CARD, fg=T.MUTED, font=T.font(9, "bold")).pack(side="left")
         ttk.Button(th, text="複製", style=f"{key}.Small.TButton", command=self.copy_text).pack(side="right")
         self.method_cb = None                 # 頁面給：複製這次的處理方法（可以貼進論文）
-        self.method_btn = ttk.Button(th, text="📋 複製方法", style=f"{key}.Small.TButton",
+        self.method_btn = ttk.Button(th, text="☰ 複製方法", style=f"{key}.Small.TButton",
                                      command=lambda: self.method_cb and self.method_cb())
         self.method_btn._tip_text = "複製這次分析的方法敘述（英文一段可以直接貼進論文，下面附參數、檔案、軟體版本）"
         self.method_btn.pack(side="right", padx=(0, 4))
@@ -306,7 +306,7 @@ class FigurePanel(tk.Frame):
                 self._show_card()
                 self.sync_style_open()
                 self.toolbar.pack(side="top", fill="x", before=self._host_frame)
-                self.vpaned.add_pane(self._txtf, stretch=False, size=getattr(self, "_txt_h", None) or T.px(150),
+                self.vpaned.add_pane(self._txtf, stretch=False, size=getattr(self, "_txt_h", None) or T.px(120),
                                      minsize=T.px(60))
         except tk.TclError:
             pass
@@ -315,7 +315,7 @@ class FigurePanel(tk.Frame):
     def _build_style_bar(self):
         from .widgets import Flow
         # 平常收起來：這三列約 55 個元件，佔右欄的六成；Windows 上每個元件都是一個小視窗，
-        # 切換機台時要一個一個重畫。收起來時切換快很多，要改再按「🎨 圖標題與樣式」打開（所有機台一起）。
+        # 切換機台時要一個一個重畫。收起來時切換快很多，要改再按「◐ 圖標題與樣式」打開（所有機台一起）。
         from .widgets import WrapRow
         head = WrapRow(self, bg=T.CARD, padx=6)                # 窄的時候換行（不縮成圖示）
         head.pack(fill="x", pady=(6, 0))
@@ -334,7 +334,7 @@ class FigurePanel(tk.Frame):
         self.raw_btn._tip_text = ("原始圖（原始資料和背景擬合、修正前的樣子）收起來：下面分析完的圖放大到整個圖區；再按一下打開。"
                                   "和參數的「顯示原始（修正前）」同一個，可以 Ctrl+Z 復原")
         head.set_visible(self.raw_btn, False)
-        self.title_btn = head.add(ttk.Button(head, text="🏷 隱藏標題", style=f"{self.key}.Small.TButton",
+        self.title_btn = head.add(ttk.Button(head, text="＃ 隱藏標題", style=f"{self.key}.Small.TButton",
                                              command=lambda: self.title_cb and self.title_cb()))
         self.title_btn._tip_text = "圖上的標題（檔名等）隱藏 / 顯示；存圖也照這個（雙擊標題可以改文字）"
         head.set_visible(self.title_btn, False)
@@ -423,7 +423,7 @@ class FigurePanel(tk.Frame):
     def sync_style_open(self):
         """樣式列打開 / 收起（所有機台共用同一個設定；其他頁面切換過來時才跟著改）。"""
         is_open = bool(self.view.get("style_open", False))
-        self.style_btn.configure(text="▾ 收起圖標題與樣式" if is_open else "🎨 圖標題與樣式（圖的大小、字體、格線）▸")
+        self.style_btn.configure(text="▾ 收起圖標題與樣式" if is_open else "◐ 圖標題與樣式（圖的大小、字體、格線）▸")
         if is_open and not self.style_bar.winfo_manager():
             self.style_bar.pack(fill="x", pady=(4, 0), after=self.style_head)
         elif not is_open and self.style_bar.winfo_manager():
@@ -853,7 +853,7 @@ class FigurePanel(tk.Frame):
                     self.raw_btn.configure(text=txt)
             self.style_head.set_visible(self.title_btn, title is not None)
             if title is not None:
-                txt = "🏷 隱藏標題" if title else "🏷 顯示標題"
+                txt = "＃ 隱藏標題" if title else "＃ 顯示標題"
                 if str(self.title_btn.cget("text")) != txt:
                     self.title_btn.configure(text=txt)
         except tk.TclError:

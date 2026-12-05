@@ -1,4 +1,4 @@
-"""📚 整批跑：目前的分析＋參數（可以先套用範本）套到資料夾裡每個檔案 → 一張摘要表（每個檔案一列）。
+"""▥ 整批跑：目前的分析＋參數（可以先套用範本）套到資料夾裡每個檔案 → 一張摘要表（每個檔案一列）。
 
 計算在背景執行緒（Agg 的圖，不碰 Tk），進度用 app.post(("call", …)) 回到主執行緒更新。
 結果存在輸出資料夾：summary.csv、errors.csv、方法.txt、batch.json、figures/。
@@ -32,7 +32,7 @@ class BatchDialog(tk.Toplevel):
         acc = T.accent(key)
         head = tk.Frame(self, bg=acc["main"], padx=16, pady=10)
         head.pack(fill="x")
-        tk.Label(head, text=f"📚 整批跑：{a.name}", bg=acc["main"], fg=acc.get("on", "white"),
+        tk.Label(head, text=f"▥ 整批跑：{a.name}", bg=acc["main"], fg=acc.get("on", "white"),
                  font=T.font(13, "bold")).pack(side="left")
         ttk.Button(head, text="關閉", style="Header.TButton", command=self.close).pack(side="right")
         body = tk.Frame(self, bg=T.BG, padx=16, pady=10)
@@ -61,7 +61,7 @@ class BatchDialog(tk.Toplevel):
         self.go_btn = br.add(ttk.Button(br, text="▶ 開始", style=f"{key}.Accent.TButton", command=self.start))
         self.stop_btn = br.add(ttk.Button(br, text="■ 停止", style=f"{key}.Ghost.TButton", command=self.stop,
                                           state="disabled"))
-        self.open_btn = br.add(ttk.Button(br, text="📂 開結果資料夾", style=f"{key}.Ghost.TButton",
+        self.open_btn = br.add(ttk.Button(br, text="⇱ 開結果資料夾", style=f"{key}.Ghost.TButton",
                                           command=self.open_out, state="disabled"))
         self.pb = ttk.Progressbar(body, mode="determinate", maximum=1)
         self.pb.pack(fill="x", pady=(10, 2))

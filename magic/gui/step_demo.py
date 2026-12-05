@@ -120,9 +120,9 @@ class StepDemo(tk.Canvas):
         h = H - cap_h
         getattr(self, f"_d_{self.key}", self._d_layout)(t, W, h)
         self.create_text(T.px(8), H - cap_h / 2, text=CAPTION.get(self.key, ""), anchor="w", fill=T.MUTED,
-                         font=T.font(8), width=W - T.px(34))
+                         font=T.font_exact(8), width=W - T.px(34))
         self.create_text(W - T.px(8), H - cap_h / 2, text="▶" if t >= 1.0 else "", anchor="e", fill=T.TEXT,
-                         font=T.font(9, "bold"))
+                         font=T.font_exact(9, "bold"))
 
     def _pads(self, cx, cy, r, size, col=GOLD, out=GOLD_D, n=8, alpha=1.0):
         for k in range(n):
@@ -157,7 +157,7 @@ class StepDemo(tk.Canvas):
             self._marks(sx, cy, h * 0.08, lit=int(9 * seg(t, 0.6, 0.95)) if t > 0.6 else 0, size=max(2, h * 0.02))
         if t > 0.8:
             self.create_oval(cx - 4, cy - 4, cx + 4, cy + 4, outline=RED, width=2)
-            self.create_text(cx + h * 0.42, cy - h * 0.36, text="樣品位置", fill=T.TEXT, font=T.font(8), anchor="w")
+            self.create_text(cx + h * 0.42, cy - h * 0.36, text="樣品位置", fill=T.TEXT, font=T.font_exact(8), anchor="w")
 
     def _d_align(self, t, W, h):
         cx, cy = W * 0.62, h * 0.5
@@ -181,9 +181,9 @@ class StepDemo(tk.Canvas):
                     self.create_oval(x - sz * 2.2, y - sz * 2.2, x + sz * 2.2, y + sz * 2.2, outline=T.SUCCESS, width=2)
                 k += 1
         if t > 0.92:
-            self.create_text(W * 0.08, h * 0.18, text="✓ 自動對好", fill=T.SUCCESS, font=T.font(10, "bold"), anchor="w")
+            self.create_text(W * 0.08, h * 0.18, text="✓ 自動對好", fill=T.SUCCESS, font=T.font_exact(10, "bold"), anchor="w")
         elif t < 0.55:
-            self.create_text(W * 0.08, h * 0.18, text="縮放、平移…", fill=T.MUTED, font=T.font(9), anchor="w")
+            self.create_text(W * 0.08, h * 0.18, text="縮放、平移…", fill=T.MUTED, font=T.font_exact(9), anchor="w")
 
     def _flake_pts(self, cx, cy, s):
         return [cx - 1.0 * s, cy - 0.2 * s, cx - 0.4 * s, cy - 0.75 * s, cx + 0.7 * s, cy - 0.55 * s,
@@ -251,7 +251,7 @@ class StepDemo(tk.Canvas):
         fw, fh = h * 0.28, h * 0.36
         self.create_polygon(fx - fw, fy - fh, fx + fw * 0.4, fy - fh, fx + fw, fy - fh * 0.55, fx + fw, fy + fh,
                             fx - fw, fy + fh, fill=T.CARD, outline=T.TEXT, width=2)
-        self.create_text(fx, fy + fh * 0.2, text="DXF\nGDS", fill=T.TEXT, font=T.font(8, "bold"), justify="center")
+        self.create_text(fx, fy + fh * 0.2, text="DXF\nGDS", fill=T.TEXT, font=T.font_exact(8, "bold"), justify="center")
         items = [(W * 0.15, h * 0.3, GOLD), (W * 0.25, h * 0.65, FLAKE), (W * 0.35, h * 0.35, GOLD), (W * 0.2, h * 0.5, RED)]
         for k, (x, y, col) in enumerate(items):
             g = seg(t, 0.1 + 0.15 * k, 0.5 + 0.15 * k)
@@ -260,4 +260,4 @@ class StepDemo(tk.Canvas):
             if g < 0.98:
                 self.create_rectangle(xx - sz, yy - sz, xx + sz, yy + sz, fill=col, outline="")
         if t > 0.9:
-            self.create_text(W * 0.1, h * 0.15, text="✓ 匯出", fill=T.SUCCESS, font=T.font(10, "bold"), anchor="w")
+            self.create_text(W * 0.1, h * 0.15, text="✓ 匯出", fill=T.SUCCESS, font=T.font_exact(10, "bold"), anchor="w")

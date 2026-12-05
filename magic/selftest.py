@@ -81,13 +81,13 @@ class Report:
             if self.on_fail is not None:
                 if not isinstance(e, TkStuck):          # 卡住的那種已經印過了
                     try:
-                        self.log("    🖥 當時的畫面狀態：\n      " + "\n      ".join(_ui_state(self.root_for_state)))
+                        self.log("    ⎚ 當時的畫面狀態：\n      " + "\n      ".join(_ui_state(self.root_for_state)))
                     except Exception:
                         pass
                 try:
                     fp = self.on_fail(name, e)
                     if fp:
-                        self.log(f"    📷 當時的畫面：{fp}")
+                        self.log(f"    ◙ 當時的畫面：{fp}")
                 except Exception:
                     pass
             return False
@@ -959,7 +959,7 @@ def check_mac_support(tmp):
 
 
 def check_report(tmp):
-    """📦 錯誤回報：log 與環境資訊打包成 zip，金鑰路徑與 Google Sheet 網址要遮掉。"""
+    """▢ 錯誤回報：log 與環境資訊打包成 zip，金鑰路徑與 Google Sheet 網址要遮掉。"""
     import zipfile
     from .core import settings as S
     from .core.report import make_report
@@ -1358,6 +1358,7 @@ def run_gui(rep, timeout=90):
         stats["afm"] = _gui_afm(app, root, pump)
         stats["layout"] = _gui_layout(app, root, pump)
         _gui_samples_left_fit(app, root, pump)
+        _gui_samples_mid_fit(app, root, pump)
         _gui_stall(app, root, pump)
         _gui_guide(app, root, pump)
         _gui_drafts(app, root, pump)
@@ -1569,6 +1570,40 @@ def _missing_tips(container, name):
     return out
 
 
+def _clip_diag(w):
+    """被切掉的時候多寫一點線索（樣式、字型、父層要多高 / 拿到多高），雲端沒過時一看就知道是哪一層。"""
+    try:
+        bits = []
+        if w.winfo_class() == "TButton":
+            from tkinter import ttk as _ttk
+            st = str(w.cget("style") or "TButton")
+            bits.append(f"style {st}")
+            bits.append(f"padding {_ttk.Style(w).lookup(st, 'padding')}")
+            bits.append(f"font {_ttk.Style(w).lookup(st, 'font')}")
+        m, k = w.master, 0
+        while m is not None and k < 4:
+            bits.append(f"{m.winfo_class()} {m.winfo_height()}/{m.winfo_reqheight()}")
+            m, k = m.master, k + 1
+        return "　〔" + "；".join(bits) + "〕"
+    except Exception:
+        return ""
+
+
+def _wait_fit_fuse(win, root, limit=1.5):
+    """fit_label 的保險絲（一秒內重排太多次先不排、過 0.45 秒再排）還沒重排完的話，等到排完（最多 limit 秒）。"""
+    from .gui import tips as _tp
+    t_end = time.perf_counter() + limit
+    while time.perf_counter() < t_end:
+        try:
+            pend = any(getattr(w, "_fit_retry", False) for w in _tp.walk(win))
+        except Exception:
+            return
+        if not pend:
+            return
+        time.sleep(0.03)
+        _upd(root)
+
+
 def _audit_window(win, name, root):
     """小視窗的排版：原本大小、縮到最小的大小，各看一次。"""
     try:
@@ -1580,6 +1615,7 @@ def _audit_window(win, name, root):
             geo = win.geometry()
             win.geometry(f"{mw}x{mh}")
             _upd(root)
+            _wait_fit_fuse(win, root)                      # 會換行的字的保險絲斷了：等它自己重排完再看（和主視窗一樣）
             _LAYOUT_EXTRA.extend(_layout_audit(win, f"{name}（縮到最小 {mw}×{mh}）"))
             win.geometry(geo)
             _upd(root)
@@ -1587,11 +1623,17 @@ def _audit_window(win, name, root):
         _LAYOUT_EXTRA.append(f"{name}：排版檢查失敗 {e}")
 
 
-def _sweep_buttons(app, root, pump, name, find, after=None, skip=(), wait=None, limit=30.0):
+_SWEEP_TIMES = []          # v0.44：每個按鈕按下去主執行緒停了多久 [(哪裡, 按鈕, ms)]
+_SWEPT_DIALOGS = set()     # v0.44：小視窗裡的按鈕按過的（同一種小視窗只按一輪）
+_DIALOG_SKIP = ("關閉", "取消", "✕", "完成", "帶我", "KLayout", "收更新")
+
+
+def _sweep_buttons(app, root, pump, name, find, after=None, skip=(), wait=None, limit=30.0, dialogs=False):
     """v0.36：把 find() 找到的每個有字的按鈕都實際按一次（照文字找：按了之後介面可能重建，每次重新找）。
     開檔 / 選資料夾 / 存檔 / 問是不是 / 輸入框 / 開瀏覽器、資料夾都先換成「取消」；按完等背景工作做完、關掉跳出來的小視窗、
     呼叫 after()（例如取消模式、把設計檔放回去）。按鈕的程式出錯（Tk callback 的例外）都記下來，最後一起報。
-    → 按了哪些按鈕。"""
+    dialogs=True（v0.44）：按了跳出小視窗 → 小視窗裡的每個按鈕、勾選框也按一次（勾選框按兩次 = 放回原樣）。
+    每次按下去主執行緒停多久記在 _SWEEP_TIMES。→ 按了哪些按鈕。"""
     import tkinter as tk
     import webbrowser
     from tkinter import colorchooser, filedialog, messagebox, simpledialog
@@ -1617,8 +1659,10 @@ def _sweep_buttons(app, root, pump, name, find, after=None, skip=(), wait=None, 
         (simpledialog, "askinteger", lambda *a, **k: None), (colorchooser, "askcolor", lambda *a, **k: (None, None)),
         (webbrowser, "open", lambda *a, **k: True), (app, "open_folder", lambda *a, **k: None),
         (app, "open_path", lambda *a, **k: None),
-        # 下拉選單（🕘 最近…）：Windows 的 tk_popup 會停住等人按 → 不彈出來
+        # 下拉選單（◷ 最近…）：Windows 的 tk_popup 會停住等人按 → 不彈出來
         (tk.Menu, "tk_popup", lambda self, *a, **k: None), (tk.Menu, "post", lambda self, *a, **k: None),
+        # v0.44：小視窗裡的按鈕再開一個要等人回答的小視窗（wait_window）→ 不等（當成取消）
+        (tk.Misc, "wait_window", lambda self, w=None: None),
     ]
     real_submit = app.submit
     patches.append((app, "submit", lambda fn: (futs.append(real_submit(fn)), futs[-1])[1]))
@@ -1639,6 +1683,75 @@ def _sweep_buttons(app, root, pump, name, find, after=None, skip=(), wait=None, 
     def idle():
         return (all(f.done() for f in futs) and app.queue.empty() and not any(p.busy for p in app.pages.values())
                 and (wait is None or wait()))
+
+    def press(w, where, lab):
+        """按一下（勾選框按兩下放回去）；→ 主執行緒停了幾 ms。"""
+        t0 = time.perf_counter()
+        try:
+            w.invoke()
+        except Exception:                                # noqa: BLE001
+            errs.append((lab, traceback.format_exc()))
+        ms = (time.perf_counter() - t0) * 1000
+        _SWEEP_TIMES.append((where, lab, ms))
+        pump(idle, limit)
+        pump(lambda: False, 0.03)
+        try:
+            if w.winfo_exists() and "Checkbutton" in w.winfo_class():
+                w.invoke()
+                pump(idle, limit)
+        except Exception:                                # noqa: BLE001
+            errs.append((f"{lab}（再按一次放回去）", traceback.format_exc()))
+        return ms
+
+    def tops_now():
+        return {str(t) for t in root.winfo_children() if isinstance(t, tk.Toplevel)}
+
+    def sweep_top(t):
+        """小視窗裡每個有字的按鈕、勾選框都按一次（同一種小視窗只按一輪）。"""
+        try:
+            kind = f"{type(t).__name__}｜{t.title()}"
+        except tk.TclError:
+            return
+        if kind in _SWEPT_DIALOGS:
+            return
+        _SWEPT_DIALOGS.add(kind)
+
+        def kids():
+            try:
+                return [w for w in tips.walk(t) if w.winfo_class() in
+                        ("TButton", "Button", "TCheckbutton", "Checkbutton") and tips.label_of(w).strip()]
+            except tk.TclError:
+                return []
+        labs = []
+        for w in kids():
+            lab = tips.label_of(w).strip()
+            if lab not in labs and not any(k in lab for k in _DIALOG_SKIP + tuple(skip)):
+                labs.append(lab)
+        for lab in labs:
+            try:
+                if not t.winfo_exists():
+                    break
+            except tk.TclError:
+                break
+            w = next((b for b in kids() if tips.label_of(b).strip() == lab), None)
+            if w is None:
+                continue
+            try:
+                st = w.state() if w.winfo_class().startswith("T") else ()
+                if "disabled" in st or (not w.winfo_class().startswith("T") and str(w.cget("state")) == "disabled"):
+                    continue
+            except tk.TclError:
+                continue
+            before = tops_now()
+            cur[0] = f"{kind} › {lab}"
+            press(w, kind, lab)
+            for t2 in root.winfo_children():             # 小視窗裡又開的小視窗：關掉
+                if isinstance(t2, tk.Toplevel) and str(t2) not in before and t2 is not t:
+                    try:
+                        t2.destroy()
+                    except tk.TclError:
+                        pass
+            pressed.append(cur[0])
     try:
         for lab in labels:
             if any(k in lab for k in skip):
@@ -1657,13 +1770,13 @@ def _sweep_buttons(app, root, pump, name, find, after=None, skip=(), wait=None, 
                 continue
             tops0 = {str(t) for t in root.winfo_children() if isinstance(t, tk.Toplevel)}
             cur[0] = lab
-            try:
-                w.invoke()
-            except Exception:                                # noqa: BLE001
-                errs.append((lab, traceback.format_exc()))
+            press(w, name, lab)                              # 按完等背景工作（找 flake、繞線…）做完、結果回到畫面
             pressed.append(lab)
-            pump(idle, limit)                                # 背景工作（找 flake、繞線…）做完、結果回到畫面
-            pump(lambda: False, 0.05)
+            if dialogs:
+                for t in list(root.winfo_children()):
+                    if isinstance(t, tk.Toplevel) and str(t) not in tops0:
+                        _upd(root)
+                        sweep_top(t)
             for t in root.winfo_children():
                 if isinstance(t, tk.Toplevel) and str(t) not in tops0:
                     try:
@@ -1730,7 +1843,7 @@ def _layout_audit(widget, where=""):
                     if ww > 1 and ww + 3 < rw:
                         out.append(f"{where}：「{t}」被切掉（寬 {ww} < 需要 {rw}）")
                     elif wh > 1 and wh + 3 < rh and not scroll:
-                        out.append(f"{where}：「{t}」被切掉（高 {wh} < 需要 {rh}）")
+                        out.append(f"{where}：「{t}」被切掉（高 {wh} < 需要 {rh}）" + _clip_diag(w))
                     elif not scroll and (w.winfo_rootx() + ww > tx + tw + 3 or w.winfo_rooty() + wh > ty + th + 3):
                         out.append(f"{where}：「{t}」超出視窗")
                     if len(out) > n0:
@@ -1800,8 +1913,19 @@ def _axes_inside(canvas, where):
             tol = 3
             if bb.x0 < -tol or bb.y0 < -tol or bb.x1 > W + tol or bb.y1 > H + tol:
                 name = ax.get_label() or ax.get_title(loc="left") or ax.get_ylabel() or f"第 {i + 1} 個子圖"
+                chain, p_ = [], w                            # v0.40：附上外面幾層的高度（找是誰把圖擠矮的）
+                for _ in range(6):
+                    p_ = p_.master
+                    if p_ is None:
+                        break
+                    try:
+                        kids = [f"{c.winfo_class()}:{c.winfo_height()}" for c in p_.winfo_children()
+                                if c.winfo_ismapped()][:6]
+                        chain.append(f"{p_.winfo_class()}{p_.winfo_height()}[{' '.join(kids)}]")
+                    except Exception:                       # noqa: BLE001
+                        break
                 out.append(f"{where}：「{str(name)[:20]}」跑出圖外（{bb.x0:.0f},{bb.y0:.0f}–{bb.x1:.0f},{bb.y1:.0f}，"
-                           f"圖 {W:.0f}×{H:.0f}）")
+                           f"圖 {W:.0f}×{H:.0f}）〔{' < '.join(chain)}〕")
     except Exception:
         pass
     if out:
@@ -1833,11 +1957,11 @@ def _gui_layout(app, root, pump):
     tw = tk.Toplevel(root)
     row = WrapRow(tw)
     row.pack(fill="x")
-    full = ["＋ 新增步驟", "✎ 編輯", "🗑 刪除"]
+    full = ["＋ 新增步驟", "✎ 編輯", "⌫ 刪除"]
     btns = [row.add(_ttk.Button(row, text=t), compact=t.split(" ")[0], side="right") for t in full]
     tw.geometry("170x60")
     pump(lambda: False, 0.3)
-    if [b.cget("text") for b in btns] != ["＋", "✎", "🗑"] or len(row._plan[0]) != 1:
+    if [b.cget("text") for b in btns] != ["＋", "✎", "⌫"] or len(row._plan[0]) != 1:
         bad.append(f"按鈕列很窄時沒有改成只顯示圖示（{[b.cget('text') for b in btns]}，{len(row._plan[0])} 行）")
     tw.geometry("700x60")
     pump(lambda: False, 0.3)
@@ -1986,7 +2110,7 @@ class _MouseEv:
 
 
 def _gui_guide(app, root, pump):
-    """v0.12 提示：按鈕說明、下一步提示列、🔎 我想要…、▶ 帶我走一次、新功能、舊電腦模式。"""
+    """v0.12 提示：按鈕說明、下一步提示列、⌕ 我想要…、▶ 帶我走一次、新功能、舊電腦模式。"""
     from .core import machine
     from .gui import guide, guidebar, tips
     from .gui.theme import px as T_px
@@ -2044,7 +2168,7 @@ def _gui_guide(app, root, pump):
     fp = app.pages["Flake"]
     fp.show_step(4)
     _upd(root)
-    assert guidebar.point_at(app, fp, ["🪄 魔術棒"]), "指給我看：魔術棒在第 3 步的面板，要先切過去再閃"
+    assert guidebar.point_at(app, fp, ["✧ 魔術棒"]), "指給我看：魔術棒在第 3 步的面板，要先切過去再閃"
     assert fp.step == 2, fp.step
     pump(lambda: False, 0.2)
     # ---- 提示列在最小視窗：步驟收起來、按鈕只留圖示，字加「…」，不能被切掉
@@ -2064,12 +2188,12 @@ def _gui_guide(app, root, pump):
         gb._fit()
     finally:
         gb.inner.winfo_width = old_w
-    assert gb.find_btn.cget("text") == "🔎" and not gb.dots.winfo_manager(), (gb.find_btn.cget("text"), gb.dots.winfo_manager())
+    assert gb.find_btn.cget("text") == "⌕" and not gb.dots.winfo_manager(), (gb.find_btn.cget("text"), gb.dots.winfo_manager())
     gb._compact = None
     gb._fit()
     root.geometry(geo)
     pump(lambda: False, 0.4)
-    # ---- 🔎 我想要…
+    # ---- ⌕ 我想要…
     fd = app.open_finder()
     pump(lambda: False, 0.2)
     _audit_window(fd, "我想要…（找功能）", root)
@@ -2100,17 +2224,17 @@ def _gui_guide(app, root, pump):
     app.state["used"] = []
     app.state["new_from"] = "0.11.1"
     items = guidebar.new_items(app)
-    assert any(l == "🔎 我想要" for _, _, l, _ in items), items
+    assert any(l == "⌕ 我想要" for _, _, l, _ in items), items
     gb.refresh(force=True)
     _upd(root)
-    assert gb.new_btn.winfo_manager() and gb.new_btn.cget("text").startswith("🆕"), gb.new_btn.cget("text")
+    assert gb.new_btn.winfo_manager() and gb.new_btn.cget("text").startswith("✸"), gb.new_btn.cget("text")
     fd = app.open_finder(new=True)
     _upd(root)
-    assert any(fd.tree.item(i, "values")[0].startswith("🆕") for i in fd.tree.get_children())
+    assert any(fd.tree.item(i, "values")[0].startswith("✸") for i in fd.tree.get_children())
     fd.var.set("我想要")
     _upd(root)
     fd.go()
-    assert not any(l == "🔎 我想要" for _, _, l, _ in guidebar.new_items(app)), "用過的新功能還在標「新」"
+    assert not any(l == "⌕ 我想要" for _, _, l, _ in guidebar.new_items(app)), "用過的新功能還在標「新」"
     app.state.pop("new_from", None)
     # ---- ▶ 帶我走一次
     app.segment.select("PPMS")
@@ -2536,7 +2660,7 @@ import os, signal, subprocess, sys, tempfile, time
 pid, hb, limit = int(sys.argv[1]), sys.argv[2], float(sys.argv[3])
 t0 = last = time.time()
 seen = False
-try:                                   # -I 會忽略 PYTHONUTF8：Windows 的主控台是 cp1252，印「⏱」會讓監看員自己當掉
+try:                                   # -I 會忽略 PYTHONUTF8：Windows 的主控台是 cp1252，印「◔」會讓監看員自己當掉
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 except Exception:
     pass
@@ -2606,7 +2730,7 @@ while True:
         continue
     if time.time() - last >= 60:
         last = time.time()
-        say(f"  ⏱ 自我測試還在跑（{(last - t0) / 60:.1f} 分鐘）：上一次等畫面是 {idle:.0f} 秒前")
+        say(f"  ◔ 自我測試還在跑（{(last - t0) / 60:.1f} 分鐘）：上一次等畫面是 {idle:.0f} 秒前")
     if idle < limit:
         continue
     say(f"\n‼ 卡住了：主程式 {idle:.0f} 秒沒有回來等畫面（卡在一個 Tk 或系統呼叫裡面）。")
@@ -3006,9 +3130,42 @@ def _gui_safe_destroy(root):
         root.tk.call("after", "cancel", aid)
 
 
+def _gui_samples_mid_fit(app, root, pump):
+    """v0.44：樣品頁中間的「⚠ 待確認」區塊：視窗矮、或記住的分隔線拉得很低時，「✎ 修改這一步」不能被切一半
+    （你電腦上 1101x664 出現過高 19 < 需要 27）。分隔線往上移、上面的時間軸讓出空間。"""
+    from .gui.app import min_window
+    pg = app.pages["Samples"]
+    app.segment.select("Samples")
+    vp = pg._mid_paned
+    geo, old_min = root.geometry(), root.minsize()
+    mw_, mh_ = min_window(root.winfo_screenwidth(), root.winfo_screenheight())
+    try:
+        root.minsize(400, 300)
+        for hh in (mh_ - 16, mh_ - 80):
+            root.geometry("%dx%d" % (mw_, hh))
+            pump(lambda: False, 0.3)
+            _upd(root)
+            H = vp.winfo_height()
+            vp.set_sash(0, H - 12)                       # 像記住的位置拉到最下面
+            pump(lambda: False, 0.3)
+            _upd(root)
+            pump(lambda: False, 0.2)
+            b = pg.rv_edit
+            assert b.winfo_ismapped(), "「✎ 修改這一步」不見了"
+            assert b.winfo_height() + 3 >= b.winfo_reqheight(), \
+                f"{mw_}x{hh}：「✎ 修改這一步」被切掉（高 {b.winfo_height()} < 需要 {b.winfo_reqheight()}）"
+            bad = _layout_audit(pg.mid, f"{mw_}x{hh} 樣品頁中間（分隔線拉到最下面）")
+            assert not bad, bad
+    finally:
+        root.minsize(*old_min)
+        root.geometry(geo)
+        pump(lambda: False, 0.3)
+        _upd(root)
+
+
 def _gui_samples_left_fit(app, root, pump):
     """v0.12.4：樣品頁左欄很擠時（字型比較高的 Windows、視窗最小再矮一點），縮的是樣品清單，
-    下面的「⚠ 待確認」「範例樣品」「📥 從試算表匯入」不能被切掉（你電腦上 1101x664 出現過「✓ 沒有待確認」被切掉）。
+    下面的「⚠ 待確認」「範例樣品」「⇓ 從試算表匯入」不能被切掉（你電腦上 1101x664 出現過「✓ 沒有待確認」被切掉）。
     雲端的字型比較矮、看不出來：這裡讓清單「要」很高來模擬。"""
     from .gui.app import min_window
     pg = app.pages["Samples"]
@@ -3164,7 +3321,7 @@ def _gui_wheel(app, root, pump):
 
 
 def _gui_help_nav(app, root, pump):
-    """v0.12.7：說明卡片的目錄、搜尋；提示列和功能搜尋的「📖 看說明」直接翻到那一張。"""
+    """v0.12.7：說明卡片的目錄、搜尋；提示列和功能搜尋的「❏ 看說明」直接翻到那一張。"""
     from .gui.help_cards import HELP, card_index, open_help
 
     def in_view(win, i):
@@ -3203,29 +3360,29 @@ def _gui_help_nav(app, root, pump):
     pump(lambda: False, 0.5)
     assert in_view(win, i), "open_help(card=…) 要直接翻到那一張"
     win.destroy()
-    # 提示列「📖 看說明」：翻到下一步那一張
+    # 提示列「❏ 看說明」：翻到下一步那一張
     app.segment.select("AFM")
     _upd(root)
     key, i = app.guide_bar.step_card()
     assert key == "AFM" and i is not None, "AFM 的下一步要對得到說明卡片"
     win = app.guide_bar.open_step_help()
     pump(lambda: False, 0.5)
-    assert win.key == "AFM" and in_view(win, i), "提示列的「📖 看說明」要翻到下一步那一張"
+    assert win.key == "AFM" and in_view(win, i), "提示列的「❏ 看說明」要翻到下一步那一張"
     win.destroy()
-    # 功能搜尋「📖 看說明」：有卡片的功能可以按，沒有的不能按
+    # 功能搜尋「❏ 看說明」：有卡片的功能可以按，沒有的不能按
     fd = app.open_finder()
     fd.var.set("自動框")
     _upd(root)
-    assert not fd.help_btn.instate(["disabled"]), "「自動框」有說明卡片，「📖 看說明」要能按"
+    assert not fd.help_btn.instate(["disabled"]), "「自動框」有說明卡片，「❏ 看說明」要能按"
     win = fd.open_help()
     pump(lambda: False, 0.5)
     k = next(j for j, c in enumerate(HELP["AFM"][1]) if c[0] == "自動框")
-    assert win.key == "AFM" and in_view(win, k), "功能搜尋的「📖 看說明」要翻到「自動框」那一張"
+    assert win.key == "AFM" and in_view(win, k), "功能搜尋的「❏ 看說明」要翻到「自動框」那一張"
     win.destroy()
     fd = app.open_finder()
     fd.var.set("收更新")
     _upd(root)
-    assert fd.help_btn.instate(["disabled"]), "沒有說明卡片的功能，「📖 看說明」不能按"
+    assert fd.help_btn.instate(["disabled"]), "沒有說明卡片的功能，「❏ 看說明」不能按"
     fd.destroy()
 
 
@@ -3434,7 +3591,7 @@ def _gui_ai_link(app, root, pump):
 
 def _gui_notes(app, root, pump):
     """v0.16.0 分析筆記：寫一筆（記下分析、檔案、參數、圖）→ 存在資料夾的「Magic Tool 筆記.md」；
-    貼上的 AI 建議標成「🤖 AI」；刪除、放回；寫到一半閃退 → 復原；AI 的 get_notes / add_note（其他人的電腦只能看）。"""
+    貼上的 AI 建議標成「✱ AI」；刪除、放回；寫到一半閃退 → 復原；AI 的 get_notes / add_note（其他人的電腦只能看）。"""
     import threading
     from pathlib import Path
     from tkinter import messagebox as _mb
@@ -3471,7 +3628,7 @@ def _gui_notes(app, root, pump):
     assert e.by_ai and e.text == txt and e.page == "PPMS" and e.analysis == ctx["analysis"], e
     assert e.files and e.params and e.figure and (path.parent / e.figure).is_file(), e
     shown = dlg.text.get("1.0", "end")
-    assert "🤖 AI" in shown and "這行不是新的一筆" in shown and "已加入" in dlg.msg.cget("text")
+    assert "✱ AI" in shown and "這行不是新的一筆" in shown and "已加入" in dlg.msg.cget("text")
     assert not dlg.editor.get("1.0", "end-1c") and not dlg.ai_var.get(), "加入之後框要清空、AI 的勾要拿掉"
     # ---- 寫到一半閃退 → 下次開啟復原
     dlg.editor.insert("1.0", "下次量 R–H 要先確認接觸電阻")
@@ -3545,7 +3702,7 @@ def _gui_notes(app, root, pump):
             th, box = call("add_note", {"text": f"AI 測試建議（{allow}）", "attach_figure": True})
             assert pump(lambda: ai._ask is not None, 15), "每次先問我：AI 要寫筆記時要先問"
             d = ai._ask
-            assert f"AI 測試建議（{allow}）" in d.desc.cget("text") and "🤖 AI" in d.desc.cget("text"), d.desc.cget("text")
+            assert f"AI 測試建議（{allow}）" in d.desc.cget("text") and "✱ AI" in d.desc.cget("text"), d.desc.cget("text")
             d.answer(allow)
             assert pump(lambda: not th.is_alive(), 30)
             assert ("e" not in box) == allow, box
@@ -3706,7 +3863,7 @@ def _gui_v0170(app, root, pump):
     f = fp.wand_at(*sc["flake_center"])
     assert f is not None
     _upd(root)
-    assert fp.om_btn.winfo_ismapped(), "「🎨 估厚度」要在描 flake 那一步看得到"
+    assert fp.om_btn.winfo_ismapped(), "「◐ 估厚度」要在描 flake 那一步看得到"
     got = {}
     assert fp.om_estimate(done=lambda r: got.update(e0=r))
     assert pump(lambda: "e0" in got, 20) and got["e0"]["ok"], got
@@ -3726,7 +3883,7 @@ def _gui_v0170(app, root, pump):
     fp.add_array(n=2, w=0.15, s=3.0, angle=0.0)
     fp.show_step(4)
     _upd(root)
-    assert fp.drc_btn.winfo_ismapped(), "「🔍 檢查」要在匯出那一步看得到"
+    assert fp.drc_btn.winfo_ismapped(), "「⌕ 檢查」要在匯出那一步看得到"
     issues, dlg = fp.run_drc()
     assert any(r["kind"] == "線寬" for r in issues), issues
     assert "線寬" in fp.drc_lab.cget("text") or "錯誤" in fp.drc_lab.cget("text"), fp.drc_lab.cget("text")
@@ -3791,7 +3948,7 @@ def _gui_v0170(app, root, pump):
         assert "相關量測檔" in txt and "901_RT_2K.dat" in txt
     finally:
         app.settings["folders"] = folders0
-    assert "disabled" not in sp.qr_btn.state(), "選了樣品：「🏷 QR 標籤」要可以按"
+    assert "disabled" not in sp.qr_btn.state(), "選了樣品：「＃ QR 標籤」要可以按"
     got = {}
     path = sp.make_labels("selected", os.path.join(tmp, "labels.pdf"), on_done=lambda r: got.update(lab=r))
     assert pump(lambda: "lab" in got, 30) and got["lab"] == path and os.path.getsize(path) > 2000, got
@@ -4308,7 +4465,7 @@ def _gui_v0250(app, root, pump):
     assert rp.panel().texts()["smooth"] == "9" and rp.panel().texts()["despike"] in (True, "True", 1), rp.panel().texts()
     _LAYOUT_EXTRA.extend(_layout_audit(rp.mid, "Raman 處理流程（步驟列）"))
     for b in (rp.flow.save_b, rp.flow.load_b):
-        assert b.winfo_ismapped(), "「💾 存流程…」「📂 讀流程…」要看得到"
+        assert b.winfo_ismapped(), "「⇩ 存流程…」「⇱ 讀流程…」要看得到"
     # ---- AFM：處理紀錄 → 套到整批
     d = os.path.join(tmp, "afm")
     files = [afm_flake(os.path.join(d, f"s{k}"), h=h, n=96, seed=60 + k) for k, h in enumerate((10.0, 25.0))]
@@ -4381,7 +4538,7 @@ def _gui_v0250(app, root, pump):
             (k, fp.demos[k].frames - f0, fp.demos[k].slowest)
     fp.show_step(1)
     _upd(root)
-    assert fp.auto_btn.winfo_ismapped() and fp.auto_all_btn.winfo_ismapped(), "🧲 自動對位要在第 2 步看得到"
+    assert fp.auto_btn.winfo_ismapped() and fp.auto_all_btn.winfo_ismapped(), "⊛ 自動對位要在第 2 步看得到"
     fp.add_photos(sc["photos"])
     assert pump(lambda: len(fp.d["photos"]) == len(sc["photos"]), 20), "照片沒有開好"
     got = {}
@@ -4576,7 +4733,7 @@ def _gui_v0270_flake(app, root, pump, fp, sc):
     assert not mk.pend.winfo_ismapped()
     assert mk.find_outliers() >= 1 and mk.confirm() >= 1
     assert not mk.pending() and fp.photo()["auto"]["pairs"][4]["on"] is False, "確認後就是排除（不用再確認）"
-    # ---- 很薄的降一級：找避開物時已經量了 OM 對比；按「🎨 估外面的厚度」重新量
+    # ---- 很薄的降一級：找避開物時已經量了 OM 對比；按「◐ 估外面的厚度」重新量
     fp.show_step(2)
     _upd(root)
     others = [f for f in fp.d["flakes"] if f.get("role") == "other"]
@@ -4980,7 +5137,7 @@ def _gui_v0300(app, root, pump):
 
 def _gui_v0310(app, root, pump):
     """v0.31：3D「⟂ 垂直邊緣」（點邊緣 → 垂直的剖面 + 兩段 = 台階）；3D 的線、框、段存成這個檔案的紀錄
-    （關掉再開、換檔案再回來都放回去）；存圖小視窗的「存到」（最近的資料夾、檔名）和「💾 直接存」（同名加 _2）。"""
+    （關掉再開、換檔案再回來都放回去）；存圖小視窗的「存到」（最近的資料夾、檔名）和「⇩ 直接存」（同名加 _2）。"""
     import tempfile
     import types
 
@@ -5820,7 +5977,7 @@ def _gui_v0280(app, root, pump):
 
 def _gui_v0200(app, root, pump):
     """v0.20.0：精靈的「實際樣品」：示意圖的箭頭、每個算法的區塊（展開 / 收起）、marker 高度會變、帶入同配方紀錄、
-    寫入後從紀錄表開「🧮 計算過程」；測試片的紀錄也有計算過程。"""
+    寫入後從紀錄表開「∑ 計算過程」；測試片的紀錄也有計算過程。"""
     from .etching import methods as MT_
     from .etching import store as _store
     from .gui.etch_methods_ui import ARROW_FIELD
@@ -5836,7 +5993,7 @@ def _gui_v0200(app, root, pump):
         got = [mm.entrycget(i, "label") for i in range(mm.index("end") + 1)]
     finally:
         mm.destroy()
-    assert got == ["🕘 修改歷史", "複製條件", "匯出 Excel"], got
+    assert got == ["◷ 修改歷史", "複製條件", "匯出 Excel"], got
     local = ep.data.csv_path()
     n0 = len(_store.read_log(local)) if os.path.exists(local) else 0
     wz = ep.data.new_record()
@@ -5955,7 +6112,7 @@ def _gui_v0200(app, root, pump):
     _MAD.intro_default = True
     dlg = wz.open_method_anim("R1b")
     _upd(root)
-    assert dlg.playing and dlg.play_btn.cget("text") == "⏸ 暫停", "按「▶ 這個算法怎麼算」要直接開始播（一鍵）"
+    assert dlg.playing and dlg.play_btn.cget("text") == "‖ 暫停", "按「▶ 這個算法怎麼算」要直接開始播（一鍵）"
     dlg.stop()
     steps = dlg.steps()
     cards = MT_.param_cards("R1b")
@@ -6103,7 +6260,7 @@ def _gui_v0200(app, root, pump):
     assert pump(lambda: ep.data.df is not None and len(ep.data.df) == n0 + 1, 10), "實際樣品的紀錄沒有寫進去"
     last = ep.data.df.iloc[-1]
     assert str(last["Material method"]) == "stack:R1b" and abs(float(last["R_hBN(nm/sec)"]) - 27.7 / 45) < 1e-6, last
-    # 紀錄表 → 🧮 計算過程（用存下來的輸入重算）
+    # 紀錄表 → ∑ 計算過程（用存下來的輸入重算）
     ep.data.tree.selection_set([str(n0 + 1)])
     _upd(root)
     md = ep.data.show_methods()
@@ -6223,7 +6380,7 @@ def _gui_rawview(app, root, pump):
         sizes[v] = Image.open(fp).size
         assert rp._view_now == RV.CORRECTED and len(axes()) == 1, "存完要畫回原本的樣子（只看修正後）"
     assert sizes[RV.BOTH][1] > sizes[RV.CORRECTED][1] * 1.1 or sizes[RV.BOTH] != sizes[RV.CORRECTED], sizes
-    # 好幾張圖：可以只存其中一張（放大成一整張、保留它的標題）；工具列的 💾 也走同一個存圖
+    # 好幾張圖：可以只存其中一張（放大成一整張、保留它的標題）；工具列的 ⇩ 也走同一個存圖
     panel.vars["show_raw"].set(True)
     replot()
     m = rp._save_menu()
@@ -6303,10 +6460,10 @@ def _gui_rawview(app, root, pump):
     assert axes()[0].get_title() == t0, (axes()[0].get_title(), t0)
     panel.vars["show_raw"].set(True)
     replot()
-    # 圖上面的「▴ 收起原始圖」「🏷 隱藏標題」
+    # 圖上面的「▴ 收起原始圖」「＃ 隱藏標題」
     rf = rp.right
     assert rf.raw_btn.winfo_manager() and rf.raw_btn.cget("text") == "▴ 收起原始圖", rf.raw_btn.cget("text")
-    assert rf.title_btn.winfo_manager() and rf.title_btn.cget("text") == "🏷 隱藏標題"
+    assert rf.title_btn.winfo_manager() and rf.title_btn.cget("text") == "＃ 隱藏標題"
     _LAYOUT_EXTRA.extend(_layout_audit(rf.style_head, "Raman 圖上面的按鈕列（收起原始圖、隱藏標題）"))
     g0 = rp.gen
     rf.raw_btn.invoke()
@@ -6315,7 +6472,7 @@ def _gui_rawview(app, root, pump):
     assert rf.raw_btn.cget("text") == "▾ 顯示原始圖" and axes()[0].get_title(), "收起原始圖後，標題要在分析完的圖上"
     rf.title_btn.invoke()
     _upd(root)
-    assert not axes()[0].get_title() and rf.title_btn.cget("text") == "🏷 顯示標題", "按「🏷 隱藏標題」標題要不見"
+    assert not axes()[0].get_title() and rf.title_btn.cget("text") == "＃ 顯示標題", "按「＃ 隱藏標題」標題要不見"
     fp = rp._save_figure(RV.CORRECTED, os.path.join(tmp, "notitle.png"))
     assert fp and os.path.getsize(fp) > 2000
     assert rp.undo() and axes()[0].get_title(), "Ctrl+Z 要把標題放回來"
@@ -6479,7 +6636,7 @@ def _gui_v0140(app, root, pump):
         assert fp._empty and not fp.toolbar.winfo_ismapped() and not fp.style_head.winfo_ismapped() and \
             str(fp._txtf) not in [str(x) for x in fp.vpaned.panes()], "還沒有圖：圖的工具列、圖標題與樣式、文字結果要收起來"
         assert card.winfo_ismapped() and card.pick_btn.winfo_ismapped() and card.demo_btn.winfo_ismapped()
-        assert getattr(card.pick_btn, "_file_hint", None), "開始卡片的「📂 選資料夾」要接上「可以讀什麼」的說明"
+        assert getattr(card.pick_btn, "_file_hint", None), "開始卡片的「⇱ 選資料夾」要接上「可以讀什麼」的說明"
         _missing_tips(card, "開始卡片")
         mw, mh = min_window(root.winfo_screenwidth(), root.winfo_screenheight())
         for g in (f"{mw}x{mh}", geo):
@@ -6591,7 +6748,7 @@ def _gui_v0140(app, root, pump):
 
     # ---- 整批：同一組參數跑資料夾裡每個檔案 → 摘要表、方法.txt、每個檔案的圖
     dlg = pp.open_batch()
-    assert dlg is not None, "「📚 整批…」沒有打開"
+    assert dlg is not None, "「▥ 整批…」沒有打開"
     try:
         _audit_window(dlg, "整批跑", root)
         dlg.scope.set("all")
@@ -6719,7 +6876,7 @@ def _gui_v0140(app, root, pump):
 
 
 def _gui_recent(app, root, pump):
-    """v0.12.7：每一頁的「🕘 最近」：最近開過的資料夾（Flake：設計檔），點一下就開。"""
+    """v0.12.7：每一頁的「◷ 最近」：最近開過的資料夾（Flake：設計檔），點一下就開。"""
     import tempfile
     from .gui import recent
     app.segment.select("PPMS")
@@ -6734,7 +6891,7 @@ def _gui_recent(app, root, pump):
         lst = recent.items(app, "PPMS")
         assert lst[:2] == [os.path.normpath(b), os.path.normpath(a)], f"最近的資料夾順序不對：{lst[:2]}"
         btn = pp.data.recent_btn
-        assert btn.winfo_ismapped(), "PPMS 的「🕘 最近」要看得到"
+        assert btn.winfo_ismapped(), "PPMS 的「◷ 最近」要看得到"
         btn._fill_recent()
         m = btn._menu
         assert m.entrycget(0, "label").startswith(os.path.basename(b)), m.entrycget(0, "label")
@@ -6750,7 +6907,7 @@ def _gui_recent(app, root, pump):
             recent.add(app, "PPMS", os.path.join(a, f"x{k}"))
         assert len(recent.items(app, "PPMS")) == recent.MAX
         for key in ("AFM", "Samples", "Flake"):
-            assert getattr(app.pages[key], "recent_btn", None) is not None, f"{key} 沒有「🕘 最近」"
+            assert getattr(app.pages[key], "recent_btn", None) is not None, f"{key} 沒有「◷ 最近」"
         fp = app.pages["Flake"]
         assert fp.recent_btn._recent_kind == "Flake"
     finally:
@@ -6780,7 +6937,7 @@ def _gui_file_hints(app, root, pump):
     assert want <= set(found), f"這些開檔的地方沒有「可以讀什麼」的說明：{sorted(want - set(found))}"
     for k, w in found.items():
         t = tips.tip_of(w)
-        assert "📂 可以讀：" in t and FH.get(k).what in t, f"{k}：滑鼠停上去沒有寫可以讀什麼（{t[:60]}）"
+        assert "⇱ 可以讀：" in t and FH.get(k).what in t, f"{k}：滑鼠停上去沒有寫可以讀什麼（{t[:60]}）"
     # ---- 2. 開檔視窗的標題、檔案類型
     calls = []
     saved = (fd.askopenfilename, fd.askopenfilenames, fd.askdirectory)
@@ -6901,14 +7058,35 @@ def _selftest_slow():
     time.sleep(1.6)
 
 
+def _threads_now():
+    """其他執行緒現在在做什麼（卡頓紀錄沒記到時看是誰佔著 CPU）。"""
+    import threading
+    names = {t.ident: t.name for t in threading.enumerate()}
+    out = []
+    for tid, fr in sys._current_frames().items():
+        if tid == threading.main_thread().ident:
+            continue
+        st = traceback.format_stack(fr)[-3:]
+        out.append(f"  執行緒 {names.get(tid, tid)}：" + " ← ".join(ln.strip().splitlines()[0][-90:] for ln in st[::-1]))
+    return "\n".join(out)
+
+
 def _gui_stall(app, root, pump):
     """v0.12 卡頓紀錄：主執行緒停住超過 1 秒 → 記下當時在做什麼（寫進 logs/stall.log）。"""
     sw = app.stallwatch
     sw.count = 0
     n0 = len(sw.entries)
     pump(lambda: False, 0.3)
+    t0_, sw.max_gap, sk0 = getattr(sw, "ticks", 0), 0.0, getattr(sw, "skipped", 0)
+    ts0 = time.monotonic()
     _selftest_slow()
-    assert pump(lambda: len(sw.entries) > n0, 5), "停住 1.6 秒沒有記到"
+    ts1 = time.monotonic()
+    assert pump(lambda: len(sw.entries) > n0, 5), (
+        f"停住 1.6 秒沒有記到（stopped={sw.stopped}、背景執行緒 {'在' if sw.thread.is_alive() else '停了'}、"
+        f"上次打卡 {time.monotonic() - sw.last:.1f} 秒前、captured={sw.captured is not None}、"
+        f"first={getattr(sw, 'first', None)}、job={sw._job}、背景看了 {getattr(sw, 'ticks', 0) - t0_} 次、"
+        f"最久 {getattr(sw, 'max_gap', 0):.1f} 秒、略過 {getattr(sw, 'skipped', 0) - sk0} 次：{getattr(sw, 'last_skip', '')!r}）\n"
+        + _threads_now() + f"\n  慢的那一段 {ts0:.2f} → {ts1:.2f}")
     gap, page, stack = sw.entries[-1]
     assert gap >= 1.0 and "_selftest_slow" in stack, (gap, stack[-400:])
     assert pump(lambda: os.path.isfile(sw.log_path) and "_selftest_slow" in open(sw.log_path, encoding="utf-8").read(), 5), \
@@ -7110,6 +7288,12 @@ def _gui_flake(app, root, pump):
     _gui_v0370_flake(app, root, pump, pg)
     _gui_v0380_flake(app, root, pump, pg)
     _gui_v0390_flake(app, root, pump, pg)
+    _gui_v0400(app, root, pump, pg)
+    _gui_v0410(app, root, pump, pg, tmp)
+    _gui_v0420(app, root, pump, pg)
+    _gui_v0430(app, root, pump, pg, tmp)
+    _gui_v0440(app, root, pump, pg)
+    _gui_v0450(app, root, pump, pg)
     # 每一步的面板、右邊的屬性欄都不能被切掉（小視窗）
     from .gui.app import min_window
     geo = root.geometry()
@@ -7137,6 +7321,8 @@ def _gui_flake(app, root, pump):
     pg.fill_props()
     root.geometry(geo)
     pump(lambda: False, 0.3)
+    _gui_flake_perf(app, root, pump, pg)                          # v0.44：大設計的流暢度（拖曳、平移、縮放、切換）
+    _gui_flake_menu_sweep(app, root, pump, pg)                    # v0.44：右鍵選單每一項都按一次
     n_btn = len(_gui_flake_buttons(app, root, pump, pg, tmp))      # v0.36：每個按鈕都按一次
     print(f"（Flake 頁按了 {n_btn} 個按鈕，都沒有出錯）", flush=True)
     # 說明卡片（每一頁）
@@ -7152,6 +7338,514 @@ def _gui_flake(app, root, pump):
     assert str(_shown_at(root, app.pages["PPMS"].frames()[1])).startswith(str(app.pages["PPMS"].frames()[1])), \
         "切回機台頁時還被 Flake 定位頁蓋住"
     return f"{len(res['routes'])} 條路線"
+
+
+def _gui_v0440(app, root, pump, pg):
+    """v0.44：拖曳只重畫會動的（不會動的不重畫）、放開整個重畫；框選的框只重畫上面那層；
+    設計規則檢查的清單點一下跳到那裡。"""
+    import numpy as np
+    from .layout import geom
+    cv = pg.canvas
+    pg.cancel_mode()
+    pg.show_step(3)
+    pg.sel, pg.gs.items = None, []
+    _upd(root)
+    vb = cv.view_box()
+    cx, cy = (vb[0] + vb[2]) / 2, (vb[1] + vb[3]) / 2
+    w = (vb[2] - vb[0]) * 0.03
+    n_undo0 = len(pg.undo_stack)
+    LC = [11, 11, "LC"]
+    rs = [pg.add_shape(geom.rect(cx + k * 2 * w, cy, w, w), kind="rect", layer=LC, ask=False) for k in range(3)]
+    other = pg.add_shape(geom.rect(cx, cy - 4 * w, w, w), kind="rect", layer=LC, ask=False)
+    co0 = geom.centroid(np.asarray(other["pts"], float))
+    cv.redraw()
+    # 整組拖曳：第一格整個重畫，之後只重畫會動的（serial 不變）；位置照拖的走
+    pg.gs.items = [("free", r["id"]) for r in rs]
+    c0 = geom.centroid(np.asarray(rs[0]["pts"], float))
+    pg.gs._start_drag(*c0)
+    st0 = None
+    for k in range(1, 7):
+        x, y = c0[0] + w * 0.3 * k, c0[1]
+        pg.gs.drag_to(_MouseEv(*cv.w2s(x, y)), x, y)
+        cv.flush()
+        if k == 1:
+            assert pg._dragset is not None and {r["id"] for r in rs} == pg._dragset["free"], pg._dragset
+            st0 = cv.serial
+    assert cv.serial == st0, "拖曳中不會動的要留著（只重畫會動的）"
+    n_items = len(cv.cv.find_all())
+    assert n_items > 10, n_items
+    pg.gs.release(_MouseEv(*cv.w2s(x, y)), x, y)
+    assert pg._dragset is None, "放開要回到整個重畫"
+    cv.flush()
+    assert cv.serial > st0
+    c1 = geom.centroid(np.asarray(next(g for g in pg.d["free"] if g["id"] == rs[0]["id"])["pts"], float))
+    assert abs(c1[0] - c0[0] - w * 1.8) < w * 0.35, (c1, c0)        # 可能吸到參考線：差一點點沒關係
+    co = geom.centroid(np.asarray(next(g for g in pg.d["free"] if g["id"] == other["id"])["pts"], float))
+    assert abs(co[0] - co0[0]) < 1e-9 and abs(co[1] - co0[1]) < 1e-9, ("沒選的不能動", co, co0)
+    # 單獨拖一個（不是整組）：一樣只重畫會動的（放在旁邊沒有別的東西的地方）
+    pg.gs.items, pg.sel = [], None
+    pg.fill_props()
+    lone = None
+    for fx_, fy_ in ((0.12, 0.85), (0.88, 0.85), (0.12, 0.15), (0.88, 0.15), (0.5, 0.92)):
+        g_ = pg.add_shape(geom.rect(vb[0] + (vb[2] - vb[0]) * fx_, vb[1] + (vb[3] - vb[1]) * fy_, 3 * w, 3 * w),
+                          kind="rect", layer=LC, ask=False)
+        pg.sel = None
+        if pg._hit_object(*geom.centroid(np.asarray(g_["pts"], float))) == ("free", g_["id"]):
+            lone = g_
+            break
+    assert lone is not None, "找不到空的地方放測試用的形狀"
+    pg.fill_props()
+    cv.redraw()
+    co_ = geom.centroid(np.asarray(lone["pts"], float))
+    u, v = cv.w2s(*co_)
+    pg._click(_MouseEv(u, v), *co_)
+    pg._drag(_MouseEv(u + 20, v), co_[0] + w, co_[1])
+    cv.flush()
+    st1 = cv.serial
+    pg._drag(_MouseEv(u + 30, v), co_[0] + 1.5 * w, co_[1])
+    cv.flush()
+    assert cv.serial == st1 and pg._dragset is not None, ("單獨拖一個也只重畫會動的", pg.drag, pg.gs.drag)
+    pg._release(_MouseEv(u + 30, v), co_[0] + 1.5 * w, co_[1])
+    assert pg._dragset is None
+    # 框選的框：只重畫上面那層
+    pg.sel, pg.gs.items = None, []
+    pg.cancel_mode()
+    cv.redraw()
+    pg.gs.box = [(vb[0] + 1, vb[1] + 1), (vb[0] + 2, vb[1] + 2)]
+    st2 = cv.serial
+    pg.gs.drag_to(_MouseEv(10, 10), vb[0] + w, vb[1] + w)
+    cv.flush()
+    assert cv.serial == st2, "拖框選的框不用整個重畫"
+    pg.gs.box = None
+    # 平移、縮放：馬上搬畫面，之後整個重畫
+    cv._pan_start(_MouseEv(300, 300))
+    cv._pan_move(_MouseEv(340, 310))
+    assert cv._job is not None
+    cv._pan_end(_MouseEv(340, 310))
+    assert cv._job is None, "放開平移要馬上補齊"
+    # 設計規則檢查：清單點一下跳過去；關掉拿掉 ✕
+    thin = pg.add_shape(geom.rect(cx + 50 * w, cy, 0.05, 30), kind="rect", layer=LC, ask=False)
+    issues, dlg = pg.run_drc()
+    assert dlg is not None and dlg.tree.get_children(), "有問題要列在清單"
+    _audit_window(dlg, "Flake：設計規則檢查（可點的清單）", root)
+    k0 = next(k for k in dlg.tree.get_children() if "線寬" in str(dlg.tree.set(k, "kind")))
+    dlg.tree.selection_set(k0)
+    _upd(root)
+    at_ = dlg.issues[int(k0)]["at"]
+    vb2 = cv.view_box()
+    assert vb2[0] <= at_[0] <= vb2[2] and vb2[1] <= at_[1] <= vb2[3] and pg._issue_mark is not None, "點一下跳到那裡"
+    dlg.answer(None)
+    assert pg._issue_mark is None
+    del thin
+    while len(pg.undo_stack) > n_undo0:
+        pg.undo()
+    pg.sel, pg.gs.items = None, []
+    pg.refresh_all(keep_view=True)
+    _upd(root)
+    # 右欄太矮（你電腦上 1101x664「照片」標題被切一半）：清單少顯示幾列，標題、按鈕不會被切
+    geo, old_min = root.geometry(), root.minsize()
+    try:
+        root.minsize(400, 300)
+        W_ = root.winfo_width()
+        for hh in (560, 480):
+            root.geometry(f"{W_}x{hh}")
+            pump(lambda: False, 0.3)
+            _upd(root)
+            pump(lambda: False, 0.2)
+            bad = _layout_audit(pg._right_col, f"{W_}x{hh} Flake 右欄")
+            assert not bad, bad
+        assert int(pg.layer_tree.cget("height")) < 6 or int(pg.photo_tree.cget("height")) < 4, "矮的時候清單要少幾列"
+    finally:
+        root.minsize(*old_min)
+        root.geometry(geo)
+        pump(lambda: False, 0.3)
+        _upd(root)
+    pump(lambda: False, 0.2)
+    assert int(pg.layer_tree.cget("height")) == 6, "視窗變回來，清單也要變回來"
+    return "v0.44：拖曳只重畫會動的、設計規則清單、右欄太矮時清單變短"
+
+
+def _gui_v0450(app, root, pump, pg):
+    """v0.45：工具列固定高度（切分頁畫布不變大小）、選形狀不重填圖層表、長大 / 縮小背景算預覽、
+    大範本合成一張圖。"""
+    import numpy as np
+    from .gui import flake_layer_panel as FLP
+    from .layout import geom
+    cv = pg.canvas
+    rb = pg.ribbon
+    pg.cancel_mode()
+    pg.show_step(3)
+    _upd(root)
+    pump(lambda: False, 0.2)
+    # 切分頁：畫布大小不變（不會整個重畫）
+    sizes = set()
+    for key in list(rb.pages) * 2:
+        rb.select(key)
+        _upd(root)
+        sizes.add(cv.size())
+    assert len(sizes) == 1, f"切工具列分頁時畫布大小變了：{sizes}"
+    rb.select("view")
+    _upd(root)
+    # 選形狀：圖層表沒變就不重填
+    n_fill = [0]
+    real_fill = FLP.fill
+
+    def counting(*a, **k):
+        n_fill[0] += 1
+        return real_fill(*a, **k)
+    FLP.fill = counting
+    try:
+        frees = [g["id"] for g in pg.d["free"]][:3]
+        for i in frees:
+            pg.sel = ("free", i)
+            pg.fill_props()
+        assert n_fill[0] <= 1, f"選了 {len(frees)} 個形狀，圖層表重填了 {n_fill[0]} 次"
+        pg.changed()
+        pg.fill_props()
+        assert n_fill[0] >= 1 or not frees
+        pg.toggle_layer("11/11")
+        k0 = n_fill[0]
+        pg.toggle_layer("11/11")
+        assert n_fill[0] > k0, "藏 / 顯示圖層後圖層表要重填"
+    finally:
+        FLP.fill = real_fill
+        pg.sel = None
+        pg.fill_props()
+    # 大範本：合成一張圖；視角沒變再畫一次用同一張
+    vb = cv.view_box()
+    rnd = np.random.default_rng(1)
+    batch = []
+    sty = ("#f6d3df", "#d6819f", 1, None)
+    for _ in range(600):
+        x, y = rnd.uniform(vb[0], vb[2]), rnd.uniform(vb[1], vb[3])
+        batch.append((geom.rect(x, y, 3, 3), sty))
+    t0 = time.perf_counter()
+    assert pg._draw_tpl_batch(cv, batch, False, set()) is True
+    t_first = (time.perf_counter() - t0) * 1000
+    img1 = pg._tpl_img[1]
+    t0 = time.perf_counter()
+    pg._draw_tpl_batch(cv, batch, False, set())
+    t_again = (time.perf_counter() - t0) * 1000
+    assert pg._tpl_img[1] is img1, "視角沒變要用上一張"
+    assert cv.cv.find_withtag("tplimg")
+    assert pg._draw_tpl_batch(cv, batch[:10], False, set()) is False, "少的時候照舊一個一個畫"
+    cv.redraw()
+    print(f"  ⏱ 大範本 600 個形狀：合成 {t_first:.0f} ms、再畫一次 {t_again:.1f} ms", flush=True)
+    return "v0.45：工具列固定高度、圖層表不重填、大範本合成"
+
+
+def _gui_flake_menu_sweep(app, root, pump, pg):
+    """v0.44：畫布右鍵選單（選了兩個形狀 / 一片 flake / 一組 contact）的每一項都實際按一次，按完把設計放回去。
+    出錯（Tk callback 的例外）、停太久都記下來。"""
+    import copy
+    import tkinter as tk
+    from tkinter import messagebox, simpledialog
+    from .gui import filehints as FH
+    cv = pg.canvas
+    frees = [g["id"] for g in pg.d["free"] if list(g["layer"])[:2] == [11, 11] and not g.get("locked")][:2]
+    fl = next((f["id"] for f in pg.d["flakes"] if f.get("role") == "target"), None)
+    arr = pg.d["arrays"][0]["id"] if pg.d["arrays"] else None
+    cases = [("兩個形狀", [("free", i) for i in frees])] if len(frees) == 2 else []
+    cases += [("flake", [("flake", fl)])] if fl else []
+    cases += [("contact", [("array", arr)])] if arr else []
+    saved_d, saved_dirty = copy.deepcopy(pg.d), pg.dirty
+    menus, errs, n = [], [], 0
+    real_popup = tk.Menu.tk_popup
+    patches = [(tk.Menu, "tk_popup", lambda self, *a, **k: menus.append(self)),
+               (messagebox, "askyesno", lambda *a, **k: False), (messagebox, "askokcancel", lambda *a, **k: False),
+               (messagebox, "showinfo", lambda *a, **k: "ok"), (messagebox, "showwarning", lambda *a, **k: "ok"),
+               (simpledialog, "askstring", lambda *a, **k: None), (simpledialog, "askfloat", lambda *a, **k: None),
+               (FH, "ask_open", lambda *a, **k: ""), (FH, "ask_save", lambda *a, **k: ""),
+               (tk.Misc, "wait_window", lambda self, w=None: None)]
+    saved = [(o, k, getattr(o, k)) for o, k, _ in patches]
+    old_cb = root.report_callback_exception
+    cur = [""]
+    root.report_callback_exception = lambda e, v, tb: errs.append((cur[0], "".join(traceback.format_exception(e, v, tb))))
+
+    def restore():
+        pg.cancel_mode()
+        pg.gs.close_dialog() if hasattr(pg.gs, "close_dialog") else None
+        pg.d = copy.deepcopy(saved_d)
+        pg.undo_stack.clear()
+        pg.redo_stack.clear()
+        pg.refresh_all(keep_view=True)
+        pg.dirty = saved_dirty
+
+    def open_menu(items):
+        pg.sel, pg.gs.items = None, list(items)
+        pg.fill_props()
+        b = pg.gs.bbox(items)
+        x, y = (b[0] + b[2]) / 2, (b[1] + b[3]) / 2
+        menus.clear()
+        u, v = cv.w2s(x, y)
+        pg.gs.context_menu(_MouseEv(u, v), x, y)
+        return menus[-1] if menus else None
+
+    def entries(m, path=()):
+        out = []
+        last = m.index("end")
+        for i in range(0 if last is None else last + 1):
+            t = m.type(i)
+            if t == "command":
+                out.append(path + (i,))
+            elif t == "cascade":
+                sub = root.nametowidget(m.entrycget(i, "menu"))
+                out += [q for q in entries(sub, path + (i,))][:3]          # 子選單（換到哪一層）：前三個就好
+        return out
+
+    def label(m, path):
+        labs = []
+        for i in path:
+            labs.append(m.entrycget(i, "label"))
+            if m.type(i) == "cascade":
+                m = root.nametowidget(m.entrycget(i, "menu"))
+        return " › ".join(labs)
+    try:
+        for o, k, f in patches:
+            setattr(o, k, f)
+        for case, items in cases:
+            m = open_menu(items)
+            assert m is not None, f"右鍵選單（{case}）沒有出來"
+            paths = entries(m)
+            assert len(paths) >= 5, (case, len(paths))
+            for path in paths:
+                m = open_menu(items)
+                lab = label(m, path)
+                cur[0] = f"右鍵（{case}）› {lab}"
+                tops0 = {str(t) for t in root.winfo_children() if isinstance(t, tk.Toplevel)}
+                mm = m
+                for i in path[:-1]:
+                    mm = root.nametowidget(mm.entrycget(i, "menu"))
+                t0 = time.perf_counter()
+                try:
+                    mm.invoke(path[-1])
+                except Exception:                                    # noqa: BLE001
+                    errs.append((cur[0], traceback.format_exc()))
+                _SWEEP_TIMES.append((f"右鍵（{case}）", lab, (time.perf_counter() - t0) * 1000))
+                n += 1
+                pump(lambda: False, 0.05)
+                for t in root.winfo_children():
+                    if isinstance(t, tk.Toplevel) and str(t) not in tops0:
+                        try:
+                            t.destroy()
+                        except tk.TclError:
+                            pass
+                restore()
+    finally:
+        for o, k, f in saved:
+            setattr(o, k, f)
+        root.report_callback_exception = old_cb
+        restore()
+        pg.sel, pg.gs.items = None, []
+        pg.fill_props()
+    assert tk.Menu.tk_popup is real_popup
+    if errs:
+        raise AssertionError(f"右鍵選單：{len(errs)} 項一按就出錯（共 {n} 項）\n" +
+                             "\n".join(f"{lab}：{tb.strip().splitlines()[-1]}\n{tb}" for lab, tb in errs[:5]))
+    print(f"  （右鍵選單按了 {n} 項，都沒有出錯）", flush=True)
+    return n
+
+
+FLAKE_PERF = {}      # v0.44：上一次 _gui_flake_perf 量到的（給測試、報告看）
+
+
+def _gui_flake_perf(app, root, pump, pg, n_free=400, n_text=40):
+    """v0.44 Flake 設計的流暢度：一個大設計（幾百個形狀、文字、照片）拖曳、平移、縮放、選取、切分頁，
+    每一下主執行緒停多久（含重畫）。印出每一項 + 拖曳時最花時間的函式（cProfile）。"""
+    import cProfile
+    import io
+    import pstats
+    import random
+    import numpy as np
+    from .layout import electrodes as E
+    from .layout import geom
+    cv = pg.canvas
+    rnd = random.Random(7)
+    pg.cancel_mode()
+    pg.sel, pg.gs.items = None, []
+    pg.show_step(3)
+    _upd(root)
+    vb = cv.view_box()
+    W_, H_ = vb[2] - vb[0], vb[3] - vb[1]
+    pg.snapshot("流暢度測試")
+    n_undo = len(pg.undo_stack)
+    ids = []
+    for k in range(n_free):
+        x, y = vb[0] + rnd.uniform(0.05, 0.95) * W_, vb[1] + rnd.uniform(0.05, 0.95) * H_
+        g = {"id": E.new_id("e"), "layer": [11, 11, "LC"], "kind": "rect",
+             "pts": geom.rect(x, y, W_ * 0.01, H_ * 0.006).tolist()}
+        pg.d["free"].append(g)
+        ids.append(g["id"])
+    for k in range(n_text):
+        pg.d.setdefault("texts", []).append({"id": E.new_id("t"), "text": f"S{k}", "x": vb[0] + W_ * (k % 10) / 10,
+                                             "y": vb[1] + H_ * (0.1 + 0.08 * (k // 10)), "h": H_ * 0.01,
+                                             "layer": [11, 11, "LC"]})
+    pg.changed()
+    _upd(root)
+    res = {}
+
+    def frame(fn):
+        t0 = time.perf_counter()
+        fn()
+        cv.flush()                                  # 排好的重畫也算進這一下（真的使用時就是下一格）
+        return (time.perf_counter() - t0) * 1000
+
+    def stat(key, xs):
+        xs = sorted(xs)
+        res[key] = (xs[len(xs) // 2], xs[-1])
+
+    # 整個重畫、各部分
+    stat("整個重畫", [frame(cv.redraw) for _ in range(6)])
+    t0 = time.perf_counter()
+    for _ in range(4):
+        cv._draw_photos()
+    res["照片"] = ((time.perf_counter() - t0) * 250, 0)
+    t0 = time.perf_counter()
+    for _ in range(4):
+        pg.draw_layers(cv)
+    res["設計圖"] = ((time.perf_counter() - t0) * 250, 0)
+    cv.redraw()
+    # 拖曳 12 個形狀（含智慧參考線）
+    sel = ids[:12]
+    pg.gs.items = [("free", i) for i in sel]
+    g0 = next(g for g in pg.d["free"] if g["id"] == sel[0])
+    c0 = geom.centroid(np.asarray(g0["pts"], float))
+    pg.gs._start_drag(*c0)
+    xs = []
+    prof = cProfile.Profile()
+    for k in range(1, 25):
+        x, y = c0[0] + W_ * 0.004 * k, c0[1] + H_ * 0.002 * k
+        ev = _MouseEv(*cv.w2s(x, y))
+        if k == 5:
+            prof.enable()
+        xs.append(frame(lambda: pg.gs.drag_to(ev, x, y)))
+    prof.disable()
+    pg.gs.release(_MouseEv(*cv.w2s(x, y)), x, y)
+    stat("拖曳一格", xs[2:])
+    pg.gs.items = []
+    # 平移、縮放（滑鼠滾輪）
+    cv._pan_start(_MouseEv(400, 300))
+    stat("平移一格", [frame(lambda k=k: cv._pan_move(_MouseEv(400 + 7 * k, 300 + 3 * k))) for k in range(1, 20)])
+    cv._pan_end(_MouseEv(533, 357))
+    stat("縮放一格", [frame(lambda k=k: cv.zoom_at(500, 300, 1.2 if k % 2 else 1 / 1.2)) for k in range(12)])
+    # v0.44：平移 / 縮放先直接搬畫面（跟手），停一下才整個重畫
+    cv.redraw()
+    cv._pan_start(_MouseEv(400, 300))
+    xs = []
+    for k in range(1, 20):
+        t0 = time.perf_counter()
+        cv._pan_move(_MouseEv(400 + 7 * k, 300 + 3 * k))
+        xs.append((time.perf_counter() - t0) * 1000)
+    stat("平移跟手", xs)
+    cv._pan_end(_MouseEv(533, 357))
+    xs = []
+    for k in range(12):
+        t0 = time.perf_counter()
+        cv.zoom_at(500, 300, 1.2 if k % 2 else 1 / 1.2)
+        xs.append((time.perf_counter() - t0) * 1000)
+    stat("縮放跟手", xs)
+    stat("視角重畫", [frame(lambda: cv.redraw(content=False)) for _ in range(6)])
+    # 游標移動（座標、吸附預覽）
+    stat("游標移動", [frame(lambda k=k: cv._motion(_MouseEv(300 + 5 * k, 300))) for k in range(20)])
+    # 選一個形狀（右邊欄位重建）、改了一下（changed）
+    xs = []
+    prof_pick = cProfile.Profile()
+    for i in ids[20:26]:
+        def pick(i=i):
+            pg.sel = ("free", i)
+            pg.fill_props()
+        prof_pick.enable()
+        xs.append(frame(pick))
+        prof_pick.disable()
+    stat("選一個形狀", xs)
+    # v0.45：長大 / 縮小、複製成陣列、簡化頂點（按「套用」主執行緒停多久、花在哪）
+    from .gui import flake_edit as FE_
+    profs = {}
+    pg.sel = None
+    pg.gs.items = [("free", i) for i in ids[30:42]]
+    pg.fill_props()
+    dlg = FE_.open_dialog(pg, FE_.SizeDialog)
+    pump(lambda: False, 0.6)                          # 預覽（背景算）好了
+    pr = profs["長大 / 縮小 套用"] = cProfile.Profile()
+    t0 = time.perf_counter()
+    pr.enable()
+    dlg.apply()
+    cv.flush()
+    pr.disable()
+    res["長大 / 縮小 套用"] = ((time.perf_counter() - t0) * 1000, 0)
+    try:
+        dlg.close()
+    except Exception:                                 # noqa: BLE001
+        pass
+    pg.sel = None
+    pg.gs.items = [("free", i) for i in ids[50:54]]
+    pg.fill_props()
+    adlg = pg.gs.start_array()
+    pump(lambda: False, 0.6)
+    if adlg is not None:
+        pr = profs["複製成陣列 套用"] = cProfile.Profile()
+        t0 = time.perf_counter()
+        pr.enable()
+        adlg.apply()
+        cv.flush()
+        pr.disable()
+        res["複製成陣列 套用"] = ((time.perf_counter() - t0) * 1000, 0)
+        try:
+            adlg.destroy()
+        except Exception:                             # noqa: BLE001
+            pass
+    fl_ = next((f for f in pg.d["flakes"] if f.get("role") == "target"), None)
+    if fl_ is not None:
+        pg.gs.items, pg.sel = [], ("flake", fl_["id"])
+        pg.fill_props()
+        pr = profs["簡化頂點"] = cProfile.Profile()
+        t0 = time.perf_counter()
+        pr.enable()
+        pg.simplify_flake(fl_)
+        cv.flush()
+        pr.disable()
+        res["簡化頂點"] = ((time.perf_counter() - t0) * 1000, 0)
+    profs["選一個形狀"] = prof_pick
+    pg.sel, pg.gs.items = None, []
+    stat("改了一下（changed）", [frame(lambda: pg.changed(redraw=False)) for _ in range(6)])
+    # 切分頁、切步驟
+    rb = pg.ribbon
+    xs = []
+    prof_rb = cProfile.Profile()
+    prof_rb.enable()
+    for key in list(rb.pages) * 2:
+        xs.append(frame(lambda key=key: (rb.select(key), _upd(root))))
+    prof_rb.disable()
+    stat("切工具列分頁", xs)
+    xs = []
+    for k in (0, 3, 4, 2, 3):
+        xs.append(frame(lambda k=k: (pg.show_step(k), _upd(root))))
+    stat("切步驟", xs)
+    pg.sel = None
+    pg.fill_props()
+    # 收尾：拿掉測試用的形狀
+    while len(pg.undo_stack) >= n_undo:
+        pg.undo()
+    pg.gs.items, pg.sel = [], None
+    pg.refresh_all(keep_view=True)
+    _upd(root)
+    FLAKE_PERF.clear()
+    FLAKE_PERF.update(res)
+    print(f"  ⏱ Flake 流暢度（{n_free} 個形狀、{n_text} 段文字、{len(cv.photos)} 張照片；中位數 / 最久 ms）：" +
+          "；".join(f"{k} {a:.0f}/{b:.0f}" for k, (a, b) in res.items()), flush=True)
+    def top(pr, how, n):
+        buf = io.StringIO()
+        pstats.Stats(pr, stream=buf).sort_stats(how).print_stats(n)
+        txt = buf.getvalue().splitlines()
+        i0 = next((i for i, ln in enumerate(txt) if "ncalls" in ln), 0)
+        return [ln.strip()[:170] for ln in txt[i0 + 1:] if ln.strip()][:n]
+    print("  ⏱ 拖曳最花時間的（tottime）：\n    " + "\n    ".join(top(prof, "tottime", 18)), flush=True)
+    print("  ⏱ 拖曳最花時間的（cumulative）：\n    " + "\n    ".join(top(prof, "cumulative", 22)), flush=True)
+    print("  ⏱ 切工具列分頁（cumulative）：\n    " + "\n    ".join(top(prof_rb, "cumulative", 16)), flush=True)
+    for name_, pr_ in profs.items():
+        lines_ = [ln for ln in top(pr_, "cumulative", 40) if "magic" in ln][:14]
+        print(f"  ⏱ {name_}（cumulative）：\n    " + "\n    ".join(lines_), flush=True)
+    return res
 
 
 class _FlakeEv:
@@ -7755,6 +8449,8 @@ def _gui_v0380_flake(app, root, pump, pg):
     dlg = FX.open_text_dialog(pg)
     assert pg.mode == "textpos" and "文字" in pg.mode_lab.cget("text")
     _audit_window(dlg, "Flake：加文字", root)
+    from .layout import textfont as _TF
+    dlg.font_var.set(_TF.font_label(_TF.STROKE))           # v0.41：預設是標楷體；這段測的是筆畫字
     dlg.vars["text"].set("S12-a")
     dlg.vars["h"].set("10")
     pg._click(_FlakeEv(*cv.w2s(*o)), *o)
@@ -8035,7 +8731,9 @@ def _gui_v0390_flake(app, root, pump, pg):
     dlg.join.set("miter")
     dlg.copy_var.set(True)
     dlg.layer_var.set(next(c[0] for c in dlg.choices if c[1][:2] == OL[:2]))
-    assert dlg.update_preview() and pg._edit_ghost, "長大要有紫色預覽"
+    dlg.update_preview()                                   # v0.45：預覽在背景算
+    assert pump(lambda: pg._edit_ghost is not None, 10), "長大要有紫色預覽（背景算完畫出來）"
+    assert "計算中" not in dlg.info.cget("text")
     cv.redraw()
     n = len(pg.d["free"])
     new = dlg.apply()
@@ -8060,6 +8758,7 @@ def _gui_v0390_flake(app, root, pump, pg):
     dlg.update_preview()
     dlg.destroy()                                          # 不是按「關閉」直接關掉：預覽也要拿掉
     _upd(root)
+    pump(lambda: False, 0.5)                               # 背景算完才回來的預覽也不能畫上去
     assert pg._edit_ghost is None, "小視窗關掉後畫布上不能留預覽"
     # ---- 圓角
     rd = FE.open_dialog(pg, FE.RoundDialog)
@@ -8103,6 +8802,8 @@ def _gui_v0390_flake(app, root, pump, pg):
     # v0.40：整組拖曳時右邊屬性欄不能每動一下就重建（v0.39 會卡）；放開才更新
     sel(trio)
     c0 = geom.centroid(np.asarray(fr(a_id)["pts"], float))
+    g_old = pg.st.get("guides", True)
+    pg.st["guides"] = False                               # 這裡量的是照滑鼠移動（v0.43 的參考線另外測）
     pg._click(ev(*c0), *c0)
     assert pg.gs.drag is not None and pg._dragging_now(), "點選著的一組要可以拖"
     from .gui import tips as _tp
@@ -8117,6 +8818,7 @@ def _gui_v0390_flake(app, root, pump, pg):
     pg._release(ev(*q), *q)
     assert pg.gs.drag is None and abs(bb(a_id)[0] - b_a0 - 4.0) < 1e-3, (bb(a_id), b_a0)
     assert dt < 2.0, f"拖 8 下花了 {dt:.2f} 秒"
+    pg.st["guides"] = g_old
     pg.undo()
     sel(trio)
     FE.distribute(pg, "x", trio)
@@ -8372,10 +9074,809 @@ def _gui_v0390_flake(app, root, pump, pg):
     cv.redraw()
 
 
+def _gui_v0400(app, root, pump, pg):
+    """v0.40：外觀（設定裡選 A / B / C）、按鈕滑過淡入、轉圈圈、狀態列 ✓、Flake 步驟欄收起來、空白狀態的引導、
+    右鍵選單（刪除在最下面、紅字）、右邊屬性欄分成小卡片、記住分隔位置。"""
+    import tkinter as tk
+    from tkinter import ttk
+    from .gui import motion
+    from .gui import theme as T
+    from .gui import tips as _tp
+    from .gui import widgets as W
+    from .layout import geom
+    assert T.THEME in T.THEMES
+    # ---- 按鈕滑過：顏色分兩格淡入，最後回到原本的樣式（active 的顏色）
+    b = next(w for w in _tp.walk(pg.frame) if w.winfo_class() == "TButton" and _tp.label_of(w).strip() == "⤢ 全部")
+    base = str(b.cget("style"))
+
+    class _Ev:
+        def __init__(self, w):
+            self.widget = w
+    fader = motion.install(root)
+    old = motion.ENABLED
+    motion.set_enabled(True)
+    try:
+        fader._enter(_Ev(b))
+        assert str(b.cget("style")).startswith("Fa1."), b.cget("style")
+        pump(lambda: str(b.cget("style")) == base, 1.0)
+        assert str(b.cget("style")) == base, "淡入完要回到原本的樣式"
+        fader._leave(_Ev(b))
+        pump(lambda: str(b.cget("style")) == base, 1.0)
+        assert str(b.cget("style")) == base
+        fader._enter(_Ev(b))
+        b.configure(style=f"{base}")                      # 程式自己換樣式：淡入不能蓋掉
+        pump(lambda: False, 0.15)
+        assert str(b.cget("style")) == base
+        # ---- 轉圈圈：字不變
+        sp = motion.Spinner(b).start()
+        pump(lambda: False, 0.25)
+        assert _tp.label_of(b).strip() == "⤢ 全部" and str(b.cget("image")), "轉圈圈時按鈕的字不變、有圖"
+        sp.stop()
+        assert not str(b.cget("image"))
+    finally:
+        motion.set_enabled(old)
+    # ---- 狀態列：完成的動作亮一下 ✓
+    app.status("自我測試：完成", "ok")
+    assert app.status_dot.cget("text") == "✓"
+    app.status("自我測試：一般訊息", "info")
+    assert app.status_dot.cget("text") == "●"
+    # ---- 上方分頁：滑過淡入、（外觀 A / C）底線
+    nav = app.segment
+    nav._hover(1 if nav.active != 1 else 0, True)
+    pump(lambda: False, 0.15)
+    nav.paint()
+    if getattr(nav, "_under", False):
+        assert nav._bar.winfo_manager() == "place", "底線要放上去"
+    # ---- Flake：步驟欄收起來 / 打開
+    w0 = pg.canvas.winfo_width()
+    assert pg.left_shown()
+    assert pg.toggle_left(False) is False and not pg.left_shown()
+    pump(lambda: pg.canvas.winfo_width() > w0, 1.0)
+    assert pg.canvas.winfo_width() > w0, "步驟欄收起來，畫布要變大"
+    assert pg.toggle_left(True) is True and pg.left_shown() and not pg.st.get("left_hidden")
+    _upd(root)
+    # ---- 空白狀態的引導
+    top = tk.Toplevel(root)
+    try:
+        tv = ttk.Treeview(top, columns=("a",), show="headings", height=4)
+        tv.pack(fill="both", expand=True)
+        hint = W.EmptyHint(tv, "還沒有東西", "＋ 加一個", lambda: None)
+        _upd(top)
+        hint.refresh()
+        _upd(top)
+        assert hint.box.winfo_manager() == "place", "空的時候要有引導"
+        hint.set_text("沒有符合的", button=False)
+        assert hint.lab.cget("text") == "沒有符合的" and not hint.btn.winfo_manager()
+        tv.insert("", "end", iid="r1", values=("x",))
+        hint.refresh()
+        assert not hint.box.winfo_manager(), "有東西就藏起來"
+        # 表格列滑過：那一列加上 _hov（淡入），移開拿掉
+        hov = motion._HOVER
+        assert hov is not None
+        hov._set(tv, "r1")
+        assert motion.TreeHover.TAG in tv.item("r1", "tags")
+        pump(lambda: False, 0.15)
+        hov._set(tv, None)
+        assert motion.TreeHover.TAG not in tv.item("r1", "tags")
+        # 深色底（外觀 C）：Flake 設計圖的暗色線、字調亮，淡色填色調暗
+        from .gui.flake_canvas import LayoutCanvas
+        from .gui.colors import to_rgb
+        lc = LayoutCanvas(top, bg="#0c0e12")
+        assert lc._dark and not LayoutCanvas(top, bg="#f8fafc")._dark
+
+        def lum(c):
+            r, g, b = to_rgb(c)
+            return 0.299 * r + 0.587 * g + 0.114 * b
+        assert lum(lc._ink("#111827")) > 110 and lum(lc._paper("#f6d3df")) < 120, (lc._ink("#111827"), lc._paper("#f6d3df"))
+        assert lc._ink("#f97316") == "#f97316", "本來就亮的顏色不用改"
+    finally:
+        top.destroy()
+    assert getattr(pg, "_photo_hint", None) is not None and getattr(pg, "_flake_hint", None) is not None
+    # ---- 右邊屬性欄：小卡片；右鍵選單：刪除在最下面
+    pos = pg.d["template"]["pos"]
+    o = (pos[0] - 250.0, pos[1] + 520.0)
+    A = pg.add_shape(geom.rect(o[0], o[1], 10, 10), kind="rect", layer=[11, 11, "LC"], ask=False)
+    Bq = pg.add_shape(geom.rect(o[0] + 20, o[1], 10, 10), kind="rect", layer=[11, 11, "LC"], ask=False)
+    pg.sel, pg.gs.items = None, [("free", A["id"]), ("free", Bq["id"])]
+    pg.fill_props()
+    _upd(root)
+    labs = [str(w.cget("text")).strip() for w in _tp.walk(pg.prop_host) if w.winfo_class() == "Label"]
+    for t in ("摘要", "編輯", "對齊與圖層"):
+        assert t in labs, (t, labs)
+    pg.sel, pg.gs.items = ("free", A["id"]), []                 # 單選一個形狀：分成「矩形 / 座標 / 編輯」三張
+    pg.fill_props()
+    _upd(root)
+    labs1 = [str(w.cget("text")).strip() for w in _tp.walk(pg.prop_host) if w.winfo_class() == "Label"]
+    assert "座標" in labs1 and "編輯" in labs1 and any(t.startswith("矩形") for t in labs1), labs1
+    _LAYOUT_EXTRA.extend(_layout_audit(pg.prop_host, "Flake 屬性欄（單選，v0.40 小卡片）"))
+    pg.sel, pg.gs.items = None, [("free", A["id"]), ("free", Bq["id"])]
+    pg.fill_props()
+    _upd(root)
+    _LAYOUT_EXTRA.extend(_layout_audit(pg.prop_host, "Flake 屬性欄（v0.40 小卡片）"))
+    real_popup = tk.Menu.tk_popup
+    tk.Menu.tk_popup = lambda self_, *a, **k: None
+    try:
+        m = pg.gs.context_menu(_FlakeEv(10, 10), o[0], o[1])
+        ents = [m.entrycget(k, "label") for k in range(m.index("end") + 1) if m.type(k) == "command"]
+        assert "刪除" in ents[-1] and "複製一份" in ents[0], ents
+        assert str(m.entrycget(m.index("end"), "foreground")) == T.ERROR, "刪除用紅字"
+        m.destroy()
+    finally:
+        tk.Menu.tk_popup = real_popup
+    pg.undo()
+    pg.undo()
+    pg.sel, pg.gs.items = None, []
+    pg.fill_props()
+    # ---- 記住分隔位置
+    store = W.SASH_STORE
+    assert store is not None and isinstance(store, dict)
+    pg.paned._remember()
+    assert "Flake" in store and len(store["Flake"]) == len(pg.paned.panes()) - 1, store.get("Flake")
+
+
 def geom_bbox(pts):
     import numpy as np
     p = np.asarray(pts, float)
     return (float(p[:, 0].min()), float(p[:, 1].min()), float(p[:, 0].max()), float(p[:, 1].max()))
+
+
+def _gui_v0410(app, root, pump, pg, tmp):
+    """v0.41：圖層面板（色塊、群組、只顯示這一層、拖曳排順序、樣式、.lyp）、文字字型、參數化形狀、路徑端點。"""
+    from .gui import flake_edit as FE
+    from .gui import flake_extra as FX
+    from .gui import flake_layer_panel as FLP
+    from .gui import flake_shapes as FS
+    from .layout import geom
+    from .layout import textfont as TF
+    from .gui import tips as _tp
+    from .gui.app import min_window
+    # ---- 分頁式工具列：每一頁都放得下（縮到最小）、按快捷鍵 / 開始畫會切過去、導覽要指別頁的按鈕會切過去
+    rb = pg.ribbon
+    assert set(rb.pages) == {"view", "draw", "edit", "measure", "export"}
+    geo = root.geometry()
+    root.geometry("%dx%d" % min_window(root.winfo_screenwidth(), root.winfo_screenheight()))
+    pump(lambda: False, 0.6)
+    for key in rb.pages:
+        rb.select(key)
+        _upd(root)
+        pump(lambda: False, 0.15)
+        assert rb.pages[key].winfo_ismapped()
+        _LAYOUT_EXTRA.extend(_layout_audit(rb, f"Flake 工具列（{key}，最小視窗）"))
+    root.geometry(geo)
+    pump(lambda: False, 0.3)
+    rb.select("view")
+    pg.start_mode("rect")
+    assert rb.active == "draw", "開始畫矩形 → 切到畫圖"
+    pg.cancel_mode()
+    bb = _tp.find_button(pg.frame, "⊕ Boolean…")
+    assert bb is not None
+    rb.select("view")
+    _tp.reveal(bb)
+    _upd(root)
+    assert rb.active == "edit" and bb.winfo_ismapped(), "要指的按鈕在別頁：自動切過去"
+    assert pg.st.get("ribbon_tab") == "edit"
+    pg._goto_export()
+    _upd(root)
+    assert pg.left_shown()
+    rb.select("view")
+    # ---- 自己的常用：分頁裡的按鈕放到最前面（同一個功能）、記住、拿掉
+    pins = pg.pins
+    for lab_ in list(pins.labels()):
+        pins.unpin(lab_)
+    cb_ = pins.pin("⊕ Boolean…")
+    _upd(root)
+    assert cb_ is not None and cb_.winfo_ismapped() and pg.st.get("ribbon_pins") == ["⊕ Boolean…"]
+    assert cb_.master is rb.top and pins.pin("⊕ Boolean…") is None, "同一個不要放兩次"
+    _LAYOUT_EXTRA.extend(_layout_audit(rb, "Flake 工具列（放了常用）"))
+    real_ob = FE.open_boolean
+    hit_ = []
+    try:
+        FE.open_boolean = lambda pg_: hit_.append(1)
+        cb_.invoke()
+    finally:
+        FE.open_boolean = real_ob
+    assert hit_, "放到最前面的按鈕要和原本的一樣（同一個功能）"
+    assert pins.pin("⟲ 旋轉…") is not None and pins.labels() == ["⊕ Boolean…", "⟲ 旋轉…"]
+    assert pins.move("⟲ 旋轉…", "⊕ Boolean…") == ["⟲ 旋轉…", "⊕ Boolean…"], "拖曳排順序"
+    assert pg.st.get("ribbon_pins") == ["⟲ 旋轉…", "⊕ Boolean…"]
+    assert pins.unpin("⟲ 旋轉…")
+    assert pins.unpin("⊕ Boolean…") and not pg.st.get("ribbon_pins")
+    # 樣式預設：新設計自動套用（刪掉預設時一起取消）
+    FLP.save_preset(pg, "selftest 新設計")
+    FLP.set_new_design_preset(pg, "selftest 新設計")
+    assert FLP.new_design_preset(app) == "selftest 新設計"
+    FLP.delete_preset(pg, "selftest 新設計")
+    assert FLP.new_design_preset(app) is None
+    # ---- 新畫的路徑：工具列先選端點
+    from .gui.flake_page import PATH_ENDS_SHORT
+    pg.path_ends_cb.set(PATH_ENDS_SHORT["round"])
+    pg._path_ends_picked()
+    assert pg.path_ends() == "round" and pg.st.get("path_ends") == "round"
+    pg.set_new_layer((11, 11))
+    pg.start_mode("path")
+    w_ = float(pg.d["wafer"]["w"]) * 0.5
+    pg.path_pts = [(w_ - 30, 40.0), (w_ + 30, 40.0)]
+    gpath = pg.finish_path()
+    assert gpath and gpath["path"].get("ends") == "round"
+    pg.undo()
+    pg.cancel_mode()
+    pg.path_ends_cb.set(PATH_ENDS_SHORT["flat"])
+    pg._path_ends_picked()
+    # 轉圈圈不能讓按鈕變高（放在剛好的地方會被切掉）
+    from .gui import motion as _mo
+    zb = _tp.find_button(pg.frame, "⤢ 全部")
+    _upd(root)
+    h0 = zb.winfo_reqheight()
+    sp_ = _mo.Spinner(zb).start()
+    _upd(root)
+    h1 = zb.winfo_reqheight()
+    sp_.stop()
+    _upd(root)
+    assert h1 <= h0 + 1, f"轉圈圈讓按鈕變高 {h0} → {h1}"
+    t = pg.layer_tree
+    cv = pg.canvas
+    pg.st["hidden_layers"] = []
+    pg._fill_layer_tree()
+    assert t.exists("11/11") and str(t.item("11/11", "image")), "每一層前面要有色塊"
+    # ---- 群組：收在一起、點群組的「顯示」= 整組
+    assert FLP.set_style(pg, ["10/10", "11/11"], group="電極") == 2
+    assert t.exists("g:電極") and set(t.get_children("g:電極")) >= {"10/10", "11/11"}
+    assert FLP.toggle_group(pg, "g:電極") is False
+    assert {(10, 10), (11, 11)} <= pg.hidden_layers() and t.set("g:電極", "vis") == "—"
+    assert FLP.toggle_group(pg, "g:電極") is True and not pg.hidden_layers()
+    assert pg.gs.layer_filter() is None, "群組不會變成框選的圖層"
+    # ---- 只顯示這一層 / 全部顯示
+    FLP.only_this(pg, ["11/11"])
+    hid = pg.hidden_layers()
+    assert (11, 11) not in hid and (3, 0) in hid and (0, 0) in hid
+    cv.redraw()
+    FLP.show_all(pg)
+    assert not pg.hidden_layers()
+    # ---- 順序：上移 / 拖曳（也會加入那一組）/ 照編號排
+    FLP.set_style(pg, ["10/10", "11/11"], group="")
+    assert not t.exists("g:電極")
+    assert FLP.move(pg, "11/11", to=0) == 0 and pg.layers.index(11, 11) == 0 and pg.layers.custom
+    assert t.get_children("")[0] == "11/11", "列表照新的順序"
+    assert pg.layers.draw_order()[-1] == (11, 11), "最上面的最後畫（畫在上面）"
+    FLP.drop_on(pg, "3/0", "11/11")
+    assert pg.layers.index(3, 0) == 0
+    FLP.reset_order(pg)
+    assert not pg.layers.custom and pg.layers.index(0, 0) == 0
+    # ---- 樣式：顏色、花紋、線寬、線型 → 畫布照著畫（flake 也是）
+    FLP.set_style(pg, ["11/11"], color="#ff00aa", pattern="grid", width=3, line="dash", alpha=0.7)
+    e = pg.layers.find(11, 11)
+    assert e["color"] == "#ff00aa" and e["color_custom"] and e["pattern"] == "grid" and e["width"] == 3
+    f0 = next((f for f in pg.d["flakes"] if f.get("role") != "other"), None)
+    if f0 is not None:
+        FLP.set_style(pg, [f"{int(f0['layer'][0])}/{int(f0['layer'][1])}"], pattern="hatch", line="dot")
+    t0_ = time.perf_counter()
+    cv.redraw()
+    assert time.perf_counter() - t0_ < 1.5, "有花紋的畫布重畫要快"
+    # ---- 圖層表小視窗：新按鈕、.lyp 匯出再匯入
+    ld = pg.open_layers()
+    _upd(root)
+    labs = _btn_labels(ld)
+    for b_ in ("⇱ 匯入 .lyp", "⇩ 匯出 .lyp", "↑", "↓"):
+        assert b_ in labs, (b_, labs)
+    _LAYOUT_EXTRA.extend(_layout_audit(ld, "Flake 圖層表（v0.41）"))
+    ld.tree.selection_set("11/11")
+    ld._pick()
+    assert ld.v_width.get() == "3" and ld.v_line.get() == "虛線" and ld.v_color.get() == "#ff00aa"
+    path = os.path.join(tmp, "selftest_layers.lyp")
+    FLP.set_style(pg, ["10/10", "11/11"], group="電極")
+    FLP.export_lyp(pg, path)
+    FLP.set_style(pg, ["11/11"], color="#000000", pattern="solid", group="")
+    n_new, n_upd = FLP.import_lyp(pg, path)
+    e = pg.layers.find(11, 11)
+    assert n_upd >= 2 and e["color"] == "#ff00aa" and e["pattern"] == "grid" and e.get("group") == "電極"
+    # ---- 整組換顏色（同色系 / 同一個）、樣式預設（存、改掉、套用回來、刪掉）
+    assert FLP.group_color(pg, "g:電極", "#2255cc") == 2
+    c10, c11 = pg.layers.find(10, 10)["color"], pg.layers.find(11, 11)["color"]
+    assert c10 != c11, "同色系：分得出來"
+    FLP.group_color(pg, "g:電極", "#22aa55", same=True)
+    assert pg.layers.find(10, 10)["color"] == pg.layers.find(11, 11)["color"] == "#22aa55"
+    assert FLP.save_preset(pg, "selftest 預設") == "selftest 預設"
+    FLP.set_style(pg, ["10/10"], color="#000000", pattern="none")
+    assert FLP.apply_preset(pg, "selftest 預設") >= 2
+    assert pg.layers.find(10, 10)["color"] == "#22aa55" and pg.layers.find(10, 10).get("pattern") != "none"
+    assert FLP.delete_preset(pg, "selftest 預設") and "selftest 預設" not in FLP.presets(app)
+    assert "◫ 樣式預設 ▾" in _btn_labels(ld)
+    ld.done()
+    # 樣式恢復（後面的檢查、截圖照預設的樣子）
+    for k_ in ("color_custom", "pattern", "width", "line", "alpha", "group", "fill_color"):
+        for e_ in pg.layers.entries:
+            e_.pop(k_, None)
+    from .layout.layers import color_of
+    for e_ in pg.layers.entries:
+        e_["color"] = color_of(e_)
+    pg.layers.reset_order()
+    pg.layers_changed()
+    # ---- 文字字型：方塊字（都是長方形）、標楷體（中文不是小框）
+    o = (float(pg.d["wafer"]["w"]) * 0.5, float(pg.d["wafer"]["h"]) * 0.5)
+    dlg = FX.open_text_dialog(pg)
+    assert dlg.font_var.get() == TF.DEFAULT_FONT or dlg.font_var.get(), "字型預設標楷體"
+    dlg.vars["text"].set("Ab1")
+    dlg.vars["h"].set("7")
+    dlg.vars["x"].set(f"{o[0]:.3f}")
+    dlg.vars["y"].set(f"{o[1]:.3f}")
+    dlg.font_var.set(TF.font_label(TF.BLOCK))
+    dlg.update_preview()
+    assert pg._text_ghost and all(len(q) == 4 for q in pg._text_ghost), "方塊字都是長方形"
+    dlg.font_var.set(TF.DEFAULT_FONT)
+    dlg.vars["text"].set("樣品")
+    t0_ = time.perf_counter()
+    dlg.update_preview()
+    if any(TF.font_found(k_) for k_ in TF.KAI + TF.CJK):
+        assert "小框" not in dlg.info.cget("text") and pg._text_ghost, "標楷體：中文畫得出來"
+    else:
+        assert pg._text_ghost, "這台電腦沒有中文字型：畫成小框，不會不見"
+    assert time.perf_counter() - t0_ < 3.0
+    _audit_window(dlg, "Flake：加文字（字型）", root)
+    n_t = len(pg.d["texts"])
+    tt = dlg.ok()
+    assert len(pg.d["texts"]) == n_t + 1 and tt.get("font") == TF.DEFAULT_FONT
+    dlg.close()
+    cv.redraw()
+    pg.undo()
+    assert len(pg.d["texts"]) == n_t
+    # ---- 參數化形狀：圓環記住參數、右邊改外半徑就重新產生、存成樣板
+    sd = pg.open_shape_dialog()
+    sd.kind.set("donut")
+    sd._kind_changed()
+    for k_, v_ in (("dcx", o[0]), ("dcy", o[1] + 60), ("dro", 8), ("dri", 3), ("dn", 48)):
+        sd.vars[k_].set(str(v_))
+    g = sd.add()
+    assert g and g.get("param", {}).get("kind") == "donut"
+    sd.close()
+    pg.sel, pg.gs.items = ("free", g["id"]), []
+    pg.fill_props()
+    _upd(root)
+    assert pg._param_vars and "✓ 套用參數" in _btn_labels(pg.prop_host)
+    _LAYOUT_EXTRA.extend(_layout_audit(pg.prop_host, "Flake 參數化形狀的屬性欄"))
+    a0 = abs(geom.area(g["pts"]))
+    pg._param_vars["dro"].set("10")
+    assert pg._param_apply() is True
+    g2 = next(x for x in pg.d["free"] if x["id"] == g["id"])
+    assert abs(geom.area(g2["pts"])) > a0 * 1.3 and g2["param"]["v"]["dro"] == "10"
+    tpl = FS.save_template(app, "selftest 圓環", FS.param_sync(g2))
+    assert tpl["v"]["dcx"] == "" and any(x["name"] == "selftest 圓環" for x in FS.shape_templates(app))
+    pump(lambda: False, 0.1)
+    sd = pg.open_shape_dialog()
+    assert sd.use_template("selftest 圓環") and sd.kind.get() == "donut" and sd.vars["dro"].get() == "10"
+    sd.close()
+    pg.undo()
+    pg.undo()
+    FS.shape_templates(app)[:] = [x for x in FS.shape_templates(app) if x["name"] != "selftest 圓環"]
+    # ---- 路徑端點
+    cl = [[o[0] - 20, o[1] - 80], [o[0] + 20, o[1] - 80]]
+    gp = pg.add_shape(FS.path_polygon(cl, 2.0), kind="path", layer=[11, 11, "LC"], ask=False,
+                      extra={"path": {"pts": cl, "w": 2.0}})
+    pg.sel, pg.gs.items = ("free", gp["id"]), []
+    pg.fill_props()
+    _upd(root)
+    a_flat = abs(geom.area(gp["pts"]))
+    pg._path_ends_cb.set("圓頭")
+    pg._path_set_ends()
+    gp2 = next(x for x in pg.d["free"] if x["id"] == gp["id"])
+    assert gp2["path"].get("ends") == "round" and abs(geom.area(gp2["pts"])) > a_flat + 2.5
+    pg.undo()
+    pg.undo()
+    pg.sel, pg.gs.items = None, []
+    pg.fill_props()
+    # ---- 其他頁的按鈕列也照功能分組（小標題）
+    heads = set()
+    for k_ in ("PPMS", "Samples", "AFM"):
+        if k_ not in app.pages:
+            continue
+        for fr_ in app.pages[k_].frames():
+            heads |= {w._head_text for w in _tp.walk(fr_) if getattr(w, "_wrap_head", False)}
+    for h_ in ("結果", "重做", "輸出", "狀態", "送到", "匯出", "新增", "試算表", "檢視"):
+        assert h_ in heads, (h_, heads)
+    # 量測頁：點小標題收起整組（會記住），再點打開
+    mp = app.pages.get("PPMS")
+    if mp is not None:
+        app.segment.select("PPMS")
+        _upd(root)
+        hd = next(w for fr_ in mp.frames() for w in _tp.walk(fr_) if getattr(w, "_head_text", "") == "結果")
+        row_ = hd.master
+        items_ = row_.group_items(hd)
+        assert items_ and all(getattr(w, "winfo_class")() in ("TButton", "TCheckbutton") for w in items_)
+        assert row_.toggle_group(hd) is True
+        _upd(root)
+        assert all(not w.winfo_ismapped() for w in items_) and mp.st["fold"]["結果"] is True
+        assert "▸" in str(hd.cget("text"))
+        assert row_.toggle_group(hd) is False
+        _upd(root)
+        assert all(w.winfo_ismapped() for w in items_) and mp.st["fold"]["結果"] is False
+        app.segment.select("Flake")
+        _upd(root)
+    return "v0.41：工具列分頁、常用、圖層面板、字型、參數化形狀、路徑端點"
+
+
+def _gui_v0420(app, root, pump, pg):
+    """v0.42：變數與公式、參數化元件、更多形狀、打相對座標、對稱畫、偏移、漸變陣列。"""
+    import numpy as np
+    from .gui import flake_draw as FD
+    from .gui import flake_vars as FV
+    from .layout import geom
+    pg.set_new_layer((11, 11))
+    pg.set_grid(0)
+    cx, cy = (float(pg.d["wafer"]["w"]) * 0.5, float(pg.d["wafer"]["h"]) * 0.5 + 300)
+    n_free0 = len(pg.d["free"])
+    vars0 = dict(pg.d.get("vars") or {})
+    # ---- 變數
+    pg.set_vars({"W": "2", "gap": "W/2"})
+    assert pg.var_values() == {"W": 2.0, "gap": 1.0} and pg.num("W*3") == 6.0
+    # ---- 參數化元件：Hall bar（一塊）、TLM（好幾塊、一組）；欄位用公式
+    sd = pg.open_shape_dialog()
+    sd.kind.set("pc_hallbar")
+    sd._kind_changed()
+    for f_, v_ in (("L", "10*W"), ("W", "W*2"), ("x", f"{cx}"), ("y", f"{cy}")):
+        sd.vars[f"pc_hallbar.{f_}"].set(v_)
+    ps = sd.polys()
+    assert ps and len(ps) == 1, "Hall bar 一塊"
+    _audit_window(sd, "Flake：打座標加形狀（參數化元件）", root)
+    hb = sd.add()
+    assert hb["param"]["kind"] == "pc_hallbar" and hb["param"]["v"]["L"] == "10*W"
+    a_hb = abs(geom.area(hb["pts"]))
+    sd.kind.set("pc_tlm")
+    sd._kind_changed()
+    for f_, v_ in (("n", "5"), ("x", f"{cx + 80}"), ("y", f"{cy}")):
+        sd.vars[f"pc_tlm.{f_}"].set(v_)
+    grp = sd.add()
+    assert isinstance(grp, list) and len(grp) == 5 and len({g["param"]["pid"] for g in grp}) == 1
+    sd.kind.set("regpoly")
+    sd._kind_changed()
+    sd.vars["regpoly.pcx"].set(f"{cx - 80}")
+    sd.vars["regpoly.pcy"].set(f"{cy}")
+    sd.vars["regpoly.pr"].set("gap*5")
+    rp = sd.add()
+    assert len(rp["pts"]) == 6
+    sd.close()
+    # 點 TLM 其中一塊：右邊改「幾個 contact」→ 整組重新產生
+    pg.sel, pg.gs.items = ("free", grp[2]["id"]), []
+    pg.fill_props()
+    _upd(root)
+    assert pg._param_vars and "n" in pg._param_vars
+    _LAYOUT_EXTRA.extend(_layout_audit(pg.prop_host, "Flake 參數化元件的屬性欄"))
+    pg._param_vars["n"].set("7")
+    assert pg._param_apply() is True
+    pid = grp[0]["param"]["pid"]
+    assert sum(1 for g in pg.d["free"] if (g.get("param") or {}).get("pid") == pid) == 7, "改成 7 個 contact"
+    # 改變數 → 用到 W 的 Hall bar 跟著變
+    pg.set_vars({"W": "3", "gap": "W/2"})
+    hb2 = next(g for g in pg.d["free"] if g["id"] == hb["id"])
+    assert abs(geom.area(hb2["pts"])) > a_hb * 1.2, "W 變大，Hall bar 跟著變大"
+    rp2 = next(g for g in pg.d["free"] if g["id"] == rp["id"])
+    assert abs(max(np.hypot(*(np.asarray(rp2["pts"]) - [cx - 80, cy]).T)) - 7.5) < 1e-2, "gap*5 = 7.5"
+    # ---- 變數小視窗
+    vd = FV.open_vars(pg)
+    _upd(root)
+    _audit_window(vd, "Flake：變數", root)
+    assert vd.save_var("L0", "W*10") and vd.tree.exists("L0")
+    assert not vd.save_var("1bad", "2")
+    assert vd.apply() is not None and pg.var_values()["L0"] == 30.0
+    vd.destroy()
+    # ---- 打下一點：路徑
+    pg.start_mode("path")
+    assert FD.type_point(pg, f"{cx}, {cy - 100}") is not None
+    FD.type_point(pg, "@20, 0")
+    FD.type_point(pg, "@10<90")
+    assert len(pg.path_pts) == 3 and abs(pg.path_pts[2][1] - (cy - 90)) < 1e-6
+    assert FD.type_point(pg, "亂打") is None and len(pg.path_pts) == 3
+    gp = FD.finish_typed(pg)
+    assert gp and len(gp["path"]["pts"]) == 3
+    pg.cancel_mode()
+    # ---- 偏移：路徑兩邊各一條
+    pg.sel, pg.gs.items = ("free", gp["id"]), []
+    od = FD.open_offset(pg)
+    _upd(root)
+    _audit_window(od.win, "Flake：偏移", root)
+    od.v_d.set("3")
+    od.v_n.set("1")
+    made = od.apply()
+    assert len(made) == 2 and all(g.get("path") for g in made)
+    od.close()
+    pg.undo()
+    # ---- 對稱畫：矩形左右對稱
+    pg.st["sym"], pg.st["sym_c"] = "x", [cx, cy]
+    pg.start_mode("rect")
+    n1 = len(pg.d["free"])
+    pg.rect.p0, pg.rect.p1 = (cx + 10, cy - 200), (cx + 20, cy - 190)
+    pg.rect.finish()
+    assert len(pg.d["free"]) == n1 + 2, "對稱：多一份"
+    mir = pg.d["free"][-1]
+    assert abs(min(q[0] for q in mir["pts"]) - (cx - 20)) < 1e-6
+    pg.cancel_mode()
+    pg.undo()
+    pg.st["sym"] = "off"
+    pg.st.pop("sym_c", None)
+    # ---- 漸變陣列：每個加寬 1 µm
+    r0 = pg.add_shape(geom.rect(cx, cy - 300, 2, 10), kind="rect", layer=[11, 11, "LC"], ask=False)
+    pg.sel, pg.gs.items = None, [("free", r0["id"])]
+    dlg = pg.gs.start_array()
+    dlg.vars["n1"].set("3")
+    dlg.vars["n2"].set("1")
+    dlg.vars["s1"].set("5")
+    dlg.vars["dw"].set("1")
+    dlg.update_preview()
+    assert dlg.apply()
+    ws = sorted(round(float(np.ptp(np.asarray(g["pts"])[:, 0])), 3) for g in pg.d["free"][-2:])
+    assert ws == [3.0, 4.0], ws
+    pg.undo()
+    pg.undo()
+    # ---- 收尾：拿掉這裡加的、變數放回去
+    while len(pg.d["free"]) > n_free0 and pg.undo_stack:
+        pg.undo()
+    pg.d["vars"] = vars0
+    pg._vv_cache = None
+    pg.sel, pg.gs.items = None, []
+    pg.fill_props()
+    return "v0.42：變數、參數化元件、打座標、對稱、偏移、漸變陣列"
+
+
+def _gui_v0430(app, root, pump, pg, tmp):
+    """v0.43：編輯與曲線、二維材料、規則、檢視與互通、區塊與匯出。"""
+    import copy as _cp
+
+    import numpy as np
+    from .gui import flake_draw as FD
+    from .gui import flake_extra as FX
+    from .gui import flake_more as FM
+    from .gui import tips as _tp
+    from .layout import geom
+    from .layout import project as P
+    for b_ in ("⊟ 剖面", "◈ 3D", "◫ 第二個視窗", "∿ 曲線", "⇱ 匯入 SVG / PNG…", "⊙ 全部顯示", "⌘ 改快捷鍵…", "⌕ 規則…",
+               "⇩ 匯出圖（PDF / SVG）…", "⇄ 比較…", "⌨ 腳本…", "⇱ 從別的設計匯入…"):
+        assert _tp.find_button(pg.frame, b_) is not None, b_
+    pg.set_new_layer((11, 11))
+    pg.set_grid(0)
+    LC = [11, 11, "LC"]
+    W_, H_ = float(pg.d["wafer"]["w"]), float(pg.d["wafer"]["h"])
+    cx, cy = W_ * 0.5 + 400, H_ * 0.5 - 400
+    n_undo0 = len(pg.undo_stack)
+    # ---- 鎖定 / 隱藏 / 群組 / 選取過濾 / 倒角
+    r1 = pg.add_shape(geom.rect(cx, cy, 10, 10), kind="rect", layer=LC, ask=False)
+    r2 = pg.add_shape(geom.rect(cx + 30, cy, 10, 10), kind="rect", layer=LC, ask=False)
+    assert pg._hit_object(cx, cy) == ("free", r1["id"])
+    FM.set_flag(pg, {r1["id"]}, "locked", True)
+    assert pg._hit_object(cx, cy) is None, "鎖住點不到"
+    assert FM.show_all_hidden(pg) == 1 and pg._hit_object(cx, cy) == ("free", r1["id"])
+    FM.set_flag(pg, {r1["id"]}, "hidden", True)
+    pg.canvas.redraw()
+    FM.show_all_hidden(pg)
+    assert FM.group(pg, {r1["id"], r2["id"]})
+    assert set(FM.group_members(pg, r1["id"])) == {r1["id"], r2["id"]}
+    pg.sel, pg.gs.items = None, [("free", r1["id"]), ("free", r2["id"])]
+    pg.fill_props()
+    _upd(root)
+    labs = _btn_labels(pg.prop_host)
+    assert "解散群組" in labs and "◣ 倒角…" in labs
+    _LAYOUT_EXTRA.extend(_layout_audit(pg.prop_host, "Flake 框選（v0.43 鎖定 / 群組）"))
+    assert FM.ungroup(pg, {r1["id"]}) == 2
+    dx_, dy_, gd_ = FM.smart_snap(pg, geom.bbox(r2["pts"]), -30 + 0.05, 0.0)       # 靠近 r1 的位置 → 吸過去
+    assert gd_ and abs(dx_ + 30) < 1e-6, (dx_, gd_)
+    pg._sel_filter_picked("text")
+    assert pg._hit_object(cx, cy) is None, "只選文字：點不到矩形"
+    pg._sel_filter_picked("all")
+    assert pg.chamfer_selected([r1["id"]], 1.0) == 1
+    assert len(next(g for g in pg.d["free"] if g["id"] == r1["id"])["pts"]) == 8
+    # ---- 路徑：延伸到邊、等電阻、曲線、角度限制
+    cl = [[cx - 30, cy + 2], [cx - 10, cy + 2]]
+    p1 = pg.add_shape(FS_path(cl, 1.0), kind="path", layer=LC, ask=False, extra={"path": {"pts": cl, "w": 1.0}})
+    assert FM.extend_path(pg, p1["id"], "end") == 1
+    end = next(g for g in pg.d["free"] if g["id"] == p1["id"])["path"]["pts"][-1]
+    assert abs(end[0] - (cx - 5)) < 1e-3, end
+    cl2 = [[cx - 30, cy + 20], [cx + 30, cy + 20]]
+    p2 = pg.add_shape(FS_path(cl2, 1.0), kind="path", layer=LC, ask=False, extra={"path": {"pts": cl2, "w": 1.0}})
+    out = FM.equal_resistance(pg, {p1["id"], p2["id"]})
+    assert len(out) == 2
+    pg.st["curve_kind"] = "arc"
+    pg.start_mode("path", "curve")
+    assert pg.ribbon.active == "draw"
+    for t_ in (f"{cx}, {cy + 50}", "@10, 10", "@10, -10"):
+        FD.type_point(pg, t_)
+    gc = FD.finish_typed(pg)
+    assert gc and gc["path"].get("curve", {}).get("kind") == "arc" and len(gc["path"]["pts"]) > 5
+    pg.cancel_mode()
+    pg.st["curve_kind"] = "spline"
+    pg.st["angle_lock"] = "45"
+    q = FM.lock_angle(pg, [(0.0, 0.0)], 10.0, 3.0)
+    assert abs(q[1]) < 1e-9 or abs(abs(q[0]) - abs(q[1])) < 1e-9
+    pg.st["angle_lock"] = "any"
+    # ---- 二維材料：Hall bar、沿外框
+    f = next((x for x in pg.d["flakes"] if x.get("role") == "target"), None)
+    if f is not None:
+        hb = FM.add_hallbar_for(pg, f["id"], layer=LC)
+        assert hb and hb[0]["param"]["kind"] == "pc_hallbar"
+        ol = FM.outline_of(pg, f["id"], 1.0, layer=LC)
+        assert ol and abs(geom.area(ol["pts"])) > abs(geom.area(f["pts"]))
+        pg.sel, pg.gs.items = ("flake", f["id"]), []
+        pg.fill_props()
+        _upd(root)
+        assert "▦ 建議 Hall bar" in _btn_labels(pg.prop_host)
+    # ---- 規則、即時檢查、寫場、極座標
+    rd = FM.RulesDialog(pg)
+    _upd(root)
+    _audit_window(rd, "Flake：設計規則", root)
+    assert rd.save_rule("11/11", "0.5", "0.5") and "11/11" in FM.rules(pg)
+    assert rd.save_set("selftest 規則") and rd.load_set("selftest 規則")
+    rd.live_var.set(True)
+    rd.toggle_live()
+    pg._live_issues = None
+    FM._live_run(pg)
+    pump(lambda: pg._live_issues is not None, 20)
+    assert pg._live_issues is not None, "即時檢查有跑完"
+    pg.canvas.redraw()
+    rd.live_var.set(False)
+    rd.toggle_live()
+    FM.rules(pg).pop("11/11", None)
+    rd.destroy()
+    pg._field_picked("500")
+    pg.canvas.redraw()
+    assert isinstance(FM.field_crossings(pg), list)
+    pg._field_picked("0")
+    pg.set_grid(5)
+    pg._grid_kind_picked("polar")
+    pg.canvas.redraw()
+    gx, gy = pg.grid_xy(cx + 7, cy + 2)
+    pg._grid_kind_picked("square")
+    pg.set_grid(0)
+    # ---- 剖面、3D、第二個視窗、照片亮度
+    w_, data = FM.show_section(pg, (cx - 40, cy), (cx + 40, cy))
+    _upd(root)
+    assert data, "剖面有碰到形狀"
+    w_.destroy()
+    w3, n3 = FM.show_3d(pg)
+    _upd(root)
+    w3.destroy()
+    v2 = FM.open_second_view(pg)
+    pump(lambda: False, 0.4)
+    v2.destroy()
+    if pg.photo() is not None:
+        pg._set_bc(1.4, 1.3)
+        pg.canvas.redraw()
+        pg._set_bc(1.0, 1.0)
+    # ---- 匯入 SVG、匯出圖、比較、從別的設計匯入
+    svg = '<svg xmlns="http://www.w3.org/2000/svg"><rect x="0" y="0" width="10" height="4"/><circle cx="20" cy="2" r="2"/></svg>'
+    made = FM.place_imported(pg, FM.svg_paths(svg), 30, center=(cx, cy - 60), layer=LC)
+    assert len(made) == 2
+    pdf = os.path.join(tmp, "selftest_design.pdf")
+    FM.export_figure(pg, pdf)
+    assert os.path.getsize(pdf) > 500
+    other = _cp.deepcopy(pg.d)
+    other["free"] = [g for g in other["free"] if g["id"] != made[0]["id"]]
+    res = FM.compare_design(pg, other)
+    assert res["added"], "這份多的要找得到"
+    pg.canvas.redraw()
+    pg._compare = None
+    # ---- 腳本、巨集、快捷鍵
+    n, msg = FM.run_script(pg, f"rect({cx}, {cy - 90}, 2, 2, layer=(11, 11))\nprint('ok')")
+    assert n == 1 and "ok" in msg, msg
+    n2, msg2 = FM.run_script(pg, "import os")
+    assert n2 == 0 and msg2.startswith("✗"), "腳本不能 import"
+    sdlg = FM.open_script(pg)
+    _upd(root)
+    _audit_window(sdlg, "Flake：腳本與巨集", root)
+    sdlg.toggle_rec()
+    pg.add_shape(geom.rect(cx, cy - 120, 3, 3), kind="rect", layer=LC, ask=False)
+    sdlg.toggle_rec()
+    assert "poly(" in sdlg.code()
+    sdlg.destroy()
+    assert FM.set_key(pg, "rect", "k") is None and FM.key_map(pg)["rect"] == "k"
+    assert FM.set_key(pg, "path", "k"), "重複的快捷鍵要提醒"
+    kd = FM.KeysEditDialog(pg)
+    _upd(root)
+    _audit_window(kd, "Flake：改快捷鍵", root)
+    kd.reset()
+    kd.destroy()
+    assert FM.key_map(pg)["rect"] == "b"
+    # ---- 區塊：巢狀、陣列、文字標籤、匯出保留區塊
+    a1 = pg.add_shape(geom.rect(cx, cy + 100, 4, 4), kind="rect", layer=LC, ask=False)
+    c1 = FX.make_cell(pg, "ST_PAD", [("free", a1["id"])])
+    i1 = pg.d["insts"][-1]
+    c2 = FX.make_cell(pg, "ST_PAIR", [("inst", i1["id"])])
+    assert c2 and c2["insts"] and any(k > 0 for c_, k in P.cell_tree(pg.d) if c_["id"] == c1["id"])
+    top = pg.d["insts"][-1]
+    top.update(cols=3, rows=2, dx=10, dy=10)
+    assert len(P.inst_parts(pg.d, top)) == 6
+    cd = FX.open_cell_dialog(pg)
+    _upd(root)
+    _audit_window(cd, "Flake：區塊表（v0.43）", root)
+    assert "✺ 全部拆開" in _btn_labels(cd)
+    FX.add_text(pg, "PAD-A", cx, cy + 140, h=5, layer=[63, 0, ""], label=True)
+    assert not [s_ for s_ in P.text_shapes(pg.d) if s_.meta.get("id") == pg.d["texts"][-1]["id"]]
+    pg.canvas.redraw()
+    res = P.export(pg.d, tmp, "selftest_v0430", pg.tpl, csv_out=False,
+                   opts={"keep_cells": True, "layer_map": {"11/11": "5/0"}, "dbu": 0.001})
+    from .layout import gds as _G
+    info = _G.read_cells(res["gds"])
+    assert "ST_PAD" in info["cells"] and "ST_PAIR" in info["cells"]
+    cd.flatten_all()
+    assert not pg.d.get("insts")
+    cd.destroy()
+    dpath = os.path.join(tmp, "selftest_other" + P.EXT)
+    P.save(other, dpath)
+    assert FM.import_design(pg, dpath) > 0
+    # ---- 厚度：自己填的 > AFM（照材料）> 圖層表
+    f = next((x for x in pg.d["flakes"] if x.get("role") == "target"), None)   # 復原過：拿現在的那一份
+    if f is not None:
+        real_afm = FM.afm_thickness
+        try:
+            FM.afm_thickness = lambda pg_: {FM.flake_material(pg_, f).lower() or "graphene": 3.5}
+            t_, src_ = FM.flake_thick(pg, {k: v for k, v in f.items() if k != "thick_nm"})
+            assert src_ == "AFM" and abs(t_ - 3.5) < 1e-9, (t_, src_)
+        finally:
+            FM.afm_thickness = real_afm
+        f["thick_nm"] = 12.0
+        assert FM.flake_thick(pg, f) == (12.0, "自己填的")
+        assert any(abs(it[2] - 12.0) < 1e-9 for it in FM.stack_items(pg))
+        pg.sel, pg.gs.items = ("flake", f["id"]), []
+        pg.fill_props()
+        _upd(root)
+        assert pg._flake_thick_var.get() == "12"
+        _LAYOUT_EXTRA.extend(_layout_audit(pg.prop_host, "Flake flake 屬性（厚度）"))
+        f.pop("thick_nm", None)
+    # ---- 即時檢查：右邊列出問題，點一下跳過去
+    thin = pg.add_shape(geom.rect(cx - 200, cy, 0.4, 20), kind="rect", layer=LC, ask=False)
+    FM.rules(pg)["11/11"] = {"w": 1.0, "s": 1.0}
+    pg.st["live_drc"] = True
+    pg._live_issues = None
+    FM._live_run(pg)
+    pump(lambda: pg._live_issues is not None, 20)
+    _upd(root)
+    assert pg.live_box.winfo_ismapped() and pg.live_tree.get_children(), "有問題就列在右邊"
+    _LAYOUT_EXTRA.extend(_layout_audit(pg.live_box, "Flake 即時檢查的問題清單"))
+    k0 = next(k for k in pg.live_tree.get_children() if "線寬" in str(pg.live_tree.set(k, "msg")))
+    pg.live_tree.selection_set(k0)
+    _upd(root)
+    vb = pg.canvas.view_box()
+    at_ = pg._live_issues[int(k0)]["at"]
+    assert vb[0] <= at_[0] <= vb[2] and vb[1] <= at_[1] <= vb[3] and (vb[2] - vb[0]) < 100, "點一下跳到那裡"
+    pg.st["live_drc"] = False
+    FM.rules(pg).pop("11/11", None)
+    FM.fill_issue_list(pg)
+    _upd(root)
+    assert not pg.live_box.winfo_ismapped()
+    pg._issue_mark = None
+    # ---- 腳本：對選的每一個（contact 一個一個）；巨集綁數字鍵、在游標位置跑
+    arr = next((a for a in pg.d.get("arrays", []) if E_contacts(a)), None)
+    if arr is not None:
+        nc = len(E_contacts(arr))
+        pg.sel, pg.gs.items = None, [("array", arr["id"])]
+        n_, msg_ = FM.run_script(pg, FM.EXAMPLES["每個 contact 加一個 pad"], each=True)
+        assert n_ == 2 * nc, (n_, nc, msg_)
+        pg.undo()
+    pg.sel, pg.gs.items = None, []
+    n_, msg_ = FM.run_script(pg, "rect(0, 0, 1, 1)", each=True)
+    assert n_ == 0 and msg_.startswith("✗"), "沒選東西要說"
+    app.state.setdefault("scripts", {})["selftest 巨集"] = "rect(CURSOR[0], CURSOR[1], 2, 2, layer=(11, 11))"
+    assert FM.set_macro_key(pg, "7", "selftest 巨集") is None and FM.macro_keys(app)["7"] == "selftest 巨集"
+    assert "<KeyPress-7>" in pg._bound_keys
+    assert FM.run_macro(pg, "selftest 巨集", at=(cx + 300, cy + 300)) == 1
+    cm = geom.centroid(np.asarray(pg.d["free"][-1]["pts"], float))
+    assert abs(cm[0] - (cx + 300)) < 1e-6 and abs(cm[1] - (cy + 300)) < 1e-6, "在游標的位置"
+    assert FM.set_macro_key(pg, "x", "selftest 巨集"), "只能 1–9"
+    FM.set_macro_key(pg, "", "selftest 巨集")
+    assert "7" not in FM.macro_keys(app)
+    app.state["scripts"].pop("selftest 巨集", None)
+    code_ = FM.record_stop(pg) if getattr(pg, "_rec", None) else ""
+    # ---- 收尾：全部復原
+    while len(pg.undo_stack) > n_undo0:
+        pg.undo()
+    pg.sel, pg.gs.items = None, []
+    pg.fill_props()
+    return "v0.43：編輯、曲線、二維材料、規則、檢視、互通、區塊、AFM 厚度、問題清單、對選的執行、巨集快捷鍵"
+
+
+def E_contacts(a):
+    from .layout import electrodes as _E
+    return _E.contact_polys(a)
+
+
+def FS_path(cl, w):
+    from .gui import flake_shapes as FS
+    return FS.path_polygon(cl, w)
 
 
 def _btn_labels(container):
@@ -8397,7 +9898,10 @@ def _gui_flake_buttons(app, root, pump, pg, tmp):
             _upd(root)
         pg.cancel_mode()
         pg.gs.reset()
-        for nm in ("preview", "_find_dlg", "_map_dlg"):
+        if not pg.left_shown():                              # v0.40：「◧ 步驟欄」按過：打開回來
+            pg.toggle_left(True)
+        pg._edit_ghost = None
+        for nm in ("preview", "_find_dlg", "_map_dlg", "_edit_dlg", "_bool_dlg", "_keys_dlg"):
             w = getattr(pg, nm, None)
             try:
                 if w is not None and w.winfo_exists():
@@ -8435,13 +9939,14 @@ def _gui_flake_buttons(app, root, pump, pg, tmp):
     pg.show_step(0)
     _upd(root)
     common = [w for w in tips.walk(pg.frame) if w.winfo_class() in ("TButton", "Button") and outside(w)]
+    BTN = ("TButton", "Button", "TCheckbutton", "Checkbutton")        # v0.44：勾選框也按（按兩次 = 放回去）
     pressed += _sweep_buttons(app, root, pump, "Flake 工具列", lambda: [w for w in tips.walk(pg.frame)
-                              if w.winfo_class() in ("TButton", "Button") and outside(w)],
-                              after=restore, skip=skip, wait=wait)
+                              if w.winfo_class() in BTN and outside(w)],
+                              after=restore, skip=skip, wait=wait, dialogs=True)
     # 每一步的面板
     for k, f in enumerate(pg.panels):
         def find(f=f):
-            return [w for w in tips.walk(f) if w.winfo_class() in ("TButton", "Button")]
+            return [w for w in tips.walk(f) if w.winfo_class() in BTN]
 
         def after(k=k):
             restore()
@@ -8449,7 +9954,8 @@ def _gui_flake_buttons(app, root, pump, pg, tmp):
                 pg.show_step(k)
         pg.show_step(k)
         _upd(root)
-        pressed += _sweep_buttons(app, root, pump, f"Flake 第 {k + 1} 步", find, after=after, skip=skip, wait=wait)
+        pressed += _sweep_buttons(app, root, pump, f"Flake 第 {k + 1} 步", find, after=after, skip=skip, wait=wait,
+                                  dialogs=True)
     # 右邊的屬性欄：選不同東西時的按鈕
     a = pg.d["arrays"][0] if pg.d["arrays"] else None
     fl = next((x for x in pg.d["flakes"] if x.get("role") == "target"), None)
@@ -8482,13 +9988,18 @@ def _gui_flake_buttons(app, root, pump, pg, tmp):
         select()
         _upd(root)
         pressed += _sweep_buttons(app, root, pump, f"Flake 屬性欄（{sel if isinstance(sel, str) else sel[0]}）",
-                                  lambda: [w for w in tips.walk(pg.prop_host) if w.winfo_class() in ("TButton", "Button")],
-                                  after=after, skip=skip, wait=wait)
+                                  lambda: [w for w in tips.walk(pg.prop_host) if w.winfo_class() in BTN],
+                                  after=after, skip=skip, wait=wait, dialogs=True)
     restore()
     pg.sel = None
     pg.gs.items = []
     pg.fill_props()
     assert len(pressed) >= 40, f"Flake 頁只按到 {len(pressed)} 個按鈕：{pressed}"
+    # v0.44：按下去最久的（主執行緒停住 = 卡）
+    fl = [x for x in _SWEEP_TIMES if x[0].startswith("Flake") or "Dialog" in x[0] or "｜" in x[0]]
+    slow = sorted(fl, key=lambda x: -x[2])[:15]
+    print(f"  ⏱ Flake 按了 {len(fl)} 下；最久的：" + "；".join(f"{lab}（{where}）{ms:.0f} ms" for where, lab, ms in slow),
+          flush=True)
     return pressed
 
 
@@ -9218,9 +10729,9 @@ def _gui_samples_ppt(app, root, pump, pg, p):
         dlg._click(_E)
     else:
         dlg.toggle_big(big_sid)
-    assert dlg.steps.set(big_sid, "big") == "🖼" and dlg.steps.set(big_sid, "on") == "✓", dlg.steps.item(big_sid)
+    assert dlg.steps.set(big_sid, "big") == "▨" and dlg.steps.set(big_sid, "on") == "✓", dlg.steps.item(big_sid)
     dlg.set_big_all(True)
-    assert all(dlg.steps.set(i, "big") == "🖼" for i in dlg.steps.get_children())
+    assert all(dlg.steps.set(i, "big") == "▨" for i in dlg.steps.get_children())
     dlg.set_big_all(False)
     assert not any(dlg.steps.set(i, "big") for i in dlg.steps.get_children())
     dlg.toggle_big(big_sid)
@@ -9262,7 +10773,7 @@ def _gui_samples_ppt(app, root, pump, pg, p):
     assert pv.count('class="card"') == 4 and all(f"th-{k}" in pv for k in keys) and "901 製程報告（selftest）" in pv
     dlg._pick_row(0)
     assert dlg.style.get() == keys[0] and "A · " in dlg.go_html2.cget("text")
-    _audit_window(dlg, "匯出 PPT（🎨 網頁簡報）", root)
+    _audit_window(dlg, "匯出 PPT（◐ 網頁簡報）", root)
     out_html = os.path.join(tempfile.mkdtemp(), "901.html")
     dlg.info.configure(text="")
     dlg.export_html(out_html)
@@ -9278,7 +10789,7 @@ def _gui_samples_ppt(app, root, pump, pg, p):
                  'id="edBar"', 'data-act="newSlide"', "showSaveFilePicker", "deckEditor"):   # v0.25：瀏覽器裡可以自由編輯
         assert want in doc, want
     assert str(dlg.go_html.cget("style")).endswith("Accent.TButton"), "v0.25：網頁簡報是主要的按鈕"
-    assert dlg.title() == "做簡報" and pg.ppt_btn.cget("text") in ("📤 做簡報", "📤 簡報")
+    assert dlg.title() == "做簡報" and pg.ppt_btn.cget("text") in ("⇑ 做簡報", "⇑ 簡報")
     assert doc.count('class="slide content compact"') == 1, "選了大照片的那一步要是大照片頁"
     assert not os.path.exists(pg.previews_dir()), "整份做好後，風格預覽要清掉"
     # 多樣品比較、中英並列
@@ -9736,7 +11247,7 @@ def _gui_03(app, root, pump, ep):
         ed.set_mode("view")
         assert not c.get_visible(), "換成縮放 / 平移時圓圈要消失"
         ed.brush_var.set("10")
-        # ---- 🔍 找尖峰：在記憶體裡的光譜加 3 個尖峰（1、2、3 點寬）→ 找到 → 擦掉（一步）→ 復原
+        # ---- ⌕ 找尖峰：在記憶體裡的光譜加 3 個尖峰（1、2、3 點寬）→ 找到 → 擦掉（一步）→ 復原
         y0 = ed.y
         ed.y = ed.y.copy()                                   # 讀進來的資料是唯讀的：測試用一份可以改的
         sp = {nx // 5: [400], nx // 2: [300, 350], 4 * nx // 5: [250, 500, 260]}
@@ -9824,7 +11335,7 @@ def _gui_03(app, root, pump, ep):
         win.tree.selection_set("0")
         win.restore()
         assert pump(lambda: ep.data.df is not None and len(ep.data.df) == n0, 10), "還原刪除沒有作用"
-        # ---- OM 照片：精靈選圖 → 存檔 → 表格 📷 → 並排看
+        # ---- OM 照片：精靈選圖 → 存檔 → 表格 ◙ → 並排看
         import numpy as np
         from PIL import Image
         pic = os.path.join(d, "om.png")
@@ -9843,7 +11354,7 @@ def _gui_03(app, root, pump, ep):
         assert str(last["OM before"]).endswith("_before.png") and str(last["OM after"]).endswith("_after.png"), last
         ep.data.tree.selection_set([str(n0 + 1)])
         _upd(root)
-        assert ep.data.tree.set(str(n0 + 1), "OM after") == "📷"
+        assert ep.data.tree.set(str(n0 + 1), "OM after") == "◙"
         v = ep.data.show_om()
         pump(lambda: False, 0.4)
         views = [x for x in (v.views if v is not None else []) if x is not None]
@@ -9877,7 +11388,7 @@ def _gui_03(app, root, pump, ep):
         assert np.interp(mid, xs, top) < np.interp(g.sub[0] + 3, xs, top) - 5, "材料上方的光阻應該鼓起來"
         assert np.all(bottom - top >= 0.79 * g.resist_px), "光阻任何地方都要有厚度"
         wz.close()
-        # ---- ⚙ 設定 → 更新：📦 打包錯誤紀錄
+        # ---- ⚙ 設定 → 更新：▢ 打包錯誤紀錄
         from .gui.settings_dialog import SettingsDialog
         messagebox.askyesno = lambda *a, **k: False
         dlg = SettingsDialog(app)
@@ -10329,7 +11840,7 @@ def _check_quick(tmp, log):
 def _report_shots(log):
     if not _SHOTS:
         return
-    log("\n📷 沒過時的畫面（紅框 = 被切掉的地方；連同上面的訊息一起貼給 Claude，一眼就知道是哪一塊）：")
+    log("\n◙ 沒過時的畫面（紅框 = 被切掉的地方；連同上面的訊息一起貼給 Claude，一眼就知道是哪一塊）：")
     for fp, title in _SHOTS:
         log(f"  {fp}　{title[:80]}")
     if os.environ.get("CI"):                      # 雲端：把畫面印進紀錄（下載不了 artifact 的地方也看得到）

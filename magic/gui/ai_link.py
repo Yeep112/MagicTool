@@ -1,4 +1,4 @@
-"""🤖 AI 連線（介面這一端）：開關、權限、同意視窗、狀態列的「■ 停止 AI」、每個工具實際做的事、接上 Claude Desktop。
+"""✱ AI 連線（介面這一端）：開關、權限、同意視窗、狀態列的「■ 停止 AI」、每個工具實際做的事、接上 Claude Desktop。
 
 權限（定案）：
 ‧ 擁有者的電腦（開發資料夾，有 .git；發佈也只有這台能做）：可以看、可以操作，也能讀雲端測試結果、收到的審查建議、診斷紀錄。
@@ -104,8 +104,8 @@ class AILink:
         self._log_line(f"權限：{spec.LEVEL_TEXT[old]} → {spec.LEVEL_TEXT[level]}")
         self._sync_ui()
         if not quiet:
-            self.app.status("🤖 AI 連線已關閉" if level == spec.OFF else
-                            f"🤖 AI 連線已打開：{spec.LEVEL_TEXT[level]}（狀態列按「■ 停止 AI」馬上關掉）", "ok")
+            self.app.status("✱ AI 連線已關閉" if level == spec.OFF else
+                            f"✱ AI 連線已打開：{spec.LEVEL_TEXT[level]}（狀態列按「■ 停止 AI」馬上關掉）", "ok")
         return True
 
     def stop(self):
@@ -133,9 +133,9 @@ class AILink:
             return
         if self.active:
             verb = "操作" if self.active["level"] == spec.OPERATE else "看"
-            self.lab.configure(text=f"🤖 AI 正在{verb}：{self.active['title']}", fg=T.accent("AFM")["text"])
+            self.lab.configure(text=f"✱ AI 正在{verb}：{self.active['title']}", fg=T.accent("AFM")["text"])
         else:
-            self.lab.configure(text=f"🤖 AI：{spec.LEVEL_SHORT[self.level]}", fg=T.MUTED)
+            self.lab.configure(text=f"✱ AI：{spec.LEVEL_SHORT[self.level]}", fg=T.MUTED)
         if not self.stop_btn.winfo_ismapped():
             self.stop_btn.pack(side="right", padx=(6, 0))
             self.lab.pack(side="right", padx=(6, 0))
@@ -232,7 +232,7 @@ class AILink:
             if len(text) > 600:
                 text = text[:600] + "…"
             fig = "，附上目前的圖" if args.get("attach_figure") else ""
-            return f"寫一筆「🤖 AI」筆記到「{AN.book_title(ctx)}」的分析筆記{fig}：\n\n{text}"
+            return f"寫一筆「✱ AI」筆記到「{AN.book_title(ctx)}」的分析筆記{fig}：\n\n{text}"
         return t["title"]
 
     def confirm(self, t, args):
@@ -678,7 +678,7 @@ class AILink:
         return {"saved": True, "time": entry.time, "notes_file": os.path.basename(str(path)),
                 "folder": ctx["folder"] or "（沒有資料夾：存在使用者資料夾）", "author": entry.author,
                 "figure": entry.figure or None,
-                "note": "已標成 AI 寫的；使用者可以在 Magic Tool 的「📝 筆記」看到、刪掉"}
+                "note": "已標成 AI 寫的；使用者可以在 Magic Tool 的「✎ 筆記」看到、刪掉"}
 
     # ============================================================================================ 工具：擁有者的開發資訊
     def t_get_ci_results(self, args):
@@ -823,7 +823,7 @@ class AIAskDialog(tk.Toplevel):
         self.yes_btn.pack(side="right", padx=6)
         sf = ScrollFrame(self)
         sf.pack(fill="both", expand=True, padx=14, pady=(12, 0))
-        tk.Label(sf.body, text=f"🤖 AI 想要：{title}", bg=T.CARD, fg=T.TEXT, font=T.font(11, "bold"),
+        tk.Label(sf.body, text=f"✱ AI 想要：{title}", bg=T.CARD, fg=T.TEXT, font=T.font(11, "bold"),
                  anchor="w").pack(fill="x")
         self.desc = fit_label(tk.Label(sf.body, text=desc, bg=T.CARD, fg=T.TEXT, font=T.font(9), anchor="w",
                                        justify="left"), 28)
@@ -889,7 +889,7 @@ class AIConsentDialog(tk.Toplevel):
         sf = ScrollFrame(self)
         sf.pack(fill="both", expand=True, padx=14, pady=(12, 0))
         body = sf.body
-        tk.Label(body, text="🤖 讓 AI 連進 Magic Tool？", bg=T.CARD, fg=T.TEXT, font=T.font(13, "bold"),
+        tk.Label(body, text="✱ 讓 AI 連進 Magic Tool？", bg=T.CARD, fg=T.TEXT, font=T.font(13, "bold"),
                  anchor="w").pack(fill="x")
         for text, who in CONSENT_TEXT:
             if (who == "owner" and not owner) or (who == "other" and owner):
@@ -997,27 +997,27 @@ def build_settings_tab(dlg, body):
     show()
     ops = WrapRow(box, bg=T.CARD, padx=6)
     ops.pack(fill="x", pady=(8, 0))
-    b = ops.add(ttk.Button(ops, text="📜 AI 操作紀錄", style="Neutral.Small.TButton",
+    b = ops.add(ttk.Button(ops, text="≋ AI 操作紀錄", style="Neutral.Small.TButton",
                            command=lambda: _open_log(app)), padx=0)
     b._tip_text = "打開 logs\\ai.log：AI 什麼時候做了什麼（看了哪一頁、改了哪個參數）"
 
     para("接上 Claude Desktop", fg=T.FAINT, bold=True, pady=(14, 2))
-    para("按「➕ 加到 Claude Desktop」，再把 Claude Desktop 完全關掉重開；對話框的工具（＋ 或 🔌）裡會出現 magic-tool。"
+    para("按「＋ 加到 Claude Desktop」，再把 Claude Desktop 完全關掉重開；對話框的工具（＋ 或 ⌁）裡會出現 magic-tool。"
          "Magic Tool 要開著、這裡的權限要打開，AI 才連得上。")
     r2 = WrapRow(box, bg=T.CARD, padx=6)
     r2.pack(fill="x", pady=(6, 0))
-    b1 = r2.add(ttk.Button(r2, text="➕ 加到 Claude Desktop", style="Neutral.Small.TButton",
+    b1 = r2.add(ttk.Button(r2, text="＋ 加到 Claude Desktop", style="Neutral.Small.TButton",
                            command=lambda: _add_desktop(dlg)), padx=0)
     b1._tip_text = "把 magic-tool 寫進 Claude Desktop 的設定檔（原本的設定都留著，會先備份）"
-    b2 = r2.add(ttk.Button(r2, text="📋 複製設定（JSON）", style="Neutral.Small.TButton",
+    b2 = r2.add(ttk.Button(r2, text="☰ 複製設定（JSON）", style="Neutral.Small.TButton",
                            command=lambda: _copy(dlg, desktop_snippet(), "已複製 Claude Desktop 的設定")))
     b2._tip_text = "複製設定，自己貼進 claude_desktop_config.json 的 mcpServers"
     para("Claude Code 或其他 AI 程式", fg=T.FAINT, bold=True, pady=(14, 2))
-    para("Claude Code：在命令列貼上「📋 複製指令」的內容。其他支援 MCP 的程式：指令是 python -m magic mcp，"
+    para("Claude Code：在命令列貼上「☰ 複製指令」的內容。其他支援 MCP 的程式：指令是 python -m magic mcp，"
          f"環境變數 PYTHONPATH = {S.TOOL_ROOT}。")
     r3 = WrapRow(box, bg=T.CARD, padx=6)
     r3.pack(fill="x", pady=(6, 0))
-    b3 = r3.add(ttk.Button(r3, text="📋 複製 Claude Code 指令", style="Neutral.Small.TButton",
+    b3 = r3.add(ttk.Button(r3, text="☰ 複製 Claude Code 指令", style="Neutral.Small.TButton",
                            command=lambda: _copy(dlg, claude_code_command(), "已複製 Claude Code 的指令")), padx=0)
     b3._tip_text = "複製 claude mcp add …，貼到命令列執行一次就接上"
     dlg.ai_refresh = show

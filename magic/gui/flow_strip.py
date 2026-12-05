@@ -1,7 +1,7 @@
 """Raman 參數上方的「處理流程」：① 去宇宙射線 → ② Si 校正 → ③ 平滑 → ④ 背景 → ⑤ 擬合。
 
 每一格寫現在怎麼做（開 / 關、幾點、哪一種背景、峰形），點一下跳到那個設定（閃一下）；
-右邊「💾 存流程…」「📂 讀流程…」存成檔案分享給同學（分析＋全部參數，core/flow.py）。
+右邊「⇩ 存流程…」「⇱ 讀流程…」存成檔案分享給同學（分析＋全部參數，core/flow.py）。
 """
 import re
 import tkinter as tk
@@ -44,11 +44,11 @@ class FlowStrip(WrapRow):
             lab._tip_text = "點一下跳到這一步的設定"
             self.add(lab)
             self.chips.append((name, lab))
-        self.load_b = FH.attach(ttk.Button(self, text="📂 讀流程…", style=f"{key}.Small.TButton",
+        self.load_b = FH.attach(ttk.Button(self, text="⇱ 讀流程…", style=f"{key}.Small.TButton",
                                            command=page.load_flow), "flow")
-        self.save_b = ttk.Button(self, text="💾 存流程…", style=f"{key}.Small.TButton", command=page.save_flow)
-        self.add(self.load_b, side="right", compact="📂")
-        self.add(self.save_b, side="right", compact="💾")
+        self.save_b = ttk.Button(self, text="⇩ 存流程…", style=f"{key}.Small.TButton", command=page.save_flow)
+        self.add(self.load_b, side="right", compact="⇱")
+        self.add(self.save_b, side="right", compact="⇩")
         self.text = ""
 
     def refresh_steps(self):

@@ -1,4 +1,4 @@
-"""📝 分析筆記視窗：每個資料夾一份，記下這次分析的想法、參數為什麼這樣設；AI 的建議也存在這裡（標成「🤖 AI」）。
+"""✎ 分析筆記視窗：每個資料夾一份，記下這次分析的想法、參數為什麼這樣設；AI 的建議也存在這裡（標成「✱ AI」）。
 
 ‧ 筆記檔是資料夾裡的「Magic Tool 筆記.md」（magic/core/notebook.py），跟著資料走，換電腦、給學弟妹也看得到。
 ‧ 新增時自動記下：哪一頁、哪個分析、哪些檔案、參數；可以附上目前的圖（存在旁邊的「筆記圖」資料夾）。
@@ -139,7 +139,7 @@ def refresh_open(app, path):
 
 
 def open_notes(app, ctx=None, draft=None, draft_kind=None):
-    """📝 筆記：同一份筆記已經開著 → 叫到前面；不然開一個新的。"""
+    """✎ 筆記：同一份筆記已經開著 → 叫到前面；不然開一個新的。"""
     ctx = ctx or context(app)
     path = where(ctx)
     dlgs = app.__dict__.setdefault("_notes_dlgs", {})
@@ -170,7 +170,7 @@ class AnalysisNotes(DraftMixin, tk.Toplevel):
         self._busy = False
         key = ctx.get("key", "")
         st = f"{key}." if key and key in app.keys() else "Neutral."
-        self.title(f"📝 分析筆記：{book_title(ctx)}")
+        self.title(f"✎ 分析筆記：{book_title(ctx)}")
         self.configure(bg=T.CARD, padx=14, pady=12)
         self.transient(app.root)
         fit_window(self, T.px(760), T.px(640), T.px_min(460), T.px_min(380))
@@ -222,7 +222,7 @@ class AnalysisNotes(DraftMixin, tk.Toplevel):
         # ---- 上：存在哪裡
         head = tk.Frame(self, bg=T.CARD)
         head.pack(fill="x")
-        self.open_btn = ttk.Button(head, text="📄 用編輯器開", style=f"{st}Small.TButton", command=self.open_md)
+        self.open_btn = ttk.Button(head, text="▯ 用編輯器開", style=f"{st}Small.TButton", command=self.open_md)
         self.open_btn.pack(side="right")
         self.undo_btn = ttk.Button(head, text="↶ 放回刪掉的", style=f"{st}Small.TButton", command=self.undo_delete)
         self.where_lab = tk.Label(head, text=f"存在：{path}", bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w",
@@ -344,13 +344,13 @@ class AnalysisNotes(DraftMixin, tk.Toplevel):
             if e.text:
                 t.insert("end", e.text + "\n", "body")
         if len(self.entries) > MAX_SHOW:
-            t.insert("end", f"\n（只列最新的 {MAX_SHOW} 筆；全部在筆記檔裡，按「📄 用編輯器開」看）", "empty")
+            t.insert("end", f"\n（只列最新的 {MAX_SHOW} 筆；全部在筆記檔裡，按「▯ 用編輯器開」看）", "empty")
         for e in shown:
             t.tag_bind(f"del:{e.time}", "<Button-1>", lambda ev, w=e.time: self.delete(w))
             if e.figure:
                 t.tag_bind(f"fig:{e.time}", "<Button-1>", lambda ev, f=e.figure: self.open_fig(f))
         t.configure(state="disabled")
-        self.title(f"📝 分析筆記：{book_title(self.ctx)}（{len(self.entries)} 筆）")
+        self.title(f"✎ 分析筆記：{book_title(self.ctx)}（{len(self.entries)} 筆）")
 
     def _on_focus(self, e):
         try:

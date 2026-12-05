@@ -52,8 +52,8 @@ L = {
     "n_photos": ("張照片", "Photos"), "n_contact": ("次電極製作", "Contact rounds"),
     "rec_steps": ("紀錄裡的步驟", "in the record"), "rec_photos": ("各步驟資料夾", "in step folders"),
     "rec_contact": ("marker 不算", "excluding marker"), "how": ("怎麼來的", "Where the numbers come from"),
-    "fill_hint": ("（還沒有填：在「📤 匯出 PPT」視窗的模板裡寫）", "(not filled in yet)"),
-    "discuss_foot": ("這一頁的內容在「📤 匯出 PPT」視窗填寫，下次匯出沿用", "Edit these in the export dialog"),
+    "fill_hint": ("（還沒有填：在「⇑ 匯出 PPT」視窗的模板裡寫）", "(not filled in yet)"),
+    "discuss_foot": ("這一頁的內容在「⇑ 匯出 PPT」視窗填寫，下次匯出沿用", "Edit these in the export dialog"),
     "raw": ("原始紀錄", "Original text"), "meaning": ("解讀（軟體自動整理）", "Interpretation"), "cat": ("類別", "Category"),
     "data": ("資料", "Data"), "analysis": ("分析", "Analysis"), "mdate": ("量測日", "Measured on"),
     "cond": ("條件", "Conditions"), "sample": ("樣品", "Sample"), "content": ("內容", "Details"),
@@ -722,7 +722,7 @@ def slide_measure(b, it):
     src = (rec.get("results") or {}).get("source")
     s.text(8.5, 2.4, 4.1, 1.1, ["　".join(f"{k} {v}" for k, v in res) or ("no results yet" if lang == "en" else "還沒有填結果"),
                                 (f"來源：{src}" if src else ("" if lang == "en" else
-                                                            "Tc、低溫電阻可以從量測頁「📌 寫到樣品」帶入"))],
+                                                            "Tc、低溫電阻可以從量測頁「⊤ 寫到樣品」帶入"))],
            size=9.5, color="DCD8FA", autofit=False, inset=0)
     b.card(s, 8.25, 3.75, 4.5, 3.25)
     mdate = next((st.get("date") for st in meas if st.get("date")), "")

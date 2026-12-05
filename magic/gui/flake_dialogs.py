@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
@@ -40,7 +41,7 @@ class StageDialog(tk.Toplevel):
         a = T.accent(KEY)
         head = tk.Frame(self, bg=a["main"], padx=14, pady=8)
         head.pack(fill="x")
-        tk.Label(head, text="📍 平台座標 → 樣品在晶片上的位置", bg=a["main"], fg="white", font=T.font(12, "bold")).pack(side="left")
+        tk.Label(head, text="⊙ 平台座標 → 樣品在晶片上的位置", bg=a["main"], fg="white", font=T.font(12, "bold")).pack(side="left")
         bottom = tk.Frame(self, bg=T.SUBTLE, padx=12, pady=8)
         bottom.pack(side="bottom", fill="x")
         ttk.Button(bottom, text="取消", style="Neutral.Ghost.TButton", command=self.destroy).pack(side="right", padx=(6, 0))
@@ -167,7 +168,17 @@ class LayerDialog(tk.Toplevel):
         br = WrapRow(body, bg=T.CARD, padx=4)
         br.pack(side="bottom", fill="x", pady=(6, 0))
         br.add(ttk.Button(br, text="儲存這一層", style=f"{KEY}.Ghost.TButton", command=self.save_row))
-        br.add(ttk.Button(br, text="刪除", style=f"{KEY}.Small.TButton", command=self.delete_row))
+        br.add(ttk.Button(br, text="↑", style=f"{KEY}.Small.TButton", width=3, command=lambda: self.move_row(-1)))
+        br.add(ttk.Button(br, text="↓", style=f"{KEY}.Small.TButton", width=3, command=lambda: self.move_row(1)))
+        # v0.41：KLayout 的圖層樣式檔
+        from . import filehints as FH
+        b_in = ttk.Button(br, text="⇱ 匯入 .lyp", style=f"{KEY}.Ghost.TButton", command=self.import_lyp)
+        FH.attach(b_in, "lyp")
+        br.add(b_in)
+        br.add(ttk.Button(br, text="⇩ 匯出 .lyp", style=f"{KEY}.Ghost.TButton", command=self.export_lyp))
+        self.preset_btn = br.add(ttk.Button(br, text="◫ 樣式預設 ▾", style=f"{KEY}.Ghost.TButton",
+                                            command=self.preset_popup))
+        br.add(ttk.Button(br, text="刪除", style=f"{KEY}.Danger.TButton", command=self.delete_row))
         ed = WrapRow(body, bg=T.CARD, padx=4)
         ed.pack(side="bottom", fill="x")
         self.v_ly, self.v_dt, self.v_nm = tk.StringVar(), tk.StringVar(), tk.StringVar()
@@ -187,9 +198,33 @@ class LayerDialog(tk.Toplevel):
         ed.add(ttk.Entry(ed, textvariable=self.v_alpha, width=5))
         ed.add(tk.Label(ed, text="花紋", bg=T.CARD))
         ed.add(ttk.Combobox(ed, textvariable=self.v_pat, values=list(FST.PATTERNS.values()), state="readonly", width=8))
-        self.tree = ttk.Treeview(body, columns=("ly", "name", "role", "style"), show="headings", height=4,
+        # v0.41：顏色、外框線寬 / 線型、群組
+        self.v_color = tk.StringVar(value="")
+        self.color_btn = tk.Label(ed, text="　　", bg=T.CARD, relief="solid", bd=1, cursor="hand2")
+        self.color_btn.bind("<Button-1>", lambda e: self.pick_color())
+        ed.add(tk.Label(ed, text="顏色", bg=T.CARD))
+        ed.add(self.color_btn)
+        self.v_width = tk.StringVar(value="1")
+        self.v_line = tk.StringVar(value=FST.line_label("solid"))
+        self.v_group = tk.StringVar(value="")
+        ed.add(tk.Label(ed, text="線寬", bg=T.CARD))
+        ed.add(ttk.Combobox(ed, textvariable=self.v_width, values=["1", "2", "3", "4"], state="readonly", width=3))
+        ed.add(tk.Label(ed, text="線型", bg=T.CARD))
+        ed.add(ttk.Combobox(ed, textvariable=self.v_line, values=list(FST.LINES.values()), state="readonly", width=5))
+        ed.add(tk.Label(ed, text="群組", bg=T.CARD))
+        ed.add(ttk.Entry(ed, textvariable=self.v_group, width=8))
+        # v0.43：匯出時換成別的編號（圖層對應）、剖面 / 3D 用的厚度
+        self.v_map, self.v_thick = tk.StringVar(), tk.StringVar()
+        ed.add(tk.Label(ed, text="匯出成", bg=T.CARD))
+        em = ttk.Entry(ed, textvariable=self.v_map, width=6)
+        em._tip_text = "匯出 GDS / DXF 時換成這個編號（例如 5/0；空白 = 不換）"
+        ed.add(em)
+        ed.add(tk.Label(ed, text="厚度 nm", bg=T.CARD))
+        ed.add(ttk.Entry(ed, textvariable=self.v_thick, width=5))
+        self.tree = ttk.Treeview(body, columns=("ly", "name", "role", "style", "group"), show="headings", height=4,
                                  style=f"{KEY}.Treeview")
-        for c, t, w in (("ly", "編號", 70), ("name", "名稱", 130), ("role", "用途", 100), ("style", "填色", 110)):
+        for c, t, w in (("ly", "編號", 64), ("name", "名稱", 110), ("role", "用途", 84), ("style", "填色", 100),
+                        ("group", "群組", 70)):
             self.tree.heading(c, text=t)
             self.tree.column(c, width=T.px(w), anchor="w")
         self.tree.pack(fill="both", expand=True, pady=6)
@@ -203,7 +238,9 @@ class LayerDialog(tk.Toplevel):
             al, pat = FST.style_of(e)
             self.tree.insert("", "end", iid=f"{e['layer']}/{e['datatype']}",
                              values=(f"{e['layer']}/{e['datatype']}", e.get("name", ""), ROLES.get(e.get("role"), ""),
-                                     f"{FST.pattern_label(pat)} {al * 100:.0f}%"))
+                                     f"{FST.pattern_label(pat)} {al * 100:.0f}%", e.get("group", "")),
+                             tags=(f"c{e['layer']}_{e['datatype']}",))
+            self.tree.tag_configure(f"c{e['layer']}_{e['datatype']}", foreground=e.get("color", T.TEXT))
 
     def _pick(self):
         sel = self.tree.selection()
@@ -219,6 +256,76 @@ class LayerDialog(tk.Toplevel):
         al, pat = FST.style_of(e)
         self.v_alpha.set(f"{al * 100:g}")
         self.v_pat.set(FST.pattern_label(pat))
+        lw, _d = FST.line_of(e)
+        self.v_width.set(str(lw))
+        self.v_line.set(FST.line_label(e.get("line")))
+        self.v_group.set(e.get("group", ""))
+        self._set_color(e.get("color", ""), custom=False)
+        self.v_map.set((self.page.st.get("layer_map") or {}).get(f"{ly}/{dt}", ""))
+        self.v_thick.set(f"{float(e['thick']):g}" if e.get("thick") is not None else "")
+
+    def _set_color(self, col, custom=True):
+        self.v_color.set(col or "")
+        self._color_custom = custom
+        try:
+            self.color_btn.configure(bg=col or T.CARD)
+        except tk.TclError:
+            self.color_btn.configure(bg=T.CARD)
+
+    def pick_color(self):
+        from tkinter import colorchooser
+        c = colorchooser.askcolor(color=self.v_color.get() or "#888888", parent=self, title="圖層顏色")
+        if c and c[1]:
+            self._set_color(str(c[1]).lower(), custom=True)
+
+    def move_row(self, d):
+        sel = self.tree.selection()
+        if not sel:
+            return
+        from . import flake_layer_panel as FLP
+        FLP.move(self.page, sel[0], d)
+        self.fill()
+        if self.tree.exists(sel[0]):
+            self.tree.selection_set(sel[0])
+            self.tree.see(sel[0])
+
+    def preset_popup(self):
+        from . import flake_layer_panel as FLP
+        m = FLP.preset_menu(self.page, self)
+        b = self.preset_btn
+        try:
+            m.tk_popup(b.winfo_rootx(), b.winfo_rooty() + b.winfo_height())
+        finally:
+            m.grab_release()
+            self.after(200, self.fill)
+
+    def import_lyp(self):
+        from . import filehints as FH
+        from . import flake_layer_panel as FLP
+        path = FH.ask_open("lyp", self, "匯入圖層樣式（KLayout .lyp）")
+        if not path:
+            return
+        try:
+            n_new, n_upd = FLP.import_lyp(self.page, path)
+        except (ValueError, OSError) as ex:
+            self.page.app.status(f"{ex}　{FH.explain('lyp')}", "error")
+            return
+        self.fill()
+        self.page.app.status(f"匯入 .lyp：更新 {n_upd} 層、新增 {n_new} 層（顏色、花紋、線型、群組、順序）", "ok")
+
+    def export_lyp(self):
+        from . import filehints as FH
+        from . import flake_layer_panel as FLP
+        path = FH.ask_save("lyp", self, "匯出圖層樣式（KLayout .lyp）", defaultextension=".lyp",
+                           initialfile="layers.lyp")
+        if not path:
+            return
+        try:
+            FLP.export_lyp(self.page, path)
+        except OSError as ex:
+            self.page.app.status(f"存不了 .lyp：{ex}", "error")
+            return
+        self.page.app.status(f"已匯出 {path}（KLayout：File → Load Layer Properties）", "ok")
 
     def save_row(self):
         ly, dt = _num(self.v_ly.get()), _num(self.v_dt.get(), 0)
@@ -234,8 +341,25 @@ class LayerDialog(tk.Toplevel):
         from . import flake_style as FST
         al = _num(self.v_alpha.get())
         al = FST.DEFAULT_ALPHA if al is None else max(0.0, min(100.0, al)) / 100.0
-        self.page.layers.set(int(ly), int(dt), name=self.v_nm.get().strip(), role=role, alpha=round(al, 3),
-                             pattern=FST.pattern_key(self.v_pat.get()))
+        kw = dict(name=self.v_nm.get().strip(), role=role, alpha=round(al, 3), pattern=FST.pattern_key(self.v_pat.get()),
+                  width=int(_num(self.v_width.get(), 1) or 1), line=FST.line_key(self.v_line.get()))
+        if getattr(self, "_color_custom", False) and self.v_color.get():
+            kw.update(color=self.v_color.get(), color_custom=True)
+        self.page.layers.set(int(ly), int(dt), **kw)
+        self.page.layers.set_group(int(ly), int(dt), self.v_group.get())
+        mp = self.page.st.setdefault("layer_map", {})          # v0.43：圖層對應
+        key, tgt = f"{int(ly)}/{int(dt)}", self.v_map.get().strip().replace(" ", "")
+        if re.fullmatch(r"\d+/\d+", tgt) and tgt != key:
+            mp[key] = tgt
+        else:
+            mp.pop(key, None)
+        e_ = self.page.layers.find(int(ly), int(dt))
+        th = _num(self.v_thick.get())
+        if e_ is not None:
+            if th is not None and th >= 0:
+                e_["thick"] = th
+            else:
+                e_.pop("thick", None)
         self.page.layers_changed()
         self.fill()
 
@@ -272,7 +396,7 @@ class RoutePreview(tk.Toplevel):
         head = tk.Frame(self, bg=a["main"], padx=14, pady=8)
         head.pack(fill="x")
         n_ok, n_bad = len(res["routes"]), len(res["failed"])
-        tk.Label(head, text=f"🧭 建議路線：{n_ok} 條" + (f"，{n_bad} 條找不到" if n_bad else ""), bg=a["main"], fg="white",
+        tk.Label(head, text=f"⊹ 建議路線：{n_ok} 條" + (f"，{n_bad} 條找不到" if n_bad else ""), bg=a["main"], fg="white",
                  font=T.font(12, "bold")).pack(side="left")
         bottom = tk.Frame(self, bg=T.SUBTLE, padx=12, pady=8)
         bottom.pack(side="bottom", fill="x")
@@ -516,7 +640,7 @@ class TemplateDialog(tk.Toplevel):
             r.add(ttk.Button(r, text="匯出…", style=f"{KEY}.Small.TButton", command=self.export_custom))
             r.add(FH.attach(ttk.Button(r, text="匯入…", style=f"{KEY}.Small.TButton", command=self.import_custom),
                             "contact_template"))
-            r.add(ttk.Button(r, text="刪除", style=f"{KEY}.Small.TButton", command=self.delete_custom))
+            r.add(ttk.Button(r, text="刪除", style=f"{KEY}.Danger.TButton", command=self.delete_custom))
             return
         fields = {
             "hall": [("probes", "每邊探針數", 2), ("w", "探針寬 µm", 1.0), ("s", "探針間距 µm", 3.0),

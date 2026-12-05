@@ -5,7 +5,7 @@
 v0.30：每一頁記住上次存圖的選擇（app.state["save_dlg"][頁]：要存的、範圍、格式…；樣品頁也記標題開關），
 下次打開直接是那個設定；「↺ 回到預設」清掉。
 v0.31：「存到」：資料夾（最近存過的，預設 = 這一頁上次存的地方）、檔名（可以改；下拉 = 這一頁最近用的檔名）；
-「💾 直接存」不開存檔視窗、存到那裡（同名就加 _2、_3，不會蓋掉）；最近存過的記在 app.state["save_recent"]（最多 30 筆）。
+「⇩ 直接存」不開存檔視窗、存到那裡（同名就加 _2、_3，不會蓋掉）；最近存過的記在 app.state["save_recent"]（最多 30 筆）。
 v0.32：AFM 頁「一次存整批」：同資料夾的其他檔案用這次的設定（要存的、範圍、格式、存到的資料夾）一個一個打開、存圖
 （各自用自己的線和框；檔名把現在這個檔名換成各自的）；每一步之間讓畫面喘口氣，可以停；做完回到原本的檔案。
 provider 可以有 mem_key（記住的選擇、最近的檔名用這個名字分開；例如 3D 剖面圖和 AFM 頁的圖）。
@@ -14,7 +14,7 @@ v0.33：整批也能用在 PPMS / SQUID / Raman（MeasProvider.batch：選一個
 整批要的 provider 介面：batch_files、current_file、base_of、batch_begin / batch_end、open_one、batch_ready / batch_failed、
 render_file、batch_default、batch_info、thumb_png。
 v0.34：整批清單可以篩選（空白分開 = 都要有）、全選 / 全不選；總表可以照數值、檔名排序、依樣品編號 / 日期分組；
-也存數值總表（CSV：batch_values = AFM 厚度、量測頁結果卡片的數值）；做好的網頁簡報「➕ 加進樣品的網頁簡報」
+也存數值總表（CSV：batch_values = AFM 厚度、量測頁結果卡片的數值）；做好的網頁簡報「＋ 加進樣品的網頁簡報」
 （fab.html_deck.merge_decks：接在樣品頁做的那份後面，存成新的檔）。
 v0.35：篩選可以存成常用的（☆ 存成常用，每一頁分開記）；數值總表只要哪幾欄（關鍵字）、趨勢圖（網頁簡報多一頁、也存 PNG）；
 「↻ 重做總表」用新的設定重做總表（不用重存每張圖）；整批做的網頁簡報記在 app.state["batch_decks"]（樣品頁做簡報時可以附上）；
@@ -128,7 +128,7 @@ class MeasProvider:
     """量測頁（PPMS / SQUID / Raman / Etching）：右邊的 matplotlib 圖。"""
     formats = FORMATS
     remember = ("view",)                          # 「只存第幾張」每個分析不一樣：不記
-    remember_title = False                        # 標題是圖的設定（🎨 圖標題與樣式），本來就會留著
+    remember_title = False                        # 標題是圖的設定（◐ 圖標題與樣式），本來就會留著
 
     def __init__(self, page):
         from ..core import rawview as RV
@@ -187,7 +187,7 @@ class MeasProvider:
         kw = self.page.save_kw()
         if mm:
             return f"期刊尺寸：{mm[0]:g} × {mm[1]:g} mm、{kw['dpi']} dpi，不裁邊（放進論文不用再縮放，字的 pt 就是印出來的大小）"
-        return f"{kw['dpi']} dpi、四周空白自動裁掉（「固定大小」的寬高在「🎨 圖標題與樣式」改；dpi 在 ⚙ 設定）"
+        return f"{kw['dpi']} dpi、四周空白自動裁掉（「固定大小」的寬高在「◐ 圖標題與樣式」改；dpi 在 ⚙ 設定）"
 
     def mm(self, mode):
         from .figure_panel import JOURNAL
@@ -573,15 +573,15 @@ class PreviewSaveDialog(tk.Toplevel):
         # ---- 標題列
         head = tk.Frame(self, bg=a["main"], padx=14, pady=8)
         head.pack(fill="x")
-        tk.Label(head, text="💾 存圖：先看存出來的樣子", bg=a["main"], fg="white", font=T.font(12, "bold")).pack(side="left")
+        tk.Label(head, text="⇩ 存圖：先看存出來的樣子", bg=a["main"], fg="white", font=T.font(12, "bold")).pack(side="left")
         # ---- 下面
         bot = tk.Frame(self, bg=T.SUBTLE, padx=12, pady=8)
         bot.pack(side="bottom", fill="x")
         br = WrapRow(bot, bg=T.SUBTLE, padx=4)
         br.pack(side="right")
-        self.direct_btn = br.add(ttk.Button(br, text="💾 直接存", style=f"{self.key}.Small.TButton",
+        self.direct_btn = br.add(ttk.Button(br, text="⇩ 直接存", style=f"{self.key}.Small.TButton",
                                             command=lambda: self.save(direct=True)))
-        self.save_btn = br.add(ttk.Button(br, text="💾 存檔…", style=f"{self.key}.Accent.TButton", command=self.save))
+        self.save_btn = br.add(ttk.Button(br, text="⇩ 存檔…", style=f"{self.key}.Accent.TButton", command=self.save))
         br.add(ttk.Button(br, text="取消", style="Neutral.Ghost.TButton", command=self.destroy))
         self.pref_chk = ttk.Checkbutton(bot, text="每次存圖都先看預覽", variable=self.pref_var,
                                         style=f"{self.key}.TCheckbutton", command=self._pref_changed)
@@ -624,7 +624,7 @@ class PreviewSaveDialog(tk.Toplevel):
             self.title_entry = ttk.Entry(b, textvariable=self.title_var)
             self.title_entry.pack(fill="x", pady=(2, 0))
             self.title_var.trace_add("write", lambda *x: self._title_typed())
-            hint = ("可以用 {日期}、{檔名}、{功能}；只改這張圖的標題（和「🎨 圖標題與樣式」同一個設定）"
+            hint = ("可以用 {日期}、{檔名}、{功能}；只改這張圖的標題（和「◐ 圖標題與樣式」同一個設定）"
                     if isinstance(provider, MeasProvider) else "標題放在圖的最上面（只有存出來的圖有）")
             fit_label(tk.Label(b, text=hint, bg=T.CARD, fg=T.FAINT, font=T.font(8), anchor="w", justify="left",
                                wraplength=T.px(280)), 6).pack(fill="x")
@@ -670,8 +670,8 @@ class PreviewSaveDialog(tk.Toplevel):
         self.name_cb = ttk.Combobox(b, textvariable=self.name_var, values=recent_names(self.app.state, self.mem_key))
         self.name_cb.pack(fill="x")
         self.name_var.trace_add("write", lambda *x: self._name_typed())
-        fit_label(tk.Label(b, text="「💾 直接存」不開存檔視窗，存到這個資料夾、用這個檔名（同名就自動加 _2，不會蓋掉）；"
-                                   "「💾 存檔…」可以另外選", bg=T.CARD, fg=T.FAINT, font=T.font(8), anchor="w", justify="left",
+        fit_label(tk.Label(b, text="「⇩ 直接存」不開存檔視窗，存到這個資料夾、用這個檔名（同名就自動加 _2，不會蓋掉）；"
+                                   "「⇩ 存檔…」可以另外選", bg=T.CARD, fg=T.FAINT, font=T.font(8), anchor="w", justify="left",
                            wraplength=T.px(280)), 6).pack(fill="x")
         if getattr(provider, "batch", False):
             self._build_batch(b, a)
@@ -798,7 +798,7 @@ class PreviewSaveDialog(tk.Toplevel):
                   6).pack(fill="x")
         br = WrapRow(b, bg=T.CARD, padx=4)
         br.pack(fill="x", pady=(4, 0))
-        self.batch_btn = br.add(ttk.Button(br, text="📚 套用到其他檔案", style=f"{self.key}.Small.TButton",
+        self.batch_btn = br.add(ttk.Button(br, text="▥ 套用到其他檔案", style=f"{self.key}.Small.TButton",
                                            command=self.run_batch))
         self.stop_btn = br.add(ttk.Button(br, text="■ 停止", style=f"{self.key}.Small.TButton", command=self.stop_batch))
         self.stop_btn.state(["disabled"])
@@ -810,9 +810,9 @@ class PreviewSaveDialog(tk.Toplevel):
         self.batch_lab.pack(fill="x")
         mr = WrapRow(b, bg=T.CARD, padx=4)
         mr.pack(fill="x", pady=(2, 0))
-        self.merge_btn = mr.add(ttk.Button(mr, text="➕ 加進樣品的網頁簡報", style=f"{self.key}.Small.TButton",
+        self.merge_btn = mr.add(ttk.Button(mr, text="＋ 加進樣品的網頁簡報", style=f"{self.key}.Small.TButton",
                                            command=self.merge_into_last))
-        self.merge_other_btn = mr.add(FH.attach(ttk.Button(mr, text="➕ 加進別份…", style=f"{self.key}.Small.TButton",
+        self.merge_other_btn = mr.add(FH.attach(ttk.Button(mr, text="＋ 加進別份…", style=f"{self.key}.Small.TButton",
                                                            command=self.merge_into_other), "web_deck"))
         self.merge_lab = fit_label(tk.Label(b, text="", bg=T.CARD, fg=T.FAINT, font=T.font(8), anchor="w", justify="left",
                                             wraplength=T.px(280)), 6)
@@ -915,11 +915,11 @@ class PreviewSaveDialog(tk.Toplevel):
         self.merge_btn.state(["!disabled"] if ok_last else ["disabled"])
         self.merge_other_btn.state(["!disabled"] if self.last_deck else ["disabled"])
         if not self.last_deck:
-            self.merge_lab.configure(text="做好網頁簡報後，可以一鍵加進樣品頁「📤 做簡報」做的網頁簡報（存成新的一份）")
+            self.merge_lab.configure(text="做好網頁簡報後，可以一鍵加進樣品頁「⇑ 做簡報」做的網頁簡報（存成新的一份）")
         elif ok_last:
             self.merge_lab.configure(text=f"樣品頁最近做的網頁簡報：{os.path.basename(last)}")
         else:
-            self.merge_lab.configure(text="樣品頁還沒做過網頁簡報：按「➕ 加進別份…」選一份")
+            self.merge_lab.configure(text="樣品頁還沒做過網頁簡報：按「＋ 加進別份…」選一份")
 
     def merge_into_last(self):
         last = self.app.state.get("last_web_deck")
@@ -1342,7 +1342,7 @@ class PreviewSaveDialog(tk.Toplevel):
         folder = self.dir_var.get()
         if path is None and direct:
             if not folder or not os.path.isdir(folder):
-                self.app.status(f"找不到資料夾 {folder}：改用「💾 存檔…」選一個", "warn")
+                self.app.status(f"找不到資料夾 {folder}：改用「⇩ 存檔…」選一個", "warn")
                 direct = False
             else:
                 path = unique_path(folder, stem, fmt)
@@ -1373,7 +1373,7 @@ class SaveFigDialog(PreviewSaveDialog):
 
 
 class AfmSaveDialog(PreviewSaveDialog):
-    """AFM 頁的「🖼 存圖」。"""
+    """AFM 頁的「▨ 存圖」。"""
 
     def __init__(self, page):
         super().__init__(AfmProvider(page))

@@ -503,7 +503,7 @@ class EtchWizard(EtchFormMixin, DraftMixin, tk.Toplevel):
         holder = tk.Frame(grid, bg=T.CARD)
         holder.grid(row=r, column=2, sticky="w", padx=(4, 0))
         if key in AFM_FIELDS:
-            b = ttk.Button(holder, text="📈", width=3, style=f"{self.key}.Small.TButton",
+            b = ttk.Button(holder, text="↗", width=3, style=f"{self.key}.Small.TButton",
                            command=lambda k=key: self.import_afm(k))
             b.pack(side="left", padx=(0, 2))
             Tooltip(b, "從 AFM line profile 檔（Gwyddion / NanoScope 匯出的文字檔）自動找台階高度；可以一次選好幾條")
@@ -581,7 +581,7 @@ class EtchWizard(EtchFormMixin, DraftMixin, tk.Toplevel):
         self.schedule()
 
     def open_methods(self):
-        """🧮 每個算法各自的區塊（示意圖 + 完整計算過程）。"""
+        """∑ 每個算法各自的區塊（示意圖 + 完整計算過程）。"""
         inp = self.inputs()
         try:
             res = compute(inp)
@@ -687,7 +687,7 @@ class EtchWizard(EtchFormMixin, DraftMixin, tk.Toplevel):
         mid.pack(side="left", fill="both", expand=True, padx=(16, 8))
         mh = tk.Frame(mid, bg=T.CARD)
         mh.pack(fill="x")
-        self.methods_btn = ttk.Button(mh, text="🧮 計算過程", style=f"{self.key}.Small.TButton", command=self.open_methods)
+        self.methods_btn = ttk.Button(mh, text="∑ 計算過程", style=f"{self.key}.Small.TButton", command=self.open_methods)
         self.methods_btn.pack(side="right")
         tk.Label(mh, text="算式（代入你的數字）", bg=T.CARD, fg=T.FAINT, font=T.font(8, "bold"), anchor="w").pack(
             side="left", fill="x", expand=True)
@@ -954,7 +954,7 @@ class EtchWizard(EtchFormMixin, DraftMixin, tk.Toplevel):
         return msgs
 
     def import_afm(self, key):
-        """📈：從 AFM line profile 檔找台階高度，填進這個欄位。"""
+        """↗：從 AFM line profile 檔找台階高度，填進這個欄位。"""
         from .afm_import import AfmImportDialog
         win = AfmImportDialog(self, key, self.labels_text.get(key, key))
         self._afm = win

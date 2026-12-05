@@ -9,7 +9,7 @@ import numpy as np
 from ..layout import drc as DRC
 from ..layout import om_thickness as OM
 from . import theme as T
-from .widgets import ScrollFrame, fit_label, fit_window
+from .widgets import fit_label, fit_window
 
 KEY = "Flake"
 
@@ -167,20 +167,51 @@ class DrcDialog(tk.Toplevel):
             f"（最小線寬 {w:g} µm、最小間距 {s:g} µm；在「匯出」那一步可以改）"
         fit_label(tk.Label(self, text=head, bg=T.CARD, fg=T.TEXT, font=T.font(11, "bold"), anchor="w",
                            justify="left")).pack(fill="x")
-        sf = ScrollFrame(self, bg=T.CARD)
-        sf.pack(fill="both", expand=True, pady=(8, 0))
-        for r in issues[:200]:
-            mark, col = ("✗", T.ERROR) if r["level"] == "error" else ("⚠", T.WARNING)
-            at = r.get("at")
-            x, y = (float(at[0]), float(at[1])) if at is not None and len(at) >= 2 else (np.nan, np.nan)
-            fit_label(tk.Label(sf.body, text=f"{mark} {r['kind']}：{r['text']}（約 x {x:.1f}, y {y:.1f} µm）",
-                               bg=T.CARD, fg=col, font=T.font(9), anchor="w", justify="left")).pack(fill="x", pady=1)
-        if len(issues) > 200:
-            tk.Label(sf.body, text=f"…還有 {len(issues) - 200} 個", bg=T.CARD, fg=T.MUTED).pack(anchor="w")
+        self.issues = list(issues[:500])
+        if self.issues:
+            # v0.44：一行一個問題的清單（以前每個問題一個會換行的標籤：問題多的時候開視窗要半秒以上）；點一下跳到那裡
+            fit_label(tk.Label(self, text="點一下就跳到畫布上那個位置（紅色 ✕）", bg=T.CARD, fg=T.MUTED, font=T.font(9),
+                               anchor="w", justify="left")).pack(fill="x", pady=(4, 0))
+            box = tk.Frame(self, bg=T.CARD)
+            box.pack(fill="both", expand=True, pady=(4, 0))
+            tv = self.tree = ttk.Treeview(box, columns=("lv", "kind", "msg", "at"), show="headings", height=8,
+                                          selectmode="browse")
+            for c_, t_, w_, st_ in (("lv", "", 30, False), ("kind", "種類", 70, False), ("msg", "說明", 330, True),
+                                    ("at", "位置（µm）", 120, False)):
+                tv.heading(c_, text=t_)
+                tv.column(c_, width=T.px(w_), minwidth=T.px(24), stretch=st_, anchor="w")
+            sb = ttk.Scrollbar(box, orient="vertical", command=tv.yview)
+            sbx = ttk.Scrollbar(box, orient="horizontal", command=tv.xview)
+            tv.configure(yscrollcommand=sb.set, xscrollcommand=sbx.set)
+            sb.pack(side="right", fill="y")
+            sbx.pack(side="bottom", fill="x")
+            tv.pack(side="left", fill="both", expand=True)
+            tv.tag_configure("error", foreground=T.ERROR)
+            tv.tag_configure("warn", foreground=T.WARNING)
+            for k, r in enumerate(self.issues):
+                at = r.get("at")
+                pos = f"{float(at[0]):.1f}, {float(at[1]):.1f}" if at is not None and len(at) >= 2 else "—"
+                err = r["level"] == "error"
+                tv.insert("", "end", iid=str(k), values=("✗" if err else "⚠", r["kind"], r["text"], pos),
+                          tags=("error" if err else "warn",))
+            tv.bind("<<TreeviewSelect>>", lambda e: self.goto())
+            if len(issues) > 500:
+                tk.Label(self, text=f"…還有 {len(issues) - 500} 個（先修上面的）", bg=T.CARD, fg=T.MUTED).pack(anchor="w")
         self.protocol("WM_DELETE_WINDOW", lambda: self.answer(False if for_export else None))
+
+    def goto(self):
+        """跳到選的那個問題（放大到附近、畫一個 ✕）。"""
+        sel = self.tree.selection()
+        if not sel:
+            return False
+        from .flake_more import goto_issue
+        return goto_issue(self.page, self.issues[int(sel[0])])
 
     def answer(self, v):
         self.result = v
+        if getattr(self.page, "_issue_mark", None) is not None:      # 關掉：畫布上的 ✕ 一起拿掉
+            self.page._issue_mark = None
+            self.page.canvas.redraw_soon()
         cb, self.on_answer = self.on_answer, None
         try:
             self.destroy()

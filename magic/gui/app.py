@@ -230,11 +230,17 @@ class App:
 
         T.set_accents(INSTRUMENTS)
         for k, (_, _, col) in SPECIAL.items():
-            T.ACCENTS[k] = {**T.shades(col), "on": "#ffffff"}
+            T.ACCENTS[k] = T.make_accent(col)
         self.style = ttk.Style(root)
         T.setup_all(self.style, list(INSTRUMENTS) + list(SPECIAL))
         from . import tips                               # 滑鼠停在按鈕上 0.5 秒：說明這個按鈕做什麼
         tips.install(root, self)
+        from . import widgets as _W                      # v0.40：記住每一頁的分隔位置
+        _W.SASH_STORE = self.state.setdefault("sashes", {})
+        _W.SASH_SAVE = self.save_state_soon
+        from . import motion                             # v0.40：小動畫（舊電腦模式關掉）
+        motion.set_enabled(not self.low_power)
+        motion.install(root)
         self._tour = None
         self._dlg_tour = None
         root.title(f"Magic Tool 實驗分析　v{__version__}" +
@@ -252,7 +258,7 @@ class App:
         root.bind_all("<ButtonPress>", self._note_input, add="+")
         root.bind_all("<B1-Motion>", self._note_input, add="+")      # v0.40：拖曳中也算「正在用」
         root.bind_all("<ButtonRelease>", self._note_input, add="+")
-        from .ai_link import AILink                      # 🤖 AI 連線（預設關閉；勾了「下次自動打開」才會打開）
+        from .ai_link import AILink                      # ✱ AI 連線（預設關閉；勾了「下次自動打開」才會打開）
         self.ai = AILink(self)
         root.after(1200, self.ai.restore)
         keys = self.keys()
@@ -314,7 +320,7 @@ class App:
 
     # ================================================================== 提示：搜尋、導覽、提示列
     def open_finder(self, new=False):
-        """🔎 我想要…（F1 / Ctrl+K）：打幾個字找功能。"""
+        """⌕ 我想要…（F1 / Ctrl+K）：打幾個字找功能。"""
         from .guidebar import Finder
         old = getattr(self, "_finder", None)
         try:
@@ -379,12 +385,12 @@ class App:
         return self._tour
 
     def start_align_tour(self):
-        """Flake 對位一點一點帶（🎯）：頁面的導覽正在走的話先收起來，對位走完再回來。"""
+        """Flake 對位一點一點帶（◎）：頁面的導覽正在走的話先收起來，對位走完再回來。"""
         from . import guide
         if getattr(self.current, "key", None) != FLAKE:
             self.segment.select(FLAKE)
         return self.start_dialog_tour(None, FLAKE, ctx=self.page(FLAKE), steps=guide.FLAKE_ALIGN_STEPS,
-                                      label="🎯 一步一步帶我對位")
+                                      label="◎ 一步一步帶我對位")
 
     def start_dialog_tour(self, host, key, ctx=None, steps=None, label="▶ 帶我走一次"):
         """小視窗（蝕刻精靈、匯出 PPT）裡面的導覽。頁面的導覽正在走的話：先收起來，小視窗的走完再回來。"""
@@ -557,7 +563,7 @@ class App:
         return open_notes(self, ctx, draft=r.get("payload"), draft_kind=r.get("kind"))
 
     def open_notes(self):
-        """📝 筆記：這個資料夾（這一頁）的分析筆記。"""
+        """✎ 筆記：這個資料夾（這一頁）的分析筆記。"""
         from .analysis_notes import open_notes
         return open_notes(self)
 
@@ -612,19 +618,19 @@ class App:
         self.segment.pack(side="left", padx=10, pady=8)
         self.set_btn = ttk.Button(h, text="⚙ 設定", style="Header.TButton", command=self.open_settings)
         self.set_btn.pack(side="right", padx=(6, 14))
-        self.out_btn = ttk.Button(h, text="📂 輸出資料夾", style="Header.TButton",
+        self.out_btn = ttk.Button(h, text="⇱ 輸出資料夾", style="Header.TButton",
                                   command=lambda: self.open_folder(S.output_root(self.settings)))
         self.out_btn.pack(side="right")
-        self.note_btn = ttk.Button(h, text="📝 筆記", style="Header.TButton", command=self.open_notes)
+        self.note_btn = ttk.Button(h, text="✎ 筆記", style="Header.TButton", command=self.open_notes)
         self.note_btn.pack(side="right", padx=(0, 6))
-        self.out_btn._tip_label = "📂 輸出資料夾"              # 視窗窄時只顯示 📂：說明、導覽、功能搜尋還是認得完整的名字
+        self.out_btn._tip_label = "⇱ 輸出資料夾"              # 視窗窄時只顯示 ⇱：說明、導覽、功能搜尋還是認得完整的名字
         self.set_btn._tip_label = "⚙ 設定"
-        self.note_btn._tip_label = "📝 筆記"
+        self.note_btn._tip_label = "✎ 筆記"
         self.header = h
         self._head_compact = False
         h.bind("<Configure>", lambda e: self.root.after_idle(self._fit_header), add="+")
         self.update_btn = ttk.Button(h, text="", style="Header.TButton", command=self.check_update_manual)
-        # 「下一步」提示列（每一頁的基本流程、🔎 我想要…、▶ 帶我走一次）
+        # 「下一步」提示列（每一頁的基本流程、⌕ 我想要…、▶ 帶我走一次）
         from .guidebar import GuideBar
         self.guide_bar = GuideBar(self, self.root)
         if self.state.get("guide_bar", True):
@@ -655,11 +661,11 @@ class App:
 
         sb = self.status_bar = tk.Frame(self.root, bg=T.BG)
         sb.pack(side="bottom", fill="x", padx=12, pady=(0, 6), before=body)   # 先排：視窗再矮狀態列也不會被擠掉
-        self.status_dot = tk.Label(sb, text="●", bg=T.BG, fg=T.SUCCESS, font=T.font(9))
+        self.status_dot = tk.Label(sb, text="●", bg=T.BG, fg=T.SUCCESS, font=T.font(9), width=2)
         self.status_dot.pack(side="left")
         self.status_var = tk.StringVar(value="準備好了")
-        tk.Label(sb, textvariable=self.status_var, bg=T.BG, fg=T.MUTED, font=T.font(9), anchor="w").pack(
-            side="left", fill="x", expand=True, padx=(4, 0))
+        self.status_lab = tk.Label(sb, textvariable=self.status_var, bg=T.BG, fg=T.MUTED, font=T.font(9), anchor="w")
+        self.status_lab.pack(side="left", fill="x", expand=True, padx=(4, 0))
         self.open_btn = ttk.Button(sb, text="開啟資料夾", style="Neutral.Small.TButton")
         self.busy_lab = tk.Label(sb, text="", bg=T.BG, fg=T.MUTED, font=T.font(9))
         self.busy_bar = ttk.Progressbar(sb, length=T.px(160), mode="determinate", maximum=1.0)
@@ -689,14 +695,14 @@ class App:
             self._head_compact = True
             self.segment.compact(True)
             self.set_btn.configure(text="⚙")
-            self.out_btn.configure(text="📂")
-            self.note_btn.configure(text="📝")
+            self.out_btn.configure(text="⇱")
+            self.note_btn.configure(text="✎")
         elif self._head_compact and w >= getattr(self, "_full_need", 10 ** 6):
             self._head_compact = False
             self.segment.compact(False)
             self.set_btn.configure(text="⚙ 設定")
-            self.out_btn.configure(text="📂 輸出資料夾")
-            self.note_btn.configure(text="📝 筆記")
+            self.out_btn.configure(text="⇱ 輸出資料夾")
+            self.note_btn.configure(text="✎ 筆記")
 
     def _show_full(self, on):
         """整頁寬的頁面：蓋在三欄上面（三欄不收起來：切回來時不用重新排整個三欄，比較快；
@@ -876,7 +882,38 @@ class App:
             except Exception:
                 import traceback
                 self.log(traceback.format_exc())
-        return self.executor.submit(wrapped)
+        fut = self.executor.submit(wrapped)
+        self._spin_for(fut)
+        return fut
+
+    def _spin_for(self, fut):
+        """v0.40：剛按的按鈕開始了背景工作：按鈕上轉圈圈，做完停（只在主執行緒、按下去 1.5 秒內）。"""
+        if threading.current_thread() is not threading.main_thread():
+            return
+        lp = getattr(self, "_last_press", None)
+        if not lp or time.monotonic() - lp[1] > 1.5:
+            return
+        w = lp[0]
+        self._last_press = None
+        try:
+            if not w.winfo_exists() or getattr(w, "_spinning", False):
+                return
+            from . import motion
+            sp = motion.Spinner(w).start()
+            w._spinning = True
+        except Exception:                                    # noqa: BLE001
+            return
+
+        def stop():
+            try:
+                sp.stop()
+                w._spinning = False
+            except Exception:                                # noqa: BLE001
+                pass
+        if fut.done():
+            self.root.after(120, stop)
+        else:
+            fut.add_done_callback(lambda f: self.post(("call", stop)))
 
     def post(self, msg):
         self.queue.put(msg)
@@ -927,12 +964,46 @@ class App:
     # ================================================================== 狀態列
     def status(self, text, kind="info", open_path=None):
         self.status_var.set(text)
-        self.status_dot.configure(fg={"ok": T.SUCCESS, "warn": T.WARNING, "error": T.ERROR}.get(kind, T.MUTED))
+        col = {"ok": T.SUCCESS, "warn": T.WARNING, "error": T.ERROR}.get(kind, T.MUTED)
+        self.status_dot.configure(fg=col, text="✓" if kind == "ok" else "●")
+        self._status_motion(kind, col)
         if open_path:
             self.open_btn.configure(command=lambda: self.open_folder(open_path))
             self.open_btn.pack(side="right", padx=(6, 0))
         else:
             self.open_btn.pack_forget()
+
+    def _status_motion(self, kind, col):
+        """v0.40：新訊息淡入（從主色淡到一般的字色）；完成的動作亮一下綠色勾，幾秒後變回小圓點、字變淡。"""
+        from . import motion
+        lab = getattr(self, "status_lab", None)
+        if lab is None:
+            return
+        for attr in ("_st_job", "_st_fade"):
+            job = getattr(self, attr, None)
+            if job is not None:
+                try:
+                    self.root.after_cancel(job)
+                except tk.TclError:
+                    pass
+                setattr(self, attr, None)
+        start = col if kind in ("ok", "warn", "error") else T.TEXT
+        motion.fade([lab], "fg", T.BG, start, steps=3, attr="_st_in")
+        if kind == "error":
+            return                                           # 錯誤留著，不變淡
+
+        def calm():
+            self._st_job = None
+            motion.fade([lab], "fg", start, T.MUTED, steps=4, attr="_st_in")
+            if kind == "ok":
+                try:
+                    self.status_dot.configure(text="●")
+                except tk.TclError:
+                    pass
+        try:
+            self._st_job = self.root.after(3500 if kind != "warn" else 6000, calm)
+        except tk.TclError:
+            pass
 
     def show_busy(self, state):
         if state is None:
@@ -1049,7 +1120,7 @@ class App:
             self.pages[key].data.set_folder(os.path.dirname(path), select=[path])
 
     def open_flake(self, sample=None):
-        """樣品頁的「🔬 Flake 定位」：切到 Flake 定位頁、選好樣品（有設計檔就打開）。"""
+        """樣品頁的「⊚ Flake 定位」：切到 Flake 定位頁、選好樣品（有設計檔就打開）。"""
         self.segment.select(FLAKE)
         pg = self.page(FLAKE)
         if sample is not None:
@@ -1109,7 +1180,7 @@ class App:
             self.update_btn.pack_forget()
             return
         latest = info.get("latest")
-        self.update_btn.configure(text=f"⬆ 有新版 v{latest}")
+        self.update_btn.configure(text=f"↑ 有新版 v{latest}")
         self.update_btn.pack(side="right", padx=(0, 6))
         if self.state.get("skip_version") == latest and not manual:
             return
@@ -1200,10 +1271,10 @@ class App:
             self.pend_sub.pack(fill="x")
             self.pend_later = ttk.Button(bar, text="稍後", style="Neutral.Small.TButton", command=self._dismiss_pending)
             self.pend_later.pack(side="right", padx=(4, 12))
-            self.pend_btn = ttk.Button(bar, text="📥 收更新", style="Neutral.Accent.TButton", command=self.run_receive)
+            self.pend_btn = ttk.Button(bar, text="⇓ 收更新", style="Neutral.Accent.TButton", command=self.run_receive)
             self.pend_btn.pack(side="right", padx=4)
             # AI 審查意見和 Windows / Mac / Linux 的測試結果都在 pending → main 的 PR 頁面（沒有 PR 就開測試進度頁）
-            self.pend_review = ttk.Button(bar, text="🔎 審查與測試", style="Neutral.Small.TButton",
+            self.pend_review = ttk.Button(bar, text="⌕ 審查與測試", style="Neutral.Small.TButton",
                                           command=self.open_pending_review)
             self.pend_review.pack(side="right", padx=4)
             self.pend_bar = bar
@@ -1221,7 +1292,7 @@ class App:
                   "running": f"雲端測試{msg or '還在跑'}；現在按「收更新」會等它跑完再往下",
                   "none": "雲端測試還沒開始（GitHub 排隊中）；現在按「收更新」會等它跑完再往下",
                   "failure": "雲端測試沒有通過，先不要收（把訊息貼給 Claude）"}.get(state, msg or "讀不到雲端測試結果")
-        self.pend_icon.configure(text={"success": "🚀", "running": "⏳", "failure": "⚠"}.get(state, "📦"))
+        self.pend_icon.configure(text={"success": "➚", "running": "◴", "failure": "⚠"}.get(state, "▢"))
         wrap = max(self.root.winfo_width() - T.px(460), 360)          # 右邊三個按鈕的寬度先扣掉
         self.pend_title.configure(text=f"有新版本待發佈" + (f"：v{ver}" if ver else "") + f"　（{status}）",
                                   wraplength=wrap, justify="left")
@@ -1380,8 +1451,16 @@ def prepare(root):
     """建立視窗前：字型、介面大小、matplotlib 樣式。"""
     from tkinter import font as tkfont
     from ..core import plotstyle
+    gs_ = S.load_gui_state()
+    T.apply_theme(gs_.get("theme", "B"))                   # v0.40：外觀 A / B / C
     T.pick_fonts(tkfont)
-    T.apply_scaling(root, S.load_gui_state().get("ui_scale", "auto"))
+    T.apply_scaling(root, gs_.get("ui_scale", "auto"))
+    try:                                                   # v0.40：輸入框的數字用等寬字（座標、µm 上下對齊）
+        spec = "{%s} %d" % (T.MONO_FAMILY, T.level(9))   # 和原本的輸入框差不多大，版面不會被撐開
+        root.option_add("*TEntry.font", spec)
+        root.option_add("*TCombobox.font", spec)
+    except tk.TclError:
+        pass
     plotstyle.apply()
     from . import cjk_wrap, mpl_dpi
     mpl_dpi.install()

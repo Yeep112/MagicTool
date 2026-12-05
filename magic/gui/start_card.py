@@ -32,17 +32,17 @@ class StartCard(tk.Frame):
         self.title = tk.Label(self, text=title or f"開始：{key}", bg=T.CARD, fg=a["text"], font=T.font(13, "bold"),
                               anchor="w")
         self.title.pack(fill="x")
-        self.what = tk.Label(self, text=f"📂 可以讀：{h.what}", bg=T.CARD, fg=T.TEXT, font=T.font(9), anchor="w",
+        self.what = tk.Label(self, text=f"⇱ 可以讀：{h.what}", bg=T.CARD, fg=T.TEXT, font=T.font(9), anchor="w",
                              justify="left")
         self.what.pack(fill="x", pady=(4, 0))
         self.btns = WrapRow(self, bg=T.CARD, padx=6)
         self.btns.pack(fill="x", pady=(10, 0))
-        self.pick_btn = self.btns.add(FH.attach(ttk.Button(self.btns, text="📂 選資料夾", style=f"{key}.Accent.TButton",
+        self.pick_btn = self.btns.add(FH.attach(ttk.Button(self.btns, text="⇱ 選資料夾", style=f"{key}.Accent.TButton",
                                                            command=on_pick), hint_key or key, folder=True))
-        self.demo_btn = self.btns.add(ttk.Button(self.btns, text="🧪 先用範例資料試試看", style=f"{key}.Ghost.TButton",
+        self.demo_btn = self.btns.add(ttk.Button(self.btns, text="⚗ 先用範例資料試試看", style=f"{key}.Ghost.TButton",
                                                  command=on_demo))
         self.demo_btn._tip_text = "產生一份範例資料（程式合成的，不是真的量測），先試每個功能"
-        self.rec_title = tk.Label(self, text="🕘 最近開過的資料夾（點一下就開）", bg=T.CARD, fg=T.MUTED, font=T.font(9),
+        self.rec_title = tk.Label(self, text="◷ 最近開過的資料夾（點一下就開）", bg=T.CARD, fg=T.MUTED, font=T.font(9),
                                   anchor="w")
         self.rec_box = tk.Frame(self, bg=T.CARD)
         self.rec_btns = []

@@ -98,7 +98,7 @@ class FieldSet:
         if kind in ("rie", "icp") and on_rie:
             f = tk.Frame(parent, bg=bg)
             f.grid(row=row0, column=c, sticky="w")
-            ttk.Button(f, text="💡 建議時間", style=f"{KEY}.Small.TButton", command=lambda: on_rie(self)).pack(anchor="w")
+            ttk.Button(f, text="☼ 建議時間", style=f"{KEY}.Small.TButton", command=lambda: on_rie(self)).pack(anchor="w")
             self.sug_lab = tk.Label(parent, text="", bg=bg, fg=T.TEXT, font=T.font(8), anchor="w", justify="left")
             self.sug_lab.grid(row=row0 + 1, column=col0, columnspan=6, sticky="w")
             self.sug_btn = ttk.Button(parent, text="", style=f"{KEY}.Small.TButton")
@@ -160,7 +160,7 @@ class StepEditor(DraftMixin, _Dialog):
         ttk.Entry(top, textvariable=self.d1, width=11).pack(side="left", padx=(6, 2))
         tk.Label(top, text="～", bg=T.CARD, fg=T.MUTED).pack(side="left")
         ttk.Entry(top, textvariable=self.d2, width=11).pack(side="left", padx=(2, 4))
-        tk.Label(top, text="（結束日可以空白）", bg=T.CARD, fg=T.FAINT, font=T.font(8)).pack(side="left")
+        tk.Label(top, text="（可空白）", bg=T.CARD, fg=T.FAINT, font=T.font(8)).pack(side="left")
         bf = tk.Frame(self, bg=T.CARD)
         bf.pack(side="bottom", fill="x", pady=(10, 0))
         self.sf = ScrollFrame(self)
@@ -309,7 +309,7 @@ class StepEditor(DraftMixin, _Dialog):
                     tk.Label(fr, text="照片放在對應的資料夾（下面「資料夾」勾選）", bg=bg, fg=T.FAINT,
                              font=T.font(8)).grid(row=0, column=1, sticky="w")
                 if sub and sub.get("folders"):
-                    tk.Label(fr, text="📷 " + "、".join(sub["folders"]), bg=bg, fg=T.MUTED, font=T.font(8)).grid(
+                    tk.Label(fr, text="◙ " + "、".join(sub["folders"]), bg=bg, fg=T.MUTED, font=T.font(8)).grid(
                         row=2, column=1, columnspan=5, sticky="w")
                 self.subrows.append({"kind": k, "on": on, "fs": fs, "orig": sub})
         # 資料夾
@@ -414,7 +414,7 @@ class StepEditor(DraftMixin, _Dialog):
 
 
 class StateDialog(_Dialog):
-    """⏸ 擱置 / ✕ 放棄：原因（和擱置的預定日期）。"""
+    """‖ 擱置 / ✕ 放棄：原因（和擱置的預定日期）。"""
 
     def __init__(self, page, s, state):
         super().__init__(page.app.root)
@@ -497,7 +497,7 @@ class ResultDialog(DraftMixin, _Dialog):
         self.source = (getattr(source_page, "current", None) and
                        f"{source_page.key}｜{source_page.current.name}") if source_page else ""
         r = 0
-        tk.Label(self, text="📌 樣品結果", bg=T.CARD, fg=T.TEXT, font=T.font(13, "bold"), anchor="w").grid(
+        tk.Label(self, text="⊤ 樣品結果", bg=T.CARD, fg=T.TEXT, font=T.font(13, "bold"), anchor="w").grid(
             row=r, column=0, columnspan=3, sticky="w")
         r += 1
         tk.Label(self, text="樣品", bg=T.CARD, fg=T.TEXT, font=T.font(10, "bold")).grid(row=r, column=0, sticky="w",
@@ -721,7 +721,7 @@ class SyncDialog(_Dialog):
         self.b_all = ttk.Button(bf, text="全部樣品重新寫入", style=f"{KEY}.Small.TButton", command=self.push_all)
         self.b_all.pack(side="left")
         ttk.Button(bf, text="測試連線", style=f"{KEY}.Small.TButton", command=self.test).pack(side="left", padx=(6, 0))
-        self.b_go = ttk.Button(bf, text="⬆ 更新待更新的樣品", style=f"{KEY}.Accent.TButton", command=self.push_pending)
+        self.b_go = ttk.Button(bf, text="↑ 更新待更新的樣品", style=f"{KEY}.Accent.TButton", command=self.push_pending)
         self.b_go.pack(side="right", padx=(0, 6))
         self.refresh()
         fit_to_content(self, 0, T.px(60))
@@ -772,9 +772,9 @@ class SyncDialog(_Dialog):
 
 
 class ExportDialog(_Dialog):
-    """📤 做簡報：選樣品（一顆或多顆比較）、語言、要放哪些段落；目前樣品的模板（標題、每一步放不放、給教授的說明）。
-    v0.25 起主要做網頁簡報（瀏覽器裡按 E 可以自由編輯、Ctrl+S 存檔）；要 PowerPoint 檔按「📄 另存 PPT」。
-    🎨 風格分頁：照 frontend-slides 的流程，先看 3 種風格的預覽（加上目前的 PPT 樣式），選好再做整份。"""
+    """⇑ 做簡報：選樣品（一顆或多顆比較）、語言、要放哪些段落；目前樣品的模板（標題、每一步放不放、給教授的說明）。
+    v0.25 起主要做網頁簡報（瀏覽器裡按 E 可以自由編輯、Ctrl+S 存檔）；要 PowerPoint 檔按「▯ 另存 PPT」。
+    ◐ 風格分頁：照 frontend-slides 的流程，先看 3 種風格的預覽（加上目前的 PPT 樣式），選好再做整份。"""
 
     def __init__(self, page):
         from ..fab import html_deck as HD
@@ -785,7 +785,7 @@ class ExportDialog(_Dialog):
         self.configure(bg=T.CARD, padx=14, pady=12)
         self.transient(page.app.root)
         fit_window(self, T.px(1000), T.px(700), T.px(720), T.px(480))
-        tk.Label(self, text="📤 一鍵做簡報", bg=T.CARD, fg=T.TEXT, font=T.font(13, "bold"), anchor="w").pack(fill="x")
+        tk.Label(self, text="⇑ 一鍵做簡報", bg=T.CARD, fg=T.TEXT, font=T.font(13, "bold"), anchor="w").pack(fill="x")
         fit_label(tk.Label(self, text="做成網頁簡報：用瀏覽器打開就能播放，按 E 可以自由編輯（拖曳、改字、加圖、加頁），"
                                       "Ctrl+S 存檔。選一顆 = 單一樣品報告；選好幾顆 = 同一份裡比較（Ctrl / Shift 多選）。"
                                       "模板會存在每顆樣品的紀錄檔，下次沿用。",
@@ -794,9 +794,9 @@ class ExportDialog(_Dialog):
         bf = tk.Frame(self, bg=T.CARD)
         bf.pack(side="bottom", fill="x", pady=(6, 0))
         ttk.Button(bf, text="關閉", style=f"{KEY}.Ghost.TButton", command=self.destroy).pack(side="right")
-        self.go_html = ttk.Button(bf, text="🌐 做成網頁簡報", style=f"{KEY}.Accent.TButton", command=self.export_html)
+        self.go_html = ttk.Button(bf, text="◍ 做成網頁簡報", style=f"{KEY}.Accent.TButton", command=self.export_html)
         self.go_html.pack(side="right", padx=(0, 6))
-        self.go = ttk.Button(bf, text="📄 另存 PPT", style=f"{KEY}.Small.TButton", command=self.export)
+        self.go = ttk.Button(bf, text="▯ 另存 PPT", style=f"{KEY}.Small.TButton", command=self.export)
         self.go.pack(side="right", padx=(0, 6))
         ttk.Button(bf, text="儲存模板", style=f"{KEY}.Small.TButton", command=self.save_tpl).pack(side="left")
         self.tour_btn = ttk.Button(bf, text="▶ 帶我走一次", style=f"{KEY}.Small.TButton", command=self.start_tour)
@@ -847,7 +847,7 @@ class ExportDialog(_Dialog):
                                 selectbackground=T.mix_color(T.accent(KEY)["main"], "#ffffff", 0.7), selectforeground=T.TEXT)
         self.blist.pack(fill="x")
         self.blist.bind("<<ListboxSelect>>", lambda e: self._update_pages())
-        self.add_deck_btn = FH.attach(ttk.Button(left, text="➕ 加別份…", style=f"{KEY}.Small.TButton",
+        self.add_deck_btn = FH.attach(ttk.Button(left, text="＋ 加別份…", style=f"{KEY}.Small.TButton",
                                                  command=self.add_batch_deck), "web_deck")
         self.add_deck_btn.pack(anchor="w", pady=(2, 0))
         tk.Label(left, text="選的會接在網頁簡報後面\n（存圖的「一次存整批」做的；\nPPT 不會附上）", bg=T.CARD, fg=T.FAINT,
@@ -888,7 +888,7 @@ class ExportDialog(_Dialog):
                            bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w", justify="left")).pack(fill="x")
         bigr = tk.Frame(t1, bg=T.CARD)
         bigr.pack(fill="x", pady=(2, 0))
-        ttk.Button(bigr, text="🖼 全部用大照片", style=f"{KEY}.Small.TButton",
+        ttk.Button(bigr, text="▨ 全部用大照片", style=f"{KEY}.Small.TButton",
                    command=lambda: self.set_big_all(True)).pack(side="left")
         ttk.Button(bigr, text="全部用一般版面", style=f"{KEY}.Small.TButton",
                    command=lambda: self.set_big_all(False)).pack(side="left", padx=(6, 0))
@@ -954,12 +954,12 @@ class ExportDialog(_Dialog):
     def selected(self):
         return [self.samples[i] for i in self.slist.curselection()]
 
-    # ------------------------------------------------------------------ 🎨 網頁簡報
+    # ------------------------------------------------------------------ ◐ 網頁簡報
     def _build_html_tab(self, nb):
         HD = self.HD
         st = self.page.st
         t3 = tk.Frame(nb, bg=T.CARD)
-        nb.add(t3, text="🎨 風格")
+        nb.add(t3, text="◐ 風格")
         self.html_tab = t3
         sf = ScrollFrame(t3, bg=T.CARD)
         sf.pack(fill="both", expand=True)
@@ -975,7 +975,7 @@ class ExportDialog(_Dialog):
                 "按 E 進入編輯：拖曳移動、拉角落縮放、按兩下改字、加文字 / 圖片 / 頁面，Ctrl+S 存檔。"
                 "照 frontend-slides 的流程：① 先看 3 種風格的預覽（用這份簡報的封面和第二頁做）② 選一種 ③ 做整份。"
                 "內容和 PPT 一樣（左邊勾的段落、每一步、總覽與討論）。")
-        hint(b, "🖼 投影時想把照片放大：到「每一步」分頁點「大照片」那一欄（或按「全部用大照片」），"
+        hint(b, "▨ 投影時想把照片放大：到「每一步」分頁點「大照片」那一欄（或按「全部用大照片」），"
                 "那一步就只放一張大的 OM 照片，旁邊放做完的剖面和參數（PPT 也一樣）。", fg=T.FAINT, size=8)
         mr = tk.Frame(b, bg=T.CARD)
         mr.pack(fill="x", pady=(8, 0))
@@ -988,7 +988,7 @@ class ExportDialog(_Dialog):
         self.pages_lab = hint(b, "", fg=T.MUTED, size=9)          # 「這份大約 N 頁」：自己一行（窄視窗不會被切掉）
         pr = tk.Frame(b, bg=T.CARD)
         pr.pack(fill="x", pady=(8, 0))
-        self.pv_btn = ttk.Button(pr, text="🎨 ① 產生風格預覽", style=f"{KEY}.Accent.TButton", command=self.make_preview)
+        self.pv_btn = ttk.Button(pr, text="◐ ① 產生風格預覽", style=f"{KEY}.Accent.TButton", command=self.make_preview)
         self.pv_btn.pack(side="left")
         self.pv_lab = hint(b, "會用瀏覽器打開一頁，四種風格並排（每 4 秒換一頁，看得到動畫）。", fg=T.FAINT, size=8)
         tk.Label(b, text="② 選一種風格", bg=T.CARD, fg=T.TEXT, font=T.font(10, "bold"), anchor="w").pack(fill="x",
@@ -1168,7 +1168,7 @@ class ExportDialog(_Dialog):
             w.insert("1.0", "\n".join(self.tpl[key]))
         for st in rec.get("steps", []):
             self.steps.insert("", "end", iid=st["id"], values=(
-                "—" if st["id"] in self.tpl["skip_steps"] else "✓", "🖼" if st["id"] in self.tpl["big_photo"] else "",
+                "—" if st["id"] in self.tpl["skip_steps"] else "✓", "▨" if st["id"] in self.tpl["big_photo"] else "",
                 K.step_name(st), (st.get("date") or "").replace("-", "/"), self.tpl["step_notes"].get(st["id"], "")))
         self._update_pages()
 
@@ -1203,14 +1203,14 @@ class ExportDialog(_Dialog):
             big.remove(sid)
         else:
             big.append(sid)
-        self.steps.set(sid, "big", "🖼" if sid in big else "")
+        self.steps.set(sid, "big", "▨" if sid in big else "")
 
     def set_big_all(self, on):
         if self.tpl is None:
             return
         self.tpl["big_photo"] = list(self.steps.get_children()) if on else []
         for sid in self.steps.get_children():
-            self.steps.set(sid, "big", "🖼" if on else "")
+            self.steps.set(sid, "big", "▨" if on else "")
 
     def toggle(self, sid):
         sk = self.tpl["skip_steps"]
@@ -1319,7 +1319,7 @@ def _swatch(cv, t):
     cv.create_rectangle(int(w * 0.58), int(h * 0.18), int(w * 0.93), int(h * 0.82), fill=first(c["cover_card"]),
                         outline="")
     cv.create_text(int(w * 0.08), int(h * 0.32), text="Aa 標題", anchor="w", fill=first(c["cover_fg"]),
-                   font=T.font(8, "bold"))
+                   font=T.font_exact(8, "bold"))
     cv.create_line(int(w * 0.08), int(h * 0.52), int(w * 0.46), int(h * 0.52), fill=first(c["cover_sub"]), width=2)
     for k, a in enumerate(("a1", "a2", "a3", "a4")):
         x = int(w * 0.08) + k * int(w * 0.1)

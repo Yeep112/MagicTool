@@ -1,4 +1,4 @@
-"""🔬 Flake 定位頁（v0.10）：版圖 → 對位 → 描 flake → 電極 → 匯出，取代 Engauge Digitizer + 手動畫 KLayout。
+"""⊚ Flake 定位頁（v0.10）：版圖 → 對位 → 描 flake → 電極 → 匯出，取代 Engauge Digitizer + 手動畫 KLayout。
 
 整頁寬的版面：左邊是步驟，中間是畫布（設計圖座標 µm），右邊是圖層與選取物件的屬性。
 所有東西都可以打數字（到 1 nm）也可以在畫布上拖；Ctrl+Z 復原。
@@ -6,8 +6,10 @@
 from __future__ import annotations
 
 import copy
+import pickle
 import math
 import os
+import re
 import sys
 import threading
 import time
@@ -24,6 +26,8 @@ from ..layout import geom
 from ..layout import project as P
 from ..layout import router as R
 from ..layout.affine import Affine, worst
+from ..layout import offset as O
+from ..layout import params as PR
 from ..layout.layers import ROLES, LayerTable
 from . import filehints as FH
 from . import theme as T
@@ -31,7 +35,10 @@ from .flake_canvas import LayoutCanvas, lighten
 from .flake_select import GroupSelect, RotateDialog
 from . import flake_shapes as FS
 from . import flake_style as FST
+from . import flake_draw as FD
+from . import flake_vars as FV
 from . import flake_extra as FX
+from . import flake_more as FM
 from . import flake_edit as FE
 from .help_cards import help_button
 from .widgets import Chip, Paned, ScrollFrame, WrapRow, card, fit_label, section_title
@@ -46,6 +53,7 @@ GHOST_C = "#7c3aed"               # 預覽（紫色虛線）
 STEPS = [("layout", "版圖", "晶片、marker 範本"), ("align", "對位", "OM 照片自動對位"),
          ("trace", "描 flake", "目標、外面的 flake"), ("electrode", "電極", "contact、建議路線"),
          ("export", "匯出", "DXF、GDS、CSV")]
+PATH_ENDS_SHORT = {"flat": "平頭", "square": "方頭", "round": "圓頭"}       # v0.41：工具列「端點」
 FLAKE_ROLES = {"target": "目標 flake（要接電極）", "stack": "上下層（hBN 等）", "other": "外面的 flake（繞線要避開）"}
 MATERIALS = ["graphene", "hBN", "Bi", "graphite", "TaS2", "NbSe2", "WTe2", "MoS2", "WSe2"]
 
@@ -186,7 +194,7 @@ class FlakePage:
         a = T.accent(KEY)
         self.a = a
         self.frame = tk.Frame(app.full_host, bg=T.BG)
-        pw = Paned(self.frame, orient="horizontal")
+        pw = Paned(self.frame, orient="horizontal", name="Flake")
         pw.pack(fill="both", expand=True)
         self.paned = pw
         lo, li = card(pw, pad=8)
@@ -194,11 +202,36 @@ class FlakePage:
         ro, ri = card(pw, pad=8)
         pw.add_pane(lo, stretch=False, size=T.px(330), minsize=T.px(270))
         pw.add_pane(co, stretch=True, minsize=T.px(380))
+        self._left_outer, self._center_outer = lo, co
         pw.add_pane(ro, stretch=False, size=T.px(300), minsize=T.px(240))
         self._build_left(li)
         self._build_center(ci)
         self._build_right(ri)
         self.show_step(int(self.st.get("step", 0)) if str(self.st.get("step", 0)).isdigit() else 0)
+        if self.st.get("left_hidden"):
+            self.frame.after(50, lambda: self.toggle_left(False))
+
+    def left_shown(self):
+        try:
+            return str(self._left_outer) in [str(p) for p in self.paned.panes()]
+        except tk.TclError:
+            return True
+
+    def toggle_left(self, show=None):
+        """v0.40：左邊的五個步驟收起來 / 打開（畫布變大）。→ 現在有沒有顯示。"""
+        on = (not self.left_shown()) if show is None else bool(show)
+        try:
+            if on and not self.left_shown():
+                self.paned.add(self._left_outer, before=self._center_outer, stretch="never", minsize=T.px(270),
+                               width=T.px(330))
+            elif not on and self.left_shown():
+                self.paned.forget(self._left_outer)
+        except tk.TclError:
+            return self.left_shown()
+        self.st["left_hidden"] = not on
+        self.app.save_state_soon()
+        self.app.status("步驟欄打開了" if on else "步驟欄收起來了（工具列最左邊的「◧ 步驟欄」再打開）", "info")
+        return on
 
     # ---------------------------------------------------------------- 左：步驟
     def _build_left(self, p):
@@ -214,9 +247,9 @@ class FlakePage:
         fr = WrapRow(p, bg=T.CARD, padx=4)
         fr.pack(fill="x")
         fr.add(ttk.Button(fr, text="＋ 新設計", style=f"{KEY}.Small.TButton", command=self.new_design))
-        fr.add(FH.attach(ttk.Button(fr, text="📂 開啟", style=f"{KEY}.Small.TButton", command=self.open_design_dialog),
+        fr.add(FH.attach(ttk.Button(fr, text="⇱ 開啟", style=f"{KEY}.Small.TButton", command=self.open_design_dialog),
                          "flake_design"))
-        fr.add(ttk.Button(fr, text="💾 存檔", style=f"{KEY}.Small.TButton", command=self.save_design))
+        fr.add(ttk.Button(fr, text="⇩ 存檔", style=f"{KEY}.Small.TButton", command=self.save_design))
         from .recent import RecentButton                      # 最近開過的設計檔：點一下就開（放最後：窄的時候換到下一行的是它）
         self.recent_btn = fr.add(RecentButton(fr, self.app, "Flake", self.open_recent, style=f"{KEY}.Small.TButton",
                                               what="設計檔", exists=os.path.isfile))
@@ -265,7 +298,7 @@ class FlakePage:
         lab.pack(fill="x", pady=(1, 2))
         return lab
 
-    def _xy_row(self, parent, label, vx, vy, unit="µm", width=11):
+    def _xy_row(self, parent, label, vx, vy, unit="µm", width=10):
         r = tk.Frame(parent, bg=T.CARD)
         r.pack(fill="x", pady=1)
         tk.Label(r, text=label, bg=T.CARD, fg=T.TEXT, font=T.font(9), anchor="w").pack(side="left", padx=(0, 4))
@@ -320,11 +353,11 @@ class FlakePage:
             ent.bind("<FocusOut>", lambda ev: self.apply_layout())
         r3 = WrapRow(f, bg=T.CARD, padx=4)
         r3.pack(fill="x", pady=(4, 0))
-        r3.add(ttk.Button(r3, text="📍 貼上平台座標表…", style=f"{KEY}.Ghost.TButton", command=self.open_stage))
+        r3.add(ttk.Button(r3, text="⊙ 貼上平台座標表…", style=f"{KEY}.Ghost.TButton", command=self.open_stage))
         self._hint(f, "範本中心會放到樣品的位置。精度到 1 nm（小數第三位）。")
         r4 = WrapRow(f, bg=T.CARD, padx=4)
         r4.pack(fill="x", pady=(8, 0))
-        r4.add(ttk.Button(r4, text="📤 只匯出版圖", style=f"{KEY}.Small.TButton", command=self.export_layout_only))
+        r4.add(ttk.Button(r4, text="⇑ 只匯出版圖", style=f"{KEY}.Small.TButton", command=self.export_layout_only))
         r4.add(ttk.Button(r4, text="下一步：對位 →", style=f"{KEY}.Accent.TButton", command=lambda: self.show_step(1)))
 
     # ---- 2 對位
@@ -335,7 +368,7 @@ class FlakePage:
         r.add(FH.attach(ttk.Button(r, text="＋ 開啟照片", style=f"{KEY}.Ghost.TButton", command=self.add_photo_dialog),
                         "om_photo"))
         r.add(ttk.Button(r, text="移除", style=f"{KEY}.Small.TButton", command=self.remove_photo))
-        r.add(FH.attach(ttk.Button(r, text="🧩 拼接照片…", style=f"{KEY}.Small.TButton", command=self.stitch_dialog),
+        r.add(FH.attach(ttk.Button(r, text="◇ 拼接照片…", style=f"{KEY}.Small.TButton", command=self.stitch_dialog),
                         "om_tiles"))
         self.photo_var = tk.StringVar()
         self.photo_cb = ttk.Combobox(f, textvariable=self.photo_var, state="readonly")
@@ -343,16 +376,16 @@ class FlakePage:
         self.photo_cb.bind("<<ComboboxSelected>>", lambda e: self._photo_cb_picked())
         self._hint(f, "可以一次選好幾個倍率（低倍率看得到 pad、高倍率看得到 flake），自動對位會一張接一張接上。")
         # v0.25：自動對位（照片 ↔ 設計圖比對 marker 形狀；不同倍率之間照片配準）
-        self._sec(f, "🧲 自動對位")
+        self._sec(f, "⊛ 自動對位")
         ar = WrapRow(f, bg=T.CARD, padx=4)
         ar.pack(fill="x")
-        self.auto_btn = ar.add(ttk.Button(ar, text="🧲 自動對位這張", style=f"{KEY}.Accent.TButton",
+        self.auto_btn = ar.add(ttk.Button(ar, text="⊛ 自動對位這張", style=f"{KEY}.Accent.TButton",
                                           command=self.auto_align_one))
-        self.auto_all_btn = ar.add(ttk.Button(ar, text="🧲 全部照片一鍵對位", style=f"{KEY}.Ghost.TButton",
+        self.auto_all_btn = ar.add(ttk.Button(ar, text="⊛ 全部照片一鍵對位", style=f"{KEY}.Ghost.TButton",
                                               command=self.auto_align_all))
         ar2 = WrapRow(f, bg=T.CARD, padx=4)
         ar2.pack(fill="x", pady=(2, 0))
-        self.refine_btn = ar2.add(ttk.Button(ar2, text="🎯 用所有 marker 精修", style=f"{KEY}.Small.TButton",
+        self.refine_btn = ar2.add(ttk.Button(ar2, text="◎ 用所有 marker 精修", style=f"{KEY}.Small.TButton",
                                              command=self.auto_refine))
         self.next_btn = ar2.add(ttk.Button(ar2, text="下一個可能 ▸", style=f"{KEY}.Small.TButton",
                                            command=self.auto_next))
@@ -367,7 +400,7 @@ class FlakePage:
                       "或按「從設計圖」直接在範本上點那個 marker。")
         tr = WrapRow(f, bg=T.CARD, padx=4)
         tr.pack(fill="x", pady=(2, 2))
-        self.align_tour_btn = ttk.Button(tr, text="🎯 一步一步帶我對位", style=f"{KEY}.Small.TButton",
+        self.align_tour_btn = ttk.Button(tr, text="◎ 一步一步帶我對位", style=f"{KEY}.Small.TButton",
                                          command=lambda: self.app.start_align_tour())
         tr.add(self.align_tour_btn)
         self.pt_rows = []
@@ -383,7 +416,7 @@ class FlakePage:
             pxl.pack(side="left", padx=6)
             br = WrapRow(box, bg=box.cget("bg"), padx=4)
             br.pack(fill="x", pady=(2, 0))
-            b_pt = ttk.Button(br, text="📍 在照片上點選", style=f"{KEY}.Small.TButton",
+            b_pt = ttk.Button(br, text="⊙ 在照片上點選", style=f"{KEY}.Small.TButton",
                               command=lambda i=i: self.start_mode("pt", i))
             br.add(b_pt)
             b_um = ttk.Button(br, text="從設計圖", style=f"{KEY}.Small.TButton",
@@ -393,10 +426,10 @@ class FlakePage:
             r2 = tk.Frame(box, bg=box.cget("bg"))
             r2.pack(fill="x", pady=(2, 0))
             tk.Label(r2, text="x", bg=box.cget("bg"), fg=T.MUTED).pack(side="left")
-            ex = ttk.Entry(r2, textvariable=vx, width=11)
-            ex.pack(side="left", padx=(2, 6))
+            ex = ttk.Entry(r2, textvariable=vx, width=10)
+            ex.pack(side="left", padx=(2, 4))
             tk.Label(r2, text="y", bg=box.cget("bg"), fg=T.MUTED).pack(side="left")
-            ey = ttk.Entry(r2, textvariable=vy, width=11)
+            ey = ttk.Entry(r2, textvariable=vy, width=10)
             ey.pack(side="left", padx=2)
             tk.Label(r2, text="µm", bg=box.cget("bg"), fg=T.MUTED).pack(side="left")
             for ent in (ex, ey):
@@ -405,12 +438,12 @@ class FlakePage:
             self.pt_rows.append((pxl, vx, vy))
             self.pt_btns.append((b_pt, b_um, ex, ey))
         self.snap_var = tk.BooleanVar(value=False)
-        ttk.Checkbutton(f, text="點選時吸附到最近的 marker 中心（金色）", variable=self.snap_var,
+        ttk.Checkbutton(f, text="吸附到最近的 marker 中心（金色）", variable=self.snap_var,
                         style=f"{KEY}.TCheckbutton").pack(anchor="w", pady=(4, 0))
         r3 = WrapRow(f, bg=T.CARD, padx=4)
         r3.pack(fill="x", pady=(6, 0))
         r3.add(ttk.Button(r3, text="✓ 計算對位", style=f"{KEY}.Accent.TButton", command=self.solve_alignment))
-        r3.add(ttk.Button(r3, text="📏 比例尺", style=f"{KEY}.Small.TButton", command=lambda: self.start_mode("scalebar")))
+        r3.add(ttk.Button(r3, text="⟷ 比例尺", style=f"{KEY}.Small.TButton", command=lambda: self.start_mode("scalebar")))
         self.check_box = tk.Frame(f, bg=T.CARD)
         self.check_box.pack(fill="x", pady=(6, 0))
         self._sec(f, "照片顯示")
@@ -418,6 +451,14 @@ class FlakePage:
         self.alpha_scale = ttk.Scale(f, from_=0.15, to=1.0, variable=self.alpha_var, command=lambda v: self._set_alpha())
         self.alpha_scale.pack(fill="x")
         self._hint(f, "照片透明度（看設計圖和照片對得準不準）")
+        # v0.43：亮度、對比（只改畫面上的樣子，看淡的 flake 比較清楚）
+        bc = tk.Frame(f, bg=T.CARD)
+        bc.pack(fill="x", pady=(4, 0))
+        self.bright_var, self.contrast_var = tk.DoubleVar(value=1.0), tk.DoubleVar(value=1.0)
+        for lab, var in (("亮度", self.bright_var), ("對比", self.contrast_var)):
+            tk.Label(bc, text=lab, bg=T.CARD, fg=T.TEXT, font=T.font(9)).pack(side="left")
+            ttk.Scale(bc, from_=0.4, to=2.5, variable=var, command=lambda v: self._set_bc()).pack(
+                side="left", fill="x", expand=True, padx=(4, 8))
 
     # ---- 3 描 flake
     def _panel_trace(self, f):
@@ -438,8 +479,8 @@ class FlakePage:
         r2 = WrapRow(f, bg=T.CARD, padx=4)
         r2.pack(fill="x")
         r2.add(ttk.Button(r2, text="✏ 描多邊形", style=f"{KEY}.Ghost.TButton", command=lambda: self.start_mode("poly", "flake")))
-        r2.add(ttk.Button(r2, text="🪄 魔術棒", style=f"{KEY}.Ghost.TButton", command=lambda: self.start_mode("wand")))
-        self._hint(f, "✏：一點一點點，雙擊或 Enter 結束、Backspace 刪最後一點、Esc 取消。🪄：在 flake 上點一下。")
+        r2.add(ttk.Button(r2, text="✧ 魔術棒", style=f"{KEY}.Ghost.TButton", command=lambda: self.start_mode("wand")))
+        self._hint(f, "✏：一點一點點，雙擊或 Enter 結束、Backspace 刪最後一點、Esc 取消。✧：在 flake 上點一下。")
         r3 = tk.Frame(f, bg=T.CARD)
         r3.pack(fill="x", pady=(4, 0))
         tk.Label(r3, text="魔術棒容許度", bg=T.CARD, font=T.font(9)).pack(side="left")
@@ -473,14 +514,14 @@ class FlakePage:
         self._sec(f, "Raman mapping")
         rm = WrapRow(f, bg=T.CARD, padx=4)
         rm.pack(fill="x")
-        rm.add(ttk.Button(rm, text="🗺 疊 Raman mapping", style=f"{KEY}.Ghost.TButton", command=self.raman_overlay))
+        rm.add(ttk.Button(rm, text="⌗ 疊 Raman mapping", style=f"{KEY}.Ghost.TButton", command=self.raman_overlay))
         self._hint(f, "把 Raman 頁畫好的分布圖放到照片上（拖曳或兩點對齊）；放好後可以拿描好的 flake 當 Raman 的區域，"
                       "Raman 頁的「底圖」也能選 OM 照片。")
         self._sec(f, "外面的 flake")
         r4 = WrapRow(f, bg=T.CARD, padx=4)
         r4.pack(fill="x")
-        r4.add(ttk.Button(r4, text="🔍 自動找（這張照片）", style=f"{KEY}.Ghost.TButton", command=self.auto_others))
-        self.others_all_btn = r4.add(ttk.Button(r4, text="🔍 全部照片一起找", style=f"{KEY}.Ghost.TButton",
+        r4.add(ttk.Button(r4, text="⌕ 自動找（這張照片）", style=f"{KEY}.Ghost.TButton", command=self.auto_others))
+        self.others_all_btn = r4.add(ttk.Button(r4, text="⌕ 全部照片一起找", style=f"{KEY}.Ghost.TButton",
                                                 command=self.auto_others_all))
         self._hint(f, "照片裡顏色和基板不一樣的地方都會被標成「外面的 flake」（marker、已經描的不算）；不要的可以刪。"
                       "「全部照片一起找」：每個地方用最清楚（倍率最高）的那張照片找，髒點、小 flake 都標出來，繞線會避開。")
@@ -495,10 +536,12 @@ class FlakePage:
             self.flake_tree.column(c, width=T.px(w), anchor="w", stretch=c == "name")
         self.flake_tree.pack(fill="x")
         self.flake_tree.bind("<<TreeviewSelect>>", lambda e: self._pick_flake_row())
+        from .widgets import EmptyHint                     # v0.40
+        self._flake_hint = EmptyHint(self.flake_tree, "還沒有描好的 flake\n用上面的工具在照片上描一片")
         r5 = WrapRow(f, bg=T.CARD, padx=4)
         r5.pack(fill="x", pady=(4, 0))
-        r5.add(ttk.Button(r5, text="刪除", style=f"{KEY}.Small.TButton", command=self.delete_selected))
-        r5.add(ttk.Button(r5, text="刪除全部外面的", style=f"{KEY}.Small.TButton", command=self.delete_others))
+        r5.add(ttk.Button(r5, text="刪除", style=f"{KEY}.Danger.TButton", command=self.delete_selected))
+        r5.add(ttk.Button(r5, text="刪除全部外面的", style=f"{KEY}.Danger.TButton", command=self.delete_others))
         r5.add(ttk.Button(r5, text="▤ 圖層表…", style=f"{KEY}.Small.TButton", command=self.open_layers))
         r5.add(FH.attach(ttk.Button(r5, text="讀 CSV…", style=f"{KEY}.Small.TButton", command=self.import_csv),
                          "engauge_csv"))
@@ -515,10 +558,10 @@ class FlakePage:
         self.setup_cb.bind("<<ComboboxSelected>>", lambda e: self.setup_changed())
         r6 = WrapRow(f, bg=T.CARD, padx=4)
         r6.pack(fill="x")
-        self.om_btn = ttk.Button(r6, text="🎨 估厚度", style=f"{KEY}.Ghost.TButton", command=self.om_estimate)
+        self.om_btn = ttk.Button(r6, text="◐ 估厚度", style=f"{KEY}.Ghost.TButton", command=self.om_estimate)
         r6.add(self.om_btn)
         r6.add(ttk.Button(r6, text="＋ 加入校正…", style=f"{KEY}.Small.TButton", command=self.om_add_point))
-        self.om_lab = fit_label(tk.Label(f, text="選一片描好的 flake 按「🎨 估厚度」。第一次用：先拿幾片 AFM 量過的，"
+        self.om_lab = fit_label(tk.Label(f, text="選一片描好的 flake 按「◐ 估厚度」。第一次用：先拿幾片 AFM 量過的，"
                                                  "按「＋ 加入校正」填 AFM 厚度。", bg=T.CARD, fg=T.MUTED, font=T.font(9),
                                          anchor="w", justify="left"), 14)
         self.om_lab.pack(fill="x", pady=(4, 0))
@@ -583,7 +626,7 @@ class FlakePage:
         self._sec(f, "建議路線")
         r2 = WrapRow(f, bg=T.CARD, padx=4)
         r2.pack(fill="x")
-        r2.add(ttk.Button(r2, text="🧭 建議路線…", style=f"{KEY}.Accent.TButton", command=self.suggest_routes))
+        r2.add(ttk.Button(r2, text="⊹ 建議路線…", style=f"{KEY}.Accent.TButton", command=self.suggest_routes))
         r2.add(ttk.Button(r2, text="清除路線", style=f"{KEY}.Small.TButton", command=self.clear_routes))
         self._hint(f, "避開外面的 flake、轉彎不超過 22.5°、引線之間保持間距（lift-off 才不會黏在一起）。"
                       "套用前會顯示外面的 flake 和安全距離；套用後每條都可以拖點編輯。")
@@ -612,12 +655,27 @@ class FlakePage:
         ttk.Entry(f, textvariable=self.base_var).pack(fill="x")
         self._sec(f, "要輸出的")
         self.opt_vars = {}
-        for k, t, dv in (("csv", "flake 輪廓 CSV（Engauge 格式，給樣品頁）", True),
-                         ("per_layer", "每種金屬（10 / 11 / 12）分開的檔案", False),
-                         ("others", "包含外面的 flake（另一個圖層）", False)):
+        for k, t, tip, dv in (("csv", "flake 輪廓 CSV", "flake 輪廓存成 CSV（Engauge 格式），樣品頁的俯視圖會讀", True),
+                              ("per_layer", "每種金屬分開的檔案", "10 / 11 / 12 這些金屬層各存一份 DXF / GDS", False),
+                              ("others", "包含外面的 flake", "外面的 flake 也輸出（放在另一個圖層）", False)):
             v = tk.BooleanVar(value=bool(self.st.get("opt_" + k, dv)))
-            ttk.Checkbutton(f, text=t, variable=v, style=f"{KEY}.TCheckbutton").pack(anchor="w")
+            cb_ = ttk.Checkbutton(f, text=t, variable=v, style=f"{KEY}.TCheckbutton")   # 字短一點：窄的欄位不會被切掉
+            cb_._tip_text = tip
+            cb_.pack(anchor="w")
             self.opt_vars[k] = v
+        for k, t, tip, dv in (("keep_cells", "保留區塊（SREF / AREF）", "GDS 裡區塊是區塊（KLayout 看得到 cell 樹），不拆成多邊形", False),
+                              ("rulers", "尺規輸出到標註層", "留在畫面上的尺規變成 63/0 的線和長度文字（不曝光用）", False)):
+            v = tk.BooleanVar(value=bool(self.st.get("opt_" + k, dv)))       # v0.43
+            cb_ = ttk.Checkbutton(f, text=t, variable=v, style=f"{KEY}.TCheckbutton")
+            cb_._tip_text = tip
+            cb_.pack(anchor="w")
+            self.opt_vars[k] = v
+        dr_ = tk.Frame(f, bg=T.CARD)
+        dr_.pack(fill="x", pady=(2, 0))
+        tk.Label(dr_, text="資料庫單位", bg=T.CARD, font=T.font(9)).pack(side="left")
+        self.dbu_var = tk.StringVar(value=self.st.get("dbu_label") or "1 nm")
+        ttk.Combobox(dr_, textvariable=self.dbu_var, values=["0.1 nm", "1 nm", "10 nm"], state="readonly",
+                     width=7).pack(side="left", padx=(4, 0))
         self._hint(f, "一定會輸出：整張設計圖 DXF（R12，和 208a 一樣的圖層名稱）＋ GDS（1 nm）＋ 設計檔（之後可以再開來改）。")
         # v0.17：設計規則檢查（匯出前自動跑；有錯誤會先問）
         self._sec(f, "設計規則檢查")
@@ -634,14 +692,14 @@ class FlakePage:
             tk.Label(g, text="µm", bg=T.CARD, fg=T.MUTED, font=T.font(9)).pack(side="left", padx=(0, 6))
         r1 = WrapRow(f, bg=T.CARD, padx=4)
         r1.pack(fill="x", pady=(4, 0))
-        self.drc_btn = ttk.Button(r1, text="🔍 檢查", style=f"{KEY}.Small.TButton", command=self.run_drc)
+        self.drc_btn = ttk.Button(r1, text="⌕ 檢查", style=f"{KEY}.Small.TButton", command=self.run_drc)
         r1.add(self.drc_btn)
         self.drc_lab = fit_label(tk.Label(f, text="匯出前會自動檢查：線太細、間距太小、短路、壓到外面的 flake、超出晶片。",
                                           bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w", justify="left"), 14)
         self.drc_lab.pack(fill="x", pady=(2, 0))
         r2 = WrapRow(f, bg=T.CARD, padx=4)
         r2.pack(fill="x", pady=(8, 0))
-        r2.add(ttk.Button(r2, text="📤 匯出", style=f"{KEY}.Accent.TButton", command=self.export_checked))
+        r2.add(ttk.Button(r2, text="⇑ 匯出", style=f"{KEY}.Accent.TButton", command=self.export_checked))
         r2.add(ttk.Button(r2, text="在 KLayout 開啟", style=f"{KEY}.Ghost.TButton", command=self.open_klayout))
         self.export_lab = fit_label(tk.Label(f, text="", bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w",
                                              justify="left"), 14)
@@ -653,66 +711,69 @@ class FlakePage:
         a = self.a
         bar = tk.Frame(p, bg=T.SUBTLE, padx=6, pady=4)
         bar.pack(fill="x")
-        tb = WrapRow(bar, bg=T.SUBTLE, padx=3)
-        tb.pack(fill="x")
+        # v0.41：分頁式工具列（檢視｜畫圖｜編輯｜量測｜匯出），常用的（步驟欄、選取、平移、復原）一直都在
+        from .flake_ribbon import Ribbon
+        rb = self.ribbon = Ribbon(bar, a["main"], on_change=self._ribbon_changed, initial=self.st.get("ribbon_tab", "view"))
+        rb.pack(fill="x")
+        tb = rb.top
         self.tool_btns = {}
-        for k, t, c in (("select", "↖ 選取", "↖"), ("pan", "✋ 平移", "✋")):
+        tb.add(ttk.Button(tb, text="◧ 步驟欄", style=f"{KEY}.Small.TButton", command=self.toggle_left), compact="◧")
+        for k, t, c in (("select", "↖ 選取", "↖"), ("pan", "✥ 平移", "✥")):
             self.tool_btns[k] = tb.add(ttk.Button(tb, text=t, style=f"{KEY}.Small.TButton",
                                                   command=lambda k=k: self.start_mode(k)), compact=c)
-        tb.add(ttk.Button(tb, text="⤢ 全部", style=f"{KEY}.Small.TButton", command=self.zoom_all), compact="⤢")
-        tb.add(ttk.Button(tb, text="◎ 樣品", style=f"{KEY}.Small.TButton", command=self.zoom_sample), compact="◎")
-        # v0.38：視角上一步 / 下一步、書籤
-        tb.add(ttk.Button(tb, text="◀", width=3, style=f"{KEY}.Small.TButton", command=self.view_back))
-        tb.add(ttk.Button(tb, text="▶", width=3, style=f"{KEY}.Small.TButton", command=self.view_forward))
-        self.view_btn = tb.add(ttk.Button(tb, text="★ 視角", style=f"{KEY}.Small.TButton",
-                                          command=lambda: FX.view_menu(self, self.view_btn)), compact="★")
         tb.add(ttk.Button(tb, text="↶", width=3, style=f"{KEY}.Small.TButton", command=self.undo))
         tb.add(ttk.Button(tb, text="↷", width=3, style=f"{KEY}.Small.TButton", command=self.redo))
-        self.hist_btn = tb.add(ttk.Button(tb, text="🕘 步驟", style=f"{KEY}.Small.TButton",
-                                          command=lambda: FE.history_menu(self, self.hist_btn)), compact="🕘")   # v0.39
-        tb.add(ttk.Button(tb, text="📏 量距離", style=f"{KEY}.Small.TButton", command=lambda: self.start_mode("measure")),
-               compact="📏")
-        tb.add(ttk.Button(tb, text="🧹 清尺規", style=f"{KEY}.Small.TButton", command=lambda: FX.clear_rulers(self)),
-               compact="🧹")
-        rk = tk.Frame(tb, bg=T.SUBTLE)                    # v0.39：尺的種類（直線 / 角度 / 折線 / 量間距）
-        tk.Label(rk, text="尺", bg=T.SUBTLE, fg=T.TEXT, font=T.font(9)).pack(side="left")
-        self.ruler_var = tk.StringVar(value=dict(FE.RULER_KINDS).get(FE.ruler_kind(self), "直線"))
-        self.ruler_cb = ttk.Combobox(rk, textvariable=self.ruler_var, values=[t for _, t in FE.RULER_KINDS],
-                                     state="readonly", width=6)
-        self.ruler_cb.pack(side="left", padx=(4, 0))
-        self.ruler_cb.bind("<<ComboboxSelected>>", lambda e: self._ruler_kind_picked())
-        tb.add(rk)
-        tb.add(ttk.Button(tb, text="⌖ 移到座標", style=f"{KEY}.Small.TButton", command=lambda: self.gs.start_move_to()),
-               compact="⌖")
-        tb.add(ttk.Button(tb, text="⟲ 旋轉…", style=f"{KEY}.Small.TButton", command=lambda: self.gs.start_rotate()),
-               compact="⟲")
-        tb.add(ttk.Button(tb, text="⊞ 複製成陣列…", style=f"{KEY}.Small.TButton", command=lambda: self.gs.start_array()),
-               compact="⊞")
+        tb.add(ttk.Button(tb, text="⌘ 快捷鍵", style=f"{KEY}.Small.TButton", command=lambda: FE.open_shortcuts(self)),
+               side="right", compact="⌘")                     # v0.39：快捷鍵表
+        rb.finish()
+        # ---- 檢視
+        tv = rb.page("view")
+        tv.add(ttk.Button(tv, text="⤢ 全部", style=f"{KEY}.Small.TButton", command=self.zoom_all), compact="⤢")
+        tv.add(ttk.Button(tv, text="◎ 樣品", style=f"{KEY}.Small.TButton", command=self.zoom_sample), compact="◎")
+        # v0.38：視角上一步 / 下一步、書籤
+        tv.add(ttk.Button(tv, text="◀", width=3, style=f"{KEY}.Small.TButton", command=self.view_back))
+        tv.add(ttk.Button(tv, text="▶", width=3, style=f"{KEY}.Small.TButton", command=self.view_forward))
+        self.view_btn = tv.add(ttk.Button(tv, text="★ 視角", style=f"{KEY}.Small.TButton",
+                                          command=lambda: FX.view_menu(self, self.view_btn)), compact="★")
+        # v0.43：剖面、3D、第二個視窗、寫場、格點種類
+        tv.add(ttk.Button(tv, text="⊟ 剖面", style=f"{KEY}.Small.TButton", command=lambda: self.start_mode("section")),
+               compact="⊟")
+        tv.add(ttk.Button(tv, text="◈ 3D", style=f"{KEY}.Small.TButton", command=lambda: FM.show_3d(self)), compact="◈")
+        tv.add(ttk.Button(tv, text="◫ 第二個視窗", style=f"{KEY}.Small.TButton", command=lambda: FM.open_second_view(self)),
+               compact="◫")
+        self.field_var = self._ribbon_combo(tv, "寫場", FM.FIELDS, str(int(float(self.st.get("write_field") or 0))),
+                                            self._field_picked, 7)
+        self.grid_kind_var = self._ribbon_combo(tv, "格點", FM.GRID_KINDS, self.st.get("grid_kind") or "square",
+                                                self._grid_kind_picked, 6)
+        self.vis_vars = {}
+        for k, t in (("photo", "照片"), ("template", "範本"), ("flake", "flake"), ("electrode", "電極"), ("fill", "填色")):
+            v = tk.BooleanVar(value=self.show[k])
+            self.vis_vars[k] = v
+            tv.add(ttk.Checkbutton(tv, text=t, variable=v, style=f"{KEY}.TCheckbutton", command=self._vis_changed),
+                   side="right")
+        # ---- 畫圖
+        td = rb.page("draw")
         # v0.37：畫矩形 / 多邊形、打座標加形狀；新增到哪一層（沒選 = 新增完再問）
-        tb.add(ttk.Button(tb, text="▭ 矩形", style=f"{KEY}.Small.TButton", command=lambda: self.start_mode("rect")),
+        td.add(ttk.Button(td, text="▭ 矩形", style=f"{KEY}.Small.TButton", command=lambda: self.start_mode("rect")),
                compact="▭")
-        tb.add(ttk.Button(tb, text="⬠ 多邊形", style=f"{KEY}.Small.TButton",
+        td.add(ttk.Button(td, text="⬠ 多邊形", style=f"{KEY}.Small.TButton",
                           command=lambda: self.start_mode("poly", "free")), compact="⬠")
-        tb.add(ttk.Button(tb, text="〰 路徑", style=f"{KEY}.Small.TButton", command=lambda: self.start_mode("path")),
+        td.add(ttk.Button(td, text="〰 路徑", style=f"{KEY}.Small.TButton", command=lambda: self.start_mode("path")),
                compact="〰")
-        self.tool_btns["partial"] = tb.add(ttk.Button(tb, text="⬚ 拖邊 / 點", style=f"{KEY}.Small.TButton",
-                                                      command=lambda: self.start_mode("partial")), compact="⬚")   # v0.39
-        tb.add(ttk.Button(tb, text="⌨ 打座標…", style=f"{KEY}.Small.TButton", command=self.open_shape_dialog),
-               compact="⌨")
-        tb.add(ttk.Button(tb, text="A 文字…", style=f"{KEY}.Small.TButton", command=lambda: FX.open_text_dialog(self)),
+        td.add(ttk.Button(td, text="A 文字…", style=f"{KEY}.Small.TButton", command=lambda: FX.open_text_dialog(self)),
                compact="A")                                   # v0.38
-        tb.add(ttk.Button(tb, text="▣ 區塊…", style=f"{KEY}.Small.TButton", command=lambda: FX.open_cell_dialog(self)),
+        td.add(ttk.Button(td, text="⌨ 打座標…", style=f"{KEY}.Small.TButton", command=self.open_shape_dialog),
+               compact="⌨")
+        td.add(ttk.Button(td, text="▣ 區塊…", style=f"{KEY}.Small.TButton", command=lambda: FX.open_cell_dialog(self)),
                compact="▣")
-        tb.add(ttk.Button(tb, text="⊕ Boolean…", style=f"{KEY}.Small.TButton", command=lambda: FE.open_boolean(self)),
-               compact="⊕")                                    # v0.39：整層 Boolean
-        nl = tk.Frame(tb, bg=T.SUBTLE)
+        nl = tk.Frame(td, bg=T.SUBTLE)
         tk.Label(nl, text="新增到", bg=T.SUBTLE, fg=T.TEXT, font=T.font(9)).pack(side="left")
         self.new_layer_var = tk.StringVar(value=FS.ASK)
         self.new_layer_cb = ttk.Combobox(nl, textvariable=self.new_layer_var, state="readonly", width=14)
         self.new_layer_cb.pack(side="left", padx=(4, 0))
         self.new_layer_cb.bind("<<ComboboxSelected>>", lambda e: self._new_layer_picked())
-        tb.add(nl)
-        gc = tk.Frame(tb, bg=T.SUBTLE)                    # 格點、路徑寬
+        td.add(nl)
+        gc = tk.Frame(td, bg=T.SUBTLE)                    # 格點、路徑寬
         tk.Label(gc, text="格點", bg=T.SUBTLE, fg=T.TEXT, font=T.font(9)).pack(side="left")
         self.grid_var = tk.StringVar(value="關" if not self.grid() else f"{self.grid():g}")
         gcb = ttk.Combobox(gc, textvariable=self.grid_var, values=["關", "0.01", "0.1", "0.5", "1", "5", "10"], width=5)
@@ -720,22 +781,121 @@ class FlakePage:
         self.grid_cb = gcb
         gcb.bind("<<ComboboxSelected>>", lambda e: self._grid_picked())
         gcb.bind("<Return>", lambda e: self._grid_picked())
-        tk.Label(gc, text="µm　路徑寬", bg=T.SUBTLE, fg=T.TEXT, font=T.font(9)).pack(side="left")
-        self.path_w_var = tk.StringVar(value=f"{float(self.st.get('path_w') or 2.0):g}")
-        ttk.Entry(gc, textvariable=self.path_w_var, width=5).pack(side="left", padx=(4, 2))
         tk.Label(gc, text="µm", bg=T.SUBTLE, fg=T.TEXT, font=T.font(9)).pack(side="left")
-        tb.add(gc)
-        tb.add(ttk.Button(tb, text="🔑 快捷鍵", style=f"{KEY}.Small.TButton", command=lambda: FE.open_shortcuts(self)),
-               compact="🔑")                                   # v0.39：快捷鍵表
-        self.vis_vars = {}
-        for k, t in (("photo", "照片"), ("template", "範本"), ("flake", "flake"), ("electrode", "電極"), ("fill", "填色")):
-            v = tk.BooleanVar(value=self.show[k])
-            self.vis_vars[k] = v
-            tb.add(ttk.Checkbutton(tb, text=t, variable=v, style=f"{KEY}.TCheckbutton", command=self._vis_changed),
-                   side="right")
+        td.add(gc)
+        pw = tk.Frame(td, bg=T.SUBTLE)
+        tk.Label(pw, text="路徑寬", bg=T.SUBTLE, fg=T.TEXT, font=T.font(9)).pack(side="left")
+        self.path_w_var = tk.StringVar(value=f"{float(self.st.get('path_w') or 2.0):g}")
+        ttk.Entry(pw, textvariable=self.path_w_var, width=5).pack(side="left", padx=(4, 2))
+        tk.Label(pw, text="µm", bg=T.SUBTLE, fg=T.TEXT, font=T.font(9)).pack(side="left")
+        td.add(pw)
+        from ..layout import offset as _O                     # v0.41：新畫的路徑用哪一種端點
+        pe = tk.Frame(td, bg=T.SUBTLE)
+        tk.Label(pe, text="端點", bg=T.SUBTLE, fg=T.TEXT, font=T.font(9)).pack(side="left")
+        ends0 = self.st.get("path_ends") if self.st.get("path_ends") in ("flat", "square", "round") else "flat"
+        self.path_ends_var = tk.StringVar(value=PATH_ENDS_SHORT[ends0])
+        self.path_ends_cb = ttk.Combobox(pe, textvariable=self.path_ends_var, values=list(PATH_ENDS_SHORT.values()),
+                                         state="readonly", width=5)
+        self.path_ends_cb.pack(side="left", padx=(4, 0))
+        self.path_ends_cb.bind("<<ComboboxSelected>>", lambda e: self._path_ends_picked())
+        td.add(pe)
+        # v0.42：對稱畫、打下一點、變數
+        sy = tk.Frame(td, bg=T.SUBTLE)
+        tk.Label(sy, text="對稱", bg=T.SUBTLE, fg=T.TEXT, font=T.font(9)).pack(side="left")
+        self.sym_var = tk.StringVar(value=FD.SYM_MODES.get(self.st.get("sym") or "off", "關"))
+        self.sym_cb = ttk.Combobox(sy, textvariable=self.sym_var, values=list(FD.SYM_MODES.values()), state="readonly",
+                                   width=7)
+        self.sym_cb.pack(side="left", padx=(4, 0))
+        self.sym_cb.bind("<<ComboboxSelected>>", lambda e: self._sym_picked())
+        td.add(sy)
+        npf = tk.Frame(td, bg=T.SUBTLE)
+        tk.Label(npf, text="下一點", bg=T.SUBTLE, fg=T.TEXT, font=T.font(9)).pack(side="left")
+        self.next_pt_var = tk.StringVar()
+        self.next_pt_e = ttk.Entry(npf, textvariable=self.next_pt_var, width=12)
+        self.next_pt_e.pack(side="left", padx=(4, 0))
+        self.next_pt_e.bind("<Return>", lambda e: self._next_pt_enter())
+        self.next_pt_e._tip_text = ("畫矩形 / 多邊形 / 路徑時打座標：x, y（絕對）、@dx, dy（相對上一點）、@長度<角度；"
+                                    "可以用公式和變數；空白按 Enter = 結束")
+        td.add(npf)
+        td.add(ttk.Button(td, text="ƒ 變數…", style=f"{KEY}.Small.TButton", command=lambda: FV.open_vars(self)),
+               compact="ƒ")
+        # v0.43：曲線（平滑 / 三點圓弧）、角度限制、匯入圖形
+        td.add(ttk.Button(td, text="∿ 曲線", style=f"{KEY}.Small.TButton",
+                          command=lambda: self.start_mode("path", "curve")), compact="∿")
+        self.curve_var = self._ribbon_combo(td, "曲線", {"spline": "平滑", "arc": "三點圓弧"},
+                                            self.st.get("curve_kind") or "spline", self._curve_picked, 7)
+        self.angle_var = self._ribbon_combo(td, "角度", FM.ANGLE_LOCKS, self.st.get("angle_lock") or "any",
+                                            self._angle_picked, 5)
+        b_imp = ttk.Button(td, text="⇱ 匯入 SVG / PNG…", style=f"{KEY}.Small.TButton", command=lambda: FM.import_vector(self))
+        FH.attach(b_imp, "vector_import")
+        td.add(b_imp, compact="⇱")
+        # ---- 編輯
+        te = rb.page("edit")
+        self.tool_btns["partial"] = te.add(ttk.Button(te, text="⬚ 拖邊 / 點", style=f"{KEY}.Small.TButton",
+                                                      command=lambda: self.start_mode("partial")), compact="⬚")   # v0.39
+        te.add(ttk.Button(te, text="⌖ 移到座標", style=f"{KEY}.Small.TButton", command=lambda: self.gs.start_move_to()),
+               compact="⌖")
+        te.add(ttk.Button(te, text="⟲ 旋轉…", style=f"{KEY}.Small.TButton", command=lambda: self.gs.start_rotate()),
+               compact="⟲")
+        te.add(ttk.Button(te, text="⊞ 複製成陣列…", style=f"{KEY}.Small.TButton", command=lambda: self.gs.start_array()),
+               compact="⊞")
+        te.add(ttk.Button(te, text="⊕ Boolean…", style=f"{KEY}.Small.TButton", command=lambda: FE.open_boolean(self)),
+               compact="⊕")                                    # v0.39：整層 Boolean
+        te.add(ttk.Button(te, text="⫽ 偏移…", style=f"{KEY}.Small.TButton", command=lambda: FD.open_offset(self)),
+               compact="⫽")                                   # v0.42：平行線 / 等距外框
+        self.sel_filter_var = self._ribbon_combo(te, "選取", FM.SEL_FILTERS, self.st.get("sel_filter") or "all",
+                                                 self._sel_filter_picked, 9)       # v0.43：只選某一種
+        te.add(ttk.Button(te, text="⊙ 全部顯示", style=f"{KEY}.Small.TButton", command=lambda: FM.show_all_hidden(self)),
+               compact="⊙")
+        self.guides_var = tk.BooleanVar(value=bool(self.st.get("guides", True)))
+        gck = ttk.Checkbutton(te, text="參考線", variable=self.guides_var, style=f"{KEY}.TCheckbutton",
+                              command=lambda: self.st.__setitem__("guides", bool(self.guides_var.get())))
+        gck._tip_text = "拖曳時對齊別的東西的邊 / 中心（粉紅色線）；關掉 = 照滑鼠移動多少就多少"
+        te.add(gck)
+        te.add(ttk.Button(te, text="⌘ 改快捷鍵…", style=f"{KEY}.Small.TButton",
+                          command=lambda: FM.KeysEditDialog(self)), compact="⌘")
+        self.hist_btn = te.add(ttk.Button(te, text="◷ 步驟", style=f"{KEY}.Small.TButton",
+                                          command=lambda: FE.history_menu(self, self.hist_btn)), compact="◷")   # v0.39
+        # ---- 量測
+        tm = rb.page("measure")
+        tm.add(ttk.Button(tm, text="⟷ 量距離", style=f"{KEY}.Small.TButton", command=lambda: self.start_mode("measure")),
+               compact="⟷")
+        rk = tk.Frame(tm, bg=T.SUBTLE)                    # v0.39：尺的種類（直線 / 角度 / 折線 / 量間距）
+        tk.Label(rk, text="尺", bg=T.SUBTLE, fg=T.TEXT, font=T.font(9)).pack(side="left")
+        self.ruler_var = tk.StringVar(value=dict(FE.RULER_KINDS).get(FE.ruler_kind(self), "直線"))
+        self.ruler_cb = ttk.Combobox(rk, textvariable=self.ruler_var, values=[t for _, t in FE.RULER_KINDS],
+                                     state="readonly", width=6)
+        self.ruler_cb.pack(side="left", padx=(4, 0))
+        self.ruler_cb.bind("<<ComboboxSelected>>", lambda e: self._ruler_kind_picked())
+        tm.add(rk)
+        tm.add(ttk.Button(tm, text="⌧ 清尺規", style=f"{KEY}.Small.TButton", command=lambda: FX.clear_rulers(self)),
+               compact="⌧")
+        # ---- 匯出（完整的設定在左邊第 5 步）
+        tx = rb.page("export")
+        tx.add(ttk.Button(tx, text="⌕ 設計規則檢查", style=f"{KEY}.Small.TButton", command=self.run_drc), compact="⌕")
+        tx.add(ttk.Button(tx, text="⇑ 到第 5 步匯出", style=f"{KEY}.Small.TButton", command=self._goto_export),
+               compact="⇑")
+        tx.add(ttk.Button(tx, text="◈ 用 KLayout 看", style=f"{KEY}.Small.TButton", command=self.open_klayout),
+               compact="◈")
+        # v0.43：每層規則、匯出圖、比較兩版、腳本、從別的設計匯入
+        tx.add(ttk.Button(tx, text="⌕ 規則…", style=f"{KEY}.Small.TButton", command=lambda: FM.RulesDialog(self)),
+               compact="⌕")
+        tx.add(ttk.Button(tx, text="⇩ 匯出圖（PDF / SVG）…", style=f"{KEY}.Small.TButton", command=self.export_figure),
+               compact="⇩")
+        tx.add(ttk.Button(tx, text="⇄ 比較…", style=f"{KEY}.Small.TButton", command=lambda: FM.compare_dialog(self)),
+               compact="⇄")
+        tx.add(ttk.Button(tx, text="⌨ 腳本…", style=f"{KEY}.Small.TButton", command=lambda: FM.open_script(self)),
+               compact="⌨")
+        b_id = ttk.Button(tx, text="⇱ 從別的設計匯入…", style=f"{KEY}.Small.TButton", command=self.import_other_design)
+        FH.attach(b_id, "flake_design")
+        tx.add(b_id, compact="⇱")
+        from .flake_ribbon import Pins                     # 自己放到最前面的按鈕（右鍵分頁裡的按鈕）
+        self.pins = Pins(rb, self.st, save=self.app.save_state_soon)
+        FM.install(self)                                  # v0.43：複製帶區塊定義、選取過濾
         self.canvas = LayoutCanvas(p, on_click=self._click, on_drag=self._drag, on_release=self._release,
                                    on_motion=self._motion, on_double=self._double, on_right=self._right_click)
         self.canvas.layers_fn = self.draw_layers
+        self.canvas.dyn_fn = self.draw_dynamic             # v0.44：拖曳中只重畫會動的
         self.canvas.overlay_fn = self.draw_overlay
         st = tk.Frame(p, bg=T.SUBTLE, padx=8, pady=3)
         st.pack(side="bottom", fill="x")                 # v0.38：先排下面的提示列（工具列變多、視窗矮時縮的是畫布，不是提示）
@@ -759,14 +919,7 @@ class FlakePage:
         cv.bind("<Alt-Left>", lambda e: (self.view_back(), "break")[1])        # v0.38：視角上一個 / 下一個
         cv.bind("<Alt-Right>", lambda e: (self.view_forward(), "break")[1])
         # v0.39：快捷鍵（照 KLayout；單一字母只在畫布有焦點時有效）
-        keys = {"b": lambda: self.start_mode("rect"), "p": lambda: self.start_mode("poly", "free"),
-                "a": lambda: self.start_mode("path"), "t": lambda: FX.open_text_dialog(self),
-                "r": lambda: self.start_mode("measure"), "l": lambda: self.start_mode("partial"),
-                "m": lambda: self.gs.start_move_to(), "o": lambda: self.gs.start_rotate(),
-                "g": lambda: FE.toggle_grid(self)}
-        for k, fn in keys.items():
-            for kk in (k, k.upper()):
-                cv.bind(f"<KeyPress-{kk}>", lambda e, fn=fn: self._key_cmd(e, fn))
+        self.rebind_keys()                              # v0.43：快捷鍵可以自己改（⌘ 改快捷鍵…）
         cv.bind("<F2>", lambda e: (self.zoom_all(), "break")[1])
         cv.bind("<Shift-F2>", lambda e: (FE.zoom_selection(self), "break")[1])
         cv.bind("<question>", lambda e: (FE.open_shortcuts(self), "break")[1])
@@ -779,20 +932,95 @@ class FlakePage:
             cv.bind(f"<Shift-{k}>", lambda e, dx=dx, dy=dy: self.nudge(dx, dy, 0.1))
         self._update_mode_label()
 
+    def _ribbon_changed(self, key):
+        self.st["ribbon_tab"] = key
+        try:
+            self.app.save_state_soon()
+        except Exception:
+            pass
+
+    def _goto_export(self):
+        """工具列「匯出」→ 打開左邊的步驟欄、切到第 5 步（檔名、要輸出的、設計規則都在那裡）。"""
+        if hasattr(self, "left_shown") and not self.left_shown():
+            self.toggle_left()
+        self.show_step(4)
+        self.app.status("第 5 步：選存到哪裡、檔名，按「⇑ 匯出」（會先自動檢查設計規則）", "info")
+
     # ---------------------------------------------------------------- 右：圖層、屬性
+    def _fit_right_soon(self):
+        if self._fit_right_job is None:
+            try:
+                self._fit_right_job = self.frame.after_idle(self._fit_right)
+            except tk.TclError:
+                self._fit_right_job = None
+
+    def _fit_right(self):
+        """右欄放不下時，清單（問題 → 照片 → 圖層）一列一列減少；空間夠了再加回來。"""
+        from .widgets import fixed_height
+        self._fit_right_job = None
+        p = self._right_col
+        try:
+            if not p.winfo_ismapped():
+                return
+            H = p.winfo_height()
+            if H <= 1:
+                return
+            rowh = T.px(26)
+            spare = H - fixed_height(p, T.px(60))           # 屬性欄（可以捲）至少留 60
+            changed = False
+            if spare < 0:                                    # 不夠：從前面的清單開始減
+                need = -spare
+                for tv, full, mn in self._tree_rows:
+                    cur = int(tv.cget("height"))
+                    while need > 0 and cur > mn:
+                        cur -= 1
+                        need -= rowh
+                        changed = True
+                    tv.configure(height=cur)
+                    if need <= 0:
+                        break
+            elif spare > rowh + T.px(8):                     # 夠：從後面的清單開始加回去（留一點餘量，不會一直跳）
+                room = spare - T.px(8)
+                for tv, full, mn in reversed(self._tree_rows):
+                    cur = int(tv.cget("height"))
+                    while room >= rowh and cur < full:
+                        cur += 1
+                        room -= rowh
+                        changed = True
+                    tv.configure(height=cur)
+            if changed:
+                self._fit_right_soon()                      # 再看一次（列高可能和估的不一樣）
+        except tk.TclError:
+            pass
+
     def _build_right(self, p):
         a = self.a
         row, _ = section_title(p, "選取的物件", "▣", a["main"])
         row.pack(fill="x")
         self.prop_host = ScrollFrame(p, bg=T.CARD)
         self.prop_host.pack(fill="both", expand=True, pady=(4, 6))
+        # v0.43：即時檢查的問題清單（有問題才出現；點一下跳到那裡）
+        self.live_box = tk.Frame(p, bg=T.CARD)
+        self.live_lab = tk.Label(self.live_box, text="", bg=T.CARD, fg=T.ERROR, font=T.font(9, "bold"), anchor="w")
+        self.live_lab.pack(fill="x")
+        self.live_tree = ttk.Treeview(self.live_box, columns=("lv", "msg"), show="headings", height=4,
+                                      style=f"{KEY}.Treeview", selectmode="browse")
+        self.live_tree.heading("lv", text="")
+        self.live_tree.heading("msg", text="問題（點一下跳過去）")
+        self.live_tree.column("lv", width=T.px(24), stretch=False, anchor="center")
+        self.live_tree.column("msg", width=T.px(200), stretch=True, anchor="w")
+        self.live_tree.pack(fill="x")
+        self.live_tree.bind("<<TreeviewSelect>>", lambda e: FM.goto_issue_sel(self))
         row2, _ = section_title(p, "圖層", "▤", a["main"])
         row2.pack(fill="x")
         lf = tk.Frame(p, bg=T.CARD)
         lf.pack(fill="x")
-        self.layer_tree = ttk.Treeview(lf, columns=("vis", "ly", "name", "n"), show="headings", height=6,
+        # v0.41：第一欄是色塊（顏色 + 花紋 + 線型）；有群組的收在群組底下
+        self.layer_tree = ttk.Treeview(lf, columns=("vis", "ly", "name", "n"), show="tree headings", height=6,
                                        style=f"{KEY}.Treeview", selectmode="extended")
-        for c, t, w in (("vis", "顯示", 40), ("ly", "編號", 50), ("name", "名稱", 90), ("n", "數量", 44)):
+        self.layer_tree.heading("#0", text="")
+        self.layer_tree.column("#0", width=T.px(40), minwidth=T.px(34), stretch=False, anchor="w")
+        for c, t, w in (("vis", "顯示", 34), ("ly", "編號", 46), ("name", "名稱", 90), ("n", "數量", 38)):
             self.layer_tree.heading(c, text=t)
             self.layer_tree.column(c, width=T.px(w), anchor="center" if c == "vis" else "w", stretch=c == "name")
         self.layer_tree.pack(fill="x")
@@ -800,6 +1028,8 @@ class FlakePage:
         # v0.37（像 KLayout）：點「顯示」那一欄 = 這一層顯示 / 隱藏；雙擊一層 = 之後畫的都放這一層（✎）
         self.layer_tree.bind("<ButtonPress-1>", self._layer_tree_press)
         self.layer_tree.bind("<Double-1>", self._layer_tree_double)
+        from . import flake_layer_panel as FLP               # v0.41：右鍵（只顯示這一層、顏色、線型…）、拖曳排順序
+        FLP.install(self)
         lb = ttk.Button(p, text="▤ 編輯圖層表…", style=f"{KEY}.Small.TButton", command=self.open_layers)
         lb.pack(anchor="w", pady=(4, 0))
         self._layer_btn = lb
@@ -810,7 +1040,7 @@ class FlakePage:
         self.layer_filter_lab = fit_label(tk.Label(self.layer_filter_row, text="", bg=T.CARD, fg=self.a["text"],
                                                    font=T.font(8), anchor="w", justify="left"), 4)
         self.layer_filter_lab.pack(side="left", fill="x", expand=True)
-        # v0.25：照片圖層（依倍率排；👁 點一下顯示 / 隱藏、雙擊 = 選這張）
+        # v0.25：照片圖層（依倍率排；◉ 點一下顯示 / 隱藏、雙擊 = 選這張）
         row3, _ = section_title(p, "照片（高倍率在上）", "▦", a["main"])
         row3.pack(fill="x")
         pf = tk.Frame(p, bg=T.CARD)
@@ -822,11 +1052,19 @@ class FlakePage:
             self.photo_tree.column(c, width=T.px(w), anchor="w" if c == "name" else "center", stretch=c == "name")
         self.photo_tree.pack(fill="x")
         self.photo_tree.bind("<ButtonRelease-1>", self._photo_tree_click)
+        from .widgets import EmptyHint                     # v0.40：空的時候給一句引導
+        self._photo_hint = EmptyHint(self.photo_tree, "還沒有照片", "＋ 開啟照片", self.add_photo_dialog,
+                                     style=f"{KEY}.Link.TButton")
         self.photo_tree.bind("<Double-1>", self._photo_tree_double)
         # 圖層表、按鈕先排在最下面：視窗矮的時候縮的是上面可以捲動的屬性欄，按鈕不會被擠掉
         for w in (lb, lf, row2, pf, row3):
             w.pack_configure(side="bottom", before=self.prop_host)
         self._layer_filter_changed()
+        # v0.44：右欄太矮（視窗小、字大）：圖層、照片、問題清單少顯示幾列（可以捲），標題和按鈕不會被切一半
+        self._right_col = p
+        self._tree_rows = [(self.live_tree, 4, 2), (self.photo_tree, 4, 2), (self.layer_tree, 6, 3)]
+        self._fit_right_job = None
+        p.bind("<Configure>", lambda e: self._fit_right_soon(), add="+")
         self.fill_props()
 
     # ================================================================== 步驟
@@ -907,6 +1145,10 @@ class FlakePage:
         if tpl_path and os.path.isfile(tpl_path):
             self.load_template(tpl_path, quiet=True)
         self.refresh_all()
+        from . import flake_layer_panel as FLP             # v0.41：新設計自動套用的圖層樣式預設
+        nm = FLP.new_design_preset(self.app)
+        if nm:
+            FLP.apply_preset(self, nm)
 
     def open_design_dialog(self):
         if self.dirty and not messagebox.askyesno("開啟設計檔", "目前的設計還沒存檔，要放棄嗎？", parent=self.app.root):
@@ -935,7 +1177,7 @@ class FlakePage:
             recent.add(self.app, "Flake", path)
 
     def open_recent(self, path):
-        """🕘 最近：打開最近開過的設計檔（目前的設計沒存檔時先問）。"""
+        """◷ 最近：打開最近開過的設計檔（目前的設計沒存檔時先問）。"""
         if self.dirty and not messagebox.askyesno("開啟設計檔", "目前的設計還沒存檔，要放棄嗎？", parent=self.app.root):
             return False
         try:
@@ -1002,15 +1244,17 @@ class FlakePage:
     def changed(self, redraw=True):
         self.dirty = True
         self._rev = getattr(self, "_rev", 0) + 1         # v0.39：吸附用的形狀快取跟著重算
+        FM.live_check_soon(self)                         # v0.43：即時檢查（勾了才跑；背景做）
         av = getattr(self, "av", None)
         if av is not None:
             av.invalidate()                       # flake 改了：分級重新算（畫的時候才算）
-        self._map_provider()
-        self._update_name()
-        self._paint_steps()
+        if not self._dragging_now():              # v0.44：拖曳中只重畫（放開時 release 會再呼叫一次，這些再更新）
+            self._map_provider()
+            self._update_name()
+            self._paint_steps()
         self._autosave_soon()
         if redraw:
-            self.canvas.redraw_soon()
+            self.canvas.redraw_soon(light=self._dragset is not None and self._dragging_now(any_drag=True))
         # 框選的一組改了：右邊的摘要（範圍、總面積）晚一點再更新。v0.40：拖曳中不更新（每動一下就重建右邊整欄會卡），
         # 連按方向鍵也只在停下來 0.15 秒後更新一次；放開滑鼠時 release 會更新
         job = getattr(self, "_props_job", None)
@@ -1023,10 +1267,124 @@ class FlakePage:
         if self.sel is None and self.drag is None and not self._dragging_now():
             self._props_job = self.app.root.after(150, self._refresh_summary)
 
-    def _dragging_now(self):
+    def _dragging_now(self, any_drag=False):
         gs = getattr(self, "gs", None)
         pe = getattr(self, "pe", None)
+        if any_drag and getattr(self, "drag", None) is not None:
+            return True
         return bool((gs is not None and gs.drag is not None) or (pe is not None and pe.drag is not None))
+
+    # ---------------------------------------------------------------- v0.44 拖曳時只重畫會動的
+    _dragset = None
+
+    def begin_fast_drag(self, items, arrays=()):
+        """開始拖：記下哪些會動（自己畫的、flake、contact、文字、區塊）。之後每一格只重畫這些（不會動的畫一次就好）。
+        有範本形狀、照片、引線這種不好分開的 → 不用（照舊整個重畫）。"""
+        ds = {"free": set(), "flake": set(), "array": set(arrays), "xy": set()}
+        for k, oid in items:
+            if k in ("free", "flake", "array"):
+                ds[k].add(oid)
+            elif k in ("text", "inst"):
+                ds["xy"].add(oid)
+            else:
+                self._dragset = None
+                return False
+        self._dragset = ds
+        self.canvas.redraw_soon()                          # 下一格先整個重畫一次（不會動的那一層拿掉會動的）
+        return True
+
+    def end_fast_drag(self):
+        if self._dragset is not None:
+            self._dragset = None
+            self.canvas.redraw_soon()
+
+    def _moving(self, s):
+        """這個形狀（electrode_shapes 的一個）是不是拖曳中會動的。"""
+        ds = self._dragset
+        if ds is None:
+            return False
+        m = s.meta or {}
+        if s.tag == "free":
+            return m.get("id") in ds["free"]
+        if s.tag == "electrode":
+            return m.get("array") in ds["array"]
+        if s.tag in ("text", "inst"):
+            return m.get("id") in ds["xy"]
+        return False
+
+    TPL_IMAGE_MIN = 250
+
+    def _draw_tpl_batch(self, cv, batch, photos_on, hid):
+        """v0.45：範本形狀很多（上千個 marker / pad）時合成一張圖畫（Tk 一個一個畫幾千個很慢）；
+        視角、範本、圖層樣式都沒變（拖形狀、選東西）就直接用上一次那張。少的時候照舊一個一個畫。"""
+        if len(batch) < self.TPL_IMAGE_MIN:
+            for pts, sty in batch:
+                cv.poly(pts, fill="" if photos_on else sty[0], outline=sty[1], width=sty[2])
+            return False
+        w, h = cv.size()
+        key = (round(cv.s, 12), round(cv.ox, 3), round(cv.oy, 3), w, h, getattr(self, "_rev", 0), id(self.tpl),
+               id(self.d), tuple(sorted(hid)), photos_on, len(batch), getattr(cv, "_dark", False),
+               tuple(sorted({sty for _, sty in batch}, key=repr)))
+        got = getattr(self, "_tpl_img", None)
+        if got is None or got[0] != key:
+            from PIL import Image, ImageDraw, ImageTk
+            img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+            dr = ImageDraw.Draw(img)
+            rgb = {}
+
+            def col(c):
+                if not c:
+                    return None
+                v = rgb.get(c)
+                if v is None:
+                    v = rgb[c] = FST._rgb(c) + (255,)
+                return v
+            for pts, sty in batch:
+                a = np.asarray(pts, float)
+                if len(a) < 2:
+                    continue
+                xy = np.column_stack((a[:, 0] * cv.s + cv.ox, cv.oy - a[:, 1] * cv.s)).ravel().tolist()
+                fc = None if photos_on else col(cv._paper(sty[0]))       # 深色模式：和 cv.poly 一樣換色
+                oc = col(cv._ink(sty[1]))
+                if len(a) >= 3:
+                    dr.polygon(xy, fill=fc, outline=oc)
+                    if sty[2] and int(sty[2]) > 1 and oc:
+                        dr.line(xy + xy[:2], fill=oc, width=int(sty[2]))
+                else:
+                    dr.line(xy, fill=oc, width=max(1, int(sty[2] or 1)))
+            got = self._tpl_img = (key, ImageTk.PhotoImage(img))
+        cv._tk_imgs.append(got[1])
+        cv.cv.create_image(0, 0, image=got[1], anchor="nw", tags=("tplimg",))
+        return True
+
+    def draw_dynamic(self, cv):
+        """拖曳中會動的形狀（每一格重畫；填色用淡色，不用半透明的圖）。"""
+        ds = self._dragset
+        if ds is None:
+            return
+        d = self.d
+        fill = self.show["fill"] and not cv.photos
+        if self.show["flake"]:
+            for f in d["flakes"]:
+                if f["id"] in ds["flake"]:
+                    e = self.layers.find(f["layer"][0], f["layer"][1]) or {}
+                    col = e.get("color", "#1D9E75")
+                    cv.poly(f["pts"], fill=lighten(col, 0.55) if fill else "", outline=col, width=2)
+        if self.show["electrode"] and (ds["free"] or ds["array"] or ds["xy"]):
+            sub = dict(d)
+            sub["arrays"] = [a for a in d["arrays"] if a["id"] in ds["array"]]
+            sub["free"] = [g for g in d.get("free", []) if g["id"] in ds["free"]]
+            sub["texts"] = [t for t in d.get("texts", []) if t["id"] in ds["xy"]]
+            sub["insts"] = [i for i in d.get("insts", []) if i["id"] in ds["xy"]]
+            sty = {}
+            for s_ in P.electrode_shapes(sub, self.tips):
+                k = (s_.layer, s_.datatype)
+                st = sty.get(k)
+                if st is None:
+                    e = self.layers.find(*k) or {}
+                    col = e.get("color", "#3b82f6")
+                    st = sty[k] = (lighten(col, 0.5) if self.show["fill"] else "", T.mix_color("#000000", col, 0.55))
+                cv.poly(s_.pts, fill=st[0], outline=st[1], width=1)
 
     def _refresh_summary(self):
         self._props_job = None
@@ -1080,12 +1438,16 @@ class FlakePage:
 
     # ================================================================== 復原
     UNDO_KEYS = ("flakes", "arrays", "leads", "free", "photos", "template", "wafer", "taper", "landing", "raman_maps",
-                 "texts", "cells", "insts", "rulers")          # v0.38：文字、區塊、尺規也可以復原
+                 "texts", "cells", "insts", "rulers", "vars")  # v0.38：文字、區塊、尺規也可以復原；v0.42 變數
 
     def snapshot(self, label=None):
-        """記一步復原；v0.39：每一步有名字和時間（🕘 步驟清單用），沒給名字就看是誰叫的。"""
+        """記一步復原；v0.39：每一步有名字和時間（◷ 步驟清單用），沒給名字就看是誰叫的。"""
         keys = self.UNDO_KEYS
-        snap = copy.deepcopy({k: self.d[k] for k in keys if k in self.d})
+        part = {k: self.d[k] for k in keys if k in self.d}
+        try:                                               # v0.45：pickle 來回比 deepcopy 快好幾倍（大設計複製成陣列要 77 ms）
+            snap = pickle.loads(pickle.dumps(part, protocol=pickle.HIGHEST_PROTOCOL))
+        except Exception:                                  # noqa: BLE001
+            snap = copy.deepcopy(part)
         if label is None:
             try:
                 label = FE.label_for(sys._getframe(1).f_code.co_name)
@@ -1114,7 +1476,7 @@ class FlakePage:
         cur["__label__"], cur["__time__"] = top.get("__label__", "編輯"), top.get("__time__")
         self.redo_stack.append(cur)
         self._restore_snap(self.undo_stack.pop())
-        self.app.status(f"已復原「{top.get('__label__', '編輯')}」（🕘 步驟 可以一次往回好幾步）")
+        self.app.status(f"已復原「{top.get('__label__', '編輯')}」（◷ 步驟 可以一次往回好幾步）")
 
     def redo(self):
         if not self.redo_stack:
@@ -1444,6 +1806,9 @@ class FlakePage:
             tv.insert("", "end", iid=str(i), values=("✓" if ph.get("visible", True) else "—", ph["name"], txt))
         if self.d and self.d.get("photos") and tv.exists(str(self.photo_i)):
             tv.selection_set(str(self.photo_i))
+        hint = getattr(self, "_photo_hint", None)
+        if hint is not None:
+            hint.refresh()
 
     def _photo_tree_click(self, e):
         tv = self.photo_tree
@@ -1605,6 +1970,7 @@ class FlakePage:
             elif f != 1.0:                         # 縮小版：先放大回原尺寸的 pixel，再用原本的對位
                 aff = Affine([[f, 0.0, 0.0], [0.0, f, 0.0]]).then(aff)
             rec = {"img": img, "aff": aff, "scale": f, "visible": ph.get("visible", True), "alpha": float(ph.get("alpha", 1.0)),
+                   "bright": float(ph.get("bright", 1.0)), "contrast": float(ph.get("contrast", 1.0)),   # v0.43
                    "id": ph["id"], "aligned": ph.get("affine") is not None}
             # 目前這張畫在最上面
             if i == self.photo_i:
@@ -1642,6 +2008,18 @@ class FlakePage:
             if r.get("id") == ph["id"]:
                 r["alpha"] = ph["alpha"]
         self.canvas.redraw_soon(30)
+
+    def _set_bc(self, bright=None, contrast=None):
+        """v0.43：目前這張照片的亮度 / 對比（存在設計檔，只影響畫面）。"""
+        ph = self.photo()
+        if ph is None:
+            return
+        ph["bright"] = round(float(self.bright_var.get() if bright is None else bright), 2)
+        ph["contrast"] = round(float(self.contrast_var.get() if contrast is None else contrast), 2)
+        for r in self.canvas.photos:
+            if r.get("id") == ph["id"]:
+                r["bright"], r["contrast"] = ph["bright"], ph["contrast"]
+        self.canvas.redraw_soon(60)
 
     def photo_px(self, x, y):
         """設計圖座標 → 目前這張照片的 pixel。"""
@@ -1755,9 +2133,11 @@ class FlakePage:
         if target == "free":
             ly = self.new_layer() or self._electrode_layer()
             self.d["free"].append({"id": E.new_id("e"), "layer": ly, "pts": geom.snap(pts).tolist(), "kind": "poly"})
-            self.sel = ("free", self.d["free"][-1]["id"])
+            g0 = self.d["free"][-1]
+            self.sel = ("free", g0["id"])
+            objs = [("free", g0["id"])] + [("free", c["id"]) for c in FD.sym_copies(self, g0)]   # v0.42：對稱畫
             if self.new_layer() is None:          # v0.37：沒有先選圖層 → 加好再問要放哪一層
-                self.app.root.after_idle(lambda gid=self.sel[1]: self.ask_layer([("free", gid)], "多邊形"))
+                self.app.root.after_idle(lambda o=objs: self.ask_layer(o, "多邊形"))
         else:
             f = self.add_flake(pts)
             if f:
@@ -1790,7 +2170,7 @@ class FlakePage:
             self._fill_flakes()
             self.fill_props()
             self.changed()
-            self.app.status(f"🪄 {f['name']}：{abs(geom.area(f['pts'])):.1f} µm²（不滿意可以 Ctrl+Z、調容許度再點）", "ok")
+            self.app.status(f"✧ {f['name']}：{abs(geom.area(f['pts'])):.1f} µm²（不滿意可以 Ctrl+Z、調容許度再點）", "ok")
         return f
 
     def auto_others(self):
@@ -1891,6 +2271,9 @@ class FlakePage:
                                                       f"{abs(geom.area(f['pts'])):.1f}"))
         if self.sel and self.sel[0] == "flake" and t.exists(self.sel[1]):
             t.selection_set(self.sel[1])
+        hint = getattr(self, "_flake_hint", None)
+        if hint is not None:
+            hint.refresh()
         self._fill_layer_tree()
         self.av.refresh()
 
@@ -1948,27 +2331,23 @@ class FlakePage:
         self.app.state["flake_layers"] = self.layers.to_list()
         self.app.save_state_soon()
 
-    def _fill_layer_tree(self):
-        t = self.layer_tree
-        keep = set(t.selection())
-        t.delete(*t.get_children())
+    def _fill_layer_tree(self, force=False):
+        from . import flake_layer_panel as FLP
+        # v0.44：選一個形狀時每次都把整個設計數一次、圖層表整個重填（Windows 選一下要 46 ms）→ 沒變就不重填
+        try:
+            key = (getattr(self, "_rev", 0), id(self.d), id(self.layers), repr(self.layers.entries),
+                   tuple(sorted(self.hidden_layers())), tuple(self.new_layer() or ()), T.DARK,
+                   len(self.layer_tree.get_children()), id(self.tpl), len(self.tips or ()))
+        except Exception:                                  # noqa: BLE001
+            key = None
+        if not force and key is not None and key == getattr(self, "_lt_key", None):
+            return
+        self._lt_key = key
         counts = {}
         for s in self._all_shapes():
             k = (s.layer, s.datatype)
             counts[k] = counts.get(k, 0) + 1
-        hid = self.hidden_layers()
-        draw = self.new_layer()
-        for e in self.layers.entries:
-            k = (int(e["layer"]), int(e["datatype"]))
-            iid = f"{k[0]}/{k[1]}"
-            nm = e.get("name", "") or ROLES.get(e.get("role"), "")
-            if draw and list(k) == draw[:2]:
-                nm = "✎ " + nm
-            t.insert("", "end", iid=iid, values=("—" if k in hid else "✓", iid, nm, counts.get(k, 0)), tags=(iid,))
-            t.tag_configure(iid, foreground=e.get("color", T.TEXT))
-        keep = [i for i in keep if t.exists(i)]
-        if keep and set(t.selection()) != set(keep):
-            t.selection_set(keep)
+        FLP.fill(self, counts, self.hidden_layers(), self.new_layer())
         self._fill_new_layer_cb()
 
     # ---- v0.37：每一層顯示 / 隱藏、雙擊 = 畫在這一層、格點
@@ -2008,7 +2387,11 @@ class FlakePage:
         self._lt_prev = tuple(t.selection())
         row = t.identify_row(e.y)
         if row and t.identify_column(e.x) == "#1":
-            self.toggle_layer(row)
+            from . import flake_layer_panel as FLP
+            if FLP.is_group(row):
+                FLP.toggle_group(self, row)                # v0.41：群組的「顯示」= 整組
+            else:
+                self.toggle_layer(row)
             return "break"                                 # 點眼睛那一欄不要改到框選的圖層
         return None
 
@@ -2016,6 +2399,9 @@ class FlakePage:
         t = self.layer_tree
         row = t.identify_row(e.y)
         if not row or t.identify_column(e.x) == "#1":
+            return "break"
+        if row.startswith("g:"):                           # 群組：雙擊 = 展開 / 收起
+            t.item(row, open=not t.item(row, "open"))
             return "break"
         a, b = (int(v) for v in row.split("/"))
         self.set_new_layer([a, b])
@@ -2054,6 +2440,8 @@ class FlakePage:
         self.app.status(f"格點 {g:g} µm：畫的點、拖曳的距離都對齊格點" if g else "格點關掉", "info")
 
     def grid_xy(self, x, y):
+        if (self.st.get("grid_kind") or "square") == "polar" and self.grid():   # v0.43：極座標格點
+            return FM.polar_snap(self, x, y)
         return FS.snap_grid(x, y, self.grid())
 
     def _draw_grid(self, cv, vb):
@@ -2252,7 +2640,17 @@ class FlakePage:
         self.changed()
         self.fill_props()
 
-    def add_shape(self, pts, kind="poly", layer=None, ask=True, what="形狀", extra=None):
+    def _new_id(self, prefix="e"):
+        return E.new_id(prefix)
+
+    def selected_free_ids(self):
+        """選著的自己畫的形狀（單選 + 框選）。"""
+        ids = [oid for k, oid in self.gs.items if k == "free"]
+        if self.sel and self.sel[0] == "free" and self.sel[1] not in ids:
+            ids.append(self.sel[1])
+        return ids
+
+    def add_shape(self, pts, kind="poly", layer=None, ask=True, what="形狀", extra=None, sym=False):
         """加一個自己畫的形狀（矩形 / 多邊形 / 路徑，存在 free）：放在 layer → 工具列「新增到」→ 都沒有就先放電極層、加好再問。"""
         ly = layer or self.new_layer()
         self.snapshot()
@@ -2260,12 +2658,15 @@ class FlakePage:
              "kind": kind}
         g.update(extra or {})
         self.d["free"].append(g)
+        copies = FD.sym_copies(self, g) if sym else []      # v0.42：對稱畫（另一邊同步一份）
         self.sel, self.multi = ("free", g["id"]), []
         self.gs.items = []
         self.fill_props()
         self.changed()
+        if copies:
+            self.app.status(f"{what}和對稱的 {len(copies)} 份一起加好了（Ctrl+Z 一起復原）", "ok")
         if ly is None and ask:
-            self.ask_layer([("free", g["id"])], what)
+            self.ask_layer([("free", g["id"])] + [("free", c["id"]) for c in copies], what)
         return g
 
     def open_shape_dialog(self):
@@ -2551,7 +2952,7 @@ class FlakePage:
         return run_drc(self, for_export, on_answer)
 
     def export_checked(self, folder=None):
-        """📤 匯出：先做設計規則檢查，有問題先問要不要繼續。"""
+        """⇑ 匯出：先做設計規則檢查，有問題先問要不要繼續。"""
         def go(ok):
             if ok:
                 self.export_design(folder)
@@ -2572,8 +2973,14 @@ class FlakePage:
             d["flakes"] = [f for f in d["flakes"] if f.get("role") != "other"]
         try:
             d["layers"] = self.layers.to_list()
+            dbu = {"0.1 nm": 0.0001, "1 nm": 0.001, "10 nm": 0.01}.get(self.dbu_var.get(), 0.001) \
+                if hasattr(self, "dbu_var") else 0.001
+            self.st["dbu_label"] = self.dbu_var.get() if hasattr(self, "dbu_var") else "1 nm"
+            opts = {"keep_cells": bool(self.opt_vars["keep_cells"].get()) if "keep_cells" in self.opt_vars else False,
+                    "rulers": (63, 0) if "rulers" in self.opt_vars and self.opt_vars["rulers"].get() else None,
+                    "dbu": dbu, "layer_map": self.st.get("layer_map") or {}}                 # v0.43
             res = P.export(d, folder, base, self.tpl, per_layer=self.opt_vars["per_layer"].get(),
-                           csv_out=self.opt_vars["csv"].get(), layers=self.layers)
+                           csv_out=self.opt_vars["csv"].get(), layers=self.layers, opts=opts)
         except Exception as e:
             messagebox.showerror("匯出", f"匯出失敗：{e}", parent=self.app.root)
             return None
@@ -2636,6 +3043,9 @@ class FlakePage:
                 return
         self.mode = mode
         self.mode_arg = arg
+        rb = getattr(self, "ribbon", None)                 # v0.41：開始畫 / 量（快捷鍵也是）→ 工具列切到那一頁
+        if rb is not None and (mode != "poly" or arg == "free"):
+            rb.show_for_mode(mode)
         self.poly_pts = []
         self.measure = []
         self.pe.reset()                           # v0.39
@@ -2662,6 +3072,9 @@ class FlakePage:
 
     def _escape(self):
         """Esc：在做的事取消；選取時取消框選的一組。"""
+        if getattr(self, "_compare", None) and self.mode == "select":   # v0.43：清掉比較的結果
+            self._compare = None
+            self.canvas.redraw_soon()
         if self.mode == "select" and (self.gs.items or self.gs.box is not None):
             self.gs.clear()
             self.fill_props()
@@ -2719,6 +3132,7 @@ class FlakePage:
             "select": "選取：點物件 / 範本形狀 / 照片選它，拖曳移動；空白處拖框 = 框選（左→右整個在框裡、右→左碰到就選，"
                       "Shift 加選）；右鍵 = 移到座標；Delete 刪除",
             "rect": "矩形：在畫布上拖一個框（或點兩個角）；Shift = 正方形；會吸附到頂點；畫完可以接著畫，Esc 結束",
+            "section": "剖面：點兩點拉一條線，看那一段每一層的疊法（flake 用 AFM 量的厚度，其他照圖層表）；Esc 取消",
             "path": "路徑（有寬度的線）：點每個轉折點，Shift = 水平 / 垂直 / 45°，雙擊或 Enter 結束、Backspace 刪最後一點、Esc 取消",
             "movebase": "移到座標：點基準點（左鍵；會吸附到頂點 / 中心）、右鍵 = 用選取的中心；Esc 取消",
             "movetarget": "移到座標：在小視窗打目標座標，或在畫布上點目標（會吸附）；Esc 取消",
@@ -2771,6 +3185,15 @@ class FlakePage:
             return
         if m == "rect":                           # v0.37 畫矩形
             self.rect.press(e, x, y)
+            return
+        if m == "section":                        # v0.43 剖面：點兩點
+            self._sec_pts = (getattr(self, "_sec_pts", None) or []) + [(x, y)]
+            if len(self._sec_pts) >= 2:
+                p1, p2 = self._sec_pts[:2]
+                self._sec_pts = []
+                self.cancel_mode()
+                FM.show_section(self, p1, p2)
+            self.canvas.redraw_soon()
             return
         if m == "path":                           # v0.37 路徑
             self.path_pts.append(self._draw_pt(e, x, y, self.path_pts))
@@ -2914,7 +3337,7 @@ class FlakePage:
             return
         if self.mode == "boxfind" and self._box:
             self._box[1] = (x, y)
-            self.canvas.redraw_soon(20)
+            self.canvas.redraw_soon(20, light=True)
             return
         if self.mk.drag is not None:
             self.mk.drag_to(x, y)
@@ -2928,6 +3351,10 @@ class FlakePage:
         dx, dy = x - dr["x0"], y - dr["y0"]
         if not dr["moved"] and math.hypot(dx, dy) * self.canvas.s < 3:
             return
+        if not dr["moved"] and dr["kind"] == "move" and dr["obj"][0] in ("free", "flake", "array", "text", "inst"):
+            arrs = [t[0] for t in (dr["orig"] or {}).get("arrays", [])] if dr["obj"][0] == "array" and \
+                isinstance(dr["orig"], dict) else ()
+            self.begin_fast_drag([dr["obj"]], arrays=arrs)
         dr["moved"] = True
         if self.grid():                           # v0.37：格點：拖的距離 / 拖到的點對齊格點
             dx, dy = self.grid_xy(dx, dy)
@@ -2942,6 +3369,17 @@ class FlakePage:
             self._fill_array_fields()
 
     def _release(self, e, x, y):
+        r = self._release_raw(e, x, y)
+        if self.mode == "select" and self.sel and self.sel[0] == "free" and not self.gs.items:   # v0.43：群組 = 整組選
+            mem = FM.group_members(self, self.sel[1])
+            if len(mem) > 1:
+                self.sel, self.multi = None, []
+                self.gs.items = [("free", m) for m in mem]
+                self.fill_props()
+                self.canvas.redraw_soon()
+        return r
+
+    def _release_raw(self, e, x, y):
         if self.mode == "partial":
             self.pe.release(e, x, y)
             return
@@ -2970,6 +3408,7 @@ class FlakePage:
             return
         dr = self.drag
         self.drag = None
+        self.end_fast_drag()                      # v0.44：放開 = 整個重畫一次
         if dr is None:
             return
         if not dr["moved"] and self.undo_stack:
@@ -3067,26 +3506,30 @@ class FlakePage:
         if self.mode == "measure" and FE.ruler_kind(self) == "gap":
             g = FE.gap_at(self, x, y)
             self._gap_preview = g
-            self.canvas.redraw_soon(20)
+            self.canvas.redraw_soon(20, light=True)
             return
         if self.mode == "cut" and self.measure:
             self._rubber = self._draw_pt(e, x, y, self.measure)
-            self.canvas.redraw_soon(20)
+            self.canvas.redraw_soon(20, light=True)
             return
         if self.mode == "rect":
             self.rect.motion(e, x, y)
             return
         if self.mode == "path" and self.path_pts:
             self._rubber = self._draw_pt(e, x, y, self.path_pts)
-            self.canvas.redraw_soon(20)
+            self.canvas.redraw_soon(20, light=True)
+            return
+        if self.mode == "section" and getattr(self, "_sec_pts", None):
+            self._rubber = (x, y)
+            self.canvas.redraw_soon(20, light=True)
             return
         if self.mode in ("poly", "measure", "scalebar") and (self.poly_pts or self.measure):
             self._rubber = (self._draw_pt(e, x, y, self.measure) if self.mode == "measure" else
                             self._draw_pt(e, x, y, self.poly_pts) if self.mode_arg == "free" else (x, y))
-            self.canvas.redraw_soon(20)
+            self.canvas.redraw_soon(20, light=True)
         if self.mode == "placeinst":              # v0.38：放區塊的預覽跟著游標
             self._inst_ghost = FX.inst_ghost(self, x, y)
-            self.canvas.redraw_soon(20)
+            self.canvas.redraw_soon(20, light=True)
 
     def _backspace(self):
         if self.mode in ("measure", "cut") and self.measure:
@@ -3105,6 +3548,8 @@ class FlakePage:
             q = FS.ortho(prev[-1], (x, y))
             return self.grid_xy(*q) if self.grid() else q
         sx, sy, _ = self.gs.snap(x, y, tol_px=10)
+        if prev and (self.st.get("angle_lock") or "any") != "any":       # v0.43：角度限制
+            return FM.lock_angle(self, prev, sx, sy)
         return sx, sy
 
     def path_width(self):
@@ -3115,6 +3560,181 @@ class FlakePage:
         w = w if w > 0 else 2.0
         self.st["path_w"] = w
         return w
+
+    def path_ends(self):
+        """新畫的路徑的端點（工具列「端點」）：flat / square / round。"""
+        v = getattr(self, "path_ends_var", None)
+        lab = v.get() if v is not None else ""
+        k = next((k for k, t in PATH_ENDS_SHORT.items() if t == lab), None)
+        return k or (self.st.get("path_ends") if self.st.get("path_ends") in PATH_ENDS_SHORT else "flat")
+
+    def _path_ends_picked(self):
+        self.st["path_ends"] = self.path_ends()
+        self.app.status(f"之後畫的路徑：{PATH_ENDS_SHORT[self.path_ends()]}（畫好的在右邊改）", "info")
+        self.canvas.redraw_soon()
+
+    # ---- v0.43
+    def _props_user(self, host, gid):
+        """v0.43：自訂屬性（例如 用途=Hall 電壓、通道=3）：一行一個「名稱=值」，存在設計檔裡。"""
+        g = next((x for x in self.d["free"] if x["id"] == gid), None)
+        if g is None:
+            return
+        txt = "；".join(f"{k}={v}" for k, v in (g.get("props") or {}).items())
+        fm = self._form(host)
+
+        def save():
+            raw = pv.get().strip()
+            props = {}
+            for part in re.split(r"[;；\n]", raw):
+                if "=" in part:
+                    k, v = part.split("=", 1)
+                    if k.strip():
+                        props[k.strip()] = v.strip()
+            if props != (g.get("props") or {}):
+                self.snapshot("自訂屬性")
+                if props:
+                    g["props"] = props
+                else:
+                    g.pop("props", None)
+                self.changed()
+        pv = self._field(fm, "屬性", txt, 16, save, "")
+        self._props_user_var, self._props_user_save = pv, save
+
+    def _outline_ask(self, fid):
+        from tkinter import simpledialog
+        t = simpledialog.askstring("沿 flake 外框", "往外多少 µm（往內打負的，例如 -0.5）？", initialvalue="1",
+                                   parent=self.app.root)
+        d = self.num(t or "")
+        return FM.outline_of(self, fid, d) if d else None
+
+    def _extend_report(self, n, trim=False):
+        self.app.status((f"{n} 端{'剪到' if trim else '延伸到'}最近的邊（Ctrl+Z 復原）") if n else
+                        ("頭尾附近沒有可以剪的交點" if trim else "頭尾的方向上沒有碰到別的形狀"), "ok" if n else "info")
+        return n
+
+    def _flags_row(self, host, ids):
+        """v0.43：鎖定 / 隱藏 / 群組 / 倒角（單選、框選都用）。"""
+        fr = WrapRow(host, bg=T.CARD, padx=4)
+        fr.pack(fill="x", pady=(4, 0))
+        fr.add(ttk.Button(fr, text="⊘ 鎖定", style=f"{KEY}.Small.TButton",
+                          command=lambda: FM.set_flag(self, set(ids), "locked", True)))
+        fr.add(ttk.Button(fr, text="◌ 隱藏", style=f"{KEY}.Small.TButton",
+                          command=lambda: FM.set_flag(self, set(ids), "hidden", True)))
+        if len(ids) >= 2:
+            fr.add(ttk.Button(fr, text="⧉ 組成群組", style=f"{KEY}.Small.TButton", command=lambda: FM.group(self, set(ids))))
+        if any(g.get("grp") for g in self.d["free"] if g["id"] in ids):
+            fr.add(ttk.Button(fr, text="解散群組", style=f"{KEY}.Small.TButton", command=lambda: FM.ungroup(self, set(ids))))
+        fr.add(ttk.Button(fr, text="◣ 倒角…", style=f"{KEY}.Small.TButton", command=lambda: self.chamfer_selected(ids)))
+        return fr
+
+    def chamfer_selected(self, ids, c=None):
+        if c is None:
+            from tkinter import simpledialog
+            t = simpledialog.askstring("倒角", "每個角切掉多少（µm）？", initialvalue="1", parent=self.app.root)
+            c = self.num(t or "")
+        if not c or c <= 0:
+            return 0
+        shapes = [g for g in self.d["free"] if g["id"] in set(ids) and not g.get("path")]
+        if not shapes:
+            return 0
+        self.snapshot("倒角")
+        for g in shapes:
+            g["pts"] = geom.snap(FM.chamfer(g["pts"], float(c))).tolist()
+            g["kind"] = "poly"
+            g.pop("param", None)
+        self.changed()
+        self.fill_props()
+        self.app.status(f"{len(shapes)} 個形狀倒角 {c:g} µm（Ctrl+Z 復原）", "ok")
+        return len(shapes)
+
+    def _ribbon_combo(self, row, label, choices, cur, cmd, width):
+        fr = tk.Frame(row, bg=T.SUBTLE)
+        tk.Label(fr, text=label, bg=T.SUBTLE, fg=T.TEXT, font=T.font(9)).pack(side="left")
+        var = tk.StringVar(value=choices.get(cur, list(choices.values())[0]))
+        cb = ttk.Combobox(fr, textvariable=var, values=list(choices.values()), state="readonly", width=width)
+        cb.pack(side="left", padx=(4, 0))
+        cb.bind("<<ComboboxSelected>>", lambda e: cmd(next((k for k, t in choices.items() if t == var.get()), cur)))
+        row.add(fr)
+        var._cb = cb
+        return var
+
+    def rebind_keys(self):
+        FM.bind_keys(self, self.canvas.cv, {"text": lambda: FX.open_text_dialog(self), "grid": lambda: FE.toggle_grid(self)})
+
+    def _field_picked(self, k):
+        self.st["write_field"] = float(k)
+        n = len(FM.field_crossings(self))
+        self.app.status(f"寫場 {FM.FIELDS[k]}：橘色虛線 = 寫場邊界；{n} 個形狀跨過邊界（橘色 ✕，拼接處容易錯位）"
+                        if float(k) else "寫場關掉", "warn" if n else "info")
+        self.canvas.redraw_soon()
+
+    def _grid_kind_picked(self, k):
+        self.st["grid_kind"] = k
+        if k == "polar" and not self.grid():
+            self.set_grid(5)
+        self.app.status("極座標格點：以對稱中心（目標 flake 中心）畫同心圓和放射線，點會吸到半徑 / 角度格點"
+                        if k == "polar" else "方格格點", "info")
+        self.canvas.redraw_soon()
+
+    def _curve_picked(self, k):
+        self.st["curve_kind"] = k
+        self.app.status("曲線：平滑（通過每一點）" if k == "spline" else "曲線：三點圓弧（起點、經過的點、終點）", "info")
+
+    def _angle_picked(self, k):
+        self.st["angle_lock"] = k
+        self.app.status(f"畫多邊形 / 路徑時角度只能是 {FM.ANGLE_LOCKS[k]} 的倍數" if k != "any" else "角度不限制", "info")
+
+    def _sel_filter_picked(self, k):
+        self.st["sel_filter"] = k
+        self.gs.items = FM.filter_items(self, self.gs.items)
+        self.fill_props()
+        self.canvas.redraw_soon()
+        self.app.status(f"點選、框選只選：{FM.SEL_FILTERS[k]}", "info")
+
+    def export_figure(self):
+        path = FH.ask_save("figure_out", self.app.root, "設計圖存成 PDF / SVG", defaultextension=".pdf",
+                           initialfile=(self._default_base() or "design") + ".pdf")
+        if not path:
+            return None
+        try:
+            FM.export_figure(self, path)
+        except Exception as ex:                          # noqa: BLE001
+            self.app.status(f"存不了：{ex}", "error")
+            return None
+        self.app.status(f"存好了：{path}（畫面範圍、圖層顏色）", "ok")
+        return path
+
+    def import_other_design(self):
+        path = FH.ask_open("flake_design", self.app.root, "從別的設計匯入（形狀、文字、區塊）", multiple=False)
+        if not path:
+            return 0
+        try:
+            n = FM.import_design(self, path)
+        except Exception as ex:                          # noqa: BLE001
+            self.app.status(f"讀不了：{ex}", "error")
+            return 0
+        self.app.status(f"從「{os.path.basename(path)}」匯入 {n} 個（Ctrl+Z 復原）", "ok")
+        return n
+
+    def _sym_picked(self):
+        k = next((k for k, t in FD.SYM_MODES.items() if t == self.sym_var.get()), "off")
+        self.st["sym"] = k
+        if k != "off":
+            c = FD.sym_center(self)
+            self.app.status(f"{FD.SYM_MODES[k]}：畫的矩形 / 多邊形 / 路徑另一邊同步一份（中心 {c[0]:,.1f}, {c[1]:,.1f}，"
+                            "藍色虛線）", "info")
+        else:
+            self.app.status("對稱畫關掉", "info")
+        self.canvas.redraw_soon()
+
+    def _next_pt_enter(self):
+        t = self.next_pt_var.get().strip()
+        if not t:
+            FD.finish_typed(self)
+            return "break"
+        if FD.type_point(self, t) is not None:
+            self.next_pt_var.set("")
+        return "break"
 
     def finish_path(self):
         """路徑畫完：中心線 + 寬度 → 封閉多邊形（之後右邊還可以改寬度、每個轉折點）。"""
@@ -3127,9 +3747,22 @@ class FlakePage:
             self.canvas.redraw_soon()
             return None
         w = self.path_width()
-        poly = FS.path_polygon(pts, w)
-        g = self.add_shape(poly, kind="path", ask=True, what="路徑",
-                           extra={"path": {"pts": [[round(p[0], 4), round(p[1], 4)] for p in pts], "w": w}})
+        ends = self.path_ends()
+        ctrl = None
+        if self.mode_arg == "curve":                       # v0.43：曲線（平滑 / 三點圓弧）→ 很多點的路徑
+            if len(pts) < 3:
+                self.app.status("曲線至少要 3 點（三點圓弧：起點、經過的點、終點）", "warn")
+                self.canvas.redraw_soon()
+                return None
+            ctrl = [[round(p[0], 4), round(p[1], 4)] for p in pts]
+            pts = [tuple(q) for q in FM.curve_points(self.st.get("curve_kind") or "spline", pts)]
+        poly = FS.path_polygon(pts, w, ends)
+        path = {"pts": [[round(p[0], 4), round(p[1], 4)] for p in pts], "w": w}
+        if ctrl:
+            path["curve"] = {"kind": self.st.get("curve_kind") or "spline", "ctrl": ctrl}
+        if ends != "flat":
+            path["ends"] = ends
+        g = self.add_shape(poly, kind="path", ask=True, what="路徑", extra={"path": path}, sym=True)
         self.canvas.redraw_soon()
         return g
 
@@ -3153,7 +3786,7 @@ class FlakePage:
             self.cancel_mode()
         else:
             self.app.status(f"距離 {d:.3f} µm（Δx {p2[0] - p1[0]:.3f}、Δy {p2[1] - p1[1]:.3f}）：留在畫面上了，"
-                            "可以接著量；「🧹 清尺規」全部清掉", "ok")
+                            "可以接著量；「⌧ 清尺規」全部清掉", "ok")
             self.measure_result = (p1, p2, d)
             FX.add_ruler(self, p1, p2)            # v0.38：量過的留在畫面上
             self.measure = []
@@ -3203,6 +3836,13 @@ class FlakePage:
 
     # ---- 命中測試
     def _hit_object(self, x, y):
+        """v0.43：鎖住 / 藏起來的點不到；選取過濾（只選某一種）。"""
+        it = self._hit_object_raw(x, y)
+        if it is None or FM.is_locked(self, it) or not FM.kind_ok(self, it):
+            return None
+        return it
+
+    def _hit_object_raw(self, x, y):
         tol = 5 / self.canvas.s
         hid = self.hidden_layers()                    # v0.37：藏起來的圖層點不到
         # 電極（contact、引線）
@@ -3460,6 +4100,19 @@ class FlakePage:
         except Exception:
             return []
 
+    def eshapes(self, cv=None):
+        """v0.44：電極、自己畫的、文字、區塊的多邊形 + 範圍（重畫時用；平移 / 縮放這種設計沒改的重畫用上一次算好的）。
+        設計改了（_rev）、換了設計、或這次重畫可能有改（canvas.content_dirty）就重算，一次重畫最多算一次。"""
+        key = (getattr(self, "_rev", 0), id(self.d), id(self.tips), len(self.tips or ()))
+        c = getattr(self, "_esc", None)
+        if cv is not None and getattr(cv, "content_dirty", True) and c is not None and c[1] != (id(cv), cv.serial):
+            c = None
+        if c is None or c[0] != key:
+            sh = P.electrode_shapes(self.d, self.tips)
+            bb = [geom.bbox(s_.pts) for s_ in sh]
+            c = self._esc = (key, (id(cv), getattr(cv, "serial", -1)), sh, bb)
+        return c[2], c[3]
+
     def draw_layers(self, cv):
         d = self.d
         vb = cv.view_box()
@@ -3469,9 +4122,17 @@ class FlakePage:
         # 晶片外框
         w, h = float(d["wafer"]["w"]), float(d["wafer"]["h"])
         cv.poly([(0, 0), (0, h), (w, h), (w, 0)], outline="#3B6D11", width=2, dash=(6, 4))
-        self._draw_grid(cv, vb)                            # v0.37：格點
+        if (self.st.get("grid_kind") or "square") == "polar":
+            FM.draw_polar(self, cv)                        # v0.43：極座標格點
+        else:
+            self._draw_grid(cv, vb)                        # v0.37：格點
+        FM.draw_fields(self, cv)                           # v0.43：寫場
         hid = self.hidden_layers()
+        rank = {k: i for i, k in enumerate(self.layers.draw_order())}     # v0.41：照圖層面板的順序疊（上面的畫在上面）
+        pil_groups = {}                                    # 有設花紋的 flake 層：和電極一樣用 PIL 疊半透明
         if self.show["template"]:
+            tst = {}                                       # v0.41：範本的圖層有自己設顏色 / 線型就照設定畫
+            tbatch = []                                    # v0.45：實線的範本形狀先收起來（很多的時候合成一張圖畫）
             for s, b in self.placed():
                 if not cv.visible(b, pad):
                     continue
@@ -3487,12 +4148,31 @@ class FlakePage:
                     u, v = cv.w2s((b[0] + b[2]) / 2, (b[1] + b[3]) / 2)
                     cv.cv.create_rectangle(u, v, u + 1, v + 1, outline="#d6819f")
                     continue
-                cv.poly(s.pts, fill="" if photos_on else "#f6d3df", outline="#d6819f", width=1)
+                k = (s.layer, s.datatype)
+                sty = tst.get(k)
+                if sty is None:
+                    e = self.layers.find(*k) or {}
+                    if e.get("color_custom") or any(e.get(x) for x in ("pattern", "width", "line")):
+                        col = e.get("color", "#d6819f")
+                        lw, dash = FST.line_of(e)
+                        _al, pat = FST.style_of(e)
+                        sty = (lighten(col, 0.6) if pat != "none" else "", col, lw, dash)
+                    else:
+                        sty = ("#f6d3df", "#d6819f", 1, None)
+                    tst[k] = sty
+                if sty[3]:                                 # 虛線：Tk 畫
+                    cv.poly(s.pts, fill="" if photos_on else sty[0], outline=sty[1], width=sty[2], dash=sty[3])
+                else:
+                    tbatch.append((s.pts, sty))
+            self._draw_tpl_batch(cv, tbatch, photos_on, hid)
             if self.step == 3 and self.tips:
                 for t in self.tips:
                     cv.handle(t["mid"][0], t["mid"][1], r=3, fill="#be185d", outline="#be185d", shape="circle")
+        ds = self._dragset                                 # v0.44：拖曳中會動的畫在記號之後（draw_dynamic）
         if self.show["flake"]:
-            for f in d["flakes"]:
+            for f in sorted(d["flakes"], key=lambda f_: rank.get((int(f_["layer"][0]), int(f_["layer"][1])), -1)):
+                if ds is not None and f["id"] in ds["flake"]:
+                    continue
                 b = geom.bbox(f["pts"])
                 if not cv.visible(b, pad):
                     continue
@@ -3508,13 +4188,33 @@ class FlakePage:
                             dash=None if fill else dash)
                     continue
                 col = e.get("color", "#1D9E75")
-                cv.poly(f["pts"], fill=lighten(col, 0.55) if fill else "", outline=col, width=3 if sel else 2)
+                lw, dash = FST.line_of(e)
+                if fill and e.get("pattern"):              # v0.41：自己設了花紋（圖層面板右鍵）→ 照花紋、不透明度填
+                    k = (int(f["layer"][0]), int(f["layer"][1]))
+                    g = pil_groups.get(k)
+                    if g is None:
+                        al, pat = FST.style_of(e)
+                        g = pil_groups[k] = [col, al, pat, []]
+                    g[3].append(cv.pts2s(f["pts"]))
+                    cv.poly(f["pts"], outline=col, width=3 if sel else max(2, lw), dash=dash)
+                    continue
+                cv.poly(f["pts"], fill=lighten(col, 0.55) if fill else "", outline=col, width=3 if sel else max(2, lw),
+                        dash=dash)
         if self.show["electrode"]:
             # v0.36：contact 和接出去的引線畫成實心（和匯出的封閉多邊形一樣）；「填色」關掉 = 只畫外框
             # v0.38：每一層自己的花紋、透明度（圖層表設定）；填色用 PIL 疊一張半透明的圖，底下的 flake 看得到
-            groups, outlines = {}, []
-            for s in P.electrode_shapes(d, self.tips):
-                b = geom.bbox(s.pts)
+            groups, outlines = dict(pil_groups), []
+            hidden_ids = {g["id"] for g in d.get("free", []) if g.get("hidden")}    # v0.43：藏起來的形狀
+            for t in d.get("texts", []):                   # v0.43：GDS 文字標籤（不曝光）：虛線
+                if t.get("label"):
+                    for q in P.text_polys_of(t):
+                        cv.poly(q, outline="#64748b", width=1, dash=(2, 2))
+            esh, ebb = self.eshapes(cv)
+            for s, b in zip(esh, ebb):
+                if hidden_ids and s.tag == "free" and (s.meta or {}).get("id") in hidden_ids:
+                    continue
+                if ds is not None and self._moving(s):
+                    continue
                 if not cv.visible(b, pad):
                     continue
                 if hid and (s.layer, s.datatype) in hid:
@@ -3526,21 +4226,36 @@ class FlakePage:
                     col = e.get("color", "#3b82f6")
                     al, pat = FST.style_of(e)
                     g = groups[k] = [col, al, pat, []]
+                    g.append(FST.line_of(e))
                 if self.show["fill"]:
                     g[3].append(cv.pts2s(s.pts))
-                outlines.append((s.pts, g[0]))
-            if self.show["fill"] and groups:
+                outlines.append((s.pts, g[0], g[4] if len(g) > 4 else (1, None)))
+            pil_groups = {}
+        if pil_groups:                                     # 電極沒顯示、但 flake 有花紋
+            groups, outlines = pil_groups, []
+        if (self.show["electrode"] or pil_groups) and groups:
+            if self.show["fill"]:
                 try:
-                    img = FST.render([tuple(g) for g in groups.values()], cv.size())
+                    order = sorted(groups, key=lambda k_: rank.get(k_, -1))
+                    img = FST.render([tuple(groups[k_][:4]) for k_ in order], cv.size())
                 except Exception:
                     img = None
                 if img is not None:
                     from PIL import ImageTk
-                    tkimg = ImageTk.PhotoImage(img)
+                    last = getattr(self, "_fill_tk", None)       # v0.44：填色的圖沒變（選取、游標）→ 不用再轉一次給 Tk
+                    if last is not None and last[0] is img:
+                        tkimg = last[1]
+                    else:
+                        tkimg = ImageTk.PhotoImage(img)
+                        self._fill_tk = (img, tkimg)
                     cv._tk_imgs.append(tkimg)
                     cv.cv.create_image(0, 0, image=tkimg, anchor="nw", tags=("fills",))
-            for pts, col in outlines:
-                cv.poly(pts, outline=T.mix_color("#000000", col, 0.55), width=1)
+            ocol = {}                                          # v0.44：外框顏色每種算一次（以前每個形狀算一次）
+            for pts, col, (lw, dash) in outlines:
+                oc = ocol.get(col)
+                if oc is None:
+                    oc = ocol[col] = T.mix_color("#000000", col, 0.55)
+                cv.poly(pts, outline=oc, width=lw, dash=dash)
         # 對位點
         ph = self.photo()
         if ph is not None and (self.step == 1 or self.mode in ("pt", "pick_um")):
@@ -3554,11 +4269,36 @@ class FlakePage:
 
     def draw_overlay(self, cv):
         self.mk.draw(cv)                          # v0.26：每個 marker 的誤差箭頭
+        FD.draw_axis(self, cv)                    # v0.42：對稱畫的軸
+        FM.draw_live(self, cv)                    # v0.43：即時檢查
+        FM.draw_compare(self, cv)                 # v0.43：和另一版比較
+        FM.draw_guides(self, cv)                  # v0.43：拖曳時的智慧參考線
+        if self.mode == "section" and getattr(self, "_sec_pts", None):
+            pts = list(self._sec_pts) + ([self._rubber] if getattr(self, "_rubber", None) else [])
+            if len(pts) >= 2:
+                cv.poly(pts[:2], outline="#0ea5e9", width=2, closed=False, dash=(6, 3))
+        for g in self.d.get("free", []):          # v0.43：鎖住的形狀：小鎖記號（灰色虛線框）
+            if g.get("locked") and not g.get("hidden"):
+                cv.poly(g["pts"], outline="#94a3b8", width=1, dash=(1, 3))
         # 選取
         if self.sel:
             k, oid = self.sel
             ids = [oid] + [m for m in self.multi if m != oid] if k == "array" else [oid]
-            for s in P.electrode_shapes(self.d, self.tips):
+            # v0.44：只算選的那幾個（拖曳中每一格都要畫，不用每次把整個設計的形狀重算一次）
+            d0 = self.d
+            sub = dict(d0, arrays=[], free=[], texts=[], insts=[])
+            if k == "array":
+                sub["arrays"] = [a for a in d0["arrays"] if a["id"] in ids]
+            elif k == "lead":
+                aid = str(oid).split(":")[0]
+                sub["arrays"] = [a for a in d0["arrays"] if a["id"] == aid]
+            elif k == "free":
+                sub["free"] = [g for g in d0.get("free", []) if g["id"] == oid]
+            elif k == "text":
+                sub["texts"] = [t for t in d0.get("texts", []) if t["id"] == oid]
+            elif k == "inst":
+                sub["insts"] = [i for i in d0.get("insts", []) if i["id"] == oid]
+            for s in (P.electrode_shapes(sub, self.tips) if k in ("array", "lead", "free", "text", "inst") else []):
                 if s.tag == "electrode" and ((k == "array" and s.meta["array"] in ids) or
                                              (k == "lead" and P.lead_key(s.meta["array"], s.meta["i"]) == oid)):
                     cv.poly(s.pts, outline="#f97316", width=2)
@@ -3571,7 +4311,7 @@ class FlakePage:
                     u0, v0 = cv.w2s(a["cx"], a["cy"])
                     u1, v1 = cv.w2s(rh[2], rh[3])
                     cv.cv.create_line(u0, v0, u1, v1, fill="#f97316", dash=(3, 2))
-                    cv.cv.create_text(u1 + 9, v1, text="⟲", fill="#c2410c", anchor="w", font=T.font(9, "bold"))
+                    cv.cv.create_text(u1 + 9, v1, text="⟲", fill="#c2410c", anchor="w", font=T.font_exact(9, "bold"))
                     for hh in self._handles():          # 每條自己轉的小圓點：和外端連一條細虛線
                         if hh[0] == "tilt":
                             s0, e0 = E.segment(a, hh[1][1])
@@ -3628,7 +4368,10 @@ class FlakePage:
             rub = getattr(self, "_rubber", None)
             pts = list(self.path_pts) + ([rub] if rub else [])
             if len(pts) >= 2:
-                cv.poly(FS.path_polygon(pts, self.path_width()), outline="#7c3aed", width=1, dash=(4, 3))
+                if self.mode_arg == "curve" and len(pts) >= 3:
+                    pts = [tuple(q) for q in FM.curve_points(self.st.get("curve_kind") or "spline", pts)]
+                cv.poly(FS.path_polygon(pts, self.path_width(), self.path_ends()), outline="#7c3aed", width=1,
+                        dash=(4, 3))
             cv.poly(pts, outline="#7c3aed", width=2, closed=False)
             for q in self.path_pts:
                 cv.handle(q[0], q[1], r=3, fill="#ffffff", outline="#7c3aed")
@@ -3655,7 +4398,9 @@ class FlakePage:
                 cv.poly(p, outline=GHOST_C, width=1.5, dash=(5, 3))
         sd = self._shape_dlg
         if self._shape_ghost is not None and sd is not None and sd.winfo_exists():
-            cv.poly(self._shape_ghost, outline="#7c3aed", width=2, dash=(5, 3))
+            gh = self._shape_ghost
+            for q in (gh if isinstance(gh, list) else [gh]):          # v0.42：參數化元件可能好幾塊
+                cv.poly(q, outline="#7c3aed", width=2, dash=(5, 3))
         hl = self._vx_hl                          # 右邊點的表格正在改的那一點
         if hl and self.sel and self.sel[1] == hl[1] and (self.sel[0] == hl[0] or (hl[0] == "path" and self.sel[0] == "free")):
             o = self.flake(hl[1]) if hl[0] == "flake" else next((g for g in self.d["free"] if g["id"] == hl[1]), None)
@@ -3717,6 +4462,10 @@ class FlakePage:
             self._fill_layer_tree() if hasattr(self, "layer_tree") else None
             return
         k, oid = self.sel
+        if k != "free":                                    # v0.40：單選的東西放在有標題的卡片裡（自己畫的形狀分成三張）
+            from .widgets import prop_card
+            host = prop_card(host, {"array": "contact 陣列", "flake": "flake", "lead": "引線", "text": "文字",
+                                    "inst": "區塊"}.get(k, "選的東西"), pad=6)
         if k == "array" and self.array(oid):
             self._props_array(host, self.array(oid))
         elif k == "flake" and self.flake(oid):
@@ -3746,6 +4495,158 @@ class FlakePage:
                  f"contact：{n_c} 條（{len(d['arrays'])} 組），已有路線 {len(d['leads'])} 條"]
         tk.Label(host, text="\n".join(lines), bg=T.CARD, fg=T.TEXT, font=T.font(9), anchor="w", justify="left").pack(fill="x")
         self._hint(host, "在畫布上點一個物件（flake、contact、引線）就可以在這裡改它。")
+
+    def _props_param(self, outer, gid, pm):
+        """參數卡片：每個欄位改完按 Enter（或離開欄位）就重新產生；「存成樣板」之後在「打座標加形狀」選得到。
+        v0.42：欄位可以打公式 / 用變數；參數化元件（好幾塊）一起重新產生。"""
+        from .widgets import prop_card
+        k = pm["kind"]
+        host = prop_card(outer, f"參數（{FS.PARAM_NAMES.get(k, '形狀')}）", pad=6)
+        form = self._form(host)
+        vars_ = {}
+
+        def apply():
+            v = {f: vars_[f].get().strip() for f in vars_}
+            return self.apply_param(gid, k, v)
+        for f, lab in FS.PARAM_FIELDS[k]:
+            unit = "°" if "°" in lab or f in ("angle",) else (
+                "邊" if lab.startswith("幾邊") or lab.startswith("整圈") else "個" if lab.startswith("幾") else
+                "圈" if f == "turns" else "µm")
+            vars_[f] = self._field(form, lab.replace(" °", ""), str(pm["v"].get(f, "")), 9, apply, unit)
+        self._param_vars, self._param_apply = vars_, apply
+        vv = self.var_values()
+        used = sorted({n for x in pm["v"].values() for n in PR.names_in(x) if n in vv})
+        if used:
+            fit_label(tk.Label(host, text="用到變數：" + "、".join(f"{n} = {vv[n]:g}" for n in used) + "（改變數會跟著變）",
+                               bg=T.CARD, fg=T.MUTED, font=T.font(8), anchor="w", justify="left"), 8).pack(fill="x")
+
+        def save_tpl():
+            from tkinter import simpledialog
+            o = next((x for x in self.d["free"] if x["id"] == gid), None)
+            cur = FS.param_sync(o, self.var_values()) if o is not None else None
+            if cur is None:
+                return None
+            nm = simpledialog.askstring("存成樣板", "樣板名稱：", initialvalue=FS.PARAM_NAMES.get(k, "形狀"),
+                                        parent=self.app.root)
+            if not nm:
+                return None
+            t = FS.save_template(self.app, nm, cur)
+            self.app.status(f"存成樣板「{t['name']}」：「⌨ 打座標加形狀」上面選得到", "ok")
+            return t
+        rb = WrapRow(host, bg=T.CARD, padx=4)
+        rb.pack(fill="x", pady=(4, 0))
+        rb.add(ttk.Button(rb, text="✓ 套用參數", style=f"{KEY}.Small.TButton", command=apply))
+        rb.add(ttk.Button(rb, text="☆ 存成樣板", style=f"{KEY}.Small.TButton", command=save_tpl))
+        self._param_save_tpl = save_tpl
+
+    # ---- v0.42：變數、參數化的形狀
+    def var_values(self):
+        """設計的變數 → {名稱: 數字}（算不出來的不放）。"""
+        vs = self.d.get("vars") if isinstance(getattr(self, "d", None), dict) else None
+        if not vs:
+            return {}
+        key = tuple(sorted((str(a), str(b)) for a, b in vs.items()))
+        c = getattr(self, "_vv_cache", None)
+        if c and c[0] == key:
+            return c[1]
+        vals = PR.resolve(vs)[0]
+        self._vv_cache = (key, vals)
+        return vals
+
+    def num(self, text, default=None):
+        """欄位 → 數字（可以是公式、用變數）。"""
+        return PR.num(text, self.var_values(), default)
+
+    def _param_members(self, o):
+        pid = (o.get("param") or {}).get("pid")
+        if not pid:
+            return [o]
+        mem = [g for g in self.d["free"] if (g.get("param") or {}).get("pid") == pid]
+        return sorted(mem, key=lambda g: int((g.get("param") or {}).get("part", 0) or 0))
+
+    def _set_param_shapes(self, members, kind, v, polys, layer=None):
+        """一組參數化的形狀換成新的多邊形（塊數一樣就原地改；不一樣就拿掉重加）。不記復原（呼叫的人先 snapshot）。"""
+        pid = (members[0].get("param") or {}).get("pid") if members else None
+        if pid is None and len(polys) > 1:
+            pid = E.new_id("pc")
+        ly = list(layer or members[0]["layer"])
+        if len(members) == len(polys):
+            out = members
+        else:
+            ids = {g["id"] for g in members}
+            i0 = next((i for i, g in enumerate(self.d["free"]) if g["id"] in ids), len(self.d["free"]))
+            self.d["free"] = [g for g in self.d["free"] if g["id"] not in ids]
+            out = [{"id": members[0]["id"] if (members and i == 0) else E.new_id("e"), "layer": ly} for i in range(len(polys))]
+            self.d["free"][i0:i0] = out
+        for i, (g, q) in enumerate(zip(out, polys)):
+            g["pts"] = geom.snap(np.asarray(q, float)).tolist()
+            g["kind"] = "rect" if kind in ("corners", "center") and FS.is_rect(g["pts"]) else "poly"
+            pm = FS.make_param(kind, v)
+            if len(polys) > 1:
+                pm["part"], pm["pid"] = i, pid
+            g["param"] = pm
+        return out
+
+    def apply_param(self, gid, kind, v):
+        """右邊參數卡片改了：照新的參數重新產生（參數化元件整組一起）。→ 有沒有改。"""
+        o = next((x for x in self.d["free"] if x["id"] == gid), None)
+        if o is None:
+            return False
+        cur = FS.param_sync(o, self.var_values())
+        if cur is not None and cur["v"] == v:
+            return False                                    # 沒有改
+        polys = FS.param_polys(kind, v, self.var_values())
+        if not polys:
+            self.app.status("參數不對（半徑、寬高要 > 0；內半徑要比外半徑小；公式的變數要先定義）", "warn")
+            return False
+        self.snapshot()
+        out = self._set_param_shapes(self._param_members(o), kind, v, polys)
+        if self.sel and self.sel[0] == "free" and self.sel[1] not in {g["id"] for g in out}:
+            self.sel = ("free", out[0]["id"])
+        self.changed()
+        self.app.root.after_idle(self.fill_props)
+        self.app.status(f"{FS.PARAM_NAMES.get(kind, '形狀')}照新的參數重新產生（Ctrl+Z 復原）", "ok")
+        return True
+
+    def add_param_group(self, polys, pm, layer, name="參數化元件"):
+        """參數化元件產生的好幾塊：一次加（一步復原），每塊記得自己是第幾塊、同一組。"""
+        self.snapshot()
+        out = self._set_param_shapes([], pm["kind"], pm["v"], polys, layer=layer)
+        self.sel, self.multi = None, []
+        self.gs.items = [("free", g["id"]) for g in out]
+        self.fill_props()
+        self.changed()
+        self.app.status(f"加了{name}（{len(out)} 塊，{layer[0]}/{layer[1]}）：點其中一塊，右邊可以改參數（整組一起變）", "ok")
+        return out
+
+    def set_vars(self, table):
+        """換整張變數表：先把用參數做的形狀照舊的變數對好位置（移動過的記下來），再用新的變數全部重新產生。→ 重新產生了幾組。"""
+        old = self.var_values()
+        groups, seen = [], set()
+        for g in list(self.d["free"]):
+            if not g.get("param") or g["id"] in seen:
+                continue
+            mem = self._param_members(g)
+            seen |= {m["id"] for m in mem}
+            cur = FS.param_sync(mem[0], old)
+            if cur is None:
+                continue
+            groups.append((mem, cur))
+        self.snapshot()
+        self.d["vars"] = {str(k): str(v) for k, v in (table or {}).items()}
+        self._vv_cache = None
+        new = self.var_values()
+        n = 0
+        for mem, cur in groups:
+            if not any(PR.names_in(x) for x in cur["v"].values()):
+                continue
+            polys = FS.param_polys(cur["kind"], cur["v"], new)
+            if polys:
+                self._set_param_shapes(mem, cur["kind"], cur["v"], polys)
+                n += 1
+        self.changed()
+        self.fill_props()
+        return n
 
     def _form(self, parent):
         f = tk.Frame(parent, bg=T.CARD)
@@ -3797,7 +4698,7 @@ class FlakePage:
         cb.pack(side="left")
         cb.bind("<<ComboboxSelected>>", lambda e: self._set_array_layer(els[cb.current()]))
         self.uni_var = tk.BooleanVar(value=a.get("uniform", True))
-        ttk.Checkbutton(host, text="🔒 保持等寬等距", variable=self.uni_var, style=f"{KEY}.TCheckbutton",
+        ttk.Checkbutton(host, text="⊠ 保持等寬等距", variable=self.uni_var, style=f"{KEY}.TCheckbutton",
                         command=self._toggle_uniform).pack(anchor="w", pady=(4, 0))
         self.anchor_var = tk.StringVar(value=a.get("anchor", "inner"))
         r2 = WrapRow(host, bg=T.CARD, padx=4)
@@ -3810,7 +4711,7 @@ class FlakePage:
         rb.pack(fill="x", pady=(6, 2))
         rb.add(ttk.Button(rb, text="✂ 裁到 flake 邊緣", style=f"{KEY}.Ghost.TButton", command=self.trim_selected))
         rb.add(ttk.Button(rb, text="複製", style=f"{KEY}.Small.TButton", command=self.duplicate_selected))
-        rb.add(ttk.Button(rb, text="刪除", style=f"{KEY}.Small.TButton", command=self.delete_selected))
+        rb.add(ttk.Button(rb, text="刪除", style=f"{KEY}.Danger.TButton", command=self.delete_selected))
         rb.add(ttk.Button(rb, text="⟲ 旋轉…", style=f"{KEY}.Small.TButton", command=lambda: self.gs.start_rotate()))
         rb.add(ttk.Button(rb, text="⊞ 複製成陣列…", style=f"{KEY}.Small.TButton", command=lambda: self.gs.start_array()))
         if a["n"] > 1:
@@ -3863,7 +4764,7 @@ class FlakePage:
         rt.add(ttk.Button(rt, text="每條轉回 0°", style=f"{KEY}.Small.TButton", command=self.reset_tilts))
         self._arr_vars = v
         self._arr_id = a["id"]
-        self._hint(host, "解除 🔒 以後可以改每一條的寬度；在畫布上左右拖曳單一條會改它的位置。"
+        self._hint(host, "解除 ⊠ 以後可以改每一條的寬度；在畫布上左右拖曳單一條會改它的位置。"
                          "整組旋轉：拖中心旁邊的圓點或改「角度」；單一條：拖它外端旁邊的小圓點（勾「全部一起調整」= 每條轉一樣）。")
 
     def _fill_array_fields(self):
@@ -4026,18 +4927,52 @@ class FlakePage:
 
     def _props_flake(self, host, f):
         tk.Label(host, text="flake", bg=T.CARD, fg=self.a["text"], font=T.font(10, "bold"), anchor="w").pack(fill="x")
+        if f.get("role") != "other":                         # v0.43：二維材料：依 flake 建議 Hall bar、沿外框
+            fr2 = WrapRow(host, bg=T.CARD, padx=4)
+            fr2.pack(side="bottom", fill="x", pady=(4, 0))
+            fr2.add(ttk.Button(fr2, text="▦ 建議 Hall bar", style=f"{KEY}.Small.TButton",
+                               command=lambda fid=f["id"]: FM.add_hallbar_for(self, fid)))
+            fr2.add(ttk.Button(fr2, text="◫ 沿外框…", style=f"{KEY}.Small.TButton",
+                               command=lambda fid=f["id"]: self._outline_ask(fid)))
+            # 厚度（剖面 / 3D 用）：空白 = 用 AFM 量的（照材料，從連到的樣品讀）、沒有再用圖層表
+            fm_t = self._form(host)
+            fm_t.pack_configure(side="bottom")
+            auto = dict(f)
+            auto.pop("thick_nm", None)
+            t_auto, src_auto = FM.flake_thick(self, auto)
+            fid_ = f["id"]
+
+            def save_t():
+                txt = tv_.get().strip()
+                v = self.num(txt) if txt else None
+                fl = self.flake(fid_)
+                if fl is None or (txt and (v is None or v < 0)) or v == fl.get("thick_nm"):
+                    return
+                self.snapshot("flake 厚度")
+                if v is None:
+                    fl.pop("thick_nm", None)
+                else:
+                    fl["thick_nm"] = round(float(v), 3)
+                self.changed()
+            tv_ = self._field(fm_t, "厚度", "" if f.get("thick_nm") is None else f"{float(f['thick_nm']):g}", 7, save_t, "nm")
+            fit_label(tk.Label(host, text=f"厚度空白 = {'AFM 量的' if src_auto == 'AFM' else '圖層表的'} {t_auto:g} nm"
+                                          "（剖面、3D 用）", bg=T.CARD, fg=T.FAINT, font=T.font(8), anchor="w",
+                               justify="left"), 8).pack(side="bottom", fill="x")
+            self._flake_thick_var, self._flake_thick_save = tv_, save_t
         fm = self._form(host)
         nv = self._field(fm, "名稱 / 材料", f.get("name", ""), 14)
         rv = tk.StringVar(value=FLAKE_ROLES.get(f.get("role"), FLAKE_ROLES["stack"]))
         ttk.Combobox(host, textvariable=rv, values=list(FLAKE_ROLES.values()), state="readonly").pack(fill="x", pady=2)
         ly = f.get("layer") or ["", "", ""]
-        tk.Label(host, text=f"圖層 {ly[0]}/{ly[1]} {ly[2] if len(ly) > 2 else ''}　面積 {abs(geom.area(f['pts'])):.2f} µm²　"
-                            f"{len(f['pts'])} 點", bg=T.CARD, fg=T.MUTED, font=T.font(8), anchor="w").pack(fill="x", pady=(2, 0))
+        fit_label(tk.Label(host, text=f"圖層 {ly[0]}/{ly[1]} {ly[2] if len(ly) > 2 else ''}　面積 {abs(geom.area(f['pts'])):.2f} µm²　"
+                                      f"{len(f['pts'])} 點", bg=T.CARD, fg=T.MUTED, font=T.font(8), anchor="w",
+                           justify="left"), 8).pack(fill="x", pady=(2, 0))         # 窄的欄位自動換行
         c = geom.centroid(f["pts"])
         tk.Label(host, text=f"重心 ({c[0]:.3f}, {c[1]:.3f}) µm", bg=T.CARD, fg=T.MUTED, font=T.font(8), anchor="w").pack(fill="x")
-        cov = FE.covered_area(self, f)                    # v0.39：被 contact / 電極蓋住的面積（接觸面積）
-        if cov:
-            tk.Label(host, text=f"被電極蓋住 {cov:,.3f} µm²", bg=T.CARD, fg=T.MUTED, font=T.font(8), anchor="w").pack(fill="x")
+        # v0.39：被 contact / 電極蓋住的面積（接觸面積）。v0.45：Boolean 很花時間（選 flake 要 0.25 秒）→ 背景算、記住
+        cov_lab = tk.Label(host, text="", bg=T.CARD, fg=T.MUTED, font=T.font(8), anchor="w")
+        cov_lab.pack(fill="x")
+        self._covered_soon(f, cov_lab)
         tv = self._field(self._form(host), "厚度", "" if f.get("thickness") is None else f"{f['thickness']:g}", 8,
                          unit="nm（選填）")
         if f.get("role") == "other":                     # v0.26：要不要避開（自動分級，可以手動改）
@@ -4078,7 +5013,7 @@ class FlakePage:
         rb.pack(fill="x", pady=(6, 0))
         rb.add(ttk.Button(rb, text="套用", style=f"{KEY}.Ghost.TButton", command=apply))
         rb.add(ttk.Button(rb, text="簡化頂點", style=f"{KEY}.Small.TButton", command=lambda: self.simplify_flake(f)))
-        rb.add(ttk.Button(rb, text="刪除", style=f"{KEY}.Small.TButton", command=self.delete_selected))
+        rb.add(ttk.Button(rb, text="刪除", style=f"{KEY}.Danger.TButton", command=self.delete_selected))
         rb.add(ttk.Button(rb, text="加入 flake 資料庫", style=f"{KEY}.Small.TButton", command=lambda: self.add_to_library(f)))
         FE.group_buttons(self, rb, [("flake", f["id"])])          # v0.39：長大 / 縮小、圓角、切開…
         self._hint(host, "拖曳整個 flake 移動、拖白色方塊改頂點。")
@@ -4097,6 +5032,39 @@ class FlakePage:
             self.changed()
             self.app.root.after_idle(self.fill_props)
         self._vx_ed = FS.vertex_editor(self, host, cur_pts, set_pts, kind="flake", oid=fid)   # v0.37：每個點的座標
+
+    def _covered_soon(self, f, lab):
+        """flake 被電極蓋住的面積：算過的（設計沒改）直接寫；沒有就背景算，算好再寫上去。"""
+        key = (getattr(self, "_rev", 0), id(self.d), f["id"], len(f["pts"]))
+        cache = self.__dict__.setdefault("_cov_cache", {})
+
+        def show(cov):
+            try:
+                if lab.winfo_exists():
+                    if cov:
+                        lab.configure(text=f"被電極蓋住 {cov:,.3f} µm²")
+                    else:
+                        lab.pack_forget()
+            except tk.TclError:
+                pass
+        if key in cache:
+            show(cache[key])
+            return
+        lab.configure(text="被電極蓋住：計算中…")
+        fp = [list(p) for p in f["pts"]]
+        shapes = [np.asarray(s_.pts, float) for s_ in self.eshapes()[0]]
+        app = self.app
+
+        def work():
+            try:
+                cov = FE.covered_area_of(fp, shapes)
+            except Exception:                            # noqa: BLE001
+                cov = None
+            if len(cache) > 200:
+                cache.clear()
+            cache[key] = cov
+            app.post(("call", lambda: show(cov)))
+        app.submit(work)
 
     def simplify_flake(self, f):
         self.snapshot()
@@ -4122,9 +5090,9 @@ class FlakePage:
         tk.Label(host, text="引線", bg=T.CARD, fg=self.a["text"], font=T.font(10, "bold"), anchor="w").pack(fill="x")
         pts = np.asarray(ld["pts"], float)
         L = geom.path_length(pts)
-        tk.Label(host, text=f"接到尖端 {ld.get('tip')}　長 {L:.1f} µm　轉折 {max(0, len(pts) - 2)} 個　"
-                            f"最大轉角 {max(geom.turn_angles(pts) or [0]):.0f}°", bg=T.CARD, fg=T.MUTED, font=T.font(8),
-                 anchor="w", justify="left").pack(fill="x")
+        fit_label(tk.Label(host, text=f"接到尖端 {ld.get('tip')}　長 {L:.1f} µm　轉折 {max(0, len(pts) - 2)} 個　"
+                                      f"最大轉角 {max(geom.turn_angles(pts) or [0]):.0f}°", bg=T.CARD, fg=T.MUTED,
+                           font=T.font(8), anchor="w", justify="left"), 8).pack(fill="x")
         r = tk.Frame(host, bg=T.CARD)
         r.pack(fill="x", pady=(4, 0))
         tk.Label(r, text="接到", bg=T.CARD, font=T.font(9), anchor="w").pack(side="left", padx=(0, 6))
@@ -4146,7 +5114,7 @@ class FlakePage:
         rb.add(ttk.Button(rb, text="↻ 重新繞這條", style=f"{KEY}.Ghost.TButton", command=lambda: self.reroute_one(key)))
         rb.add(ttk.Button(rb, text="＋ 轉折點", style=f"{KEY}.Small.TButton", command=lambda: self.add_lead_vertex(key)))
         rb.add(ttk.Button(rb, text="－ 轉折點", style=f"{KEY}.Small.TButton", command=lambda: self.remove_lead_vertex(key)))
-        rb.add(ttk.Button(rb, text="刪除路線", style=f"{KEY}.Small.TButton", command=self.delete_selected))
+        rb.add(ttk.Button(rb, text="刪除路線", style=f"{KEY}.Danger.TButton", command=self.delete_selected))
         self._hint(host, "拖白色方塊移動轉折點；拖整條平移中間的點（頭尾接著 contact 和 U 形不動）。")
 
     def add_lead_vertex(self, key):
@@ -4179,8 +5147,9 @@ class FlakePage:
             return
         rect = g.get("kind") == "rect" or (g.get("kind") is None and FS.is_rect(g["pts"]))
         is_path = bool(g.get("path"))
-        tk.Label(host, text=("路徑" if is_path else "矩形" if rect else "多邊形") + "（自己畫的）", bg=T.CARD, fg=self.a["text"],
-                 font=T.font(10, "bold"), anchor="w").pack(fill="x")
+        from .widgets import prop_card                     # v0.40：分成三張小卡片：這個形狀 / 座標 / 編輯
+        outer = host
+        host = prop_card(outer, ("路徑" if is_path else "矩形" if rect else "多邊形") + "（自己畫的）", pad=6)
         # v0.37：可以放在任何一層（電極層先列）
         ch = FS.layer_choices(self, electrode_first=True)
         names = [c[0] for c in ch]
@@ -4203,9 +5172,15 @@ class FlakePage:
             self.changed()
         cb.bind("<<ComboboxSelected>>", set_layer)
         b = geom.bbox(g["pts"])
-        tk.Label(host, text=f"{len(g['pts'])} 點　範圍 {b[2] - b[0]:,.3f} × {b[3] - b[1]:,.3f} µm　"
-                            f"面積 {abs(geom.area(g['pts'])):,.3f} µm²", bg=T.CARD, fg=T.MUTED, font=T.font(8),
-                 anchor="w").pack(fill="x", pady=(2, 0))
+        fit_label(tk.Label(host, text=f"{len(g['pts'])} 點　範圍 {b[2] - b[0]:,.3f} × {b[3] - b[1]:,.3f} µm　"
+                                      f"面積 {abs(geom.area(g['pts'])):,.3f} µm²", bg=T.CARD, fg=T.MUTED,
+                           font=T.mono(8), anchor="w", justify="left"), 8).pack(fill="x", pady=(2, 0))
+        self._param_vars = None
+        pm = FS.param_sync(g, self.var_values()) if not is_path else None
+        if pm is not None:                                 # v0.41：用參數做的形狀：改半徑 / 寬高就重新產生
+            self._props_param(outer, gid, pm)
+
+        host = prop_card(outer, "座標", pad=6)
 
         def cur_pts():
             o = next((x for x in self.d["free"] if x["id"] == gid), None)
@@ -4228,17 +5203,31 @@ class FlakePage:
                 o = next((x for x in self.d["free"] if x["id"] == gid), None)
                 return o["path"]["pts"] if o and o.get("path") else None
 
-            def set_path(cl=None, w=None):
+            def set_path(cl=None, w=None, ends=None, ext=None, w2="keep", r="keep"):
                 o = next((x for x in self.d["free"] if x["id"] == gid), None)
                 if o is None or not o.get("path"):
                     return
                 cl = cl if cl is not None else o["path"]["pts"]
                 w = float(o["path"]["w"]) if w is None else float(w)
-                poly = FS.path_polygon(cl, w)
+                ends = ends or o["path"].get("ends", "flat")       # v0.41：端點（平頭 / 方頭 / 圓頭 / 延伸）
+                ext = ext if ext is not None else o["path"].get("ext")
+                new = {k: v for k, v in o["path"].items() if k in ("curve", "w2", "r")}   # v0.43：錐形、圓角、曲線留著
+                new.update({"pts": [[round(float(q[0]), 4), round(float(q[1]), 4)] for q in cl], "w": round(w, 4)})
+                if ends != "flat":
+                    new["ends"] = ends
+                if ends == "ext" and ext:
+                    new["ext"] = [round(float(ext[0]), 4), round(float(ext[1]), 4)]
+                for k, v in (("w2", w2), ("r", r)):
+                    if v != "keep":
+                        if v:
+                            new[k] = round(float(v), 4)
+                        else:
+                            new.pop(k, None)
+                poly = O.path_shape(new)
                 if len(poly) < 3:
                     return
                 self.snapshot()
-                o["path"] = {"pts": [[round(float(q[0]), 4), round(float(q[1]), 4)] for q in cl], "w": round(w, 4)}
+                o["path"] = new
                 o["pts"] = geom.snap(poly).tolist()
                 self.changed()
                 self.app.root.after_idle(self.fill_props)
@@ -4251,15 +5240,59 @@ class FlakePage:
             hold["v"] = self._field(self._form(host), "路徑寬", f"{float(g['path']['w']):g}", 8, set_w, "µm")
             self._path_w = hold["v"]
             self._path_set_w = set_w
+            from ..layout import offset as _O                 # v0.41：端點
+            er = tk.Frame(host, bg=T.CARD)
+            er.pack(fill="x", pady=(2, 0))
+            tk.Label(er, text="端點", bg=T.CARD, fg=T.TEXT, font=T.font(9)).pack(side="left", padx=(0, 6))
+            ev = tk.StringVar(value=_O.PATH_ENDS.get(g["path"].get("ends", "flat"), _O.PATH_ENDS["flat"]))
+            ecb = ttk.Combobox(er, textvariable=ev, values=list(_O.PATH_ENDS.values()), state="readonly", width=16)
+            ecb.pack(side="left", fill="x", expand=True)
+            self._path_ends_cb = ecb
+            ex0 = g["path"].get("ext") or [0, 0]
+            fm2 = self._form(host)
+            xb = self._field(fm2, "起點延伸", f"{float(ex0[0]):g}", 7, lambda: self._path_set_ends(), "µm")
+            xe = self._field(fm2, "終點延伸", f"{float(ex0[1]):g}", 7, lambda: self._path_set_ends(), "µm")
+
+            def set_ends(e=None):
+                k = next((k for k, v in _O.PATH_ENDS.items() if v == ev.get()), "flat")
+                ext = (_num(xb.get()) or 0.0, _num(xe.get()) or 0.0) if k == "ext" else None
+                o = next((x for x in self.d["free"] if x["id"] == gid), None)
+                if o is None or not o.get("path"):
+                    return
+                old = (o["path"].get("ends", "flat"), tuple(o["path"].get("ext") or ()) if k == "ext" else None)
+                if old == (k, tuple(round(v, 4) for v in ext) if ext else None):
+                    return                                     # 沒有變：不要多一步復原
+                set_path(ends=k, ext=ext)
+            ecb.bind("<<ComboboxSelected>>", set_ends)
+            self._path_set_ends = set_ends
+            # v0.43：錐形（終點寬）、轉角圓角、延伸 / 修剪到邊
+            fm3 = self._form(host)
+            w2v = self._field(fm3, "終點寬（錐形）", "" if g["path"].get("w2") is None else f"{float(g['path']['w2']):g}", 7,
+                              lambda: set_path(w2=self.num(w2v.get()) if w2v.get().strip() else None)
+                              if (self.num(w2v.get()) if w2v.get().strip() else None) != g["path"].get("w2") else None,
+                              "µm（空白 = 一樣寬）")
+            rv_ = self._field(fm3, "轉角圓角", f"{float(g['path'].get('r') or 0):g}", 7,
+                              lambda: set_path(r=self.num(rv_.get(), 0.0) or None)
+                              if (self.num(rv_.get(), 0.0) or None) != g["path"].get("r") else None, "µm")
+            self._path_w2, self._path_r = w2v, rv_
+            pr = WrapRow(host, bg=T.CARD, padx=4)
+            pr.pack(fill="x", pady=(2, 0))
+            pr.add(ttk.Button(pr, text="⇥ 延伸到邊", style=f"{KEY}.Small.TButton",
+                              command=lambda: self._extend_report(FM.extend_path(self, gid, "both"))))
+            pr.add(ttk.Button(pr, text="✂ 修剪到邊", style=f"{KEY}.Small.TButton",
+                              command=lambda: self._extend_report(FM.extend_path(self, gid, "both", trim=True), True)))
             self._vx_ed = FS.vertex_editor(self, host, cur_cl, lambda new: set_path(cl=new), kind="path", oid=gid,
                                            title="路徑的轉折點（中心線，µm）", min_n=2)
         else:
             if rect and len(g["pts"]) == 4:
                 self._rect_ed = FS.rect_editor(self, host, cur_pts, lambda new: set_pts(new, True))
             self._vx_ed = FS.vertex_editor(self, host, cur_pts, set_pts, kind="free", oid=gid)
+        host = prop_card(outer, "編輯", pad=6)
+        self._flags_row(host, [gid])
+        self._props_user(host, gid)
         rb = WrapRow(host, bg=T.CARD, padx=4)
-        rb.pack(fill="x", pady=(6, 0))
-        rb.add(ttk.Button(rb, text="刪除", style=f"{KEY}.Small.TButton", command=self.delete_selected))
+        rb.pack(fill="x")
+        rb.add(ttk.Button(rb, text="刪除", style=f"{KEY}.Danger.TButton", command=self.delete_selected))
         rb.add(ttk.Button(rb, text="⟲ 旋轉…", style=f"{KEY}.Small.TButton", command=lambda: self.gs.start_rotate()))
         rb.add(ttk.Button(rb, text="⊞ 複製成陣列…", style=f"{KEY}.Small.TButton", command=lambda: self.gs.start_array()))
         FE.group_buttons(self, rb, [("free", gid)])              # v0.39：長大 / 縮小、圓角、放大縮小、切開、拆開、轉成路徑
@@ -4267,8 +5300,8 @@ class FlakePage:
             rb.add(ttk.Button(rb, text="✓ 存回區塊", style=f"{KEY}.Accent.TButton", command=lambda: FX.save_back(self)))
         else:
             rb.add(ttk.Button(rb, text="▣ 存成區塊", style=f"{KEY}.Small.TButton", command=lambda: FX.make_cell(self)))
-        self._hint(host, "每個點的 x, y 都可以打數字（Enter 套用）；在畫布上也可以拖白色方塊。"
-                         "Shift 加選同一層的其他形狀 → 合併 / 相減 / 取交集。")
+        self._hint(outer, "每個點的 x, y 都可以打數字（Enter 套用）；在畫布上也可以拖白色方塊。"
+                          "Shift 加選同一層的其他形狀 → 合併 / 相減 / 取交集。")
 
     # ================================================================== 全部更新
     def _map_provider(self):
@@ -4295,6 +5328,8 @@ class FlakePage:
         return self._map_dlg
 
     def refresh_all(self, keep_view=False):
+        self._rev = getattr(self, "_rev", 0) + 1          # v0.44：形狀快取一定重算（換設計、復原、載入）
+        self._dragset = None
         self.d.setdefault("raman_maps", [])
         for k in ("texts", "cells", "insts", "rulers", "views"):     # v0.38
             self.d.setdefault(k, [])

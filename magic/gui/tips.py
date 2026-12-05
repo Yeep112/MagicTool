@@ -50,7 +50,7 @@ def label_of(w):
 
 
 def tip_of(w):
-    """滑鼠停上去要顯示的字；沒有說明回傳 ""。開檔、選資料夾的按鈕再加「📂 可以讀：…」（filehints）。"""
+    """滑鼠停上去要顯示的字；沒有說明回傳 ""。開檔、選資料夾的按鈕再加「⇱ 可以讀：…」（filehints）。"""
     base = _base_tip(w)
     fh = filehints.hint_of(w)
     if fh:
@@ -122,6 +122,13 @@ class _Manager:
     def _press(self, e):
         if not isinstance(e.widget, str):
             self.quiet = e.widget
+            if self.app is not None:                         # v0.40：按了按鈕馬上開始背景工作 → 按鈕上轉圈圈
+                try:
+                    if e.widget.winfo_class() == "TButton":
+                        import time as _t
+                        self.app._last_press = (e.widget, _t.monotonic())
+                except tk.TclError:
+                    pass
         self._leave()
 
     def _enter(self, e):
@@ -172,7 +179,7 @@ class _Manager:
                 self.win._auto_wrapped = True
                 self.win.wm_overrideredirect(True)
                 self.win.withdraw()
-                self.lab = tk.Label(self.win, text="", bg="#111827", fg="white", font=T.font(9), justify="left",
+                self.lab = tk.Label(self.win, text="", bg=T.TIP_BG, fg=T.TIP_FG, font=T.font(9), justify="left",
                                     wraplength=T.px(340), padx=8, pady=5)
                 self.lab.pack()
             self.lab.configure(text=text, wraplength=T.px(420 if len(text) > 120 else 340))   # 開檔說明比較長：寬一點
@@ -343,6 +350,8 @@ def reveal(w):
         try:
             if isinstance(m, ttk.Notebook):
                 m.select(child)
+            elif callable(getattr(m, "_ribbon_show", None)):      # v0.41：Flake 分頁式工具列的某一頁
+                m._ribbon_show()
         except tk.TclError:
             pass
     try:

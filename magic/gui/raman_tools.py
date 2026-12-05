@@ -1,4 +1,4 @@
-"""Raman 頁的「📚 材料資料庫」「📏 厚度校正」視窗。資料在 magic/raman/materials.py。"""
+"""Raman 頁的「▥ 材料資料庫」「⟷ 厚度校正」視窗。資料在 magic/raman/materials.py。"""
 from __future__ import annotations
 
 import tkinter as tk
@@ -36,10 +36,10 @@ class MaterialDBDialog(DraftMixin, tk.Toplevel):
         bf = tk.Frame(self, bg=T.CARD)
         bf.pack(side="bottom", fill="x", pady=(8, 0))
         ttk.Button(bf, text="關閉", style=f"{KEY}.Ghost.TButton", command=self.close).pack(side="right")
-        self.save_btn = ttk.Button(bf, text="💾 存成我的版本", style=f"{KEY}.Accent.TButton", command=self.save)
+        self.save_btn = ttk.Button(bf, text="⇩ 存成我的版本", style=f"{KEY}.Accent.TButton", command=self.save)
         self.save_btn.pack(side="right", padx=(0, 6))
         ttk.Button(bf, text="＋ 新材料", style=f"{KEY}.Small.TButton", command=self.new).pack(side="left")
-        self.del_btn = ttk.Button(bf, text="刪除我的版本", style=f"{KEY}.Small.TButton", command=self.delete)
+        self.del_btn = ttk.Button(bf, text="刪除我的版本", style=f"{KEY}.Danger.TButton", command=self.delete)
         self.del_btn.pack(side="left", padx=(6, 0))
         body = tk.Frame(self, bg=T.CARD)
         body.pack(fill="both", expand=True)
@@ -98,7 +98,7 @@ class MaterialDBDialog(DraftMixin, tk.Toplevel):
         self.txt.delete("1.0", "end")
         self.txt.insert("1.0", d.get("peaks", ""))
         self.note_var.set(d.get("note", ""))
-        self.msg.configure(text="已放回上次沒存的內容（還要按「💾 存成我的版本」）", fg=T.WARNING)
+        self.msg.configure(text="已放回上次沒存的內容（還要按「⇩ 存成我的版本」）", fg=T.WARNING)
 
     def _rebase(self):
         """表單換成另一個材料（不是使用者打的）：現在的內容當作「沒改過」。"""
@@ -163,7 +163,7 @@ class MaterialDBDialog(DraftMixin, tk.Toplevel):
         self.txt.insert("1.0", "# 名稱 位置 半寬 說明\n")
         self.note_var.set("")
         self.rule_lab.configure(text="新材料：層數規則請參考文獻後自己判斷（說明欄可以寫）")
-        self.msg.configure(text="打名稱和峰，按「💾 存成我的版本」" + ("（剛才沒存的修改已暫存）" if kept else ""),
+        self.msg.configure(text="打名稱和峰，按「⇩ 存成我的版本」" + ("（剛才沒存的修改已暫存）" if kept else ""),
                            fg=T.WARNING if kept else T.MUTED)
         self._rebase()
 
@@ -216,7 +216,7 @@ class MaterialDBDialog(DraftMixin, tk.Toplevel):
 
     def close(self, confirm=True):
         if confirm and getattr(self, "_d_app", None) is not None and self.draft_dirty():
-            if not messagebox.askyesno("關閉", "還沒存的修改要放棄嗎？\n（要留著就按「否」，再按「💾 存成我的版本」）",
+            if not messagebox.askyesno("關閉", "還沒存的修改要放棄嗎？\n（要留著就按「否」，再按「⇩ 存成我的版本」）",
                                        parent=self):
                 return False
         self.clear_draft()
@@ -243,7 +243,7 @@ class ThicknessCalDialog(tk.Toplevel):
         ttk.Button(bf, text="關閉", style=f"{KEY}.Ghost.TButton", command=self.destroy).pack(side="right")
         self.add_btn = ttk.Button(bf, text="＋ 用選的光譜加一點…", style=f"{KEY}.Accent.TButton", command=self.add)
         self.add_btn.pack(side="right", padx=(0, 6))
-        ttk.Button(bf, text="刪除選的", style=f"{KEY}.Small.TButton", command=self.delete).pack(side="left")
+        ttk.Button(bf, text="刪除選的", style=f"{KEY}.Danger.TButton", command=self.delete).pack(side="left")
         self.msg = fit_label(tk.Label(self, text="", bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w", justify="left"))
         self.msg.pack(side="bottom", fill="x", pady=(6, 0))
         fit_label(tk.Label(self, text="在「材料峰分析（選材料）」選 AFM 量過厚度的 flake 光譜（要看得到 Si 520.7）→ 按「＋ 用選的光譜加一點」。"

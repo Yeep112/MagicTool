@@ -52,6 +52,7 @@ def new_design(name="flake 設計"):
         "insts": [],                       # v0.38 放好的區塊：{id, cell, x, y, angle, mirror}
         "rulers": [],                      # v0.38 留在畫面上的尺規：[[x1, y1], [x2, y2]]
         "views": [],                       # v0.38 視角書籤：{name, box: [x0, y0, x1, y1]}
+        "vars": {},                        # v0.42 變數表：{名稱: 公式}（欄位可以用；改了用參數做的形狀跟著變）
         "taper": dict(E.DEFAULT_TAPER),
         "landing": dict(E.DEFAULT_LANDING),
         "route": {},
@@ -507,19 +508,45 @@ def text_polys_of(t):
     from . import textfont as TF
     key = (str(t.get("text", "")), float(t.get("x", 0)), float(t.get("y", 0)), float(t.get("h", 10)),
            None if not t.get("stroke") else float(t["stroke"]), float(t.get("angle", 0)), t.get("anchor", "ll"),
-           bool(t.get("mirror")))
+           bool(t.get("mirror")), t.get("font"))
     got = _TEXT_CACHE.get(key)
     if got is not None:
         return got
     if len(_TEXT_CACHE) > 3000:
         _TEXT_CACHE.clear()
-    got = _TEXT_CACHE[key] = TF.text_polys(key[0], key[1], key[2], key[3], key[4], key[5], key[6], key[7])
+    got = _TEXT_CACHE[key] = TF.text_polys(key[0], key[1], key[2], key[3], key[4], key[5], key[6], key[7], key[8])
     return got
+
+
+def merge_text_strokes(shapes):
+    """v0.41：匯出時同一段筆畫字的筆畫合併成一個（交叉的地方不會重複曝光、檔案也小）。系統字型本來就是一個字一塊。"""
+    from . import boolean as B
+    out, groups = [], {}
+    for s in shapes:
+        if s.tag == "text" and s.meta.get("id") is not None:
+            groups.setdefault((s.meta["id"], s.layer, s.datatype), []).append(s)
+        else:
+            out.append(s)
+    for (tid, ly, dt), ss in groups.items():
+        if len(ss) == 1:
+            out += ss
+            continue
+        try:
+            merged = B.fast_union([s.pts for s in ss])
+        except Exception:
+            merged = None
+        if not merged:
+            out += ss
+            continue
+        out += [Shape(ly, dt, p, ss[0].name, tag="text", meta=dict(ss[0].meta)) for p in merged]
+    return out
 
 
 def text_shapes(d):
     out = []
     for t in d.get("texts", []):
+        if t.get("label"):                               # v0.43：GDS 文字標籤（不曝光）：匯出成 TEXT，不是多邊形
+            continue
         ly = t.get("layer") or [11, 11, "LC"]
         for p in text_polys_of(t):
             out.append(Shape(int(ly[0]), int(ly[1]), p, ly[2] if len(ly) > 2 else "", tag="text", meta={"id": t["id"]}))
@@ -545,19 +572,127 @@ def cell_by_id(d, cid):
     return next((c for c in d.get("cells", []) if c["id"] == cid), None)
 
 
-def inst_parts(d, inst):
-    """放好的一個區塊 → [(layer, 多邊形)]（形狀 + 文字）。"""
+def aref_offsets(inst):
+    """陣列區塊（AREF，v0.43）：每一份的位移（區塊自己的方向轉過）；不是陣列 → [(0, 0)]。"""
+    cols, rows = int(inst.get("cols", 1) or 1), int(inst.get("rows", 1) or 1)
+    if cols <= 1 and rows <= 1:
+        return [(0.0, 0.0)]
+    dx, dy = float(inst.get("dx", 0.0) or 0.0), float(inst.get("dy", 0.0) or 0.0)
+    a = math.radians(float(inst.get("angle", 0.0)))
+    u = (math.cos(a), math.sin(a))
+    v = (-math.sin(a), math.cos(a))
+    return [(i * dx * u[0] + j * dy * v[0], i * dx * u[1] + j * dy * v[1]) for j in range(rows) for i in range(cols)]
+
+
+def cell_parts(d, c, depth=0):
+    """區塊裡的東西（區塊自己的座標）→ [(layer, 多邊形)]；v0.43：區塊裡可以再放區塊（巢狀），最多 12 層、不會無限迴圈。"""
+    if c is None or depth > 12:
+        return []
+    out = []
+    for g in c.get("shapes", []):
+        out.append((g.get("layer") or [11, 11, "LC"], np.asarray(g["pts"], float)))
+    for t in c.get("texts", []):
+        if t.get("label"):
+            continue
+        for p in text_polys_of(t):
+            out.append((t.get("layer") or [11, 11, "LC"], np.asarray(p, float)))
+    for sub in c.get("insts", []):
+        if sub.get("cell") == c.get("id"):
+            continue
+        out += _placed(d, sub, depth + 1)
+    return out
+
+
+def _placed(d, inst, depth=0):
     c = cell_by_id(d, inst.get("cell"))
     if c is None:
         return []
     f = inst_xform(inst)
+    base = cell_parts(d, c, depth)
     out = []
-    for g in c.get("shapes", []):
-        out.append((g.get("layer") or [11, 11, "LC"], geom.snap(f(g["pts"]))))
-    for t in c.get("texts", []):
-        for p in text_polys_of(t):
-            out.append((t.get("layer") or [11, 11, "LC"], geom.snap(f(p))))
+    for ox, oy in aref_offsets(inst):
+        for ly, p in base:
+            out.append((ly, geom.snap(f(p) + np.array([ox, oy]))))
     return out
+
+
+def inst_parts(d, inst):
+    """放好的一個區塊 → [(layer, 多邊形)]（形狀 + 文字 + 裡面的區塊；陣列區塊每一份都有）。"""
+    return _placed(d, inst, 0)
+
+
+def cell_tree(d):
+    """區塊的樹：[(區塊, 深度)]（最上層 = 沒有被別的區塊用到的）。"""
+    cells = d.get("cells", [])
+    used = {s.get("cell") for c in cells for s in c.get("insts", [])}
+    out = []
+
+    def walk(c, depth, seen):
+        out.append((c, depth))
+        kids = []
+        for s in c.get("insts", []):
+            if s.get("cell") not in kids:
+                kids.append(s.get("cell"))
+        for cid in kids:
+            sub = cell_by_id(d, cid)
+            if sub is not None and sub["id"] not in seen and depth < 12:
+                walk(sub, depth + 1, seen | {sub["id"]})
+    for c in cells:
+        if c["id"] not in used:
+            walk(c, 0, {c["id"]})
+    return out
+
+
+def flatten_all(d):
+    """全部拆開（Flatten）：放好的區塊都變成一般的形狀 / 文字（區塊定義留著）。→ 拆了幾個。"""
+    n = 0
+    for inst in list(d.get("insts", [])):
+        for ly, p in inst_parts(d, inst):
+            d.setdefault("free", []).append({"id": E.new_id("e"), "layer": list(ly), "pts": geom.snap(p).tolist(),
+                                             "kind": "poly"})
+        n += 1
+    d["insts"] = []
+    return n
+
+
+def import_gds_cells(d, path, layer_names=None):
+    """讀 GDS、保留區塊（v0.43）：每個 cell 變成一個區塊，最上層的引用變成放好的區塊（陣列也是）。→ (區塊數, 放了幾個)。"""
+    info = gds.read_cells(path)
+    names = layer_names or {}
+    by_name = {}
+    for name in info["cells"]:
+        if name == info["top"]:
+            continue
+        c = {"id": E.new_id("c"), "name": name, "shapes": [], "texts": [], "insts": []}
+        by_name[name] = c
+    def ly(s):
+        return [int(s.layer), int(s.datatype), names.get((int(s.layer), int(s.datatype)), "")]
+
+    def ref(r):
+        c = by_name.get(r["cell"])
+        if c is None:
+            return None
+        o = {"id": E.new_id("i"), "cell": c["id"], "x": round(r["x"], 4), "y": round(r["y"], 4),
+             "angle": round(r["angle"], 4), "mirror": bool(r["mirror"])}
+        if r["cols"] > 1 or r["rows"] > 1:
+            o.update(cols=r["cols"], rows=r["rows"], dx=round(r["dx"], 4), dy=round(r["dy"], 4))
+        return o
+    for name, c in by_name.items():
+        src = info["cells"][name]
+        c["shapes"] = [{"layer": ly(s), "pts": geom.snap(s.pts).tolist(), "kind": "poly"} for s in src["shapes"]]
+        c["insts"] = [o for o in (ref(r) for r in src["refs"]) if o]
+    d.setdefault("cells", []).extend(by_name.values())
+    top = info["cells"].get(info["top"], {"shapes": [], "refs": []})
+    n = 0
+    for r in top["refs"]:
+        o = ref(r)
+        if o:
+            d.setdefault("insts", []).append(o)
+            n += 1
+    for s in top["shapes"]:
+        d.setdefault("free", []).append({"id": E.new_id("e"), "layer": ly(s), "pts": geom.snap(s.pts).tolist(),
+                                         "kind": "poly"})
+    return len(by_name), n
 
 
 def inst_shapes(d):
@@ -599,16 +734,132 @@ def safe_name(s):
     return s[:80]
 
 
-def export(d, folder, base, tpl=None, per_layer=False, csv_out=True, layers=None):
-    """→ {dxf, gds, csv: [...], per_layer: [...]}"""
+def parse_layer_map(table):
+    """{"11/11": "5/0"} 或 [("11/11", "5/0")] → {(11, 11): (5, 0)}（看不懂的略過）。"""
+    out = {}
+    items = table.items() if isinstance(table, dict) else (table or [])
+    for a, b in items:
+        try:
+            la, da = (int(v) for v in str(a).replace(" ", "").split("/"))
+            lb, db = (int(v) for v in str(b).replace(" ", "").split("/"))
+        except ValueError:
+            continue
+        out[(la, da)] = (lb, db)
+    return out
+
+
+def remap(shapes, mp):
+    """匯出時換圖層編號（v0.43 圖層對應）。"""
+    if not mp:
+        return shapes
+    import dataclasses
+    out = []
+    for s in shapes:
+        k = mp.get((int(s.layer), int(s.datatype)))
+        out.append(dataclasses.replace(s, layer=k[0], datatype=k[1]) if k else s)
+    return out
+
+
+def ruler_shapes(d, layer=(63, 0), width=0.2):
+    """留在畫面上的尺規 → 標註層的線（開放路徑）+ 長度文字（v0.43）。→ (shapes, texts)。"""
+    shapes, texts = [], []
+    for r in d.get("rulers", []):
+        try:
+            p = np.asarray(r[:2] if isinstance(r[0], (list, tuple)) else r.get("pts")[:2], float)
+        except (TypeError, AttributeError, IndexError, KeyError):
+            continue
+        if p.shape != (2, 2):
+            continue
+        L = float(np.hypot(*(p[1] - p[0])))
+        shapes.append(Shape(int(layer[0]), int(layer[1]), p, "ruler", closed=False, tag="ruler", meta={"width": width}))
+        m = (p[0] + p[1]) / 2
+        texts.append((int(layer[0]), int(layer[1]), f"{L:.3f} um", float(m[0]), float(m[1])))
+    return shapes, texts
+
+
+def label_texts(d, mp=None):
+    """GDS 文字標籤（v0.43）→ [(layer, texttype, 字, x, y)]。"""
+    out = []
+    for t in d.get("texts", []):
+        if t.get("label"):
+            ly = t.get("layer") or [63, 0]
+            k = (mp or {}).get((int(ly[0]), int(ly[1])), (int(ly[0]), int(ly[1])))
+            out.append((k[0], k[1], str(t.get("text", "")), float(t.get("x", 0)), float(t.get("y", 0))))
+    return out
+
+
+def _cell_name(c, used):
+    nm = re.sub(r"[^A-Za-z0-9_$]", "_", str(c.get("name") or c["id"]))[:32] or c["id"]
+    base, k = nm, 1
+    while nm in used:
+        k += 1
+        nm = f"{base}_{k}"
+    used.add(nm)
+    return nm
+
+
+def hier_parts(d, mp=None):
+    """保留區塊（SREF / AREF）用：→ (cells {名稱: {...}}, 最上層的引用)。"""
+    used, names = set(), {}
+    for c in d.get("cells", []):
+        names[c["id"]] = _cell_name(c, used)
+
+    def refs_of(insts):
+        out = []
+        for i in insts:
+            if i.get("cell") not in names:
+                continue
+            out.append({"cell": names[i["cell"]], "x": float(i.get("x", 0)), "y": float(i.get("y", 0)),
+                        "angle": float(i.get("angle", 0)), "mirror": bool(i.get("mirror")),
+                        "cols": int(i.get("cols", 1) or 1), "rows": int(i.get("rows", 1) or 1),
+                        "dx": float(i.get("dx", 0) or 0), "dy": float(i.get("dy", 0) or 0)})
+        return out
+    cells = {}
+    for c in d.get("cells", []):
+        sh = []
+        for g in c.get("shapes", []):
+            ly = g.get("layer") or [11, 11, "LC"]
+            sh.append(Shape(int(ly[0]), int(ly[1]), np.asarray(g["pts"], float), ly[2] if len(ly) > 2 else ""))
+        for t in c.get("texts", []):
+            if t.get("label"):
+                continue
+            ly = t.get("layer") or [11, 11, "LC"]
+            sh += [Shape(int(ly[0]), int(ly[1]), np.asarray(p, float), "") for p in text_polys_of(t)]
+        cells[names[c["id"]]] = {"shapes": remap(sh, mp), "refs": refs_of(c.get("insts", [])),
+                                 "texts": label_texts(c, mp)}
+    return cells, refs_of(d.get("insts", []))
+
+
+def export(d, folder, base, tpl=None, per_layer=False, csv_out=True, layers=None, opts=None):
+    """→ {dxf, gds, csv: [...], per_layer: [...]}。
+    opts（v0.43）：keep_cells（GDS 保留區塊 SREF / AREF）、dbu（資料庫單位 µm，預設 0.001）、
+    layer_map（{"11/11": "5/0"}：匯出時換圖層）、rulers（尺規輸出到標註層，(layer, datatype)）。"""
+    opts = opts or {}
     os.makedirs(folder, exist_ok=True)
     tips = placed_tips(d, tpl)
-    shapes = all_shapes(d, tpl, tips)
+    shapes = merge_text_strokes(all_shapes(d, tpl, tips))
+    mp = parse_layer_map(opts.get("layer_map"))
+    dbu = float(opts.get("dbu") or 0.001)
+    texts = label_texts(d, mp)
+    if opts.get("rulers"):
+        rs, rt = ruler_shapes(d, opts["rulers"])
+        shapes = shapes + rs
+        texts += rt
+    shapes = remap(shapes, mp)
     table = (layers.triples() if isinstance(layers, LayerTable) else
              [(int(e["layer"]), int(e["datatype"]), e.get("name", "")) for e in (d.get("layers") or [])])
     base = safe_name(base)
-    res = {"dxf": dxf.write(os.path.join(folder, base + ".dxf"), shapes, table),
-           "gds": gds.write(os.path.join(folder, base + ".gds"), shapes), "csv": [], "per_layer": []}
+    gpath = os.path.join(folder, base + ".gds")
+    if opts.get("keep_cells") and d.get("insts"):
+        cells, refs = hier_parts(d, mp)
+        gres = gds.write_hier(gpath, [s for s in shapes if s.tag != "inst"], cells, refs, texts, dbu=dbu)
+    elif texts:
+        gres = gds.write_hier(gpath, shapes, {}, (), texts, dbu=dbu)
+    else:
+        gres = gds.write(gpath, shapes, dbu=dbu)
+    res = {"dxf": dxf.write(os.path.join(folder, base + ".dxf"), [s for s in shapes if s.closed or s.tag == "ruler"],
+                            table),
+           "gds": gres, "csv": [], "per_layer": []}
     if per_layer:
         el = sorted({(s.layer, s.datatype, s.name) for s in shapes if s.tag in ("electrode", "free", "text", "inst")})
         common = [s for s in shapes if s.tag in ("wafer", "template", "field")]
@@ -616,7 +867,7 @@ def export(d, folder, base, tpl=None, per_layer=False, csv_out=True, layers=None
             sub = common + [s for s in shapes if (s.layer, s.datatype) == (ly, dt) and s.tag in ("electrode", "free", "text", "inst")]
             nm2 = f"{base}_L{ly}D{dt}" + (f"_{safe_name(nm)}" if nm else "")
             res["per_layer"].append(dxf.write(os.path.join(folder, nm2 + ".dxf"), sub, table))
-            res["per_layer"].append(gds.write(os.path.join(folder, nm2 + ".gds"), sub))
+            res["per_layer"].append(gds.write(os.path.join(folder, nm2 + ".gds"), sub, dbu=dbu))
     if csv_out:
         res["csv"] = write_csvs(d, folder)
     return res

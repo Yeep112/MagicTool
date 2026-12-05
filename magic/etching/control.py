@@ -146,7 +146,7 @@ def etch_control(fig, items, p, data=None):
                   warnings=warns, card=card[:4])
 
 
-@analysis("Etching", "反推蝕刻時間", group="參數萃取", icon="⏱", order=40,
+@analysis("Etching", "反推蝕刻時間", group="參數萃取", icon="◔", order=40,
           params=[
               P("depth", "目標深度 (nm)", 20.0),
               P("y", "用哪個蝕刻率", "材料蝕刻率", choices=list(YC)),

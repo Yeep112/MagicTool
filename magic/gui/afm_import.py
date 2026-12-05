@@ -1,4 +1,4 @@
-"""📈 從 AFM line profile 檔自動找台階高度，填進蝕刻精靈的欄位（每條 profile 一個值 → 平均 ± 標準差）。
+"""↗ 從 AFM line profile 檔自動找台階高度，填進蝕刻精靈的欄位（每條 profile 一個值 → 平均 ± 標準差）。
 
 ‧ 支援 Gwyddion「匯出文字」與 NanoScope Analysis 的 section 匯出（.txt / .csv）；一個檔案可以有好幾條 profile
 ‧ 自動：低、高兩個平台 ＋ 整條的傾斜一起擬合，台階邊緣附近的點不用
@@ -51,7 +51,7 @@ class AfmImportDialog(tk.Toplevel):
         a = T.accent(self.k)
         head = tk.Frame(self, bg=a["main"], padx=14, pady=7)
         head.pack(fill="x")
-        tk.Label(head, text=f"📈 {label or key}", bg=a["main"], fg="white", font=T.font(12, "bold")).pack(side="left")
+        tk.Label(head, text=f"↗ {label or key}", bg=a["main"], fg="white", font=T.font(12, "bold")).pack(side="left")
         lo, hi = WHAT.get(key, ("低的平台", "高的平台"))
         tk.Label(head, text=f"　低 = {lo}；高 = {hi}", bg=a["main"], fg=T.mix_color("#ffffff", a["main"], 0.2),
                  font=T.font(9)).pack(side="left")

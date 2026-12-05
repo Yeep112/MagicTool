@@ -38,21 +38,21 @@ def test_every_literal_button_has_a_tip():
 
 
 def test_norm():
-    assert G.norm("📂 選資料夾…") == "選資料夾"
-    assert G.norm("🧭 建議路線…") == "建議路線"
+    assert G.norm("⇱ 選資料夾…") == "選資料夾"
+    assert G.norm("⊹ 建議路線…") == "建議路線"
     assert G.norm("下一步：對位 →") == "下一步：對位"
     assert G.norm("↻") == "↻" and G.norm("▶") == "▶"
     assert G.norm("  ＋  新增   步驟 ") == "新增 步驟"
 
 
 def test_lookup_scope_order_and_need():
-    tip, need = G.lookup("📤 做簡報", ["Samples", "App"])
+    tip, need = G.lookup("⇑ 做簡報", ["Samples", "App"])
     assert "簡報" in tip and need == "先在左邊選一個樣品"
-    tip2, need2 = G.lookup("📄 另存 PPT", ["ExportDialog", "App"])
+    tip2, need2 = G.lookup("▯ 另存 PPT", ["ExportDialog", "App"])
     assert ".pptx" in tip2 and need2 == ""
     assert G.lookup("取消", ["ExportDialog"])[0] == G.TIPS["*"]["取消"]
     assert G.lookup("▶ 繪圖", ["PPMS"])[0] == G.TIPS["_meas"]["▶ 繪圖"]      # PPMS → _meas → *
-    assert G.lookup("⬆ 有新版 v9.9.9", ["App"])[0]                         # 有變數的文字用 re:
+    assert G.lookup("↑ 有新版 v9.9.9", ["App"])[0]                         # 有變數的文字用 re:
     assert G.lookup("☁ 試算表（12）", ["Samples"])[0]
     assert G.lookup("完全沒有這個按鈕", ["Samples"]) == ("", "")
 
@@ -122,11 +122,11 @@ def test_new_items(monkeypatch):
     assert G.new_items(a) == []                                   # 第一次用（沒有更新過）：不標「新」
     a.state["new_from"] = "0.11.1"
     items = G.new_items(a)
-    assert any(l == "🔎 我想要" for _, _, l, _ in items) and all(v == "0.12.0" for v, *_ in items)
-    assert any(l == "💾 存檔" for _, _, l, _ in G.new_items(a, "Flake"))
-    assert not any(l == "💾 存檔" for _, _, l, _ in G.new_items(a, "PPMS"))
-    a.state["used"].append(G.used_key("App", "🔎 我想要…"))
-    assert not any(l == "🔎 我想要" for _, _, l, _ in G.new_items(a))
+    assert any(l == "⌕ 我想要" for _, _, l, _ in items) and all(v == "0.12.0" for v, *_ in items)
+    assert any(l == "⇩ 存檔" for _, _, l, _ in G.new_items(a, "Flake"))
+    assert not any(l == "⇩ 存檔" for _, _, l, _ in G.new_items(a, "PPMS"))
+    a.state["used"].append(G.used_key("App", "⌕ 我想要…"))
+    assert not any(l == "⌕ 我想要" for _, _, l, _ in G.new_items(a))
 
 
 def test_dialog_steps_are_well_formed():

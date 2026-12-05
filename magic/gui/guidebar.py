@@ -1,4 +1,4 @@
-"""上方的「下一步」提示列、🔎 我想要…（功能搜尋）、▶ 帶我走一次（導覽）。
+"""上方的「下一步」提示列、⌕ 我想要…（功能搜尋）、▶ 帶我走一次（導覽）。
 
 ‧ 提示列：每一頁的基本流程（guide.STEPS），做完的打勾，寫出下一步要做什麼；「指給我看」閃一下那個按鈕。
   每秒看一次狀態（只比對幾個數值，有變才重畫），舊電腦也不會變慢；視窗窄時先收起步驟、按鈕只留圖示，字太長加「…」。
@@ -37,17 +37,17 @@ class GuideBar(tk.Frame):
         st = "Neutral.Small.TButton"
         self.close_btn = ttk.Button(inner, text="✕", width=3, style=st, command=self.hide_bar)
         self.close_btn.pack(side="right", padx=(4, 0))
-        self.find_btn = ttk.Button(inner, text="🔎 我想要…（F1）", style=st, command=app.open_finder)
-        self.find_btn._tip_label = "🔎 我想要…"
+        self.find_btn = ttk.Button(inner, text="⌕ 我想要…（F1）", style=st, command=app.open_finder)
+        self.find_btn._tip_label = "⌕ 我想要…"
         self.find_btn.pack(side="right", padx=(4, 0))
         self.tour_btn = ttk.Button(inner, text="▶ 帶我走一次", style=st, command=lambda: app.start_tour())
         self.tour_btn._tip_label = "▶ 帶我走一次"
         self.tour_btn.pack(side="right", padx=(4, 0))
-        # 📖 看說明：打開這一頁的說明卡片，直接翻到下一步那一張（窄的時候只留 📖）
-        self.help_btn = ttk.Button(inner, text="📖 看說明", style=st, command=self.open_step_help)
-        self.help_btn._tip_label = "📖 看說明"
+        # ❏ 看說明：打開這一頁的說明卡片，直接翻到下一步那一張（窄的時候只留 ❏）
+        self.help_btn = ttk.Button(inner, text="❏ 看說明", style=st, command=self.open_step_help)
+        self.help_btn._tip_label = "❏ 看說明"
         self.help_btn.pack(side="right", padx=(4, 0), before=self.tour_btn)
-        self.new_btn = ttk.Button(inner, text="🆕", style=st, command=lambda: app.open_finder(new=True))
+        self.new_btn = ttk.Button(inner, text="✸", style=st, command=lambda: app.open_finder(new=True))
         self.dots = tk.Label(inner, text="", bg=T.SUBTLE, fg=T.MUTED, font=T.font(9))
         self.badge = tk.Label(inner, text="", bg=T.accent("_")["main"], fg="white", font=T.font(9, "bold"), padx=6)
         self.badge.pack(side="left")
@@ -84,15 +84,15 @@ class GuideBar(tk.Frame):
         steps = guide.STEPS.get(key) or []
         if not steps:
             self.badge.configure(text="提示")
-            self._hint_full = "想找功能：按右邊的「🔎 我想要…」或 F1"
+            self._hint_full = "想找功能：按右邊的「⌕ 我想要…」或 F1"
         elif nxt is None:
             self.badge.configure(text="✓ 都做過了")
-            self._hint_full = "這一頁的基本流程都做過了。想找別的功能：按「🔎 我想要…」或 F1；滑鼠停在按鈕上會說明它做什麼"
+            self._hint_full = "這一頁的基本流程都做過了。想找別的功能：按「⌕ 我想要…」或 F1；滑鼠停在按鈕上會說明它做什麼"
         else:
             self.badge.configure(text=f"第 {nxt + 1} / {len(steps)} 步")
             self._hint_full = f"下一步：{steps[nxt][1]}"
         self.dots.configure(text="　".join(f"{'✓' if ok else '○'} {t}" for t, ok in done))
-        self.new_btn.configure(text=f"🆕 {nnew}")
+        self.new_btn.configure(text=f"✸ {nnew}")
         self.new_btn._tip_text = ("這一頁有新功能（用過一次就不再標）：\n" +
                                   "\n".join(f"‧ {guide.norm(l)}：{d}" for _, _, l, d in new_items(self.app, key))) if nnew else ""
         self._place_buttons(nxt is not None and bool(steps and steps[nxt][3]), nnew > 0)
@@ -127,9 +127,9 @@ class GuideBar(tk.Frame):
         compact = W < T.px(900)
         if compact != self._compact:
             self._compact = compact
-            self.find_btn.configure(text="🔎" if compact else "🔎 我想要…（F1）")
+            self.find_btn.configure(text="⌕" if compact else "⌕ 我想要…（F1）")
             self.tour_btn.configure(text="▶" if compact else "▶ 帶我走一次")
-            self.help_btn.configure(text="📖" if compact else "📖 看說明")
+            self.help_btn.configure(text="❏" if compact else "❏ 看說明")
         others = sum(w.winfo_reqwidth() + 8 for w in self.inner.pack_slaves() if w not in (self.hint, self.dots))
         free = W - others - T.px(16)
         dots_w = self.dots.winfo_reqwidth() + 12
@@ -178,12 +178,12 @@ class GuideBar(tk.Frame):
         return key, card_index(key, st[0], st[1])
 
     def open_step_help(self):
-        """📖 看說明：打開這一頁的說明卡片，翻到下一步要做的那一張。"""
+        """❏ 看說明：打開這一頁的說明卡片，翻到下一步要做的那一張。"""
         from .help_cards import HELP, open_help
         key, i = self.step_card()
         if key not in HELP:
             return None
-        tips.mark_used(self.app, scope="App", label="📖 看說明")
+        tips.mark_used(self.app, scope="App", label="❏ 看說明")
         return open_help(self.app, key, card=i)
 
     def hide_bar(self):
@@ -304,13 +304,13 @@ def _go_button(app, page_key, label, switch=True):
 
 
 class Finder(tk.Toplevel):
-    """🔎 我想要…：打幾個字找功能（按鈕、分析、設定），Enter 或雙擊帶過去。"""
+    """⌕ 我想要…：打幾個字找功能（按鈕、分析、設定），Enter 或雙擊帶過去。"""
 
     def __init__(self, app, new=False):
         super().__init__(app.root)
         from .widgets import fit_label, fit_window
         self.app = app
-        self.title("🔎 我想要…（找功能）")
+        self.title("⌕ 我想要…（找功能）")
         self.configure(bg=T.CARD, padx=12, pady=10)
         self.transient(app.root)
         fit_window(self, T.px(760), T.px(500), T.px_min(460), T.px_min(320))
@@ -323,7 +323,7 @@ class Finder(tk.Toplevel):
         self.go_btn = ttk.Button(bf, text="帶我去", style="Neutral.Accent.TButton", command=self.go)
         self.go_btn._tip_text = "切到那一頁、閃一下那個按鈕（Enter 或雙擊也可以）"
         self.go_btn.pack(side="right", padx=(0, 6))
-        self.help_btn = ttk.Button(bf, text="📖 看說明", style="Neutral.Small.TButton", command=self.open_help)
+        self.help_btn = ttk.Button(bf, text="❏ 看說明", style="Neutral.Small.TButton", command=self.open_help)
         self.help_btn._tip_text = "打開講這個功能的那一張說明卡片（Ctrl+Enter）；沒有說明卡片的功能不能按"
         self.help_btn.pack(side="right", padx=(0, 6))
         fit_label(tk.Label(bf, text="打幾個字（例如「厚度」「DXF」「大照片」「Tc」）；↑↓ 選、Enter 帶過去、Esc 關閉",
@@ -371,7 +371,7 @@ class Finder(tk.Toplevel):
         for i, e in enumerate(self.results()):
             iid = str(i)
             self.rows[iid] = e
-            self.tree.insert("", "end", iid=iid, values=(("🆕 " if e[0] in self.new_titles else "") + e[0], e[1],
+            self.tree.insert("", "end", iid=iid, values=(("✸ " if e[0] in self.new_titles else "") + e[0], e[1],
                                                          e[2].split("　")[0]))
         kids = self.tree.get_children()
         if kids:
@@ -396,13 +396,13 @@ class Finder(tk.Toplevel):
             pass
 
     def open_help(self):
-        """📖 看說明：打開講這個功能的那一張說明卡片。"""
+        """❏ 看說明：打開講這個功能的那一張說明卡片。"""
         from .help_cards import open_help
         r = self.help_target()
         if r is None:
             return None
         self.destroy()
-        tips.mark_used(self.app, scope="App", label="🔎 我想要")
+        tips.mark_used(self.app, scope="App", label="⌕ 我想要")
         return open_help(self.app, r[0], card=r[1])
 
     def _move(self, d):
@@ -424,7 +424,7 @@ class Finder(tk.Toplevel):
         self.destroy()
         if e is None:
             return None
-        tips.mark_used(self.app, scope="App", label="🔎 我想要")
+        tips.mark_used(self.app, scope="App", label="⌕ 我想要")
         return go(self.app, e)
 
 
@@ -531,10 +531,10 @@ class Tour(tk.Toplevel):
     def show(self, i):
         self.i = i
         if i >= len(self.steps):
-            self.head.configure(text="完成了 🎉")
+            self.head.configure(text="完成了 ✶")
             self.body.configure(text=("這個視窗的步驟走完了。" if self.host is not None else
                                       "這一段的步驟走完了。" if self.sub else "這一頁的基本流程走完了。") +
-                                "之後滑鼠停在任何按鈕上會說明它做什麼；想找功能按 F1（🔎 我想要…）。")
+                                "之後滑鼠停在任何按鈕上會說明它做什麼；想找功能按 F1（⌕ 我想要…）。")
             self.next_btn.configure(text="關閉", command=self.finish)
             self.c_next.configure(text="關閉", command=self.finish)
             if self.compact:

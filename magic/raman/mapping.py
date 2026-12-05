@@ -390,7 +390,7 @@ def overlay_for(path, r):
     get = OVERLAY.get("get")
     info = get(path) if get else None
     if not info:
-        return None, ("這個 mapping 還沒在 Flake 定位頁放到照片上（Flake → 第 2 步 →「🗺 疊 Raman mapping」）"
+        return None, ("這個 mapping 還沒在 Flake 定位頁放到照片上（Flake → 第 2 步 →「⌗ 疊 Raman mapping」）"
                       if get else "要在軟體裡（Flake 定位頁）放好 mapping 的位置才能疊 OM 照片")
     xs, ys = r["x"], r["y"]
     dx = (xs[1] - xs[0]) if xs.size > 1 else 1.0
@@ -428,7 +428,7 @@ def _parse_point(text):
           params=[P("material", "材料", "石墨烯 / 石墨", choices=M.NAMES),
                   P("qty", "畫什麼", QTY[0], choices=QTY,
                     tip="層數：依材料資料庫的規則（MoS₂ 看 A1g − E2g、MoSe₂ / WSe₂ 看 B2g、石墨烯看 2D）；"
-                        "應變 / 摻雜要石墨烯的 G 和 2D；厚度要先在「📏 厚度校正」加校正點"),
+                        "應變 / 摻雜要石墨烯的 G 和 2D；厚度要先在「⟷ 厚度校正」加校正點"),
                   P("peak", "峰（空白 = 這個材料的主峰）", "", tip="資料庫裡的峰名稱，例如 A1g、E2g、2D"),
                   P("peak2", "第二個峰（間距、比值用）", "", tip="空白：MoS₂ 自動用 E2g（A1g − E2g）"),
                   P("method", "擬合方式", METHODS[0], choices=METHODS,
@@ -444,7 +444,7 @@ def _parse_point(text):
                     tip="在分布圖上按住滑鼠拖一圈就會填進來；格式 x,y; x,y; …（µm）。統計、直方圖、平均光譜只算區域裡的點。"
                         "Flake 定位頁可以用描好的 flake 當區域"),
                   P("om", "底圖", OM_CHOICES[0], choices=OM_CHOICES,
-                    tip="把分布圖疊在 OM 照片上：先在 Flake 定位頁（第 2 步）用「🗺 疊 Raman mapping」放好位置"),
+                    tip="把分布圖疊在 OM 照片上：先在 Flake 定位頁（第 2 步）用「⌗ 疊 Raman mapping」放好位置"),
                   P("alpha", "分布圖不透明度（疊 OM 時）", 0.65, adv=True),
                   P("cmap", "色盤", CMAPS[0], choices=CMAPS, adv=True),
                   P("clim", "色條範圍（空白 = 自動）", "", kind="range", adv=True),

@@ -171,7 +171,7 @@ class SamplePage:
                          "samples_root", folder=True))
         from .recent import RecentButton                      # 最近開過的樣品根目錄：點一下就換過去
         self.recent_btn = br.add(RecentButton(br, app, "Samples", lambda p: self.save_cfg(root=os.path.normpath(p)),
-                                              style=f"{KEY}.Small.TButton", what="樣品根目錄"), compact="🕘")
+                                              style=f"{KEY}.Small.TButton", what="樣品根目錄"), compact="◷")
         br.add(ttk.Button(br, text="↻", width=3, style=f"{KEY}.Small.TButton", command=self.rescan))
         from .help_cards import help_button
         br.add(help_button(br, app, KEY), side="right")
@@ -201,32 +201,46 @@ class SamplePage:
         for st, (zh, en, col) in K.STATES.items():
             self.tree.tag_configure(st, foreground=col if st != "abandoned" else T.FAINT)
         self.tree.tag_configure("nofolder", foreground=T.FAINT)
+        from .widgets import EmptyHint                     # v0.40
+        self._list_hint = EmptyHint(self.tree, "還沒有選樣品資料夾", "選資料夾", self.pick_root,
+                                    style=f"{KEY}.Link.TButton")
         sb = ttk.Scrollbar(lf, orient="vertical", command=self.tree.yview)
         self.tree.configure(yscrollcommand=sb.set)
         self.tree.pack(side="left", fill="both", expand=True)
         sb.pack(side="right", fill="y")
         self.tree.bind("<<TreeviewSelect>>", lambda e: self._on_pick_sample())
-        legend = fit_label(tk.Label(self.left, text="灰色 = 放棄　「·」= 沒有資料夾（紀錄存在這台電腦）", bg=T.CARD,
+        legend = fit_label(tk.Label(self.left, text="灰 = 放棄　· = 沒有資料夾", bg=T.CARD,      # 一行就好（左欄矮時不會被切掉）
                                     fg=T.FAINT, font=T.font(8), anchor="w", justify="left"))
+        legend._tip_text = "灰色的樣品 = 放棄了；名稱前面有「·」= 沒有樣品資料夾（紀錄只存在這台電腦）"
         bf = tk.Frame(self.left, bg=T.CARD)
         # 下面的按鈕先排（side="bottom" 而且排在清單前面）：視窗矮、字型比較高時，縮的是樣品清單（可以捲動），
         # 不是「⚠ 待確認」「範例樣品」這些按鈕（以前最後排的會被切掉）
         bf.pack(side="bottom", fill="x", pady=(8, 0), before=lf)
         legend.pack(side="bottom", fill="x", pady=(2, 0), before=lf)
+        self._legend, self._legend_lf = legend, lf
+        legend.bind("<Configure>", lambda e: self._fit_legend(), add="+")   # v0.44：放不下就先藏起來（不要被切一半）
+        lf.bind("<Configure>", lambda e: self._fit_legend(), add="+")
+        # v0.41：照功能分組（新增｜試算表｜檢視），每組前面一個小標題
         b0 = WrapRow(bf, bg=T.CARD, padx=6)
-        b0.pack(fill="x", pady=(0, 6))
+        b0.pack(fill="x", pady=(0, 4))
+        b0.add_head("新增")
         b0.add(ttk.Button(b0, text="＋ 新樣品", style=f"{KEY}.Ghost.TButton", command=self.open_new_sample), expand=True)
-        self.sync_btn = b0.add(ttk.Button(b0, text="☁ 試算表", style=f"{KEY}.Ghost.TButton", command=self.open_sync),
+        self.demo_btn = b0.add(ttk.Button(b0, text="範例樣品", style=f"{KEY}.Small.TButton", command=self.open_demo))
+        self.b0 = b0
+        b1 = WrapRow(bf, bg=T.CARD, padx=6)
+        b1.pack(fill="x", pady=(0, 4))
+        b1.add_head("試算表")
+        b1.add(FH.attach(ttk.Button(b1, text="⇓ 從試算表匯入", style=f"{KEY}.Accent.TButton", command=self.open_import),
+                         "samples_sheet"), expand=True)
+        self.sync_btn = b1.add(ttk.Button(b1, text="☁ 試算表", style=f"{KEY}.Ghost.TButton", command=self.open_sync),
                                compact="☁")
-        FH.attach(ttk.Button(bf, text="📥 從試算表匯入", style=f"{KEY}.Accent.TButton", command=self.open_import),
-                  "samples_sheet").pack(fill="x")
         b2 = WrapRow(bf, bg=T.CARD, padx=6)
-        b2.pack(fill="x", pady=(6, 0))
+        b2.pack(fill="x", pady=(0, 0))
         self.b2 = b2
+        b2.add_head("檢視")
         self.review_btn = b2.add(ttk.Button(b2, text="⚠ 待確認", style=f"{KEY}.Ghost.TButton", command=self.open_reviews),
                                  expand=True)
-        self.demo_btn = b2.add(ttk.Button(b2, text="範例樣品", style=f"{KEY}.Small.TButton", command=self.open_demo))
-        self.kanban_btn = b2.add(ttk.Button(b2, text="📋 看板", style=f"{KEY}.Small.TButton", command=self.open_kanban))
+        self.kanban_btn = b2.add(ttk.Button(b2, text="☰ 看板", style=f"{KEY}.Small.TButton", command=self.open_kanban))
 
         # ---------------- 中：樣品資訊 + 時間軸
         self.mid = tk.Frame(app.mid_host, bg=T.CARD)
@@ -246,27 +260,31 @@ class SamplePage:
         cbtn = WrapRow(card, bg=T.SUBTLE, padx=4, pady=4)           # 放不下自動換行（窄螢幕時「擱置」不會被切掉）
         cbtn.pack(fill="x", pady=(8, 0))
         self.cbtn = cbtn
-        self.open_btn = cbtn.add(ttk.Button(cbtn, text="📂 開啟樣品資料夾", style=f"{KEY}.Small.TButton",
-                                            command=self.open_sample_dir), compact="📂")
-        self.ppt_btn = cbtn.add(ttk.Button(cbtn, text="📤 做簡報", style=f"{KEY}.Small.TButton", command=self.open_export),
-                                compact="📤 簡報")
-        self.flake_btn = cbtn.add(ttk.Button(cbtn, text="🔬 Flake 定位", style=f"{KEY}.Small.TButton",
-                                             command=lambda: self.app.open_flake(self.sample)), compact="🔬")
-        self.qr_btn = cbtn.add(ttk.Button(cbtn, text="🏷 QR 標籤", style=f"{KEY}.Small.TButton",
-                                          command=self.labels_menu), compact="🏷")
+        # v0.41：照功能分組（開啟｜輸出｜狀態）
+        cbtn.add_head("開啟")
+        self.open_btn = cbtn.add(ttk.Button(cbtn, text="⇱ 開啟樣品資料夾", style=f"{KEY}.Small.TButton",
+                                            command=self.open_sample_dir), compact="⇱")
+        self.flake_btn = cbtn.add(ttk.Button(cbtn, text="⊚ Flake 定位", style=f"{KEY}.Small.TButton",
+                                             command=lambda: self.app.open_flake(self.sample)), compact="⊚")
         self.make_btn = cbtn.add(ttk.Button(cbtn, text="建立紀錄檔", style=f"{KEY}.Small.TButton", command=self.create_record))
         cbtn.set_visible(self.make_btn, False)
-        self.hold_btn = cbtn.add(ttk.Button(cbtn, text="⏸ 擱置", style=f"{KEY}.Small.TButton",
+        cbtn.add_head("輸出")
+        self.ppt_btn = cbtn.add(ttk.Button(cbtn, text="⇑ 做簡報", style=f"{KEY}.Small.TButton", command=self.open_export),
+                                compact="⇑ 簡報")
+        self.qr_btn = cbtn.add(ttk.Button(cbtn, text="＃ QR 標籤", style=f"{KEY}.Small.TButton",
+                                          command=self.labels_menu), compact="＃")
+        self.res_btn = cbtn.add(ttk.Button(cbtn, text="✎ 結果", style=f"{KEY}.Small.TButton", command=self.open_results),
+                                compact="✎")
+        cbtn.add_head("狀態")
+        self.hold_btn = cbtn.add(ttk.Button(cbtn, text="‖ 擱置", style=f"{KEY}.Small.TButton",
                                             command=lambda: self.toggle_state("hold")))
         self.ab_btn = cbtn.add(ttk.Button(cbtn, text="✕ 放棄", style=f"{KEY}.Small.TButton",
                                           command=lambda: self.toggle_state("abandoned")))
-        self.res_btn = cbtn.add(ttk.Button(cbtn, text="✎ 結果", style=f"{KEY}.Small.TButton", command=self.open_results),
-                                compact="✎")
         self.prev_lab = fit_label(tk.Label(self.mid, text="", bg=T.CARD, fg=T.WARNING, font=T.font(9), anchor="w",
                                            justify="left", wraplength=T.px(440)))
         self.prev_lab.pack(fill="x", pady=(6, 0))
 
-        vp = Paned(self.mid, orient="vertical", bg=T.CARD)
+        vp = Paned(self.mid, orient="vertical", bg=T.CARD, name="Samples.mid")
         vp.pack(fill="both", expand=True, pady=(6, 0))
         tlf = tk.Frame(vp, bg=T.CARD)
         rvf = tk.Frame(vp, bg=T.CARD)
@@ -279,7 +297,7 @@ class SamplePage:
         self.tl_btns = []
         for txt, cmd in (("＋ 新增步驟", self.new_step), ("✎ 編輯", self.edit_selected_step),
                          ("↑", lambda: self.move_selected(-1)), ("↓", lambda: self.move_selected(1)),
-                         ("🗑", self.delete_selected_step)):
+                         ("⌫", self.delete_selected_step)):
             b = ttk.Button(th, text=txt, style=f"{KEY}.Small.TButton", command=cmd, **({} if len(txt) > 2 else {"width": 3}))
             th.add(b, side="right", compact=txt.split(" ")[0] if len(txt) > 2 else None)   # 很窄時只顯示圖示
             self.tl_btns.append(b)
@@ -318,6 +336,8 @@ class SamplePage:
                                   font=T.font(9), activestyle="none", selectbackground=T.mix_color(COLOR, "#ffffff", 0.75),
                                   selectforeground=T.TEXT)
         self.rv_list.pack(fill="both", expand=True)
+        vp.keep_second_fitting(tlf, rvf, flex_min=T.px(22), first_flex=T.px(40))
+        self._mid_paned = vp   # v0.44：「✎ 修改這一步」不會被切一半
         self.rv_list.bind("<Double-Button-1>", lambda e: self.edit_review_step())
         self.rv_list.bind("<<ListboxSelect>>", lambda e: self._show_review_text())
         # ---------------- 右：步驟細節 / 示意圖（剖面 + 俯視 + 逐步動畫）
@@ -325,8 +345,8 @@ class SamplePage:
         vb = WrapRow(self.detail, bg=T.CARD, padx=6)
         vb.pack(fill="x", pady=(0, 6))
         self.view_mode = self.st.get("view", "detail")
-        self.v_detail = vb.add(ttk.Button(vb, text="📋 細節", command=lambda: self.set_view("detail")))
-        self.v_visual = vb.add(ttk.Button(vb, text="🎞 示意圖（剖面 / 俯視）", command=lambda: self.set_view("visual")))
+        self.v_detail = vb.add(ttk.Button(vb, text="☰ 細節", command=lambda: self.set_view("detail")))
+        self.v_visual = vb.add(ttk.Button(vb, text="◩ 示意圖（剖面 / 俯視）", command=lambda: self.set_view("visual")))
         self.sf = ScrollFrame(self.detail)
         self.body = self.sf.body
         self.vis = None
@@ -373,7 +393,7 @@ class SamplePage:
         if lib.errors:
             self.app.log("樣品紀錄讀取錯誤：\n" + "\n".join(lib.errors))
             self.app.status(f"{len(lib.errors)} 個紀錄檔讀不了（細節在錯誤紀錄）", "warn")
-        self.b2.set_visible(self.demo_btn, not self.cfg.get("root"))
+        self.b0.set_visible(self.demo_btn, not self.cfg.get("root"))
         self.refresh_list(select=want)
         self._update_review_btn()
         self._update_sync_btn()
@@ -404,6 +424,21 @@ class SamplePage:
             out.append(s)
         return out
 
+    def _fit_legend(self):
+        """左欄太矮：說明那一行（灰 = 放棄…）先藏起來，清單夠高時再放回來（說明只是提示，被切一半比沒有還糟）。"""
+        lg, lf = getattr(self, "_legend", None), getattr(self, "_legend_lf", None)
+        if lg is None:
+            return
+        try:
+            need = lg.winfo_reqheight()
+            if lg.winfo_manager() == "pack":
+                if lg.winfo_ismapped() and lg.winfo_height() < need:
+                    lg.pack_forget()
+            elif lf.winfo_height() > need + T.px(90):        # 清單有空間了：放回去（留餘量，不會一直跳）
+                lg.pack(side="bottom", fill="x", pady=(2, 0), before=lf)
+        except tk.TclError:
+            pass
+
     def refresh_list(self, select=None):
         items = self._filtered()
         self.tree.delete(*self.tree.get_children())
@@ -417,6 +452,15 @@ class SamplePage:
         n_all = len(self.lib.samples) if self.lib else 0
         n_dir = sum(1 for s in self.lib.samples if s["has_folder"]) if self.lib else 0
         self.count.set(f"{len(items)} / {n_all} 個（{n_dir} 有資料夾）" if n_all else "0 個")
+        hint = getattr(self, "_list_hint", None)            # v0.40：空的時候給一句引導
+        if hint is not None:
+            if not self.lib:
+                hint.set_text("還沒有選樣品資料夾", True)
+            elif n_all:
+                hint.set_text("沒有符合的樣品\n（改一下上面的篩選）", False)
+            else:
+                hint.set_text("這個資料夾裡還沒有樣品", True)
+            hint.refresh()
         key = select or (self.sample["key"] if self.sample else None)
         if key and self.tree.exists(key):
             self.tree.selection_set(key)
@@ -469,7 +513,7 @@ class SamplePage:
         rec = self.record(s)
         st = rec.get("status") or {}
         state = st.get("state", "active")
-        self.hold_btn.configure(text="▶ 繼續製作" if state == "hold" else "⏸ 擱置")
+        self.hold_btn.configure(text="▶ 繼續製作" if state == "hold" else "‖ 擱置")
         self.ab_btn.configure(text="↺ 取消放棄" if state == "abandoned" else "✕ 放棄")
         self.s_title.configure(text=s["label"])
         self.s_state.set(K.state_label(state), fg="#ffffff", bg=K.STATES.get(state, K.STATES["active"])[2])
@@ -500,7 +544,7 @@ class SamplePage:
         self.open_btn.state(["!disabled"] if s["has_folder"] else ["disabled"])
         if s.get("rec") is None:
             self.prev_lab.configure(text="還沒有紀錄檔：下面是依資料夾與試算表自動產生的初版，按「建立紀錄檔」或"
-                                         "「📥 從試算表匯入」存起來。")
+                                         "「⇓ 從試算表匯入」存起來。")
             self.cbtn.set_visible(self.make_btn, True)
         else:
             self.prev_lab.configure(text="")
@@ -511,7 +555,7 @@ class SamplePage:
             if step["id"] in rv_steps:
                 name = "⚠ " + name
             if step["id"] == stop:
-                name += "　⛔ 停在這裡"
+                name += "　⊘ 停在這裡"
             info = K.summary(step)
             dirs = " + ".join(f.split(" ", 1)[0] for f in step.get("folders", []))
             tags = [K.category(step["kind"])]
@@ -620,7 +664,7 @@ class SamplePage:
         tk.Label(self.body, bg=T.CARD, fg=T.MUTED, font=T.font(10), anchor="w", justify="left", wraplength=self._wl(),
                  text="每個樣品資料夾（例如 …\\09 TaS2 project\\102）就是一個樣品，裡面的「NN 步驟名稱」子資料夾"
                       "（01 Transfer、05 Lithography…）就是一步一步的照片與資料。\n\n"
-                      "1. 左邊「選資料夾」選樣品根目錄\n2. 「📥 從試算表匯入」把試算表的製程紀錄合進來，"
+                      "1. 左邊「選資料夾」選樣品根目錄\n2. 「⇓ 從試算表匯入」把試算表的製程紀錄合進來，"
                       "每個樣品建立一個紀錄檔\n3. 對不起來的地方會列在「⚠ 待確認」\n\n"
                       "沒有資料想先看看：按「範例樣品」（合成資料）。").pack(fill="x", pady=(6, 0))
         self._wrap_body()
@@ -737,11 +781,11 @@ class SamplePage:
                  font=T.font(9), anchor="w").pack(fill="x", pady=(4, 0))
         msgs = [r["msg"] for r in R.open_reviews(rec) if r.get("step") == step["id"]]
         for m in msgs:
-            wr = tk.Frame(self.body, bg="#fffbeb")
+            wr = tk.Frame(self.body, bg=T.NOTE_BG)
             wr.pack(fill="x", pady=(6, 0))
             ttk.Button(wr, text="✎ 修改", style=f"{KEY}.Small.TButton",
                        command=lambda: self.open_step_editor(s, rec, step)).pack(side="right", padx=4, pady=3)
-            tk.Label(wr, text="⚠ " + m, bg="#fffbeb", fg=T.WARNING, font=T.font(9), anchor="w", justify="left",
+            tk.Label(wr, text="⚠ " + m, bg=T.NOTE_BG, fg=T.WARNING, font=T.font(9), anchor="w", justify="left",
                      wraplength=self._wl(T.px(90)), padx=8, pady=4).pack(side="left", fill="x", expand=True)
         if kind in K.GROUP_KINDS or kind == "litho_group":
             self._h("子步驟（可以選填）")
@@ -768,7 +812,7 @@ class SamplePage:
                 data += info["data"]
                 r = tk.Frame(self.body, bg=T.CARD)
                 r.pack(fill="x", pady=1)
-                ttk.Button(r, text="📂", width=3, style=f"{KEY}.Small.TButton",
+                ttk.Button(r, text="⇱", width=3, style=f"{KEY}.Small.TButton",
                            command=lambda p=path: open_external(p)).pack(side="right")
                 tk.Label(r, text=fname, bg=T.CARD, fg=T.TEXT, font=T.font(10, "bold")).pack(side="left")
                 fit_label(tk.Label(r, text=f"　{len(info['images'])} 張照片、{len(info['data'])} 個資料檔", bg=T.CARD,
@@ -778,7 +822,7 @@ class SamplePage:
             self._h(f"照片（{len(imgs)}）")
             self._thumb_grid(imgs[:MAX_THUMBS])
             if len(imgs) > MAX_THUMBS:
-                tk.Label(self.body, text=f"…還有 {len(imgs) - MAX_THUMBS} 張，按 📂 看全部", bg=T.CARD, fg=T.MUTED,
+                tk.Label(self.body, text=f"…還有 {len(imgs) - MAX_THUMBS} 張，按 ⇱ 看全部", bg=T.CARD, fg=T.MUTED,
                          font=T.font(9), anchor="w").pack(fill="x")
         if data:
             self._h(f"資料檔（{len(data)}）")
@@ -806,7 +850,7 @@ class SamplePage:
         if sub:
             txt = "　".join(f"{a} {b}" for a, b in K.params_text(k, sub.get("params")))
             if sub.get("folders"):
-                txt = (txt + "　" if txt else "") + "📷 " + "、".join(sub["folders"])
+                txt = (txt + "　" if txt else "") + "◙ " + "、".join(sub["folders"])
             tk.Label(r, text=txt or "（有做，沒有記參數）", bg=r.cget("bg"), fg=T.TEXT if txt else T.MUTED, font=T.font(9),
                      anchor="w", justify="left", wraplength=self._wl(T.px(190))).pack(side="left", fill="x", expand=True)
         else:
@@ -1144,17 +1188,17 @@ class SamplePage:
         ctl = WrapRow(fr, bg=T.CARD, padx=4)                          # 放不下自動換行
         ctl.pack(side="bottom", fill="x", pady=(6, 0))
         v = {"frame": fr}
-        v["first"] = ttk.Button(ctl, text="⏮", width=3, style=f"{KEY}.Small.TButton", command=lambda: self.vis_goto(-1))
+        v["first"] = ttk.Button(ctl, text="⇤", width=3, style=f"{KEY}.Small.TButton", command=lambda: self.vis_goto(-1))
         v["prev"] = ttk.Button(ctl, text="◀", width=3, style=f"{KEY}.Small.TButton", command=lambda: self.vis_step_by(-1))
         v["play"] = ttk.Button(ctl, text="▶ 播放", style=f"{KEY}.Accent.TButton", command=self.toggle_play)
         v["next"] = ttk.Button(ctl, text="▶", width=3, style=f"{KEY}.Small.TButton", command=lambda: self.vis_step_by(1))
-        v["last"] = ttk.Button(ctl, text="⏭", width=3, style=f"{KEY}.Small.TButton", command=lambda: self.vis_goto(None))
+        v["last"] = ttk.Button(ctl, text="⇥", width=3, style=f"{KEY}.Small.TButton", command=lambda: self.vis_goto(None))
         for w in ("first", "prev", "play", "next", "last"):
             ctl.add(v[w], compact="▶" if w == "play" else None)
         v["cut"] = ttk.Button(ctl, text="✂ 切線", style=f"{KEY}.Small.TButton", command=self.start_cut)
         v["auto_cut"] = ttk.Button(ctl, text="↺ 自動", style=f"{KEY}.Small.TButton", command=lambda: self.set_cut(None))
         v["save"] = ttk.Button(ctl, text="存圖", style=f"{KEY}.Small.TButton", command=self.save_visual)
-        for w, short in (("cut", "✂"), ("auto_cut", "↺"), ("save", "💾")):
+        for w, short in (("cut", "✂"), ("auto_cut", "↺"), ("save", "⇩")):
             ctl.add(v[w], side="right", compact=short)
         v["scale"] = tk.Scale(fr, from_=0, to=1, orient="horizontal", showvalue=False, bg=T.CARD, highlightthickness=0,
                               troughcolor=T.CHIP, bd=0, sliderrelief="flat", command=self._on_scale)
@@ -1391,7 +1435,7 @@ class SamplePage:
             return
         if self.vis_step is None or self.vis_step >= len(rec["steps"]) - 1:
             self.vis_goto(0)
-        self.vis["play"].configure(text="⏸ 暫停")
+        self.vis["play"].configure(text="‖ 暫停")
         self._play_job = self.app.root.after(900, self._play_tick)
 
     def _play_tick(self):
@@ -1876,7 +1920,7 @@ class SampleSettings(_Dialog):
         sf.grid(row=r + 3, column=1, columnspan=2, sticky="w", pady=(10, 0))
         ttk.Checkbutton(sf, text="自動更新試算表（新增 / 修改步驟、狀態、結果時寫進試算表）", variable=self.sync,
                         style=f"{KEY}.TCheckbutton").pack(side="left")
-        ttk.Button(sf, text="📋 複製 Apps Script 程式碼", style=f"{KEY}.Small.TButton", command=self._copy_script).pack(
+        ttk.Button(sf, text="☰ 複製 Apps Script 程式碼", style=f"{KEY}.Small.TButton", command=self._copy_script).pack(
             side="left", padx=(8, 0))
         cf = tk.Frame(g, bg=T.CARD)
         cf.grid(row=r + 6, column=1, columnspan=2, sticky="w", pady=(6, 0))
@@ -1938,7 +1982,7 @@ class SampleSettings(_Dialog):
 
 
 class ImportDialog(_Dialog):
-    """📥 從試算表匯入：讀試算表 → 預覽（會建立幾個紀錄檔、幾個待確認）→ 建立紀錄檔。"""
+    """⇓ 從試算表匯入：讀試算表 → 預覽（會建立幾個紀錄檔、幾個待確認）→ 建立紀錄檔。"""
 
     def __init__(self, page):
         super().__init__(page.app.root)
@@ -1948,7 +1992,7 @@ class ImportDialog(_Dialog):
         self.configure(bg=T.CARD, padx=16, pady=14)
         self.transient(page.app.root)
         c = sample_settings(page.app.settings)
-        tk.Label(self, text="📥 從試算表匯入", bg=T.CARD, fg=T.TEXT, font=T.font(13, "bold"), anchor="w").pack(fill="x")
+        tk.Label(self, text="⇓ 從試算表匯入", bg=T.CARD, fg=T.TEXT, font=T.font(13, "bold"), anchor="w").pack(fill="x")
         tk.Label(self, bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w", justify="left", wraplength=T.px(560),
                  text="讀試算表的製程紀錄，和樣品資料夾合併，替每個樣品建立一個紀錄檔（資料夾裡的照片、試算表本身都不會被修改；"
                       "已經有紀錄檔的樣品不會動）。").pack(fill="x", pady=(2, 8))

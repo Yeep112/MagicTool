@@ -2,8 +2,8 @@
 
   ‧ 文字（d["texts"]）：「A 文字」→ 打內容、字高、角度、放哪一層，在畫布上點 = 放在那裡；匯出成封閉多邊形（GDS / DXF 都有）。
   ‧ 布林運算：選同一層的兩個以上矩形 / 多邊形 → 合併、相減（第一個選的減掉其他的）、取交集；結果取代原本的形狀。
-  ‧ 尺規（d["rulers"]）：「📏 量距離」量過的每一段都留在畫面上（可以一次量好幾段來比較）；
-    量距離時右鍵點一條 = 刪掉那一條；「🧹 清尺規」全部清掉。
+  ‧ 尺規（d["rulers"]）：「⟷ 量距離」量過的每一段都留在畫面上（可以一次量好幾段來比較）；
+    量距離時右鍵點一條 = 刪掉那一條；「⌧ 清尺規」全部清掉。
   ‧ 視角：◀ ▶ = 上一個 / 下一個縮放；「★ 視角」= 記住現在的視角（存在設計檔 d["views"]），之後一點就跳回去。
   ‧ 區塊（d["cells"] + d["insts"]）：選一組形狀 / 文字 →「▣ 存成區塊」；同一個區塊可以放很多個（每個可以轉、翻），
     「✎ 編輯區塊」改完按「✓ 存回區塊」→ 每一個放好的都跟著改。contact（參數化陣列）不能放進區塊。
@@ -22,6 +22,7 @@ from ..layout import electrodes as E
 from ..layout import geom
 from ..layout import project as P
 from ..layout import textfont as TF
+from . import filehints as FH
 from . import flake_shapes as FS
 from . import theme as T
 from .widgets import ScrollFrame, WrapRow, fit_label, fit_window
@@ -57,17 +58,22 @@ def _select(pg, items):
 
 
 # ================================================================== 文字
-def unsupported_chars(text):
-    return sorted({ch for ch in str(text) if ch not in "\n" and not TF.supported(ch)})
+def unsupported_chars(text, font=None):
+    return sorted({ch for ch in str(text) if ch not in "\n" and not TF.supported(ch, font)})
 
 
-def add_text(pg, text, x, y, h=10.0, layer=None, stroke=None, angle=0.0, anchor="ll", mirror=False, select=True):
+def add_text(pg, text, x, y, h=10.0, layer=None, stroke=None, angle=0.0, anchor="ll", mirror=False, select=True,
+             font=None, label=False):
     """加一段文字（可以復原）→ 文字物件。"""
     ly = list(layer or pg.new_layer() or pg._electrode_layer())
     pg.snapshot()
     t = {"id": E.new_id("t"), "layer": ly, "text": str(text), "x": round(float(x), 4), "y": round(float(y), 4),
          "h": float(h), "stroke": float(stroke) if stroke else None, "angle": round(float(angle), 4),
          "anchor": anchor, "mirror": bool(mirror)}
+    if font:
+        t["font"] = str(font)                          # v0.41：字型（沒有 = 舊的筆畫字）
+    if label:
+        t["label"] = True                              # v0.43：GDS 文字標籤（不曝光）
     pg.d.setdefault("texts", []).append(t)
     pg.changed()
     if select:
@@ -84,7 +90,9 @@ class TextDialog(tk.Toplevel):
         t0 = text_by_id(page, tid) if tid else None
         st = dict(page.st.get("text_dlg") or {})
         if t0:
-            st.update({k: t0.get(k) for k in ("text", "h", "stroke", "angle", "anchor", "mirror", "x", "y")})
+            st.update({k: t0.get(k) for k in ("text", "h", "stroke", "angle", "anchor", "mirror", "x", "y", "font")})
+            if not t0.get("font"):
+                st["font"] = TF.STROKE                  # 舊的文字：筆畫字（沒改字型就照舊）
         self.title("改文字" if t0 else "加文字")
         self.configure(bg=T.CARD, padx=12, pady=10)
         self.transient(page.app.root)
@@ -118,6 +126,18 @@ class TextDialog(tk.Toplevel):
             ttk.Entry(g, textvariable=self.vars[k], width=14).grid(row=r, column=1, sticky="we", padx=(8, 4))
             tk.Label(g, text=unit, bg=T.CARD, fg=T.MUTED, font=T.font(9)).grid(row=r, column=2, sticky="w")
         r = len(rows)
+        # v0.41：字型（預設 標楷體，中文也畫得出來；可以打任何系統字型的名稱）
+        tk.Label(g, text="字型", bg=T.CARD, fg=T.TEXT, font=T.font(10)).grid(row=r, column=0, sticky="w", pady=1)
+        self._font0 = TF.font_label(st.get("font") or TF.DEFAULT_FONT)
+        self.font_var = tk.StringVar(value=self._font0)
+        fonts = [TF.DEFAULT_FONT, TF.font_label(TF.STROKE), TF.font_label(TF.BLOCK)]
+        self.font_cb = ttk.Combobox(g, textvariable=self.font_var, values=fonts, width=14)
+        self.font_cb.grid(row=r, column=1, sticky="we", padx=(8, 4))
+        self.font_cb.bind("<Button-1>", lambda e: self._load_fonts(), add="+")
+        self.font_cb.bind("<<ComboboxSelected>>", lambda e: self.update_preview())
+        self.font_var.trace_add("write", lambda *x: self.update_preview())
+        tk.Label(g, text="（可打名稱）", bg=T.CARD, fg=T.MUTED, font=T.font(9)).grid(row=r, column=2, sticky="w")
+        r += 1
         tk.Label(g, text="對齊", bg=T.CARD, fg=T.TEXT, font=T.font(10)).grid(row=r, column=0, sticky="w", pady=1)
         an = st.get("anchor") or "ll"
         self.anchor_var = tk.StringVar(value=next((t for k, t in ANCHORS if k == an), ANCHORS[0][1]))
@@ -136,11 +156,17 @@ class TextDialog(tk.Toplevel):
         self.mirror_var = tk.BooleanVar(value=bool(st.get("mirror")))
         ttk.Checkbutton(body, text="左右翻（從背面看的字）", variable=self.mirror_var, style=f"{KEY}.TCheckbutton",
                         command=self.update_preview).pack(anchor="w", pady=(4, 0))
+        self.label_var = tk.BooleanVar(value=bool((t0 or {}).get("label")))      # v0.43
+        cbl = ttk.Checkbutton(body, text="GDS 文字標籤（不曝光）", variable=self.label_var, style=f"{KEY}.TCheckbutton",
+                              command=self.update_preview)
+        cbl._tip_text = "匯出成 GDS 的 TEXT（KLayout 看得到、不會曝光，例如標 pad 名稱）；畫布上是虛線"
+        cbl.pack(anchor="w")
         self.info = fit_label(tk.Label(body, text="", bg=T.CARD, fg=T.TEXT, font=T.font(9), anchor="w",
                                        justify="left"), 6)
         self.info.pack(fill="x", pady=(6, 0))
-        fit_label(tk.Label(body, text="在畫布上點一下 = 放在那裡（會吸附到頂點 / 格點）。可以寫：數字、英文（小寫會變大寫）、"
-                                      "- _ . / + : ( ) # = °；其他字（例如中文）會畫成小框。",
+        fit_label(tk.Label(body, text="在畫布上點一下 = 放在那裡（會吸附到頂點 / 格點）。標楷體等系統字型：中英文都可以；"
+                                      "筆畫字、方塊字：數字、英文大小寫、- _ . / + : ( ) # = °（中文會畫成小框）。"
+                                      "筆畫寬只用在筆畫字。",
                            bg=T.CARD, fg=T.MUTED, font=T.font(8), anchor="w", justify="left"), 6).pack(fill="x", pady=(4, 0))
         for v in self.vars.values():
             v.trace_add("write", lambda *x: self.update_preview())
@@ -156,6 +182,20 @@ class TextDialog(tk.Toplevel):
 
     def anchor(self):
         return next((k for k, t in ANCHORS if t == self.anchor_var.get()), "ll")
+
+    def _load_fonts(self):
+        if getattr(self, "_fonts_loaded", False):
+            return
+        self._fonts_loaded = True
+        base = list(self.font_cb.cget("values"))
+        self.font_cb.configure(values=base + [f for f in TF.system_fonts() if f not in base])
+
+    def font(self):
+        lab = self.font_var.get()
+        t0 = text_by_id(self.pg, self.tid) if self.tid else None
+        if t0 is not None and not t0.get("font") and lab == self._font0:
+            return None                                 # 舊的文字沒改字型：照舊（大寫筆畫字）
+        return TF.font_key(lab)
 
     def layer(self):
         i = self.layer_cb.current()
@@ -173,7 +213,8 @@ class TextDialog(tk.Toplevel):
         if sw and (stroke is None or stroke <= 0):
             return None
         return dict(text=txt, h=h, x=x, y=y, stroke=stroke, angle=ang, anchor=self.anchor(),
-                    mirror=bool(self.mirror_var.get()))
+                    mirror=bool(self.mirror_var.get()), font=self.font(),
+                    label=bool(getattr(self, "label_var", None) and self.label_var.get()))
 
     def set_xy(self, x, y):
         sx, sy, _ = self.pg.gs.snap(x, y, tol_px=10)
@@ -188,12 +229,22 @@ class TextDialog(tk.Toplevel):
             self.info.configure(text="還沒填好：要有內容、字高 > 0、位置 x / y（可以在畫布上點）", fg=T.WARNING)
             self.ok_btn.state(["disabled"])
         else:
-            polys = TF.text_polys(v["text"], v["x"], v["y"], v["h"], v["stroke"], v["angle"], v["anchor"], v["mirror"])
+            polys = TF.text_polys(v["text"], v["x"], v["y"], v["h"], v["stroke"], v["angle"], v["anchor"], v["mirror"],
+                                  v["font"])
             self.pg._text_ghost = polys
-            w, h = TF.size(v["text"], v["h"])
-            bad = unsupported_chars(v["text"])
-            msg = (f"大約 {w:,.2f} × {h:,.2f} µm（{len(polys)} 筆）；放在 {ly[0]}/{ly[1]} {ly[2]}".strip() +
-                   (f"\n「{''.join(bad)}」沒有筆畫，會畫成小框" if bad else "") + "\n畫布上紫色虛線是預覽")
+            if polys:
+                bb = geom.bbox_union([geom.bbox(p) for p in polys])
+                w, h = bb[2] - bb[0], bb[3] - bb[1]
+            else:
+                w, h = TF.size(v["text"], v["h"])
+            bad = unsupported_chars(v["text"], v["font"])
+            f = v["font"]
+            note = ""
+            if f not in (None, TF.STROKE, TF.BLOCK) and not TF.font_found(f) and not (
+                    f == TF.DEFAULT_FONT and any(TF.font_found(k) for k in TF.KAI)):
+                note = f"\n這台電腦沒有「{f}」，先用相近的字型（換電腦打開可能長得不一樣）"
+            msg = (f"大約 {w:,.2f} × {h:,.2f} µm（{len(polys)} 塊）；放在 {ly[0]}/{ly[1]} {ly[2]}".strip() +
+                   (f"\n「{''.join(bad)}」沒有筆畫，會畫成小框" if bad else "") + note + "\n畫布上紫色虛線是預覽")
             self.info.configure(text=msg, fg=T.WARNING if bad else T.TEXT)
             self.ok_btn.state(["!disabled"])
         self.pg.canvas.redraw_soon(15)
@@ -204,13 +255,21 @@ class TextDialog(tk.Toplevel):
         if v is None or ly is None:
             return None
         pg = self.pg
-        pg.st["text_dlg"] = {k: v[k] for k in ("text", "h", "stroke", "angle", "anchor", "mirror")}
+        pg.st["text_dlg"] = {k: v[k] for k in ("text", "h", "stroke", "angle", "anchor", "mirror", "font")}
         t0 = text_by_id(pg, self.tid) if self.tid else None
         if t0 is not None:
             pg.snapshot()
             t0.update({"text": v["text"], "h": v["h"], "stroke": v["stroke"], "angle": round(v["angle"], 4),
                        "anchor": v["anchor"], "mirror": v["mirror"], "x": round(v["x"], 4), "y": round(v["y"], 4),
                        "layer": list(ly)})
+            if v["font"]:
+                t0["font"] = v["font"]
+            else:
+                t0.pop("font", None)
+            if v.get("label"):
+                t0["label"] = True
+            else:
+                t0.pop("label", None)
             pg.changed()
             pg.fill_props()
             pg.app.status("文字改好了", "ok")
@@ -423,7 +482,7 @@ def draw_rulers(pg, cv):
         t1, t2 = ruler_label(a, b)
         um, vm = (ua + ub) / 2 + nx * 2.2, (va + vb) / 2 + ny * 2.2
         tid = cv.cv.create_text(um, vm, text=f"{t1}\n{t2}" if L > 60 else t1, fill="#075985",
-                                font=T.font(8, "bold"), justify="center")
+                                font=T.font_exact(8, "bold"), justify="center")
         bb = cv.cv.bbox(tid)
         if bb:
             bg = cv.cv.create_rectangle(bb[0] - 2, bb[1] - 1, bb[2] + 2, bb[3] + 1, fill="#f0f9ff", outline=RULER)
@@ -431,7 +490,7 @@ def draw_rulers(pg, cv):
 
 
 def _label_box(cv, u, v, text, anchor="center"):
-    tid = cv.cv.create_text(u, v, text=text, fill="#075985", font=T.font(8, "bold"), justify="center", anchor=anchor)
+    tid = cv.cv.create_text(u, v, text=text, fill="#075985", font=T.font_exact(8, "bold"), justify="center", anchor=anchor)
     bb = cv.cv.bbox(tid)
     if bb:
         bg = cv.cv.create_rectangle(bb[0] - 2, bb[1] - 1, bb[2] + 2, bb[3] + 1, fill="#f0f9ff", outline=RULER)
@@ -593,9 +652,9 @@ def make_cell(pg, name=None, items=None):
     """選的矩形 / 多邊形 / 文字 → 一個區塊（原本的地方換成放好的一個區塊，看起來不會動）。→ 區塊 或 None。"""
     gs = pg.gs
     items = list(items) if items is not None else list(gs._take_single())
-    use = [it for it in items if it[0] in ("free", "text")]
+    use = [it for it in items if it[0] in ("free", "text", "inst", "array")]     # v0.43：區塊、contact 也可以放進區塊
     if not use:
-        pg.app.status("先選自己畫的矩形 / 多邊形 / 路徑或文字（contact、flake、範本形狀不能放進區塊）", "warn")
+        pg.app.status("先選自己畫的形狀、文字、區塊或 contact（flake、範本形狀不能放進區塊）", "warn")
         return None
     skipped = len(items) - len(use)
     b = gs.bbox(use)
@@ -604,18 +663,34 @@ def make_cell(pg, name=None, items=None):
         ox, oy = pg.grid_xy(ox, oy)
     inst = {"x": ox, "y": oy, "angle": 0.0, "mirror": False}
     f = _inv_xform(inst)
-    cell = {"id": E.new_id("c"), "name": str(name or "").strip() or _next_cell_name(pg), "shapes": [], "texts": []}
+    cell = {"id": E.new_id("c"), "name": str(name or "").strip() or _next_cell_name(pg), "shapes": [], "texts": [],
+            "insts": []}
     fr = {oid for k, oid in use if k == "free"}
     tx = {oid for k, oid in use if k == "text"}
+    ins = {oid for k, oid in use if k == "inst"}
+    arr = {oid for k, oid in use if k == "array"}
     for g in pg.d["free"]:
         if g["id"] in fr:
             cell["shapes"].append(_shape_local(g, f))
     for t in pg.d.get("texts", []):
         if t["id"] in tx:
             cell["texts"].append(_text_to_local(t, inst))
+    for i in pg.d.get("insts", []):                     # 巢狀：放好的區塊變成這個區塊裡的區塊
+        if i["id"] in ins:
+            sub = dict(i, id=E.new_id("i"), x=round(float(i["x"]) - ox, 4), y=round(float(i["y"]) - oy, 4))
+            cell["insts"].append(sub)
+    for a in pg.d.get("arrays", []):                    # contact：變成區塊裡的形狀（同一層）
+        if a["id"] in arr:
+            for q in E.contact_polys(a):
+                cell["shapes"].append({"layer": list(a.get("layer") or [11, 11, "LC"]),
+                                       "pts": geom.snap(np.asarray(q, float) - (ox, oy)).tolist(), "kind": "poly"})
     pg.snapshot()
     pg.d["free"] = [g for g in pg.d["free"] if g["id"] not in fr]
     pg.d["texts"] = [t for t in pg.d.get("texts", []) if t["id"] not in tx]
+    pg.d["insts"] = [i for i in pg.d.get("insts", []) if i["id"] not in ins]
+    if arr:
+        pg.d["arrays"] = [a for a in pg.d["arrays"] if a["id"] not in arr]
+        pg.d["leads"] = {k: v for k, v in (pg.d.get("leads") or {}).items() if str(k).split(":")[0] not in arr}
     pg.d.setdefault("cells", []).append(cell)
     inst.update({"id": E.new_id("i"), "cell": cell["id"]})
     pg.d.setdefault("insts", []).append(inst)
@@ -666,6 +741,20 @@ def explode_inst(pg, iid, link=False, select=True):
             o["cell_src"] = dict(src)
         pg.d.setdefault("texts", []).append(o)
         new.append(("text", o["id"]))
+    for sub in c.get("insts", []):                         # v0.43：巢狀的區塊：拆開一層（裡面的區塊還是區塊）
+        q = f(np.array([[float(sub.get("x", 0)), float(sub.get("y", 0))]]))[0]
+        ang = float(sub.get("angle", 0.0)) * (-1 if inst.get("mirror") else 1) + float(inst.get("angle", 0.0))
+        o = dict(copy.deepcopy(sub), id=E.new_id("i"), x=round(float(q[0]), 4), y=round(float(q[1]), 4),
+                 angle=round(ang, 4), mirror=bool(sub.get("mirror")) != bool(inst.get("mirror")))
+        if link:
+            o["cell_src"] = dict(src)
+        pg.d.setdefault("insts", []).append(o)
+        new.append(("inst", o["id"]))
+    for ox, oy in P.aref_offsets(inst)[1:]:                # 陣列區塊：拆開時每一份都變成一般的形狀
+        for ly, q in P.cell_parts(pg.d, c):
+            g = {"id": E.new_id("e"), "layer": list(ly), "pts": geom.snap(f(q) + (ox, oy)).tolist(), "kind": "poly"}
+            pg.d["free"].append(g)
+            new.append(("free", g["id"]))
     pg.d["insts"] = [i for i in pg.d["insts"] if i["id"] != iid]
     pg.changed()
     if select:
@@ -788,10 +877,15 @@ def props_inst(pg, host, inst):
     v = {}
 
     def apply(_e=None):
-        x, y, ang = (_num(v[k].get()) for k in ("x", "y", "angle"))
+        x, y, ang = (pg.num(v[k].get()) for k in ("x", "y", "angle"))
         if None in (x, y, ang):
             return
         new = {"x": round(x, 4), "y": round(y, 4), "angle": round(ang, 4), "mirror": bool(mir.get())}
+        if "cols" in v:
+            cols, rows = (pg.num(v[k].get()) for k in ("cols", "rows"))
+            dx, dy = (pg.num(v[k].get(), 0.0) for k in ("dx", "dy"))
+            if cols and rows and cols >= 1 and rows >= 1 and cols * rows <= 10000:
+                new.update(cols=int(cols), rows=int(rows), dx=round(float(dx or 0), 4), dy=round(float(dy or 0), 4))
         if all(inst.get(k) == new[k] for k in new):
             return
         pg.snapshot()
@@ -800,16 +894,21 @@ def props_inst(pg, host, inst):
     v["x"] = pg._field(fm, "x", f"{float(inst.get('x', 0)):g}", 11, apply, "µm")
     v["y"] = pg._field(fm, "y", f"{float(inst.get('y', 0)):g}", 11, apply, "µm")
     v["angle"] = pg._field(fm, "角度", f"{float(inst.get('angle', 0)):g}", 9, apply, "°")
+    # v0.43：陣列區塊（AREF）：幾行 × 幾列、間距（匯出 GDS 時是一個 AREF）
+    v["cols"] = pg._field(fm, "陣列：幾行", str(int(inst.get("cols", 1) or 1)), 6, apply, "個")
+    v["rows"] = pg._field(fm, "陣列：幾列", str(int(inst.get("rows", 1) or 1)), 6, apply, "個")
+    v["dx"] = pg._field(fm, "行距", f"{float(inst.get('dx', 0) or 0):g}", 8, apply, "µm")
+    v["dy"] = pg._field(fm, "列距", f"{float(inst.get('dy', 0) or 0):g}", 8, apply, "µm")
     mir = tk.BooleanVar(value=bool(inst.get("mirror")))
     ttk.Checkbutton(host, text="左右翻", variable=mir, style=f"{KEY}.TCheckbutton", command=apply).pack(anchor="w")
     r = WrapRow(host, bg=T.CARD, padx=4)
     r.pack(fill="x", pady=(4, 0))
     r.add(ttk.Button(r, text="✎ 編輯區塊", style=f"{KEY}.Accent.TButton", command=lambda: edit_inst(pg, inst["id"])))
-    r.add(ttk.Button(r, text="💥 拆開", style=f"{KEY}.Small.TButton", command=lambda: explode_inst(pg, inst["id"])))
+    r.add(ttk.Button(r, text="✺ 拆開", style=f"{KEY}.Small.TButton", command=lambda: explode_inst(pg, inst["id"])))
     r.add(ttk.Button(r, text="⧉ 複製一份", style=f"{KEY}.Small.TButton", command=pg.gs.duplicate))
     r.add(ttk.Button(r, text="▣ 區塊表…", style=f"{KEY}.Small.TButton", command=lambda: open_cell_dialog(pg)))
     pg._hint(host, "「✎ 編輯區塊」：這一個拆開讓你改，改好按「✓ 存回區塊」→ 放好的每一個都跟著改。"
-                   "「💥 拆開」：只有這一個變成一般的形狀（不再跟著區塊改）。")
+                   "「✺ 拆開」：只有這一個變成一般的形狀（不再跟著區塊改）。")
 
 
 def refresh_cell_dialog(pg):
@@ -848,7 +947,7 @@ class CellDialog(tk.Toplevel):
                                       "選一些矩形 / 多邊形 / 文字按「＋ 用選的建立」。",
                            bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w", justify="left"), 6).pack(fill="x")
         self.tree = ttk.Treeview(body, columns=("name", "n", "used"), show="headings", height=5,
-                                 style=f"{KEY}.Treeview", selectmode="browse")
+                                 style=f"{KEY}.Treeview", selectmode="browse")          # 樹狀：裡面的區塊縮排
         for c, t, w in (("name", "名稱", 150), ("n", "形狀", 60), ("used", "放了幾個", 70)):
             self.tree.heading(c, text=t)
             self.tree.column(c, width=T.px(w), anchor="w" if c == "name" else "center", stretch=c == "name")
@@ -859,7 +958,13 @@ class CellDialog(tk.Toplevel):
         r.add(ttk.Button(r, text="＋ 用選的建立", style=f"{KEY}.Small.TButton", command=self.create))
         r.add(ttk.Button(r, text="⊕ 在畫布上點著放", style=f"{KEY}.Small.TButton", command=self.start_place))
         r.add(ttk.Button(r, text="✎ 改名…", style=f"{KEY}.Small.TButton", command=self.rename))
-        r.add(ttk.Button(r, text="刪除", style=f"{KEY}.Small.TButton", command=self.delete))
+        r.add(ttk.Button(r, text="刪除", style=f"{KEY}.Danger.TButton", command=self.delete))
+        r2 = WrapRow(body, bg=T.CARD, padx=4)                 # v0.43：GDS 保留區塊、全部拆開
+        r2.pack(fill="x", pady=(4, 0))
+        b_gds = ttk.Button(r2, text="⇱ 匯入 GDS（保留區塊）", style=f"{KEY}.Small.TButton", command=self.import_gds)
+        FH.attach(b_gds, "flake_template")
+        r2.add(b_gds)
+        r2.add(ttk.Button(r2, text="✺ 全部拆開", style=f"{KEY}.Small.TButton", command=self.flatten_all))
         g = tk.Frame(body, bg=T.CARD)
         g.pack(fill="x", pady=(4, 0))
         g.columnconfigure(1, weight=1)
@@ -881,10 +986,17 @@ class CellDialog(tk.Toplevel):
     def fill(self):
         keep = self.cid()
         self.tree.delete(*self.tree.get_children())
-        for c in self.pg.d.get("cells", []):
-            self.tree.insert("", "end", iid=c["id"], values=(c.get("name", ""),
-                                                             len(c.get("shapes", [])) + len(c.get("texts", [])),
-                                                             len(cell_uses(self.pg, c["id"]))))
+        parents = {}                                       # v0.43：區塊的樹（區塊裡的區塊排在底下）
+        for c, depth in P.cell_tree(self.pg.d):
+            par = parents.get(depth - 1, "") if depth else ""
+            iid = c["id"] if not self.tree.exists(c["id"]) else f"{par}>{c['id']}"
+            if self.tree.exists(iid):
+                continue
+            self.tree.insert(par, "end", iid=iid, open=True, values=(("　" * depth) + c.get("name", ""),
+                                                                    len(c.get("shapes", [])) + len(c.get("texts", []))
+                                                                    + len(c.get("insts", [])),
+                                                                    len(cell_uses(self.pg, c["id"]))))
+            parents[depth] = iid
         kids = self.tree.get_children()
         if keep and self.tree.exists(keep):
             self.tree.selection_set(keep)
@@ -894,7 +1006,39 @@ class CellDialog(tk.Toplevel):
 
     def cid(self):
         s = self.tree.selection()
-        return s[0] if s else None
+        return s[0].split(">")[-1] if s else None
+
+    def import_gds(self, path=None):
+        path = path or FH.ask_open("flake_template", self, "匯入 GDS（每個 cell 變成一個區塊）", multiple=False)
+        if not path:
+            return None
+        pg = self.pg
+        names = {(int(e["layer"]), int(e["datatype"])): e.get("name", "") for e in pg.layers.entries}
+        pg.snapshot("匯入 GDS 區塊")
+        try:
+            nc, ni = P.import_gds_cells(pg.d, path, names)
+        except Exception as ex:                          # noqa: BLE001
+            pg.undo()
+            pg.app.status(f"讀不了 GDS：{ex}", "error")
+            return None
+        pg.changed()
+        self.fill()
+        pg.app.status(f"匯入 {nc} 個區塊、放了 {ni} 個（陣列也保留）", "ok")
+        return nc, ni
+
+    def flatten_all(self):
+        pg = self.pg
+        if not pg.d.get("insts"):
+            pg.app.status("沒有放好的區塊", "info")
+            return 0
+        pg.snapshot("全部拆開")
+        n = P.flatten_all(pg.d)
+        pg.sel, pg.gs.items = None, []
+        pg.changed()
+        pg.fill_props()
+        self.fill()
+        pg.app.status(f"{n} 個區塊都拆開成一般的形狀（Ctrl+Z 復原）", "ok")
+        return n
 
     def _picked(self):
         c = cell_by_id(self.pg, self.cid())

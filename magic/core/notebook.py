@@ -3,7 +3,7 @@
 ‧ 檔案：資料夾裡的「Magic Tool 筆記.md」（資料夾不能寫入、或是蝕刻紀錄這種沒有資料夾的 → 使用者資料夾的 notes/）。
 ‧ 附的圖存在旁邊的「筆記圖」資料夾。原始資料檔不會被改到。
 ‧ 格式（可以直接用文字編輯器看、改）：每一筆以「## 時間｜作者｜機台｜分析」開頭，下面幾行「- 檔案：…」
-  「- 參數：…」「- 圖：…」，空一行之後是內容。作者是「我」或「🤖 AI」（AI 寫的會標出來）。
+  「- 參數：…」「- 圖：…」，空一行之後是內容。作者是「我」或「✱ AI」（AI 寫的會標出來）。
 """
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ from pathlib import Path
 NAME = "Magic Tool 筆記.md"
 FIG_DIR = "筆記圖"
 SEP = "｜"
-ME, AI = "我", "🤖 AI"
+ME, AI = "我", "✱ AI"
 HEAD = "## "
 _LOCK = threading.Lock()               # 筆記視窗（背景）和 AI 連線（另一個執行緒）可能同時寫同一份
 
@@ -69,7 +69,7 @@ def _unesc(line):
 def render(entries, title=""):
     out = [f"# Magic Tool 分析筆記：{title}" if title else "# Magic Tool 分析筆記", "",
            "> 由 Magic Tool 寫入，也可以直接用文字編輯器修改。每一筆以「## 時間｜作者｜機台｜分析」開頭；"
-           "作者是「🤖 AI」的是 AI 寫的建議。", ""]
+           "作者是「✱ AI」的是 AI 寫的建議。", ""]
     for e in sorted(entries, key=lambda x: x.time):
         out.append(HEAD + SEP.join([e.time, e.author or ME, e.page or "", e.analysis or ""]))
         if e.files:

@@ -103,7 +103,7 @@ TOOLS = [
         "title": "看分析筆記",
         "description": (
             "The analysis notes (分析筆記) of the current page's data folder (file \"Magic Tool 筆記.md\" kept next to "
-            "the data): newest first, each with time, author (\"我\" = the user, \"🤖 AI\" = written by an AI), "
+            "the data): newest first, each with time, author (\"我\" = the user, \"✱ AI\" = written by an AI), "
             "analysis, files, parameters and text. Read them before giving advice so you know what was already tried."),
         "inputSchema": _obj({"limit": {"type": "integer", "minimum": 1, "maximum": 200, "default": 30}}),
     },
@@ -208,7 +208,7 @@ TOOLS = [
         "title": "寫進分析筆記（標成 AI 寫的）",
         "description": (
             "Save a suggestion or finding into the analysis notes of the current page's data folder, marked as written "
-            "by AI (🤖 AI), together with the current analysis, files and parameters. Write it in Traditional Chinese, "
+            "by AI (✱ AI), together with the current analysis, files and parameters. Write it in Traditional Chinese, "
             "short and concrete (what you saw, which parameter to change to what, why). attach_figure=true also saves "
             "the current plot next to the notes. Only add a note when the user asks you to save / note something."),
         "inputSchema": _obj({"text": {"type": "string", "minLength": 1, "maxLength": 4000},

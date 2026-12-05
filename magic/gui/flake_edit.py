@@ -252,23 +252,72 @@ class SizeDialog(_EditDialog):
         i = self.layer_cb.current()
         return None if i <= 0 else self.choices[i - 1][1]
 
-    def compute(self):
+    def _inputs(self):
+        """主執行緒：讀欄位、拿到要偏移的多邊形（複製一份，背景算的時候設計改了也沒關係）。→ (key, 輸入) 或 None。"""
         d = _num(self.vars["d"].get())
         if d is None or abs(d) < 1e-6 or abs(d) > 1000:
             return None
         pg = self.pg
         cache = {}
-        res = []                                  # [(item, [新的多邊形], 圖層)]
+        src = []
         for it in self.items:
             ps = item_polys(pg, it, cache)
-            if not ps:
-                continue
-            out = O.offset(ps, d, self.join.get())
-            res.append((it, out, item_layer(pg, it) or pg._electrode_layer()))
-        return d, res
+            if ps:
+                src.append((it, [np.array(p, float) for p in ps], item_layer(pg, it) or pg._electrode_layer()))
+        join = self.join.get()
+        key = (d, join, tuple(self.items), getattr(pg, "_rev", 0), id(pg.d))
+        return key, (d, join, src)
+
+    @staticmethod
+    def _calc(inp):
+        """背景也可以跑：每個東西往外 / 往內偏移。→ (d, [(item, [新的多邊形], 圖層)])"""
+        d, join, src = inp
+        return d, [(it, O.offset(ps, d, join), ly) for it, ps, ly in src]
+
+    def compute(self):
+        """v0.45：預覽算好的（同樣的距離、轉角、選取、設計沒改）直接用；沒有才現在算。"""
+        r = self._inputs()
+        if r is None:
+            return None
+        key, inp = r
+        got = getattr(self, "_res", None)
+        if got is not None and got[0] == key:
+            return got[1]
+        out = self._calc(inp)
+        self._res = (key, out)
+        return out
 
     def update_preview(self):
-        r = self.compute()
+        """v0.45：預覽在背景算（形狀多的時候打字、改轉角不會卡），算好才畫紫色虛線。"""
+        r = self._inputs()
+        if r is None:
+            self._show(None)
+            return None
+        key, inp = r
+        got = getattr(self, "_res", None)
+        if got is not None and got[0] == key:
+            return self._show(got[1])
+        self._want = key
+        self.info.configure(text="計算中…", fg=T.MUTED)
+        app = self.pg.app
+
+        def work():
+            out = self._calc(inp)
+            app.post(("call", lambda: self._got(key, out)))
+        app.submit(work)
+        return None
+
+    def _got(self, key, out):
+        try:
+            if not self.winfo_exists():
+                return
+        except tk.TclError:
+            return
+        self._res = (key, out)
+        if getattr(self, "_want", None) == key:
+            self._show(out)
+
+    def _show(self, r):
         if r is None:
             self.set_ghost(None)
             self.info.configure(text="打一個距離（例如 0.5 = 往外 0.5 µm、-0.2 = 往內 0.2 µm）", fg=T.WARNING)
@@ -472,6 +521,8 @@ def scale_items(pg, items, f, pv):
             if g.get("path"):
                 g["path"]["pts"] = S(g["path"]["pts"])
                 g["path"]["w"] = round(float(g["path"]["w"]) * f, 4)
+                if g["path"].get("ext"):                         # v0.41：延伸也跟著放大縮小
+                    g["path"]["ext"] = [round(float(v) * f, 4) for v in g["path"]["ext"]]
         elif k == "flake":
             pg.flake(oid)["pts"] = S(pg.flake(oid)["pts"])
         elif k == "array":
@@ -831,7 +882,7 @@ class PartialTool:
         h = self.hit(e.x, e.y)
         if h != self.hover:
             self.hover = h
-            self.pg.canvas.redraw_soon(15)
+            self.pg.canvas.redraw_soon(15, light=True)       # v0.44：滑過去的邊 / 點：只重畫上面那一層
 
     def press(self, e, x, y):
         pg = self.pg
@@ -875,7 +926,7 @@ class PartialTool:
         pg = self.pg
         if self.box is not None:
             self.box[1] = (x, y)
-            pg.canvas.redraw_soon(20)
+            pg.canvas.redraw_soon(20, light=True)
             return
         dr = self.drag
         if dr is None:
@@ -943,6 +994,7 @@ class PartialTool:
             if pg.undo_stack:
                 pg.undo_stack.pop()
             return
+        pg.changed()                                     # v0.44：拖曳中略過的（存檔記號、步驟打勾）放開時更新
         pg._fill_flakes()
         pg.fill_props()
 
@@ -1208,10 +1260,15 @@ def area_summary_async(pg, items, show, limit=400):
 
 def covered_area(pg, f):
     """flake 被 contact / 電極蓋住的面積。"""
-    fp = np.asarray(f["pts"], float)
+    return covered_area_of(f["pts"], [np.asarray(s.pts, float) for s in P.electrode_shapes(pg.d, pg.tips)])
+
+
+def covered_area_of(fpts, shapes):
+    """背景也可以跑：flake 外框 fpts 被 shapes（電極多邊形）蓋住的面積；太多（> 400 個碰到的）→ None。"""
+    fp = np.asarray(fpts, float)
     fb = geom.bbox(fp)
-    el = [np.asarray(s.pts, float) for s in P.electrode_shapes(pg.d, pg.tips)
-          if not (lambda b: b[2] < fb[0] or b[0] > fb[2] or b[3] < fb[1] or b[1] > fb[3])(geom.bbox(s.pts))]
+    el = [s for s in shapes
+          if not (lambda b: b[2] < fb[0] or b[0] > fb[2] or b[3] < fb[1] or b[1] > fb[3])(geom.bbox(s))]
     if not el or len(el) > 400:
         return 0.0 if not el else None
     return B.area(B.intersect([fp], el))
@@ -1259,7 +1316,7 @@ class BooleanDialog(tk.Toplevel):
         br = WrapRow(bot, bg=T.CARD, padx=4)
         br.pack(side="right")
         self.ok_btn = br.add(ttk.Button(br, text="✓ 套用", style=f"{KEY}.Accent.TButton", command=self.apply))
-        br.add(ttk.Button(br, text="預覽", style=f"{KEY}.Small.TButton", command=self.preview))
+        self.pv_btn = br.add(ttk.Button(br, text="預覽", style=f"{KEY}.Small.TButton", command=self.preview))
         br.add(ttk.Button(br, text="關閉", style=f"{KEY}.Ghost.TButton", command=self.close))
         sf = ScrollFrame(self, bg=T.CARD)
         sf.pack(fill="both", expand=True)
@@ -1275,7 +1332,7 @@ class BooleanDialog(tk.Toplevel):
         pr2 = WrapRow(body, bg=T.CARD, padx=4)
         pr2.pack(fill="x", pady=(2, 0))
         pr2.add(ttk.Button(pr2, text="☆ 存成常用", style=f"{KEY}.Small.TButton", command=self.save_preset))
-        pr2.add(ttk.Button(pr2, text="刪除常用", style=f"{KEY}.Small.TButton", command=self.delete_preset))
+        pr2.add(ttk.Button(pr2, text="刪除常用", style=f"{KEY}.Danger.TButton", command=self.delete_preset))
         self.choices = FS.layer_choices(page)
         labs = [c[0] for c in self.choices]
         src = ([f"{SEL}（{len(self.sel_items)} 個）"] if self.sel_items else []) + labs
@@ -1510,7 +1567,7 @@ def label_for(caller):
 
 
 def history_menu(pg, widget=None):
-    """🕘 步驟：最近做過的每一步（最新在上），點一步 = 回到做那一步之前。"""
+    """◷ 步驟：最近做過的每一步（最新在上），點一步 = 回到做那一步之前。"""
     m = tk.Menu(pg.canvas.cv, tearoff=False)
     stack = pg.undo_stack
     if not stack:
@@ -1550,7 +1607,7 @@ def undo_n(pg, n):
 
 # ================================================================== 快捷鍵
 SHORTCUTS = [
-    ("檔案", "Ctrl+S", "存設計檔"), ("檔案", "Ctrl+E", "匯出"), ("檔案", "F1 / Ctrl+K", "🔎 找功能"),
+    ("檔案", "Ctrl+S", "存設計檔"), ("檔案", "Ctrl+E", "匯出"), ("檔案", "F1 / Ctrl+K", "⌕ 找功能"),
     ("檔案", "Ctrl+1～6、Ctrl+0", "切換頁面（Flake 是 Ctrl+5）"),
     ("復原", "Ctrl+Z", "復原"), ("復原", "Ctrl+Y / Ctrl+Shift+Z", "重做"),
     ("畫圖", "B", "畫矩形"), ("畫圖", "P", "畫多邊形"), ("畫圖", "A", "畫路徑"), ("畫圖", "T", "加文字"),
@@ -1582,7 +1639,7 @@ class ShortcutDialog(tk.Toplevel):
         bot = tk.Frame(self, bg=T.CARD)
         bot.pack(side="bottom", fill="x", pady=(8, 0))
         ttk.Button(bot, text="關閉", style=f"{KEY}.Ghost.TButton", command=self.destroy).pack(side="right")
-        tk.Label(self, text="🔑 Flake 頁的快捷鍵（單一字母只在畫布上有效，打字時不會誤觸）", bg=T.CARD, fg=T.accent(KEY)["text"],
+        tk.Label(self, text="⌘ Flake 頁的快捷鍵（單一字母只在畫布上有效，打字時不會誤觸）", bg=T.CARD, fg=T.accent(KEY)["text"],
                  font=T.font(10, "bold"), anchor="w", justify="left", wraplength=T.px(460)).pack(fill="x")
         sr = tk.Frame(self, bg=T.CARD)
         sr.pack(fill="x", pady=(6, 4))
@@ -1682,9 +1739,34 @@ def group_buttons(pg, row, items):
 
 def group_extras(pg, host, items):
     """框選一組時：對齊 / 等距（兩個以上）、換到哪一層。"""
+    free_ids = [oid for k, oid in items if k == "free"]
+    if free_ids:                                             # v0.43：鎖定 / 隱藏 / 群組 / 倒角
+        pg._flags_row(host, free_ids)
+    paths = [g for g in pg.d.get("free", []) if g["id"] in set(free_ids) and g.get("path")]
+    if paths:                                                # v0.43：批次改路徑寬、端點、等電阻
+        from . import flake_more as FM
+        pr = tk.Frame(host, bg=T.CARD)
+        pr.pack(fill="x", pady=(4, 0))
+        tk.Label(pr, text=f"{len(paths)} 條路徑：寬", bg=T.CARD, fg=T.TEXT, font=T.font(9)).pack(side="left")
+        wv = tk.StringVar(value=f"{float(paths[0]['path']['w']):g}")
+        we = ttk.Entry(pr, textvariable=wv, width=6)
+        we.pack(side="left", padx=(4, 2))
+        tk.Label(pr, text="µm", bg=T.CARD, fg=T.MUTED, font=T.font(9)).pack(side="left")
+
+        def set_w(e=None):
+            w = pg.num(wv.get())
+            if w and w > 0 and any(abs(float(g["path"]["w"]) - w) > 1e-9 for g in paths):
+                n = FM.batch_path(pg, set(free_ids), w=w)
+                pg.app.status(f"{n} 條路徑寬度改成 {w:g} µm", "ok")
+        we.bind("<Return>", set_w)
+        pg._batch_w, pg._batch_set_w = wv, set_w
+        if len(paths) >= 2:
+            br2 = WrapRow(host, bg=T.CARD, padx=4)
+            br2.pack(fill="x", pady=(2, 0))
+            br2.add(ttk.Button(br2, text="≈ 等電阻寬度", style=f"{KEY}.Small.TButton",
+                               command=lambda: FM.equal_resistance(pg, set(free_ids))))
     movable = [it for it in items if it[0] != "photo"]
     if len(movable) >= 2:
-        tk.Label(host, text="對齊", bg=T.CARD, fg=T.TEXT, font=T.font(9, "bold"), anchor="w").pack(fill="x", pady=(6, 0))
         rr = tk.Frame(host, bg=T.CARD)
         rr.pack(fill="x")
         tk.Label(rr, text="對齊到", bg=T.CARD, fg=T.TEXT, font=T.font(9)).pack(side="left")

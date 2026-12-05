@@ -1,7 +1,7 @@
 """開檔、選資料夾的提示：每個「選檔案 / 選資料夾 / 開啟 / 選圖…」可以讀什麼、檔案長什麼樣子、例子。
 
 同一份說明用在四個地方（改這裡就全部一起改）：
-  ‧ 滑鼠停在按鈕上：按鈕原本的一句話下面加「📂 可以讀：…」（attach(按鈕, 種類)）
+  ‧ 滑鼠停在按鈕上：按鈕原本的一句話下面加「⇱ 可以讀：…」（attach(按鈕, 種類)）
   ‧ 開檔視窗：標題寫出可以讀什麼，檔案類型的名稱也寫清楚（ask_open / ask_dir）
   ‧ 讀不了的時候：錯誤訊息後面接「可以讀：…」（explain）
   ‧ 功能搜尋（F1）：打副檔名（dat、gwy、dxf、tiff…）就找得到可以開它的地方（search_items）
@@ -53,14 +53,14 @@ HINTS = {
         (("AFM 處理紀錄（.afmrecipe.json）", "*.afmrecipe.json"), ("JSON", "*.json")),
         looks="JSON 文字檔，裡面有 \"magic_afm_recipe\"、\"process\"（校正參數）、\"measure\"（怎麼量台階）",
         example="flake 台階.afmrecipe.json",
-        where=("AFM", "📋 處理紀錄…")),
+        where=("AFM", "☰ 處理紀錄…")),
     "flow": Hint(
         "Magic Tool 的處理流程檔（.magicflow.json）：哪一個分析＋全部參數；也可以選匯出結果的 result.json",
         (("處理流程（.magicflow.json）", "*.magicflow.json"), ("result.json", "*.json")),
         looks="JSON 文字檔，裡面有 \"magic_flow\"、\"analysis\"（分析名稱）、\"params\"（參數）、\"steps\"（步驟）",
         example="Raman_石墨烯 G _ 2D 峰.magicflow.json",
-        cant="範本（★ 範本）存在這台電腦的設定裡，不是檔案；要分享請用「💾 存流程…」",
-        where=("Raman", "📂 讀流程…")),
+        cant="範本（★ 範本）存在這台電腦的設定裡，不是檔案；要分享請用「⇩ 存流程…」",
+        where=("Raman", "⇱ 讀流程…")),
     "Raman": Hint(
         "Raman 光譜的文字檔（.txt / .csv）：兩欄數字，Raman shift（cm⁻¹）和強度；也可以是 mapping 匯出的文字檔",
         (("光譜文字檔（.txt / .csv）", "*.txt *.csv"),),
@@ -72,12 +72,12 @@ HINTS = {
         cant="儀器軟體的原始檔（例如 .wdf、.spe）要先在儀器軟體「匯出成文字檔」",
         many=True, where=("Raman", "選檔案")),
     "web_deck": Hint(
-        "Magic Tool 做的網頁簡報（.html）：樣品頁「📤 做簡報」→「🌐 做成網頁簡報」做的（瀏覽器裡按 Ctrl+S 存過的也可以）",
+        "Magic Tool 做的網頁簡報（.html）：樣品頁「⇑ 做簡報」→「◍ 做成網頁簡報」做的（瀏覽器裡按 Ctrl+S 存過的也可以）",
         (("網頁簡報（.html）", "*.html"),),
         looks="用瀏覽器打開是一頁一頁的簡報（← → 翻頁、E 編輯）",
         example="901_製程報告.html",
         cant="PowerPoint（.pptx）、別的軟體做的網頁不行",
-        where=("Samples", "📤 做簡報")),
+        where=("Samples", "⇑ 做簡報")),
     # ---------------------------------------------------------------- AFM
     "afm": Hint(
         "AFM 影像：Park Systems（XEI / SmartScan）存的 TIFF，或 Gwyddion 的 .gwy",
@@ -98,10 +98,10 @@ HINTS = {
     "flake_design": Hint(
         "Flake 定位存的設計檔（.flake.json）",
         (("Flake 設計檔（.flake.json）", "*.flake.json"), ("JSON", "*.json")),
-        looks="按「💾 存檔」存的檔，通常在樣品資料夾的 flake_design 裡面",
+        looks="按「⇩ 存檔」存的檔，通常在樣品資料夾的 flake_design 裡面",
         example="901.flake.json",
         cant="DXF / GDS 版圖請用「選範本檔」；OM 照片請用「＋ 開啟照片」",
-        where=("Flake", "📂 開啟")),
+        where=("Flake", "⇱ 開啟")),
     "flake_template": Hint(
         "marker 範本的版圖：DXF 或 GDS",
         (("版圖（DXF / GDS）", "*.dxf *.gds *.gds2 *.gdsii"),),
@@ -109,6 +109,21 @@ HINTS = {
         example="208a.dxf",
         cant="AutoCAD 的 .dwg 請先另存成 .dxf",
         where=("Flake", "選範本檔（DXF / GDS）")),
+    "vector_import": Hint(
+        "向量圖 SVG 或黑白圖片（PNG / JPG）：變成多邊形",
+        (("SVG / 圖片", "*.svg *.png *.jpg *.jpeg *.bmp"),),
+        looks="SVG：有填色的形狀（path、rect、circle、polygon）；圖片：黑色的部分變成形狀（白底黑字最好）",
+        example="logo.svg、sample_id.png",
+        where=("Flake", "⇱ 匯入 SVG / PNG…")),
+    "figure_out": Hint(
+        "設計圖（PDF / SVG）",
+        (("PDF", "*.pdf"), ("SVG", "*.svg"))),
+    "lyp": Hint(
+        "KLayout 的圖層樣式檔（.lyp）：每一層的顏色、花紋、線型、群組",
+        (("圖層樣式（.lyp）", "*.lyp"),),
+        looks="KLayout「File → Save Layer Properties」存的那一個；匯出的也能在 KLayout 用「Load Layer Properties」開",
+        example="layers.lyp",
+        where=("Flake", "⇱ 匯入 .lyp")),
     "om_photo": Hint(
         "OM（光學顯微鏡）照片：JPG、PNG、TIFF、BMP",
         (("照片（JPG / PNG / TIFF / BMP）", "*.jpg *.jpeg *.png *.tif *.tiff *.bmp"),),
@@ -122,7 +137,7 @@ HINTS = {
         looks="同一個倍率、平台只有平移（沒有轉）；相鄰兩張至少重疊一成；順序不重要",
         example="tile_01.jpg、tile_02.jpg…",
         cant="倍率不同、轉過的照片拼不起來；全部都是空白基板（沒有特徵）的照片也很難對",
-        many=True, where=("Flake", "🧩 拼接照片…")),
+        many=True, where=("Flake", "◇ 拼接照片…")),
     "result_json": Hint(
         "Magic Tool 匯出結果資料夾裡的 result.json（記錄了分析、參數和來源檔）",
         (("匯出的結果（result.json）", "*.json"),),
@@ -166,7 +181,7 @@ HINTS = {
               "plasma 40W 30sccm 30s）| 備註",
         example="Sample Tracking.xlsx",
         cant="舊版 Excel 的 .xls 請先另存成 .xlsx",
-        where=("Samples", "📥 從試算表匯入")),
+        where=("Samples", "⇓ 從試算表匯入")),
     "service_account": Hint(
         "Google 服務帳號的金鑰（.json）",
         (("服務帳號金鑰（.json）", "*.json"),),
@@ -226,7 +241,7 @@ def short(key):
 def text(key, folder=False):
     """滑鼠停上去的說明（幾行）。folder=True：這個按鈕是選資料夾。"""
     h = get(key)
-    lines = [f"📂 可以讀：{h.what}"]
+    lines = [f"⇱ 可以讀：{h.what}"]
     if folder and h.folder:
         lines.append(h.folder)
     if h.looks:
@@ -239,7 +254,7 @@ def text(key, folder=False):
 
 
 def card_text(keys):
-    """說明卡片「📂 可以讀的檔案」：一種就寫完整；好幾種就一種一行。"""
+    """說明卡片「⇱ 可以讀的檔案」：一種就寫完整；好幾種就一種一行。"""
     if len(keys) == 1:
         h = get(keys[0])
         parts = [h.what]
@@ -292,7 +307,7 @@ def search_items():
 
 # ------------------------------------------------------------------------------------------- 接到介面（要 Tk）
 def attach(widget, key, folder=False):
-    """滑鼠停在這個按鈕上時，原本的說明下面加「📂 可以讀：…」。"""
+    """滑鼠停在這個按鈕上時，原本的說明下面加「⇱ 可以讀：…」。"""
     try:
         widget._file_hint = (key, bool(folder))
     except Exception:

@@ -43,11 +43,71 @@ def color_of(entry, i=0):
 
 
 class LayerTable:
+    """圖層表。v0.41：可以自己排順序（拖曳；畫的時候照這個順序疊）、分群組（例如「電極」「flake」），
+    每一層有顏色、不透明度、花紋、外框線寬 / 線型。存成 list 時順序就是畫的順序；第一筆有 "_order": "custom" 表示自己排過。"""
+
     def __init__(self, entries=None):
-        self.entries = [dict(e) for e in (entries if entries is not None else DEFAULT)]
+        src = [dict(e) for e in (entries if entries is not None else DEFAULT)]
+        self.custom = any(e.pop("_order", None) == "custom" for e in src)
+        self.entries = src
         for e in self.entries:
             e.setdefault("role", _guess_role(e))
             e.setdefault("color", color_of(e))
+        self._sort()
+
+    def _sort(self):
+        if not self.custom:
+            self.entries.sort(key=lambda x: (int(x["layer"]), int(x["datatype"])))
+
+    # ---- v0.41：順序、群組
+    def index(self, layer, datatype):
+        return next((i for i, e in enumerate(self.entries)
+                     if int(e["layer"]) == int(layer) and int(e["datatype"]) == int(datatype)), -1)
+
+    def move(self, layer, datatype, to):
+        """把一層移到第 to 個位置（0 = 最上面）。→ 新的位置。"""
+        i = self.index(layer, datatype)
+        if i < 0:
+            return -1
+        e = self.entries.pop(i)
+        to = max(0, min(len(self.entries), int(to)))
+        self.entries.insert(to, e)
+        self.custom = True
+        return to
+
+    def reorder(self, keys):
+        """照 [(layer, datatype), …] 的順序排（沒列到的接在後面）。"""
+        want = [(int(a), int(b)) for a, b in keys]
+        pos = {k: i for i, k in enumerate(want)}
+        self.entries.sort(key=lambda e: pos.get((int(e["layer"]), int(e["datatype"])), len(want)))
+        self.custom = True
+
+    def reset_order(self):
+        self.custom = False
+        self._sort()
+
+    def set_group(self, layer, datatype, group):
+        e = self.find(layer, datatype)
+        if e is not None:
+            g = str(group or "").strip()
+            if g:
+                e["group"] = g
+            else:
+                e.pop("group", None)
+        return e
+
+    def groups(self):
+        """出現過的群組（照第一次出現的順序）。"""
+        out = []
+        for e in self.entries:
+            g = e.get("group")
+            if g and g not in out:
+                out.append(g)
+        return out
+
+    def draw_order(self):
+        """畫的順序：列表最上面的畫在最上面 → 回傳從下到上 [(layer, datatype)]。"""
+        return [(int(e["layer"]), int(e["datatype"])) for e in reversed(self.entries)]
 
     # ------------------------------------------------------------------
     def find(self, layer, datatype=None):
@@ -86,7 +146,7 @@ class LayerTable:
         e = {"layer": n, "datatype": 0, "name": name, "role": "flake"}
         e["color"] = color_of(e)
         self.entries.append(e)
-        self.entries.sort(key=lambda x: (int(x["layer"]), int(x["datatype"])))
+        self._sort()
         return e
 
     def merge(self, layers):
@@ -97,7 +157,7 @@ class LayerTable:
                 e["role"] = _guess_role(e)
                 e["color"] = color_of(e)
                 self.entries.append(e)
-        self.entries.sort(key=lambda x: (int(x["layer"]), int(x["datatype"])))
+        self._sort()
         return self
 
     def set(self, layer, datatype, **kw):
@@ -106,9 +166,9 @@ class LayerTable:
             e = {"layer": int(layer), "datatype": int(datatype), "name": "", "role": "flake"}
             self.entries.append(e)
         e.update(kw)
-        if "color" not in kw:
+        if "color" not in kw and not e.get("color_custom"):
             e["color"] = color_of(e)
-        self.entries.sort(key=lambda x: (int(x["layer"]), int(x["datatype"])))
+        self._sort()
         return e
 
     def remove(self, layer, datatype):
@@ -118,7 +178,10 @@ class LayerTable:
         return self.role("electrode")
 
     def to_list(self):
-        return [dict(e) for e in self.entries]
+        out = [dict(e) for e in self.entries]
+        if self.custom and out:
+            out[0]["_order"] = "custom"
+        return out
 
     def label(self, e):
         nm = e.get("name") or ""

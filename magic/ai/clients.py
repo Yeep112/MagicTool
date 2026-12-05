@@ -59,7 +59,7 @@ def add_to_config(path):
         try:
             data = json.loads(text) if text.strip() else {}
         except ValueError:
-            return False, f"{path}：格式不對，沒有改它（請自己貼上「📋 複製設定」的內容）"
+            return False, f"{path}：格式不對，沒有改它（請自己貼上「☰ 複製設定」的內容）"
         if not isinstance(data, dict) or not isinstance(data.get("mcpServers", {}), dict):
             return False, f"{path}：格式和預期的不一樣，沒有改它"
         path.with_name(path.name + ".magictool.bak").write_text(text, encoding="utf-8")

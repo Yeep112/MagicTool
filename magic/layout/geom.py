@@ -11,8 +11,12 @@ import numpy as np
 
 def arr(pts):
     a = np.asarray(pts, dtype=float).reshape(-1, 2)
-    if len(a) > 1 and np.allclose(a[0], a[-1]):
-        a = a[:-1]
+    if len(a) > 1:
+        # 頭尾同一點（封閉寫法）→ 拿掉最後一點。和 np.allclose(a[0], a[-1]) 一樣的判斷，但快很多（重畫時每個形狀都會叫）
+        x0, y0 = float(a[0, 0]), float(a[0, 1])
+        x1, y1 = float(a[-1, 0]), float(a[-1, 1])
+        if abs(x0 - x1) <= 1e-8 + 1e-5 * abs(x1) and abs(y0 - y1) <= 1e-8 + 1e-5 * abs(y1):
+            a = a[:-1]
     return a
 
 
@@ -40,8 +44,9 @@ def centroid(pts):
 
 
 def bbox(pts):
-    a = arr(pts)
-    return (float(a[:, 0].min()), float(a[:, 1].min()), float(a[:, 0].max()), float(a[:, 1].max()))
+    a = np.asarray(pts, dtype=float).reshape(-1, 2)      # 頭尾重複的點不影響範圍：不用先 arr()
+    mn, mx = a.min(axis=0), a.max(axis=0)
+    return (float(mn[0]), float(mn[1]), float(mx[0]), float(mx[1]))
 
 
 def bbox_union(boxes):

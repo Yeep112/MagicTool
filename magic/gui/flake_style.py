@@ -9,7 +9,11 @@ Tk 的 canvas 沒有真的透明（stipple 在 Mac 上沒有作用），所以�
 """
 from __future__ import annotations
 
-PATTERNS = {"solid": "全填", "hatch": "斜線", "cross": "交叉線", "dots": "點點", "none": "只畫外框"}
+# v0.41：8 種花紋 + 只畫外框
+PATTERNS = {"solid": "全填", "hatch": "斜線 /", "back": "斜線 \\", "cross": "交叉線", "horiz": "橫線", "vert": "直線",
+            "grid": "方格", "dots": "點點", "none": "只畫外框"}
+LINES = {"solid": "實線", "dash": "虛線", "dot": "點線"}
+DASH = {"solid": None, "dash": (6, 3), "dot": (2, 3)}
 DEFAULT_ALPHA = 0.45
 _TILE = 8                      # 花紋一格幾個 pixel
 _tiles = {}                    # (pattern, w, h) → 花紋遮罩（L）
@@ -25,6 +29,25 @@ def style_of(entry):
         a = DEFAULT_ALPHA
     p = e.get("pattern") or "solid"
     return max(0.0, min(1.0, a)), (p if p in PATTERNS else "solid")
+
+
+def line_of(entry):
+    """圖層 → (外框線寬 1～4 pixel, dash 或 None)。"""
+    e = entry or {}
+    try:
+        w = int(e.get("width", 1))
+    except (TypeError, ValueError):
+        w = 1
+    ln = e.get("line") or "solid"
+    return max(1, min(4, w)), DASH.get(ln if ln in LINES else "solid")
+
+
+def line_label(k):
+    return LINES.get(k or "solid", LINES["solid"])
+
+
+def line_key(label):
+    return next((k for k, v in LINES.items() if v == label), "solid")
 
 
 def pattern_label(p):
@@ -51,6 +74,16 @@ def _tile_mask(pattern, w, h):
         for k in range(-_TILE, _TILE * 2, _TILE):
             d.line([(k, _TILE), (k + _TILE, 0)], fill=255, width=1)
             d.line([(k, 0), (k + _TILE, _TILE)], fill=255, width=1)
+    elif pattern == "back":
+        for k in range(-_TILE, _TILE * 2, _TILE):
+            d.line([(k, 0), (k + _TILE, _TILE)], fill=255, width=2)
+    elif pattern == "horiz":
+        d.line([(0, _TILE // 2), (_TILE, _TILE // 2)], fill=255, width=1)
+    elif pattern == "vert":
+        d.line([(_TILE // 2, 0), (_TILE // 2, _TILE)], fill=255, width=1)
+    elif pattern == "grid":
+        d.line([(0, _TILE // 2), (_TILE, _TILE // 2)], fill=255, width=1)
+        d.line([(_TILE // 2, 0), (_TILE // 2, _TILE)], fill=255, width=1)
     elif pattern == "dots":
         d.rectangle([2, 2, 4, 4], fill=255)
     else:
@@ -100,6 +133,7 @@ def render(groups, size):
 
 
 def _render(groups, w, h):
+    import numpy as np
     from PIL import Image, ImageChops, ImageDraw
     out = None
     for col, alpha, pattern, polys in groups:
@@ -109,7 +143,7 @@ def _render(groups, w, h):
         d = ImageDraw.Draw(mask)
         for p in polys:
             if len(p) >= 3:
-                d.polygon([(float(x), float(y)) for x, y in p], fill=255)
+                d.polygon(np.asarray(p, float).ravel().tolist(), fill=255)
         if pattern != "solid":
             mask = ImageChops.multiply(mask, _tile_mask(pattern, w, h))
         if alpha < 0.999:

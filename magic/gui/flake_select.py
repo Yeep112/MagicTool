@@ -414,7 +414,7 @@ class GroupSelect:
         pg = self.pg
         if self.box is not None:
             self.box[1] = (x, y)
-            pg.canvas.redraw_soon(20)
+            pg.canvas.redraw_soon(20, light=True)             # v0.44：只重畫框（設計沒變）
             return
         dr = self.drag
         if dr is None:
@@ -422,9 +422,21 @@ class GroupSelect:
         dx, dy = x - dr["x0"], y - dr["y0"]
         if not dr["moved"] and math.hypot(dx, dy) * pg.canvas.s < 3:
             return
+        if not dr["moved"] and hasattr(pg, "begin_fast_drag"):    # v0.44：拖曳中只重畫會動的
+            pg.begin_fast_drag(list(self.items))
         dr["moved"] = True
         if getattr(pg, "grid", None) and pg.grid():               # v0.37：格點：拖的距離是格點的倍數
             dx, dy = pg.grid_xy(dx, dy)
+        elif (not getattr(pg, "_no_snap", False) and pg.st.get("guides", True)
+              and not any(k == "photo" for k, _ in self.items)):
+            # v0.43：智慧參考線（對齊別的東西的邊、中心）；拖照片不吸（照片要微調位置）
+            from . import flake_more as FM
+            if "bb0" not in dr:
+                dr["bb0"] = self.bbox(self.items) if self.items else None
+            if dr["bb0"] is not None:
+                if "snap_o" not in dr:                            # v0.44：別的東西的範圍拖曳開始時算一次
+                    dr["snap_o"] = FM.snap_others(pg, dr["bb0"])
+                dx, dy, pg._guides = FM.smart_snap(pg, dr["bb0"], dx, dy, others=dr["snap_o"])
         self.apply(dr["orig"], dx, dy, final=False)
         pg.changed()
 
@@ -463,6 +475,9 @@ class GroupSelect:
             return
         dr = self.drag
         self.drag = None
+        pg._guides = None
+        if hasattr(pg, "end_fast_drag"):
+            pg.end_fast_drag()
         if dr is None:
             return
         if not dr["moved"]:
@@ -666,6 +681,26 @@ class GroupSelect:
         v = np.array([-math.sin(t), math.cos(t)])
         return [tuple(i * p1 * u + j * p2 * v) for j in range(int(n2)) for i in range(int(n1)) if i or j]
 
+    @staticmethod
+    def array_grades(n1, n2, dw, dl):
+        """v0.42 漸變陣列：每一份比原本多寬 / 多長多少（照 array_copies 的順序；沿方向第 i 個 = i 倍）。"""
+        return [(i * float(dw), i * float(dl)) for j in range(int(n2)) for i in range(int(n1)) if i or j]
+
+    @staticmethod
+    def grow_poly(pts, deg, dw, dl):
+        """多邊形沿 deg 方向加寬 dw、垂直方向加長 dl（繞自己的中心）。"""
+        t = math.radians(float(deg))
+        u = np.array([math.cos(t), math.sin(t)])
+        v = np.array([-math.sin(t), math.cos(t)])
+        p = np.asarray(pts, float)
+        c = (p.min(axis=0) + p.max(axis=0)) / 2
+        a = p - c
+        pu, pv = a @ u, a @ v
+        w, h = float(np.ptp(pu)), float(np.ptp(pv))
+        fu = max(0.01, (w + dw) / w) if w > 1e-9 else 1.0
+        fv = max(0.01, (h + dl) / h) if h > 1e-9 else 1.0
+        return c + np.outer(pu * fu, u) + np.outer(pv * fv, v)
+
     def copy_polys(self, it, cache=None):
         """複製成陣列時看的形狀：contact 只看 contact 本身（引線不複製），其他照原本的。"""
         if it[0] == "array":
@@ -699,8 +734,9 @@ class GroupSelect:
         return [it for it in (self.items if items is None else items) if it[0] in ("array", "free", "tpl", "text", "inst")
                 and self.exists(it, cache)]
 
-    def make_copies(self, offsets, items=None):
-        """把選的 contact、多邊形、範本形狀（變成同一層的多邊形）複製到每個位移；新的也一起選起來。→ 新的幾個。"""
+    def make_copies(self, offsets, items=None, grades=None, deg=0.0):
+        """把選的 contact、多邊形、範本形狀（變成同一層的多邊形）複製到每個位移；新的也一起選起來。→ 新的幾個。
+        grades（v0.42 漸變陣列）：每一份 (多寬, 多長)；deg = 陣列方向。"""
         pg = self.pg
         src = self.copyable(items)
         if not src or not offsets:
@@ -711,12 +747,16 @@ class GroupSelect:
         from ..layout import electrodes as E
         pg.snapshot()
         new = []
-        for dx, dy in offsets:
+        for n_off, (dx, dy) in enumerate(offsets):
+            gw, gl = (grades[n_off] if grades and n_off < len(grades) else (0.0, 0.0))
             for k, oid in src:
                 if k == "array":
                     a = copy.deepcopy(pg.array(oid))
                     a["id"] = E.new_id("a")
                     a["cx"], a["cy"] = round(a["cx"] + dx, 4), round(a["cy"] + dy, 4)
+                    if gw or gl:                                   # 漸變：contact 的寬、長跟著加
+                        a["w"] = round(max(0.01, float(a.get("w", 1.0)) + gw), 4)
+                        a["L"] = round(max(0.01, float(a.get("L", 4.0)) + gl), 4)
                     pg.d["arrays"].append(a)
                     new.append(("array", a["id"]))
                 elif k in ("text", "inst"):                       # v0.38：文字、區塊（區塊複製 = 再放一個，改區塊會跟著改）
@@ -734,6 +774,8 @@ class GroupSelect:
                         sh = self.tpl_items()[oid][0]
                         pts = np.asarray(sh.pts, float)
                         ly = [int(sh.layer), int(sh.datatype), sh.name or ""]
+                    if gw or gl:
+                        pts = self.grow_poly(pts, deg, gw, gl)
                     g = {"id": E.new_id("e"), "layer": ly, "pts": geom.snap(pts + (dx, dy)).tolist()}
                     pg.d["free"].append(g)
                     new.append(("free", g["id"]))
@@ -1135,12 +1177,13 @@ class GroupSelect:
         if not self.targets():
             return None
         m = tk.Menu(pg.canvas.cv, tearoff=False)
+        # v0.40：常用的在上面、刪除（紅字）在最下面
+        m.add_command(label="⧉ 複製一份（Ctrl+D）", command=self.duplicate)
         m.add_command(label="⌖ 移到座標…（基準點 = 這裡）", command=lambda: self._menu_base(x, y, False))
         m.add_command(label="⌖ 移到座標…（基準點 = 選取的中心）", command=lambda: self._menu_base(x, y, True))
         m.add_command(label="⟲ 旋轉…", command=self.start_rotate)
         m.add_command(label="⇋ 左右翻", command=lambda: self.mirror_items("x"))
         m.add_command(label="⇅ 上下翻", command=lambda: self.mirror_items("y"))
-        m.add_command(label="⧉ 複製一份（Ctrl+D）", command=self.duplicate)
         if self.copyable() or self.targets():
             m.add_command(label="⊞ 複製成陣列…", command=self.start_array)
         from . import flake_extra as FX                    # v0.38：布林運算、區塊
@@ -1157,7 +1200,11 @@ class GroupSelect:
         from . import flake_edit as FE                     # v0.39
         FE.context_items(pg, m, tg)
         m.add_separator()
-        m.add_command(label="取消選取", command=lambda: (self.clear(), setattr(pg, "sel", None), pg.fill_props()))
+        m.add_command(label="取消選取（Esc）", command=lambda: (self.clear(), setattr(pg, "sel", None), pg.fill_props()))
+        if any(k != "photo" for k, _ in tg):
+            m.add_separator()
+            m.add_command(label="⌫ 刪除（Delete）", foreground=T.ERROR, activeforeground=T.ERROR,
+                          command=self._menu_delete)
         try:
             m.tk_popup(int(getattr(e, "x_root", 0)), int(getattr(e, "y_root", 0)))
         except tk.TclError:
@@ -1168,6 +1215,11 @@ class GroupSelect:
             except tk.TclError:
                 pass
         return m
+
+    def _menu_delete(self):
+        if not self.items:
+            self._take_single()
+        return self.delete()
 
     def _menu_base(self, x, y, center):
         self._moving = self.targets()
@@ -1308,7 +1360,7 @@ class GroupSelect:
             else:
                 cv.cv.create_line(u - 4, v, u + 4, v, fill=col)
                 cv.cv.create_line(u, v - 4, u, v + 4, fill=col)
-            cv.cv.create_text(u + 9, v + 9, text=MARK.get(k, ""), fill=col, anchor="nw", font=T.font(8, "bold"))
+            cv.cv.create_text(u + 9, v + 9, text=MARK.get(k, ""), fill=col, anchor="nw", font=T.font_exact(8, "bold"))
 
     # ------------------------------------------------------------------ 右邊的屬性欄
     def props(self, host):
@@ -1358,11 +1410,15 @@ class GroupSelect:
             if fr is not None:
                 line += f"\n　左下角 ({fr[3][0]:,.3f}, {fr[3][1]:,.3f})"
             txt += line
-        self.props_lab = fit_label(tk.Label(host, text=txt, bg=T.CARD, fg=T.TEXT, font=T.font(9), anchor="w",
+        from .widgets import prop_card                     # v0.40：分成幾張有標題的小卡片
+        top = host
+        c1 = prop_card(top, "摘要")
+        self.props_lab = fit_label(tk.Label(c1, text=txt, bg=T.CARD, fg=T.TEXT, font=T.mono(9), anchor="w",
                                             justify="left"), 8)
         self.props_lab.pack(fill="x")
-        r = WrapRow(host, bg=T.CARD, padx=4)
-        r.pack(fill="x", pady=(4, 0))
+        c2 = prop_card(top, "編輯")
+        r = WrapRow(c2, bg=T.CARD, padx=4)
+        r.pack(fill="x")
         r.add(ttk.Button(r, text="⌖ 移到座標", style=f"{KEY}.Accent.TButton", command=self.start_move_to))
         r.add(ttk.Button(r, text="⟲ 旋轉…", style=f"{KEY}.Small.TButton", command=self.start_rotate))
         if any(k in ("array", "free", "flake", "text", "inst") for k, _ in self.items):
@@ -1389,9 +1445,11 @@ class GroupSelect:
             r.add(ttk.Button(r, text="↺ 照片回原位", style=f"{KEY}.Small.TButton", command=self.reset_photos))
         if n_mv:
             r.add(ttk.Button(r, text="↺ 範本回原位", style=f"{KEY}.Small.TButton", command=self.reset_tpl))
-        r.add(ttk.Button(r, text="取消選取", style=f"{KEY}.Small.TButton",
+        r.add(ttk.Button(r, text="取消選取", style=f"{KEY}.Link.TButton",
                          command=lambda: (self.clear(), pg.fill_props())))
-        FE.group_extras(pg, host, self.items)              # v0.39：對齊 / 等距、換到哪一層
+        if len([it for it in self.items if it[0] != "photo"]) >= 2 or \
+                any(k in ("free", "text", "array", "flake", "tpl") for k, _ in self.items):
+            FE.group_extras(pg, prop_card(top, "對齊與圖層"), self.items)    # v0.39：對齊 / 等距、換到哪一層
         if n_free >= 2:
             first = next(oid for k, oid in self.items if k == "free")
             ly = (self._free(first) or {}).get("layer") or ["?", "?"]
@@ -1425,9 +1483,16 @@ class _Dialog(tk.Toplevel):
 
     def _num(self, k):
         try:
-            return float(str(self.vars[k].get()).replace(",", "").strip())
-        except (ValueError, tk.TclError, KeyError):
+            txt = str(self.vars[k].get())
+        except (tk.TclError, KeyError):
             return None
+        try:
+            return float(txt.replace(",", "").strip())
+        except ValueError:
+            pass
+        from ..layout import params as PR                     # v0.42：可以打公式、用設計的變數
+        pg = getattr(getattr(self, "gs", None), "pg", None)
+        return PR.num(txt, pg.var_values() if pg is not None and hasattr(pg, "var_values") else {})
 
     def apply(self):
         raise NotImplementedError
@@ -1706,7 +1771,9 @@ class ArrayDialog(_Dialog):
         g.pack(fill="x", pady=(6, 0))
         rows = (("n1", "沿方向幾個", str(st.get("n1", 4)), "個"), ("s1", "間隔", f"{st.get('s1', 2.0):g}", "µm"),
                 ("n2", "垂直方向幾排", str(st.get("n2", 1)), "排"), ("s2", "排的間隔", f"{st.get('s2', 2.0):g}", "µm"),
-                ("deg", "方向", f"{st.get('deg', 0.0):.1f}", "°（0 = 往右，逆時針為正）"))
+                ("deg", "方向", f"{st.get('deg', 0.0):.1f}", "°（0 = 往右，逆時針為正）"),
+                ("dw", "每個加寬（漸變）", f"{st.get('dw', 0.0):g}", "µm（沿方向；0 = 都一樣）"),
+                ("dl", "每個加長（漸變）", f"{st.get('dl', 0.0):g}", "µm（垂直方向）"))
         for r, (k, lab, val, unit) in enumerate(rows):
             tk.Label(g, text=lab, bg=T.CARD, fg=T.TEXT, font=T.font(10)).grid(row=r, column=0, sticky="w", pady=2)
             self.vars[k] = tk.StringVar(value=val)
@@ -1779,7 +1846,14 @@ class ArrayDialog(_Dialog):
                                         "s2": self._num("s2"), "deg": self._num("deg"), "mode": self.mode.get()}
         except (TypeError, ValueError):
             pass
-        n = self.gs.make_copies(offs)
+        v = self.values()
+        dw, dl = self._num("dw") or 0.0, self._num("dl") or 0.0
+        grades = self.gs.array_grades(v[0], v[1], dw, dl) if (dw or dl) else None
+        try:
+            self.pg.st["copy_array"].update(dw=dw, dl=dl)
+        except (KeyError, AttributeError):
+            pass
+        n = self.gs.make_copies(offs, grades=grades, deg=v[4])
         self.gs.close_dialog()
         if n:
             self.pg.app.status(f"複製了 {n} 個（新的也選著，可以一起拖；Ctrl+Z 復原）", "ok")

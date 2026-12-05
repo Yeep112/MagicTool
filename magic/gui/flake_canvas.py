@@ -1,6 +1,6 @@
 """Flake 定位頁的畫布：設計圖座標（µm，y 向上），可以放大縮小、平移，OM 照片依對位疊在下面。
 
-‧ 滾輪：以游標為中心縮放；中鍵或右鍵拖曳：平移（「✋ 平移」工具時左鍵也可以）
+‧ 滾輪：以游標為中心縮放；中鍵或右鍵拖曳：平移（「✥ 平移」工具時左鍵也可以）
 ‧ 圖層：draw_layers 由頁面提供（每次重畫時呼叫），畫布只負責座標轉換、照片、把手、游標座標
 ‧ 放大鏡：點對位點時，左上角顯示游標附近放大 8 倍的照片與十字線
 """
@@ -21,7 +21,8 @@ def lighten(c, t):
 
 class LayoutCanvas(tk.Frame):
     def __init__(self, parent, on_click=None, on_drag=None, on_release=None, on_motion=None, on_double=None,
-                 bg="#f7f8fb", on_right=None):
+                 bg=None, on_right=None):
+        bg = bg or T.CANVAS                           # v0.40：跟著外觀
         super().__init__(parent, bg=bg)
         self.cv = tk.Canvas(self, bg=bg, highlightthickness=0, bd=0, cursor="crosshair")
         self.cv.pack(fill="both", expand=True)
@@ -29,6 +30,8 @@ class LayoutCanvas(tk.Frame):
         self.ox = 0.0
         self.oy = 0.0
         self.bg = bg
+        self._cmap = {}
+        self._dark = self.is_dark()
         self.photos = []             # [{img (PIL), aff (Affine pixel→µm), visible, alpha}]
         self.layers_fn = None        # fn(canvas) → 畫設計圖
         self.overlay_fn = None       # fn(canvas) → 畫把手、選取框
@@ -38,6 +41,16 @@ class LayoutCanvas(tk.Frame):
         self._right_btn = "2" if sys.platform == "darwin" else "3"      # macOS 的右鍵是 Button-2
         self._tk_imgs = []
         self._job = None
+        self._content = True         # v0.44：下一次重畫設計有沒有可能改過（平移、縮放 = 沒改：形狀用快取）
+        self.content_dirty = True    # 這一次重畫（給 layers_fn 看）
+        self.serial = 0              # 第幾次重畫
+        # v0.44 拖曳時只重畫會動的：整個重畫時先畫不會動的（照片、設計圖），放一個看不到的記號，之後畫會動的（dyn_fn）
+        # 和選取框、把手（overlay_fn）。拖曳中（light=True）只刪掉記號之後的東西重畫。
+        self.dyn_fn = None
+        self._dyn_mark = None
+        self._full_view = None
+        self._need_full = True
+        self._n_static_imgs = 0
         self._pan = None
         self._loupe = None
         self.loupe_on = False
@@ -65,11 +78,12 @@ class LayoutCanvas(tk.Frame):
         wheel_under_pointer(cv, self._wheel)          # 滾輪（或 Ctrl + 滾輪）縮放：滑鼠指著就有效，不用先點一下
 
     def _on_configure(self, e):
+        self._wh = (max(int(e.width), 2), max(int(e.height), 2))   # v0.44：記下大小（重畫時每個形狀都要問，問 Tk 很慢）
         if self._pending_fit is not None and e.width >= 40 and e.height >= 40:
             box, margin = self._pending_fit
             self.after_idle(lambda: self.fit(box, margin))
             return
-        self.redraw_soon()
+        self.redraw_soon(content=False)
 
     # ------------------------------------------------------------------ 座標
     def w2s(self, x, y):
@@ -86,12 +100,15 @@ class LayoutCanvas(tk.Frame):
         return out
 
     def view_box(self):
-        w, h = max(self.cv.winfo_width(), 2), max(self.cv.winfo_height(), 2)
+        w, h = self.size()
         x0, y1 = self.s2w(0, 0)
         x1, y0 = self.s2w(w, h)
         return x0, y0, x1, y1
 
     def size(self):
+        wh = getattr(self, "_wh", None)
+        if wh is not None:
+            return wh
         return max(self.cv.winfo_width(), 2), max(self.cv.winfo_height(), 2)
 
     def fit(self, box, margin=0.08):
@@ -110,7 +127,7 @@ class LayoutCanvas(tk.Frame):
         self.ox = w / 2 - cx * self.s
         self.oy = h / 2 + cy * self.s
         self._fitted = True
-        self.redraw()
+        self.redraw(content=False)
 
     def center_on(self, x, y, scale=None):
         if scale:
@@ -118,14 +135,21 @@ class LayoutCanvas(tk.Frame):
         w, h = self.size()
         self.ox = w / 2 - x * self.s
         self.oy = h / 2 + y * self.s
-        self.redraw()
+        self.redraw(content=False)
 
     def zoom_at(self, u, v, f):
+        """v0.44：先把畫面上的東西直接放大縮小（馬上看到），停一下再整個重畫（連續滾的時候不會每一格都重畫）。"""
         x, y = self.s2w(u, v)
+        s0 = self.s
         self.s = min(max(self.s * f, 1e-4), 2e4)
         self.ox = u - x * self.s
         self.oy = v + y * self.s
-        self.redraw_soon(8)
+        k = self.s / s0
+        try:
+            self.cv.scale("all", u, v, k, k)
+        except tk.TclError:
+            pass
+        self.redraw_soon(45, content=False)
 
     def _wheel(self, e):
         num = getattr(e, "num", None)
@@ -144,16 +168,25 @@ class LayoutCanvas(tk.Frame):
         self.cv.configure(cursor="fleur")
 
     def _pan_move(self, e):
+        """v0.44：平移時直接把畫面上的東西搬過去（馬上跟手），每 60 ms 才整個重畫一次（補上新露出來的照片）。"""
         if self._pan:
             x, y, ox, oy = self._pan
             if abs(e.x - x) + abs(e.y - y) >= 4:
                 self._pan_moved = True
-            self.ox = ox + (e.x - x)
-            self.oy = oy + (e.y - y)
-            self.redraw_soon(8)
+            nx, ny = ox + (e.x - x), oy + (e.y - y)
+            ddx, ddy = nx - self.ox, ny - self.oy
+            self.ox, self.oy = nx, ny
+            if ddx or ddy:
+                try:
+                    self.cv.move("all", ddx, ddy)
+                except tk.TclError:
+                    pass
+            self.redraw_soon(60, content=False)
 
     def _pan_end(self, e):
         click = self._pan is not None and not getattr(self, "_pan_moved", False)
+        if self._pan is not None and getattr(self, "_pan_moved", False):
+            self.redraw(content=False)                   # 放開：馬上補齊
         self._pan = None
         self.cv.configure(cursor="fleur" if self.pan_tool else "crosshair")
         if click and self.on_right and str(getattr(e, "num", "")) == self._right_btn and not self.pan_tool:
@@ -192,11 +225,32 @@ class LayoutCanvas(tk.Frame):
             self._show_loupe(e.x, e.y)
 
     # ------------------------------------------------------------------ 畫
-    def redraw_soon(self, ms=15):
+    def redraw_soon(self, ms=15, content=True, light=False):
+        """content=False：只有視角變了（平移、縮放），設計沒改 → 形狀可以用上一次算好的。
+        light=True（v0.44）：只有會動的東西（拖曳中的形狀、選取框、框選的框）變了 → 只重畫記號之後的那些。"""
+        if content and not light:
+            self._content = True
+        if not light:
+            self._need_full = True
         if self._job is None:
-            self._job = self.after(ms, self.redraw)
+            self._job = self.after(ms, self._redraw_job)
 
-    def redraw(self):
+    def _redraw_job(self):
+        self._job = None
+        self.redraw(content=False, light=not self._need_full)
+
+    def flush(self):
+        """排好的重畫現在就做（照排的時候的種類：只重畫會動的 / 整個）。→ 有沒有做。"""
+        if self._job is None:
+            return False
+        try:
+            self.after_cancel(self._job)
+        except tk.TclError:
+            pass
+        self._redraw_job()
+        return True
+
+    def redraw(self, content=True, light=False):
         if self._job is not None:
             try:
                 self.after_cancel(self._job)
@@ -204,6 +258,24 @@ class LayoutCanvas(tk.Frame):
                 pass
         self._job = None
         cv = self.cv
+        view = (self.s, self.ox, self.oy, self.size())
+        if light and not self._need_full and self._dyn_mark is not None and view == self._full_view:
+            try:
+                items = cv.find_all()
+                k = items.index(self._dyn_mark)
+            except (ValueError, tk.TclError):
+                k = None
+            if k is not None:
+                if k + 1 < len(items):
+                    cv.delete(*items[k + 1:])
+                del self._tk_imgs[self._n_static_imgs:]
+                self._draw_dynamic()
+                return
+        self.content_dirty = bool(content or self._content)
+        self._content = False
+        self._need_full = False
+        self._full_view = view
+        self.serial += 1
         cv.delete("all")
         self._tk_imgs = []
         self._loupe = None
@@ -213,6 +285,13 @@ class LayoutCanvas(tk.Frame):
             pass
         if self.layers_fn:
             self.layers_fn(self)
+        self._dyn_mark = cv.create_line(0, 0, 0, 0, state="hidden", tags=("dynmark",))
+        self._n_static_imgs = len(self._tk_imgs)
+        self._draw_dynamic()
+
+    def _draw_dynamic(self):
+        if self.dyn_fn:
+            self.dyn_fn(self)
         if self.overlay_fn:
             self.overlay_fn(self)
         self._draw_scalebar()
@@ -320,10 +399,25 @@ class LayoutCanvas(tk.Frame):
             f2 = f + d * u0 + e * v0
             px_per_screen = math.hypot(a, d)
             resample = Image.NEAREST if px_per_screen < 0.5 else Image.BILINEAR
+            key = (round(float(ph.get("bright", 1.0)), 3), round(float(ph.get("contrast", 1.0)), 3))
+            # v0.44：視角、照片都沒變（拖形狀、選東西、畫到一半）→ 用上一次轉好的那張，不用再算一次
+            ck = (id(img), key, round(float(ph.get("alpha", 1.0)), 3), u0, v0, u1, v1,
+                  round(a, 12), round(b, 12), round(c2, 6), round(d, 12), round(e, 12), round(f2, 6), resample)
+            hit = ph.get("_tkc")
+            if hit is not None and hit[0] == ck:
+                self._tk_imgs.append(hit[1])
+                self.cv.create_image(u0, v0, image=hit[1], anchor="nw", tags=("photo",))
+                continue
             src = ph.get("rgba")
-            if src is None:
+            if src is None or ph.get("rgba_key", (1.0, 1.0)) != key:
                 src = img.convert("RGBA")
-                ph["rgba"] = src
+                if key != (1.0, 1.0):                             # v0.43：照片亮度 / 對比（只改顯示）
+                    from PIL import ImageEnhance
+                    al_ = src.split()[3]
+                    rgb = ImageEnhance.Contrast(ImageEnhance.Brightness(src.convert("RGB")).enhance(key[0])).enhance(key[1])
+                    src = rgb.convert("RGBA")
+                    src.putalpha(al_)
+                ph["rgba"], ph["rgba_key"] = src, key
             out = src.transform((u1 - u0, v1 - v0), Image.AFFINE, (a, b, c2, d, e, f2), resample=resample)
             alpha = float(ph.get("alpha", 1.0))
             if alpha < 0.999:
@@ -331,6 +425,7 @@ class LayoutCanvas(tk.Frame):
                 al = al.point(lambda v, k=alpha: int(v * k))
                 out = Image.merge("RGBA", (r, g, bb, al))
             tkimg = ImageTk.PhotoImage(out)
+            ph["_tkc"] = (ck, tkimg)
             self._tk_imgs.append(tkimg)
             self.cv.create_image(u0, v0, image=tkimg, anchor="nw", tags=("photo",))
 
@@ -347,15 +442,52 @@ class LayoutCanvas(tk.Frame):
         px = L * self.s
         x1, y = w - 18, h - 18
         x0 = x1 - px
-        self.cv.create_rectangle(x0 - 6, y - 18, x1 + 6, y + 6, fill="#ffffff", outline="", stipple="")
-        self.cv.create_line(x0, y, x1, y, fill="#111827", width=3)
+        bgc, ink = ("#1f232b", "#e5e7eb") if self._dark else ("#ffffff", "#111827")
+        self.cv.create_rectangle(x0 - 6, y - 18, x1 + 6, y + 6, fill=bgc, outline="", stipple="")
+        self.cv.create_line(x0, y, x1, y, fill=ink, width=3)
         txt = f"{L:g} µm" if L >= 1 else f"{L * 1000:g} nm"
-        self.cv.create_text((x0 + x1) / 2, y - 9, text=txt, fill="#111827", font=T.font(8, "bold"))
+        self.cv.create_text((x0 + x1) / 2, y - 9, text=txt, fill=ink, font=T.font_exact(8, "bold"))
+
+    # ------------------------------------------------------------------ v0.40：深色底（外觀 C，像 KLayout 的黑底）
+    def is_dark(self):
+        try:
+            from .colors import to_rgb
+            r, g, b = to_rgb(self.bg)
+            return (0.299 * r + 0.587 * g + 0.114 * b) < 90
+        except (ValueError, TypeError):
+            return False
+
+    def _ink(self, c):
+        """線、字：深色底時太暗的顏色調亮（不然看不到）。"""
+        if not c or not self._dark or not str(c).startswith("#"):
+            return c
+        m = self._cmap.get(("i", c))
+        if m is None:
+            from .colors import mix, to_rgb
+            r, g, b = to_rgb(c)
+            lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255
+            m = mix(c, "#ffffff", 0.55) if lum < 0.42 else c
+            self._cmap[("i", c)] = m
+        return m
+
+    def _paper(self, c):
+        """填色：深色底時太亮的淡色改成暗一點的同色系（不然一片白）。"""
+        if not c or not self._dark or not str(c).startswith("#"):
+            return c
+        m = self._cmap.get(("p", c))
+        if m is None:
+            from .colors import mix, to_rgb
+            r, g, b = to_rgb(c)
+            lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255
+            m = mix(c, self.bg, 0.7) if lum > 0.62 else c
+            self._cmap[("p", c)] = m
+        return m
 
     # ------------------------------------------------------------------ 畫圖小工具（給頁面用）
     def poly(self, pts, fill="", outline="#333", width=1, tags=(), dash=None, closed=True):
         if pts is None or len(pts) < 2:
             return None
+        fill, outline = self._paper(fill), self._ink(outline)
         sp = self.pts2s(pts)
         flat = sp.ravel().tolist()
         if closed and len(pts) >= 3:
@@ -368,22 +500,25 @@ class LayoutCanvas(tk.Frame):
         return not (box[2] < x0 - pad or box[0] > x1 + pad or box[3] < y0 - pad or box[1] > y1 + pad)
 
     def handle(self, x, y, r=5, fill="#ffffff", outline="#111827", shape="square", tags=()):
+        outline = self._ink(outline)
         u, v = self.w2s(x, y)
         if shape == "circle":
             return self.cv.create_oval(u - r, v - r, u + r, v + r, fill=fill, outline=outline, width=1.5, tags=tags)
         return self.cv.create_rectangle(u - r, v - r, u + r, v + r, fill=fill, outline=outline, width=1.5, tags=tags)
 
     def text(self, x, y, s, color="#111827", size=8, anchor="center", tags=()):
+        color = self._ink(color)
         u, v = self.w2s(x, y)
-        return self.cv.create_text(u, v, text=s, fill=color, font=T.font(size, "bold"), anchor=anchor, tags=tags)
+        return self.cv.create_text(u, v, text=s, fill=color, font=T.font_exact(size, "bold"), anchor=anchor, tags=tags)
 
     def cross(self, x, y, r=8, color="#dc2626", label=None):
+        color = self._ink(color)
         u, v = self.w2s(x, y)
         self.cv.create_line(u - r, v, u + r, v, fill=color, width=2)
         self.cv.create_line(u, v - r, u, v + r, fill=color, width=2)
         self.cv.create_oval(u - r * 0.6, v - r * 0.6, u + r * 0.6, v + r * 0.6, outline=color, width=1)
         if label:
-            self.cv.create_text(u + r + 3, v - r, text=label, fill=color, anchor="w", font=T.font(9, "bold"))
+            self.cv.create_text(u + r + 3, v - r, text=label, fill=color, anchor="w", font=T.font_exact(9, "bold"))
 
     # ------------------------------------------------------------------ 放大鏡
     def _hide_loupe(self):
@@ -416,4 +551,4 @@ class LayoutCanvas(tk.Frame):
         self.cv.create_line(cx, ly, cx, ly + size, fill="#ef4444", tags="loupe")
         k = ph.get("scale", 1.0)                         # 縮小版的照片：換回原尺寸的 pixel
         self.cv.create_text(lx + 4, ly + size + 11, text=f"pixel ({px * k:.1f}, {py * k:.1f})　放大 ×{zoom}",
-                            fill="#ffffff", anchor="w", font=T.font(8), tags="loupe")
+                            fill="#ffffff", anchor="w", font=T.font_exact(8), tags="loupe")

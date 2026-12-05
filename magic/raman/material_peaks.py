@@ -20,7 +20,7 @@ PEAK_COLORS = ["#0072B2", "#D55E00", "#009E73", "#CC79A7", "#E69F00", "#56B4E9"]
 def material_params(default="MoS₂"):
     return [
         P("material", "材料", default, choices=M.NAMES,
-          tip="材料資料庫：內建常用 2D 材料；可以在「📚 材料資料庫」加自己的材料或改峰位"),
+          tip="材料資料庫：內建常用 2D 材料；可以在「▥ 材料資料庫」加自己的材料或改峰位"),
         P("laser", "雷射", "532 nm", choices=list(M.LASERS), tip="石墨烯的 D、2D 峰位會隨雷射改變"),
         P("profile", "峰形", PROFILES[0], choices=PROFILES, adv=True),
         P("setup", "量測設定（厚度校正用）", "預設",
@@ -64,7 +64,7 @@ def _auto_range(m, x):
           compute=_compute,
           help="選材料以後自動擬合那個材料的特徵峰（重疊的峰一起擬合），列出峰位、FWHM、強度；"
                "依材料規則判斷層數（MoS₂ 看 A1g − E2g、MoSe₂ / WSe₂ / MoTe₂ 看 B2g、石墨烯看 2D、hBN 看位移）；"
-               "算主峰 / Si 強度比，在「📏 厚度校正」加過校正點就換算成厚度。")
+               "算主峰 / Si 強度比，在「⟷ 厚度校正」加過校正點就換算成厚度。")
 def raman_material(fig, items, p, data=None):
     rows = data or []
     if not rows:

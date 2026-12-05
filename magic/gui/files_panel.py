@@ -77,7 +77,7 @@ class FilePanel(tk.Frame):
         # 最近開過的資料夾：放在第二排最右邊（第一排已經滿了；這一排的搜尋框可以縮）；欄位窄的時候只留圖示
         from .recent import RecentButton
         self.recent_btn = RecentButton(ff, self.app, key, lambda p: self.set_folder(p), style=f"{key}.Small.TButton")
-        self.recent_btn._tip_label = "🕘 最近"
+        self.recent_btn._tip_label = "◷ 最近"
         self.recent_btn.pack(side="right", padx=(6, 0), before=ent)        # 排在搜尋框前面：空間不夠時縮的是搜尋框
         ttk.Checkbutton(ff, text="含子資料夾", variable=self.sub_var, style=f"{key}.TCheckbutton",
                         command=self.rescan).pack(side="right", padx=(8, 0), before=ent)
@@ -112,8 +112,8 @@ class FilePanel(tk.Frame):
         self.empty_title = tk.Label(self.empty, text="選一個放資料檔的資料夾", bg=T.CARD, fg=T.TEXT,
                                     font=T.font(11, "bold"))
         h = FH.get(key)                      # 可以讀什麼（和開檔視窗、按鈕說明同一份）
-        self._hint_full = f"📂 可以讀：{h.what}" + (f"\n例如：{h.example}" if h.example else "")
-        self._hint_short = f"📂 可以讀：{h.what}"
+        self._hint_full = f"⇱ 可以讀：{h.what}" + (f"\n例如：{h.example}" if h.example else "")
+        self._hint_short = f"⇱ 可以讀：{h.what}"
         self.empty_hint = tk.Label(self.empty, text=self._hint_full, bg=T.CARD, fg=T.MUTED, font=T.font(9),
                                    wraplength=T.px(320), justify="center")
         self.empty_hint._no_wrap = True
@@ -166,7 +166,7 @@ class FilePanel(tk.Frame):
 
     def _fit_recent(self, width):
         icon = width < T.px(470)
-        txt = "🕘" if icon else "🕘 最近"
+        txt = "◷" if icon else "◷ 最近"
         if str(self.recent_btn.cget("text")) != txt:
             self.recent_btn.configure(text=txt, width=3 if icon else 0)   # 只有圖示時窄一點，讓搜尋框寬一點
 

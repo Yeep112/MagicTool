@@ -1,4 +1,4 @@
-"""Etching「📊 配方速率總表」：每一列一個配方、每一欄一種材料（加 SiO2），格子 = 最近幾筆平均蝕刻率（筆數）；
+"""Etching「▮ 配方速率總表」：每一列一個配方、每一欄一種材料（加 SiO2），格子 = 最近幾筆平均蝕刻率（筆數）；
 ⚠ = 最近一筆違反管制圖規則。點一格：下面列出那幾筆的歷史和管制圖，可以跳到 Etching 頁的管制圖分析。
 
 算表在背景做（app.submit），回到主執行緒（app.post）再填。
@@ -32,7 +32,7 @@ class RatesWindow(tk.Toplevel):
         self.cur = None                     # (配方, 材料)
         top = tk.Frame(self, bg=T.CARD)
         top.pack(fill="x")
-        tk.Label(top, text="📊 配方速率總表", bg=T.CARD, fg=T.TEXT, font=T.font(13, "bold")).pack(side="left")
+        tk.Label(top, text="▮ 配方速率總表", bg=T.CARD, fg=T.TEXT, font=T.font(13, "bold")).pack(side="left")
         fit_label(tk.Label(self, text="每一列一個配方（機台、氣體、功率、壓力都一樣），每一欄一種材料；格子 = 最近幾筆的平均蝕刻率"
                                       "（括號是全部筆數），⚠ = 最近一筆超出管制界線或連續偏一邊。點一格看歷史和管制圖。",
                            bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w", justify="left")).pack(fill="x", pady=(2, 6))
@@ -47,7 +47,7 @@ class RatesWindow(tk.Toplevel):
         tk.Label(g, text="筆", bg=T.CARD, font=T.font(9)).pack(side="left")
         bar.add(g)
         bar.add(ttk.Button(bar, text="↻ 重新整理", style=f"{KEY}.Small.TButton", command=self.reload))
-        bar.add(ttk.Button(bar, text="📄 匯出 CSV", style=f"{KEY}.Small.TButton", command=self.export_csv))
+        bar.add(ttk.Button(bar, text="▯ 匯出 CSV", style=f"{KEY}.Small.TButton", command=self.export_csv))
         bar.add(ttk.Button(bar, text="關閉", style="Neutral.Ghost.TButton", command=self.destroy), side="right")
         self.info = fit_label(tk.Label(self, text="", bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w", justify="left"))
         self.info.pack(side="bottom", fill="x", pady=(6, 0))
