@@ -52,6 +52,7 @@ def new_design(name="flake 設計"):
         "insts": [],                       # v0.38 放好的區塊：{id, cell, x, y, angle, mirror}
         "rulers": [],                      # v0.38 留在畫面上的尺規：[[x1, y1], [x2, y2]]
         "views": [],                       # v0.38 視角書籤：{name, box: [x0, y0, x1, y1]}
+        "vars": {},                        # v0.42 變數表：{名稱: 公式}（欄位可以用；改了用參數做的形狀跟著變）
         "taper": dict(E.DEFAULT_TAPER),
         "landing": dict(E.DEFAULT_LANDING),
         "route": {},

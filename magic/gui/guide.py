@@ -447,6 +447,8 @@ TIPS = {
         "✎ 更多設定…": "打開文字的小視窗：筆畫寬、對齊、左右翻、圖層",
         # v0.39：編輯、量測、整層 Boolean、步驟、快捷鍵
         "◧ 步驟欄": "左邊的五個步驟收起來 / 打開：收起來畫布比較大（會記住）",
+        "ƒ 變數…": "設計的變數表（W = 2、gap = W/2…）：數字欄位可以打公式用它們，改了變數用參數做的形狀全部跟著變",
+        "⫽ 偏移…": "選的路徑 → 旁邊等距的平行路徑；多邊形 → 往外 / 往內等距的外框（可以一次好幾份）",
         "⌕ 設計規則檢查": "檢查線太細、間距太小、短路、壓到外面的 flake、超出晶片（規則在第 5 步改）",
         "⇑ 到第 5 步匯出": "打開左邊第 5 步：選存到哪裡、檔名、要輸出的，再按「⇑ 匯出」",
         "◈ 用 KLayout 看": "用 KLayout 打開最近匯出的設計（設定裡要先選 KLayout 的位置）",
@@ -529,6 +531,10 @@ TIPS = {
         "取消": "不複製，關掉這個視窗",
     },
     "StageDialog": {"套用到版圖": "把算出來的樣品位置放到版圖上"},
+    "VarDialog": {"儲存這個變數": "新增或修改左邊選的變數（名稱 = 公式，可以用其他變數）",
+                  "刪除": "刪掉選的變數（用到它的形狀之後會算不出來，先改掉再刪）",
+                  "✓ 套用（重新產生）": "照新的變數值，把用參數做的形狀（圓、Hall bar、TLM…）全部重新產生（Ctrl+Z 復原）"},
+    "OffsetDialog": {"✓ 套用": "加上偏移出來的平行路徑 / 外框（新的會選著；Ctrl+Z 復原）"},
     "LayerDialog": {"儲存這一層": "存這一層的名稱、編號、顏色、不透明度、花紋、線寬、線型、群組（畫布上的樣子；匯出還是全填）",
                     "刪除": "刪掉選取的圖層",
                     "↑": "選的這一層往上移（列表上面的畫在上面）",
@@ -692,7 +698,8 @@ PARENT = {"PPMS": "_meas", "SQUID": "_meas", "Raman": "_meas", "Etching": "_meas
           "SyncDialog": "Samples", "StageDialog": "Flake", "LayerDialog": "Flake", "RoutePreview": "Flake",
           "TemplateDialog": "Flake", "AskText": "Flake", "WriteSampleDialog": "AFM", "SendEtchDialog": "AFM",
           "BatchDialog": "_meas", "TextDialog": "Flake", "CellDialog": "Flake", "SizeDialog": "Flake",
-          "RoundDialog": "Flake", "ScaleDialog": "Flake", "BooleanDialog": "Flake", "ShortcutDialog": "Flake"}
+          "RoundDialog": "Flake", "ScaleDialog": "Flake", "BooleanDialog": "Flake", "ShortcutDialog": "Flake",
+          "VarDialog": "Flake", "OffsetDialog": "Flake"}
 
 _LEAD = re.compile(r"^[^\w（(]+")
 _TAIL = re.compile(r"[\s…▾▸→←.]+$")
@@ -1109,6 +1116,13 @@ EXTRA_SEARCH = [
 # ---------------------------------------------------------------------------------------------- 新功能
 # 版本 → [(頁面, 按鈕文字或功能標題, 一句話)]；更新後這些在提示列、搜尋結果標「新」，用過（按過）一次就不再標
 NEW = {
+    "0.42.0": [
+        ("Flake", "ƒ 變數…", "變數與公式：欄位可以打 W*2、gap+0.5，改變數用參數做的形狀全部跟著變"),
+        ("Flake", "⌨ 打座標…", "參數化元件：Hall bar、van der Pauw、TLM、叉指、螺旋、上閘極；更多形狀：正多邊形、星形、十字、L、T"),
+        ("Flake", "⫽ 偏移…", "平行路徑、等距外框"),
+        ("Flake", "⊞ 複製成陣列…", "漸變陣列：每個加寬 / 加長多少"),
+        ("Flake", "▭ 矩形", "工具列「下一點」打相對座標（@dx, dy、@長度<角度）、「對稱」畫一邊另一邊同步"),
+    ],
     "0.41.0": [
         ("Flake", "↖ 選取", "畫布上面的工具列分成五頁：檢視｜畫圖｜編輯｜量測｜匯出（一次只顯示一組；開始畫 / 量會自動切過去）；"
                           "分頁裡的按鈕按右鍵「☆ 放到最前面」= 自己的常用"),
@@ -1365,7 +1379,8 @@ DIALOG_OPEN = {"ExportDialog": ("Samples", "⇑ 做簡報"), "SampleSettings": (
                "LayerAskDialog": ("Flake", "▭ 矩形"), "ShapeDialog": ("Flake", "⌨ 打座標…"),
                "TextDialog": ("Flake", "A 文字…"), "CellDialog": ("Flake", "▣ 區塊…"),
                "SizeDialog": ("Flake", "↖ 選取"), "RoundDialog": ("Flake", "↖ 選取"), "ScaleDialog": ("Flake", "↖ 選取"),
-               "BooleanDialog": ("Flake", "⊕ Boolean…"), "ShortcutDialog": ("Flake", "⌘ 快捷鍵")}
+               "BooleanDialog": ("Flake", "⊕ Boolean…"), "ShortcutDialog": ("Flake", "⌘ 快捷鍵"),
+               "VarDialog": ("Flake", "ƒ 變數…"), "OffsetDialog": ("Flake", "⫽ 偏移…")}
 MEAS = ("PPMS", "SQUID", "Raman", "Etching")
 
 

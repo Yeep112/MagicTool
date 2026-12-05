@@ -7158,6 +7158,7 @@ def _gui_flake(app, root, pump):
     _gui_v0390_flake(app, root, pump, pg)
     _gui_v0400(app, root, pump, pg)
     _gui_v0410(app, root, pump, pg, tmp)
+    _gui_v0420(app, root, pump, pg)
     # 每一步的面板、右邊的屬性欄都不能被切掉（小視窗）
     from .gui.app import min_window
     geo = root.geometry()
@@ -8839,6 +8840,128 @@ def _gui_v0410(app, root, pump, pg, tmp):
         app.segment.select("Flake")
         _upd(root)
     return "v0.41：工具列分頁、常用、圖層面板、字型、參數化形狀、路徑端點"
+
+
+def _gui_v0420(app, root, pump, pg):
+    """v0.42：變數與公式、參數化元件、更多形狀、打相對座標、對稱畫、偏移、漸變陣列。"""
+    import numpy as np
+    from .gui import flake_draw as FD
+    from .gui import flake_vars as FV
+    from .layout import geom
+    pg.set_new_layer((11, 11))
+    pg.set_grid(0)
+    cx, cy = (float(pg.d["wafer"]["w"]) * 0.5, float(pg.d["wafer"]["h"]) * 0.5 + 300)
+    n_free0 = len(pg.d["free"])
+    vars0 = dict(pg.d.get("vars") or {})
+    # ---- 變數
+    pg.set_vars({"W": "2", "gap": "W/2"})
+    assert pg.var_values() == {"W": 2.0, "gap": 1.0} and pg.num("W*3") == 6.0
+    # ---- 參數化元件：Hall bar（一塊）、TLM（好幾塊、一組）；欄位用公式
+    sd = pg.open_shape_dialog()
+    sd.kind.set("pc_hallbar")
+    sd._kind_changed()
+    for f_, v_ in (("L", "10*W"), ("W", "W*2"), ("x", f"{cx}"), ("y", f"{cy}")):
+        sd.vars[f"pc_hallbar.{f_}"].set(v_)
+    ps = sd.polys()
+    assert ps and len(ps) == 1, "Hall bar 一塊"
+    _audit_window(sd, "Flake：打座標加形狀（參數化元件）", root)
+    hb = sd.add()
+    assert hb["param"]["kind"] == "pc_hallbar" and hb["param"]["v"]["L"] == "10*W"
+    a_hb = abs(geom.area(hb["pts"]))
+    sd.kind.set("pc_tlm")
+    sd._kind_changed()
+    for f_, v_ in (("n", "5"), ("x", f"{cx + 80}"), ("y", f"{cy}")):
+        sd.vars[f"pc_tlm.{f_}"].set(v_)
+    grp = sd.add()
+    assert isinstance(grp, list) and len(grp) == 5 and len({g["param"]["pid"] for g in grp}) == 1
+    sd.kind.set("regpoly")
+    sd._kind_changed()
+    sd.vars["regpoly.pcx"].set(f"{cx - 80}")
+    sd.vars["regpoly.pcy"].set(f"{cy}")
+    sd.vars["regpoly.pr"].set("gap*5")
+    rp = sd.add()
+    assert len(rp["pts"]) == 6
+    sd.close()
+    # 點 TLM 其中一塊：右邊改「幾個 contact」→ 整組重新產生
+    pg.sel, pg.gs.items = ("free", grp[2]["id"]), []
+    pg.fill_props()
+    _upd(root)
+    assert pg._param_vars and "n" in pg._param_vars
+    _LAYOUT_EXTRA.extend(_layout_audit(pg.prop_host, "Flake 參數化元件的屬性欄"))
+    pg._param_vars["n"].set("7")
+    assert pg._param_apply() is True
+    pid = grp[0]["param"]["pid"]
+    assert sum(1 for g in pg.d["free"] if (g.get("param") or {}).get("pid") == pid) == 7, "改成 7 個 contact"
+    # 改變數 → 用到 W 的 Hall bar 跟著變
+    pg.set_vars({"W": "3", "gap": "W/2"})
+    hb2 = next(g for g in pg.d["free"] if g["id"] == hb["id"])
+    assert abs(geom.area(hb2["pts"])) > a_hb * 1.2, "W 變大，Hall bar 跟著變大"
+    rp2 = next(g for g in pg.d["free"] if g["id"] == rp["id"])
+    assert abs(max(np.hypot(*(np.asarray(rp2["pts"]) - [cx - 80, cy]).T)) - 7.5) < 1e-2, "gap*5 = 7.5"
+    # ---- 變數小視窗
+    vd = FV.open_vars(pg)
+    _upd(root)
+    _audit_window(vd, "Flake：變數", root)
+    assert vd.save_var("L0", "W*10") and vd.tree.exists("L0")
+    assert not vd.save_var("1bad", "2")
+    assert vd.apply() is not None and pg.var_values()["L0"] == 30.0
+    vd.destroy()
+    # ---- 打下一點：路徑
+    pg.start_mode("path")
+    assert FD.type_point(pg, f"{cx}, {cy - 100}") is not None
+    FD.type_point(pg, "@20, 0")
+    FD.type_point(pg, "@10<90")
+    assert len(pg.path_pts) == 3 and abs(pg.path_pts[2][1] - (cy - 90)) < 1e-6
+    assert FD.type_point(pg, "亂打") is None and len(pg.path_pts) == 3
+    gp = FD.finish_typed(pg)
+    assert gp and len(gp["path"]["pts"]) == 3
+    pg.cancel_mode()
+    # ---- 偏移：路徑兩邊各一條
+    pg.sel, pg.gs.items = ("free", gp["id"]), []
+    od = FD.open_offset(pg)
+    _upd(root)
+    _audit_window(od.win, "Flake：偏移", root)
+    od.v_d.set("3")
+    od.v_n.set("1")
+    made = od.apply()
+    assert len(made) == 2 and all(g.get("path") for g in made)
+    od.close()
+    pg.undo()
+    # ---- 對稱畫：矩形左右對稱
+    pg.st["sym"], pg.st["sym_c"] = "x", [cx, cy]
+    pg.start_mode("rect")
+    n1 = len(pg.d["free"])
+    pg.rect.p0, pg.rect.p1 = (cx + 10, cy - 200), (cx + 20, cy - 190)
+    pg.rect.finish()
+    assert len(pg.d["free"]) == n1 + 2, "對稱：多一份"
+    mir = pg.d["free"][-1]
+    assert abs(min(q[0] for q in mir["pts"]) - (cx - 20)) < 1e-6
+    pg.cancel_mode()
+    pg.undo()
+    pg.st["sym"] = "off"
+    pg.st.pop("sym_c", None)
+    # ---- 漸變陣列：每個加寬 1 µm
+    r0 = pg.add_shape(geom.rect(cx, cy - 300, 2, 10), kind="rect", layer=[11, 11, "LC"], ask=False)
+    pg.sel, pg.gs.items = None, [("free", r0["id"])]
+    dlg = pg.gs.start_array()
+    dlg.vars["n1"].set("3")
+    dlg.vars["n2"].set("1")
+    dlg.vars["s1"].set("5")
+    dlg.vars["dw"].set("1")
+    dlg.update_preview()
+    assert dlg.apply()
+    ws = sorted(round(float(np.ptp(np.asarray(g["pts"])[:, 0])), 3) for g in pg.d["free"][-2:])
+    assert ws == [3.0, 4.0], ws
+    pg.undo()
+    pg.undo()
+    # ---- 收尾：拿掉這裡加的、變數放回去
+    while len(pg.d["free"]) > n_free0 and pg.undo_stack:
+        pg.undo()
+    pg.d["vars"] = vars0
+    pg._vv_cache = None
+    pg.sel, pg.gs.items = None, []
+    pg.fill_props()
+    return "v0.42：變數、參數化元件、打座標、對稱、偏移、漸變陣列"
 
 
 def _btn_labels(container):

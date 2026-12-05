@@ -205,4 +205,5 @@ def test_release_notes():
     root = os.path.dirname(os.path.dirname(__file__))
     with open(os.path.join(root, "release.json"), encoding="utf-8") as f:
         r = json.load(f)
-    assert r["version"] == "0.41.0" and len(r["notes"]) >= 4
+    ent = r if r["version"] == "0.41.0" else next(h for h in r["history"] if h["version"] == "0.41.0")
+    assert len(ent["notes"]) >= 4

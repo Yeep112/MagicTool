@@ -239,7 +239,7 @@ class RectTool:
             pg.app.status("矩形太小：拖大一點，或點兩個角", "warn")
             pg.canvas.redraw_soon()
             return None
-        g = pg.add_shape(pts, kind="rect", ask=True, what="矩形")
+        g = pg.add_shape(pts, kind="rect", ask=True, what="矩形", sym=True)
         pg.canvas.redraw_soon()
         return g
 
@@ -478,6 +478,11 @@ class LayerAskDialog(tk.Toplevel):
 
 # ---------------------------------------------------------------------------- v0.41：參數化形狀
 # 用「打座標加形狀」加的矩形 / 圓 / 圓環 / 圓弧 / 圓角矩形記住參數：之後在右邊改半徑、寬高就重新產生；可以存成樣板
+# v0.42：更多形狀（正多邊形、星形、十字、L、T）、參數化元件（Hall bar、van der Pauw、TLM、叉指、螺旋、上閘極），
+#        欄位可以打公式、用設計的變數（W*2、gap+0.5…），改變數全部跟著重新產生
+from ..layout import params as PR
+from ..layout import pcells as PC
+
 PARAM_FIELDS = {
     "corners": (("x0", "角 1　x"), ("y0", "角 1　y"), ("x1", "角 2　x"), ("y1", "角 2　y")),
     "center": (("cx", "中心 x"), ("cy", "中心 y"), ("w", "寬"), ("h", "高"), ("ang", "角度 °")),
@@ -487,56 +492,144 @@ PARAM_FIELDS = {
     "donut": (("dcx", "中心 x"), ("dcy", "中心 y"), ("dro", "外半徑"), ("dri", "內半徑"), ("dn", "幾邊")),
     "arc": (("acx", "中心 x"), ("acy", "中心 y"), ("aro", "外半徑"), ("ari", "內半徑（0 = 扇形）"), ("aa0", "從 °"),
             ("aa1", "到 °（逆時針）"), ("an", "整圈幾邊")),
+    "regpoly": (("pcx", "中心 x"), ("pcy", "中心 y"), ("pr", "外接圓半徑"), ("pn", "幾邊"), ("pa", "角度 °")),
+    "star": (("scx", "中心 x"), ("scy", "中心 y"), ("sro", "外半徑"), ("sri", "內半徑"), ("sn", "幾個角"), ("sa", "角度 °")),
+    "cross": (("ccx", "中心 x"), ("ccy", "中心 y"), ("cl", "全長"), ("cw", "臂寬"), ("ca", "角度 °")),
+    "lshape": (("lcx", "中心 x"), ("lcy", "中心 y"), ("lw", "寬"), ("lh", "高"), ("lt", "粗細"), ("la", "角度 °")),
+    "tshape": (("tcx", "中心 x"), ("tcy", "中心 y"), ("tw", "上面寬"), ("th", "全高"), ("tt", "粗細"), ("ta", "角度 °")),
 }
+PARAM_DEFAULTS = {"en": "64", "ea": "0", "ra": "0", "rr": "2", "dn": "64", "ari": "0", "aa0": "0", "aa1": "90",
+                  "an": "64", "ang": "0", "pn": "6", "pa": "0", "sn": "5", "sa": "0", "ca": "0", "la": "0", "ta": "0",
+                  "pr": "5", "sro": "6", "sri": "2.5", "cl": "10", "cw": "2", "lw": "8", "lh": "8", "lt": "2", "tw": "8",
+                  "th": "8", "tt": "2"}
 PARAM_NAMES = {"corners": "矩形", "center": "矩形", "ellipse": "圓 / 橢圓", "rrect": "圓角矩形", "donut": "圓環",
-               "arc": "圓弧"}
+               "arc": "圓弧", "regpoly": "正多邊形", "star": "星形", "cross": "十字", "lshape": "L 形", "tshape": "T 形"}
 PARAM_CENTER = {"center": ("cx", "cy"), "ellipse": ("ex", "ey"), "rrect": ("rcx", "rcy"), "donut": ("dcx", "dcy"),
-                "arc": ("acx", "acy")}
+                "arc": ("acx", "acy"), "regpoly": ("pcx", "pcy"), "star": ("scx", "scy"), "cross": ("ccx", "ccy"),
+                "lshape": ("lcx", "lcy"), "tshape": ("tcx", "tcy")}
+for _k, (_nm, _fields, _fn) in PC.PCELLS.items():                # 參數化元件：元件自己的欄位 + 中心、角度
+    PARAM_FIELDS["pc_" + _k] = tuple((f, lab) for f, lab, _ in _fields) + (("x", "中心 x"), ("y", "中心 y"),
+                                                                         ("angle", "角度 °"))
+    PARAM_NAMES["pc_" + _k] = _nm
+    PARAM_CENTER["pc_" + _k] = ("x", "y")
 
 
-def _pf(v, k):
-    try:
-        return float(str(v.get(k, "")).replace(",", "").strip())
-    except (TypeError, ValueError):
-        return None
+def field_default(k, f):
+    """這種形狀這個欄位的預設值（參數化元件照元件自己的預設）。"""
+    if k.startswith("pc_") and k[3:] in PC.PCELLS:
+        return "0" if f == "angle" else PC.defaults(k[3:]).get(f, "")
+    return PARAM_DEFAULTS.get(f, "")
 
 
-def param_points(k, v):
+# 「打座標加形狀」的種類（照順序；▦ = 參數化元件）
+KIND_LIST = (("corners", "矩形：兩個角"), ("center", "矩形：中心、寬高、角度"), ("rrect", "圓角矩形"),
+             ("ellipse", "圓 / 橢圓：中心、半徑"), ("donut", "圓環"), ("arc", "圓弧（環的一段 / 扇形）"),
+             ("regpoly", "正多邊形"), ("star", "星形"), ("cross", "十字"), ("lshape", "L 形"), ("tshape", "T 形"),
+             ("poly", "多邊形：貼上座標")) + tuple(("pc_" + k, "▦ " + v[0]) for k, v in PC.PCELLS.items())
+
+
+def _pf(v, k, vars=None):
+    """欄位 → 數字（可以是公式、用變數）；看不懂 → None。"""
+    return PR.num(v.get(k, ""), vars)
+
+
+def _star_pts(cx, cy, ro, ri, n, deg):
+    a0 = math.radians(deg) + math.pi / 2
+    pts = []
+    for i in range(2 * n):
+        r = ro if i % 2 == 0 else ri
+        a = a0 + math.pi * i / n
+        pts.append((cx + r * math.cos(a), cy + r * math.sin(a)))
+    return np.asarray(pts, float)
+
+
+def _place(local, cx, cy, deg):
+    return geom.rotate(np.asarray(local, float), deg or 0.0) + np.array([cx, cy], float)
+
+
+def param_polys(k, v, vars=None):
+    """參數 → [多邊形]（一般形狀一個；參數化元件可能好幾個）；填得不對 → None。"""
+    if k.startswith("pc_"):
+        kind = k[3:]
+        if kind not in PC.PCELLS:
+            return None
+        vals = {f: _pf(v, f, vars) for f, _ in PARAM_FIELDS[k]}
+        if any(vals[f] is None for f, _, _ in PC.PCELLS[kind][1]) or vals["x"] is None or vals["y"] is None:
+            return None
+        try:
+            return PC.generate(kind, vals, vals["x"], vals["y"], vals.get("angle") or 0.0)
+        except (ValueError, ZeroDivisionError):
+            return None
+    q = param_points(k, v, vars)
+    return None if q is None else [np.asarray(q, float)]
+
+
+def param_points(k, v, vars=None):
     """參數（字串或數字的 dict）→ 點；填得不對 → None。"""
+    f = (lambda key: _pf(v, key, vars))
     if k == "corners":
-        a = [_pf(v, x) for x in ("x0", "y0", "x1", "y1")]
+        a = [f(x) for x in ("x0", "y0", "x1", "y1")]
         if None in a or abs(a[0] - a[2]) < 1e-9 or abs(a[1] - a[3]) < 1e-9:
             return None
         return rect_from_corners(a[:2], a[2:])
     if k == "center":
-        a = [_pf(v, x) for x in ("cx", "cy", "w", "h", "ang")]
+        a = [f(x) for x in ("cx", "cy", "w", "h", "ang")]
         if None in a[:4] or a[2] <= 0 or a[3] <= 0:
             return None
         return geom.rect(a[0], a[1], a[2], a[3], a[4] or 0.0)
     if k == "ellipse":
-        ex, ey, rx, en, ea = (_pf(v, x) for x in ("ex", "ey", "rx", "en", "ea"))
-        ry = _pf(v, "ry") if str(v.get("ry", "")).strip() else rx
+        ex, ey, rx, en, ea = (f(x) for x in ("ex", "ey", "rx", "en", "ea"))
+        ry = f("ry") if str(v.get("ry", "")).strip() else rx
         if None in (ex, ey, rx, ry) or rx <= 0 or ry <= 0:
             return None
         return ellipse_pts(ex, ey, rx, ry, max(3, int(en or 64)), ea or 0.0)
     if k == "rrect":
-        a = [_pf(v, x) for x in ("rcx", "rcy", "rw", "rh", "rr", "ra")]
+        a = [f(x) for x in ("rcx", "rcy", "rw", "rh", "rr", "ra")]
         if None in a[:4] or a[2] <= 0 or a[3] <= 0:
             return None
         return rounded_rect_pts(a[0], a[1], a[2], a[3], a[4] or 0.0, a[5] or 0.0)
     if k == "donut":
-        a = [_pf(v, x) for x in ("dcx", "dcy", "dro", "dri", "dn")]
+        a = [f(x) for x in ("dcx", "dcy", "dro", "dri", "dn")]
         if None in a[:4] or a[2] <= 0 or a[3] < 0 or a[3] >= a[2]:
             return None
         return donut_pts(a[0], a[1], a[2], a[3], max(3, int(a[4] or 64)))
     if k == "arc":
-        a = [_pf(v, x) for x in ("acx", "acy", "aro", "ari", "aa0", "aa1", "an")]
+        a = [f(x) for x in ("acx", "acy", "aro", "ari", "aa0", "aa1", "an")]
         if None in a[:3] or a[2] <= 0 or None in a[4:6]:
             return None
         ri = a[3] or 0.0
         if ri < 0 or ri >= a[2] or abs(a[5] - a[4]) < 1e-6:
             return None
         return arc_pts(a[0], a[1], a[2], ri, a[4], a[5], max(3, int(a[6] or 64)))
+    if k == "regpoly":
+        cx, cy, r, n, ang = (f(x) for x in ("pcx", "pcy", "pr", "pn", "pa"))
+        if None in (cx, cy, r) or r <= 0 or n is None or not 3 <= int(n) <= 512:
+            return None
+        return ellipse_pts(cx, cy, r, r, int(n), (ang or 0.0) + 90.0)
+    if k == "star":
+        cx, cy, ro, ri, n, ang = (f(x) for x in ("scx", "scy", "sro", "sri", "sn", "sa"))
+        if None in (cx, cy, ro, ri) or ro <= 0 or ri <= 0 or ri >= ro or n is None or not 3 <= int(n) <= 100:
+            return None
+        return _star_pts(cx, cy, ro, ri, int(n), ang or 0.0)
+    if k == "cross":
+        cx, cy, L, w, ang = (f(x) for x in ("ccx", "ccy", "cl", "cw", "ca"))
+        if None in (cx, cy, L, w) or L <= 0 or w <= 0 or w >= L:
+            return None
+        a, b = L / 2, w / 2
+        loc = [(-b, -a), (b, -a), (b, -b), (a, -b), (a, b), (b, b), (b, a), (-b, a), (-b, b), (-a, b), (-a, -b), (-b, -b)]
+        return _place(loc, cx, cy, ang)
+    if k in ("lshape", "tshape"):
+        p_ = "l" if k == "lshape" else "t"
+        cx, cy, w, h, t, ang = (f(p_ + x) for x in ("cx", "cy", "w", "h", "t", "a"))
+        if None in (cx, cy, w, h, t) or min(w, h, t) <= 0 or t >= min(w, h):
+            return None
+        if k == "lshape":
+            loc = [(0, 0), (w, 0), (w, t), (t, t), (t, h), (0, h)]
+        else:
+            loc = [(w / 2 - t / 2, 0), (w / 2 + t / 2, 0), (w / 2 + t / 2, h - t), (w, h - t), (w, h), (0, h), (0, h - t),
+                   (w / 2 - t / 2, h - t)]
+        loc = np.asarray(loc, float) - (w / 2, h / 2)
+        return _place(loc, cx, cy, ang)
     return None
 
 
@@ -547,30 +640,42 @@ def make_param(k, v):
     return {"kind": k, "v": {f: str(v.get(f, "")).strip() for f, _ in PARAM_FIELDS[k]}}
 
 
-def param_sync(g):
-    """形狀的參數還對得上它現在的點嗎？只被移動過 → 中心跟著改、回傳新的參數；被轉、縮放、改過點 → None（參數不能用了）。"""
+def _fmt(x):
+    return f"{x:.4f}".rstrip("0").rstrip(".")
+
+
+def param_sync(g, vars=None):
+    """形狀的參數還對得上它現在的點嗎？只被移動過 → 中心跟著改、回傳新的參數；被轉、縮放、改過點 → None（參數不能用了）。
+    參數化元件的每一塊（part）各自比對自己那一塊。"""
     pm = g.get("param") if isinstance(g, dict) else None
     if not pm or pm.get("kind") not in PARAM_FIELDS:
         return None
     k, v = pm["kind"], dict(pm.get("v") or {})
-    pts = param_points(k, v)
-    cur = np.asarray(g.get("pts") or [], float)
-    if pts is None or cur.shape != np.asarray(pts).shape:
+    polys = param_polys(k, v, vars)
+    part = int(pm.get("part", 0) or 0)
+    if not polys or part >= len(polys):
         return None
-    pts = np.asarray(pts, float)
+    pts = np.asarray(polys[part], float)
+    cur = np.asarray(g.get("pts") or [], float)
+    if cur.shape != pts.shape:
+        return None
+    out = {"kind": k, "v": v}
+    for key in ("part", "pid"):
+        if key in pm:
+            out[key] = pm[key]
     if np.allclose(pts, cur, atol=1e-3):
-        return {"kind": k, "v": v}
+        return out
     d = cur[0] - pts[0]
     if not np.allclose(pts + d, cur, atol=1e-3):
         return None
     if k == "corners":
         for a, b in (("x0", 0), ("y0", 1), ("x1", 0), ("y1", 1)):
-            v[a] = f"{_pf(v, a) + d[b]:.4f}".rstrip("0").rstrip(".")
+            v[a] = _fmt(_pf(v, a, vars) + d[b])
     else:
         cx, cy = PARAM_CENTER[k]
-        v[cx] = f"{_pf(v, cx) + d[0]:.4f}".rstrip("0").rstrip(".")
-        v[cy] = f"{_pf(v, cy) + d[1]:.4f}".rstrip("0").rstrip(".")
-    return {"kind": k, "v": v}
+        v[cx] = _fmt(_pf(v, cx, vars) + d[0])
+        v[cy] = _fmt(_pf(v, cy, vars) + d[1])
+    return out
 
 
 def template_from(pm):
@@ -607,12 +712,11 @@ def save_template(app, name, pm):
 
 # ---------------------------------------------------------------------------- 打座標加形狀
 class ShapeDialog(tk.Toplevel):
-    """⌨ 打座標加形狀：矩形（兩個角 / 中心、寬高、角度）或多邊形（貼上座標）；放哪一層（一定要選）；預覽；加上去。"""
+    """⌨ 打座標加形狀：矩形、圓、圓環、圓弧、正多邊形、星形、十字、L / T、多邊形（貼上座標），
+    v0.42 還有參數化元件（Hall bar、van der Pauw、TLM、叉指、螺旋、上閘極）。欄位可以打公式、用設計的變數。"""
 
-    KINDS = (("corners", "矩形：兩個角"), ("center", "矩形：中心、寬高、角度"), ("rrect", "圓角矩形"),
-             ("ellipse", "圓 / 橢圓：中心、半徑"), ("donut", "圓環"), ("arc", "圓弧（環的一段 / 扇形）"),
-             ("poly", "多邊形：貼上座標"))
-    # v0.38：圓環、圓角矩形、圓弧的欄位（key, 名稱, 預設）
+    KINDS = KIND_LIST
+    # v0.38：圓環、圓角矩形、圓弧的欄位（key, 名稱, 預設）—— 舊的寫法留著（自我測試、樣板都照這些 key）
     MORE = {"rrect": (("rcx", "中心 x", ""), ("rcy", "中心 y", ""), ("rw", "寬", ""), ("rh", "高", ""),
                       ("rr", "圓角半徑", "2"), ("ra", "角度 °", "0")),
             "donut": (("dcx", "中心 x", ""), ("dcy", "中心 y", ""), ("dro", "外半徑", ""), ("dri", "內半徑", ""),
@@ -651,10 +755,18 @@ class ShapeDialog(tk.Toplevel):
                                        width=16)
             self.tpl_cb.pack(side="left", fill="x", expand=True, padx=(6, 0))
             self.tpl_cb.bind("<<ComboboxSelected>>", lambda e: self.use_template(self.tpl_var.get()))
-        self.kind = tk.StringVar(value=st.get("kind", "corners"))
-        for k, t in self.KINDS:
-            ttk.Radiobutton(body, text=t, value=k, variable=self.kind, style=f"{KEY}.TRadiobutton",
-                            command=self._kind_changed).pack(anchor="w")
+        # v0.42：種類很多：用下拉選（▦ = 參數化元件）
+        kr = tk.Frame(body, bg=T.CARD)
+        kr.pack(fill="x", pady=(4, 2))
+        tk.Label(kr, text="形狀", bg=T.CARD, fg=T.TEXT, font=T.font(10)).pack(side="left")
+        k0 = st.get("kind", "corners")
+        self.kind = tk.StringVar(value=k0 if k0 in dict(self.KINDS) else "corners")
+        self.kind_lab = tk.StringVar(value=dict(self.KINDS)[self.kind.get()])
+        self.kind_cb = ttk.Combobox(kr, textvariable=self.kind_lab, values=[t for _, t in self.KINDS], state="readonly",
+                                    width=20)
+        self.kind_cb.pack(side="left", fill="x", expand=True, padx=(6, 0))
+        self.kind_cb.bind("<<ComboboxSelected>>", lambda e: self._kind_picked())
+        self.kind.trace_add("write", lambda *x: self.kind_lab.set(dict(self.KINDS).get(self.kind.get(), "")))
         lr = tk.Frame(body, bg=T.CARD)
         lr.pack(fill="x", pady=(6, 2))
         tk.Label(lr, text="放在", bg=T.CARD, fg=T.TEXT, font=T.font(10)).pack(side="left")
@@ -684,6 +796,18 @@ class ShapeDialog(tk.Toplevel):
             for r, (k, lab, dv) in enumerate(rows):
                 self._row(fm, r, k, lab, st.get(k, dv))
             more[kind] = fm
+        # v0.42：新的形狀、參數化元件：照 PARAM_FIELDS 自動做表單（參數化元件的欄位前面加 種類. 分開，名稱一樣也不會混）
+        cx0, cy0 = page._flake_center()
+        for kind, _t in self.KINDS:
+            if kind in more or kind in ("corners", "center", "ellipse", "poly"):
+                continue
+            fm = tk.Frame(body, bg=T.CARD)
+            for r, (f, lab) in enumerate(PARAM_FIELDS[kind]):
+                dv = field_default(kind, f)
+                if kind in PARAM_CENTER and f in PARAM_CENTER[kind]:
+                    dv = f"{(cx0 if f == PARAM_CENTER[kind][0] else cy0):.3f}"
+                self._row(fm, r, self._vk(kind, f), lab, st.get(self._vk(kind, f), dv))
+            more[kind] = fm
         f3 = tk.Frame(body, bg=T.CARD)
         fit_label(tk.Label(f3, text="一行一個點：x, y（µm；Tab、空白、分號分開都可以，可以從 Excel 複製兩欄貼上；有標題列沒關係）",
                            bg=T.CARD, fg=T.MUTED, font=T.font(8), anchor="w", justify="left"), 6).pack(fill="x")
@@ -695,10 +819,30 @@ class ShapeDialog(tk.Toplevel):
         self.info = fit_label(tk.Label(body, text="", bg=T.CARD, fg=T.TEXT, font=T.font(9), anchor="w",
                                        justify="left"), 6)
         self.info.pack(side="bottom", fill="x", pady=(6, 0))
+        fit_label(tk.Label(body, text="數字欄位可以打公式、用變數（例如 W*2、gap+0.5、sqrt(2)*L；變數在「ƒ 變數…」）。",
+                           bg=T.CARD, fg=T.FAINT, font=T.font(8), anchor="w", justify="left"), 6).pack(
+            side="bottom", fill="x", pady=(4, 0))
         for v in self.vars.values():
             v.trace_add("write", lambda *x: self.update_preview())
         self.bind("<Escape>", lambda e: self.close())
         self.protocol("WM_DELETE_WINDOW", self.close)
+        self._kind_changed()
+
+    @staticmethod
+    def _vk(kind, f):
+        return f"{kind}.{f}" if kind.startswith("pc_") or kind in ("regpoly", "star", "cross", "lshape", "tshape") else f
+
+    def values(self, kind=None):
+        """這種形狀的欄位 {欄位: 字串}（參數化元件的拿掉前面的 種類.）。"""
+        kind = kind or self.kind.get()
+        return {f: self.vars[self._vk(kind, f)].get() for f, _ in PARAM_FIELDS.get(kind, ())
+                if self._vk(kind, f) in self.vars}
+
+    def _kind_picked(self):
+        lab = self.kind_lab.get()
+        k = next((k for k, t in self.KINDS if t == lab), "corners")
+        if self.kind.get() != k:
+            self.kind.set(k)
         self._kind_changed()
 
     def use_template(self, name):
@@ -707,8 +851,9 @@ class ShapeDialog(tk.Toplevel):
             return False
         self.kind.set(t["kind"])
         for k, val in (t.get("v") or {}).items():
-            if k in self.vars and str(val) != "":
-                self.vars[k].set(str(val))
+            vk = self._vk(t["kind"], k)
+            if vk in self.vars and str(val) != "":
+                self.vars[vk].set(str(val))
         self._kind_changed()
         self.pg.app.status(f"樣板「{name}」：填好了，再給中心位置（可以在畫布上量）就能加上去", "info")
         return True
@@ -717,8 +862,13 @@ class ShapeDialog(tk.Toplevel):
         tk.Label(f, text=lab, bg=T.CARD, fg=T.TEXT, font=T.font(10)).grid(row=r, column=0, sticky="w", pady=1)
         self.vars[k] = tk.StringVar(value=str(val))
         ttk.Entry(f, textvariable=self.vars[k], width=12).grid(row=r, column=1, sticky="we", padx=(8, 4))
-        unit = {"ang": "°（逆時針）", "ea": "°（逆時針）", "ra": "°（逆時針）", "aa0": "°", "aa1": "°",
-                "en": "邊", "dn": "邊", "an": "邊"}.get(k, "µm")
+        base = k.split(".")[-1]
+        unit = ("°" if ("°" in lab or base in ("ang", "angle")) else
+                "邊" if base in ("en", "dn", "an", "pn") else
+                "個" if base in ("n", "sn") or lab.startswith("幾") else
+                "圈" if base == "turns" else "µm")
+        if base in ("ang", "ea", "ra"):
+            unit = "°（逆時針）"
         tk.Label(f, text=unit, bg=T.CARD, fg=T.MUTED, font=T.font(9)).grid(row=r, column=2, sticky="w")
         f.columnconfigure(1, weight=1)
 
@@ -738,59 +888,64 @@ class ShapeDialog(tk.Toplevel):
         self.update_preview()
 
     def _num(self, k):
-        try:
-            return float(str(self.vars[k].get()).replace(",", "").strip())
-        except ValueError:
-            return None
+        return PR.num(self.vars[k].get(), self.pg.var_values())
 
-    def points(self):
+    def polys(self):
+        """→ [多邊形] 或 None（參數化元件可能好幾塊）。"""
         k = self.kind.get()
         if k == "poly":
             pts = parse_coords(self.text.get("1.0", "end"))
             if len(pts) < 3 or abs(geom.area(np.asarray(pts, float))) < 1e-9:
                 return None
-            return np.asarray(pts, float)
-        return param_points(k, {key: v.get() for key, v in self.vars.items()})
+            return [np.asarray(pts, float)]
+        return param_polys(k, self.values(k), self.pg.var_values())
+
+    def points(self):
+        ps = self.polys()
+        return None if not ps else ps[0]
 
     def layer(self):
         i = self.layer_cb.current()
         return self.choices[i][1] if 0 <= i < len(self.choices) else None
 
     def update_preview(self):
-        pts = self.points()
+        ps = self.polys()
         ly = self.layer()
-        if pts is None or ly is None:
+        if not ps or ly is None:
             self.info.configure(text="還沒填好：矩形要兩個不同的角（或寬、高 > 0）；圓環 / 圓弧的內半徑要比外半徑小；"
-                                     "多邊形至少 3 點、面積不是 0", fg=T.WARNING)
+                                     "多邊形至少 3 點、面積不是 0；公式裡的變數要先在「ƒ 變數…」定義", fg=T.WARNING)
             self.ok_btn.state(["disabled"])
             self.pg._shape_ghost = None
         else:
-            b = geom.bbox(pts)
-            self.info.configure(text=f"{len(pts)} 個點，範圍 {b[2] - b[0]:,.3f} × {b[3] - b[1]:,.3f} µm，"
-                                     f"面積 {abs(geom.area(pts)):,.3f} µm²；放在 {ly[0]}/{ly[1]} {ly[2]}\n"
+            b = geom.bbox_union([geom.bbox(q) for q in ps])
+            area = sum(abs(geom.area(q)) for q in ps)
+            what = f"{len(ps)} 塊" if len(ps) > 1 else f"{len(ps[0])} 個點"
+            self.info.configure(text=f"{what}，範圍 {b[2] - b[0]:,.3f} × {b[3] - b[1]:,.3f} µm，"
+                                     f"面積 {area:,.3f} µm²；放在 {ly[0]}/{ly[1]} {ly[2]}\n"
                                      "畫布上紫色虛線是要加的形狀；按「✓ 加上去」", fg=T.TEXT)
             self.ok_btn.state(["!disabled"])
-            self.pg._shape_ghost = pts
+            self.pg._shape_ghost = ps
         self.pg.canvas.redraw_soon(15)
-        return pts
+        return None if not ps else ps[0]
 
     def add(self):
-        pts = self.points()
+        ps = self.polys()
         ly = self.layer()
-        if pts is None or ly is None:
+        if not ps or ly is None:
             return None
         st = {k: v.get() for k, v in self.vars.items()}
-        st["kind"] = self.kind.get()
+        k = self.kind.get()
+        st["kind"] = k
         st["poly"] = self.text.get("1.0", "end").strip()
         self.pg.st["shape_dlg"] = st
-        k = self.kind.get()
-        pm = make_param(k, st)                                       # v0.41：記住參數（右邊可以改半徑、寬高）
-        g = self.pg.add_shape(pts, kind="rect" if k in ("corners", "center") else "poly", layer=ly, ask=False, what="形狀",
-                              extra={"param": pm} if pm else None)
-        nm = {"corners": "矩形", "center": "矩形", "ellipse": "圓 / 橢圓", "rrect": "圓角矩形", "donut": "圓環",
-              "arc": "圓弧"}.get(k, "多邊形")
-        self.pg.app.status(f"加了一個{nm}（{ly[0]}/{ly[1]}）：右邊可以改每個點；這個視窗可以繼續加", "ok")
-        return g
+        pm = make_param(k, self.values(k)) if k != "poly" else None   # v0.41：記住參數（右邊可以改半徑、寬高）
+        nm = PARAM_NAMES.get(k, "多邊形")
+        if len(ps) == 1:
+            g = self.pg.add_shape(ps[0], kind="rect" if k in ("corners", "center") else "poly", layer=ly, ask=False,
+                                  what="形狀", extra={"param": pm} if pm else None)
+            self.pg.app.status(f"加了一個{nm}（{ly[0]}/{ly[1]}）：右邊可以改參數；這個視窗可以繼續加", "ok")
+            return g
+        return self.pg.add_param_group(ps, pm, ly, nm)
 
     def close(self):
         self.pg._shape_ghost = None

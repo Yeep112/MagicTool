@@ -666,6 +666,26 @@ class GroupSelect:
         v = np.array([-math.sin(t), math.cos(t)])
         return [tuple(i * p1 * u + j * p2 * v) for j in range(int(n2)) for i in range(int(n1)) if i or j]
 
+    @staticmethod
+    def array_grades(n1, n2, dw, dl):
+        """v0.42 漸變陣列：每一份比原本多寬 / 多長多少（照 array_copies 的順序；沿方向第 i 個 = i 倍）。"""
+        return [(i * float(dw), i * float(dl)) for j in range(int(n2)) for i in range(int(n1)) if i or j]
+
+    @staticmethod
+    def grow_poly(pts, deg, dw, dl):
+        """多邊形沿 deg 方向加寬 dw、垂直方向加長 dl（繞自己的中心）。"""
+        t = math.radians(float(deg))
+        u = np.array([math.cos(t), math.sin(t)])
+        v = np.array([-math.sin(t), math.cos(t)])
+        p = np.asarray(pts, float)
+        c = (p.min(axis=0) + p.max(axis=0)) / 2
+        a = p - c
+        pu, pv = a @ u, a @ v
+        w, h = float(np.ptp(pu)), float(np.ptp(pv))
+        fu = max(0.01, (w + dw) / w) if w > 1e-9 else 1.0
+        fv = max(0.01, (h + dl) / h) if h > 1e-9 else 1.0
+        return c + np.outer(pu * fu, u) + np.outer(pv * fv, v)
+
     def copy_polys(self, it, cache=None):
         """複製成陣列時看的形狀：contact 只看 contact 本身（引線不複製），其他照原本的。"""
         if it[0] == "array":
@@ -699,8 +719,9 @@ class GroupSelect:
         return [it for it in (self.items if items is None else items) if it[0] in ("array", "free", "tpl", "text", "inst")
                 and self.exists(it, cache)]
 
-    def make_copies(self, offsets, items=None):
-        """把選的 contact、多邊形、範本形狀（變成同一層的多邊形）複製到每個位移；新的也一起選起來。→ 新的幾個。"""
+    def make_copies(self, offsets, items=None, grades=None, deg=0.0):
+        """把選的 contact、多邊形、範本形狀（變成同一層的多邊形）複製到每個位移；新的也一起選起來。→ 新的幾個。
+        grades（v0.42 漸變陣列）：每一份 (多寬, 多長)；deg = 陣列方向。"""
         pg = self.pg
         src = self.copyable(items)
         if not src or not offsets:
@@ -711,12 +732,16 @@ class GroupSelect:
         from ..layout import electrodes as E
         pg.snapshot()
         new = []
-        for dx, dy in offsets:
+        for n_off, (dx, dy) in enumerate(offsets):
+            gw, gl = (grades[n_off] if grades and n_off < len(grades) else (0.0, 0.0))
             for k, oid in src:
                 if k == "array":
                     a = copy.deepcopy(pg.array(oid))
                     a["id"] = E.new_id("a")
                     a["cx"], a["cy"] = round(a["cx"] + dx, 4), round(a["cy"] + dy, 4)
+                    if gw or gl:                                   # 漸變：contact 的寬、長跟著加
+                        a["w"] = round(max(0.01, float(a.get("w", 1.0)) + gw), 4)
+                        a["L"] = round(max(0.01, float(a.get("L", 4.0)) + gl), 4)
                     pg.d["arrays"].append(a)
                     new.append(("array", a["id"]))
                 elif k in ("text", "inst"):                       # v0.38：文字、區塊（區塊複製 = 再放一個，改區塊會跟著改）
@@ -734,6 +759,8 @@ class GroupSelect:
                         sh = self.tpl_items()[oid][0]
                         pts = np.asarray(sh.pts, float)
                         ly = [int(sh.layer), int(sh.datatype), sh.name or ""]
+                    if gw or gl:
+                        pts = self.grow_poly(pts, deg, gw, gl)
                     g = {"id": E.new_id("e"), "layer": ly, "pts": geom.snap(pts + (dx, dy)).tolist()}
                     pg.d["free"].append(g)
                     new.append(("free", g["id"]))
@@ -1441,9 +1468,16 @@ class _Dialog(tk.Toplevel):
 
     def _num(self, k):
         try:
-            return float(str(self.vars[k].get()).replace(",", "").strip())
-        except (ValueError, tk.TclError, KeyError):
+            txt = str(self.vars[k].get())
+        except (tk.TclError, KeyError):
             return None
+        try:
+            return float(txt.replace(",", "").strip())
+        except ValueError:
+            pass
+        from ..layout import params as PR                     # v0.42：可以打公式、用設計的變數
+        pg = getattr(getattr(self, "gs", None), "pg", None)
+        return PR.num(txt, pg.var_values() if pg is not None and hasattr(pg, "var_values") else {})
 
     def apply(self):
         raise NotImplementedError
@@ -1722,7 +1756,9 @@ class ArrayDialog(_Dialog):
         g.pack(fill="x", pady=(6, 0))
         rows = (("n1", "沿方向幾個", str(st.get("n1", 4)), "個"), ("s1", "間隔", f"{st.get('s1', 2.0):g}", "µm"),
                 ("n2", "垂直方向幾排", str(st.get("n2", 1)), "排"), ("s2", "排的間隔", f"{st.get('s2', 2.0):g}", "µm"),
-                ("deg", "方向", f"{st.get('deg', 0.0):.1f}", "°（0 = 往右，逆時針為正）"))
+                ("deg", "方向", f"{st.get('deg', 0.0):.1f}", "°（0 = 往右，逆時針為正）"),
+                ("dw", "每個加寬（漸變）", f"{st.get('dw', 0.0):g}", "µm（沿方向；0 = 都一樣）"),
+                ("dl", "每個加長（漸變）", f"{st.get('dl', 0.0):g}", "µm（垂直方向）"))
         for r, (k, lab, val, unit) in enumerate(rows):
             tk.Label(g, text=lab, bg=T.CARD, fg=T.TEXT, font=T.font(10)).grid(row=r, column=0, sticky="w", pady=2)
             self.vars[k] = tk.StringVar(value=val)
@@ -1795,7 +1831,14 @@ class ArrayDialog(_Dialog):
                                         "s2": self._num("s2"), "deg": self._num("deg"), "mode": self.mode.get()}
         except (TypeError, ValueError):
             pass
-        n = self.gs.make_copies(offs)
+        v = self.values()
+        dw, dl = self._num("dw") or 0.0, self._num("dl") or 0.0
+        grades = self.gs.array_grades(v[0], v[1], dw, dl) if (dw or dl) else None
+        try:
+            self.pg.st["copy_array"].update(dw=dw, dl=dl)
+        except (KeyError, AttributeError):
+            pass
+        n = self.gs.make_copies(offs, grades=grades, deg=v[4])
         self.gs.close_dialog()
         if n:
             self.pg.app.status(f"複製了 {n} 個（新的也選著，可以一起拖；Ctrl+Z 復原）", "ok")

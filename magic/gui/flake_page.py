@@ -24,6 +24,7 @@ from ..layout import geom
 from ..layout import project as P
 from ..layout import router as R
 from ..layout.affine import Affine, worst
+from ..layout import params as PR
 from ..layout.layers import ROLES, LayerTable
 from . import filehints as FH
 from . import theme as T
@@ -31,6 +32,8 @@ from .flake_canvas import LayoutCanvas, lighten
 from .flake_select import GroupSelect, RotateDialog
 from . import flake_shapes as FS
 from . import flake_style as FST
+from . import flake_draw as FD
+from . import flake_vars as FV
 from . import flake_extra as FX
 from . import flake_edit as FE
 from .help_cards import help_button
@@ -759,6 +762,26 @@ class FlakePage:
         self.path_ends_cb.pack(side="left", padx=(4, 0))
         self.path_ends_cb.bind("<<ComboboxSelected>>", lambda e: self._path_ends_picked())
         td.add(pe)
+        # v0.42：對稱畫、打下一點、變數
+        sy = tk.Frame(td, bg=T.SUBTLE)
+        tk.Label(sy, text="對稱", bg=T.SUBTLE, fg=T.TEXT, font=T.font(9)).pack(side="left")
+        self.sym_var = tk.StringVar(value=FD.SYM_MODES.get(self.st.get("sym") or "off", "關"))
+        self.sym_cb = ttk.Combobox(sy, textvariable=self.sym_var, values=list(FD.SYM_MODES.values()), state="readonly",
+                                   width=7)
+        self.sym_cb.pack(side="left", padx=(4, 0))
+        self.sym_cb.bind("<<ComboboxSelected>>", lambda e: self._sym_picked())
+        td.add(sy)
+        npf = tk.Frame(td, bg=T.SUBTLE)
+        tk.Label(npf, text="下一點", bg=T.SUBTLE, fg=T.TEXT, font=T.font(9)).pack(side="left")
+        self.next_pt_var = tk.StringVar()
+        self.next_pt_e = ttk.Entry(npf, textvariable=self.next_pt_var, width=12)
+        self.next_pt_e.pack(side="left", padx=(4, 0))
+        self.next_pt_e.bind("<Return>", lambda e: self._next_pt_enter())
+        self.next_pt_e._tip_text = ("畫矩形 / 多邊形 / 路徑時打座標：x, y（絕對）、@dx, dy（相對上一點）、@長度<角度；"
+                                    "可以用公式和變數；空白按 Enter = 結束")
+        td.add(npf)
+        td.add(ttk.Button(td, text="ƒ 變數…", style=f"{KEY}.Small.TButton", command=lambda: FV.open_vars(self)),
+               compact="ƒ")
         # ---- 編輯
         te = rb.page("edit")
         self.tool_btns["partial"] = te.add(ttk.Button(te, text="⬚ 拖邊 / 點", style=f"{KEY}.Small.TButton",
@@ -771,6 +794,8 @@ class FlakePage:
                compact="⊞")
         te.add(ttk.Button(te, text="⊕ Boolean…", style=f"{KEY}.Small.TButton", command=lambda: FE.open_boolean(self)),
                compact="⊕")                                    # v0.39：整層 Boolean
+        te.add(ttk.Button(te, text="⫽ 偏移…", style=f"{KEY}.Small.TButton", command=lambda: FD.open_offset(self)),
+               compact="⫽")                                   # v0.42：平行線 / 等距外框
         self.hist_btn = te.add(ttk.Button(te, text="◷ 步驟", style=f"{KEY}.Small.TButton",
                                           command=lambda: FE.history_menu(self, self.hist_btn)), compact="◷")   # v0.39
         # ---- 量測
@@ -1169,7 +1194,7 @@ class FlakePage:
 
     # ================================================================== 復原
     UNDO_KEYS = ("flakes", "arrays", "leads", "free", "photos", "template", "wafer", "taper", "landing", "raman_maps",
-                 "texts", "cells", "insts", "rulers")          # v0.38：文字、區塊、尺規也可以復原
+                 "texts", "cells", "insts", "rulers", "vars")  # v0.38：文字、區塊、尺規也可以復原；v0.42 變數
 
     def snapshot(self, label=None):
         """記一步復原；v0.39：每一步有名字和時間（◷ 步驟清單用），沒給名字就看是誰叫的。"""
@@ -1847,9 +1872,11 @@ class FlakePage:
         if target == "free":
             ly = self.new_layer() or self._electrode_layer()
             self.d["free"].append({"id": E.new_id("e"), "layer": ly, "pts": geom.snap(pts).tolist(), "kind": "poly"})
-            self.sel = ("free", self.d["free"][-1]["id"])
+            g0 = self.d["free"][-1]
+            self.sel = ("free", g0["id"])
+            objs = [("free", g0["id"])] + [("free", c["id"]) for c in FD.sym_copies(self, g0)]   # v0.42：對稱畫
             if self.new_layer() is None:          # v0.37：沒有先選圖層 → 加好再問要放哪一層
-                self.app.root.after_idle(lambda gid=self.sel[1]: self.ask_layer([("free", gid)], "多邊形"))
+                self.app.root.after_idle(lambda o=objs: self.ask_layer(o, "多邊形"))
         else:
             f = self.add_flake(pts)
             if f:
@@ -2340,7 +2367,17 @@ class FlakePage:
         self.changed()
         self.fill_props()
 
-    def add_shape(self, pts, kind="poly", layer=None, ask=True, what="形狀", extra=None):
+    def _new_id(self, prefix="e"):
+        return E.new_id(prefix)
+
+    def selected_free_ids(self):
+        """選著的自己畫的形狀（單選 + 框選）。"""
+        ids = [oid for k, oid in self.gs.items if k == "free"]
+        if self.sel and self.sel[0] == "free" and self.sel[1] not in ids:
+            ids.append(self.sel[1])
+        return ids
+
+    def add_shape(self, pts, kind="poly", layer=None, ask=True, what="形狀", extra=None, sym=False):
         """加一個自己畫的形狀（矩形 / 多邊形 / 路徑，存在 free）：放在 layer → 工具列「新增到」→ 都沒有就先放電極層、加好再問。"""
         ly = layer or self.new_layer()
         self.snapshot()
@@ -2348,12 +2385,15 @@ class FlakePage:
              "kind": kind}
         g.update(extra or {})
         self.d["free"].append(g)
+        copies = FD.sym_copies(self, g) if sym else []      # v0.42：對稱畫（另一邊同步一份）
         self.sel, self.multi = ("free", g["id"]), []
         self.gs.items = []
         self.fill_props()
         self.changed()
+        if copies:
+            self.app.status(f"{what}和對稱的 {len(copies)} 份一起加好了（Ctrl+Z 一起復原）", "ok")
         if ly is None and ask:
-            self.ask_layer([("free", g["id"])], what)
+            self.ask_layer([("free", g["id"])] + [("free", c["id"]) for c in copies], what)
         return g
 
     def open_shape_dialog(self):
@@ -3219,6 +3259,26 @@ class FlakePage:
         self.app.status(f"之後畫的路徑：{PATH_ENDS_SHORT[self.path_ends()]}（畫好的在右邊改）", "info")
         self.canvas.redraw_soon()
 
+    def _sym_picked(self):
+        k = next((k for k, t in FD.SYM_MODES.items() if t == self.sym_var.get()), "off")
+        self.st["sym"] = k
+        if k != "off":
+            c = FD.sym_center(self)
+            self.app.status(f"{FD.SYM_MODES[k]}：畫的矩形 / 多邊形 / 路徑另一邊同步一份（中心 {c[0]:,.1f}, {c[1]:,.1f}，"
+                            "藍色虛線）", "info")
+        else:
+            self.app.status("對稱畫關掉", "info")
+        self.canvas.redraw_soon()
+
+    def _next_pt_enter(self):
+        t = self.next_pt_var.get().strip()
+        if not t:
+            FD.finish_typed(self)
+            return "break"
+        if FD.type_point(self, t) is not None:
+            self.next_pt_var.set("")
+        return "break"
+
     def finish_path(self):
         """路徑畫完：中心線 + 寬度 → 封閉多邊形（之後右邊還可以改寬度、每個轉折點）。"""
         if self.mode != "path":
@@ -3235,7 +3295,7 @@ class FlakePage:
         path = {"pts": [[round(p[0], 4), round(p[1], 4)] for p in pts], "w": w}
         if ends != "flat":
             path["ends"] = ends
-        g = self.add_shape(poly, kind="path", ask=True, what="路徑", extra={"path": path})
+        g = self.add_shape(poly, kind="path", ask=True, what="路徑", extra={"path": path}, sym=True)
         self.canvas.redraw_soon()
         return g
 
@@ -3692,6 +3752,7 @@ class FlakePage:
 
     def draw_overlay(self, cv):
         self.mk.draw(cv)                          # v0.26：每個 marker 的誤差箭頭
+        FD.draw_axis(self, cv)                    # v0.42：對稱畫的軸
         # 選取
         if self.sel:
             k, oid = self.sel
@@ -3794,7 +3855,9 @@ class FlakePage:
                 cv.poly(p, outline=GHOST_C, width=1.5, dash=(5, 3))
         sd = self._shape_dlg
         if self._shape_ghost is not None and sd is not None and sd.winfo_exists():
-            cv.poly(self._shape_ghost, outline="#7c3aed", width=2, dash=(5, 3))
+            gh = self._shape_ghost
+            for q in (gh if isinstance(gh, list) else [gh]):          # v0.42：參數化元件可能好幾塊
+                cv.poly(q, outline="#7c3aed", width=2, dash=(5, 3))
         hl = self._vx_hl                          # 右邊點的表格正在改的那一點
         if hl and self.sel and self.sel[1] == hl[1] and (self.sel[0] == hl[0] or (hl[0] == "path" and self.sel[0] == "free")):
             o = self.flake(hl[1]) if hl[0] == "flake" else next((g for g in self.d["free"] if g["id"] == hl[1]), None)
@@ -3891,7 +3954,8 @@ class FlakePage:
         self._hint(host, "在畫布上點一個物件（flake、contact、引線）就可以在這裡改它。")
 
     def _props_param(self, outer, gid, pm):
-        """參數卡片：每個欄位改完按 Enter（或離開欄位）就重新產生；「存成樣板」之後在「打座標加形狀」選得到。"""
+        """參數卡片：每個欄位改完按 Enter（或離開欄位）就重新產生；「存成樣板」之後在「打座標加形狀」選得到。
+        v0.42：欄位可以打公式 / 用變數；參數化元件（好幾塊）一起重新產生。"""
         from .widgets import prop_card
         k = pm["kind"]
         host = prop_card(outer, f"參數（{FS.PARAM_NAMES.get(k, '形狀')}）", pad=6)
@@ -3899,34 +3963,24 @@ class FlakePage:
         vars_ = {}
 
         def apply():
-            o = next((x for x in self.d["free"] if x["id"] == gid), None)
-            if o is None:
-                return False
             v = {f: vars_[f].get().strip() for f in vars_}
-            cur = FS.param_sync(o)
-            if cur is not None and cur["v"] == v:
-                return False                                # 沒有改
-            pts = FS.param_points(k, v)
-            if pts is None:
-                self.app.status("參數不對（半徑、寬高要 > 0；內半徑要比外半徑小）", "warn")
-                return False
-            self.snapshot()
-            o["pts"] = geom.snap(np.asarray(pts, float)).tolist()
-            o["param"] = FS.make_param(k, v)
-            o["kind"] = "rect" if k in ("corners", "center") and FS.is_rect(o["pts"]) else "poly"
-            self.changed()
-            self.app.root.after_idle(self.fill_props)
-            self.app.status(f"{FS.PARAM_NAMES.get(k, '形狀')}照新的參數重新產生（Ctrl+Z 復原）", "ok")
-            return True
+            return self.apply_param(gid, k, v)
         for f, lab in FS.PARAM_FIELDS[k]:
-            unit = "°" if "°" in lab else ("邊" if lab.startswith("幾邊") or lab.startswith("整圈") else "µm")
+            unit = "°" if "°" in lab or f in ("angle",) else (
+                "邊" if lab.startswith("幾邊") or lab.startswith("整圈") else "個" if lab.startswith("幾") else
+                "圈" if f == "turns" else "µm")
             vars_[f] = self._field(form, lab.replace(" °", ""), str(pm["v"].get(f, "")), 9, apply, unit)
         self._param_vars, self._param_apply = vars_, apply
+        vv = self.var_values()
+        used = sorted({n for x in pm["v"].values() for n in PR.names_in(x) if n in vv})
+        if used:
+            fit_label(tk.Label(host, text="用到變數：" + "、".join(f"{n} = {vv[n]:g}" for n in used) + "（改變數會跟著變）",
+                               bg=T.CARD, fg=T.MUTED, font=T.font(8), anchor="w", justify="left"), 8).pack(fill="x")
 
         def save_tpl():
             from tkinter import simpledialog
             o = next((x for x in self.d["free"] if x["id"] == gid), None)
-            cur = FS.param_sync(o) if o is not None else None
+            cur = FS.param_sync(o, self.var_values()) if o is not None else None
             if cur is None:
                 return None
             nm = simpledialog.askstring("存成樣板", "樣板名稱：", initialvalue=FS.PARAM_NAMES.get(k, "形狀"),
@@ -3941,6 +3995,115 @@ class FlakePage:
         rb.add(ttk.Button(rb, text="✓ 套用參數", style=f"{KEY}.Small.TButton", command=apply))
         rb.add(ttk.Button(rb, text="☆ 存成樣板", style=f"{KEY}.Small.TButton", command=save_tpl))
         self._param_save_tpl = save_tpl
+
+    # ---- v0.42：變數、參數化的形狀
+    def var_values(self):
+        """設計的變數 → {名稱: 數字}（算不出來的不放）。"""
+        vs = self.d.get("vars") if isinstance(getattr(self, "d", None), dict) else None
+        if not vs:
+            return {}
+        key = tuple(sorted((str(a), str(b)) for a, b in vs.items()))
+        c = getattr(self, "_vv_cache", None)
+        if c and c[0] == key:
+            return c[1]
+        vals = PR.resolve(vs)[0]
+        self._vv_cache = (key, vals)
+        return vals
+
+    def num(self, text, default=None):
+        """欄位 → 數字（可以是公式、用變數）。"""
+        return PR.num(text, self.var_values(), default)
+
+    def _param_members(self, o):
+        pid = (o.get("param") or {}).get("pid")
+        if not pid:
+            return [o]
+        mem = [g for g in self.d["free"] if (g.get("param") or {}).get("pid") == pid]
+        return sorted(mem, key=lambda g: int((g.get("param") or {}).get("part", 0) or 0))
+
+    def _set_param_shapes(self, members, kind, v, polys, layer=None):
+        """一組參數化的形狀換成新的多邊形（塊數一樣就原地改；不一樣就拿掉重加）。不記復原（呼叫的人先 snapshot）。"""
+        pid = (members[0].get("param") or {}).get("pid") if members else None
+        if pid is None and len(polys) > 1:
+            pid = E.new_id("pc")
+        ly = list(layer or members[0]["layer"])
+        if len(members) == len(polys):
+            out = members
+        else:
+            ids = {g["id"] for g in members}
+            i0 = next((i for i, g in enumerate(self.d["free"]) if g["id"] in ids), len(self.d["free"]))
+            self.d["free"] = [g for g in self.d["free"] if g["id"] not in ids]
+            out = [{"id": members[0]["id"] if (members and i == 0) else E.new_id("e"), "layer": ly} for i in range(len(polys))]
+            self.d["free"][i0:i0] = out
+        for i, (g, q) in enumerate(zip(out, polys)):
+            g["pts"] = geom.snap(np.asarray(q, float)).tolist()
+            g["kind"] = "rect" if kind in ("corners", "center") and FS.is_rect(g["pts"]) else "poly"
+            pm = FS.make_param(kind, v)
+            if len(polys) > 1:
+                pm["part"], pm["pid"] = i, pid
+            g["param"] = pm
+        return out
+
+    def apply_param(self, gid, kind, v):
+        """右邊參數卡片改了：照新的參數重新產生（參數化元件整組一起）。→ 有沒有改。"""
+        o = next((x for x in self.d["free"] if x["id"] == gid), None)
+        if o is None:
+            return False
+        cur = FS.param_sync(o, self.var_values())
+        if cur is not None and cur["v"] == v:
+            return False                                    # 沒有改
+        polys = FS.param_polys(kind, v, self.var_values())
+        if not polys:
+            self.app.status("參數不對（半徑、寬高要 > 0；內半徑要比外半徑小；公式的變數要先定義）", "warn")
+            return False
+        self.snapshot()
+        out = self._set_param_shapes(self._param_members(o), kind, v, polys)
+        if self.sel and self.sel[0] == "free" and self.sel[1] not in {g["id"] for g in out}:
+            self.sel = ("free", out[0]["id"])
+        self.changed()
+        self.app.root.after_idle(self.fill_props)
+        self.app.status(f"{FS.PARAM_NAMES.get(kind, '形狀')}照新的參數重新產生（Ctrl+Z 復原）", "ok")
+        return True
+
+    def add_param_group(self, polys, pm, layer, name="參數化元件"):
+        """參數化元件產生的好幾塊：一次加（一步復原），每塊記得自己是第幾塊、同一組。"""
+        self.snapshot()
+        out = self._set_param_shapes([], pm["kind"], pm["v"], polys, layer=layer)
+        self.sel, self.multi = None, []
+        self.gs.items = [("free", g["id"]) for g in out]
+        self.fill_props()
+        self.changed()
+        self.app.status(f"加了{name}（{len(out)} 塊，{layer[0]}/{layer[1]}）：點其中一塊，右邊可以改參數（整組一起變）", "ok")
+        return out
+
+    def set_vars(self, table):
+        """換整張變數表：先把用參數做的形狀照舊的變數對好位置（移動過的記下來），再用新的變數全部重新產生。→ 重新產生了幾組。"""
+        old = self.var_values()
+        groups, seen = [], set()
+        for g in list(self.d["free"]):
+            if not g.get("param") or g["id"] in seen:
+                continue
+            mem = self._param_members(g)
+            seen |= {m["id"] for m in mem}
+            cur = FS.param_sync(mem[0], old)
+            if cur is None:
+                continue
+            groups.append((mem, cur))
+        self.snapshot()
+        self.d["vars"] = {str(k): str(v) for k, v in (table or {}).items()}
+        self._vv_cache = None
+        new = self.var_values()
+        n = 0
+        for mem, cur in groups:
+            if not any(PR.names_in(x) for x in cur["v"].values()):
+                continue
+            polys = FS.param_polys(cur["kind"], cur["v"], new)
+            if polys:
+                self._set_param_shapes(mem, cur["kind"], cur["v"], polys)
+                n += 1
+        self.changed()
+        self.fill_props()
+        return n
 
     def _form(self, parent):
         f = tk.Frame(parent, bg=T.CARD)
@@ -4403,7 +4566,7 @@ class FlakePage:
                                       f"面積 {abs(geom.area(g['pts'])):,.3f} µm²", bg=T.CARD, fg=T.MUTED,
                            font=T.mono(8), anchor="w", justify="left"), 8).pack(fill="x", pady=(2, 0))
         self._param_vars = None
-        pm = FS.param_sync(g) if not is_path else None
+        pm = FS.param_sync(g, self.var_values()) if not is_path else None
         if pm is not None:                                 # v0.41：用參數做的形狀：改半徑 / 寬高就重新產生
             self._props_param(outer, gid, pm)
 
