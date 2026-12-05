@@ -57,17 +57,20 @@ def _select(pg, items):
 
 
 # ================================================================== 文字
-def unsupported_chars(text):
-    return sorted({ch for ch in str(text) if ch not in "\n" and not TF.supported(ch)})
+def unsupported_chars(text, font=None):
+    return sorted({ch for ch in str(text) if ch not in "\n" and not TF.supported(ch, font)})
 
 
-def add_text(pg, text, x, y, h=10.0, layer=None, stroke=None, angle=0.0, anchor="ll", mirror=False, select=True):
+def add_text(pg, text, x, y, h=10.0, layer=None, stroke=None, angle=0.0, anchor="ll", mirror=False, select=True,
+             font=None):
     """加一段文字（可以復原）→ 文字物件。"""
     ly = list(layer or pg.new_layer() or pg._electrode_layer())
     pg.snapshot()
     t = {"id": E.new_id("t"), "layer": ly, "text": str(text), "x": round(float(x), 4), "y": round(float(y), 4),
          "h": float(h), "stroke": float(stroke) if stroke else None, "angle": round(float(angle), 4),
          "anchor": anchor, "mirror": bool(mirror)}
+    if font:
+        t["font"] = str(font)                          # v0.41：字型（沒有 = 舊的筆畫字）
     pg.d.setdefault("texts", []).append(t)
     pg.changed()
     if select:
@@ -84,7 +87,9 @@ class TextDialog(tk.Toplevel):
         t0 = text_by_id(page, tid) if tid else None
         st = dict(page.st.get("text_dlg") or {})
         if t0:
-            st.update({k: t0.get(k) for k in ("text", "h", "stroke", "angle", "anchor", "mirror", "x", "y")})
+            st.update({k: t0.get(k) for k in ("text", "h", "stroke", "angle", "anchor", "mirror", "x", "y", "font")})
+            if not t0.get("font"):
+                st["font"] = TF.STROKE                  # 舊的文字：筆畫字（沒改字型就照舊）
         self.title("改文字" if t0 else "加文字")
         self.configure(bg=T.CARD, padx=12, pady=10)
         self.transient(page.app.root)
@@ -118,6 +123,18 @@ class TextDialog(tk.Toplevel):
             ttk.Entry(g, textvariable=self.vars[k], width=14).grid(row=r, column=1, sticky="we", padx=(8, 4))
             tk.Label(g, text=unit, bg=T.CARD, fg=T.MUTED, font=T.font(9)).grid(row=r, column=2, sticky="w")
         r = len(rows)
+        # v0.41：字型（預設 標楷體，中文也畫得出來；可以打任何系統字型的名稱）
+        tk.Label(g, text="字型", bg=T.CARD, fg=T.TEXT, font=T.font(10)).grid(row=r, column=0, sticky="w", pady=1)
+        self._font0 = TF.font_label(st.get("font") or TF.DEFAULT_FONT)
+        self.font_var = tk.StringVar(value=self._font0)
+        fonts = [TF.DEFAULT_FONT, TF.font_label(TF.STROKE), TF.font_label(TF.BLOCK)]
+        self.font_cb = ttk.Combobox(g, textvariable=self.font_var, values=fonts, width=14)
+        self.font_cb.grid(row=r, column=1, sticky="we", padx=(8, 4))
+        self.font_cb.bind("<Button-1>", lambda e: self._load_fonts(), add="+")
+        self.font_cb.bind("<<ComboboxSelected>>", lambda e: self.update_preview())
+        self.font_var.trace_add("write", lambda *x: self.update_preview())
+        tk.Label(g, text="（可打名稱）", bg=T.CARD, fg=T.MUTED, font=T.font(9)).grid(row=r, column=2, sticky="w")
+        r += 1
         tk.Label(g, text="對齊", bg=T.CARD, fg=T.TEXT, font=T.font(10)).grid(row=r, column=0, sticky="w", pady=1)
         an = st.get("anchor") or "ll"
         self.anchor_var = tk.StringVar(value=next((t for k, t in ANCHORS if k == an), ANCHORS[0][1]))
@@ -139,8 +156,9 @@ class TextDialog(tk.Toplevel):
         self.info = fit_label(tk.Label(body, text="", bg=T.CARD, fg=T.TEXT, font=T.font(9), anchor="w",
                                        justify="left"), 6)
         self.info.pack(fill="x", pady=(6, 0))
-        fit_label(tk.Label(body, text="在畫布上點一下 = 放在那裡（會吸附到頂點 / 格點）。可以寫：數字、英文（小寫會變大寫）、"
-                                      "- _ . / + : ( ) # = °；其他字（例如中文）會畫成小框。",
+        fit_label(tk.Label(body, text="在畫布上點一下 = 放在那裡（會吸附到頂點 / 格點）。標楷體等系統字型：中英文都可以；"
+                                      "筆畫字、方塊字：數字、英文大小寫、- _ . / + : ( ) # = °（中文會畫成小框）。"
+                                      "筆畫寬只用在筆畫字。",
                            bg=T.CARD, fg=T.MUTED, font=T.font(8), anchor="w", justify="left"), 6).pack(fill="x", pady=(4, 0))
         for v in self.vars.values():
             v.trace_add("write", lambda *x: self.update_preview())
@@ -156,6 +174,20 @@ class TextDialog(tk.Toplevel):
 
     def anchor(self):
         return next((k for k, t in ANCHORS if t == self.anchor_var.get()), "ll")
+
+    def _load_fonts(self):
+        if getattr(self, "_fonts_loaded", False):
+            return
+        self._fonts_loaded = True
+        base = list(self.font_cb.cget("values"))
+        self.font_cb.configure(values=base + [f for f in TF.system_fonts() if f not in base])
+
+    def font(self):
+        lab = self.font_var.get()
+        t0 = text_by_id(self.pg, self.tid) if self.tid else None
+        if t0 is not None and not t0.get("font") and lab == self._font0:
+            return None                                 # 舊的文字沒改字型：照舊（大寫筆畫字）
+        return TF.font_key(lab)
 
     def layer(self):
         i = self.layer_cb.current()
@@ -173,7 +205,7 @@ class TextDialog(tk.Toplevel):
         if sw and (stroke is None or stroke <= 0):
             return None
         return dict(text=txt, h=h, x=x, y=y, stroke=stroke, angle=ang, anchor=self.anchor(),
-                    mirror=bool(self.mirror_var.get()))
+                    mirror=bool(self.mirror_var.get()), font=self.font())
 
     def set_xy(self, x, y):
         sx, sy, _ = self.pg.gs.snap(x, y, tol_px=10)
@@ -188,12 +220,22 @@ class TextDialog(tk.Toplevel):
             self.info.configure(text="還沒填好：要有內容、字高 > 0、位置 x / y（可以在畫布上點）", fg=T.WARNING)
             self.ok_btn.state(["disabled"])
         else:
-            polys = TF.text_polys(v["text"], v["x"], v["y"], v["h"], v["stroke"], v["angle"], v["anchor"], v["mirror"])
+            polys = TF.text_polys(v["text"], v["x"], v["y"], v["h"], v["stroke"], v["angle"], v["anchor"], v["mirror"],
+                                  v["font"])
             self.pg._text_ghost = polys
-            w, h = TF.size(v["text"], v["h"])
-            bad = unsupported_chars(v["text"])
-            msg = (f"大約 {w:,.2f} × {h:,.2f} µm（{len(polys)} 筆）；放在 {ly[0]}/{ly[1]} {ly[2]}".strip() +
-                   (f"\n「{''.join(bad)}」沒有筆畫，會畫成小框" if bad else "") + "\n畫布上紫色虛線是預覽")
+            if polys:
+                bb = geom.bbox_union([geom.bbox(p) for p in polys])
+                w, h = bb[2] - bb[0], bb[3] - bb[1]
+            else:
+                w, h = TF.size(v["text"], v["h"])
+            bad = unsupported_chars(v["text"], v["font"])
+            f = v["font"]
+            note = ""
+            if f not in (None, TF.STROKE, TF.BLOCK) and not TF.font_found(f) and not (
+                    f == TF.DEFAULT_FONT and any(TF.font_found(k) for k in TF.KAI)):
+                note = f"\n這台電腦沒有「{f}」，先用相近的字型（換電腦打開可能長得不一樣）"
+            msg = (f"大約 {w:,.2f} × {h:,.2f} µm（{len(polys)} 塊）；放在 {ly[0]}/{ly[1]} {ly[2]}".strip() +
+                   (f"\n「{''.join(bad)}」沒有筆畫，會畫成小框" if bad else "") + note + "\n畫布上紫色虛線是預覽")
             self.info.configure(text=msg, fg=T.WARNING if bad else T.TEXT)
             self.ok_btn.state(["!disabled"])
         self.pg.canvas.redraw_soon(15)
@@ -204,13 +246,17 @@ class TextDialog(tk.Toplevel):
         if v is None or ly is None:
             return None
         pg = self.pg
-        pg.st["text_dlg"] = {k: v[k] for k in ("text", "h", "stroke", "angle", "anchor", "mirror")}
+        pg.st["text_dlg"] = {k: v[k] for k in ("text", "h", "stroke", "angle", "anchor", "mirror", "font")}
         t0 = text_by_id(pg, self.tid) if self.tid else None
         if t0 is not None:
             pg.snapshot()
             t0.update({"text": v["text"], "h": v["h"], "stroke": v["stroke"], "angle": round(v["angle"], 4),
                        "anchor": v["anchor"], "mirror": v["mirror"], "x": round(v["x"], 4), "y": round(v["y"], 4),
                        "layer": list(ly)})
+            if v["font"]:
+                t0["font"] = v["font"]
+            else:
+                t0.pop("font", None)
             pg.changed()
             pg.fill_props()
             pg.app.status("文字改好了", "ok")

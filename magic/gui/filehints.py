@@ -109,6 +109,12 @@ HINTS = {
         example="208a.dxf",
         cant="AutoCAD 的 .dwg 請先另存成 .dxf",
         where=("Flake", "選範本檔（DXF / GDS）")),
+    "lyp": Hint(
+        "KLayout 的圖層樣式檔（.lyp）：每一層的顏色、花紋、線型、群組",
+        (("圖層樣式（.lyp）", "*.lyp"),),
+        looks="KLayout「File → Save Layer Properties」存的那一個；匯出的也能在 KLayout 用「Load Layer Properties」開",
+        example="layers.lyp",
+        where=("Flake", "⇱ 匯入 .lyp")),
     "om_photo": Hint(
         "OM（光學顯微鏡）照片：JPG、PNG、TIFF、BMP",
         (("照片（JPG / PNG / TIFF / BMP）", "*.jpg *.jpeg *.png *.tif *.tiff *.bmp"),),

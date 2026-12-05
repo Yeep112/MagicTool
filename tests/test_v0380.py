@@ -106,7 +106,7 @@ def test_text_and_insts_in_electrode_shapes_and_export(tmp_path):
     res = P.export(d, str(tmp_path), "v038", per_layer=True, csv_out=False)
     assert os.path.getsize(res["gds"]) > 0
     txt = open(res["dxf"], encoding="utf-8").read()
-    assert txt.count("LWPOLYLINE") + txt.count("POLYLINE") >= len(sh)
+    assert txt.count("LWPOLYLINE") + txt.count("POLYLINE") >= len(P.merge_text_strokes(sh))   # v0.41：匯出時同一段字的筆畫合成一塊
     assert any("L11D11" in os.path.basename(p) for p in res["per_layer"])
 
 

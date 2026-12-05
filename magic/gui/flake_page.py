@@ -818,9 +818,12 @@ class FlakePage:
         row2.pack(fill="x")
         lf = tk.Frame(p, bg=T.CARD)
         lf.pack(fill="x")
-        self.layer_tree = ttk.Treeview(lf, columns=("vis", "ly", "name", "n"), show="headings", height=6,
+        # v0.41：第一欄是色塊（顏色 + 花紋 + 線型）；有群組的收在群組底下
+        self.layer_tree = ttk.Treeview(lf, columns=("vis", "ly", "name", "n"), show="tree headings", height=6,
                                        style=f"{KEY}.Treeview", selectmode="extended")
-        for c, t, w in (("vis", "顯示", 40), ("ly", "編號", 50), ("name", "名稱", 90), ("n", "數量", 44)):
+        self.layer_tree.heading("#0", text="")
+        self.layer_tree.column("#0", width=T.px(40), minwidth=T.px(34), stretch=False, anchor="w")
+        for c, t, w in (("vis", "顯示", 34), ("ly", "編號", 46), ("name", "名稱", 90), ("n", "數量", 38)):
             self.layer_tree.heading(c, text=t)
             self.layer_tree.column(c, width=T.px(w), anchor="center" if c == "vis" else "w", stretch=c == "name")
         self.layer_tree.pack(fill="x")
@@ -828,6 +831,8 @@ class FlakePage:
         # v0.37（像 KLayout）：點「顯示」那一欄 = 這一層顯示 / 隱藏；雙擊一層 = 之後畫的都放這一層（✎）
         self.layer_tree.bind("<ButtonPress-1>", self._layer_tree_press)
         self.layer_tree.bind("<Double-1>", self._layer_tree_double)
+        from . import flake_layer_panel as FLP               # v0.41：右鍵（只顯示這一層、顏色、線型…）、拖曳排順序
+        FLP.install(self)
         lb = ttk.Button(p, text="▤ 編輯圖層表…", style=f"{KEY}.Small.TButton", command=self.open_layers)
         lb.pack(anchor="w", pady=(4, 0))
         self._layer_btn = lb
@@ -1986,26 +1991,12 @@ class FlakePage:
         self.app.save_state_soon()
 
     def _fill_layer_tree(self):
-        t = self.layer_tree
-        keep = set(t.selection())
-        t.delete(*t.get_children())
+        from . import flake_layer_panel as FLP
         counts = {}
         for s in self._all_shapes():
             k = (s.layer, s.datatype)
             counts[k] = counts.get(k, 0) + 1
-        hid = self.hidden_layers()
-        draw = self.new_layer()
-        for e in self.layers.entries:
-            k = (int(e["layer"]), int(e["datatype"]))
-            iid = f"{k[0]}/{k[1]}"
-            nm = e.get("name", "") or ROLES.get(e.get("role"), "")
-            if draw and list(k) == draw[:2]:
-                nm = "✎ " + nm
-            t.insert("", "end", iid=iid, values=("—" if k in hid else "✓", iid, nm, counts.get(k, 0)), tags=(iid,))
-            t.tag_configure(iid, foreground=e.get("color", T.TEXT))
-        keep = [i for i in keep if t.exists(i)]
-        if keep and set(t.selection()) != set(keep):
-            t.selection_set(keep)
+        FLP.fill(self, counts, self.hidden_layers(), self.new_layer())
         self._fill_new_layer_cb()
 
     # ---- v0.37：每一層顯示 / 隱藏、雙擊 = 畫在這一層、格點
@@ -2045,7 +2036,11 @@ class FlakePage:
         self._lt_prev = tuple(t.selection())
         row = t.identify_row(e.y)
         if row and t.identify_column(e.x) == "#1":
-            self.toggle_layer(row)
+            from . import flake_layer_panel as FLP
+            if FLP.is_group(row):
+                FLP.toggle_group(self, row)                # v0.41：群組的「顯示」= 整組
+            else:
+                self.toggle_layer(row)
             return "break"                                 # 點眼睛那一欄不要改到框選的圖層
         return None
 
@@ -2053,6 +2048,9 @@ class FlakePage:
         t = self.layer_tree
         row = t.identify_row(e.y)
         if not row or t.identify_column(e.x) == "#1":
+            return "break"
+        if row.startswith("g:"):                           # 群組：雙擊 = 展開 / 收起
+            t.item(row, open=not t.item(row, "open"))
             return "break"
         a, b = (int(v) for v in row.split("/"))
         self.set_new_layer([a, b])
@@ -3508,7 +3506,10 @@ class FlakePage:
         cv.poly([(0, 0), (0, h), (w, h), (w, 0)], outline="#3B6D11", width=2, dash=(6, 4))
         self._draw_grid(cv, vb)                            # v0.37：格點
         hid = self.hidden_layers()
+        rank = {k: i for i, k in enumerate(self.layers.draw_order())}     # v0.41：照圖層面板的順序疊（上面的畫在上面）
+        pil_groups = {}                                    # 有設花紋的 flake 層：和電極一樣用 PIL 疊半透明
         if self.show["template"]:
+            tst = {}                                       # v0.41：範本的圖層有自己設顏色 / 線型就照設定畫
             for s, b in self.placed():
                 if not cv.visible(b, pad):
                     continue
@@ -3524,12 +3525,24 @@ class FlakePage:
                     u, v = cv.w2s((b[0] + b[2]) / 2, (b[1] + b[3]) / 2)
                     cv.cv.create_rectangle(u, v, u + 1, v + 1, outline="#d6819f")
                     continue
-                cv.poly(s.pts, fill="" if photos_on else "#f6d3df", outline="#d6819f", width=1)
+                k = (s.layer, s.datatype)
+                sty = tst.get(k)
+                if sty is None:
+                    e = self.layers.find(*k) or {}
+                    if e.get("color_custom") or any(e.get(x) for x in ("pattern", "width", "line")):
+                        col = e.get("color", "#d6819f")
+                        lw, dash = FST.line_of(e)
+                        _al, pat = FST.style_of(e)
+                        sty = (lighten(col, 0.6) if pat != "none" else "", col, lw, dash)
+                    else:
+                        sty = ("#f6d3df", "#d6819f", 1, None)
+                    tst[k] = sty
+                cv.poly(s.pts, fill="" if photos_on else sty[0], outline=sty[1], width=sty[2], dash=sty[3])
             if self.step == 3 and self.tips:
                 for t in self.tips:
                     cv.handle(t["mid"][0], t["mid"][1], r=3, fill="#be185d", outline="#be185d", shape="circle")
         if self.show["flake"]:
-            for f in d["flakes"]:
+            for f in sorted(d["flakes"], key=lambda f_: rank.get((int(f_["layer"][0]), int(f_["layer"][1])), -1)):
                 b = geom.bbox(f["pts"])
                 if not cv.visible(b, pad):
                     continue
@@ -3545,11 +3558,22 @@ class FlakePage:
                             dash=None if fill else dash)
                     continue
                 col = e.get("color", "#1D9E75")
-                cv.poly(f["pts"], fill=lighten(col, 0.55) if fill else "", outline=col, width=3 if sel else 2)
+                lw, dash = FST.line_of(e)
+                if fill and e.get("pattern"):              # v0.41：自己設了花紋（圖層面板右鍵）→ 照花紋、不透明度填
+                    k = (int(f["layer"][0]), int(f["layer"][1]))
+                    g = pil_groups.get(k)
+                    if g is None:
+                        al, pat = FST.style_of(e)
+                        g = pil_groups[k] = [col, al, pat, []]
+                    g[3].append(cv.pts2s(f["pts"]))
+                    cv.poly(f["pts"], outline=col, width=3 if sel else max(2, lw), dash=dash)
+                    continue
+                cv.poly(f["pts"], fill=lighten(col, 0.55) if fill else "", outline=col, width=3 if sel else max(2, lw),
+                        dash=dash)
         if self.show["electrode"]:
             # v0.36：contact 和接出去的引線畫成實心（和匯出的封閉多邊形一樣）；「填色」關掉 = 只畫外框
             # v0.38：每一層自己的花紋、透明度（圖層表設定）；填色用 PIL 疊一張半透明的圖，底下的 flake 看得到
-            groups, outlines = {}, []
+            groups, outlines = dict(pil_groups), []
             for s in P.electrode_shapes(d, self.tips):
                 b = geom.bbox(s.pts)
                 if not cv.visible(b, pad):
@@ -3563,12 +3587,18 @@ class FlakePage:
                     col = e.get("color", "#3b82f6")
                     al, pat = FST.style_of(e)
                     g = groups[k] = [col, al, pat, []]
+                    g.append(FST.line_of(e))
                 if self.show["fill"]:
                     g[3].append(cv.pts2s(s.pts))
-                outlines.append((s.pts, g[0]))
-            if self.show["fill"] and groups:
+                outlines.append((s.pts, g[0], g[4] if len(g) > 4 else (1, None)))
+            pil_groups = {}
+        if pil_groups:                                     # 電極沒顯示、但 flake 有花紋
+            groups, outlines = pil_groups, []
+        if (self.show["electrode"] or pil_groups) and groups:
+            if self.show["fill"]:
                 try:
-                    img = FST.render([tuple(g) for g in groups.values()], cv.size())
+                    order = sorted(groups, key=lambda k_: rank.get(k_, -1))
+                    img = FST.render([tuple(groups[k_][:4]) for k_ in order], cv.size())
                 except Exception:
                     img = None
                 if img is not None:
@@ -3576,8 +3606,8 @@ class FlakePage:
                     tkimg = ImageTk.PhotoImage(img)
                     cv._tk_imgs.append(tkimg)
                     cv.cv.create_image(0, 0, image=tkimg, anchor="nw", tags=("fills",))
-            for pts, col in outlines:
-                cv.poly(pts, outline=T.mix_color("#000000", col, 0.55), width=1)
+            for pts, col, (lw, dash) in outlines:
+                cv.poly(pts, outline=T.mix_color("#000000", col, 0.55), width=lw, dash=dash)
         # 對位點
         ph = self.photo()
         if ph is not None and (self.step == 1 or self.mode in ("pt", "pick_um")):
@@ -3787,6 +3817,58 @@ class FlakePage:
                  f"contact：{n_c} 條（{len(d['arrays'])} 組），已有路線 {len(d['leads'])} 條"]
         tk.Label(host, text="\n".join(lines), bg=T.CARD, fg=T.TEXT, font=T.font(9), anchor="w", justify="left").pack(fill="x")
         self._hint(host, "在畫布上點一個物件（flake、contact、引線）就可以在這裡改它。")
+
+    def _props_param(self, outer, gid, pm):
+        """參數卡片：每個欄位改完按 Enter（或離開欄位）就重新產生；「存成樣板」之後在「打座標加形狀」選得到。"""
+        from .widgets import prop_card
+        k = pm["kind"]
+        host = prop_card(outer, f"參數（{FS.PARAM_NAMES.get(k, '形狀')}）", pad=6)
+        form = self._form(host)
+        vars_ = {}
+
+        def apply():
+            o = next((x for x in self.d["free"] if x["id"] == gid), None)
+            if o is None:
+                return False
+            v = {f: vars_[f].get().strip() for f in vars_}
+            cur = FS.param_sync(o)
+            if cur is not None and cur["v"] == v:
+                return False                                # 沒有改
+            pts = FS.param_points(k, v)
+            if pts is None:
+                self.app.status("參數不對（半徑、寬高要 > 0；內半徑要比外半徑小）", "warn")
+                return False
+            self.snapshot()
+            o["pts"] = geom.snap(np.asarray(pts, float)).tolist()
+            o["param"] = FS.make_param(k, v)
+            o["kind"] = "rect" if k in ("corners", "center") and FS.is_rect(o["pts"]) else "poly"
+            self.changed()
+            self.app.root.after_idle(self.fill_props)
+            self.app.status(f"{FS.PARAM_NAMES.get(k, '形狀')}照新的參數重新產生（Ctrl+Z 復原）", "ok")
+            return True
+        for f, lab in FS.PARAM_FIELDS[k]:
+            unit = "°" if "°" in lab else ("邊" if lab.startswith("幾邊") or lab.startswith("整圈") else "µm")
+            vars_[f] = self._field(form, lab.replace(" °", ""), str(pm["v"].get(f, "")), 9, apply, unit)
+        self._param_vars, self._param_apply = vars_, apply
+
+        def save_tpl():
+            from tkinter import simpledialog
+            o = next((x for x in self.d["free"] if x["id"] == gid), None)
+            cur = FS.param_sync(o) if o is not None else None
+            if cur is None:
+                return None
+            nm = simpledialog.askstring("存成樣板", "樣板名稱：", initialvalue=FS.PARAM_NAMES.get(k, "形狀"),
+                                        parent=self.app.root)
+            if not nm:
+                return None
+            t = FS.save_template(self.app, nm, cur)
+            self.app.status(f"存成樣板「{t['name']}」：「⌨ 打座標加形狀」上面選得到", "ok")
+            return t
+        rb = WrapRow(host, bg=T.CARD, padx=4)
+        rb.pack(fill="x", pady=(4, 0))
+        rb.add(ttk.Button(rb, text="✓ 套用參數", style=f"{KEY}.Small.TButton", command=apply))
+        rb.add(ttk.Button(rb, text="☆ 存成樣板", style=f"{KEY}.Small.TButton", command=save_tpl))
+        self._param_save_tpl = save_tpl
 
     def _form(self, parent):
         f = tk.Frame(parent, bg=T.CARD)
@@ -4248,6 +4330,10 @@ class FlakePage:
         fit_label(tk.Label(host, text=f"{len(g['pts'])} 點　範圍 {b[2] - b[0]:,.3f} × {b[3] - b[1]:,.3f} µm　"
                                       f"面積 {abs(geom.area(g['pts'])):,.3f} µm²", bg=T.CARD, fg=T.MUTED,
                            font=T.mono(8), anchor="w", justify="left"), 8).pack(fill="x", pady=(2, 0))
+        self._param_vars = None
+        pm = FS.param_sync(g) if not is_path else None
+        if pm is not None:                                 # v0.41：用參數做的形狀：改半徑 / 寬高就重新產生
+            self._props_param(outer, gid, pm)
 
         host = prop_card(outer, "座標", pad=6)
 

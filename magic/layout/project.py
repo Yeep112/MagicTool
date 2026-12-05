@@ -507,14 +507,38 @@ def text_polys_of(t):
     from . import textfont as TF
     key = (str(t.get("text", "")), float(t.get("x", 0)), float(t.get("y", 0)), float(t.get("h", 10)),
            None if not t.get("stroke") else float(t["stroke"]), float(t.get("angle", 0)), t.get("anchor", "ll"),
-           bool(t.get("mirror")))
+           bool(t.get("mirror")), t.get("font"))
     got = _TEXT_CACHE.get(key)
     if got is not None:
         return got
     if len(_TEXT_CACHE) > 3000:
         _TEXT_CACHE.clear()
-    got = _TEXT_CACHE[key] = TF.text_polys(key[0], key[1], key[2], key[3], key[4], key[5], key[6], key[7])
+    got = _TEXT_CACHE[key] = TF.text_polys(key[0], key[1], key[2], key[3], key[4], key[5], key[6], key[7], key[8])
     return got
+
+
+def merge_text_strokes(shapes):
+    """v0.41：匯出時同一段筆畫字的筆畫合併成一個（交叉的地方不會重複曝光、檔案也小）。系統字型本來就是一個字一塊。"""
+    from . import boolean as B
+    out, groups = [], {}
+    for s in shapes:
+        if s.tag == "text" and s.meta.get("id") is not None:
+            groups.setdefault((s.meta["id"], s.layer, s.datatype), []).append(s)
+        else:
+            out.append(s)
+    for (tid, ly, dt), ss in groups.items():
+        if len(ss) == 1:
+            out += ss
+            continue
+        try:
+            merged = B.fast_union([s.pts for s in ss])
+        except Exception:
+            merged = None
+        if not merged:
+            out += ss
+            continue
+        out += [Shape(ly, dt, p, ss[0].name, tag="text", meta=dict(ss[0].meta)) for p in merged]
+    return out
 
 
 def text_shapes(d):
@@ -603,7 +627,7 @@ def export(d, folder, base, tpl=None, per_layer=False, csv_out=True, layers=None
     """→ {dxf, gds, csv: [...], per_layer: [...]}"""
     os.makedirs(folder, exist_ok=True)
     tips = placed_tips(d, tpl)
-    shapes = all_shapes(d, tpl, tips)
+    shapes = merge_text_strokes(all_shapes(d, tpl, tips))
     table = (layers.triples() if isinstance(layers, LayerTable) else
              [(int(e["layer"]), int(e["datatype"]), e.get("name", "")) for e in (d.get("layers") or [])])
     base = safe_name(base)

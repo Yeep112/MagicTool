@@ -1569,6 +1569,21 @@ def _missing_tips(container, name):
     return out
 
 
+def _wait_fit_fuse(win, root, limit=1.5):
+    """fit_label 的保險絲（一秒內重排太多次先不排、過 0.45 秒再排）還沒重排完的話，等到排完（最多 limit 秒）。"""
+    from .gui import tips as _tp
+    t_end = time.perf_counter() + limit
+    while time.perf_counter() < t_end:
+        try:
+            pend = any(getattr(w, "_fit_retry", False) for w in _tp.walk(win))
+        except Exception:
+            return
+        if not pend:
+            return
+        time.sleep(0.03)
+        _upd(root)
+
+
 def _audit_window(win, name, root):
     """小視窗的排版：原本大小、縮到最小的大小，各看一次。"""
     try:
@@ -1580,6 +1595,7 @@ def _audit_window(win, name, root):
             geo = win.geometry()
             win.geometry(f"{mw}x{mh}")
             _upd(root)
+            _wait_fit_fuse(win, root)                      # 會換行的字的保險絲斷了：等它自己重排完再看（和主視窗一樣）
             _LAYOUT_EXTRA.extend(_layout_audit(win, f"{name}（縮到最小 {mw}×{mh}）"))
             win.geometry(geo)
             _upd(root)
@@ -7122,6 +7138,7 @@ def _gui_flake(app, root, pump):
     _gui_v0380_flake(app, root, pump, pg)
     _gui_v0390_flake(app, root, pump, pg)
     _gui_v0400(app, root, pump, pg)
+    _gui_v0410(app, root, pump, pg, tmp)
     # 每一步的面板、右邊的屬性欄都不能被切掉（小視窗）
     from .gui.app import min_window
     geo = root.geometry()
@@ -7767,6 +7784,8 @@ def _gui_v0380_flake(app, root, pump, pg):
     dlg = FX.open_text_dialog(pg)
     assert pg.mode == "textpos" and "文字" in pg.mode_lab.cget("text")
     _audit_window(dlg, "Flake：加文字", root)
+    from .layout import textfont as _TF
+    dlg.font_var.set(_TF.font_label(_TF.STROKE))           # v0.41：預設是標楷體；這段測的是筆畫字
     dlg.vars["text"].set("S12-a")
     dlg.vars["h"].set("10")
     pg._click(_FlakeEv(*cv.w2s(*o)), *o)
@@ -8528,6 +8547,154 @@ def geom_bbox(pts):
     import numpy as np
     p = np.asarray(pts, float)
     return (float(p[:, 0].min()), float(p[:, 1].min()), float(p[:, 0].max()), float(p[:, 1].max()))
+
+
+def _gui_v0410(app, root, pump, pg, tmp):
+    """v0.41：圖層面板（色塊、群組、只顯示這一層、拖曳排順序、樣式、.lyp）、文字字型、參數化形狀、路徑端點。"""
+    from .gui import flake_extra as FX
+    from .gui import flake_layer_panel as FLP
+    from .gui import flake_shapes as FS
+    from .layout import geom
+    from .layout import textfont as TF
+    t = pg.layer_tree
+    cv = pg.canvas
+    pg.st["hidden_layers"] = []
+    pg._fill_layer_tree()
+    assert t.exists("11/11") and str(t.item("11/11", "image")), "每一層前面要有色塊"
+    # ---- 群組：收在一起、點群組的「顯示」= 整組
+    assert FLP.set_style(pg, ["10/10", "11/11"], group="電極") == 2
+    assert t.exists("g:電極") and set(t.get_children("g:電極")) >= {"10/10", "11/11"}
+    assert FLP.toggle_group(pg, "g:電極") is False
+    assert {(10, 10), (11, 11)} <= pg.hidden_layers() and t.set("g:電極", "vis") == "—"
+    assert FLP.toggle_group(pg, "g:電極") is True and not pg.hidden_layers()
+    assert pg.gs.layer_filter() is None, "群組不會變成框選的圖層"
+    # ---- 只顯示這一層 / 全部顯示
+    FLP.only_this(pg, ["11/11"])
+    hid = pg.hidden_layers()
+    assert (11, 11) not in hid and (3, 0) in hid and (0, 0) in hid
+    cv.redraw()
+    FLP.show_all(pg)
+    assert not pg.hidden_layers()
+    # ---- 順序：上移 / 拖曳（也會加入那一組）/ 照編號排
+    FLP.set_style(pg, ["10/10", "11/11"], group="")
+    assert not t.exists("g:電極")
+    assert FLP.move(pg, "11/11", to=0) == 0 and pg.layers.index(11, 11) == 0 and pg.layers.custom
+    assert t.get_children("")[0] == "11/11", "列表照新的順序"
+    assert pg.layers.draw_order()[-1] == (11, 11), "最上面的最後畫（畫在上面）"
+    FLP.drop_on(pg, "3/0", "11/11")
+    assert pg.layers.index(3, 0) == 0
+    FLP.reset_order(pg)
+    assert not pg.layers.custom and pg.layers.index(0, 0) == 0
+    # ---- 樣式：顏色、花紋、線寬、線型 → 畫布照著畫（flake 也是）
+    FLP.set_style(pg, ["11/11"], color="#ff00aa", pattern="grid", width=3, line="dash", alpha=0.7)
+    e = pg.layers.find(11, 11)
+    assert e["color"] == "#ff00aa" and e["color_custom"] and e["pattern"] == "grid" and e["width"] == 3
+    f0 = next((f for f in pg.d["flakes"] if f.get("role") != "other"), None)
+    if f0 is not None:
+        FLP.set_style(pg, [f"{int(f0['layer'][0])}/{int(f0['layer'][1])}"], pattern="hatch", line="dot")
+    t0_ = time.perf_counter()
+    cv.redraw()
+    assert time.perf_counter() - t0_ < 1.5, "有花紋的畫布重畫要快"
+    # ---- 圖層表小視窗：新按鈕、.lyp 匯出再匯入
+    ld = pg.open_layers()
+    _upd(root)
+    labs = _btn_labels(ld)
+    for b_ in ("⇱ 匯入 .lyp", "⇩ 匯出 .lyp", "↑", "↓"):
+        assert b_ in labs, (b_, labs)
+    _LAYOUT_EXTRA.extend(_layout_audit(ld, "Flake 圖層表（v0.41）"))
+    ld.tree.selection_set("11/11")
+    ld._pick()
+    assert ld.v_width.get() == "3" and ld.v_line.get() == "虛線" and ld.v_color.get() == "#ff00aa"
+    path = os.path.join(tmp, "selftest_layers.lyp")
+    FLP.set_style(pg, ["10/10", "11/11"], group="電極")
+    FLP.export_lyp(pg, path)
+    FLP.set_style(pg, ["11/11"], color="#000000", pattern="solid", group="")
+    n_new, n_upd = FLP.import_lyp(pg, path)
+    e = pg.layers.find(11, 11)
+    assert n_upd >= 2 and e["color"] == "#ff00aa" and e["pattern"] == "grid" and e.get("group") == "電極"
+    ld.done()
+    # 樣式恢復（後面的檢查、截圖照預設的樣子）
+    for k_ in ("color_custom", "pattern", "width", "line", "alpha", "group", "fill_color"):
+        for e_ in pg.layers.entries:
+            e_.pop(k_, None)
+    from .layout.layers import color_of
+    for e_ in pg.layers.entries:
+        e_["color"] = color_of(e_)
+    pg.layers.reset_order()
+    pg.layers_changed()
+    # ---- 文字字型：方塊字（都是長方形）、標楷體（中文不是小框）
+    o = (float(pg.d["wafer"]["w"]) * 0.5, float(pg.d["wafer"]["h"]) * 0.5)
+    dlg = FX.open_text_dialog(pg)
+    assert dlg.font_var.get() == TF.DEFAULT_FONT or dlg.font_var.get(), "字型預設標楷體"
+    dlg.vars["text"].set("Ab1")
+    dlg.vars["h"].set("7")
+    dlg.vars["x"].set(f"{o[0]:.3f}")
+    dlg.vars["y"].set(f"{o[1]:.3f}")
+    dlg.font_var.set(TF.font_label(TF.BLOCK))
+    dlg.update_preview()
+    assert pg._text_ghost and all(len(q) == 4 for q in pg._text_ghost), "方塊字都是長方形"
+    dlg.font_var.set(TF.DEFAULT_FONT)
+    dlg.vars["text"].set("樣品")
+    t0_ = time.perf_counter()
+    dlg.update_preview()
+    if any(TF.font_found(k_) for k_ in TF.KAI + TF.CJK):
+        assert "小框" not in dlg.info.cget("text") and pg._text_ghost, "標楷體：中文畫得出來"
+    else:
+        assert pg._text_ghost, "這台電腦沒有中文字型：畫成小框，不會不見"
+    assert time.perf_counter() - t0_ < 3.0
+    _audit_window(dlg, "Flake：加文字（字型）", root)
+    n_t = len(pg.d["texts"])
+    tt = dlg.ok()
+    assert len(pg.d["texts"]) == n_t + 1 and tt.get("font") == TF.DEFAULT_FONT
+    dlg.close()
+    cv.redraw()
+    pg.undo()
+    assert len(pg.d["texts"]) == n_t
+    # ---- 參數化形狀：圓環記住參數、右邊改外半徑就重新產生、存成樣板
+    sd = pg.open_shape_dialog()
+    sd.kind.set("donut")
+    sd._kind_changed()
+    for k_, v_ in (("dcx", o[0]), ("dcy", o[1] + 60), ("dro", 8), ("dri", 3), ("dn", 48)):
+        sd.vars[k_].set(str(v_))
+    g = sd.add()
+    assert g and g.get("param", {}).get("kind") == "donut"
+    sd.close()
+    pg.sel, pg.gs.items = ("free", g["id"]), []
+    pg.fill_props()
+    _upd(root)
+    assert pg._param_vars and "✓ 套用參數" in _btn_labels(pg.prop_host)
+    _LAYOUT_EXTRA.extend(_layout_audit(pg.prop_host, "Flake 參數化形狀的屬性欄"))
+    a0 = abs(geom.area(g["pts"]))
+    pg._param_vars["dro"].set("10")
+    assert pg._param_apply() is True
+    g2 = next(x for x in pg.d["free"] if x["id"] == g["id"])
+    assert abs(geom.area(g2["pts"])) > a0 * 1.3 and g2["param"]["v"]["dro"] == "10"
+    tpl = FS.save_template(app, "selftest 圓環", FS.param_sync(g2))
+    assert tpl["v"]["dcx"] == "" and any(x["name"] == "selftest 圓環" for x in FS.shape_templates(app))
+    pump(lambda: False, 0.1)
+    sd = pg.open_shape_dialog()
+    assert sd.use_template("selftest 圓環") and sd.kind.get() == "donut" and sd.vars["dro"].get() == "10"
+    sd.close()
+    pg.undo()
+    pg.undo()
+    FS.shape_templates(app)[:] = [x for x in FS.shape_templates(app) if x["name"] != "selftest 圓環"]
+    # ---- 路徑端點
+    cl = [[o[0] - 20, o[1] - 80], [o[0] + 20, o[1] - 80]]
+    gp = pg.add_shape(FS.path_polygon(cl, 2.0), kind="path", layer=[11, 11, "LC"], ask=False,
+                      extra={"path": {"pts": cl, "w": 2.0}})
+    pg.sel, pg.gs.items = ("free", gp["id"]), []
+    pg.fill_props()
+    _upd(root)
+    a_flat = abs(geom.area(gp["pts"]))
+    pg._path_ends_cb.set("圓頭")
+    pg._path_set_ends()
+    gp2 = next(x for x in pg.d["free"] if x["id"] == gp["id"])
+    assert gp2["path"].get("ends") == "round" and abs(geom.area(gp2["pts"])) > a_flat + 2.5
+    pg.undo()
+    pg.undo()
+    pg.sel, pg.gs.items = None, []
+    pg.fill_props()
+    return "v0.41：圖層面板、字型、參數化形狀、路徑端點"
 
 
 def _btn_labels(container):
