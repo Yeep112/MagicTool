@@ -198,9 +198,9 @@ class AfmPage:
         self.tree.bind("<<TreeviewSelect>>", lambda e: self._on_pick())
         self.info_lab = fit_label(tk.Label(self.left, text="", bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w",
                                            justify="left"), 16)
-        self.info_lab.pack(fill="x", pady=(6, 0))
         gb = WrapRow(self.left, bg=T.CARD, padx=4)
-        gb.pack(fill="x", pady=(6, 0))
+        gb.pack(side="bottom", fill="x", pady=(6, 0), before=lf)      # 視窗矮時縮檔案清單（可以捲），按鈕不會被切掉
+        self.info_lab.pack(side="bottom", fill="x", pady=(6, 0), before=lf)
         gb.add(ttk.Button(gb, text="在 Gwyddion 開啟", style=f"{KEY}.Ghost.TButton", command=self.open_gwyddion))
         gb.add(ttk.Button(gb, text="（處理後的）", style=f"{KEY}.Small.TButton", command=lambda: self.open_gwyddion(True)))
 
