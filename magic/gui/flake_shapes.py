@@ -605,7 +605,8 @@ def param_points(k, v, vars=None):
         cx, cy, r, n, ang = (f(x) for x in ("pcx", "pcy", "pr", "pn", "pa"))
         if None in (cx, cy, r) or r <= 0 or n is None or not 3 <= int(n) <= 512:
             return None
-        return ellipse_pts(cx, cy, r, r, int(n), (ang or 0.0) + 90.0)
+        t = np.linspace(0, 2 * math.pi, int(n), endpoint=False) + math.radians((ang or 0.0) + 90.0)
+        return np.c_[cx + r * np.cos(t), cy + r * np.sin(t)]
     if k == "star":
         cx, cy, ro, ri, n, ang = (f(x) for x in ("scx", "scy", "sro", "sri", "sn", "sa"))
         if None in (cx, cy, ro, ri) or ro <= 0 or ri <= 0 or ri >= ro or n is None or not 3 <= int(n) <= 100:
