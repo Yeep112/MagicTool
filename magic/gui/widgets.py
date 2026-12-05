@@ -578,7 +578,7 @@ def fit_label(label, pad=2):
                     except tk.TclError:
                         pass
                 try:
-                    label.after(1100, retry)
+                    label.after(450, retry)               # v0.40：快一點重排（字變大後比較常碰到）
                 except tk.TclError:
                     label._fit_retry = False
             return

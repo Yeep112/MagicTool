@@ -1800,8 +1800,19 @@ def _axes_inside(canvas, where):
             tol = 3
             if bb.x0 < -tol or bb.y0 < -tol or bb.x1 > W + tol or bb.y1 > H + tol:
                 name = ax.get_label() or ax.get_title(loc="left") or ax.get_ylabel() or f"第 {i + 1} 個子圖"
+                chain, p_ = [], w                            # v0.40：附上外面幾層的高度（找是誰把圖擠矮的）
+                for _ in range(6):
+                    p_ = p_.master
+                    if p_ is None:
+                        break
+                    try:
+                        kids = [f"{c.winfo_class()}:{c.winfo_height()}" for c in p_.winfo_children()
+                                if c.winfo_ismapped()][:6]
+                        chain.append(f"{p_.winfo_class()}{p_.winfo_height()}[{' '.join(kids)}]")
+                    except Exception:                       # noqa: BLE001
+                        break
                 out.append(f"{where}：「{str(name)[:20]}」跑出圖外（{bb.x0:.0f},{bb.y0:.0f}–{bb.x1:.0f},{bb.y1:.0f}，"
-                           f"圖 {W:.0f}×{H:.0f}）")
+                           f"圖 {W:.0f}×{H:.0f}）〔{' < '.join(chain)}〕")
     except Exception:
         pass
     if out:
