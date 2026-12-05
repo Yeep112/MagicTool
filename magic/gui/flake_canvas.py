@@ -30,6 +30,8 @@ class LayoutCanvas(tk.Frame):
         self.ox = 0.0
         self.oy = 0.0
         self.bg = bg
+        self._cmap = {}
+        self._dark = self.is_dark()
         self.photos = []             # [{img (PIL), aff (Affine pixel→µm), visible, alpha}]
         self.layers_fn = None        # fn(canvas) → 畫設計圖
         self.overlay_fn = None       # fn(canvas) → 畫把手、選取框
@@ -348,15 +350,52 @@ class LayoutCanvas(tk.Frame):
         px = L * self.s
         x1, y = w - 18, h - 18
         x0 = x1 - px
-        self.cv.create_rectangle(x0 - 6, y - 18, x1 + 6, y + 6, fill="#ffffff", outline="", stipple="")
-        self.cv.create_line(x0, y, x1, y, fill="#111827", width=3)
+        bgc, ink = ("#1f232b", "#e5e7eb") if self._dark else ("#ffffff", "#111827")
+        self.cv.create_rectangle(x0 - 6, y - 18, x1 + 6, y + 6, fill=bgc, outline="", stipple="")
+        self.cv.create_line(x0, y, x1, y, fill=ink, width=3)
         txt = f"{L:g} µm" if L >= 1 else f"{L * 1000:g} nm"
-        self.cv.create_text((x0 + x1) / 2, y - 9, text=txt, fill="#111827", font=T.font_exact(8, "bold"))
+        self.cv.create_text((x0 + x1) / 2, y - 9, text=txt, fill=ink, font=T.font_exact(8, "bold"))
+
+    # ------------------------------------------------------------------ v0.40：深色底（外觀 C，像 KLayout 的黑底）
+    def is_dark(self):
+        try:
+            from .colors import to_rgb
+            r, g, b = to_rgb(self.bg)
+            return (0.299 * r + 0.587 * g + 0.114 * b) < 90
+        except (ValueError, TypeError):
+            return False
+
+    def _ink(self, c):
+        """線、字：深色底時太暗的顏色調亮（不然看不到）。"""
+        if not c or not self._dark or not str(c).startswith("#"):
+            return c
+        m = self._cmap.get(("i", c))
+        if m is None:
+            from .colors import mix, to_rgb
+            r, g, b = to_rgb(c)
+            lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255
+            m = mix(c, "#ffffff", 0.55) if lum < 0.42 else c
+            self._cmap[("i", c)] = m
+        return m
+
+    def _paper(self, c):
+        """填色：深色底時太亮的淡色改成暗一點的同色系（不然一片白）。"""
+        if not c or not self._dark or not str(c).startswith("#"):
+            return c
+        m = self._cmap.get(("p", c))
+        if m is None:
+            from .colors import mix, to_rgb
+            r, g, b = to_rgb(c)
+            lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255
+            m = mix(c, self.bg, 0.7) if lum > 0.62 else c
+            self._cmap[("p", c)] = m
+        return m
 
     # ------------------------------------------------------------------ 畫圖小工具（給頁面用）
     def poly(self, pts, fill="", outline="#333", width=1, tags=(), dash=None, closed=True):
         if pts is None or len(pts) < 2:
             return None
+        fill, outline = self._paper(fill), self._ink(outline)
         sp = self.pts2s(pts)
         flat = sp.ravel().tolist()
         if closed and len(pts) >= 3:
@@ -369,16 +408,19 @@ class LayoutCanvas(tk.Frame):
         return not (box[2] < x0 - pad or box[0] > x1 + pad or box[3] < y0 - pad or box[1] > y1 + pad)
 
     def handle(self, x, y, r=5, fill="#ffffff", outline="#111827", shape="square", tags=()):
+        outline = self._ink(outline)
         u, v = self.w2s(x, y)
         if shape == "circle":
             return self.cv.create_oval(u - r, v - r, u + r, v + r, fill=fill, outline=outline, width=1.5, tags=tags)
         return self.cv.create_rectangle(u - r, v - r, u + r, v + r, fill=fill, outline=outline, width=1.5, tags=tags)
 
     def text(self, x, y, s, color="#111827", size=8, anchor="center", tags=()):
+        color = self._ink(color)
         u, v = self.w2s(x, y)
         return self.cv.create_text(u, v, text=s, fill=color, font=T.font_exact(size, "bold"), anchor=anchor, tags=tags)
 
     def cross(self, x, y, r=8, color="#dc2626", label=None):
+        color = self._ink(color)
         u, v = self.w2s(x, y)
         self.cv.create_line(u - r, v, u + r, v, fill=color, width=2)
         self.cv.create_line(u, v - r, u, v + r, fill=color, width=2)

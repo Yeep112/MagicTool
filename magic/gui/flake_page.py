@@ -3754,6 +3754,10 @@ class FlakePage:
             self._fill_layer_tree() if hasattr(self, "layer_tree") else None
             return
         k, oid = self.sel
+        if k != "free":                                    # v0.40：單選的東西放在有標題的卡片裡（自己畫的形狀分成三張）
+            from .widgets import prop_card
+            host = prop_card(host, {"array": "contact 陣列", "flake": "flake", "lead": "引線", "text": "文字",
+                                    "inst": "區塊"}.get(k, "選的東西"), pad=6)
         if k == "array" and self.array(oid):
             self._props_array(host, self.array(oid))
         elif k == "flake" and self.flake(oid):
@@ -4216,8 +4220,9 @@ class FlakePage:
             return
         rect = g.get("kind") == "rect" or (g.get("kind") is None and FS.is_rect(g["pts"]))
         is_path = bool(g.get("path"))
-        tk.Label(host, text=("路徑" if is_path else "矩形" if rect else "多邊形") + "（自己畫的）", bg=T.CARD, fg=self.a["text"],
-                 font=T.font(10, "bold"), anchor="w").pack(fill="x")
+        from .widgets import prop_card                     # v0.40：分成三張小卡片：這個形狀 / 座標 / 編輯
+        outer = host
+        host = prop_card(outer, ("路徑" if is_path else "矩形" if rect else "多邊形") + "（自己畫的）", pad=6)
         # v0.37：可以放在任何一層（電極層先列）
         ch = FS.layer_choices(self, electrode_first=True)
         names = [c[0] for c in ch]
@@ -4243,6 +4248,8 @@ class FlakePage:
         fit_label(tk.Label(host, text=f"{len(g['pts'])} 點　範圍 {b[2] - b[0]:,.3f} × {b[3] - b[1]:,.3f} µm　"
                                       f"面積 {abs(geom.area(g['pts'])):,.3f} µm²", bg=T.CARD, fg=T.MUTED,
                            font=T.mono(8), anchor="w", justify="left"), 8).pack(fill="x", pady=(2, 0))
+
+        host = prop_card(outer, "座標", pad=6)
 
         def cur_pts():
             o = next((x for x in self.d["free"] if x["id"] == gid), None)
@@ -4294,8 +4301,9 @@ class FlakePage:
             if rect and len(g["pts"]) == 4:
                 self._rect_ed = FS.rect_editor(self, host, cur_pts, lambda new: set_pts(new, True))
             self._vx_ed = FS.vertex_editor(self, host, cur_pts, set_pts, kind="free", oid=gid)
+        host = prop_card(outer, "編輯", pad=6)
         rb = WrapRow(host, bg=T.CARD, padx=4)
-        rb.pack(fill="x", pady=(6, 0))
+        rb.pack(fill="x")
         rb.add(ttk.Button(rb, text="刪除", style=f"{KEY}.Danger.TButton", command=self.delete_selected))
         rb.add(ttk.Button(rb, text="⟲ 旋轉…", style=f"{KEY}.Small.TButton", command=lambda: self.gs.start_rotate()))
         rb.add(ttk.Button(rb, text="⊞ 複製成陣列…", style=f"{KEY}.Small.TButton", command=lambda: self.gs.start_array()))
@@ -4304,8 +4312,8 @@ class FlakePage:
             rb.add(ttk.Button(rb, text="✓ 存回區塊", style=f"{KEY}.Accent.TButton", command=lambda: FX.save_back(self)))
         else:
             rb.add(ttk.Button(rb, text="▣ 存成區塊", style=f"{KEY}.Small.TButton", command=lambda: FX.make_cell(self)))
-        self._hint(host, "每個點的 x, y 都可以打數字（Enter 套用）；在畫布上也可以拖白色方塊。"
-                         "Shift 加選同一層的其他形狀 → 合併 / 相減 / 取交集。")
+        self._hint(outer, "每個點的 x, y 都可以打數字（Enter 套用）；在畫布上也可以拖白色方塊。"
+                          "Shift 加選同一層的其他形狀 → 合併 / 相減 / 取交集。")
 
     # ================================================================== 全部更新
     def _map_provider(self):

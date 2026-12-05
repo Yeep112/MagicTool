@@ -1179,12 +1179,26 @@ class EmptyHint:
     def __init__(self, tree, text, btn_text=None, command=None, style="Neutral.Link.TButton"):
         self.tree = tree
         self.box = tk.Frame(tree, bg=T.CARD)
-        tk.Label(self.box, text=text, bg=T.CARD, fg=T.MUTED, font=T.font(9), justify="center").pack()
+        self.lab = tk.Label(self.box, text=text, bg=T.CARD, fg=T.MUTED, font=T.font(9), justify="center")
+        self.lab.pack()
         self.btn = None
         if btn_text and command:
             self.btn = ttk.Button(self.box, text=btn_text, style=style, command=command)
             self.btn.pack(pady=(2, 0))
         tree.bind("<Map>", lambda e: self.refresh(), add="+")
+
+    def set_text(self, text, button=True):
+        """換引導的字（例如「還沒有選資料夾」→「沒有符合的」）；button=False 不顯示按鈕。"""
+        try:
+            if str(self.lab.cget("text")) != text:
+                self.lab.configure(text=text)
+            if self.btn is not None:
+                if button and not self.btn.winfo_manager():
+                    self.btn.pack(pady=(2, 0))
+                elif not button and self.btn.winfo_manager():
+                    self.btn.pack_forget()
+        except tk.TclError:
+            pass
 
     def refresh(self):
         try:

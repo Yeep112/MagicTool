@@ -59,7 +59,7 @@ THEMES = {
               HEADER_2="#16191f", HEADER_TEXT="#f3f4f6", HEADER_MUTED="#9ca3af", HEADER_SUB="#6b7280",
               HEADER_HOVER="#232831", HEADER_PRESS="#2d333d", TEXT="#e5e7eb", MUTED="#9ca3af", FAINT="#6b7280",
               HOVER="#20242c", STRIPE="#1c1f26", SUBTLE="#1c1f26", FIELD="#11141a", CHIP="#232831",
-              TEXT_BG="#11141a", CANVAS="#e6e8ec", TAB_STYLE="underline", DARK=True,
+              TEXT_BG="#11141a", CANVAS="#0c0e12", TAB_STYLE="underline", DARK=True,
               SUCCESS="#22c55e", WARNING="#f59e0b", ERROR="#f87171", WARN_BG="#3a2c12", WARN_FG="#fcd34d",
               NOTE_BG="#2e2614", BAD_BG="#3b1f22", TIP_BG="#f3f4f6", TIP_FG="#111827"),
 }

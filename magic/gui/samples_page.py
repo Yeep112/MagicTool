@@ -201,6 +201,9 @@ class SamplePage:
         for st, (zh, en, col) in K.STATES.items():
             self.tree.tag_configure(st, foreground=col if st != "abandoned" else T.FAINT)
         self.tree.tag_configure("nofolder", foreground=T.FAINT)
+        from .widgets import EmptyHint                     # v0.40
+        self._list_hint = EmptyHint(self.tree, "還沒有選樣品資料夾", "選資料夾", self.pick_root,
+                                    style=f"{KEY}.Link.TButton")
         sb = ttk.Scrollbar(lf, orient="vertical", command=self.tree.yview)
         self.tree.configure(yscrollcommand=sb.set)
         self.tree.pack(side="left", fill="both", expand=True)
@@ -417,6 +420,15 @@ class SamplePage:
         n_all = len(self.lib.samples) if self.lib else 0
         n_dir = sum(1 for s in self.lib.samples if s["has_folder"]) if self.lib else 0
         self.count.set(f"{len(items)} / {n_all} 個（{n_dir} 有資料夾）" if n_all else "0 個")
+        hint = getattr(self, "_list_hint", None)            # v0.40：空的時候給一句引導
+        if hint is not None:
+            if not self.lib:
+                hint.set_text("還沒有選樣品資料夾", True)
+            elif n_all:
+                hint.set_text("沒有符合的樣品\n（改一下上面的篩選）", False)
+            else:
+                hint.set_text("這個資料夾裡還沒有樣品", True)
+            hint.refresh()
         key = select or (self.sample["key"] if self.sample else None)
         if key and self.tree.exists(key):
             self.tree.selection_set(key)

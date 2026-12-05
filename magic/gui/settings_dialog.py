@@ -259,7 +259,7 @@ class SettingsDialog(tk.Toplevel):
         tv.trace_add("write", theme_swatch)
         theme_swatch()
         self.vars["_theme"] = tv
-        tk.Label(body, text="A 白色標頭、多留白；B 深藍標頭（預設）；C 深色（晚上看比較不刺眼，圖表、設計圖維持淺色）。"
+        tk.Label(body, text="A 白色標頭、多留白；B 深藍標頭（預設）；C 深色（晚上看比較不刺眼；Flake 設計圖黑底，像 KLayout；圖表維持淺色）。"
                             "重新開啟軟體後套用。",
                  bg=T.CARD, fg=T.MUTED, font=T.font(9), justify="left", anchor="w", wraplength=T.px(380)).grid(
             row=1, column=1, sticky="w")

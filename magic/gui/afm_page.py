@@ -188,6 +188,9 @@ class AfmPage:
         self.tree.heading("info", text="通道")
         self.tree.column("name", width=T.px(150), anchor="w", stretch=True)
         self.tree.column("info", width=T.px(90), anchor="w")
+        from .widgets import EmptyHint                     # v0.40：空的時候給一句引導
+        self._list_hint = EmptyHint(self.tree, "還沒有選資料夾", "選資料夾", self.pick_folder,
+                                    style=f"{KEY}.Link.TButton")
         sb = ttk.Scrollbar(lf, orient="vertical", command=self.tree.yview)
         self.tree.configure(yscrollcommand=sb.set)
         self.tree.pack(side="left", fill="both", expand=True)
@@ -843,6 +846,15 @@ class AfmPage:
             t.insert("", "end", iid=f["path"], values=(f["name"], f["channel"] + (" " + f["info"]["dir"][:1] if f["info"]["dir"] else "")))
             shown += 1
         self.count.configure(text=f"{shown} 個")
+        hint = getattr(self, "_list_hint", None)
+        if hint is not None:
+            if not getattr(self, "folder", None):
+                hint.set_text("還沒有選資料夾", True)
+            elif self.files:
+                hint.set_text("沒有高度圖\n（取消上面的「只看高度」）", False)
+            else:
+                hint.set_text("這個資料夾裡沒有 AFM 檔", True)
+            hint.refresh()
         sel = select or self.st.get("file")
         if sel and t.exists(sel):
             t.selection_set(sel)

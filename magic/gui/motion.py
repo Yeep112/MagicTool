@@ -181,12 +181,78 @@ class ButtonFade:
             pass
 
 
+# ---------------------------------------------------------------------------------------------- 表格列滑過
+class TreeHover:
+    """所有表格（ttk.Treeview）：滑鼠移到哪一列，那一列的底色淡淡地亮起來（分三格淡入），移開就拿掉。
+    用一個 tag（_hov）上色，不改到表格自己的 tag 和選取的顏色；選到的那一列不另外上色。"""
+
+    TAG = "_hov"
+
+    def __init__(self, root):
+        self.root = root
+        root.bind_class("Treeview", "<Motion>", self._move, add="+")
+        root.bind_class("Treeview", "<Leave>", self._leave, add="+")
+        root.bind_class("Treeview", "<ButtonPress-1>", self._leave, add="+")
+
+    def _set(self, tv, row):
+        old = getattr(tv, "_hov_row", None)
+        if old == row:
+            return
+        try:
+            if old and tv.exists(old):
+                tags = [t for t in tv.item(old, "tags") if t != self.TAG]
+                tv.item(old, tags=tags)
+            tv._hov_row = None
+            if row and tv.exists(row) and row not in tv.selection():
+                tags = list(tv.item(row, "tags"))
+                if self.TAG not in tags:
+                    tv.item(row, tags=[self.TAG] + tags)      # 放第一個：顏色優先
+                tv._hov_row = row
+                base = T.CARD
+                end = T.HOVER if T.HOVER != base else mix(base, T.TEXT, 0.06)
+                if not ENABLED:
+                    tv.tag_configure(self.TAG, background=end)
+                    return
+                _cancel(tv, "_hov_job")
+
+                def step(k, n=3):
+                    tv._hov_job = None
+                    try:
+                        tv.tag_configure(self.TAG, background=mix(base, end, k / n))
+                        if k < n:
+                            tv._hov_job = tv.after(STEP_MS, lambda: step(k + 1))
+                    except tk.TclError:
+                        pass
+                step(1)
+        except tk.TclError:
+            pass
+
+    def _move(self, e):
+        tv = e.widget
+        if isinstance(tv, str):
+            return
+        try:
+            row = tv.identify_row(e.y)
+        except tk.TclError:
+            return
+        self._set(tv, row or None)
+
+    def _leave(self, e):
+        tv = e.widget
+        if isinstance(tv, str):
+            return
+        _cancel(tv, "_hov_job")
+        self._set(tv, None)
+
+
 _FADER = None
+_HOVER = None
 
 
 def install(root):
-    global _FADER
+    global _FADER, _HOVER
     if _FADER is None or _FADER.root is not root:
+        _HOVER = TreeHover(root)
         _FADER = ButtonFade(root)
         root.bind("<Destroy>", lambda e: _SPIN.clear() if e.widget is root else None, add="+")   # 圖跟著視窗收掉
     return _FADER

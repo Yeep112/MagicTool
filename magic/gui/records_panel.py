@@ -114,6 +114,8 @@ class RecordsPanel(tk.Frame):
         tf.rowconfigure(0, weight=1)
         tf.columnconfigure(0, weight=1)
         self.tree.bind("<<TreeviewSelect>>", lambda e: self.page.on_selection())
+        from .widgets import EmptyHint                     # v0.40：空的時候給一句引導
+        self._list_hint = EmptyHint(self.tree, "還沒有蝕刻紀錄")
         self.tree.bind("<Control-a>", lambda e: (self.tree.selection_set(self.tree.get_children()), "break")[1])
         self.tree.bind("<Escape>", lambda e: self.tree.selection_remove(self.tree.selection()))
         self.tree.bind("<Double-1>", lambda e: self.edit_selected() if self.tree.identify_row(e.y) else None)
@@ -252,6 +254,10 @@ class RecordsPanel(tk.Frame):
             self.tree.insert("", "end", iid=str(int(r["#"])), values=vals)
         sel = [i for i in keep if self.tree.exists(i)]
         self.count.set(f"{len(df)} 筆" + (f"（共 {len(self.df)}）" if len(df) != len(self.df) else ""), fg=T.MUTED)
+        hint = getattr(self, "_list_hint", None)
+        if hint is not None:
+            hint.set_text("沒有符合的紀錄\n（改一下上面的篩選）" if len(self.df) else "還沒有蝕刻紀錄", False)
+            hint.refresh()
         if sel:
             self.tree.selection_set(sel)
         else:

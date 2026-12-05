@@ -8455,9 +8455,30 @@ def _gui_v0400(app, root, pump, pg):
         hint.refresh()
         _upd(top)
         assert hint.box.winfo_manager() == "place", "空的時候要有引導"
-        tv.insert("", "end", values=("x",))
+        hint.set_text("沒有符合的", button=False)
+        assert hint.lab.cget("text") == "沒有符合的" and not hint.btn.winfo_manager()
+        tv.insert("", "end", iid="r1", values=("x",))
         hint.refresh()
         assert not hint.box.winfo_manager(), "有東西就藏起來"
+        # 表格列滑過：那一列加上 _hov（淡入），移開拿掉
+        hov = motion._HOVER
+        assert hov is not None
+        hov._set(tv, "r1")
+        assert motion.TreeHover.TAG in tv.item("r1", "tags")
+        pump(lambda: False, 0.15)
+        hov._set(tv, None)
+        assert motion.TreeHover.TAG not in tv.item("r1", "tags")
+        # 深色底（外觀 C）：Flake 設計圖的暗色線、字調亮，淡色填色調暗
+        from .gui.flake_canvas import LayoutCanvas
+        from .gui.colors import to_rgb
+        lc = LayoutCanvas(top, bg="#0c0e12")
+        assert lc._dark and not LayoutCanvas(top, bg="#f8fafc")._dark
+
+        def lum(c):
+            r, g, b = to_rgb(c)
+            return 0.299 * r + 0.587 * g + 0.114 * b
+        assert lum(lc._ink("#111827")) > 110 and lum(lc._paper("#f6d3df")) < 120, (lc._ink("#111827"), lc._paper("#f6d3df"))
+        assert lc._ink("#f97316") == "#f97316", "本來就亮的顏色不用改"
     finally:
         top.destroy()
     assert getattr(pg, "_photo_hint", None) is not None and getattr(pg, "_flake_hint", None) is not None
@@ -8472,6 +8493,15 @@ def _gui_v0400(app, root, pump, pg):
     labs = [str(w.cget("text")).strip() for w in _tp.walk(pg.prop_host) if w.winfo_class() == "Label"]
     for t in ("摘要", "編輯", "對齊與圖層"):
         assert t in labs, (t, labs)
+    pg.sel, pg.gs.items = ("free", A["id"]), []                 # 單選一個形狀：分成「矩形 / 座標 / 編輯」三張
+    pg.fill_props()
+    _upd(root)
+    labs1 = [str(w.cget("text")).strip() for w in _tp.walk(pg.prop_host) if w.winfo_class() == "Label"]
+    assert "座標" in labs1 and "編輯" in labs1 and any(t.startswith("矩形") for t in labs1), labs1
+    _LAYOUT_EXTRA.extend(_layout_audit(pg.prop_host, "Flake 屬性欄（單選，v0.40 小卡片）"))
+    pg.sel, pg.gs.items = None, [("free", A["id"]), ("free", Bq["id"])]
+    pg.fill_props()
+    _upd(root)
     _LAYOUT_EXTRA.extend(_layout_audit(pg.prop_host, "Flake 屬性欄（v0.40 小卡片）"))
     real_popup = tk.Menu.tk_popup
     tk.Menu.tk_popup = lambda self_, *a, **k: None
