@@ -643,11 +643,13 @@ class FlakePage:
         ttk.Entry(f, textvariable=self.base_var).pack(fill="x")
         self._sec(f, "要輸出的")
         self.opt_vars = {}
-        for k, t, dv in (("csv", "flake 輪廓 CSV（Engauge 格式，給樣品頁）", True),
-                         ("per_layer", "每種金屬（10 / 11 / 12）分開的檔案", False),
-                         ("others", "包含外面的 flake（另一個圖層）", False)):
+        for k, t, tip, dv in (("csv", "flake 輪廓 CSV", "flake 輪廓存成 CSV（Engauge 格式），樣品頁的俯視圖會讀", True),
+                              ("per_layer", "每種金屬分開的檔案", "10 / 11 / 12 這些金屬層各存一份 DXF / GDS", False),
+                              ("others", "包含外面的 flake", "外面的 flake 也輸出（放在另一個圖層）", False)):
             v = tk.BooleanVar(value=bool(self.st.get("opt_" + k, dv)))
-            ttk.Checkbutton(f, text=t, variable=v, style=f"{KEY}.TCheckbutton").pack(anchor="w")
+            cb_ = ttk.Checkbutton(f, text=t, variable=v, style=f"{KEY}.TCheckbutton")   # 字短一點：窄的欄位不會被切掉
+            cb_._tip_text = tip
+            cb_.pack(anchor="w")
             self.opt_vars[k] = v
         self._hint(f, "一定會輸出：整張設計圖 DXF（R12，和 208a 一樣的圖層名稱）＋ GDS（1 nm）＋ 設計檔（之後可以再開來改）。")
         # v0.17：設計規則檢查（匯出前自動跑；有錯誤會先問）
