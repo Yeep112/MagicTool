@@ -430,7 +430,7 @@ class FlakePage:
             self.pt_rows.append((pxl, vx, vy))
             self.pt_btns.append((b_pt, b_um, ex, ey))
         self.snap_var = tk.BooleanVar(value=False)
-        ttk.Checkbutton(f, text="點選時吸附到最近的 marker 中心（金色）", variable=self.snap_var,
+        ttk.Checkbutton(f, text="吸附到最近的 marker 中心（金色）", variable=self.snap_var,
                         style=f"{KEY}.TCheckbutton").pack(anchor="w", pady=(4, 0))
         r3 = WrapRow(f, bg=T.CARD, padx=4)
         r3.pack(fill="x", pady=(6, 0))
@@ -4159,9 +4159,9 @@ class FlakePage:
         tk.Label(host, text="引線", bg=T.CARD, fg=self.a["text"], font=T.font(10, "bold"), anchor="w").pack(fill="x")
         pts = np.asarray(ld["pts"], float)
         L = geom.path_length(pts)
-        tk.Label(host, text=f"接到尖端 {ld.get('tip')}　長 {L:.1f} µm　轉折 {max(0, len(pts) - 2)} 個　"
-                            f"最大轉角 {max(geom.turn_angles(pts) or [0]):.0f}°", bg=T.CARD, fg=T.MUTED, font=T.font(8),
-                 anchor="w", justify="left").pack(fill="x")
+        fit_label(tk.Label(host, text=f"接到尖端 {ld.get('tip')}　長 {L:.1f} µm　轉折 {max(0, len(pts) - 2)} 個　"
+                                      f"最大轉角 {max(geom.turn_angles(pts) or [0]):.0f}°", bg=T.CARD, fg=T.MUTED,
+                           font=T.font(8), anchor="w", justify="left"), 8).pack(fill="x")
         r = tk.Frame(host, bg=T.CARD)
         r.pack(fill="x", pady=(4, 0))
         tk.Label(r, text="接到", bg=T.CARD, font=T.font(9), anchor="w").pack(side="left", padx=(0, 6))
@@ -4240,9 +4240,9 @@ class FlakePage:
             self.changed()
         cb.bind("<<ComboboxSelected>>", set_layer)
         b = geom.bbox(g["pts"])
-        tk.Label(host, text=f"{len(g['pts'])} 點　範圍 {b[2] - b[0]:,.3f} × {b[3] - b[1]:,.3f} µm　"
-                            f"面積 {abs(geom.area(g['pts'])):,.3f} µm²", bg=T.CARD, fg=T.MUTED, font=T.font(8),
-                 anchor="w").pack(fill="x", pady=(2, 0))
+        fit_label(tk.Label(host, text=f"{len(g['pts'])} 點　範圍 {b[2] - b[0]:,.3f} × {b[3] - b[1]:,.3f} µm　"
+                                      f"面積 {abs(geom.area(g['pts'])):,.3f} µm²", bg=T.CARD, fg=T.MUTED,
+                           font=T.mono(8), anchor="w", justify="left"), 8).pack(fill="x", pady=(2, 0))
 
         def cur_pts():
             o = next((x for x in self.d["free"] if x["id"] == gid), None)

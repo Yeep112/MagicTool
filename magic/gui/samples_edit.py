@@ -160,7 +160,7 @@ class StepEditor(DraftMixin, _Dialog):
         ttk.Entry(top, textvariable=self.d1, width=11).pack(side="left", padx=(6, 2))
         tk.Label(top, text="～", bg=T.CARD, fg=T.MUTED).pack(side="left")
         ttk.Entry(top, textvariable=self.d2, width=11).pack(side="left", padx=(2, 4))
-        tk.Label(top, text="（結束日可以空白）", bg=T.CARD, fg=T.FAINT, font=T.font(8)).pack(side="left")
+        tk.Label(top, text="（可空白）", bg=T.CARD, fg=T.FAINT, font=T.font(8)).pack(side="left")
         bf = tk.Frame(self, bg=T.CARD)
         bf.pack(side="bottom", fill="x", pady=(10, 0))
         self.sf = ScrollFrame(self)

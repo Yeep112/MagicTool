@@ -188,6 +188,7 @@ def install(root):
     global _FADER
     if _FADER is None or _FADER.root is not root:
         _FADER = ButtonFade(root)
+        root.bind("<Destroy>", lambda e: _SPIN.clear() if e.widget is root else None, add="+")   # 圖跟著視窗收掉
     return _FADER
 
 

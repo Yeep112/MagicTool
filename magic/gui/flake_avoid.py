@@ -200,7 +200,7 @@ class AvoidPanel:
         grades, count = self.grades()
         n = sum(count.values())
         if not n:
-            lab.configure(text="還沒有外面的 flake（按上面的「⌕ 全部照片一起找」）", fg=T.MUTED)
+            lab.configure(text="還沒有外面的 flake\n（按上面的「⌕ 全部照片一起找」）", fg=T.MUTED)
             self.del_btn.state(["disabled"])
             return
         tgt = self.page.target_flake()
