@@ -7024,6 +7024,19 @@ def _selftest_slow():
     time.sleep(1.6)
 
 
+def _threads_now():
+    """其他執行緒現在在做什麼（卡頓紀錄沒記到時看是誰佔著 CPU）。"""
+    import threading
+    names = {t.ident: t.name for t in threading.enumerate()}
+    out = []
+    for tid, fr in sys._current_frames().items():
+        if tid == threading.main_thread().ident:
+            continue
+        st = traceback.format_stack(fr)[-3:]
+        out.append(f"  執行緒 {names.get(tid, tid)}：" + " ← ".join(ln.strip().splitlines()[0][-90:] for ln in st[::-1]))
+    return "\n".join(out)
+
+
 def _gui_stall(app, root, pump):
     """v0.12 卡頓紀錄：主執行緒停住超過 1 秒 → 記下當時在做什麼（寫進 logs/stall.log）。"""
     sw = app.stallwatch
@@ -7036,7 +7049,8 @@ def _gui_stall(app, root, pump):
         f"停住 1.6 秒沒有記到（stopped={sw.stopped}、背景執行緒 {'在' if sw.thread.is_alive() else '停了'}、"
         f"上次打卡 {time.monotonic() - sw.last:.1f} 秒前、captured={sw.captured is not None}、"
         f"first={getattr(sw, 'first', None)}、job={sw._job}、背景看了 {getattr(sw, 'ticks', 0) - t0_} 次、"
-        f"最久 {getattr(sw, 'max_gap', 0):.1f} 秒、略過 {getattr(sw, 'skipped', 0) - sk0} 次：{getattr(sw, 'last_skip', '')!r}）")
+        f"最久 {getattr(sw, 'max_gap', 0):.1f} 秒、略過 {getattr(sw, 'skipped', 0) - sk0} 次：{getattr(sw, 'last_skip', '')!r}）\n"
+        + _threads_now())
     gap, page, stack = sw.entries[-1]
     assert gap >= 1.0 and "_selftest_slow" in stack, (gap, stack[-400:])
     assert pump(lambda: os.path.isfile(sw.log_path) and "_selftest_slow" in open(sw.log_path, encoding="utf-8").read(), 5), \
