@@ -1569,6 +1569,25 @@ def _missing_tips(container, name):
     return out
 
 
+def _clip_diag(w):
+    """被切掉的時候多寫一點線索（樣式、字型、父層要多高 / 拿到多高），雲端沒過時一看就知道是哪一層。"""
+    try:
+        bits = []
+        if w.winfo_class() == "TButton":
+            from tkinter import ttk as _ttk
+            st = str(w.cget("style") or "TButton")
+            bits.append(f"style {st}")
+            bits.append(f"padding {_ttk.Style(w).lookup(st, 'padding')}")
+            bits.append(f"font {_ttk.Style(w).lookup(st, 'font')}")
+        m, k = w.master, 0
+        while m is not None and k < 4:
+            bits.append(f"{m.winfo_class()} {m.winfo_height()}/{m.winfo_reqheight()}")
+            m, k = m.master, k + 1
+        return "　〔" + "；".join(bits) + "〕"
+    except Exception:
+        return ""
+
+
 def _wait_fit_fuse(win, root, limit=1.5):
     """fit_label 的保險絲（一秒內重排太多次先不排、過 0.45 秒再排）還沒重排完的話，等到排完（最多 limit 秒）。"""
     from .gui import tips as _tp
@@ -1746,7 +1765,7 @@ def _layout_audit(widget, where=""):
                     if ww > 1 and ww + 3 < rw:
                         out.append(f"{where}：「{t}」被切掉（寬 {ww} < 需要 {rw}）")
                     elif wh > 1 and wh + 3 < rh and not scroll:
-                        out.append(f"{where}：「{t}」被切掉（高 {wh} < 需要 {rh}）")
+                        out.append(f"{where}：「{t}」被切掉（高 {wh} < 需要 {rh}）" + _clip_diag(w))
                     elif not scroll and (w.winfo_rootx() + ww > tx + tw + 3 or w.winfo_rooty() + wh > ty + th + 3):
                         out.append(f"{where}：「{t}」超出視窗")
                     if len(out) > n0:
