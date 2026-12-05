@@ -252,23 +252,72 @@ class SizeDialog(_EditDialog):
         i = self.layer_cb.current()
         return None if i <= 0 else self.choices[i - 1][1]
 
-    def compute(self):
+    def _inputs(self):
+        """主執行緒：讀欄位、拿到要偏移的多邊形（複製一份，背景算的時候設計改了也沒關係）。→ (key, 輸入) 或 None。"""
         d = _num(self.vars["d"].get())
         if d is None or abs(d) < 1e-6 or abs(d) > 1000:
             return None
         pg = self.pg
         cache = {}
-        res = []                                  # [(item, [新的多邊形], 圖層)]
+        src = []
         for it in self.items:
             ps = item_polys(pg, it, cache)
-            if not ps:
-                continue
-            out = O.offset(ps, d, self.join.get())
-            res.append((it, out, item_layer(pg, it) or pg._electrode_layer()))
-        return d, res
+            if ps:
+                src.append((it, [np.array(p, float) for p in ps], item_layer(pg, it) or pg._electrode_layer()))
+        join = self.join.get()
+        key = (d, join, tuple(self.items), getattr(pg, "_rev", 0), id(pg.d))
+        return key, (d, join, src)
+
+    @staticmethod
+    def _calc(inp):
+        """背景也可以跑：每個東西往外 / 往內偏移。→ (d, [(item, [新的多邊形], 圖層)])"""
+        d, join, src = inp
+        return d, [(it, O.offset(ps, d, join), ly) for it, ps, ly in src]
+
+    def compute(self):
+        """v0.45：預覽算好的（同樣的距離、轉角、選取、設計沒改）直接用；沒有才現在算。"""
+        r = self._inputs()
+        if r is None:
+            return None
+        key, inp = r
+        got = getattr(self, "_res", None)
+        if got is not None and got[0] == key:
+            return got[1]
+        out = self._calc(inp)
+        self._res = (key, out)
+        return out
 
     def update_preview(self):
-        r = self.compute()
+        """v0.45：預覽在背景算（形狀多的時候打字、改轉角不會卡），算好才畫紫色虛線。"""
+        r = self._inputs()
+        if r is None:
+            self._show(None)
+            return None
+        key, inp = r
+        got = getattr(self, "_res", None)
+        if got is not None and got[0] == key:
+            return self._show(got[1])
+        self._want = key
+        self.info.configure(text="計算中…", fg=T.MUTED)
+        app = self.pg.app
+
+        def work():
+            out = self._calc(inp)
+            app.post(("call", lambda: self._got(key, out)))
+        app.submit(work)
+        return None
+
+    def _got(self, key, out):
+        try:
+            if not self.winfo_exists():
+                return
+        except tk.TclError:
+            return
+        self._res = (key, out)
+        if getattr(self, "_want", None) == key:
+            self._show(out)
+
+    def _show(self, r):
         if r is None:
             self.set_ghost(None)
             self.info.configure(text="打一個距離（例如 0.5 = 往外 0.5 µm、-0.2 = 往內 0.2 µm）", fg=T.WARNING)

@@ -39,6 +39,14 @@ class Ribbon(tk.Frame):
         self.pages = {}
         self.body = tk.Frame(self, bg=T.SUBTLE)
         self.body.pack(fill="x", pady=(3, 0))
+        # v0.44：工具列高度固定 = 最高那一頁的高度（目前寬度下）。以前每一頁高度不一樣，切分頁時畫布跟著變大小、
+        # 整個重畫（Windows 最慢 260 ms）。用 grid：頁面和一條看不到的「撐高度」放在同一列。
+        self.body.grid_columnconfigure(0, weight=1)
+        self._prop = tk.Frame(self.body, bg=T.SUBTLE, width=1, height=1)
+        self._prop.grid(row=0, column=1, sticky="ns")
+        self._prop_h = 1
+        self._body_w = 0
+        self.body.bind("<Configure>", self._on_body_conf, add="+")
         for key, title, tip in TABS:
             cell = tk.Frame(self.strip, bg=T.SUBTLE, cursor="hand2")
             lab = tk.Label(cell, text=title, bg=T.SUBTLE, fg=T.MUTED, font=T.font(10, "bold"), padx=8, pady=1,
@@ -87,11 +95,37 @@ class Ribbon(tk.Frame):
             lab.configure(fg=self.accent if on else T.MUTED)
             bar.configure(bg=self.accent if on else T.SUBTLE)
         if old is not None:
-            self.pages[old].pack_forget()
-        self.pages[key].pack(fill="x")
+            self.pages[old].grid_remove()
+        self.pages[key].grid(row=0, column=0, sticky="new")
         if notify and self.on_change:
             self.on_change(key)
         return True
+
+    def _on_body_conf(self, e):
+        if abs(e.width - self._body_w) > 1:
+            self._body_w = e.width
+            self.after_idle(self.fit_height)
+
+    def fit_height(self):
+        """每一頁在目前寬度要多高（沒顯示的頁面也先排好），撐高度那條 = 最高的那一頁。→ 高度。"""
+        w = self._body_w - T.px(2)
+        if w <= 1:
+            return self._prop_h
+        hs = []
+        for key, pg in self.pages.items():
+            try:
+                if key != self.active and abs(pg._width - w) > 1:     # 沒顯示的：用一樣的寬度先分好行
+                    pg._width = w
+                    pg._slack = 0
+                    pg._relayout()
+                hs.append(max(int((getattr(pg, "_req", None) or (0, 0))[1]), pg.winfo_reqheight()))
+            except tk.TclError:
+                pass
+        h = max(hs or [1])
+        if h != self._prop_h:
+            self._prop_h = h
+            self._prop.configure(height=h)
+        return h
 
     def show_for_mode(self, mode):
         k = MODE_TAB.get(mode)

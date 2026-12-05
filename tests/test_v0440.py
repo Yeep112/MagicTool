@@ -129,3 +129,15 @@ def test_stack_text_keeps_innermost_frames():
         return SW.stack_text(sys._getframe(), depth=3)
     txt = inner()
     assert "in inner" in txt and txt.count("File ") == 3
+
+
+def test_release_v0450():
+    import json
+    import os
+    root = os.path.dirname(os.path.dirname(__file__))
+    with open(os.path.join(root, "release.json"), encoding="utf-8") as f:
+        r = json.load(f)
+    ent = r if r["version"] == "0.45.0" else next(h for h in r["history"] if h["version"] == "0.45.0")
+    assert len(ent["notes"]) >= 4
+    from magic.gui import guide
+    assert "0.45.0" in guide.NEW

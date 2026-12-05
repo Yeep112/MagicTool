@@ -1311,6 +1311,51 @@ class FlakePage:
             return m.get("id") in ds["xy"]
         return False
 
+    TPL_IMAGE_MIN = 250
+
+    def _draw_tpl_batch(self, cv, batch, photos_on, hid):
+        """v0.45：範本形狀很多（上千個 marker / pad）時合成一張圖畫（Tk 一個一個畫幾千個很慢）；
+        視角、範本、圖層樣式都沒變（拖形狀、選東西）就直接用上一次那張。少的時候照舊一個一個畫。"""
+        if len(batch) < self.TPL_IMAGE_MIN:
+            for pts, sty in batch:
+                cv.poly(pts, fill="" if photos_on else sty[0], outline=sty[1], width=sty[2])
+            return False
+        w, h = cv.size()
+        key = (round(cv.s, 12), round(cv.ox, 3), round(cv.oy, 3), w, h, getattr(self, "_rev", 0), id(self.tpl),
+               id(self.d), tuple(sorted(hid)), photos_on, len(batch), getattr(cv, "_dark", False),
+               tuple(sorted({sty for _, sty in batch}, key=repr)))
+        got = getattr(self, "_tpl_img", None)
+        if got is None or got[0] != key:
+            from PIL import Image, ImageDraw, ImageTk
+            img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+            dr = ImageDraw.Draw(img)
+            rgb = {}
+
+            def col(c):
+                if not c:
+                    return None
+                v = rgb.get(c)
+                if v is None:
+                    v = rgb[c] = FST._rgb(c) + (255,)
+                return v
+            for pts, sty in batch:
+                a = np.asarray(pts, float)
+                if len(a) < 2:
+                    continue
+                xy = np.column_stack((a[:, 0] * cv.s + cv.ox, cv.oy - a[:, 1] * cv.s)).ravel().tolist()
+                fc = None if photos_on else col(cv._paper(sty[0]))       # 深色模式：和 cv.poly 一樣換色
+                oc = col(cv._ink(sty[1]))
+                if len(a) >= 3:
+                    dr.polygon(xy, fill=fc, outline=oc)
+                    if sty[2] and int(sty[2]) > 1 and oc:
+                        dr.line(xy + xy[:2], fill=oc, width=int(sty[2]))
+                else:
+                    dr.line(xy, fill=oc, width=max(1, int(sty[2] or 1)))
+            got = self._tpl_img = (key, ImageTk.PhotoImage(img))
+        cv._tk_imgs.append(got[1])
+        cv.cv.create_image(0, 0, image=got[1], anchor="nw", tags=("tplimg",))
+        return True
+
     def draw_dynamic(self, cv):
         """拖曳中會動的形狀（每一格重畫；填色用淡色，不用半透明的圖）。"""
         ds = self._dragset
@@ -2281,8 +2326,18 @@ class FlakePage:
         self.app.state["flake_layers"] = self.layers.to_list()
         self.app.save_state_soon()
 
-    def _fill_layer_tree(self):
+    def _fill_layer_tree(self, force=False):
         from . import flake_layer_panel as FLP
+        # v0.44：選一個形狀時每次都把整個設計數一次、圖層表整個重填（Windows 選一下要 46 ms）→ 沒變就不重填
+        try:
+            key = (getattr(self, "_rev", 0), id(self.d), id(self.layers), repr(self.layers.entries),
+                   tuple(sorted(self.hidden_layers())), tuple(self.new_layer() or ()), T.DARK,
+                   len(self.layer_tree.get_children()), id(self.tpl), len(self.tips or ()))
+        except Exception:                                  # noqa: BLE001
+            key = None
+        if not force and key is not None and key == getattr(self, "_lt_key", None):
+            return
+        self._lt_key = key
         counts = {}
         for s in self._all_shapes():
             k = (s.layer, s.datatype)
@@ -4072,6 +4127,7 @@ class FlakePage:
         pil_groups = {}                                    # 有設花紋的 flake 層：和電極一樣用 PIL 疊半透明
         if self.show["template"]:
             tst = {}                                       # v0.41：範本的圖層有自己設顏色 / 線型就照設定畫
+            tbatch = []                                    # v0.45：實線的範本形狀先收起來（很多的時候合成一張圖畫）
             for s, b in self.placed():
                 if not cv.visible(b, pad):
                     continue
@@ -4099,7 +4155,11 @@ class FlakePage:
                     else:
                         sty = ("#f6d3df", "#d6819f", 1, None)
                     tst[k] = sty
-                cv.poly(s.pts, fill="" if photos_on else sty[0], outline=sty[1], width=sty[2], dash=sty[3])
+                if sty[3]:                                 # 虛線：Tk 畫
+                    cv.poly(s.pts, fill="" if photos_on else sty[0], outline=sty[1], width=sty[2], dash=sty[3])
+                else:
+                    tbatch.append((s.pts, sty))
+            self._draw_tpl_batch(cv, tbatch, photos_on, hid)
             if self.step == 3 and self.tips:
                 for t in self.tips:
                     cv.handle(t["mid"][0], t["mid"][1], r=3, fill="#be185d", outline="#be185d", shape="circle")

@@ -7293,6 +7293,7 @@ def _gui_flake(app, root, pump):
     _gui_v0420(app, root, pump, pg)
     _gui_v0430(app, root, pump, pg, tmp)
     _gui_v0440(app, root, pump, pg)
+    _gui_v0450(app, root, pump, pg)
     # 每一步的面板、右邊的屬性欄都不能被切掉（小視窗）
     from .gui.app import min_window
     geo = root.geometry()
@@ -7462,6 +7463,75 @@ def _gui_v0440(app, root, pump, pg):
     pump(lambda: False, 0.2)
     assert int(pg.layer_tree.cget("height")) == 6, "視窗變回來，清單也要變回來"
     return "v0.44：拖曳只重畫會動的、設計規則清單、右欄太矮時清單變短"
+
+
+def _gui_v0450(app, root, pump, pg):
+    """v0.45：工具列固定高度（切分頁畫布不變大小）、選形狀不重填圖層表、長大 / 縮小背景算預覽、
+    大範本合成一張圖。"""
+    import numpy as np
+    from .gui import flake_layer_panel as FLP
+    from .layout import geom
+    cv = pg.canvas
+    rb = pg.ribbon
+    pg.cancel_mode()
+    pg.show_step(3)
+    _upd(root)
+    pump(lambda: False, 0.2)
+    # 切分頁：畫布大小不變（不會整個重畫）
+    sizes = set()
+    for key in list(rb.pages) * 2:
+        rb.select(key)
+        _upd(root)
+        sizes.add(cv.size())
+    assert len(sizes) == 1, f"切工具列分頁時畫布大小變了：{sizes}"
+    rb.select("view")
+    _upd(root)
+    # 選形狀：圖層表沒變就不重填
+    n_fill = [0]
+    real_fill = FLP.fill
+
+    def counting(*a, **k):
+        n_fill[0] += 1
+        return real_fill(*a, **k)
+    FLP.fill = counting
+    try:
+        frees = [g["id"] for g in pg.d["free"]][:3]
+        for i in frees:
+            pg.sel = ("free", i)
+            pg.fill_props()
+        assert n_fill[0] <= 1, f"選了 {len(frees)} 個形狀，圖層表重填了 {n_fill[0]} 次"
+        pg.changed()
+        pg.fill_props()
+        assert n_fill[0] >= 1 or not frees
+        pg.toggle_layer("11/11")
+        k0 = n_fill[0]
+        pg.toggle_layer("11/11")
+        assert n_fill[0] > k0, "藏 / 顯示圖層後圖層表要重填"
+    finally:
+        FLP.fill = real_fill
+        pg.sel = None
+        pg.fill_props()
+    # 大範本：合成一張圖；視角沒變再畫一次用同一張
+    vb = cv.view_box()
+    rnd = np.random.default_rng(1)
+    batch = []
+    sty = ("#f6d3df", "#d6819f", 1, None)
+    for _ in range(600):
+        x, y = rnd.uniform(vb[0], vb[2]), rnd.uniform(vb[1], vb[3])
+        batch.append((geom.rect(x, y, 3, 3), sty))
+    t0 = time.perf_counter()
+    assert pg._draw_tpl_batch(cv, batch, False, set()) is True
+    t_first = (time.perf_counter() - t0) * 1000
+    img1 = pg._tpl_img[1]
+    t0 = time.perf_counter()
+    pg._draw_tpl_batch(cv, batch, False, set())
+    t_again = (time.perf_counter() - t0) * 1000
+    assert pg._tpl_img[1] is img1, "視角沒變要用上一張"
+    assert cv.cv.find_withtag("tplimg")
+    assert pg._draw_tpl_batch(cv, batch[:10], False, set()) is False, "少的時候照舊一個一個畫"
+    cv.redraw()
+    print(f"  ⏱ 大範本 600 個形狀：合成 {t_first:.0f} ms、再畫一次 {t_again:.1f} ms", flush=True)
+    return "v0.45：工具列固定高度、圖層表不重填、大範本合成"
 
 
 def _gui_flake_menu_sweep(app, root, pump, pg):
@@ -7679,12 +7749,64 @@ def _gui_flake_perf(app, root, pump, pg, n_free=400, n_text=40):
     stat("游標移動", [frame(lambda k=k: cv._motion(_MouseEv(300 + 5 * k, 300))) for k in range(20)])
     # 選一個形狀（右邊欄位重建）、改了一下（changed）
     xs = []
+    prof_pick = cProfile.Profile()
     for i in ids[20:26]:
         def pick(i=i):
             pg.sel = ("free", i)
             pg.fill_props()
+        prof_pick.enable()
         xs.append(frame(pick))
+        prof_pick.disable()
     stat("選一個形狀", xs)
+    # v0.45：長大 / 縮小、複製成陣列、簡化頂點（按「套用」主執行緒停多久、花在哪）
+    from .gui import flake_edit as FE_
+    profs = {}
+    pg.sel = None
+    pg.gs.items = [("free", i) for i in ids[30:42]]
+    pg.fill_props()
+    dlg = FE_.open_dialog(pg, FE_.SizeDialog)
+    pump(lambda: False, 0.6)                          # 預覽（背景算）好了
+    pr = profs["長大 / 縮小 套用"] = cProfile.Profile()
+    t0 = time.perf_counter()
+    pr.enable()
+    dlg.apply()
+    cv.flush()
+    pr.disable()
+    res["長大 / 縮小 套用"] = ((time.perf_counter() - t0) * 1000, 0)
+    try:
+        dlg.close()
+    except Exception:                                 # noqa: BLE001
+        pass
+    pg.sel = None
+    pg.gs.items = [("free", i) for i in ids[50:54]]
+    pg.fill_props()
+    adlg = pg.gs.start_array()
+    pump(lambda: False, 0.6)
+    if adlg is not None:
+        pr = profs["複製成陣列 套用"] = cProfile.Profile()
+        t0 = time.perf_counter()
+        pr.enable()
+        adlg.apply()
+        cv.flush()
+        pr.disable()
+        res["複製成陣列 套用"] = ((time.perf_counter() - t0) * 1000, 0)
+        try:
+            adlg.destroy()
+        except Exception:                             # noqa: BLE001
+            pass
+    fl_ = next((f for f in pg.d["flakes"] if f.get("role") == "target"), None)
+    if fl_ is not None:
+        pg.gs.items, pg.sel = [], ("flake", fl_["id"])
+        pg.fill_props()
+        pr = profs["簡化頂點"] = cProfile.Profile()
+        t0 = time.perf_counter()
+        pr.enable()
+        pg.simplify_flake(fl_)
+        cv.flush()
+        pr.disable()
+        res["簡化頂點"] = ((time.perf_counter() - t0) * 1000, 0)
+    profs["選一個形狀"] = prof_pick
+    pg.sel, pg.gs.items = None, []
     stat("改了一下（changed）", [frame(lambda: pg.changed(redraw=False)) for _ in range(6)])
     # 切分頁、切步驟
     rb = pg.ribbon
@@ -7720,6 +7842,9 @@ def _gui_flake_perf(app, root, pump, pg, n_free=400, n_text=40):
     print("  ⏱ 拖曳最花時間的（tottime）：\n    " + "\n    ".join(top(prof, "tottime", 18)), flush=True)
     print("  ⏱ 拖曳最花時間的（cumulative）：\n    " + "\n    ".join(top(prof, "cumulative", 22)), flush=True)
     print("  ⏱ 切工具列分頁（cumulative）：\n    " + "\n    ".join(top(prof_rb, "cumulative", 16)), flush=True)
+    for name_, pr_ in profs.items():
+        lines_ = [ln for ln in top(pr_, "cumulative", 40) if "magic" in ln][:14]
+        print(f"  ⏱ {name_}（cumulative）：\n    " + "\n    ".join(lines_), flush=True)
     return res
 
 
@@ -8606,7 +8731,9 @@ def _gui_v0390_flake(app, root, pump, pg):
     dlg.join.set("miter")
     dlg.copy_var.set(True)
     dlg.layer_var.set(next(c[0] for c in dlg.choices if c[1][:2] == OL[:2]))
-    assert dlg.update_preview() and pg._edit_ghost, "長大要有紫色預覽"
+    dlg.update_preview()                                   # v0.45：預覽在背景算
+    assert pump(lambda: pg._edit_ghost is not None, 10), "長大要有紫色預覽（背景算完畫出來）"
+    assert "計算中" not in dlg.info.cget("text")
     cv.redraw()
     n = len(pg.d["free"])
     new = dlg.apply()
@@ -8631,6 +8758,7 @@ def _gui_v0390_flake(app, root, pump, pg):
     dlg.update_preview()
     dlg.destroy()                                          # 不是按「關閉」直接關掉：預覽也要拿掉
     _upd(root)
+    pump(lambda: False, 0.5)                               # 背景算完才回來的預覽也不能畫上去
     assert pg._edit_ghost is None, "小視窗關掉後畫布上不能留預覽"
     # ---- 圓角
     rd = FE.open_dialog(pg, FE.RoundDialog)
