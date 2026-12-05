@@ -294,7 +294,7 @@ class Spinner:
         if self.job is not None:
             return self
         try:
-            self.frames = _spin_frames(max(10, T.px(13)), self.color)
+            self.frames = _spin_frames(self._size(), self.color)
             self._old = (str(self.b.cget("image")), str(self.b.cget("compound")))
             self.b.configure(compound="left")
         except Exception:                               # noqa: BLE001  沒有 PIL 或按鈕不支援圖：不轉
@@ -303,6 +303,19 @@ class Spinner:
         self._tick()
         self._row_check()
         return self
+
+    def _size(self):
+        """圈圈不能比按鈕的字高（不然按鈕變高，放在剛好的地方會被切掉）：用按鈕字型的行高。"""
+        want = max(10, T.px(13))
+        try:
+            import tkinter.font as tkfont
+            st = ttk.Style(self.b)
+            fnt = st.lookup(str(self.b.cget("style") or "TButton"), "font") or st.lookup("TButton", "font") \
+                or "TkDefaultFont"
+            lh = tkfont.Font(root=self.b, font=fnt).metrics("linespace")
+            return max(8, min(want, int(lh) - 2))
+        except Exception:                               # noqa: BLE001
+            return want
 
     def _row_check(self):
         """按鈕多了 / 少了圖，要的高度會變：在自動換行的那一排裡的話，請那一排再對一次高度。"""

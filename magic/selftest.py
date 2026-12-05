@@ -8587,6 +8587,17 @@ def _gui_v0410(app, root, pump, pg, tmp):
     _upd(root)
     assert pg.left_shown()
     rb.select("view")
+    # 轉圈圈不能讓按鈕變高（放在剛好的地方會被切掉）
+    from .gui import motion as _mo
+    zb = _tp.find_button(pg.frame, "⤢ 全部")
+    _upd(root)
+    h0 = zb.winfo_reqheight()
+    sp_ = _mo.Spinner(zb).start()
+    _upd(root)
+    h1 = zb.winfo_reqheight()
+    sp_.stop()
+    _upd(root)
+    assert h1 <= h0 + 1, f"轉圈圈讓按鈕變高 {h0} → {h1}"
     t = pg.layer_tree
     cv = pg.canvas
     pg.st["hidden_layers"] = []
