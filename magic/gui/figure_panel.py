@@ -178,7 +178,7 @@ class FigurePanel(tk.Frame):
         figf = tk.Frame(vp, bg=T.CARD)
         txtf = tk.Frame(vp, bg=T.CARD)
         vp.add_pane(figf, stretch=True, minsize=T.px(220))
-        vp.add_pane(txtf, stretch=False, size=T.px(150), minsize=T.px(60))
+        vp.add_pane(txtf, stretch=False, size=T.px(120), minsize=T.px(60))   # v0.40：字變大後圖區要多留一點
         self.vpaned = vp
         self._txtf = txtf
         self._empty = False
@@ -306,7 +306,7 @@ class FigurePanel(tk.Frame):
                 self._show_card()
                 self.sync_style_open()
                 self.toolbar.pack(side="top", fill="x", before=self._host_frame)
-                self.vpaned.add_pane(self._txtf, stretch=False, size=getattr(self, "_txt_h", None) or T.px(150),
+                self.vpaned.add_pane(self._txtf, stretch=False, size=getattr(self, "_txt_h", None) or T.px(120),
                                      minsize=T.px(60))
         except tk.TclError:
             pass
