@@ -609,7 +609,7 @@ class RulesDialog(tk.Toplevel):
 
     def __init__(self, pg):
         super().__init__(pg.app.root)
-        from .widgets import WrapRow, fit_label, fit_window
+        from .widgets import ScrollFrame, WrapRow, fit_label, fit_window
         self.pg = pg
         self.title("設計規則")
         self.configure(bg=T.CARD, padx=12, pady=10)
@@ -622,18 +622,21 @@ class RulesDialog(tk.Toplevel):
         br.pack(side="right")
         br.add(ttk.Button(br, text="⌕ 現在檢查", style=f"{KEY}.Accent.TButton", command=pg.run_drc))
         br.add(ttk.Button(br, text="關閉", style=f"{KEY}.Ghost.TButton", command=self.destroy))
-        tk.Label(self, text="⌕ 每一層的規則", bg=T.CARD, fg=T.accent(KEY)["text"], font=T.font(11, "bold"),
+        sf = ScrollFrame(self, bg=T.CARD)                     # 視窗縮小時可以捲動
+        sf.pack(fill="both", expand=True)
+        body = sf.body
+        tk.Label(body, text="⌕ 每一層的規則", bg=T.CARD, fg=T.accent(KEY)["text"], font=T.font(11, "bold"),
                  anchor="w").pack(fill="x")
-        fit_label(tk.Label(self, text="沒設的圖層用第 5 步的預設（最小線寬 / 間距）。勾「即時檢查」後，畫的時候就標出違規的地方。",
+        fit_label(tk.Label(body, text="沒設的圖層用第 5 步的預設（最小線寬 / 間距）。勾「即時檢查」後，畫的時候就標出違規的地方。",
                            bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w", justify="left"), 6).pack(fill="x", pady=(2, 6))
-        sets = WrapRow(self, bg=T.CARD, padx=4)
+        sets = WrapRow(body, bg=T.CARD, padx=4)
         sets.pack(side="bottom", fill="x", pady=(6, 0))
         sets.add(tk.Label(sets, text="規則組合", bg=T.CARD))
         self.set_var = tk.StringVar(value="")
         self.set_cb = sets.add(ttk.Combobox(sets, textvariable=self.set_var, values=list(self._sets()), width=12))
         sets.add(ttk.Button(sets, text="套用組合", style=f"{KEY}.Ghost.TButton", command=self.load_set))
         sets.add(ttk.Button(sets, text="☆ 存成組合", style=f"{KEY}.Ghost.TButton", command=self.save_set))
-        ed = WrapRow(self, bg=T.CARD, padx=4)
+        ed = WrapRow(body, bg=T.CARD, padx=4)
         ed.pack(side="bottom", fill="x", pady=(6, 0))
         self.v_ly, self.v_w, self.v_s = tk.StringVar(), tk.StringVar(), tk.StringVar()
         ed.add(tk.Label(ed, text="圖層", bg=T.CARD))
@@ -646,13 +649,13 @@ class RulesDialog(tk.Toplevel):
         ed.add(ttk.Button(ed, text="儲存這條規則", style=f"{KEY}.Ghost.TButton", command=self.save_rule))
         ed.add(ttk.Button(ed, text="刪除", style=f"{KEY}.Danger.TButton", command=self.delete_rule))
         self.live_var = tk.BooleanVar(value=bool(pg.st.get("live_drc")))
-        ttk.Checkbutton(self, text="即時檢查（畫的時候就標出來）", variable=self.live_var, style=f"{KEY}.TCheckbutton",
+        ttk.Checkbutton(body, text="即時檢查（畫的時候就標出來）", variable=self.live_var, style=f"{KEY}.TCheckbutton",
                         command=self.toggle_live).pack(side="bottom", anchor="w")
-        self.tree = ttk.Treeview(self, columns=("ly", "w", "s"), show="headings", height=5, style=f"{KEY}.Treeview")
+        self.tree = ttk.Treeview(body, columns=("ly", "w", "s"), show="headings", height=5, style=f"{KEY}.Treeview")
         for c, t_, w in (("ly", "圖層", 100), ("w", "最小線寬 µm", 110), ("s", "最小間距 µm", 110)):
             self.tree.heading(c, text=t_)
             self.tree.column(c, width=T.px(w), anchor="w")
-        self.tree.pack(fill="both", expand=True)
+        self.tree.pack(fill="x")
         self.tree.bind("<<TreeviewSelect>>", lambda e: self._pick())
         self.fill()
 
@@ -1428,7 +1431,7 @@ def set_key(pg, action, key):
 class KeysEditDialog(tk.Toplevel):
     def __init__(self, pg):
         super().__init__(pg.app.root)
-        from .widgets import WrapRow, fit_label, fit_window
+        from .widgets import ScrollFrame, WrapRow, fit_label, fit_window
         self.pg = pg
         self.title("改快捷鍵")
         self.configure(bg=T.CARD, padx=12, pady=10)
@@ -1441,11 +1444,14 @@ class KeysEditDialog(tk.Toplevel):
         br.pack(side="right")
         br.add(ttk.Button(br, text="↺ 回到預設", style=f"{KEY}.Ghost.TButton", command=self.reset))
         br.add(ttk.Button(br, text="關閉", style=f"{KEY}.Ghost.TButton", command=self.destroy))
-        fit_label(tk.Label(self, text="每個動作一個英文字母（畫布有焦點時按）；打好按 Enter。重複的會提醒。",
+        sf = ScrollFrame(self, bg=T.CARD)                     # 視窗縮小時可以捲動
+        sf.pack(fill="both", expand=True)
+        body = sf.body
+        fit_label(tk.Label(body, text="每個動作一個英文字母（畫布有焦點時按）；打好按 Enter。重複的會提醒。",
                            bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w", justify="left"), 6).pack(fill="x")
-        self.msg = fit_label(tk.Label(self, text="", bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w", justify="left"), 6)
+        self.msg = fit_label(tk.Label(body, text="", bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w", justify="left"), 6)
         self.msg.pack(side="bottom", fill="x")
-        g = tk.Frame(self, bg=T.CARD)
+        g = tk.Frame(body, bg=T.CARD)
         g.pack(fill="both", expand=True, pady=(6, 0))
         self.vars = {}
         m = key_map(pg)
