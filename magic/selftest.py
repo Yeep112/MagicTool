@@ -1358,6 +1358,7 @@ def run_gui(rep, timeout=90):
         stats["afm"] = _gui_afm(app, root, pump)
         stats["layout"] = _gui_layout(app, root, pump)
         _gui_samples_left_fit(app, root, pump)
+        _gui_samples_mid_fit(app, root, pump)
         _gui_stall(app, root, pump)
         _gui_guide(app, root, pump)
         _gui_drafts(app, root, pump)
@@ -3127,6 +3128,39 @@ def _gui_safe_destroy(root):
         del script
     finally:
         root.tk.call("after", "cancel", aid)
+
+
+def _gui_samples_mid_fit(app, root, pump):
+    """v0.44：樣品頁中間的「⚠ 待確認」區塊：視窗矮、或記住的分隔線拉得很低時，「✎ 修改這一步」不能被切一半
+    （你電腦上 1101x664 出現過高 19 < 需要 27）。分隔線往上移、上面的時間軸讓出空間。"""
+    from .gui.app import min_window
+    pg = app.pages["Samples"]
+    app.segment.select("Samples")
+    vp = pg._mid_paned
+    geo, old_min = root.geometry(), root.minsize()
+    mw_, mh_ = min_window(root.winfo_screenwidth(), root.winfo_screenheight())
+    try:
+        root.minsize(400, 300)
+        for hh in (mh_ - 16, mh_ - 80):
+            root.geometry("%dx%d" % (mw_, hh))
+            pump(lambda: False, 0.3)
+            _upd(root)
+            H = vp.winfo_height()
+            vp.set_sash(0, H - 12)                       # 像記住的位置拉到最下面
+            pump(lambda: False, 0.3)
+            _upd(root)
+            pump(lambda: False, 0.2)
+            b = pg.rv_edit
+            assert b.winfo_ismapped(), "「✎ 修改這一步」不見了"
+            assert b.winfo_height() + 3 >= b.winfo_reqheight(), \
+                f"{mw_}x{hh}：「✎ 修改這一步」被切掉（高 {b.winfo_height()} < 需要 {b.winfo_reqheight()}）"
+            bad = _layout_audit(pg.mid, f"{mw_}x{hh} 樣品頁中間（分隔線拉到最下面）")
+            assert not bad, bad
+    finally:
+        root.minsize(*old_min)
+        root.geometry(geo)
+        pump(lambda: False, 0.3)
+        _upd(root)
 
 
 def _gui_samples_left_fit(app, root, pump):
@@ -7407,7 +7441,27 @@ def _gui_v0440(app, root, pump, pg):
     pg.sel, pg.gs.items = None, []
     pg.refresh_all(keep_view=True)
     _upd(root)
-    return "v0.44：拖曳只重畫會動的、設計規則清單"
+    # 右欄太矮（你電腦上 1101x664「照片」標題被切一半）：清單少顯示幾列，標題、按鈕不會被切
+    geo, old_min = root.geometry(), root.minsize()
+    try:
+        root.minsize(400, 300)
+        W_ = root.winfo_width()
+        for hh in (560, 480):
+            root.geometry(f"{W_}x{hh}")
+            pump(lambda: False, 0.3)
+            _upd(root)
+            pump(lambda: False, 0.2)
+            bad = _layout_audit(pg._right_col, f"{W_}x{hh} Flake 右欄")
+            assert not bad, bad
+        assert int(pg.layer_tree.cget("height")) < 6 or int(pg.photo_tree.cget("height")) < 4, "矮的時候清單要少幾列"
+    finally:
+        root.minsize(*old_min)
+        root.geometry(geo)
+        pump(lambda: False, 0.3)
+        _upd(root)
+    pump(lambda: False, 0.2)
+    assert int(pg.layer_tree.cget("height")) == 6, "視窗變回來，清單也要變回來"
+    return "v0.44：拖曳只重畫會動的、設計規則清單、右欄太矮時清單變短"
 
 
 def _gui_flake_menu_sweep(app, root, pump, pg):

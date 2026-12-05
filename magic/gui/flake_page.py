@@ -946,6 +946,52 @@ class FlakePage:
         self.app.status("第 5 步：選存到哪裡、檔名，按「⇑ 匯出」（會先自動檢查設計規則）", "info")
 
     # ---------------------------------------------------------------- 右：圖層、屬性
+    def _fit_right_soon(self):
+        if self._fit_right_job is None:
+            try:
+                self._fit_right_job = self.frame.after_idle(self._fit_right)
+            except tk.TclError:
+                self._fit_right_job = None
+
+    def _fit_right(self):
+        """右欄放不下時，清單（問題 → 照片 → 圖層）一列一列減少；空間夠了再加回來。"""
+        from .widgets import fixed_height
+        self._fit_right_job = None
+        p = self._right_col
+        try:
+            if not p.winfo_ismapped():
+                return
+            H = p.winfo_height()
+            if H <= 1:
+                return
+            rowh = T.px(26)
+            spare = H - fixed_height(p, T.px(60))           # 屬性欄（可以捲）至少留 60
+            changed = False
+            if spare < 0:                                    # 不夠：從前面的清單開始減
+                need = -spare
+                for tv, full, mn in self._tree_rows:
+                    cur = int(tv.cget("height"))
+                    while need > 0 and cur > mn:
+                        cur -= 1
+                        need -= rowh
+                        changed = True
+                    tv.configure(height=cur)
+                    if need <= 0:
+                        break
+            elif spare > rowh + T.px(8):                     # 夠：從後面的清單開始加回去（留一點餘量，不會一直跳）
+                room = spare - T.px(8)
+                for tv, full, mn in reversed(self._tree_rows):
+                    cur = int(tv.cget("height"))
+                    while room >= rowh and cur < full:
+                        cur += 1
+                        room -= rowh
+                        changed = True
+                    tv.configure(height=cur)
+            if changed:
+                self._fit_right_soon()                      # 再看一次（列高可能和估的不一樣）
+        except tk.TclError:
+            pass
+
     def _build_right(self, p):
         a = self.a
         row, _ = section_title(p, "選取的物件", "▣", a["main"])
@@ -1013,6 +1059,11 @@ class FlakePage:
         for w in (lb, lf, row2, pf, row3):
             w.pack_configure(side="bottom", before=self.prop_host)
         self._layer_filter_changed()
+        # v0.44：右欄太矮（視窗小、字大）：圖層、照片、問題清單少顯示幾列（可以捲），標題和按鈕不會被切一半
+        self._right_col = p
+        self._tree_rows = [(self.live_tree, 4, 2), (self.photo_tree, 4, 2), (self.layer_tree, 6, 3)]
+        self._fit_right_job = None
+        p.bind("<Configure>", lambda e: self._fit_right_soon(), add="+")
         self.fill_props()
 
     # ================================================================== 步驟

@@ -1366,8 +1366,13 @@ class HelpCard(tk.Toplevel):
             Tooltip(self.search, "打幾個字（例如 CSV、對位、照片）：只留下有提到的卡片；Esc 清掉；Ctrl+F 回到這裡")
         except Exception:
             pass
-        self.toc = WrapRow(bar, bg=T.BG, padx=3, pady=2)
-        self.toc.pack(fill="x", pady=(6, 0))
+        # v0.44：卡片很多（Flake 40 幾張）、視窗小的時候目錄會佔掉整個視窗、最後幾個被切一半 →
+        # 目錄放在可以捲的區塊，最多佔視窗高度的 3 成
+        self.toc_sf = ScrollFrame(bar, bg=T.BG)
+        self.toc_sf.pack(fill="x", pady=(6, 0))
+        self.toc_sf.canvas.configure(height=T.px(60))
+        self.toc = WrapRow(self.toc_sf.body, bg=T.BG, padx=3, pady=2)
+        self.toc.pack(fill="x")
         self.toc_btns = []
         for i, (t, _, _) in enumerate(cards):
             b = ttk.Button(self.toc, text=f"{i + 1}. {t}", style="Neutral.Small.TButton",
@@ -1375,6 +1380,8 @@ class HelpCard(tk.Toplevel):
             b._tip_text = f"跳到第 {i + 1} 張：{t}"
             self.toc.add(b)
             self.toc_btns.append(b)
+        self.toc.bind("<Configure>", lambda e: self._fit_toc(), add="+")
+        self.bind("<Configure>", lambda e: self._fit_toc() if e.widget is self else None, add="+")
         # ---- 卡片
         sf = ScrollFrame(self, bg=T.BG)
         sf.pack(fill="both", expand=True, padx=10, pady=10)
@@ -1514,6 +1521,24 @@ class HelpCard(tk.Toplevel):
                 self.after_cancel(self._flash_job)
             self._flash_job = self.after(1600, lambda: self.winfo_exists() and (
                 card.configure(highlightbackground=T.BORDER, highlightthickness=1)))
+        except tk.TclError:
+            pass
+
+    def _fit_toc(self):
+        """目錄區塊的高度 = 目錄需要的高度，但最多視窗高度的 3 成（再多就捲）；不用捲時不顯示捲軸。"""
+        try:
+            need = self.toc.winfo_reqheight()
+            cap = max(T.px(48), int(self.winfo_height() * 0.3))
+            h = max(1, min(need, cap))
+            cv = self.toc_sf.canvas
+            if int(float(cv.cget("height"))) != h:
+                cv.configure(height=h)
+            sb = self.toc_sf.sb
+            if need > cap and not sb.winfo_manager():
+                sb.pack(side="right", fill="y", before=cv)
+            elif need <= cap and sb.winfo_manager():
+                sb.pack_forget()
+                cv.yview_moveto(0)
         except tk.TclError:
             pass
 

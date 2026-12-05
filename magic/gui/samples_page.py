@@ -336,6 +336,8 @@ class SamplePage:
                                   font=T.font(9), activestyle="none", selectbackground=T.mix_color(COLOR, "#ffffff", 0.75),
                                   selectforeground=T.TEXT)
         self.rv_list.pack(fill="both", expand=True)
+        vp.keep_second_fitting(tlf, rvf, flex_min=T.px(22), first_flex=T.px(40))
+        self._mid_paned = vp   # v0.44：「✎ 修改這一步」不會被切一半
         self.rv_list.bind("<Double-Button-1>", lambda e: self.edit_review_step())
         self.rv_list.bind("<<ListboxSelect>>", lambda e: self._show_review_text())
         # ---------------- 右：步驟細節 / 示意圖（剖面 + 俯視 + 逐步動畫）

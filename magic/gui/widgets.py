@@ -1108,6 +1108,10 @@ class Paned(tk.PanedWindow):
                     self.set_sash(i, int(p))
         except (tk.TclError, ValueError, TypeError):
             pass
+        if getattr(self, "_fit2", None) is not None:            # v0.44：記住的位置讓下面放不下 → 再調一次
+            self._fit2_soon()
+        if getattr(self, "_fit_args", None) is not None:
+            self._fit_soon()
 
     def add_pane(self, child, stretch=True, size=None, minsize=120):
         kw = {"stretch": "always" if stretch else "never", "minsize": minsize}
@@ -1160,6 +1164,48 @@ class Paned(tk.PanedWindow):
             target = min(need, max(H - second_min - T.px(8), sash))
             if target > sash + 1:                             # 移不動（視窗太矮）就不要再設：每次設都會讓整欄重排、重畫
                 self.set_sash(0, target)
+
+    def keep_second_fitting(self, first, second, flex_min=24, first_flex=40):
+        """v0.44 上下分割：下面那一格（標題列 + 按鈕）一定放得下。視窗矮、字比較大、或記住的分隔位置太低時，
+        把分隔線往上移、上面那一格的最小高度跟著放寬（上面是可以捲的清單）。不然下面的按鈕會被切一半。"""
+        self._fit2 = (first, second, flex_min, first_flex)
+        self._fit2_job = None
+        for w in (self, second):
+            w.bind("<Configure>", lambda e: self._fit2_soon(), add="+")
+
+    def _fit2_soon(self):
+        if getattr(self, "_fit2_job", None) is None:
+            try:
+                self._fit2_job = self.after_idle(self._fit_second)
+            except tk.TclError:
+                self._fit2_job = None
+
+    def _fit_second(self):
+        self._fit2_job = None
+        try:
+            if not self.winfo_ismapped():
+                return
+            first, second, flex_min, first_flex = self._fit2
+            H = self.winfo_width() if self._horizontal else self.winfo_height()
+            if H <= 1:
+                return
+            sw = int(float(self.cget("sashwidth")))
+            n2 = fixed_height(second, flex_min)
+            n1 = fixed_height(first, first_flex)
+            m1 = max(T.px(40), min(n1, H - n2 - sw))           # 上面那一格最少要多高（不夠時讓給下面）
+            if m1 != getattr(self, "_fit2_m1", None):
+                self._fit2_m1 = m1
+                self.paneconfigure(first, minsize=m1)
+            sash = self.get_sash(0)
+            if sash is None:
+                return
+            h2 = H - sash - sw
+            if h2 + 2 < n2:
+                target = max(m1, H - n2 - sw)
+                if target < sash - 1:
+                    self.set_sash(0, target)
+        except tk.TclError:
+            pass
 
     def get_sash(self, i):
         try:
