@@ -32,7 +32,11 @@ def swatch_image(master, entry, w=None, h=None):
     al, pat = FST.style_of(entry)
     lw, dash = FST.line_of(entry)
     key = (col, round(al, 2), pat, lw, dash, w, h, T.CARD)
-    img = _SW.get(key)
+    try:                                              # 圖跟著 Tk 走（重開視窗 / 自我測試開新的 Tk：舊的圖不能用）
+        cache = master._root().__dict__.setdefault("_layer_swatches", {})
+    except Exception:
+        cache = _SW
+    img = cache.get(key)
     if img is not None:
         return img
     r, g, b = FST._rgb(col)
@@ -61,9 +65,9 @@ def swatch_image(master, entry, w=None, h=None):
                 d.line([(x, y), (x, min(h - 1, y + on - 1))], fill=edge, width=1)
                 y += on + off
     img = ImageTk.PhotoImage(base, master=master)
-    if len(_SW) >= _SW_MAX:
-        _SW.clear()
-    _SW[key] = img
+    if len(cache) >= _SW_MAX:
+        cache.clear()
+    cache[key] = img
     return img
 
 
@@ -267,6 +271,12 @@ def ask_group(pg, iids):
 # ---------------------------------------------------------------------------
 def install(pg):
     t = pg.layer_tree
+    try:
+        root = t._root()
+        root.bind("<Destroy>", lambda e: root.__dict__.pop("_layer_swatches", None) if e.widget is root else None,
+                  add="+")                                # 視窗關掉時色塊跟著收掉（不要等到 Tk 結束才回收）
+    except Exception:
+        pass
     t.bind("<Button-3>", lambda e: context_menu(pg, e), add="+")
     if t.tk.call("tk", "windowingsystem") == "aqua":
         t.bind("<Button-2>", lambda e: context_menu(pg, e), add="+")
