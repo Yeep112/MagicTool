@@ -7323,6 +7323,7 @@ def _gui_v0440(app, root, pump, pg):
     LC = [11, 11, "LC"]
     rs = [pg.add_shape(geom.rect(cx + k * 2 * w, cy, w, w), kind="rect", layer=LC, ask=False) for k in range(3)]
     other = pg.add_shape(geom.rect(cx, cy - 4 * w, w, w), kind="rect", layer=LC, ask=False)
+    co0 = geom.centroid(np.asarray(other["pts"], float))
     cv.redraw()
     # 整組拖曳：第一格整個重畫，之後只重畫會動的（serial 不變）；位置照拖的走
     pg.gs.items = [("free", r["id"]) for r in rs]
@@ -7346,7 +7347,7 @@ def _gui_v0440(app, root, pump, pg):
     c1 = geom.centroid(np.asarray(next(g for g in pg.d["free"] if g["id"] == rs[0]["id"])["pts"], float))
     assert abs(c1[0] - c0[0] - w * 1.8) < w * 0.35, (c1, c0)        # 可能吸到參考線：差一點點沒關係
     co = geom.centroid(np.asarray(next(g for g in pg.d["free"] if g["id"] == other["id"])["pts"], float))
-    assert abs(co[0] - cx) < 1e-6, "沒選的不能動"
+    assert abs(co[0] - co0[0]) < 1e-9 and abs(co[1] - co0[1]) < 1e-9, ("沒選的不能動", co, co0)
     # 單獨拖一個（不是整組）：一樣只重畫會動的
     pg.gs.items = []
     co_ = geom.centroid(np.asarray(other["pts"], float))
