@@ -301,7 +301,17 @@ class Spinner:
             self.frames = None
             return self
         self._tick()
+        self._row_check()
         return self
+
+    def _row_check(self):
+        """按鈕多了 / 少了圖，要的高度會變：在自動換行的那一排裡的話，請那一排再對一次高度。"""
+        try:
+            row = self.b.master
+            if hasattr(row, "_verify_soon"):
+                row._verify_soon(60)
+        except Exception:                               # noqa: BLE001
+            pass
 
     def _tick(self):
         self.job = None
@@ -325,6 +335,7 @@ class Spinner:
             if self.b.winfo_exists():
                 img, comp = self._old or ("", "none")
                 self.b.configure(image=img, compound=comp or "none")
+                self._row_check()
         except tk.TclError:
             pass
 

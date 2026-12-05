@@ -302,6 +302,15 @@ class WrapRow(tk.Frame):
         # 樣式（字型、按鈕大小）改了：ttk 按鈕要的大小會變，但這一排的寬度沒變就不會收到 <Configure>，
         # 高度還是舊的（最高的那個按鈕會被切掉）。所以樣式改了也重新算一次要多高
         self.bind("<<ThemeChanged>>", lambda e: self._schedule(), add="+")
+        # 切到這一頁（藏著的時候按鈕換了字 / 圖示、轉圈圈的圖）：顯示出來再對一次高度
+        self.bind("<Map>", lambda e: self._verify_soon() if e.widget is self else None, add="+")
+
+    def _verify_soon(self, ms=30):
+        if self._width > 1 and getattr(self, "_vjob", None) is None:
+            try:
+                self._vjob = self.after(ms, self._verify)
+            except tk.TclError:
+                self._vjob = None
 
     def _request_size(self, rows):
         hidden = getattr(self, "_hidden", set())
@@ -516,6 +525,7 @@ class WrapRow(tk.Frame):
         plan = (tuple(tuple(r) for r in rows), getattr(self, "_is_compact", False))
         self._request_size(rows)
         if plan == self._plan:
+            self._verify_soon()                             # 分法沒變：按鈕要的高度可能剛變（換成圖示的字比較高）
             return
         self._plan = plan
         while len(self._rows) < len(rows):
