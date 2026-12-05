@@ -173,7 +173,7 @@ class FigurePanel(tk.Frame):
         self._card_items = []
 
         self._build_style_bar()
-        vp = Paned(self, orient="vertical", bg=T.CARD, name=f"{key}.fig")
+        vp = Paned(self, orient="vertical", bg=T.CARD)
         vp.pack(fill="both", expand=True, pady=(4, 0))
         figf = tk.Frame(vp, bg=T.CARD)
         txtf = tk.Frame(vp, bg=T.CARD)
