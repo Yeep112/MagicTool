@@ -3754,9 +3754,6 @@ class FlakePage:
             self._fill_layer_tree() if hasattr(self, "layer_tree") else None
             return
         k, oid = self.sel
-        from .widgets import prop_card                     # v0.40：單選的東西也放在一張有標題的卡片裡
-        host = prop_card(host, {"array": "contact 陣列", "flake": "flake", "lead": "引線", "free": "自己畫的形狀",
-                                "text": "文字", "inst": "區塊"}.get(k, "選的東西"), pad=4)
         if k == "array" and self.array(oid):
             self._props_array(host, self.array(oid))
         elif k == "flake" and self.flake(oid):
