@@ -1201,12 +1201,13 @@ PAD = 12                     # v0.40：卡片裡面的留白
 GAP = 8                      # 元件之間
 
 
-def prop_card(host, title):
+def prop_card(host, title, pad=None):
     """v0.40：右邊屬性欄的一張小卡片（細框 + 小標題），回傳放內容的框。內容不要再長一串，分成幾張卡片。"""
+    pad = T.px(PAD if pad is None else pad)
     outer = tk.Frame(host, bg=T.CARD, highlightthickness=1, highlightbackground=T.BORDER, highlightcolor=T.BORDER)
     outer.pack(fill="x", pady=(0, T.px(GAP)))
     tk.Label(outer, text=title, bg=T.CARD, fg=T.MUTED, font=T.font(9, "bold"), anchor="w").pack(
-        fill="x", padx=T.px(PAD), pady=(T.px(8), T.px(2)))
+        fill="x", padx=pad, pady=(T.px(6), T.px(2)))
     inner = tk.Frame(outer, bg=T.CARD)
-    inner.pack(fill="x", padx=T.px(PAD), pady=(0, T.px(10)))
+    inner.pack(fill="x", padx=pad, pady=(0, T.px(8)))
     return inner
