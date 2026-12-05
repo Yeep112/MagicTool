@@ -217,6 +217,9 @@ class SamplePage:
         # 不是「⚠ 待確認」「範例樣品」這些按鈕（以前最後排的會被切掉）
         bf.pack(side="bottom", fill="x", pady=(8, 0), before=lf)
         legend.pack(side="bottom", fill="x", pady=(2, 0), before=lf)
+        self._legend, self._legend_lf = legend, lf
+        legend.bind("<Configure>", lambda e: self._fit_legend(), add="+")   # v0.44：放不下就先藏起來（不要被切一半）
+        lf.bind("<Configure>", lambda e: self._fit_legend(), add="+")
         # v0.41：照功能分組（新增｜試算表｜檢視），每組前面一個小標題
         b0 = WrapRow(bf, bg=T.CARD, padx=6)
         b0.pack(fill="x", pady=(0, 4))
@@ -418,6 +421,21 @@ class SamplePage:
                     continue
             out.append(s)
         return out
+
+    def _fit_legend(self):
+        """左欄太矮：說明那一行（灰 = 放棄…）先藏起來，清單夠高時再放回來（說明只是提示，被切一半比沒有還糟）。"""
+        lg, lf = getattr(self, "_legend", None), getattr(self, "_legend_lf", None)
+        if lg is None:
+            return
+        try:
+            need = lg.winfo_reqheight()
+            if lg.winfo_manager() == "pack":
+                if lg.winfo_ismapped() and lg.winfo_height() < need:
+                    lg.pack_forget()
+            elif lf.winfo_height() > need + T.px(90):        # 清單有空間了：放回去（留餘量，不會一直跳）
+                lg.pack(side="bottom", fill="x", pady=(2, 0), before=lf)
+        except tk.TclError:
+            pass
 
     def refresh_list(self, select=None):
         items = self._filtered()
