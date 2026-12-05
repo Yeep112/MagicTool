@@ -8624,7 +8624,17 @@ def _gui_v0410(app, root, pump, pg, tmp):
     finally:
         FE.open_boolean = real_ob
     assert hit_, "放到最前面的按鈕要和原本的一樣（同一個功能）"
+    assert pins.pin("⟲ 旋轉…") is not None and pins.labels() == ["⊕ Boolean…", "⟲ 旋轉…"]
+    assert pins.move("⟲ 旋轉…", "⊕ Boolean…") == ["⟲ 旋轉…", "⊕ Boolean…"], "拖曳排順序"
+    assert pg.st.get("ribbon_pins") == ["⟲ 旋轉…", "⊕ Boolean…"]
+    assert pins.unpin("⟲ 旋轉…")
     assert pins.unpin("⊕ Boolean…") and not pg.st.get("ribbon_pins")
+    # 樣式預設：新設計自動套用（刪掉預設時一起取消）
+    FLP.save_preset(pg, "selftest 新設計")
+    FLP.set_new_design_preset(pg, "selftest 新設計")
+    assert FLP.new_design_preset(app) == "selftest 新設計"
+    FLP.delete_preset(pg, "selftest 新設計")
+    assert FLP.new_design_preset(app) is None
     # ---- 新畫的路徑：工具列先選端點
     from .gui.flake_page import PATH_ENDS_SHORT
     pg.path_ends_cb.set(PATH_ENDS_SHORT["round"])
@@ -8807,9 +8817,27 @@ def _gui_v0410(app, root, pump, pg, tmp):
         if k_ not in app.pages:
             continue
         for fr_ in app.pages[k_].frames():
-            heads |= {str(w.cget("text")) for w in _tp.walk(fr_) if getattr(w, "_wrap_head", False)}
-    for h_ in ("結果", "重做", "輸出", "狀態", "送到", "匯出"):
+            heads |= {w._head_text for w in _tp.walk(fr_) if getattr(w, "_wrap_head", False)}
+    for h_ in ("結果", "重做", "輸出", "狀態", "送到", "匯出", "新增", "試算表", "檢視"):
         assert h_ in heads, (h_, heads)
+    # 量測頁：點小標題收起整組（會記住），再點打開
+    mp = app.pages.get("PPMS")
+    if mp is not None:
+        app.segment.select("PPMS")
+        _upd(root)
+        hd = next(w for fr_ in mp.frames() for w in _tp.walk(fr_) if getattr(w, "_head_text", "") == "結果")
+        row_ = hd.master
+        items_ = row_.group_items(hd)
+        assert items_ and all(getattr(w, "winfo_class")() in ("TButton", "TCheckbutton") for w in items_)
+        assert row_.toggle_group(hd) is True
+        _upd(root)
+        assert all(not w.winfo_ismapped() for w in items_) and mp.st["fold"]["結果"] is True
+        assert "▸" in str(hd.cget("text"))
+        assert row_.toggle_group(hd) is False
+        _upd(root)
+        assert all(w.winfo_ismapped() for w in items_) and mp.st["fold"]["結果"] is False
+        app.segment.select("Flake")
+        _upd(root)
     return "v0.41：工具列分頁、常用、圖層面板、字型、參數化形狀、路徑端點"
 
 

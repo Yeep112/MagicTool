@@ -109,13 +109,14 @@ class Page:
         self._p_ph, self._p_bf, self._p_bottom = ph, bf, bottom
         # v0.41：照功能分組（畫圖｜結果｜重做），每組前面一個小標題
         bf.add(ttk.Button(bf, text="▶ 繪圖", style=f"{key}.Accent.TButton", command=self.plot))
-        bf.add_head("結果")
+        fold = self.st.setdefault("fold", {})                    # 點小標題收起那一組（會記住）
+        bf.add_head("結果", store=fold)
         self.save_btn = bf.add(ttk.Button(bf, text="存圖", style=f"{key}.Ghost.TButton", command=self.save_figure))
         bf.add(ttk.Button(bf, text="匯出結果", style=f"{key}.Ghost.TButton", command=self.export))
         if key in ("PPMS", "SQUID"):
             bf.add(ttk.Button(bf, text="⊤ 寫到樣品", style=f"{key}.Ghost.TButton", command=self.write_to_sample),
                    compact="⊤")
-        bf.add_head("重做")
+        bf.add_head("重做", store=fold)
         self.repro_btn = bf.add(FH.attach(ttk.Button(bf, text="↻ 重現…", style=f"{key}.Ghost.TButton",
                                                      command=self.reproduce), "result_json"),
                                 compact=None if key in NO_COMPACT else "↻")
@@ -134,7 +135,7 @@ class Page:
             tf = WrapRow(bottom, bg=T.CARD, padx=6)
             tf.pack(side="bottom", fill="x", pady=(6, 0), before=ph)
             self._p_tf = tf
-            tf.add_head("光譜工具")
+            tf.add_head("光譜工具", store=fold)
             tf.add(ttk.Button(tf, text="✎ 編修光譜（橡皮擦 / 手動背景）", style=f"{key}.Ghost.TButton",
                               command=self.open_raman_editor))
             tf.add(ttk.Button(tf, text="＃ 峰標註", style=f"{key}.Ghost.TButton", command=self.open_peak_labels))

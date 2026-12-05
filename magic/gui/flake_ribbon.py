@@ -5,7 +5,8 @@
     （選的那一頁的按鈕：一次只顯示一組，畫布比較大、找功能也比較快）
 
 每一頁是一個 WrapRow（窄的時候自動換行 / 只顯示圖示）。
-常用的按鈕可以自己放到最前面：在分頁裡的按鈕上按右鍵「☆ 放到最前面」（最多 8 個，會記住）；前面那一份按右鍵拿掉。按鈕在別的分頁時，導覽、說明卡片要指它會自動切過去
+常用的按鈕可以自己放到最前面：在分頁裡的按鈕上按右鍵「☆ 放到最前面」（最多 8 個，會記住）；前面那一份按右鍵拿掉、
+拖曳左右移動排順序。按鈕在別的分頁時，導覽、說明卡片要指它會自動切過去
 （tips.reveal 看到 _ribbon_show 就切）。開始畫矩形、量距離…（快捷鍵也是）會自動切到那一頁。記住上次在哪一頁。
 """
 from __future__ import annotations
@@ -154,6 +155,9 @@ class Pins:
                 pass
         b._ribbon_pin = label
         self._bind(b, lambda e, lab=label: self.menu(e, None, lab))
+        b.bind("<ButtonPress-1>", lambda e, lab=label: self._press(e, lab), add="+")      # 拖曳排順序
+        b.bind("<B1-Motion>", lambda e, lab=label: self._motion(e, lab), add="+")
+        b.bind("<ButtonRelease-1>", lambda e, lab=label: self._release(e, lab), add="+")
         idx = next((i for i, it in enumerate(top._items) if it[0] is self.rb.strip), len(top._items))
         top._items.insert(idx, (b, "left", False, top.padx))
         comp = getattr(page, "_compact", {})
@@ -168,6 +172,55 @@ class Pins:
         if save:
             self._store()
         return b
+
+    # ---- 拖曳排順序（前面那一排的常用按鈕）
+    def _press(self, e, lab):
+        self._drag = {"lab": lab, "x0": e.x_root, "on": False}
+
+    def _motion(self, e, lab):
+        d = getattr(self, "_drag", None)
+        if not d or d["lab"] != lab:
+            return None
+        if not d["on"] and abs(e.x_root - d["x0"]) > 8:
+            d["on"] = True
+            try:
+                self.clones[lab].configure(cursor="sb_h_double_arrow")
+            except tk.TclError:
+                pass
+        return "break" if d["on"] else None
+
+    def _release(self, e, lab):
+        d, self._drag = getattr(self, "_drag", None), None
+        if not d or not d["on"]:
+            return None
+        try:
+            self.clones[lab].configure(cursor="")
+            w = self.rb.winfo_containing(e.x_root, e.y_root)
+        except (tk.TclError, KeyError):
+            return "break"
+        while w is not None and not hasattr(w, "_ribbon_pin"):
+            w = getattr(w, "master", None)
+        if w is not None and w._ribbon_pin != lab:
+            after = e.x_root > w.winfo_rootx() + w.winfo_width() / 2
+            self.move(lab, w._ribbon_pin, after=after)
+        return "break"
+
+    def move(self, label, target, after=False):
+        """把常用的 label 移到 target 的前面（after = 後面）。→ 新的順序。"""
+        if label not in self.clones or target not in self.clones or label == target:
+            return self.labels()
+        top = self.rb.top
+        b, t = self.clones[label], self.clones[target]
+        it = next(x for x in top._items if x[0] is b)
+        top._items.remove(it)
+        k = next(i for i, x in enumerate(top._items) if x[0] is t) + (1 if after else 0)
+        top._items.insert(k, it)
+        order = [x[0]._ribbon_pin for x in top._items if hasattr(x[0], "_ribbon_pin")]
+        self.clones = {lab: self.clones[lab] for lab in order}
+        top._plan = None
+        top._relayout()
+        self._store()
+        return self.labels()
 
     def unpin(self, label, save=True):
         b = self.clones.pop(label, None)

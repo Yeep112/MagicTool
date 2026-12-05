@@ -350,15 +350,69 @@ class WrapRow(tk.Frame):
         self._relayout()
         return w
 
-    def add_head(self, text):
-        """v0.41：一組按鈕前面的小標題（例如「結果」「重做」）：換行時會和後面那個按鈕放在同一行。"""
+    def add_head(self, text, store=None, key=None):
+        """v0.41：一組按鈕前面的小標題（例如「結果」「重做」）：換行時會和後面那個按鈕放在同一行。
+        store（dict）：可以點小標題收起 / 打開這一組（記在 store[key]；螢幕矮時省空間）。"""
         lab = tk.Label(self, text=text, bg=self.cget("bg"), fg=T.FAINT, font=T.font(8), padx=0)
         lab._wrap_head = True
+        lab._head_text = text
         pad = self.padx * 3 if self._items else 0                   # 和前一組隔開一點
         self._items.append((lab, "left", False, pad))
+        if store is not None:
+            lab._fold = (store, key or text)
+            lab.configure(cursor="hand2", text="▾ " + text)
+            lab._tip_text = "點一下收起 / 打開這一組按鈕（會記住）"
+            lab.bind("<Button-1>", lambda e: self.toggle_group(lab))
+            if store.get(key or text):
+                self.after_idle(lambda: self.set_group_folded(lab, True))
         self._plan = None
         self._relayout()
         return lab
+
+    def group_items(self, head):
+        """小標題後面、到下一個小標題之前的元件。"""
+        out, on = [], False
+        for w, side, *_ in self._items:
+            if w is head:
+                on = True
+                continue
+            if on:
+                if getattr(w, "_wrap_head", False):
+                    break
+                if side != "right":                      # 靠右的（例如「自動重畫」）不算這一組
+                    out.append(w)
+        return out
+
+    def set_group_folded(self, head, folded):
+        try:
+            if not head.winfo_exists():
+                return False
+        except tk.TclError:
+            return False
+        mine = head.__dict__.setdefault("_fold_hidden", set())
+        hidden = getattr(self, "_hidden", set())
+        items = self.group_items(head)
+        if folded:
+            for w in items:
+                if w not in hidden:
+                    mine.add(w)
+                    self.set_visible(w, False)
+        else:
+            for w in list(mine):
+                self.set_visible(w, True)
+            mine.clear()
+        n = len(items)
+        head.configure(text=(f"▸ {head._head_text}（{n}）" if folded else f"▾ {head._head_text}"),
+                       fg=T.MUTED if folded else T.FAINT)
+        fold = getattr(head, "_fold", None)
+        if fold is not None:
+            fold[0][fold[1]] = bool(folded)
+        return True
+
+    def toggle_group(self, head):
+        folded = not bool(head.__dict__.get("_fold_hidden"))
+        self.set_group_folded(head, folded)
+        return folded
 
     def _watch(self, w):
         """元件之後改文字（例如「☁ 試算表（3）」「▶ 繼續製作」）→ 重新排一次；只顯示圖示時記住新的完整文字。"""

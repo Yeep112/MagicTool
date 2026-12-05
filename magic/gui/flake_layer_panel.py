@@ -356,7 +356,22 @@ def apply_preset(pg, name):
     return n
 
 
+def new_design_preset(app):
+    """新設計自動套用的預設名稱（沒有 / 被刪掉了 → None）。"""
+    nm = app.state.get("layer_preset_new")
+    return nm if nm and nm in presets(app) else None
+
+
+def set_new_design_preset(pg, name):
+    pg.app.state["layer_preset_new"] = name or None
+    pg.app.save_state_soon()
+    pg.app.status(f"開新設計時自動套用「{name}」" if name else "開新設計時不自動套用樣式預設", "ok")
+    return name
+
+
 def delete_preset(pg, name):
+    if pg.app.state.get("layer_preset_new") == name:
+        pg.app.state["layer_preset_new"] = None
     if presets(pg.app).pop(name, None) is not None:
         pg.app.save_state_soon()
         pg.app.status(f"刪掉圖層樣式預設「{name}」", "info")
@@ -381,6 +396,12 @@ def preset_menu(pg, parent):
         m.add_separator()
         for nm in names:
             m.add_command(label=f"套用「{nm}」", command=lambda nm=nm: apply_preset(pg, nm))
+        cur = new_design_preset(pg.app)
+        am = tk.Menu(m, tearoff=0)
+        am.add_command(label=("✓ " if not cur else "　 ") + "不自動套用", command=lambda: set_new_design_preset(pg, None))
+        for nm in names:
+            am.add_command(label=("✓ " if nm == cur else "　 ") + nm, command=lambda nm=nm: set_new_design_preset(pg, nm))
+        m.add_cascade(label="新設計自動套用", menu=am)
         dm = tk.Menu(m, tearoff=0)
         for nm in names:
             dm.add_command(label=nm, command=lambda nm=nm: delete_preset(pg, nm))

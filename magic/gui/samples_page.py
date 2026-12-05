@@ -216,19 +216,26 @@ class SamplePage:
         # 不是「⚠ 待確認」「範例樣品」這些按鈕（以前最後排的會被切掉）
         bf.pack(side="bottom", fill="x", pady=(8, 0), before=lf)
         legend.pack(side="bottom", fill="x", pady=(2, 0), before=lf)
+        # v0.41：照功能分組（新增｜試算表｜檢視），每組前面一個小標題
         b0 = WrapRow(bf, bg=T.CARD, padx=6)
-        b0.pack(fill="x", pady=(0, 6))
+        b0.pack(fill="x", pady=(0, 4))
+        b0.add_head("新增")
         b0.add(ttk.Button(b0, text="＋ 新樣品", style=f"{KEY}.Ghost.TButton", command=self.open_new_sample), expand=True)
-        self.sync_btn = b0.add(ttk.Button(b0, text="☁ 試算表", style=f"{KEY}.Ghost.TButton", command=self.open_sync),
+        self.demo_btn = b0.add(ttk.Button(b0, text="範例樣品", style=f"{KEY}.Small.TButton", command=self.open_demo))
+        self.b0 = b0
+        b1 = WrapRow(bf, bg=T.CARD, padx=6)
+        b1.pack(fill="x", pady=(0, 4))
+        b1.add_head("試算表")
+        b1.add(FH.attach(ttk.Button(b1, text="⇓ 從試算表匯入", style=f"{KEY}.Accent.TButton", command=self.open_import),
+                         "samples_sheet"), expand=True)
+        self.sync_btn = b1.add(ttk.Button(b1, text="☁ 試算表", style=f"{KEY}.Ghost.TButton", command=self.open_sync),
                                compact="☁")
-        FH.attach(ttk.Button(bf, text="⇓ 從試算表匯入", style=f"{KEY}.Accent.TButton", command=self.open_import),
-                  "samples_sheet").pack(fill="x")
         b2 = WrapRow(bf, bg=T.CARD, padx=6)
-        b2.pack(fill="x", pady=(6, 0))
+        b2.pack(fill="x", pady=(0, 0))
         self.b2 = b2
+        b2.add_head("檢視")
         self.review_btn = b2.add(ttk.Button(b2, text="⚠ 待確認", style=f"{KEY}.Ghost.TButton", command=self.open_reviews),
                                  expand=True)
-        self.demo_btn = b2.add(ttk.Button(b2, text="範例樣品", style=f"{KEY}.Small.TButton", command=self.open_demo))
         self.kanban_btn = b2.add(ttk.Button(b2, text="☰ 看板", style=f"{KEY}.Small.TButton", command=self.open_kanban))
 
         # ---------------- 中：樣品資訊 + 時間軸
@@ -380,7 +387,7 @@ class SamplePage:
         if lib.errors:
             self.app.log("樣品紀錄讀取錯誤：\n" + "\n".join(lib.errors))
             self.app.status(f"{len(lib.errors)} 個紀錄檔讀不了（細節在錯誤紀錄）", "warn")
-        self.b2.set_visible(self.demo_btn, not self.cfg.get("root"))
+        self.b0.set_visible(self.demo_btn, not self.cfg.get("root"))
         self.refresh_list(select=want)
         self._update_review_btn()
         self._update_sync_btn()

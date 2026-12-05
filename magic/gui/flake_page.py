@@ -992,6 +992,10 @@ class FlakePage:
         if tpl_path and os.path.isfile(tpl_path):
             self.load_template(tpl_path, quiet=True)
         self.refresh_all()
+        from . import flake_layer_panel as FLP             # v0.41：新設計自動套用的圖層樣式預設
+        nm = FLP.new_design_preset(self.app)
+        if nm:
+            FLP.apply_preset(self, nm)
 
     def open_design_dialog(self):
         if self.dirty and not messagebox.askyesno("開啟設計檔", "目前的設計還沒存檔，要放棄嗎？", parent=self.app.root):
