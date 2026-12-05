@@ -846,6 +846,11 @@ class FlakePage:
                                                  self._sel_filter_picked, 9)       # v0.43：只選某一種
         te.add(ttk.Button(te, text="⊙ 全部顯示", style=f"{KEY}.Small.TButton", command=lambda: FM.show_all_hidden(self)),
                compact="⊙")
+        self.guides_var = tk.BooleanVar(value=bool(self.st.get("guides", True)))
+        gck = ttk.Checkbutton(te, text="參考線", variable=self.guides_var, style=f"{KEY}.TCheckbutton",
+                              command=lambda: self.st.__setitem__("guides", bool(self.guides_var.get())))
+        gck._tip_text = "拖曳時對齊別的東西的邊 / 中心（粉紅色線）；關掉 = 照滑鼠移動多少就多少"
+        te.add(gck)
         te.add(ttk.Button(te, text="⌘ 改快捷鍵…", style=f"{KEY}.Small.TButton",
                           command=lambda: FM.KeysEditDialog(self)), compact="⌘")
         self.hist_btn = te.add(ttk.Button(te, text="◷ 步驟", style=f"{KEY}.Small.TButton",

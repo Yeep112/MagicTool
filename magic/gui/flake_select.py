@@ -425,7 +425,8 @@ class GroupSelect:
         dr["moved"] = True
         if getattr(pg, "grid", None) and pg.grid():               # v0.37：格點：拖的距離是格點的倍數
             dx, dy = pg.grid_xy(dx, dy)
-        elif not getattr(pg, "_no_snap", False) and not any(k == "photo" for k, _ in self.items):
+        elif (not getattr(pg, "_no_snap", False) and pg.st.get("guides", True)
+              and not any(k == "photo" for k, _ in self.items)):
             # v0.43：智慧參考線（對齊別的東西的邊、中心）；拖照片不吸（照片要微調位置）
             from . import flake_more as FM
             if "bb0" not in dr:

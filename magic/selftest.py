@@ -8155,6 +8155,8 @@ def _gui_v0390_flake(app, root, pump, pg):
     # v0.40：整組拖曳時右邊屬性欄不能每動一下就重建（v0.39 會卡）；放開才更新
     sel(trio)
     c0 = geom.centroid(np.asarray(fr(a_id)["pts"], float))
+    g_old = pg.st.get("guides", True)
+    pg.st["guides"] = False                               # 這裡量的是照滑鼠移動（v0.43 的參考線另外測）
     pg._click(ev(*c0), *c0)
     assert pg.gs.drag is not None and pg._dragging_now(), "點選著的一組要可以拖"
     from .gui import tips as _tp
@@ -8169,6 +8171,7 @@ def _gui_v0390_flake(app, root, pump, pg):
     pg._release(ev(*q), *q)
     assert pg.gs.drag is None and abs(bb(a_id)[0] - b_a0 - 4.0) < 1e-3, (bb(a_id), b_a0)
     assert dt < 2.0, f"拖 8 下花了 {dt:.2f} 秒"
+    pg.st["guides"] = g_old
     pg.undo()
     sel(trio)
     FE.distribute(pg, "x", trio)
@@ -9004,6 +9007,8 @@ def _gui_v0430(app, root, pump, pg, tmp):
     assert "解散群組" in labs and "◣ 倒角…" in labs
     _LAYOUT_EXTRA.extend(_layout_audit(pg.prop_host, "Flake 框選（v0.43 鎖定 / 群組）"))
     assert FM.ungroup(pg, {r1["id"]}) == 2
+    dx_, dy_, gd_ = FM.smart_snap(pg, geom.bbox(r2["pts"]), -30 + 0.05, 0.0)       # 靠近 r1 的位置 → 吸過去
+    assert gd_ and abs(dx_ + 30) < 1e-6, (dx_, gd_)
     pg._sel_filter_picked("text")
     assert pg._hit_object(cx, cy) is None, "只選文字：點不到矩形"
     pg._sel_filter_picked("all")
