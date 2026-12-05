@@ -562,7 +562,7 @@ def _flake_tours():
             _step("最小線寬、間距", "填你們製程做得出來的最小線寬、間距（µm）", ["@drc_btn"], before=_flake_step(4)),
             _step("⌕ 檢查", "找太細、太近（短路）、碰到外面的 flake、超出晶片；按「⇑ 匯出」時也會自動檢查", ["@drc_btn"],
                   done=_click(k, "⌕ 檢查"), before=_flake_step(4))],
-        "匯出": [_step("要輸出的", "flake 輪廓 CSV（給樣品頁）、每種金屬分開、外面的 flake", ["flake 輪廓 CSV（Engauge 格式，給樣品頁）"],
+        "匯出": [_step("要輸出的", "flake 輪廓 CSV（給樣品頁）、每種金屬分開、外面的 flake", ["flake 輪廓 CSV"],
                        before=_flake_step(4)),
                  _step("選資料夾", "預設 = 樣品資料夾裡的 flake_design", ["選資料夾…"], before=_flake_step(4)),
                  _step("⇑ 匯出", "DXF（R12）＋ GDS（1 nm）＋ 設計檔", ["⇑ 匯出"], done=_click(k, "⇑ 匯出"), before=_flake_step(4)),
