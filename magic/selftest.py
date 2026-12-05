@@ -1569,6 +1569,21 @@ def _missing_tips(container, name):
     return out
 
 
+def _wait_fit_fuse(win, root, limit=1.5):
+    """fit_label 的保險絲（一秒內重排太多次先不排、過 0.45 秒再排）還沒重排完的話，等到排完（最多 limit 秒）。"""
+    from .gui import tips as _tp
+    t_end = time.perf_counter() + limit
+    while time.perf_counter() < t_end:
+        try:
+            pend = any(getattr(w, "_fit_retry", False) for w in _tp.walk(win))
+        except Exception:
+            return
+        if not pend:
+            return
+        time.sleep(0.03)
+        _upd(root)
+
+
 def _audit_window(win, name, root):
     """小視窗的排版：原本大小、縮到最小的大小，各看一次。"""
     try:
@@ -1580,6 +1595,7 @@ def _audit_window(win, name, root):
             geo = win.geometry()
             win.geometry(f"{mw}x{mh}")
             _upd(root)
+            _wait_fit_fuse(win, root)                      # 會換行的字的保險絲斷了：等它自己重排完再看（和主視窗一樣）
             _LAYOUT_EXTRA.extend(_layout_audit(win, f"{name}（縮到最小 {mw}×{mh}）"))
             win.geometry(geo)
             _upd(root)
