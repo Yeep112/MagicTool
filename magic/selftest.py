@@ -9652,7 +9652,7 @@ def _gui_flake_buttons(app, root, pump, pg, tmp):
     BTN = ("TButton", "Button", "TCheckbutton", "Checkbutton")        # v0.44：勾選框也按（按兩次 = 放回去）
     pressed += _sweep_buttons(app, root, pump, "Flake 工具列", lambda: [w for w in tips.walk(pg.frame)
                               if w.winfo_class() in BTN and outside(w)],
-                              after=restore, skip=skip, wait=wait, dialogs=True)
+                              after=restore, skip=skip, wait=wait, dialogs=False)
     # 每一步的面板
     for k, f in enumerate(pg.panels):
         def find(f=f):
@@ -9665,7 +9665,7 @@ def _gui_flake_buttons(app, root, pump, pg, tmp):
         pg.show_step(k)
         _upd(root)
         pressed += _sweep_buttons(app, root, pump, f"Flake 第 {k + 1} 步", find, after=after, skip=skip, wait=wait,
-                                  dialogs=True)
+                                  dialogs=False)
     # 右邊的屬性欄：選不同東西時的按鈕
     a = pg.d["arrays"][0] if pg.d["arrays"] else None
     fl = next((x for x in pg.d["flakes"] if x.get("role") == "target"), None)
@@ -9699,7 +9699,7 @@ def _gui_flake_buttons(app, root, pump, pg, tmp):
         _upd(root)
         pressed += _sweep_buttons(app, root, pump, f"Flake 屬性欄（{sel if isinstance(sel, str) else sel[0]}）",
                                   lambda: [w for w in tips.walk(pg.prop_host) if w.winfo_class() in BTN],
-                                  after=after, skip=skip, wait=wait, dialogs=True)
+                                  after=after, skip=skip, wait=wait, dialogs=False)
     restore()
     pg.sel = None
     pg.gs.items = []
