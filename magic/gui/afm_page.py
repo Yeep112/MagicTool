@@ -518,8 +518,10 @@ class AfmPage:
         self._show_meas_frame()
         ob = WrapRow(pin, bg=T.CARD, padx=4)
         ob.pack(fill="x", pady=(6, 0))
+        ob.add_head("送到")                                         # v0.41：照功能分組（送到｜匯出）
         ob.add(ttk.Button(ob, text="✍ 寫入樣品…", style=f"{KEY}.Accent.TButton", command=self.write_sample))
         self.send_btn = ob.add(ttk.Button(ob, text="→ 蝕刻精靈…", style=f"{KEY}.Ghost.TButton", command=self.send_etching))
+        ob.add_head("匯出")
         self.png_btn = ob.add(ttk.Button(ob, text="▨ 匯出 PNG", style=f"{KEY}.Small.TButton", command=self.export_png),
                               compact="▨")
         ob.add(ttk.Button(ob, text="≣ 論文用圖", style=f"{KEY}.Small.TButton", command=self.export_paper), compact="≣")

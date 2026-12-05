@@ -4,12 +4,14 @@
     ───────────────────────────────────────────────────────────
     （選的那一頁的按鈕：一次只顯示一組，畫布比較大、找功能也比較快）
 
-每一頁是一個 WrapRow（窄的時候自動換行 / 只顯示圖示）。按鈕在別的分頁時，導覽、說明卡片要指它會自動切過去
+每一頁是一個 WrapRow（窄的時候自動換行 / 只顯示圖示）。
+常用的按鈕可以自己放到最前面：在分頁裡的按鈕上按右鍵「☆ 放到最前面」（最多 8 個，會記住）；前面那一份按右鍵拿掉。按鈕在別的分頁時，導覽、說明卡片要指它會自動切過去
 （tips.reveal 看到 _ribbon_show 就切）。開始畫矩形、量距離…（快捷鍵也是）會自動切到那一頁。記住上次在哪一頁。
 """
 from __future__ import annotations
 
 import tkinter as tk
+from tkinter import ttk
 
 from . import theme as T
 from .widgets import WrapRow
@@ -94,3 +96,116 @@ class Ribbon(tk.Frame):
         k = MODE_TAB.get(mode)
         if k:
             self.select(k)
+
+
+MAX_PINS = 8
+
+
+class Pins:
+    """自己決定放在最前面的按鈕：分頁裡的按鈕右鍵「☆ 放到最前面」→ 前面多一個一樣的按鈕（同一個功能）。"""
+
+    def __init__(self, ribbon, st, key="ribbon_pins", save=None):
+        self.rb, self.st, self.key, self.save = ribbon, st, key, save
+        self.clones = {}
+        for page in ribbon.pages.values():
+            for w, *_ in page._items:
+                if w.winfo_class() == "TButton":
+                    w._ribbon_label = self._full(page, w)
+                    self._bind(w, lambda e, w=w: self.menu(e, w))
+        for lab in list(self.st.get(self.key) or []):
+            self.pin(lab, save=False)
+
+    @staticmethod
+    def _full(row, w):
+        comp = getattr(row, "_compact", {})
+        return comp[w][0] if w in comp else str(w.cget("text"))
+
+    def _bind(self, w, fn):
+        w.bind("<Button-3>", fn, add="+")
+        try:
+            if w.tk.call("tk", "windowingsystem") == "aqua":
+                w.bind("<Button-2>", fn, add="+")
+                w.bind("<Control-Button-1>", fn, add="+")
+        except tk.TclError:
+            pass
+
+    def labels(self):
+        return list(self.clones)
+
+    def find(self, label):
+        for page in self.rb.pages.values():
+            for w, *_ in page._items:
+                if getattr(w, "_ribbon_label", None) == label:
+                    return page, w
+        return None, None
+
+    def pin(self, label, save=True):
+        if label in self.clones or len(self.clones) >= MAX_PINS:
+            return None
+        page, src = self.find(label)
+        if src is None:
+            return None
+        top = self.rb.top
+        b = ttk.Button(top, text=label, style=str(src.cget("style")), command=str(src.cget("command")))
+        if str(src.cget("width")) not in ("", "0"):
+            try:
+                b.configure(width=src.cget("width"))
+            except tk.TclError:
+                pass
+        b._ribbon_pin = label
+        self._bind(b, lambda e, lab=label: self.menu(e, None, lab))
+        idx = next((i for i, it in enumerate(top._items) if it[0] is self.rb.strip), len(top._items))
+        top._items.insert(idx, (b, "left", False, top.padx))
+        comp = getattr(page, "_compact", {})
+        if src in comp:
+            top._compact = getattr(top, "_compact", {})
+            top._compact[b] = (label, comp[src][1])
+            b._tip_label = label
+        top._watch(b)
+        top._plan = None
+        top._relayout()
+        self.clones[label] = b
+        if save:
+            self._store()
+        return b
+
+    def unpin(self, label, save=True):
+        b = self.clones.pop(label, None)
+        if b is None:
+            return False
+        top = self.rb.top
+        top._items = [it for it in top._items if it[0] is not b]
+        getattr(top, "_compact", {}).pop(b, None)
+        b.destroy()
+        top._plan = None
+        top._relayout()
+        if save:
+            self._store()
+        return True
+
+    def _store(self):
+        self.st[self.key] = list(self.clones)
+        if self.save:
+            try:
+                self.save()
+            except Exception:                           # noqa: BLE001
+                pass
+
+    def menu(self, e, src=None, label=None):
+        m = tk.Menu(self.rb, tearoff=0)
+        if src is not None:
+            lab = getattr(src, "_ribbon_label", None)
+            if lab in self.clones:
+                m.add_command(label="從最前面拿掉", command=lambda: self.unpin(lab))
+            elif len(self.clones) >= MAX_PINS:
+                m.add_command(label=f"最前面已經放了 {MAX_PINS} 個（先拿掉一個）", state="disabled")
+            else:
+                m.add_command(label="☆ 放到最前面（常用）", command=lambda: self.pin(lab))
+        else:
+            m.add_command(label="從最前面拿掉", command=lambda: self.unpin(label))
+        self._menu = m
+        try:
+            m.tk_popup(e.x_root, e.y_root)
+        finally:
+            m.grab_release()
+        return "break"

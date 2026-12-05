@@ -8570,6 +8570,7 @@ def geom_bbox(pts):
 
 def _gui_v0410(app, root, pump, pg, tmp):
     """v0.41：圖層面板（色塊、群組、只顯示這一層、拖曳排順序、樣式、.lyp）、文字字型、參數化形狀、路徑端點。"""
+    from .gui import flake_edit as FE
     from .gui import flake_extra as FX
     from .gui import flake_layer_panel as FLP
     from .gui import flake_shapes as FS
@@ -8606,6 +8607,39 @@ def _gui_v0410(app, root, pump, pg, tmp):
     _upd(root)
     assert pg.left_shown()
     rb.select("view")
+    # ---- 自己的常用：分頁裡的按鈕放到最前面（同一個功能）、記住、拿掉
+    pins = pg.pins
+    for lab_ in list(pins.labels()):
+        pins.unpin(lab_)
+    cb_ = pins.pin("⊕ Boolean…")
+    _upd(root)
+    assert cb_ is not None and cb_.winfo_ismapped() and pg.st.get("ribbon_pins") == ["⊕ Boolean…"]
+    assert cb_.master is rb.top and pins.pin("⊕ Boolean…") is None, "同一個不要放兩次"
+    _LAYOUT_EXTRA.extend(_layout_audit(rb, "Flake 工具列（放了常用）"))
+    real_ob = FE.open_boolean
+    hit_ = []
+    try:
+        FE.open_boolean = lambda pg_: hit_.append(1)
+        cb_.invoke()
+    finally:
+        FE.open_boolean = real_ob
+    assert hit_, "放到最前面的按鈕要和原本的一樣（同一個功能）"
+    assert pins.unpin("⊕ Boolean…") and not pg.st.get("ribbon_pins")
+    # ---- 新畫的路徑：工具列先選端點
+    from .gui.flake_page import PATH_ENDS_SHORT
+    pg.path_ends_cb.set(PATH_ENDS_SHORT["round"])
+    pg._path_ends_picked()
+    assert pg.path_ends() == "round" and pg.st.get("path_ends") == "round"
+    pg.set_new_layer((11, 11))
+    pg.start_mode("path")
+    w_ = float(pg.d["wafer"]["w"]) * 0.5
+    pg.path_pts = [(w_ - 30, 40.0), (w_ + 30, 40.0)]
+    gpath = pg.finish_path()
+    assert gpath and gpath["path"].get("ends") == "round"
+    pg.undo()
+    pg.cancel_mode()
+    pg.path_ends_cb.set(PATH_ENDS_SHORT["flat"])
+    pg._path_ends_picked()
     # 轉圈圈不能讓按鈕變高（放在剛好的地方會被切掉）
     from .gui import motion as _mo
     zb = _tp.find_button(pg.frame, "⤢ 全部")
@@ -8673,6 +8707,18 @@ def _gui_v0410(app, root, pump, pg, tmp):
     n_new, n_upd = FLP.import_lyp(pg, path)
     e = pg.layers.find(11, 11)
     assert n_upd >= 2 and e["color"] == "#ff00aa" and e["pattern"] == "grid" and e.get("group") == "電極"
+    # ---- 整組換顏色（同色系 / 同一個）、樣式預設（存、改掉、套用回來、刪掉）
+    assert FLP.group_color(pg, "g:電極", "#2255cc") == 2
+    c10, c11 = pg.layers.find(10, 10)["color"], pg.layers.find(11, 11)["color"]
+    assert c10 != c11, "同色系：分得出來"
+    FLP.group_color(pg, "g:電極", "#22aa55", same=True)
+    assert pg.layers.find(10, 10)["color"] == pg.layers.find(11, 11)["color"] == "#22aa55"
+    assert FLP.save_preset(pg, "selftest 預設") == "selftest 預設"
+    FLP.set_style(pg, ["10/10"], color="#000000", pattern="none")
+    assert FLP.apply_preset(pg, "selftest 預設") >= 2
+    assert pg.layers.find(10, 10)["color"] == "#22aa55" and pg.layers.find(10, 10).get("pattern") != "none"
+    assert FLP.delete_preset(pg, "selftest 預設") and "selftest 預設" not in FLP.presets(app)
+    assert "◫ 樣式預設 ▾" in _btn_labels(ld)
     ld.done()
     # 樣式恢復（後面的檢查、截圖照預設的樣子）
     for k_ in ("color_custom", "pattern", "width", "line", "alpha", "group", "fill_color"):
@@ -8755,7 +8801,16 @@ def _gui_v0410(app, root, pump, pg, tmp):
     pg.undo()
     pg.sel, pg.gs.items = None, []
     pg.fill_props()
-    return "v0.41：圖層面板、字型、參數化形狀、路徑端點"
+    # ---- 其他頁的按鈕列也照功能分組（小標題）
+    heads = set()
+    for k_ in ("PPMS", "Samples", "AFM"):
+        if k_ not in app.pages:
+            continue
+        for fr_ in app.pages[k_].frames():
+            heads |= {str(w.cget("text")) for w in _tp.walk(fr_) if getattr(w, "_wrap_head", False)}
+    for h_ in ("結果", "重做", "輸出", "狀態", "送到", "匯出"):
+        assert h_ in heads, (h_, heads)
+    return "v0.41：工具列分頁、常用、圖層面板、字型、參數化形狀、路徑端點"
 
 
 def _btn_labels(container):

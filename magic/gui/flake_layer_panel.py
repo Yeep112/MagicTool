@@ -266,6 +266,128 @@ def ask_group(pg, iids):
     return g.strip()
 
 
+def shades(color, n):
+    """同色系：n 個由淺到深的顏色（一組圖層用，分得出來又看得出是同一組）。"""
+    if n <= 1:
+        return [color]
+    out = []
+    for i in range(n):
+        t = -0.35 + 0.7 * i / (n - 1)                   # 負 = 加白（淺）、正 = 加黑（深）
+        out.append(T.mix_color(color, "#ffffff", -t) if t < 0 else T.mix_color(color, "#000000", t))
+    return [str(c).lower() for c in out]
+
+
+def group_color(pg, gid, color, same=False):
+    """整組換顏色：same = 全部同一個顏色；否則同色系（由淺到深）。→ 改了幾層。"""
+    mem = group_members(pg, gid)
+    cols = [color] * len(mem) if same else shades(color, len(mem))
+    for iid, c in zip(mem, cols):
+        a, b = _keys([iid])[0]
+        e = pg.layers.find(a, b)
+        if e is not None:
+            e["color"], e["color_custom"] = c, True
+    if mem:
+        pg._save_layers()
+        pg._fill_layer_tree()
+        pg.canvas.redraw_soon()
+        pg.app.status(f"群組「{gid[len(GROUP_PREFIX):]}」{len(mem)} 層換成{'同一個顏色' if same else '同色系（由淺到深）'}", "ok")
+    return len(mem)
+
+
+def pick_group_color(pg, gid, same=False):
+    from tkinter import colorchooser
+    mem = group_members(pg, gid)
+    if not mem:
+        return None
+    e = pg.layers.find(*_keys(mem[:1])[0]) or {}
+    c = colorchooser.askcolor(color=e.get("color", "#888888"), parent=pg.app.root, title="整組的顏色")
+    if not c or not c[1]:
+        return None
+    group_color(pg, gid, str(c[1]).lower(), same)
+    return c[1]
+
+
+# ---- 樣式預設：整份圖層表的樣子（顏色、花紋、線型、群組、順序）存起來，之後一鍵套用
+STYLE_KEYS = ("color", "color_custom", "alpha", "pattern", "width", "line", "group", "fill_color")
+
+
+def presets(app):
+    d = app.state.get("layer_presets")
+    if not isinstance(d, dict):
+        d = {}
+        app.state["layer_presets"] = d
+    return d
+
+
+def save_preset(pg, name):
+    name = str(name).strip()
+    if not name:
+        return None
+    rows = [{"layer": int(e["layer"]), "datatype": int(e["datatype"]),
+             **{k: e[k] for k in STYLE_KEYS if k in e}} for e in pg.layers.entries]
+    presets(pg.app)[name] = {"custom": bool(pg.layers.custom), "rows": rows}
+    pg.app.save_state_soon()
+    pg.app.status(f"存成圖層樣式預設「{name}」（{len(rows)} 層）：右鍵圖層 → 樣式預設 就能套用", "ok")
+    return name
+
+
+def apply_preset(pg, name):
+    """套用預設：有的圖層照預設的樣子（沒列到的不動）；預設有自己排順序就照那個順序。→ 套用了幾層。"""
+    pr = presets(pg.app).get(name)
+    if not pr:
+        return 0
+    n = 0
+    for r in pr.get("rows", []):
+        e = pg.layers.find(r["layer"], r["datatype"])
+        if e is None:
+            continue
+        for k in STYLE_KEYS:
+            if k in r:
+                e[k] = r[k]
+            elif k != "color":
+                e.pop(k, None)
+        n += 1
+    if pr.get("custom"):
+        pg.layers.reorder([(r["layer"], r["datatype"]) for r in pr.get("rows", [])])
+    pg._save_layers()
+    pg._fill_layer_tree()
+    pg.canvas.redraw_soon()
+    pg.app.status(f"套用圖層樣式預設「{name}」：{n} 層", "ok")
+    return n
+
+
+def delete_preset(pg, name):
+    if presets(pg.app).pop(name, None) is not None:
+        pg.app.save_state_soon()
+        pg.app.status(f"刪掉圖層樣式預設「{name}」", "info")
+        return True
+    return False
+
+
+def ask_save_preset(pg):
+    from tkinter import simpledialog
+    have = list(presets(pg.app))
+    nm = simpledialog.askstring("圖層樣式預設", ("已有：" + "、".join(have) + "\n" if have else "") +
+                                "名稱（同名會蓋掉）：", parent=pg.app.root)
+    return save_preset(pg, nm) if nm else None
+
+
+def preset_menu(pg, parent):
+    """「樣式預設」子選單：存成預設、套用、刪除。"""
+    m = tk.Menu(parent, tearoff=0)
+    m.add_command(label="☆ 存成預設…", command=lambda: ask_save_preset(pg))
+    names = list(presets(pg.app))
+    if names:
+        m.add_separator()
+        for nm in names:
+            m.add_command(label=f"套用「{nm}」", command=lambda nm=nm: apply_preset(pg, nm))
+        dm = tk.Menu(m, tearoff=0)
+        for nm in names:
+            dm.add_command(label=nm, command=lambda nm=nm: delete_preset(pg, nm))
+        m.add_cascade(label="刪除預設", menu=dm)
+    return m
+
+
 # ---------------------------------------------------------------------------
 # 右鍵選單、拖曳
 # ---------------------------------------------------------------------------
@@ -299,6 +421,8 @@ def context_menu(pg, e):
     if is_group(row):
         m.add_command(label="只顯示這一組", command=lambda: only_this(pg, sel))
         m.add_command(label="整組顯示 / 隱藏", command=lambda: toggle_group(pg, row))
+        m.add_command(label="整組換成同色系…", command=lambda: pick_group_color(pg, row))
+        m.add_command(label="整組同一個顏色…", command=lambda: pick_group_color(pg, row, same=True))
     else:
         m.add_command(label="只顯示這一層" if len(sel) == 1 else f"只顯示這 {len(sel)} 層",
                       command=lambda: only_this(pg, sel))
@@ -329,6 +453,8 @@ def context_menu(pg, e):
         m.add_command(label="移到最上面", command=lambda: move(pg, row, to=0))
     if pg.layers.custom:
         m.add_command(label="照編號排", command=lambda: reset_order(pg))
+    m.add_separator()
+    m.add_cascade(label="樣式預設", menu=preset_menu(pg, m))
     pg._lt_menu = m
     try:
         m.tk_popup(e.x_root, e.y_root)

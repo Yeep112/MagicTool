@@ -107,15 +107,18 @@ class Page:
         bf = WrapRow(bottom, bg=T.CARD, padx=6)                    # 欄位窄的時候按鈕自動換行（不會被擠扁）
         bf.pack(side="bottom", fill="x", pady=(6, 0), before=ph)  # 排在最前面：視窗矮時先縮說明，按鈕不會被切掉
         self._p_ph, self._p_bf, self._p_bottom = ph, bf, bottom
+        # v0.41：照功能分組（畫圖｜結果｜重做），每組前面一個小標題
         bf.add(ttk.Button(bf, text="▶ 繪圖", style=f"{key}.Accent.TButton", command=self.plot))
+        bf.add_head("結果")
         self.save_btn = bf.add(ttk.Button(bf, text="存圖", style=f"{key}.Ghost.TButton", command=self.save_figure))
         bf.add(ttk.Button(bf, text="匯出結果", style=f"{key}.Ghost.TButton", command=self.export))
-        self.repro_btn = bf.add(FH.attach(ttk.Button(bf, text="↻ 重現…", style=f"{key}.Ghost.TButton",
-                                                     command=self.reproduce), "result_json"),
-                                compact=None if key in NO_COMPACT else "↻")
         if key in ("PPMS", "SQUID"):
             bf.add(ttk.Button(bf, text="⊤ 寫到樣品", style=f"{key}.Ghost.TButton", command=self.write_to_sample),
                    compact="⊤")
+        bf.add_head("重做")
+        self.repro_btn = bf.add(FH.attach(ttk.Button(bf, text="↻ 重現…", style=f"{key}.Ghost.TButton",
+                                                     command=self.reproduce), "result_json"),
+                                compact=None if key in NO_COMPACT else "↻")
         if self.inst.source == "files":
             bt = self.batch_btn = bf.add(ttk.Button(bf, text="▥ 整批…", style=f"{key}.Ghost.TButton",
                                                     command=self.open_batch), compact="▥")
@@ -131,6 +134,7 @@ class Page:
             tf = WrapRow(bottom, bg=T.CARD, padx=6)
             tf.pack(side="bottom", fill="x", pady=(6, 0), before=ph)
             self._p_tf = tf
+            tf.add_head("光譜工具")
             tf.add(ttk.Button(tf, text="✎ 編修光譜（橡皮擦 / 手動背景）", style=f"{key}.Ghost.TButton",
                               command=self.open_raman_editor))
             tf.add(ttk.Button(tf, text="＃ 峰標註", style=f"{key}.Ghost.TButton", command=self.open_peak_labels))

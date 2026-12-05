@@ -249,22 +249,26 @@ class SamplePage:
         cbtn = WrapRow(card, bg=T.SUBTLE, padx=4, pady=4)           # 放不下自動換行（窄螢幕時「擱置」不會被切掉）
         cbtn.pack(fill="x", pady=(8, 0))
         self.cbtn = cbtn
+        # v0.41：照功能分組（開啟｜輸出｜狀態）
+        cbtn.add_head("開啟")
         self.open_btn = cbtn.add(ttk.Button(cbtn, text="⇱ 開啟樣品資料夾", style=f"{KEY}.Small.TButton",
                                             command=self.open_sample_dir), compact="⇱")
-        self.ppt_btn = cbtn.add(ttk.Button(cbtn, text="⇑ 做簡報", style=f"{KEY}.Small.TButton", command=self.open_export),
-                                compact="⇑ 簡報")
         self.flake_btn = cbtn.add(ttk.Button(cbtn, text="⊚ Flake 定位", style=f"{KEY}.Small.TButton",
                                              command=lambda: self.app.open_flake(self.sample)), compact="⊚")
-        self.qr_btn = cbtn.add(ttk.Button(cbtn, text="＃ QR 標籤", style=f"{KEY}.Small.TButton",
-                                          command=self.labels_menu), compact="＃")
         self.make_btn = cbtn.add(ttk.Button(cbtn, text="建立紀錄檔", style=f"{KEY}.Small.TButton", command=self.create_record))
         cbtn.set_visible(self.make_btn, False)
+        cbtn.add_head("輸出")
+        self.ppt_btn = cbtn.add(ttk.Button(cbtn, text="⇑ 做簡報", style=f"{KEY}.Small.TButton", command=self.open_export),
+                                compact="⇑ 簡報")
+        self.qr_btn = cbtn.add(ttk.Button(cbtn, text="＃ QR 標籤", style=f"{KEY}.Small.TButton",
+                                          command=self.labels_menu), compact="＃")
+        self.res_btn = cbtn.add(ttk.Button(cbtn, text="✎ 結果", style=f"{KEY}.Small.TButton", command=self.open_results),
+                                compact="✎")
+        cbtn.add_head("狀態")
         self.hold_btn = cbtn.add(ttk.Button(cbtn, text="‖ 擱置", style=f"{KEY}.Small.TButton",
                                             command=lambda: self.toggle_state("hold")))
         self.ab_btn = cbtn.add(ttk.Button(cbtn, text="✕ 放棄", style=f"{KEY}.Small.TButton",
                                           command=lambda: self.toggle_state("abandoned")))
-        self.res_btn = cbtn.add(ttk.Button(cbtn, text="✎ 結果", style=f"{KEY}.Small.TButton", command=self.open_results),
-                                compact="✎")
         self.prev_lab = fit_label(tk.Label(self.mid, text="", bg=T.CARD, fg=T.WARNING, font=T.font(9), anchor="w",
                                            justify="left", wraplength=T.px(440)))
         self.prev_lab.pack(fill="x", pady=(6, 0))

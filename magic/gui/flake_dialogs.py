@@ -175,6 +175,8 @@ class LayerDialog(tk.Toplevel):
         FH.attach(b_in, "lyp")
         br.add(b_in)
         br.add(ttk.Button(br, text="⇩ 匯出 .lyp", style=f"{KEY}.Ghost.TButton", command=self.export_lyp))
+        self.preset_btn = br.add(ttk.Button(br, text="◫ 樣式預設 ▾", style=f"{KEY}.Ghost.TButton",
+                                            command=self.preset_popup))
         br.add(ttk.Button(br, text="刪除", style=f"{KEY}.Danger.TButton", command=self.delete_row))
         ed = WrapRow(body, bg=T.CARD, padx=4)
         ed.pack(side="bottom", fill="x")
@@ -275,6 +277,16 @@ class LayerDialog(tk.Toplevel):
         if self.tree.exists(sel[0]):
             self.tree.selection_set(sel[0])
             self.tree.see(sel[0])
+
+    def preset_popup(self):
+        from . import flake_layer_panel as FLP
+        m = FLP.preset_menu(self.page, self)
+        b = self.preset_btn
+        try:
+            m.tk_popup(b.winfo_rootx(), b.winfo_rooty() + b.winfo_height())
+        finally:
+            m.grab_release()
+            self.after(200, self.fill)
 
     def import_lyp(self):
         from . import filehints as FH

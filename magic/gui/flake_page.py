@@ -46,6 +46,7 @@ GHOST_C = "#7c3aed"               # 預覽（紫色虛線）
 STEPS = [("layout", "版圖", "晶片、marker 範本"), ("align", "對位", "OM 照片自動對位"),
          ("trace", "描 flake", "目標、外面的 flake"), ("electrode", "電極", "contact、建議路線"),
          ("export", "匯出", "DXF、GDS、CSV")]
+PATH_ENDS_SHORT = {"flat": "平頭", "square": "方頭", "round": "圓頭"}       # v0.41：工具列「端點」
 FLAKE_ROLES = {"target": "目標 flake（要接電極）", "stack": "上下層（hBN 等）", "other": "外面的 flake（繞線要避開）"}
 MATERIALS = ["graphene", "hBN", "Bi", "graphite", "TaS2", "NbSe2", "WTe2", "MoS2", "WSe2"]
 
@@ -748,6 +749,16 @@ class FlakePage:
         ttk.Entry(pw, textvariable=self.path_w_var, width=5).pack(side="left", padx=(4, 2))
         tk.Label(pw, text="µm", bg=T.SUBTLE, fg=T.TEXT, font=T.font(9)).pack(side="left")
         td.add(pw)
+        from ..layout import offset as _O                     # v0.41：新畫的路徑用哪一種端點
+        pe = tk.Frame(td, bg=T.SUBTLE)
+        tk.Label(pe, text="端點", bg=T.SUBTLE, fg=T.TEXT, font=T.font(9)).pack(side="left")
+        ends0 = self.st.get("path_ends") if self.st.get("path_ends") in ("flat", "square", "round") else "flat"
+        self.path_ends_var = tk.StringVar(value=PATH_ENDS_SHORT[ends0])
+        self.path_ends_cb = ttk.Combobox(pe, textvariable=self.path_ends_var, values=list(PATH_ENDS_SHORT.values()),
+                                         state="readonly", width=5)
+        self.path_ends_cb.pack(side="left", padx=(4, 0))
+        self.path_ends_cb.bind("<<ComboboxSelected>>", lambda e: self._path_ends_picked())
+        td.add(pe)
         # ---- 編輯
         te = rb.page("edit")
         self.tool_btns["partial"] = te.add(ttk.Button(te, text="⬚ 拖邊 / 點", style=f"{KEY}.Small.TButton",
@@ -783,6 +794,8 @@ class FlakePage:
                compact="⇑")
         tx.add(ttk.Button(tx, text="◈ 用 KLayout 看", style=f"{KEY}.Small.TButton", command=self.open_klayout),
                compact="◈")
+        from .flake_ribbon import Pins                     # 自己放到最前面的按鈕（右鍵分頁裡的按鈕）
+        self.pins = Pins(rb, self.st, save=self.app.save_state_soon)
         self.canvas = LayoutCanvas(p, on_click=self._click, on_drag=self._drag, on_release=self._release,
                                    on_motion=self._motion, on_double=self._double, on_right=self._right_click)
         self.canvas.layers_fn = self.draw_layers
@@ -3190,6 +3203,18 @@ class FlakePage:
         self.st["path_w"] = w
         return w
 
+    def path_ends(self):
+        """新畫的路徑的端點（工具列「端點」）：flat / square / round。"""
+        v = getattr(self, "path_ends_var", None)
+        lab = v.get() if v is not None else ""
+        k = next((k for k, t in PATH_ENDS_SHORT.items() if t == lab), None)
+        return k or (self.st.get("path_ends") if self.st.get("path_ends") in PATH_ENDS_SHORT else "flat")
+
+    def _path_ends_picked(self):
+        self.st["path_ends"] = self.path_ends()
+        self.app.status(f"之後畫的路徑：{PATH_ENDS_SHORT[self.path_ends()]}（畫好的在右邊改）", "info")
+        self.canvas.redraw_soon()
+
     def finish_path(self):
         """路徑畫完：中心線 + 寬度 → 封閉多邊形（之後右邊還可以改寬度、每個轉折點）。"""
         if self.mode != "path":
@@ -3201,9 +3226,12 @@ class FlakePage:
             self.canvas.redraw_soon()
             return None
         w = self.path_width()
-        poly = FS.path_polygon(pts, w)
-        g = self.add_shape(poly, kind="path", ask=True, what="路徑",
-                           extra={"path": {"pts": [[round(p[0], 4), round(p[1], 4)] for p in pts], "w": w}})
+        ends = self.path_ends()
+        poly = FS.path_polygon(pts, w, ends)
+        path = {"pts": [[round(p[0], 4), round(p[1], 4)] for p in pts], "w": w}
+        if ends != "flat":
+            path["ends"] = ends
+        g = self.add_shape(poly, kind="path", ask=True, what="路徑", extra={"path": path})
         self.canvas.redraw_soon()
         return g
 
@@ -3734,7 +3762,8 @@ class FlakePage:
             rub = getattr(self, "_rubber", None)
             pts = list(self.path_pts) + ([rub] if rub else [])
             if len(pts) >= 2:
-                cv.poly(FS.path_polygon(pts, self.path_width()), outline="#7c3aed", width=1, dash=(4, 3))
+                cv.poly(FS.path_polygon(pts, self.path_width(), self.path_ends()), outline="#7c3aed", width=1,
+                        dash=(4, 3))
             cv.poly(pts, outline="#7c3aed", width=2, closed=False)
             for q in self.path_pts:
                 cv.handle(q[0], q[1], r=3, fill="#ffffff", outline="#7c3aed")

@@ -350,6 +350,16 @@ class WrapRow(tk.Frame):
         self._relayout()
         return w
 
+    def add_head(self, text):
+        """v0.41：一組按鈕前面的小標題（例如「結果」「重做」）：換行時會和後面那個按鈕放在同一行。"""
+        lab = tk.Label(self, text=text, bg=self.cget("bg"), fg=T.FAINT, font=T.font(8), padx=0)
+        lab._wrap_head = True
+        pad = self.padx * 3 if self._items else 0                   # 和前一組隔開一點
+        self._items.append((lab, "left", False, pad))
+        self._plan = None
+        self._relayout()
+        return lab
+
     def _watch(self, w):
         """元件之後改文字（例如「☁ 試算表（3）」「▶ 繼續製作」）→ 重新排一次；只顯示圖示時記住新的完整文字。"""
         if getattr(w, "_wrap_watched", False):
@@ -513,10 +523,21 @@ class WrapRow(tk.Frame):
                     self._set_compact(False)
         rows, used = [[]], 0
         hidden = getattr(self, "_hidden", set())
-        for i, (w, side, exp, px) in enumerate(self._items):
+        items = self._items
+        for i, (w, side, exp, px) in enumerate(items):
             if w in hidden:
                 continue
             need = w.winfo_reqwidth() + px
+            if getattr(w, "_wrap_head", False):           # 小標題：和後面那一個一起換行（不會孤零零留在行尾）
+                nxt = next((it for it in items[i + 1:] if it[0] not in hidden), None)
+                if nxt is not None:
+                    need += nxt[0].winfo_reqwidth() + nxt[3]
+                if rows[-1] and used + need > width:
+                    rows.append([])
+                    used = 0
+                rows[-1].append(i)
+                used += w.winfo_reqwidth() + (px if rows[-1][0] != i else 0)
+                continue
             if rows[-1] and used + need > width:
                 rows.append([])
                 used = 0
