@@ -3240,7 +3240,7 @@ class FlakePage:
         dx, dy = x - dr["x0"], y - dr["y0"]
         if not dr["moved"] and math.hypot(dx, dy) * self.canvas.s < 3:
             return
-        if not dr["moved"] and dr["kind"] == "move" and dr["obj"][0] in ("free", "flake", "array"):
+        if not dr["moved"] and dr["kind"] == "move" and dr["obj"][0] in ("free", "flake", "array", "text", "inst"):
             arrs = [t[0] for t in (dr["orig"] or {}).get("arrays", [])] if dr["obj"][0] == "array" and \
                 isinstance(dr["orig"], dict) else ()
             self.begin_fast_drag([dr["obj"]], arrays=arrs)

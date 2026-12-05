@@ -72,3 +72,60 @@ def test_release_v0440():
     assert any(h["version"] == "0.43.0" for h in r["history"]) or r["version"] == "0.43.0"
     from magic.gui import guide
     assert "0.44.0" in guide.NEW
+
+
+class _FakeRoot:
+    """假的 Tk root：after 排的工作在 pump() 時照時間跑（測卡頓紀錄，不用開視窗）。"""
+
+    def __init__(self):
+        self.jobs = []
+
+    def after(self, ms, fn):
+        import time
+        self.jobs.append((time.monotonic() + ms / 1000, fn))
+        return "j"
+
+    def after_cancel(self, j):
+        pass
+
+    def pump(self, dur):
+        import time
+        end = time.monotonic() + dur
+        while time.monotonic() < end:
+            now = time.monotonic()
+            due = [j for j in self.jobs if j[0] <= now]
+            self.jobs = [j for j in self.jobs if j[0] > now]
+            for _, fn in due:
+                fn()
+            time.sleep(0.01)
+
+
+def test_stallwatch_records_even_when_stack_capture_is_slow(tmp_path, monkeypatch):
+    """v0.44：舊電腦上抓堆疊要一秒多，畫面恢復了才抓好 → 以前這次停住就沒記到。"""
+    import time
+
+    from magic.gui import stallwatch as SW
+    real = SW.stack_text
+    monkeypatch.setattr(SW, "stack_text", lambda f, depth=14: (time.sleep(1.1), real(f, depth))[1])
+    r = _FakeRoot()
+    sw = SW.StallWatch(r, tmp_path / "stall.log")
+    try:
+        r.pump(0.5)
+        n0 = len(sw.entries)
+        time.sleep(1.6)
+        r.pump(3.0)
+        assert len(sw.entries) > n0
+        assert sw.entries[-1][0] >= 1.5
+    finally:
+        sw.stop()
+
+
+def test_stack_text_keeps_innermost_frames():
+    import sys
+
+    from magic.gui import stallwatch as SW
+
+    def inner():
+        return SW.stack_text(sys._getframe(), depth=3)
+    txt = inner()
+    assert "in inner" in txt and txt.count("File ") == 3

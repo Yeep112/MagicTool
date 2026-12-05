@@ -26,7 +26,9 @@ WAITING = re.compile(r"[\\/]tkinter[\\/](filedialog|messagebox|simpledialog|colo
 
 
 def stack_text(frame, depth=14):
-    lines = traceback.format_stack(frame)[-depth:]
+    # v0.44：只取最裡面 depth 層再排版（以前整個堆疊都排版完才取最後幾層：堆疊很深、電腦慢時要一秒多，
+    # 畫面已經恢復了才抓好 → 這次停住沒記到）
+    lines = traceback.format_list(traceback.extract_stack(frame, limit=depth))
     return "".join(lines).rstrip()
 
 
@@ -66,14 +68,17 @@ class StallWatch:
         now = time.monotonic()
         gap = now - self.last
         self.last = now
-        self.beats = (getattr(self, "beats", []) + [(round(now, 2), round(gap, 2))])[-40:]   # 自我測試看時間線
         with self._lock:
             cap, self.captured = self.captured, None
         first, self.first = getattr(self, "first", True), False
         if first:                       # 第一次打卡之前是開軟體（建立視窗、第一次畫）：不算卡（記在 startup.log）
             cap = None
-        if cap is not None and self.threshold <= gap < SLEEP_GAP:
-            self._record(gap, *cap)
+        if self.threshold <= gap < SLEEP_GAP:
+            if cap is not None:
+                self._record(gap, *cap)
+            else:
+                with self._lock:                # 背景還在抓堆疊（電腦慢）：抓好時再一起記（v0.44：以前這次就漏掉了）
+                    self._orphan = (gap, now)
         try:
             self._job = self.root.after(BEAT_MS, self._beat)
         except Exception:
@@ -97,10 +102,8 @@ class StallWatch:
         while not self.stopped:
             time.sleep(0.1)
             self.ticks = getattr(self, "ticks", 0) + 1
-            now_ = time.monotonic()
-            gap = now_ - self.last
+            gap = time.monotonic() - self.last
             self.max_gap = max(getattr(self, "max_gap", 0.0), gap)
-            self.tick_log = (getattr(self, "tick_log", []) + [(round(now_, 2), round(gap, 2))])[-60:]
             if gap >= self.threshold and self.captured is None and gap < SLEEP_GAP:
                 frame = sys._current_frames().get(self.main_id)
                 if frame is not None:
@@ -109,9 +112,17 @@ class StallWatch:
                     except Exception:
                         page = ""
                     text = stack_text(frame)
+                    rec = None
                     with self._lock:
-                        if self.captured is None:
+                        og = getattr(self, "_orphan", None)
+                        if og is not None:
+                            self._orphan = None
+                            if time.monotonic() - og[1] < 5.0:
+                                rec = (og[0], text, page)       # 主執行緒已經恢復、打過卡了：直接記
+                        elif self.captured is None:
                             self.captured = (text, page)
+                    if rec is not None:
+                        self._record(*rec)
             self._write()
 
     def _write(self):

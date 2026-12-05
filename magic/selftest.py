@@ -7052,8 +7052,7 @@ def _gui_stall(app, root, pump):
         f"上次打卡 {time.monotonic() - sw.last:.1f} 秒前、captured={sw.captured is not None}、"
         f"first={getattr(sw, 'first', None)}、job={sw._job}、背景看了 {getattr(sw, 'ticks', 0) - t0_} 次、"
         f"最久 {getattr(sw, 'max_gap', 0):.1f} 秒、略過 {getattr(sw, 'skipped', 0) - sk0} 次：{getattr(sw, 'last_skip', '')!r}）\n"
-        + _threads_now() + f"\n  慢的那一段 {ts0:.2f} → {ts1:.2f}；打卡 {getattr(sw, 'beats', [])[-12:]}"
-        f"\n  背景看 {getattr(sw, 'tick_log', [])[-50:]}")
+        + _threads_now() + f"\n  慢的那一段 {ts0:.2f} → {ts1:.2f}")
     gap, page, stack = sw.entries[-1]
     assert gap >= 1.0 and "_selftest_slow" in stack, (gap, stack[-400:])
     assert pump(lambda: os.path.isfile(sw.log_path) and "_selftest_slow" in open(sw.log_path, encoding="utf-8").read(), 5), \
@@ -7348,9 +7347,21 @@ def _gui_v0440(app, root, pump, pg):
     assert abs(c1[0] - c0[0] - w * 1.8) < w * 0.35, (c1, c0)        # 可能吸到參考線：差一點點沒關係
     co = geom.centroid(np.asarray(next(g for g in pg.d["free"] if g["id"] == other["id"])["pts"], float))
     assert abs(co[0] - co0[0]) < 1e-9 and abs(co[1] - co0[1]) < 1e-9, ("沒選的不能動", co, co0)
-    # 單獨拖一個（不是整組）：一樣只重畫會動的
-    pg.gs.items = []
-    co_ = geom.centroid(np.asarray(other["pts"], float))
+    # 單獨拖一個（不是整組）：一樣只重畫會動的（放在旁邊沒有別的東西的地方）
+    pg.gs.items, pg.sel = [], None
+    pg.fill_props()
+    lone = None
+    for fx_, fy_ in ((0.12, 0.85), (0.88, 0.85), (0.12, 0.15), (0.88, 0.15), (0.5, 0.92)):
+        g_ = pg.add_shape(geom.rect(vb[0] + (vb[2] - vb[0]) * fx_, vb[1] + (vb[3] - vb[1]) * fy_, 3 * w, 3 * w),
+                          kind="rect", layer=LC, ask=False)
+        pg.sel = None
+        if pg._hit_object(*geom.centroid(np.asarray(g_["pts"], float))) == ("free", g_["id"]):
+            lone = g_
+            break
+    assert lone is not None, "找不到空的地方放測試用的形狀"
+    pg.fill_props()
+    cv.redraw()
+    co_ = geom.centroid(np.asarray(lone["pts"], float))
     u, v = cv.w2s(*co_)
     pg._click(_MouseEv(u, v), *co_)
     pg._drag(_MouseEv(u + 20, v), co_[0] + w, co_[1])
