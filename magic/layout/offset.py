@@ -320,11 +320,40 @@ def rect_params(pts):
     return float(c[0]), float(c[1]), float(np.hypot(*e0)), float(np.hypot(*e1)), ang
 
 
-def path_polygon(pts, w):
+PATH_ENDS = {"flat": "平頭（到端點為止）", "square": "方頭（多出半個寬度）", "round": "圓頭", "ext": "自己設延伸"}
+
+
+def path_polygon(pts, w, ends="flat", ext=None, n_arc=32):
+    """路徑（中心線 + 寬度，像 KLayout 的 Path）→ 封閉多邊形（轉角斜接）。
+    v0.41：ends = flat（到端點為止）/ square（頭尾各多出 w/2）/ round（半圓）/ ext（頭尾各延伸 ext = (起點, 終點) µm）。"""
     p = geom.dedupe(np.asarray(pts, float).reshape(-1, 2))
+    w = float(w)
     if len(p) < 2 or w <= 0:
         return np.zeros((0, 2))
-    return geom.offset_polyline(p, [float(w)] * len(p))
+    if ends in ("square", "ext"):
+        b, e = (w / 2, w / 2) if ends == "square" else (float((ext or (0, 0))[0]), float((ext or (0, 0))[1]))
+        p = p.copy()
+        d0, d1 = p[0] - p[1], p[-1] - p[-2]
+        l0, l1 = float(np.hypot(*d0)), float(np.hypot(*d1))
+        if l0 > 1e-12 and abs(b) > 0:
+            p[0] = p[0] + d0 / l0 * b
+        if l1 > 1e-12 and abs(e) > 0:
+            p[-1] = p[-1] + d1 / l1 * e
+    poly = geom.offset_polyline(p, [w] * len(p))
+    if ends != "round" or len(poly) < 3:
+        return poly
+    from . import boolean as B
+    t = np.linspace(0, 2 * np.pi, n_arc, endpoint=False)
+    circ = np.c_[np.cos(t), np.sin(t)] * (w / 2)
+    u = B.fast_union([np.asarray(poly, float), circ + p[0], circ + p[-1]])
+    if not u:
+        return poly
+    return max(u, key=lambda q: abs(geom.area(q)))
+
+
+def path_of(path):
+    """存在設計檔裡的路徑 {"pts", "w", "ends", "ext"} → 多邊形。"""
+    return path_polygon(path["pts"], float(path["w"]), path.get("ends", "flat"), path.get("ext"))
 
 
 def to_path(poly, tol=None):

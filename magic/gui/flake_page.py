@@ -4272,17 +4272,23 @@ class FlakePage:
                 o = next((x for x in self.d["free"] if x["id"] == gid), None)
                 return o["path"]["pts"] if o and o.get("path") else None
 
-            def set_path(cl=None, w=None):
+            def set_path(cl=None, w=None, ends=None, ext=None):
                 o = next((x for x in self.d["free"] if x["id"] == gid), None)
                 if o is None or not o.get("path"):
                     return
                 cl = cl if cl is not None else o["path"]["pts"]
                 w = float(o["path"]["w"]) if w is None else float(w)
-                poly = FS.path_polygon(cl, w)
+                ends = ends or o["path"].get("ends", "flat")       # v0.41：端點（平頭 / 方頭 / 圓頭 / 延伸）
+                ext = ext if ext is not None else o["path"].get("ext")
+                poly = FS.path_polygon(cl, w, ends, ext)
                 if len(poly) < 3:
                     return
                 self.snapshot()
                 o["path"] = {"pts": [[round(float(q[0]), 4), round(float(q[1]), 4)] for q in cl], "w": round(w, 4)}
+                if ends != "flat":
+                    o["path"]["ends"] = ends
+                if ends == "ext" and ext:
+                    o["path"]["ext"] = [round(float(ext[0]), 4), round(float(ext[1]), 4)]
                 o["pts"] = geom.snap(poly).tolist()
                 self.changed()
                 self.app.root.after_idle(self.fill_props)
@@ -4295,6 +4301,31 @@ class FlakePage:
             hold["v"] = self._field(self._form(host), "路徑寬", f"{float(g['path']['w']):g}", 8, set_w, "µm")
             self._path_w = hold["v"]
             self._path_set_w = set_w
+            from ..layout import offset as _O                 # v0.41：端點
+            er = tk.Frame(host, bg=T.CARD)
+            er.pack(fill="x", pady=(2, 0))
+            tk.Label(er, text="端點", bg=T.CARD, fg=T.TEXT, font=T.font(9)).pack(side="left", padx=(0, 6))
+            ev = tk.StringVar(value=_O.PATH_ENDS.get(g["path"].get("ends", "flat"), _O.PATH_ENDS["flat"]))
+            ecb = ttk.Combobox(er, textvariable=ev, values=list(_O.PATH_ENDS.values()), state="readonly", width=16)
+            ecb.pack(side="left", fill="x", expand=True)
+            self._path_ends_cb = ecb
+            ex0 = g["path"].get("ext") or [0, 0]
+            fm2 = self._form(host)
+            xb = self._field(fm2, "起點延伸", f"{float(ex0[0]):g}", 7, lambda: self._path_set_ends(), "µm")
+            xe = self._field(fm2, "終點延伸", f"{float(ex0[1]):g}", 7, lambda: self._path_set_ends(), "µm")
+
+            def set_ends(e=None):
+                k = next((k for k, v in _O.PATH_ENDS.items() if v == ev.get()), "flat")
+                ext = (_num(xb.get()) or 0.0, _num(xe.get()) or 0.0) if k == "ext" else None
+                o = next((x for x in self.d["free"] if x["id"] == gid), None)
+                if o is None or not o.get("path"):
+                    return
+                old = (o["path"].get("ends", "flat"), tuple(o["path"].get("ext") or ()) if k == "ext" else None)
+                if old == (k, tuple(round(v, 4) for v in ext) if ext else None):
+                    return                                     # 沒有變：不要多一步復原
+                set_path(ends=k, ext=ext)
+            ecb.bind("<<ComboboxSelected>>", set_ends)
+            self._path_set_ends = set_ends
             self._vx_ed = FS.vertex_editor(self, host, cur_cl, lambda new: set_path(cl=new), kind="path", oid=gid,
                                            title="路徑的轉折點（中心線，µm）", min_n=2)
         else:

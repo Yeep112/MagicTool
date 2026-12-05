@@ -472,6 +472,8 @@ def scale_items(pg, items, f, pv):
             if g.get("path"):
                 g["path"]["pts"] = S(g["path"]["pts"])
                 g["path"]["w"] = round(float(g["path"]["w"]) * f, 4)
+                if g["path"].get("ext"):                         # v0.41：延伸也跟著放大縮小
+                    g["path"]["ext"] = [round(float(v) * f, 4) for v in g["path"]["ext"]]
         elif k == "flake":
             pg.flake(oid)["pts"] = S(pg.flake(oid)["pts"])
         elif k == "array":

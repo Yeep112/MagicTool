@@ -169,12 +169,10 @@ def arc_pts(cx, cy, r_out, r_in, a0, a1, n=64):
     return p + np.array([cx, cy], float)
 
 
-def path_polygon(pts, w):
-    """路徑（中心線 + 寬度，像 KLayout 的 Path）→ 封閉的多邊形（轉角斜接）。"""
-    p = geom.dedupe(np.asarray(pts, float).reshape(-1, 2))
-    if len(p) < 2 or w <= 0:
-        return np.zeros((0, 2))
-    return geom.offset_polyline(p, [float(w)] * len(p))
+def path_polygon(pts, w, ends="flat", ext=None):
+    """路徑（中心線 + 寬度，像 KLayout 的 Path）→ 封閉的多邊形（轉角斜接；v0.41 可以方頭、圓頭、延伸）。"""
+    from ..layout import offset as _O
+    return _O.path_polygon(pts, w, ends, ext)
 
 
 # ---------------------------------------------------------------------------- 畫矩形的工具
