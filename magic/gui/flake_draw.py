@@ -244,7 +244,7 @@ class OffsetDialog:
         from tkinter import ttk
 
         from . import theme as T
-        from .widgets import WrapRow, fit_label, fit_window
+        from .widgets import ScrollFrame, WrapRow, fit_label, fit_window
         KEY = "Flake"
         self.pg = pg
         self.win = w = tk.Toplevel(pg.app.root)
@@ -260,6 +260,9 @@ class OffsetDialog:
         br.pack(side="right")
         self.ok_btn = br.add(ttk.Button(br, text="✓ 套用", style=f"{KEY}.Accent.TButton", command=self.apply))
         br.add(ttk.Button(br, text="關閉", style=f"{KEY}.Ghost.TButton", command=self.close))
+        sf = ScrollFrame(w, bg=T.CARD)                     # 視窗縮小時可以捲動（不會被切掉）
+        sf.pack(fill="both", expand=True)
+        w_outer, w = w, sf.body
         tk.Label(w, text="⫽ 偏移", bg=T.CARD, fg=T.accent(KEY)["text"], font=T.font(11, "bold"), anchor="w").pack(fill="x")
         fit_label(tk.Label(w, text="路徑 → 旁邊等距的平行路徑（寬度、端點一樣）；多邊形 → 往外 / 往內等距的外框。"
                                    "距離可以打公式、用變數。", bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w",
@@ -282,8 +285,8 @@ class OffsetDialog:
         self.info.pack(fill="x", pady=(6, 0))
         for v in (self.v_d, self.v_n, self.v_side):
             v.trace_add("write", lambda *x: self.preview())
-        w.bind("<Escape>", lambda e: self.close())
-        w.protocol("WM_DELETE_WINDOW", self.close)
+        w_outer.bind("<Escape>", lambda e: self.close())
+        w_outer.protocol("WM_DELETE_WINDOW", self.close)
         self.preview()
 
     def values(self):

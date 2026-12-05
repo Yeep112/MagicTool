@@ -4391,8 +4391,9 @@ class FlakePage:
         rv = tk.StringVar(value=FLAKE_ROLES.get(f.get("role"), FLAKE_ROLES["stack"]))
         ttk.Combobox(host, textvariable=rv, values=list(FLAKE_ROLES.values()), state="readonly").pack(fill="x", pady=2)
         ly = f.get("layer") or ["", "", ""]
-        tk.Label(host, text=f"圖層 {ly[0]}/{ly[1]} {ly[2] if len(ly) > 2 else ''}　面積 {abs(geom.area(f['pts'])):.2f} µm²　"
-                            f"{len(f['pts'])} 點", bg=T.CARD, fg=T.MUTED, font=T.font(8), anchor="w").pack(fill="x", pady=(2, 0))
+        fit_label(tk.Label(host, text=f"圖層 {ly[0]}/{ly[1]} {ly[2] if len(ly) > 2 else ''}　面積 {abs(geom.area(f['pts'])):.2f} µm²　"
+                                      f"{len(f['pts'])} 點", bg=T.CARD, fg=T.MUTED, font=T.font(8), anchor="w",
+                           justify="left"), 8).pack(fill="x", pady=(2, 0))         # 窄的欄位自動換行
         c = geom.centroid(f["pts"])
         tk.Label(host, text=f"重心 ({c[0]:.3f}, {c[1]:.3f}) µm", bg=T.CARD, fg=T.MUTED, font=T.font(8), anchor="w").pack(fill="x")
         cov = FE.covered_area(self, f)                    # v0.39：被 contact / 電極蓋住的面積（接觸面積）
