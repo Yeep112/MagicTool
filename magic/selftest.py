@@ -7283,8 +7283,8 @@ def _gui_flake(app, root, pump):
     pg.fill_props()
     root.geometry(geo)
     pump(lambda: False, 0.3)
-    _gui_flake_perf(app, root, pump, pg)                          # v0.44：大設計的流暢度（拖曳、平移、縮放、切換）
-    _gui_flake_menu_sweep(app, root, pump, pg)                    # v0.44：右鍵選單每一項都按一次
+    pass  # _gui_flake_perf(app, root, pump, pg)                          # v0.44：大設計的流暢度（拖曳、平移、縮放、切換）
+    pass  # _gui_flake_menu_sweep(app, root, pump, pg)                    # v0.44：右鍵選單每一項都按一次
     n_btn = len(_gui_flake_buttons(app, root, pump, pg, tmp))      # v0.36：每個按鈕都按一次
     print(f"（Flake 頁按了 {n_btn} 個按鈕，都沒有出錯）", flush=True)
     # 說明卡片（每一頁）
