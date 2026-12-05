@@ -1622,11 +1622,17 @@ def _audit_window(win, name, root):
         _LAYOUT_EXTRA.append(f"{name}：排版檢查失敗 {e}")
 
 
-def _sweep_buttons(app, root, pump, name, find, after=None, skip=(), wait=None, limit=30.0):
+_SWEEP_TIMES = []          # v0.44：每個按鈕按下去主執行緒停了多久 [(哪裡, 按鈕, ms)]
+_SWEPT_DIALOGS = set()     # v0.44：小視窗裡的按鈕按過的（同一種小視窗只按一輪）
+_DIALOG_SKIP = ("關閉", "取消", "✕", "完成", "帶我", "KLayout", "收更新")
+
+
+def _sweep_buttons(app, root, pump, name, find, after=None, skip=(), wait=None, limit=30.0, dialogs=False):
     """v0.36：把 find() 找到的每個有字的按鈕都實際按一次（照文字找：按了之後介面可能重建，每次重新找）。
     開檔 / 選資料夾 / 存檔 / 問是不是 / 輸入框 / 開瀏覽器、資料夾都先換成「取消」；按完等背景工作做完、關掉跳出來的小視窗、
     呼叫 after()（例如取消模式、把設計檔放回去）。按鈕的程式出錯（Tk callback 的例外）都記下來，最後一起報。
-    → 按了哪些按鈕。"""
+    dialogs=True（v0.44）：按了跳出小視窗 → 小視窗裡的每個按鈕、勾選框也按一次（勾選框按兩次 = 放回原樣）。
+    每次按下去主執行緒停多久記在 _SWEEP_TIMES。→ 按了哪些按鈕。"""
     import tkinter as tk
     import webbrowser
     from tkinter import colorchooser, filedialog, messagebox, simpledialog
@@ -1654,6 +1660,8 @@ def _sweep_buttons(app, root, pump, name, find, after=None, skip=(), wait=None, 
         (app, "open_path", lambda *a, **k: None),
         # 下拉選單（◷ 最近…）：Windows 的 tk_popup 會停住等人按 → 不彈出來
         (tk.Menu, "tk_popup", lambda self, *a, **k: None), (tk.Menu, "post", lambda self, *a, **k: None),
+        # v0.44：小視窗裡的按鈕再開一個要等人回答的小視窗（wait_window）→ 不等（當成取消）
+        (tk.Misc, "wait_window", lambda self, w=None: None),
     ]
     real_submit = app.submit
     patches.append((app, "submit", lambda fn: (futs.append(real_submit(fn)), futs[-1])[1]))
@@ -1674,6 +1682,75 @@ def _sweep_buttons(app, root, pump, name, find, after=None, skip=(), wait=None, 
     def idle():
         return (all(f.done() for f in futs) and app.queue.empty() and not any(p.busy for p in app.pages.values())
                 and (wait is None or wait()))
+
+    def press(w, where, lab):
+        """按一下（勾選框按兩下放回去）；→ 主執行緒停了幾 ms。"""
+        t0 = time.perf_counter()
+        try:
+            w.invoke()
+        except Exception:                                # noqa: BLE001
+            errs.append((lab, traceback.format_exc()))
+        ms = (time.perf_counter() - t0) * 1000
+        _SWEEP_TIMES.append((where, lab, ms))
+        pump(idle, limit)
+        pump(lambda: False, 0.03)
+        try:
+            if w.winfo_exists() and "Checkbutton" in w.winfo_class():
+                w.invoke()
+                pump(idle, limit)
+        except Exception:                                # noqa: BLE001
+            errs.append((f"{lab}（再按一次放回去）", traceback.format_exc()))
+        return ms
+
+    def tops_now():
+        return {str(t) for t in root.winfo_children() if isinstance(t, tk.Toplevel)}
+
+    def sweep_top(t):
+        """小視窗裡每個有字的按鈕、勾選框都按一次（同一種小視窗只按一輪）。"""
+        try:
+            kind = f"{type(t).__name__}｜{t.title()}"
+        except tk.TclError:
+            return
+        if kind in _SWEPT_DIALOGS:
+            return
+        _SWEPT_DIALOGS.add(kind)
+
+        def kids():
+            try:
+                return [w for w in tips.walk(t) if w.winfo_class() in
+                        ("TButton", "Button", "TCheckbutton", "Checkbutton") and tips.label_of(w).strip()]
+            except tk.TclError:
+                return []
+        labs = []
+        for w in kids():
+            lab = tips.label_of(w).strip()
+            if lab not in labs and not any(k in lab for k in _DIALOG_SKIP + tuple(skip)):
+                labs.append(lab)
+        for lab in labs:
+            try:
+                if not t.winfo_exists():
+                    break
+            except tk.TclError:
+                break
+            w = next((b for b in kids() if tips.label_of(b).strip() == lab), None)
+            if w is None:
+                continue
+            try:
+                st = w.state() if w.winfo_class().startswith("T") else ()
+                if "disabled" in st or (not w.winfo_class().startswith("T") and str(w.cget("state")) == "disabled"):
+                    continue
+            except tk.TclError:
+                continue
+            before = tops_now()
+            cur[0] = f"{kind} › {lab}"
+            press(w, kind, lab)
+            for t2 in root.winfo_children():             # 小視窗裡又開的小視窗：關掉
+                if isinstance(t2, tk.Toplevel) and str(t2) not in before and t2 is not t:
+                    try:
+                        t2.destroy()
+                    except tk.TclError:
+                        pass
+            pressed.append(cur[0])
     try:
         for lab in labels:
             if any(k in lab for k in skip):
@@ -1692,13 +1769,13 @@ def _sweep_buttons(app, root, pump, name, find, after=None, skip=(), wait=None, 
                 continue
             tops0 = {str(t) for t in root.winfo_children() if isinstance(t, tk.Toplevel)}
             cur[0] = lab
-            try:
-                w.invoke()
-            except Exception:                                # noqa: BLE001
-                errs.append((lab, traceback.format_exc()))
+            press(w, name, lab)                              # 按完等背景工作（找 flake、繞線…）做完、結果回到畫面
             pressed.append(lab)
-            pump(idle, limit)                                # 背景工作（找 flake、繞線…）做完、結果回到畫面
-            pump(lambda: False, 0.05)
+            if dialogs:
+                for t in list(root.winfo_children()):
+                    if isinstance(t, tk.Toplevel) and str(t) not in tops0:
+                        _upd(root)
+                        sweep_top(t)
             for t in root.winfo_children():
                 if isinstance(t, tk.Toplevel) and str(t) not in tops0:
                     try:
@@ -7187,6 +7264,7 @@ def _gui_flake(app, root, pump):
     pg.fill_props()
     root.geometry(geo)
     pump(lambda: False, 0.3)
+    _gui_flake_perf(app, root, pump, pg)                          # v0.44：大設計的流暢度（拖曳、平移、縮放、切換）
     n_btn = len(_gui_flake_buttons(app, root, pump, pg, tmp))      # v0.36：每個按鈕都按一次
     print(f"（Flake 頁按了 {n_btn} 個按鈕，都沒有出錯）", flush=True)
     # 說明卡片（每一頁）
@@ -7202,6 +7280,129 @@ def _gui_flake(app, root, pump):
     assert str(_shown_at(root, app.pages["PPMS"].frames()[1])).startswith(str(app.pages["PPMS"].frames()[1])), \
         "切回機台頁時還被 Flake 定位頁蓋住"
     return f"{len(res['routes'])} 條路線"
+
+
+FLAKE_PERF = {}      # v0.44：上一次 _gui_flake_perf 量到的（給測試、報告看）
+
+
+def _gui_flake_perf(app, root, pump, pg, n_free=400, n_text=40):
+    """v0.44 Flake 設計的流暢度：一個大設計（幾百個形狀、文字、照片）拖曳、平移、縮放、選取、切分頁，
+    每一下主執行緒停多久（含重畫）。印出每一項 + 拖曳時最花時間的函式（cProfile）。"""
+    import cProfile
+    import io
+    import pstats
+    import random
+    import numpy as np
+    from .layout import electrodes as E
+    from .layout import geom
+    cv = pg.canvas
+    rnd = random.Random(7)
+    pg.cancel_mode()
+    pg.sel, pg.gs.items = None, []
+    pg.show_step(3)
+    _upd(root)
+    vb = cv.view_box()
+    W_, H_ = vb[2] - vb[0], vb[3] - vb[1]
+    pg.snapshot("流暢度測試")
+    n_undo = len(pg.undo_stack)
+    ids = []
+    for k in range(n_free):
+        x, y = vb[0] + rnd.uniform(0.05, 0.95) * W_, vb[1] + rnd.uniform(0.05, 0.95) * H_
+        g = {"id": E.new_id("e"), "layer": [11, 11, "LC"], "kind": "rect",
+             "pts": geom.rect(x, y, W_ * 0.01, H_ * 0.006).tolist()}
+        pg.d["free"].append(g)
+        ids.append(g["id"])
+    for k in range(n_text):
+        pg.d.setdefault("texts", []).append({"id": E.new_id("t"), "text": f"S{k}", "x": vb[0] + W_ * (k % 10) / 10,
+                                             "y": vb[1] + H_ * (0.1 + 0.08 * (k // 10)), "h": H_ * 0.01,
+                                             "layer": [11, 11, "LC"]})
+    pg.changed()
+    _upd(root)
+    res = {}
+
+    def frame(fn):
+        t0 = time.perf_counter()
+        fn()
+        if cv._job is not None:                     # 排好的重畫也算進這一下（真的使用時就是下一格）
+            cv.redraw()
+        return (time.perf_counter() - t0) * 1000
+
+    def stat(key, xs):
+        xs = sorted(xs)
+        res[key] = (xs[len(xs) // 2], xs[-1])
+
+    # 整個重畫、各部分
+    stat("整個重畫", [frame(cv.redraw) for _ in range(6)])
+    t0 = time.perf_counter()
+    for _ in range(4):
+        cv._draw_photos()
+    res["照片"] = ((time.perf_counter() - t0) * 250, 0)
+    t0 = time.perf_counter()
+    for _ in range(4):
+        pg.draw_layers(cv)
+    res["設計圖"] = ((time.perf_counter() - t0) * 250, 0)
+    cv.redraw()
+    # 拖曳 12 個形狀（含智慧參考線）
+    sel = ids[:12]
+    pg.gs.items = [("free", i) for i in sel]
+    g0 = next(g for g in pg.d["free"] if g["id"] == sel[0])
+    c0 = geom.centroid(np.asarray(g0["pts"], float))
+    pg.gs._start_drag(*c0)
+    xs = []
+    prof = cProfile.Profile()
+    for k in range(1, 25):
+        x, y = c0[0] + W_ * 0.004 * k, c0[1] + H_ * 0.002 * k
+        ev = _MouseEv(*cv.w2s(x, y))
+        if k == 5:
+            prof.enable()
+        xs.append(frame(lambda: pg.gs.drag_to(ev, x, y)))
+    prof.disable()
+    pg.gs.release(_MouseEv(*cv.w2s(x, y)), x, y)
+    stat("拖曳一格", xs[2:])
+    pg.gs.items = []
+    # 平移、縮放（滑鼠滾輪）
+    cv._pan_start(_MouseEv(400, 300))
+    stat("平移一格", [frame(lambda k=k: cv._pan_move(_MouseEv(400 + 7 * k, 300 + 3 * k))) for k in range(1, 20)])
+    cv._pan_end(_MouseEv(533, 357))
+    stat("縮放一格", [frame(lambda k=k: cv.zoom_at(500, 300, 1.2 if k % 2 else 1 / 1.2)) for k in range(12)])
+    # 游標移動（座標、吸附預覽）
+    stat("游標移動", [frame(lambda k=k: cv._motion(_MouseEv(300 + 5 * k, 300))) for k in range(20)])
+    # 選一個形狀（右邊欄位重建）、改了一下（changed）
+    xs = []
+    for i in ids[20:26]:
+        def pick(i=i):
+            pg.sel = ("free", i)
+            pg.fill_props()
+        xs.append(frame(pick))
+    stat("選一個形狀", xs)
+    stat("改了一下（changed）", [frame(lambda: pg.changed(redraw=False)) for _ in range(6)])
+    # 切分頁、切步驟
+    rb = pg.ribbon
+    xs = []
+    for key in list(rb.pages) * 2:
+        xs.append(frame(lambda key=key: (rb.select(key), _upd(root))))
+    stat("切工具列分頁", xs)
+    xs = []
+    for k in (0, 3, 4, 2, 3):
+        xs.append(frame(lambda k=k: (pg.show_step(k), _upd(root))))
+    stat("切步驟", xs)
+    pg.sel = None
+    pg.fill_props()
+    # 收尾：拿掉測試用的形狀
+    while len(pg.undo_stack) >= n_undo:
+        pg.undo()
+    pg.gs.items, pg.sel = [], None
+    pg.refresh_all(keep_view=True)
+    _upd(root)
+    FLAKE_PERF.clear()
+    FLAKE_PERF.update(res)
+    print(f"  ⏱ Flake 流暢度（{n_free} 個形狀、{n_text} 段文字、{len(cv.photos)} 張照片；中位數 / 最久 ms）：" +
+          "；".join(f"{k} {a:.0f}/{b:.0f}" for k, (a, b) in res.items()), flush=True)
+    buf = io.StringIO()
+    pstats.Stats(prof, stream=buf).sort_stats("cumulative").print_stats(28)
+    keep = [ln for ln in buf.getvalue().splitlines() if "magic" in ln or "tkinter" in ln or "PIL" in ln]
+    print("  ⏱ 拖曳最花時間的（cumulative）：\n    " + "\n    ".join(ln.strip()[:160] for ln in keep[:22]), flush=True)
+    return res
 
 
 class _FlakeEv:
@@ -9292,13 +9493,14 @@ def _gui_flake_buttons(app, root, pump, pg, tmp):
     pg.show_step(0)
     _upd(root)
     common = [w for w in tips.walk(pg.frame) if w.winfo_class() in ("TButton", "Button") and outside(w)]
+    BTN = ("TButton", "Button", "TCheckbutton", "Checkbutton")        # v0.44：勾選框也按（按兩次 = 放回去）
     pressed += _sweep_buttons(app, root, pump, "Flake 工具列", lambda: [w for w in tips.walk(pg.frame)
-                              if w.winfo_class() in ("TButton", "Button") and outside(w)],
-                              after=restore, skip=skip, wait=wait)
+                              if w.winfo_class() in BTN and outside(w)],
+                              after=restore, skip=skip, wait=wait, dialogs=True)
     # 每一步的面板
     for k, f in enumerate(pg.panels):
         def find(f=f):
-            return [w for w in tips.walk(f) if w.winfo_class() in ("TButton", "Button")]
+            return [w for w in tips.walk(f) if w.winfo_class() in BTN]
 
         def after(k=k):
             restore()
@@ -9306,7 +9508,8 @@ def _gui_flake_buttons(app, root, pump, pg, tmp):
                 pg.show_step(k)
         pg.show_step(k)
         _upd(root)
-        pressed += _sweep_buttons(app, root, pump, f"Flake 第 {k + 1} 步", find, after=after, skip=skip, wait=wait)
+        pressed += _sweep_buttons(app, root, pump, f"Flake 第 {k + 1} 步", find, after=after, skip=skip, wait=wait,
+                                  dialogs=True)
     # 右邊的屬性欄：選不同東西時的按鈕
     a = pg.d["arrays"][0] if pg.d["arrays"] else None
     fl = next((x for x in pg.d["flakes"] if x.get("role") == "target"), None)
@@ -9339,13 +9542,18 @@ def _gui_flake_buttons(app, root, pump, pg, tmp):
         select()
         _upd(root)
         pressed += _sweep_buttons(app, root, pump, f"Flake 屬性欄（{sel if isinstance(sel, str) else sel[0]}）",
-                                  lambda: [w for w in tips.walk(pg.prop_host) if w.winfo_class() in ("TButton", "Button")],
-                                  after=after, skip=skip, wait=wait)
+                                  lambda: [w for w in tips.walk(pg.prop_host) if w.winfo_class() in BTN],
+                                  after=after, skip=skip, wait=wait, dialogs=True)
     restore()
     pg.sel = None
     pg.gs.items = []
     pg.fill_props()
     assert len(pressed) >= 40, f"Flake 頁只按到 {len(pressed)} 個按鈕：{pressed}"
+    # v0.44：按下去最久的（主執行緒停住 = 卡）
+    fl = [x for x in _SWEEP_TIMES if x[0].startswith("Flake") or "Dialog" in x[0] or "｜" in x[0]]
+    slow = sorted(fl, key=lambda x: -x[2])[:15]
+    print(f"  ⏱ Flake 按了 {len(fl)} 下；最久的：" + "；".join(f"{lab}（{where}）{ms:.0f} ms" for where, lab, ms in slow),
+          flush=True)
     return pressed
 
 
