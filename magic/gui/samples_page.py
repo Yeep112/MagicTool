@@ -310,15 +310,9 @@ class SamplePage:
                                 justify="left", wraplength=T.px(300))
         self.rv_full.pack(side="bottom", fill="x", pady=(4, 0))      # 先放：區塊變矮時縮的是清單，不是這段說明
 
-        def _rv_wrap(e, lab=self.rv_full):
-            # v0.40：換行寬度直接跟著外框的寬度（不靠會被保險絲擋住的自動換行），文字長短都不會被切掉
-            w = max(T.px(80), int(e.width) - 6)
-            try:
-                if int(float(lab.cget("wraplength"))) != w:
-                    lab.configure(wraplength=w)
-            except (tk.TclError, ValueError):
-                pass
-        rvf.bind("<Configure>", _rv_wrap, add="+")
+        self._rv_text = ""
+        self._rvf, self._rv_head = rvf, rh
+        rvf.bind("<Configure>", lambda e: self._fit_rv_text(), add="+")
 
         self.rv_list = tk.Listbox(rvf, height=4, bd=0, highlightthickness=1, highlightbackground=T.BORDER,
                                   font=T.font(9), activestyle="none", selectbackground=T.mix_color(COLOR, "#ffffff", 0.75),
@@ -543,9 +537,40 @@ class SamplePage:
         i = sel[0] if sel else 0
         items = getattr(self, "_rv_items", [])
         has = i < len(items) and bool(items[i].get("step"))
-        self.rv_full.configure(text=items[i]["msg"] + ("　（雙擊或按「✎ 修改這一步」直接改；改完會自動算已確認）" if has else "")
-                               if i < len(items) else "")
+        self._rv_text = (items[i]["msg"] + ("　（雙擊或按「✎ 修改這一步」直接改；改完會自動算已確認）" if has else "")
+                         if i < len(items) else "")
+        self._fit_rv_text()
         self.rv_edit.state(["!disabled"] if has else ["disabled"])
+
+    def _fit_rv_text(self):
+        """v0.40：「待確認」的說明：換行寬度跟著外框；區塊太矮放不下時只放得下的行數（結尾「…」，滑鼠停上去看全部），
+        不會被切掉一半。"""
+        import tkinter.font as tkfont
+        lab, rvf = self.rv_full, getattr(self, "_rvf", None)
+        if rvf is None:
+            return
+        text = self._rv_text
+        try:
+            W = max(T.px(80), rvf.winfo_width() - 6)
+            f = tkfont.Font(root=lab, font=lab.cget("font"))
+            line = f.metrics("linespace")
+            avail = rvf.winfo_height() - self._rv_head.winfo_reqheight() - T.px(10) - T.px(30)   # 清單至少留一點
+            n_fit = max(1, int(avail // max(1, line)))
+            out = text
+            if text and rvf.winfo_height() > 1:
+                need = -(-f.measure(text) // W)
+                if need > n_fit:
+                    keep = text
+                    while keep and -(-f.measure(keep + "…") // W) > n_fit:
+                        keep = keep[:max(0, len(keep) - max(1, len(keep) // 12))]
+                    out = keep + "…" if keep else ""
+            if int(float(lab.cget("wraplength"))) != W:
+                lab.configure(wraplength=W)
+            if str(lab.cget("text")) != out:
+                lab.configure(text=out)
+            lab._tip_text = text if out != text else None
+        except (tk.TclError, ValueError):
+            pass
 
     def _fill_reviews(self, rec):
         self.rv_list.delete(0, "end")
