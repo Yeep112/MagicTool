@@ -945,6 +945,7 @@ class PartialTool:
             if pg.undo_stack:
                 pg.undo_stack.pop()
             return
+        pg.changed()                                     # v0.44：拖曳中略過的（存檔記號、步驟打勾）放開時更新
         pg._fill_flakes()
         pg.fill_props()
 

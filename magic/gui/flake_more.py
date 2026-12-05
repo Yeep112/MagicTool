@@ -130,19 +130,24 @@ def group_members(pg, gid_shape):
 
 
 # ============================================================================ 智慧參考線
-def smart_snap(pg, bb0, dx, dy, tol_px=6):
-    """拖曳時：選的東西的左 / 中 / 右（上 / 中 / 下）靠近別的東西的邊或中心 → 吸過去，畫參考線。
-    → (dx, dy, 參考線 [(x0, y0, x1, y1)])。"""
+def snap_others(pg, bb0):
+    """拖曳開始時算一次：別的東西的範圍（拖的那些自己不算）。v0.44：以前每動一下都重算全部形狀（大設計會卡）。"""
     try:
         _polys, bbs = pg.gs.snap_polys()
     except Exception:                                          # noqa: BLE001
-        return dx, dy, None
+        return np.zeros((0, 4))
     if not len(bbs):
-        return dx, dy, None
+        return np.zeros((0, 4))
     bbs = np.asarray(bbs, float)
     inside = (bbs[:, 0] >= bb0[0] - 1e-6) & (bbs[:, 2] <= bb0[2] + 1e-6) & (bbs[:, 1] >= bb0[1] - 1e-6) & \
              (bbs[:, 3] <= bb0[3] + 1e-6)
-    o = bbs[~inside]
+    return bbs[~inside]
+
+
+def smart_snap(pg, bb0, dx, dy, tol_px=6, others=None):
+    """拖曳時：選的東西的左 / 中 / 右（上 / 中 / 下）靠近別的東西的邊或中心 → 吸過去，畫參考線。
+    others：snap_others() 先算好的（拖曳中不用每次重算）。→ (dx, dy, 參考線 [(x0, y0, x1, y1)])。"""
+    o = snap_others(pg, bb0) if others is None else others
     if not len(o):
         return dx, dy, None
     tol = tol_px / pg.canvas.s

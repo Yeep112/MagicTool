@@ -41,6 +41,9 @@ class LayoutCanvas(tk.Frame):
         self._right_btn = "2" if sys.platform == "darwin" else "3"      # macOS 的右鍵是 Button-2
         self._tk_imgs = []
         self._job = None
+        self._content = True         # v0.44：下一次重畫設計有沒有可能改過（平移、縮放 = 沒改：形狀用快取）
+        self.content_dirty = True    # 這一次重畫（給 layers_fn 看）
+        self.serial = 0              # 第幾次重畫
         self._pan = None
         self._loupe = None
         self.loupe_on = False
@@ -68,11 +71,12 @@ class LayoutCanvas(tk.Frame):
         wheel_under_pointer(cv, self._wheel)          # 滾輪（或 Ctrl + 滾輪）縮放：滑鼠指著就有效，不用先點一下
 
     def _on_configure(self, e):
+        self._wh = (max(int(e.width), 2), max(int(e.height), 2))   # v0.44：記下大小（重畫時每個形狀都要問，問 Tk 很慢）
         if self._pending_fit is not None and e.width >= 40 and e.height >= 40:
             box, margin = self._pending_fit
             self.after_idle(lambda: self.fit(box, margin))
             return
-        self.redraw_soon()
+        self.redraw_soon(content=False)
 
     # ------------------------------------------------------------------ 座標
     def w2s(self, x, y):
@@ -89,12 +93,15 @@ class LayoutCanvas(tk.Frame):
         return out
 
     def view_box(self):
-        w, h = max(self.cv.winfo_width(), 2), max(self.cv.winfo_height(), 2)
+        w, h = self.size()
         x0, y1 = self.s2w(0, 0)
         x1, y0 = self.s2w(w, h)
         return x0, y0, x1, y1
 
     def size(self):
+        wh = getattr(self, "_wh", None)
+        if wh is not None:
+            return wh
         return max(self.cv.winfo_width(), 2), max(self.cv.winfo_height(), 2)
 
     def fit(self, box, margin=0.08):
@@ -113,7 +120,7 @@ class LayoutCanvas(tk.Frame):
         self.ox = w / 2 - cx * self.s
         self.oy = h / 2 + cy * self.s
         self._fitted = True
-        self.redraw()
+        self.redraw(content=False)
 
     def center_on(self, x, y, scale=None):
         if scale:
@@ -121,14 +128,21 @@ class LayoutCanvas(tk.Frame):
         w, h = self.size()
         self.ox = w / 2 - x * self.s
         self.oy = h / 2 + y * self.s
-        self.redraw()
+        self.redraw(content=False)
 
     def zoom_at(self, u, v, f):
+        """v0.44：先把畫面上的東西直接放大縮小（馬上看到），停一下再整個重畫（連續滾的時候不會每一格都重畫）。"""
         x, y = self.s2w(u, v)
+        s0 = self.s
         self.s = min(max(self.s * f, 1e-4), 2e4)
         self.ox = u - x * self.s
         self.oy = v + y * self.s
-        self.redraw_soon(8)
+        k = self.s / s0
+        try:
+            self.cv.scale("all", u, v, k, k)
+        except tk.TclError:
+            pass
+        self.redraw_soon(45, content=False)
 
     def _wheel(self, e):
         num = getattr(e, "num", None)
@@ -147,16 +161,25 @@ class LayoutCanvas(tk.Frame):
         self.cv.configure(cursor="fleur")
 
     def _pan_move(self, e):
+        """v0.44：平移時直接把畫面上的東西搬過去（馬上跟手），每 60 ms 才整個重畫一次（補上新露出來的照片）。"""
         if self._pan:
             x, y, ox, oy = self._pan
             if abs(e.x - x) + abs(e.y - y) >= 4:
                 self._pan_moved = True
-            self.ox = ox + (e.x - x)
-            self.oy = oy + (e.y - y)
-            self.redraw_soon(8)
+            nx, ny = ox + (e.x - x), oy + (e.y - y)
+            ddx, ddy = nx - self.ox, ny - self.oy
+            self.ox, self.oy = nx, ny
+            if ddx or ddy:
+                try:
+                    self.cv.move("all", ddx, ddy)
+                except tk.TclError:
+                    pass
+            self.redraw_soon(60, content=False)
 
     def _pan_end(self, e):
         click = self._pan is not None and not getattr(self, "_pan_moved", False)
+        if self._pan is not None and getattr(self, "_pan_moved", False):
+            self.redraw(content=False)                   # 放開：馬上補齊
         self._pan = None
         self.cv.configure(cursor="fleur" if self.pan_tool else "crosshair")
         if click and self.on_right and str(getattr(e, "num", "")) == self._right_btn and not self.pan_tool:
@@ -195,17 +218,27 @@ class LayoutCanvas(tk.Frame):
             self._show_loupe(e.x, e.y)
 
     # ------------------------------------------------------------------ 畫
-    def redraw_soon(self, ms=15):
+    def redraw_soon(self, ms=15, content=True):
+        """content=False：只有視角變了（平移、縮放），設計沒改 → 形狀可以用上一次算好的。"""
+        if content:
+            self._content = True
         if self._job is None:
-            self._job = self.after(ms, self.redraw)
+            self._job = self.after(ms, self._redraw_job)
 
-    def redraw(self):
+    def _redraw_job(self):
+        self._job = None
+        self.redraw(content=False)
+
+    def redraw(self, content=True):
         if self._job is not None:
             try:
                 self.after_cancel(self._job)
             except tk.TclError:
                 pass
         self._job = None
+        self.content_dirty = bool(content or self._content)
+        self._content = False
+        self.serial += 1
         cv = self.cv
         cv.delete("all")
         self._tk_imgs = []
@@ -323,8 +356,16 @@ class LayoutCanvas(tk.Frame):
             f2 = f + d * u0 + e * v0
             px_per_screen = math.hypot(a, d)
             resample = Image.NEAREST if px_per_screen < 0.5 else Image.BILINEAR
-            src = ph.get("rgba")
             key = (round(float(ph.get("bright", 1.0)), 3), round(float(ph.get("contrast", 1.0)), 3))
+            # v0.44：視角、照片都沒變（拖形狀、選東西、畫到一半）→ 用上一次轉好的那張，不用再算一次
+            ck = (id(img), key, round(float(ph.get("alpha", 1.0)), 3), u0, v0, u1, v1,
+                  round(a, 12), round(b, 12), round(c2, 6), round(d, 12), round(e, 12), round(f2, 6), resample)
+            hit = ph.get("_tkc")
+            if hit is not None and hit[0] == ck:
+                self._tk_imgs.append(hit[1])
+                self.cv.create_image(u0, v0, image=hit[1], anchor="nw", tags=("photo",))
+                continue
+            src = ph.get("rgba")
             if src is None or ph.get("rgba_key", (1.0, 1.0)) != key:
                 src = img.convert("RGBA")
                 if key != (1.0, 1.0):                             # v0.43：照片亮度 / 對比（只改顯示）
@@ -341,6 +382,7 @@ class LayoutCanvas(tk.Frame):
                 al = al.point(lambda v, k=alpha: int(v * k))
                 out = Image.merge("RGBA", (r, g, bb, al))
             tkimg = ImageTk.PhotoImage(out)
+            ph["_tkc"] = (ck, tkimg)
             self._tk_imgs.append(tkimg)
             self.cv.create_image(u0, v0, image=tkimg, anchor="nw", tags=("photo",))
 

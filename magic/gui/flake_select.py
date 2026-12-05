@@ -432,7 +432,9 @@ class GroupSelect:
             if "bb0" not in dr:
                 dr["bb0"] = self.bbox(self.items) if self.items else None
             if dr["bb0"] is not None:
-                dx, dy, pg._guides = FM.smart_snap(pg, dr["bb0"], dx, dy)
+                if "snap_o" not in dr:                            # v0.44：別的東西的範圍拖曳開始時算一次
+                    dr["snap_o"] = FM.snap_others(pg, dr["bb0"])
+                dx, dy, pg._guides = FM.smart_snap(pg, dr["bb0"], dx, dy, others=dr["snap_o"])
         self.apply(dr["orig"], dx, dy, final=False)
         pg.changed()
 

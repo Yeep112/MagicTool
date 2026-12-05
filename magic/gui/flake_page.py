@@ -1195,9 +1195,10 @@ class FlakePage:
         av = getattr(self, "av", None)
         if av is not None:
             av.invalidate()                       # flake 改了：分級重新算（畫的時候才算）
-        self._map_provider()
-        self._update_name()
-        self._paint_steps()
+        if not self._dragging_now():              # v0.44：拖曳中只重畫（放開時 release 會再呼叫一次，這些再更新）
+            self._map_provider()
+            self._update_name()
+            self._paint_steps()
         self._autosave_soon()
         if redraw:
             self.canvas.redraw_soon()
@@ -3913,6 +3914,19 @@ class FlakePage:
         except Exception:
             return []
 
+    def eshapes(self, cv=None):
+        """v0.44：電極、自己畫的、文字、區塊的多邊形 + 範圍（重畫時用；平移 / 縮放這種設計沒改的重畫用上一次算好的）。
+        設計改了（_rev）、換了設計、或這次重畫可能有改（canvas.content_dirty）就重算，一次重畫最多算一次。"""
+        key = (getattr(self, "_rev", 0), id(self.d), id(self.tips), len(self.tips or ()))
+        c = getattr(self, "_esc", None)
+        if cv is not None and getattr(cv, "content_dirty", True) and c is not None and c[1] != (id(cv), cv.serial):
+            c = None
+        if c is None or c[0] != key:
+            sh = P.electrode_shapes(self.d, self.tips)
+            bb = [geom.bbox(s_.pts) for s_ in sh]
+            c = self._esc = (key, (id(cv), getattr(cv, "serial", -1)), sh, bb)
+        return c[2], c[3]
+
     def draw_layers(self, cv):
         d = self.d
         vb = cv.view_box()
@@ -4001,10 +4015,10 @@ class FlakePage:
                 if t.get("label"):
                     for q in P.text_polys_of(t):
                         cv.poly(q, outline="#64748b", width=1, dash=(2, 2))
-            for s in P.electrode_shapes(d, self.tips):
+            esh, ebb = self.eshapes(cv)
+            for s, b in zip(esh, ebb):
                 if hidden_ids and s.tag == "free" and (s.meta or {}).get("id") in hidden_ids:
                     continue
-                b = geom.bbox(s.pts)
                 if not cv.visible(b, pad):
                     continue
                 if hid and (s.layer, s.datatype) in hid:
@@ -4065,7 +4079,7 @@ class FlakePage:
         if self.sel:
             k, oid = self.sel
             ids = [oid] + [m for m in self.multi if m != oid] if k == "array" else [oid]
-            for s in P.electrode_shapes(self.d, self.tips):
+            for s in self.eshapes(cv)[0]:
                 if s.tag == "electrode" and ((k == "array" and s.meta["array"] in ids) or
                                              (k == "lead" and P.lead_key(s.meta["array"], s.meta["i"]) == oid)):
                     cv.poly(s.pts, outline="#f97316", width=2)
@@ -5061,6 +5075,7 @@ class FlakePage:
         return self._map_dlg
 
     def refresh_all(self, keep_view=False):
+        self._rev = getattr(self, "_rev", 0) + 1          # v0.44：形狀快取一定重算（換設計、復原、載入）
         self.d.setdefault("raman_maps", [])
         for k in ("texts", "cells", "insts", "rulers", "views"):     # v0.38
             self.d.setdefault(k, [])

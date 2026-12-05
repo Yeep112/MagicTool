@@ -7031,7 +7031,10 @@ def _gui_stall(app, root, pump):
     n0 = len(sw.entries)
     pump(lambda: False, 0.3)
     _selftest_slow()
-    assert pump(lambda: len(sw.entries) > n0, 5), "停住 1.6 秒沒有記到"
+    assert pump(lambda: len(sw.entries) > n0, 5), (
+        f"停住 1.6 秒沒有記到（stopped={sw.stopped}、背景執行緒 {'在' if sw.thread.is_alive() else '停了'}、"
+        f"上次打卡 {time.monotonic() - sw.last:.1f} 秒前、captured={sw.captured is not None}、"
+        f"first={getattr(sw, 'first', None)}、job={sw._job}）")
     gap, page, stack = sw.entries[-1]
     assert gap >= 1.0 and "_selftest_slow" in stack, (gap, stack[-400:])
     assert pump(lambda: os.path.isfile(sw.log_path) and "_selftest_slow" in open(sw.log_path, encoding="utf-8").read(), 5), \
@@ -7365,6 +7368,23 @@ def _gui_flake_perf(app, root, pump, pg, n_free=400, n_text=40):
     stat("平移一格", [frame(lambda k=k: cv._pan_move(_MouseEv(400 + 7 * k, 300 + 3 * k))) for k in range(1, 20)])
     cv._pan_end(_MouseEv(533, 357))
     stat("縮放一格", [frame(lambda k=k: cv.zoom_at(500, 300, 1.2 if k % 2 else 1 / 1.2)) for k in range(12)])
+    # v0.44：平移 / 縮放先直接搬畫面（跟手），停一下才整個重畫
+    cv.redraw()
+    cv._pan_start(_MouseEv(400, 300))
+    xs = []
+    for k in range(1, 20):
+        t0 = time.perf_counter()
+        cv._pan_move(_MouseEv(400 + 7 * k, 300 + 3 * k))
+        xs.append((time.perf_counter() - t0) * 1000)
+    stat("平移跟手", xs)
+    cv._pan_end(_MouseEv(533, 357))
+    xs = []
+    for k in range(12):
+        t0 = time.perf_counter()
+        cv.zoom_at(500, 300, 1.2 if k % 2 else 1 / 1.2)
+        xs.append((time.perf_counter() - t0) * 1000)
+    stat("縮放跟手", xs)
+    stat("視角重畫", [frame(lambda: cv.redraw(content=False)) for _ in range(6)])
     # 游標移動（座標、吸附預覽）
     stat("游標移動", [frame(lambda k=k: cv._motion(_MouseEv(300 + 5 * k, 300))) for k in range(20)])
     # 選一個形狀（右邊欄位重建）、改了一下（changed）
@@ -7379,8 +7399,11 @@ def _gui_flake_perf(app, root, pump, pg, n_free=400, n_text=40):
     # 切分頁、切步驟
     rb = pg.ribbon
     xs = []
+    prof_rb = cProfile.Profile()
+    prof_rb.enable()
     for key in list(rb.pages) * 2:
         xs.append(frame(lambda key=key: (rb.select(key), _upd(root))))
+    prof_rb.disable()
     stat("切工具列分頁", xs)
     xs = []
     for k in (0, 3, 4, 2, 3):
@@ -7398,10 +7421,15 @@ def _gui_flake_perf(app, root, pump, pg, n_free=400, n_text=40):
     FLAKE_PERF.update(res)
     print(f"  ⏱ Flake 流暢度（{n_free} 個形狀、{n_text} 段文字、{len(cv.photos)} 張照片；中位數 / 最久 ms）：" +
           "；".join(f"{k} {a:.0f}/{b:.0f}" for k, (a, b) in res.items()), flush=True)
-    buf = io.StringIO()
-    pstats.Stats(prof, stream=buf).sort_stats("cumulative").print_stats(28)
-    keep = [ln for ln in buf.getvalue().splitlines() if "magic" in ln or "tkinter" in ln or "PIL" in ln]
-    print("  ⏱ 拖曳最花時間的（cumulative）：\n    " + "\n    ".join(ln.strip()[:160] for ln in keep[:22]), flush=True)
+    def top(pr, how, n):
+        buf = io.StringIO()
+        pstats.Stats(pr, stream=buf).sort_stats(how).print_stats(n)
+        txt = buf.getvalue().splitlines()
+        i0 = next((i for i, ln in enumerate(txt) if "ncalls" in ln), 0)
+        return [ln.strip()[:170] for ln in txt[i0 + 1:] if ln.strip()][:n]
+    print("  ⏱ 拖曳最花時間的（tottime）：\n    " + "\n    ".join(top(prof, "tottime", 18)), flush=True)
+    print("  ⏱ 拖曳最花時間的（cumulative）：\n    " + "\n    ".join(top(prof, "cumulative", 22)), flush=True)
+    print("  ⏱ 切工具列分頁（cumulative）：\n    " + "\n    ".join(top(prof_rb, "cumulative", 16)), flush=True)
     return res
 
 
