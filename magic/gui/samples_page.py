@@ -555,7 +555,14 @@ class SamplePage:
             f = tkfont.Font(root=lab, font=lab.cget("font"))
             line = f.metrics("linespace")
             avail = rvf.winfo_height() - self._rv_head.winfo_reqheight() - T.px(10) - T.px(30)   # 清單至少留一點
-            n_fit = max(1, int(avail // max(1, line)))
+            n_fit = int(avail // max(1, line))
+            shown = bool(lab.winfo_manager())
+            if n_fit < 1 and rvf.winfo_height() > 1:          # 連一行都放不下：先藏起來（拉大這一區就會出現）
+                if shown:
+                    lab.pack_forget()
+                return
+            if not shown:
+                lab.pack(side="bottom", fill="x", pady=(4, 0), before=self.rv_list)
             out = text
             if text and rvf.winfo_height() > 1:
                 need = -(-f.measure(text) // W)
