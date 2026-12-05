@@ -8104,13 +8104,16 @@ def _gui_v0390_flake(app, root, pump, pg):
     sel(trio)
     c0 = geom.centroid(np.asarray(fr(a_id)["pts"], float))
     pg._click(ev(*c0), *c0)
-    assert pg.gs.drag is not None, "點選著的一組要可以拖"
+    assert pg.gs.drag is not None and pg._dragging_now(), "點選著的一組要可以拖"
+    from .gui import tips as _tp
+    before_w = {str(w) for w in _tp.walk(pg.prop_host)}
     t0 = time.perf_counter()
     for k in range(1, 9):
         q = (c0[0] + k * 0.5, c0[1])
         pg._drag(ev(*q), *q)
-        assert getattr(pg, "_props_job", None) is None, "拖曳中不要排右邊屬性欄的更新"
     dt = time.perf_counter() - t0
+    pump(lambda: False, 0.35)                             # 排好的更新時間到了也不能在拖曳中重建
+    assert {str(w) for w in _tp.walk(pg.prop_host)} == before_w, "拖曳中右邊屬性欄不能重建（會卡）"
     pg._release(ev(*q), *q)
     assert pg.gs.drag is None and abs(bb(a_id)[0] - b_a0 - 4.0) < 1e-3, (bb(a_id), b_a0)
     assert dt < 2.0, f"拖 8 下花了 {dt:.2f} 秒"
