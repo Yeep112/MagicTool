@@ -7044,13 +7044,16 @@ def _gui_stall(app, root, pump):
     n0 = len(sw.entries)
     pump(lambda: False, 0.3)
     t0_, sw.max_gap, sk0 = getattr(sw, "ticks", 0), 0.0, getattr(sw, "skipped", 0)
+    ts0 = time.monotonic()
     _selftest_slow()
+    ts1 = time.monotonic()
     assert pump(lambda: len(sw.entries) > n0, 5), (
         f"停住 1.6 秒沒有記到（stopped={sw.stopped}、背景執行緒 {'在' if sw.thread.is_alive() else '停了'}、"
         f"上次打卡 {time.monotonic() - sw.last:.1f} 秒前、captured={sw.captured is not None}、"
         f"first={getattr(sw, 'first', None)}、job={sw._job}、背景看了 {getattr(sw, 'ticks', 0) - t0_} 次、"
         f"最久 {getattr(sw, 'max_gap', 0):.1f} 秒、略過 {getattr(sw, 'skipped', 0) - sk0} 次：{getattr(sw, 'last_skip', '')!r}）\n"
-        + _threads_now())
+        + _threads_now() + f"\n  慢的那一段 {ts0:.2f} → {ts1:.2f}；打卡 {getattr(sw, 'beats', [])[-12:]}"
+        f"\n  背景看 {getattr(sw, 'tick_log', [])[-50:]}")
     gap, page, stack = sw.entries[-1]
     assert gap >= 1.0 and "_selftest_slow" in stack, (gap, stack[-400:])
     assert pump(lambda: os.path.isfile(sw.log_path) and "_selftest_slow" in open(sw.log_path, encoding="utf-8").read(), 5), \
@@ -7256,6 +7259,7 @@ def _gui_flake(app, root, pump):
     _gui_v0410(app, root, pump, pg, tmp)
     _gui_v0420(app, root, pump, pg)
     _gui_v0430(app, root, pump, pg, tmp)
+    _gui_v0440(app, root, pump, pg)
     # 每一步的面板、右邊的屬性欄都不能被切掉（小視窗）
     from .gui.app import min_window
     geo = root.geometry()
@@ -7300,6 +7304,98 @@ def _gui_flake(app, root, pump):
     assert str(_shown_at(root, app.pages["PPMS"].frames()[1])).startswith(str(app.pages["PPMS"].frames()[1])), \
         "切回機台頁時還被 Flake 定位頁蓋住"
     return f"{len(res['routes'])} 條路線"
+
+
+def _gui_v0440(app, root, pump, pg):
+    """v0.44：拖曳只重畫會動的（不會動的不重畫）、放開整個重畫；框選的框只重畫上面那層；
+    設計規則檢查的清單點一下跳到那裡。"""
+    import numpy as np
+    from .layout import geom
+    cv = pg.canvas
+    pg.cancel_mode()
+    pg.show_step(3)
+    pg.sel, pg.gs.items = None, []
+    _upd(root)
+    vb = cv.view_box()
+    cx, cy = (vb[0] + vb[2]) / 2, (vb[1] + vb[3]) / 2
+    w = (vb[2] - vb[0]) * 0.03
+    n_undo0 = len(pg.undo_stack)
+    LC = [11, 11, "LC"]
+    rs = [pg.add_shape(geom.rect(cx + k * 2 * w, cy, w, w), kind="rect", layer=LC, ask=False) for k in range(3)]
+    other = pg.add_shape(geom.rect(cx, cy - 4 * w, w, w), kind="rect", layer=LC, ask=False)
+    cv.redraw()
+    # 整組拖曳：第一格整個重畫，之後只重畫會動的（serial 不變）；位置照拖的走
+    pg.gs.items = [("free", r["id"]) for r in rs]
+    c0 = geom.centroid(np.asarray(rs[0]["pts"], float))
+    pg.gs._start_drag(*c0)
+    st0 = None
+    for k in range(1, 7):
+        x, y = c0[0] + w * 0.3 * k, c0[1]
+        pg.gs.drag_to(_MouseEv(*cv.w2s(x, y)), x, y)
+        cv.flush()
+        if k == 1:
+            assert pg._dragset is not None and {r["id"] for r in rs} == pg._dragset["free"], pg._dragset
+            st0 = cv.serial
+    assert cv.serial == st0, "拖曳中不會動的要留著（只重畫會動的）"
+    n_items = len(cv.cv.find_all())
+    assert n_items > 10, n_items
+    pg.gs.release(_MouseEv(*cv.w2s(x, y)), x, y)
+    assert pg._dragset is None, "放開要回到整個重畫"
+    cv.flush()
+    assert cv.serial > st0
+    c1 = geom.centroid(np.asarray(next(g for g in pg.d["free"] if g["id"] == rs[0]["id"])["pts"], float))
+    assert abs(c1[0] - c0[0] - w * 1.8) < w * 0.35, (c1, c0)        # 可能吸到參考線：差一點點沒關係
+    co = geom.centroid(np.asarray(next(g for g in pg.d["free"] if g["id"] == other["id"])["pts"], float))
+    assert abs(co[0] - cx) < 1e-6, "沒選的不能動"
+    # 單獨拖一個（不是整組）：一樣只重畫會動的
+    pg.gs.items = []
+    co_ = geom.centroid(np.asarray(other["pts"], float))
+    u, v = cv.w2s(*co_)
+    pg._click(_MouseEv(u, v), *co_)
+    pg._drag(_MouseEv(u + 20, v), co_[0] + w, co_[1])
+    cv.flush()
+    st1 = cv.serial
+    pg._drag(_MouseEv(u + 30, v), co_[0] + 1.5 * w, co_[1])
+    cv.flush()
+    assert cv.serial == st1 and pg._dragset is not None, ("單獨拖一個也只重畫會動的", pg.drag, pg.gs.drag)
+    pg._release(_MouseEv(u + 30, v), co_[0] + 1.5 * w, co_[1])
+    assert pg._dragset is None
+    # 框選的框：只重畫上面那層
+    pg.sel, pg.gs.items = None, []
+    pg.cancel_mode()
+    cv.redraw()
+    pg.gs.box = [(vb[0] + 1, vb[1] + 1), (vb[0] + 2, vb[1] + 2)]
+    st2 = cv.serial
+    pg.gs.drag_to(_MouseEv(10, 10), vb[0] + w, vb[1] + w)
+    cv.flush()
+    assert cv.serial == st2, "拖框選的框不用整個重畫"
+    pg.gs.box = None
+    # 平移、縮放：馬上搬畫面，之後整個重畫
+    cv._pan_start(_MouseEv(300, 300))
+    cv._pan_move(_MouseEv(340, 310))
+    assert cv._job is not None
+    cv._pan_end(_MouseEv(340, 310))
+    assert cv._job is None, "放開平移要馬上補齊"
+    # 設計規則檢查：清單點一下跳過去；關掉拿掉 ✕
+    thin = pg.add_shape(geom.rect(cx + 50 * w, cy, 0.05, 30), kind="rect", layer=LC, ask=False)
+    issues, dlg = pg.run_drc()
+    assert dlg is not None and dlg.tree.get_children(), "有問題要列在清單"
+    _audit_window(dlg, "Flake：設計規則檢查（可點的清單）", root)
+    k0 = next(k for k in dlg.tree.get_children() if "線寬" in str(dlg.tree.set(k, "kind")))
+    dlg.tree.selection_set(k0)
+    _upd(root)
+    at_ = dlg.issues[int(k0)]["at"]
+    vb2 = cv.view_box()
+    assert vb2[0] <= at_[0] <= vb2[2] and vb2[1] <= at_[1] <= vb2[3] and pg._issue_mark is not None, "點一下跳到那裡"
+    dlg.answer(None)
+    assert pg._issue_mark is None
+    del thin
+    while len(pg.undo_stack) > n_undo0:
+        pg.undo()
+    pg.sel, pg.gs.items = None, []
+    pg.refresh_all(keep_view=True)
+    _upd(root)
+    return "v0.44：拖曳只重畫會動的、設計規則清單"
 
 
 def _gui_flake_menu_sweep(app, root, pump, pg):

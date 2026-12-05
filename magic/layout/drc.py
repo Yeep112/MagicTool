@@ -42,9 +42,14 @@ def check(d, tpl=None, min_width=0.3, min_space=0.3):
     # 間距 / 短路
     n = len(shapes)
     boxes = [geom.bbox(s.pts) for s in shapes]
+    B = np.asarray(boxes, float).reshape(-1, 4)
     for i in range(n):
-        for j in range(i + 1, n):
-            bi, bj = boxes[i], boxes[j]
+        # v0.44：先用範圍一次挑出可能太近的（以前兩兩一個一個比，幾百個形狀要很久）
+        bi = boxes[i]
+        near = np.nonzero((B[i + 1:, 0] - min_space <= bi[2]) & (bi[0] - min_space <= B[i + 1:, 2]) &
+                          (B[i + 1:, 1] - min_space <= bi[3]) & (bi[1] - min_space <= B[i + 1:, 3]))[0] + i + 1
+        for j in near.tolist():
+            bj = boxes[j]
             if (shapes[i].tag in ("text", "inst") and shapes[i].tag == shapes[j].tag
                     and (shapes[i].meta or {}).get("id") == (shapes[j].meta or {}).get("id")):
                 continue                                 # v0.38：同一段文字的筆畫、同一個區塊裡的形狀本來就連在一起
@@ -99,12 +104,45 @@ def _between(P_, Q_):
     return tuple((ca + cb) / 2)
 
 
+_MW_CACHE = {}
+
+
+def _rect_width(a):
+    """四個角都是直角的四邊形（任意角度的矩形）→ 短邊長；不是 → None。"""
+    if len(a) != 4:
+        return None
+    e = np.roll(a, -1, axis=0) - a
+    L = np.hypot(e[:, 0], e[:, 1])
+    if L.min() <= 1e-12:
+        return None
+    u = e / L[:, None]
+    dots = np.abs(np.sum(u * np.roll(u, -1, axis=0), axis=1))
+    if dots.max() > 1e-6:
+        return None
+    return float(min(L[0], L[1]))
+
+
 def _min_width_estimate(pts, res=None):
-    """多邊形最細的地方（估計）：柵格化後距離轉換，取骨架附近的最小值 × 2。"""
-    from scipy import ndimage
+    """多邊形最細的地方（估計）：柵格化後距離轉換，取骨架附近的最小值 × 2。
+    v0.44：矩形直接用短邊（精確、快）；算過的形狀記住（即時檢查、匯出前檢查不用重算）。"""
     a = geom.arr(pts)
     if len(a) < 3:
         return np.nan
+    w = _rect_width(a)
+    if w is not None:
+        return w
+    key = (np.round(a, 6).tobytes(), res)
+    got = _MW_CACHE.get(key)
+    if got is not None:
+        return got
+    if len(_MW_CACHE) > 5000:
+        _MW_CACHE.clear()
+    got = _MW_CACHE[key] = _min_width_raster(a, res)
+    return got
+
+
+def _min_width_raster(a, res=None):
+    from scipy import ndimage
     x0, y0, x1, y1 = geom.bbox(a)
     span = max(x1 - x0, y1 - y0)
     res = res or max(span / 400, 0.01)

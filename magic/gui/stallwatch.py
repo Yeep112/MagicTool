@@ -66,6 +66,7 @@ class StallWatch:
         now = time.monotonic()
         gap = now - self.last
         self.last = now
+        self.beats = (getattr(self, "beats", []) + [(round(now, 2), round(gap, 2))])[-40:]   # 自我測試看時間線
         with self._lock:
             cap, self.captured = self.captured, None
         first, self.first = getattr(self, "first", True), False
@@ -96,8 +97,10 @@ class StallWatch:
         while not self.stopped:
             time.sleep(0.1)
             self.ticks = getattr(self, "ticks", 0) + 1
-            gap = time.monotonic() - self.last
+            now_ = time.monotonic()
+            gap = now_ - self.last
             self.max_gap = max(getattr(self, "max_gap", 0.0), gap)
+            self.tick_log = (getattr(self, "tick_log", []) + [(round(now_, 2), round(gap, 2))])[-60:]
             if gap >= self.threshold and self.captured is None and gap < SLEEP_GAP:
                 frame = sys._current_frames().get(self.main_id)
                 if frame is not None:

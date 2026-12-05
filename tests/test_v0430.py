@@ -145,7 +145,8 @@ def test_release():
     root = os.path.dirname(os.path.dirname(__file__))
     with open(os.path.join(root, "release.json"), encoding="utf-8") as f:
         r = json.load(f)
-    assert r["version"] == "0.43.0" and len(r["notes"]) >= 8
+    ent = r if r["version"] == "0.43.0" else next(h for h in r["history"] if h["version"] == "0.43.0")
+    assert len(ent["notes"]) >= 8
     from magic.gui import guide
     for b in ("⊟ 剖面", "∿ 曲線", "⌕ 規則…", "⌨ 腳本…", "▦ 建議 Hall bar", "⊘ 鎖定"):
         assert b in guide.TIPS["Flake"], b
