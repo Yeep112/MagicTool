@@ -590,12 +590,59 @@ def _live_run(pg):
 def _live_done(pg, res, rev):
     pg._live_issues = res
     pg.canvas.redraw_soon()
+    fill_issue_list(pg)
     n_e = sum(1 for i in res if i["level"] == "error")
     if res:
         pg.app.status(f"即時檢查：{n_e} 個錯誤、{len(res) - n_e} 個注意（畫布上紅色 / 橘色 ✕）", "warn" if n_e else "info")
 
 
+def fill_issue_list(pg):
+    """右邊的問題清單：有問題才出現（在「選取的物件」上面），沒問題 / 關掉即時檢查就收起來。"""
+    box = getattr(pg, "live_box", None)
+    if box is None:
+        return
+    res = (getattr(pg, "_live_issues", None) or []) if pg.st.get("live_drc") else []
+    t = pg.live_tree
+    t.delete(*t.get_children())
+    if not res:
+        if box.winfo_manager():
+            box.pack_forget()
+        return
+    for k, i in enumerate(res[:200]):
+        ly = f"[{i['layer']}] " if i.get("layer") else ""
+        t.insert("", "end", iid=str(k), values=("✕" if i["level"] == "error" else "！",
+                                               f"{ly}{i.get('kind', '')}：{i.get('text') or i.get('msg', '')}"))
+    n_e = sum(1 for i in res if i["level"] == "error")
+    pg.live_lab.configure(text=f"即時檢查：{n_e} 個錯誤、{len(res) - n_e} 個注意", fg=T.ERROR if n_e else T.WARNING)
+    if not box.winfo_manager():
+        box.pack(fill="x", pady=(0, 4), before=pg.prop_host)
+
+
+def goto_issue(pg, i, half=15.0):
+    """跳到問題的位置（放大到附近 ±15 µm），在那裡畫一個圈。"""
+    at = i.get("at")
+    if not at:
+        return False
+    x, y = float(at[0]), float(at[1])
+    pg.canvas.fit((x - half, y - half, x + half, y + half), 0.0)
+    pg._issue_mark = (x, y)
+    pg.canvas.redraw_soon()
+    pg.app.status(f"{i.get('kind', '')}：{i.get('text') or i.get('msg', '')}", "warn" if i["level"] == "error" else "info")
+    return True
+
+
+def goto_issue_sel(pg):
+    sel = pg.live_tree.selection()
+    res = getattr(pg, "_live_issues", None) or []
+    if sel and int(sel[0]) < len(res):
+        return goto_issue(pg, res[int(sel[0])])
+    return False
+
+
 def draw_live(pg, cv):
+    m = getattr(pg, "_issue_mark", None)
+    if m:
+        cv.cross(m[0], m[1], 14, "#dc2626", "")
     if not pg.st.get("live_drc"):
         return
     for i in (getattr(pg, "_live_issues", None) or [])[:300]:
@@ -704,7 +751,9 @@ class RulesDialog(tk.Toplevel):
             live_check_soon(self.pg)
         else:
             self.pg._live_issues = None
+            self.pg._issue_mark = None
             self.pg.canvas.redraw_soon()
+        fill_issue_list(self.pg)
 
     def save_set(self, name=None):
         nm = str(self.set_var.get() if name is None else name).strip()
@@ -736,8 +785,111 @@ def thickness(pg, ly):
         return 30.0
 
 
+def parse_other_thick(text):
+    """AFM 那一步的「其他厚度」：「graphene 1.20 nm; Bi 30 nm」→ {"graphene": 1.2, "bi": 30.0}。"""
+    out = {}
+    for part in re.split(r"[;；,，\n]", str(text or "")):
+        m = re.match(r"\s*([^\d\s][^\d]*?)\s*([-+]?\d+(?:\.\d+)?)\s*(nm)?\s*$", part)
+        if m:
+            out[m.group(1).strip().lower()] = float(m.group(2))
+    return out
+
+
+def afm_from_record(rec):
+    """樣品紀錄 → AFM 量到的厚度 {材料（小寫）: nm}（越後面的 AFM 那一步越新，蓋過前面的）。"""
+    out = {}
+    for st in (rec or {}).get("steps", []):
+        if st.get("kind") != "afm":
+            continue
+        p = st.get("params") or {}
+        try:
+            if p.get("hbn_nm") not in (None, ""):
+                out["hbn"] = float(p["hbn_nm"])
+        except (TypeError, ValueError):
+            pass
+        out.update(parse_other_thick(p.get("x_其他厚度")))
+    return out
+
+
+def afm_thickness(pg):
+    """這份設計連到的樣品，AFM 量到的厚度（有快取；樣品頁還沒讀過就先不讀，回傳空的）。"""
+    lab = str(pg.d.get("sample") or "").strip()
+    if not lab:
+        return {}
+    try:
+        sp = pg.app.page("Samples")
+    except Exception:                                          # noqa: BLE001
+        sp = None
+    lib = getattr(sp, "lib", None)
+    if lib is None:
+        return {}
+    key = (lab, id(lib), getattr(lib, "rev", None))
+    c = getattr(pg, "_afm_cache", None)
+    if c and c[0] == key:
+        return c[1]
+    out = {}
+    try:
+        s_ = sp.find(lab)
+        if s_ is not None:
+            out = afm_from_record(sp.record(s_))
+    except Exception:                                          # noqa: BLE001
+        out = {}
+    pg._afm_cache = (key, out)
+    return out
+
+
+def flake_material(pg, f):
+    m = str(f.get("material") or "").strip()
+    if not m:
+        ly = list(f.get("layer") or [])
+        e = pg.layers.find(int(ly[0]), int(ly[1])) if len(ly) >= 2 else None
+        m = str((e or {}).get("name") or (ly[2] if len(ly) > 2 else ""))
+    return m
+
+
+def flake_thick(pg, f):
+    """一片 flake 的厚度 → (nm, 從哪裡來)：自己填的 → AFM 量的（照材料）→ 圖層表 → 預設。"""
+    try:
+        if f.get("thick_nm") not in (None, ""):
+            return float(f["thick_nm"]), "自己填的"
+    except (TypeError, ValueError):
+        pass
+    mat = flake_material(pg, f).lower()
+    afm = afm_thickness(pg)
+    for k, v in afm.items():
+        if k and mat and (k == mat or k in mat or mat in k):
+            return float(v), "AFM"
+    ly = list(f.get("layer") or [5, 0])
+    return thickness(pg, (int(ly[0]), int(ly[1]))), "圖層表"
+
+
+def stack_items(pg, only_view=False):
+    """剖面 / 3D 用：[(layer, 多邊形, 厚度 nm, 來源)]；flake 用自己的厚度（AFM），其他用圖層表。"""
+    items = []
+    for f in pg.d.get("flakes", []):
+        if f.get("role") == "other":
+            continue
+        t, src = flake_thick(pg, f)
+        items.append((tuple(int(v) for v in list(f.get("layer") or [5, 0])[:2]), np.asarray(f["pts"], float), t, src))
+    for s_ in P.electrode_shapes(pg.d, pg.tips):
+        ly = (int(s_.layer), int(s_.datatype))
+        items.append((ly, np.asarray(s_.pts, float), thickness(pg, ly), "圖層表"))
+    return items
+
+
+def _z_levels(pg, items):
+    """每一層的底在多高：下面那幾層的最大厚度累加（同一層不同 flake 厚度可以不一樣）。"""
+    order = {k: i for i, k in enumerate(pg.layers.draw_order())}
+    lys = sorted({it[0] for it in items}, key=lambda k: order.get(k, -1))
+    z, out = 0.0, {}
+    for ly in lys:
+        out[ly] = z
+        z += max(it[2] for it in items if it[0] == ly)
+    return out, z
+
+
 def section_data(pg, p1, p2):
-    """沿 p1 → p2 每一層碰到的區間：[(layer, [(s0, s1)…])]（s = 離 p1 的距離 µm），照畫的順序（下面先）。"""
+    """沿 p1 → p2 每一塊碰到的區間：[(layer, [(s0, s1, 厚度, 來源)…])]（s = 離 p1 的距離 µm），照畫的順序（下面先）。"""
     p1, p2 = np.asarray(p1, float), np.asarray(p2, float)
     d = p2 - p1
     L = float(np.hypot(*d))
@@ -746,23 +898,22 @@ def section_data(pg, p1, p2):
     xs = np.linspace(0, 1, 400)
     pts = p1 + np.outer(xs, d)
     by = {}
-    polys = [(tuple(list(f.get("layer") or [5, 0])[:2]), f["pts"]) for f in pg.d.get("flakes", [])
-             if f.get("role") != "other"]
-    polys += [((s.layer, s.datatype), s.pts) for s in P.electrode_shapes(pg.d, pg.tips)]
-    for ly, q in polys:
+    for ly, q, t, src in stack_items(pg):
+        b = geom.bbox(q)
+        if b[2] < min(p1[0], p2[0]) or b[0] > max(p1[0], p2[0]) or b[3] < min(p1[1], p2[1]) or b[1] > max(p1[1], p2[1]):
+            continue
         inside = np.array([geom.inside(q, float(x), float(y)) for x, y in pts])
         if not inside.any():
             continue
-        segs, on, s0 = [], False, 0.0
+        on, s0 = False, 0.0
         for k, v in enumerate(inside):
             if v and not on:
                 on, s0 = True, xs[k] * L
             elif not v and on:
                 on = False
-                segs.append((s0, xs[k] * L))
+                by.setdefault(ly, []).append((s0, xs[k] * L, t, src))
         if on:
-            segs.append((s0, L))
-        by.setdefault(ly, []).extend(segs)
+            by.setdefault(ly, []).append((s0, L, t, src))
     order = {k: i for i, k in enumerate(pg.layers.draw_order())}
     return sorted(by.items(), key=lambda kv: order.get(kv[0], -1)), L
 
@@ -779,20 +930,26 @@ def show_section(pg, p1, p2):
     fit_window(w, T.px(720), T.px(380), T.px_min(420), T.px_min(260))
     fig = Figure(figsize=(7, 3.2), dpi=100)
     ax = fig.add_subplot(111)
-    z = 0.0
+    flat = [(ly, a, b, t, src) for ly, segs in data for a, b, t, src in segs]
+    zs, ztop = _z_levels(pg, [(ly, None, t, src) for ly, a, b, t, src in flat]) if flat else ({}, 0.0)
+    srcs = set()
     for ly, segs in data:
-        h = thickness(pg, ly)
         e = pg.layers.find(*ly) or {}
         col = e.get("color", "#888888")
-        for s0, s1 in segs:
-            ax.add_patch(Rectangle((s0, z), s1 - s0, h, fc=col, ec="#1f2937", lw=0.5, alpha=0.85))
-        ax.text(L * 1.01, z + h / 2, f"{ly[0]}/{ly[1]} {e.get('name', '')}", va="center", fontsize=7)
-        z += h
+        hmax = 0.0
+        for s0, s1, t, src in segs:
+            ax.add_patch(Rectangle((s0, zs[ly]), s1 - s0, t, fc=col, ec="#1f2937", lw=0.5, alpha=0.85))
+            if src == "AFM":
+                ax.text((s0 + s1) / 2, zs[ly] + t / 2, f"{t:g} nm", ha="center", va="center", fontsize=7)
+            hmax = max(hmax, t)
+            srcs.add(src)
+        ax.text(L * 1.01, zs[ly] + hmax / 2, f"{ly[0]}/{ly[1]} {e.get('name', '')}", va="center", fontsize=7)
     ax.set_xlim(0, L * 1.18 if L else 1)
-    ax.set_ylim(0, max(z, 1) * 1.1)
+    ax.set_ylim(0, max(ztop, 1) * 1.1)
     ax.set_xlabel("沿剖面線的距離 (µm)")
-    ax.set_ylabel("厚度 (nm，示意)")
-    ax.set_title(f"剖面：{len(data)} 層（厚度照圖層表；只是示意）", fontsize=9)
+    ax.set_ylabel("厚度 (nm)")
+    how = "flake 用 AFM 量的厚度" if "AFM" in srcs else "厚度照圖層表（示意）"
+    ax.set_title(f"剖面：{len(data)} 層（{how}）", fontsize=9)
     fig.tight_layout()
     cvs = FigureCanvasTkAgg(fig, w)
     cvs.get_tk_widget().pack(fill="both", expand=True)
@@ -807,10 +964,8 @@ def show_3d(pg, limit=300):
     from mpl_toolkits.mplot3d.art3d import Poly3DCollection
     from .widgets import fit_window
     x0, y0, x1, y1 = pg.canvas.view_box()
-    items = [(tuple(list(f.get("layer") or [5, 0])[:2]), f["pts"]) for f in pg.d.get("flakes", []) if f.get("role") != "other"]
-    items += [((s.layer, s.datatype), s.pts) for s in P.electrode_shapes(pg.d, pg.tips)]
-    items = [(ly, np.asarray(q, float)) for ly, q in items
-             if len(q) >= 3 and geom.bbox(q)[2] >= x0 and geom.bbox(q)[0] <= x1 and geom.bbox(q)[3] >= y0 and geom.bbox(q)[1] <= y1]
+    items = [it for it in stack_items(pg) if len(it[1]) >= 3 and geom.bbox(it[1])[2] >= x0 and geom.bbox(it[1])[0] <= x1
+             and geom.bbox(it[1])[3] >= y0 and geom.bbox(it[1])[1] <= y1]
     order = {k: i for i, k in enumerate(pg.layers.draw_order())}
     items.sort(key=lambda it: order.get(it[0], -1))
     items = items[:limit]
@@ -820,14 +975,11 @@ def show_3d(pg, limit=300):
     fit_window(w, T.px(720), T.px(560), T.px_min(420), T.px_min(320))
     fig = Figure(figsize=(7, 5.5), dpi=100)
     ax = fig.add_subplot(111, projection="3d")
-    zs, z = {}, 0.0
-    for ly in sorted({it[0] for it in items}, key=lambda k: order.get(k, -1)):
-        zs[ly] = z
-        z += thickness(pg, ly) / 1000.0 * max(x1 - x0, 1) * 0.05 + 1e-3
-    for ly, q in items:
+    k = max(x1 - x0, 1) * 0.05 / 1000.0                       # nm → 畫面上的高度（放大看得出來）
+    zs, ztop = _z_levels(pg, items) if items else ({}, 0.0)
+    for ly, q, t, src in items:
         e = pg.layers.find(*ly) or {}
-        h = thickness(pg, ly) / 1000.0 * max(x1 - x0, 1) * 0.05
-        z0 = zs.get(ly, 0.0)
+        z0, h = zs.get(ly, 0.0) * k, t * k
         top = [(x, y, z0 + h) for x, y in q]
         bot = [(x, y, z0) for x, y in q]
         faces = [top, bot] + [[bot[i], bot[(i + 1) % len(q)], top[(i + 1) % len(q)], top[i]] for i in range(len(q))]
@@ -835,10 +987,11 @@ def show_3d(pg, limit=300):
                                              linewidths=0.2, alpha=0.8))
     ax.set_xlim(x0, x1)
     ax.set_ylim(y0, y1)
-    ax.set_zlim(0, max(z, 1e-3) * 1.2)
+    ax.set_zlim(0, max(ztop * k, 1e-3) * 1.2)
     ax.set_xlabel("x (µm)")
     ax.set_ylabel("y (µm)")
-    ax.set_title(f"{len(items)} 個形狀（高度只是示意）", fontsize=9)
+    n_afm = sum(1 for it in items if it[3] == "AFM")
+    ax.set_title(f"{len(items)} 個形狀（{n_afm} 片 flake 用 AFM 厚度；高度有放大）", fontsize=9)
     cvs = FigureCanvasTkAgg(fig, w)
     cvs.get_tk_widget().pack(fill="both", expand=True)
     cvs.draw()
@@ -1198,6 +1351,48 @@ class Api:
         vals.update({k: float(v) for k, v in params.items()})
         return [self.poly(q, layer) for q in PC.generate(kind, vals, x, y, angle)]
 
+    def selected(self):
+        """選著的東西（v0.43）：[{kind, id, pts, center, bbox, layer}]；contact 一個一個列出來（kind = "contact"）。"""
+        pg = self.pg
+        items = list(pg.gs.items)
+        if pg.sel and pg.sel not in items:
+            items.append(pg.sel)
+        out = []
+
+        def add(kind, oid, pts, layer, **kw):
+            q = np.asarray(pts, float)
+            b = geom.bbox(q)
+            out.append(dict(kind=kind, id=oid, pts=[tuple(map(float, p)) for p in q], layer=list(layer or [])[:3],
+                            center=((b[0] + b[2]) / 2, (b[1] + b[3]) / 2), bbox=tuple(b), **kw))
+        for k, oid in items:
+            if k == "free":
+                g = _free(pg, oid)
+                if g:
+                    add("free", oid, g["pts"], g.get("layer"), path=copy.deepcopy(g.get("path")))
+            elif k == "array":
+                a = next((x for x in pg.d.get("arrays", []) if x["id"] == oid), None)
+                if a:
+                    for n, q in enumerate(E.contact_polys(a)):
+                        add("contact", f"{oid}:{n}", q, a.get("layer"), array=oid, index=n)
+            elif k == "text":
+                t = next((x for x in pg.d.get("texts", []) if x["id"] == oid), None)
+                if t:
+                    for q in P.text_polys_of(t)[:1]:
+                        add("text", oid, q, t.get("layer"), text=t.get("text", ""))
+            elif k == "inst":
+                i = next((x for x in pg.d.get("insts", []) if x["id"] == oid), None)
+                if i:
+                    parts = P.inst_parts(pg.d, i)
+                    if parts:
+                        allp = np.vstack([p for _, p in parts])
+                        b = geom.bbox(allp)
+                        add("inst", oid, [(b[0], b[1]), (b[2], b[1]), (b[2], b[3]), (b[0], b[3])], parts[0][0])
+            elif k == "flake":
+                f = pg.flake(oid)
+                if f:
+                    add("flake", oid, f["pts"], f.get("layer"))
+        return out
+
     def flakes(self):
         return [dict(id=f["id"], name=f.get("name", ""), pts=[tuple(p) for p in f["pts"]], role=f.get("role"))
                 for f in self.pg.d.get("flakes", [])]
@@ -1212,8 +1407,9 @@ SAFE_BUILTINS = {k: __builtins__[k] if isinstance(__builtins__, dict) else getat
                            "any", "all", "reversed")}
 
 
-def run_script(pg, code, out=None):
-    """跑使用者的腳本（只給設計 API、math、numpy；一步復原）。→ (新增幾個, 訊息)。"""
+def run_script(pg, code, out=None, cursor=None, each=False):
+    """跑使用者的腳本（只給設計 API、math、numpy；一步復原）。→ (新增幾個, 訊息)。
+    cursor：巨集快捷鍵按下時游標的位置（腳本裡的 CURSOR）；each：對選的每一個各跑一次（腳本裡的 s）。"""
     api = Api(pg)
     lines = []
 
@@ -1221,10 +1417,17 @@ def run_script(pg, code, out=None):
         lines.append(" ".join(str(x) for x in a))
     env = {"__builtins__": dict(SAFE_BUILTINS, print=_print), "math": math, "np": np, "design": api,
            "rect": api.rect, "poly": api.poly, "path": api.path, "text": api.text, "pcell": api.pcell,
-           "flakes": api.flakes, "var": api.var, "V": dict(api.vars)}
+           "flakes": api.flakes, "var": api.var, "V": dict(api.vars), "selected": api.selected,
+           "CURSOR": tuple(cursor) if cursor else None}
+    targets = api.selected() if each else [None]
+    if each and not targets:
+        return 0, "✗ 先選要執行的東西（可以框選好幾個；contact 會一個一個跑）"
     pg.snapshot("腳本")
     try:
-        exec(compile(code, "<腳本>", "exec"), env)              # noqa: S102  使用者自己的腳本（像 KLayout 的 macro）
+        prog = compile(code, "<腳本>", "exec")
+        for k, tgt in enumerate(targets):
+            env["s"], env["i"] = tgt, k
+            exec(prog, env)                                     # noqa: S102  使用者自己的腳本（像 KLayout 的 macro）
     except Exception as ex:                                     # noqa: BLE001
         pg.undo()
         return 0, "✗ " + f"{type(ex).__name__}: {ex}"
@@ -1252,7 +1455,8 @@ def record_stop(pg):
         return "# 沒有錄到新的形狀\n"
     pts0 = np.asarray(new_f[0]["pts"] if new_f else [[new_t[0]["x"], new_t[0]["y"]]], float)
     ox, oy = (float(v) for v in pts0.mean(axis=0))
-    out = [f"# 錄製的巨集：{len(new_f)} 個形狀、{len(new_t)} 段文字", f"ox, oy = {ox:.3f}, {oy:.3f}   # 改這裡 = 放到別的地方"]
+    out = [f"# 錄製的巨集：{len(new_f)} 個形狀、{len(new_t)} 段文字",
+           f"ox, oy = CURSOR or ({ox:.3f}, {oy:.3f})   # 用快捷鍵跑 = 放在游標的位置；也可以直接改這裡"]
     for g in new_f:
         ly = list(g["layer"])[:2]
         if g.get("path"):
@@ -1265,6 +1469,22 @@ def record_stop(pg):
         out.append(f"text({t['text']!r}, ox{t['x'] - ox:+.3f}, oy{t['y'] - oy:+.3f}, h={t['h']:g}, "
                    f"layer={list(t['layer'])[:2]})")
     return "\n".join(out) + "\n"
+
+
+EXAMPLES = {
+    "每個 contact 加一個 pad": """# 選好 contact（可以框選），按「▶ 對選的每一個」：每個 contact 往上接一段引線和一個 pad
+# s = 這一個（s["center"]、s["bbox"]、s["layer"]）；i = 第幾個
+x, y = s["center"]
+top = s["bbox"][3]
+path([(x, top), (x, top + 20)], 2, layer=(11, 11))
+rect(x, top + 20 + 10, 20, 20, layer=(11, 11))
+""",
+    "每個形狀旁邊標編號": """# 選好形狀，按「▶ 對選的每一個」：每個旁邊寫上編號
+x0, y0, x1, y1 = s["bbox"]
+text(f"{i + 1}", x1 + 2, y0, h=5, layer=(11, 11))
+""",
+    "沿 x 排漸寬的線": None,
+}
 
 
 EXAMPLE = """# 例子：沿 x 排 5 個寬度漸增的線（W 是變數表裡的變數，沒有的話先在「ƒ 變數…」加）
@@ -1291,8 +1511,10 @@ class ScriptDialog(tk.Toplevel):
         br = WrapRow(bot, bg=T.CARD, padx=4)
         br.pack(fill="x")
         br.add(ttk.Button(br, text="▶ 執行", style=f"{KEY}.Accent.TButton", command=self.run))
+        br.add(ttk.Button(br, text="▶ 對選的每一個", style=f"{KEY}.Ghost.TButton", command=lambda: self.run(each=True)))
         self.rec_btn = br.add(ttk.Button(br, text="● 錄製", style=f"{KEY}.Ghost.TButton", command=self.toggle_rec))
         br.add(ttk.Button(br, text="☆ 存起來", style=f"{KEY}.Ghost.TButton", command=self.save))
+        br.add(ttk.Button(br, text="⌨ 綁數字鍵…", style=f"{KEY}.Ghost.TButton", command=self.bind_key))
         br.add(ttk.Button(br, text="關閉", style=f"{KEY}.Ghost.TButton", command=self.destroy), side="right")
         tk.Label(self, text="⌨ 腳本與巨集", bg=T.CARD, fg=T.accent(KEY)["text"], font=T.font(11, "bold"),
                  anchor="w").pack(fill="x")
@@ -1306,6 +1528,11 @@ class ScriptDialog(tk.Toplevel):
         self.pick_cb = sr.add(ttk.Combobox(sr, textvariable=self.pick_var, values=list(self._saved()), state="readonly",
                                            width=16))
         self.pick_cb.bind("<<ComboboxSelected>>", lambda e: self.load(self.pick_var.get()))
+        sr.add(tk.Label(sr, text="例子", bg=T.CARD))
+        self.ex_var = tk.StringVar(value="")
+        ex_cb = sr.add(ttk.Combobox(sr, textvariable=self.ex_var, values=list(EXAMPLES), state="readonly", width=16))
+        ex_cb.bind("<<ComboboxSelected>>", lambda e: self.load_example(self.ex_var.get()))
+        self.keys_lab = sr.add(tk.Label(sr, text=self._keys_text(), bg=T.CARD, fg=T.FAINT, font=T.font(8)))
         self.msg = fit_label(tk.Label(self, text="", bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w", justify="left"), 6)
         self.msg.pack(side="bottom", fill="x")
         self.text = tk.Text(self, height=14, font=(T.MONO_FAMILY, 9), wrap="none", relief="solid", bd=1, undo=True)
@@ -1322,10 +1549,10 @@ class ScriptDialog(tk.Toplevel):
     def code(self):
         return self.text.get("1.0", "end")
 
-    def run(self):
+    def run(self, each=False):
         code = self.code()
         self.pg.st["script_last"] = code
-        n, msg = run_script(self.pg, code)
+        n, msg = run_script(self.pg, code, each=each)
         self.msg.configure(text=(msg or "") + ("\n" if msg else "") + f"新增 {n} 個", fg=T.ERROR if msg.startswith("✗") else T.MUTED)
         if n:
             self.pg.app.status(f"腳本新增了 {n} 個（Ctrl+Z 一次復原）", "ok")
@@ -1353,6 +1580,30 @@ class ScriptDialog(tk.Toplevel):
         self.pg.app.save_state_soon()
         self.msg.configure(text=f"存成「{nm}」", fg=T.MUTED)
         return nm
+
+    def load_example(self, nm):
+        code = EXAMPLES.get(nm) or EXAMPLE
+        self.text.delete("1.0", "end")
+        self.text.insert("1.0", code)
+
+    def _keys_text(self):
+        mk = macro_keys(self.pg.app)
+        return ("數字鍵：" + "、".join(f"{k}={v}" for k, v in sorted(mk.items()))) if mk else ""
+
+    def bind_key(self, digit=None, name=None):
+        """把存過的腳本（巨集）綁到數字鍵 1–9：在畫布上按那個數字 = 在游標的位置跑一次。"""
+        from tkinter import simpledialog
+        nm = name or self.pick_var.get() or self.save()
+        if not nm or nm not in self._saved():
+            self.msg.configure(text="先「☆ 存起來」或在「存過的」選一個，再綁數字鍵", fg=T.WARNING)
+            return None
+        d = digit or simpledialog.askstring("綁數字鍵", f"「{nm}」要用哪個數字鍵（1–9；空白 = 取消綁定）？", parent=self)
+        if d is None:
+            return None
+        err = set_macro_key(self.pg, str(d).strip(), nm)
+        self.msg.configure(text=err or f"在畫布上按「{d}」= 在游標的位置跑「{nm}」", fg=T.WARNING if err else T.MUTED)
+        self.keys_lab.configure(text=self._keys_text())
+        return err is None
 
     def load(self, nm):
         code = self._saved().get(nm)
@@ -1386,6 +1637,60 @@ KEY_ACTIONS = [
 ]
 
 
+def macro_keys(app):
+    mk = app.state.get("macro_keys")
+    if not isinstance(mk, dict):
+        mk = {}
+        app.state["macro_keys"] = mk
+    return mk
+
+
+def set_macro_key(pg, digit, name):
+    """→ None（成功）或錯誤訊息。空白 = 拿掉這個巨集的綁定。"""
+    mk = macro_keys(pg.app)
+    if not digit:
+        for k in [k for k, v in mk.items() if v == name]:
+            mk.pop(k)
+    elif not re.fullmatch(r"[1-9]", digit):
+        return "要是 1 到 9 的數字"
+    else:
+        for k in [k for k, v in mk.items() if v == name]:
+            mk.pop(k)
+        mk[digit] = name
+    pg.app.save_state_soon()
+    pg.rebind_keys()
+    return None
+
+
+def cursor_xy(pg):
+    """游標在畫布上的位置（µm）；游標不在畫布上 → 畫面中心。"""
+    cv = pg.canvas
+    try:
+        px, py = cv.cv.winfo_pointerxy()
+        u, v = px - cv.cv.winfo_rootx(), py - cv.cv.winfo_rooty()
+        if 0 <= u <= cv.cv.winfo_width() and 0 <= v <= cv.cv.winfo_height():
+            x, y = cv.s2w(u, v)
+            return (pg.grid_xy(x, y) if pg.grid() else (float(x), float(y)))
+    except tk.TclError:
+        pass
+    x0, y0, x1, y1 = cv.view_box()
+    return ((x0 + x1) / 2, (y0 + y1) / 2)
+
+
+def run_macro(pg, name, at=None):
+    code = (pg.app.state.get("scripts") or {}).get(name)
+    if not code:
+        pg.app.status(f"找不到巨集「{name}」（在「⌨ 腳本…」存過才能用）", "warn")
+        return 0
+    at = at or cursor_xy(pg)
+    n, msg = run_script(pg, code, cursor=at)
+    if msg.startswith("✗"):
+        pg.app.status(f"巨集「{name}」出錯：{msg[2:]}", "error")
+    else:
+        pg.app.status(f"巨集「{name}」放在 ({at[0]:,.2f}, {at[1]:,.2f})：新增 {n} 個（Ctrl+Z 復原）", "ok")
+    return n
+
+
 def key_map(pg):
     m = {a: d for a, _, d, _ in KEY_ACTIONS}
     for a, k in (pg.st.get("keys") or {}).items():
@@ -1409,6 +1714,11 @@ def bind_keys(pg, cv, extra):
         for kk in (k, k.upper()):
             seq = f"<KeyPress-{kk}>"
             cv.bind(seq, lambda e, fn=fns[a]: pg._key_cmd(e, fn))
+            pg._bound_keys.append(seq)
+    for d, name in macro_keys(pg.app).items():               # 巨集：數字鍵 = 在游標的位置跑一次
+        if re.fullmatch(r"[1-9]", str(d)):
+            seq = f"<KeyPress-{d}>"
+            cv.bind(seq, lambda e, nm=name: pg._key_cmd(e, lambda: run_macro(pg, nm)))
             pg._bound_keys.append(seq)
 
 

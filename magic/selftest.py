@@ -9151,12 +9151,79 @@ def _gui_v0430(app, root, pump, pg, tmp):
     dpath = os.path.join(tmp, "selftest_other" + P.EXT)
     P.save(other, dpath)
     assert FM.import_design(pg, dpath) > 0
+    # ---- 厚度：自己填的 > AFM（照材料）> 圖層表
+    if f is not None:
+        real_afm = FM.afm_thickness
+        try:
+            FM.afm_thickness = lambda pg_: {FM.flake_material(pg_, f).lower() or "graphene": 3.5}
+            t_, src_ = FM.flake_thick(pg, {k: v for k, v in f.items() if k != "thick_nm"})
+            assert src_ == "AFM" and abs(t_ - 3.5) < 1e-9, (t_, src_)
+        finally:
+            FM.afm_thickness = real_afm
+        f["thick_nm"] = 12.0
+        assert FM.flake_thick(pg, f) == (12.0, "自己填的")
+        assert any(abs(it[2] - 12.0) < 1e-9 for it in FM.stack_items(pg))
+        pg.sel, pg.gs.items = ("flake", f["id"]), []
+        pg.fill_props()
+        _upd(root)
+        assert pg._flake_thick_var.get() == "12"
+        _LAYOUT_EXTRA.extend(_layout_audit(pg.prop_host, "Flake flake 屬性（厚度）"))
+        f.pop("thick_nm", None)
+    # ---- 即時檢查：右邊列出問題，點一下跳過去
+    thin = pg.add_shape(geom.rect(cx - 200, cy, 0.4, 20), kind="rect", layer=LC, ask=False)
+    FM.rules(pg)["11/11"] = {"w": 1.0, "s": 1.0}
+    pg.st["live_drc"] = True
+    pg._live_issues = None
+    FM._live_run(pg)
+    pump(lambda: pg._live_issues is not None, 20)
+    _upd(root)
+    assert pg.live_box.winfo_ismapped() and pg.live_tree.get_children(), "有問題就列在右邊"
+    _LAYOUT_EXTRA.extend(_layout_audit(pg.live_box, "Flake 即時檢查的問題清單"))
+    k0 = next(k for k in pg.live_tree.get_children() if "線寬" in str(pg.live_tree.set(k, "msg")))
+    pg.live_tree.selection_set(k0)
+    _upd(root)
+    vb = pg.canvas.view_box()
+    at_ = pg._live_issues[int(k0)]["at"]
+    assert vb[0] <= at_[0] <= vb[2] and vb[1] <= at_[1] <= vb[3] and (vb[2] - vb[0]) < 100, "點一下跳到那裡"
+    pg.st["live_drc"] = False
+    FM.rules(pg).pop("11/11", None)
+    FM.fill_issue_list(pg)
+    _upd(root)
+    assert not pg.live_box.winfo_ismapped()
+    pg._issue_mark = None
+    # ---- 腳本：對選的每一個（contact 一個一個）；巨集綁數字鍵、在游標位置跑
+    arr = next((a for a in pg.d.get("arrays", []) if E_contacts(a)), None)
+    if arr is not None:
+        nc = len(E_contacts(arr))
+        pg.sel, pg.gs.items = None, [("array", arr["id"])]
+        n_, msg_ = FM.run_script(pg, FM.EXAMPLES["每個 contact 加一個 pad"], each=True)
+        assert n_ == 2 * nc, (n_, nc, msg_)
+        pg.undo()
+    pg.sel, pg.gs.items = None, []
+    n_, msg_ = FM.run_script(pg, "rect(0, 0, 1, 1)", each=True)
+    assert n_ == 0 and msg_.startswith("✗"), "沒選東西要說"
+    app.state.setdefault("scripts", {})["selftest 巨集"] = "rect(CURSOR[0], CURSOR[1], 2, 2, layer=(11, 11))"
+    assert FM.set_macro_key(pg, "7", "selftest 巨集") is None and FM.macro_keys(app)["7"] == "selftest 巨集"
+    assert "<KeyPress-7>" in pg._bound_keys
+    assert FM.run_macro(pg, "selftest 巨集", at=(cx + 300, cy + 300)) == 1
+    cm = geom.centroid(np.asarray(pg.d["free"][-1]["pts"], float))
+    assert abs(cm[0] - (cx + 300)) < 1e-6 and abs(cm[1] - (cy + 300)) < 1e-6, "在游標的位置"
+    assert FM.set_macro_key(pg, "x", "selftest 巨集"), "只能 1–9"
+    FM.set_macro_key(pg, "", "selftest 巨集")
+    assert "7" not in FM.macro_keys(app)
+    app.state["scripts"].pop("selftest 巨集", None)
+    code_ = FM.record_stop(pg) if getattr(pg, "_rec", None) else ""
     # ---- 收尾：全部復原
     while len(pg.undo_stack) > n_undo0:
         pg.undo()
     pg.sel, pg.gs.items = None, []
     pg.fill_props()
-    return "v0.43：編輯、曲線、二維材料、規則、檢視、互通、區塊"
+    return "v0.43：編輯、曲線、二維材料、規則、檢視、互通、區塊、AFM 厚度、問題清單、對選的執行、巨集快捷鍵"
+
+
+def E_contacts(a):
+    from .layout import electrodes as _E
+    return _E.contact_polys(a)
 
 
 def FS_path(cl, w):

@@ -951,6 +951,18 @@ class FlakePage:
         row.pack(fill="x")
         self.prop_host = ScrollFrame(p, bg=T.CARD)
         self.prop_host.pack(fill="both", expand=True, pady=(4, 6))
+        # v0.43：即時檢查的問題清單（有問題才出現；點一下跳到那裡）
+        self.live_box = tk.Frame(p, bg=T.CARD)
+        self.live_lab = tk.Label(self.live_box, text="", bg=T.CARD, fg=T.ERROR, font=T.font(9, "bold"), anchor="w")
+        self.live_lab.pack(fill="x")
+        self.live_tree = ttk.Treeview(self.live_box, columns=("lv", "msg"), show="headings", height=4,
+                                      style=f"{KEY}.Treeview", selectmode="browse")
+        self.live_tree.heading("lv", text="")
+        self.live_tree.heading("msg", text="問題（點一下跳過去）")
+        self.live_tree.column("lv", width=T.px(24), stretch=False, anchor="center")
+        self.live_tree.column("msg", width=T.px(200), stretch=True, anchor="w")
+        self.live_tree.pack(fill="x")
+        self.live_tree.bind("<<TreeviewSelect>>", lambda e: FM.goto_issue_sel(self))
         row2, _ = section_title(p, "圖層", "▤", a["main"])
         row2.pack(fill="x")
         lf = tk.Frame(p, bg=T.CARD)
@@ -4689,6 +4701,31 @@ class FlakePage:
                                command=lambda fid=f["id"]: FM.add_hallbar_for(self, fid)))
             fr2.add(ttk.Button(fr2, text="◫ 沿外框…", style=f"{KEY}.Small.TButton",
                                command=lambda fid=f["id"]: self._outline_ask(fid)))
+            # 厚度（剖面 / 3D 用）：空白 = 用 AFM 量的（照材料，從連到的樣品讀）、沒有再用圖層表
+            fm_t = self._form(host)
+            fm_t.pack_configure(side="bottom")
+            auto = dict(f)
+            auto.pop("thick_nm", None)
+            t_auto, src_auto = FM.flake_thick(self, auto)
+            fid_ = f["id"]
+
+            def save_t():
+                txt = tv_.get().strip()
+                v = self.num(txt) if txt else None
+                fl = self.flake(fid_)
+                if fl is None or (txt and (v is None or v < 0)) or v == fl.get("thick_nm"):
+                    return
+                self.snapshot("flake 厚度")
+                if v is None:
+                    fl.pop("thick_nm", None)
+                else:
+                    fl["thick_nm"] = round(float(v), 3)
+                self.changed()
+            tv_ = self._field(fm_t, "厚度", "" if f.get("thick_nm") is None else f"{float(f['thick_nm']):g}", 7, save_t, "nm")
+            fit_label(tk.Label(host, text=f"厚度空白 = {'AFM 量的' if src_auto == 'AFM' else '圖層表的'} {t_auto:g} nm"
+                                          "（剖面、3D 用）", bg=T.CARD, fg=T.FAINT, font=T.font(8), anchor="w",
+                               justify="left"), 8).pack(side="bottom", fill="x")
+            self._flake_thick_var, self._flake_thick_save = tv_, save_t
         fm = self._form(host)
         nv = self._field(fm, "名稱 / 材料", f.get("name", ""), 14)
         rv = tk.StringVar(value=FLAKE_ROLES.get(f.get("role"), FLAKE_ROLES["stack"]))

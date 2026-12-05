@@ -150,3 +150,25 @@ def test_release():
     for b in ("⊟ 剖面", "∿ 曲線", "⌕ 規則…", "⌨ 腳本…", "▦ 建議 Hall bar", "⊘ 鎖定"):
         assert b in guide.TIPS["Flake"], b
     assert "0.43.0" in guide.NEW
+
+
+# ---- v0.43 補：剖面 / 3D 讀 AFM 量的 flake 厚度
+def test_parse_other_thick():
+    pytest.importorskip("tkinter")
+    from magic.gui.flake_more import parse_other_thick
+    assert parse_other_thick("graphene 1.20 nm; Bi 30 nm") == {"graphene": 1.2, "bi": 30.0}
+    assert parse_other_thick("") == {}
+    assert parse_other_thick("沒有數字") == {}
+
+
+def test_afm_from_record_later_steps_override():
+    pytest.importorskip("tkinter")
+    from magic.gui.flake_more import afm_from_record
+    rec = {"steps": [
+        {"kind": "afm", "params": {"hbn_nm": "20.5", "x_其他厚度": "graphene 1.2 nm"}},
+        {"kind": "etch", "params": {"hbn_nm": "999"}},
+        {"kind": "afm", "params": {"hbn_nm": "22"}},
+    ]}
+    t = afm_from_record(rec)
+    assert t["hbn"] == 22.0 and t["graphene"] == 1.2
+    assert afm_from_record({}) == {}
