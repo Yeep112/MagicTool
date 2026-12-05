@@ -1145,19 +1145,65 @@ def draw_measure(pg, cv):
         cv.text((g[0][0] + g[1][0]) / 2, (g[0][1] + g[1][1]) / 2, f"  {d:.3f} µm", "#0369a1", 9, anchor="w")
 
 
+_AREA = {}                    # v0.40：總面積的快取（整組移動時形狀的相對位置不變：不用重算）
+
+
+def _area_key(ps):
+    import hashlib
+    h = hashlib.blake2b(digest_size=16)
+    o = np.asarray(ps[0], float)[0]
+    for p in ps:
+        h.update(np.round(np.asarray(p, float) - o, 5).astype(np.float64).tobytes())
+        h.update(b"|")
+    return h.digest()
+
+
 def area_summary(pg, items, limit=400):
     """選的東西：總面積（重疊只算一次）、總周長 → (面積, 周長) 或 None（太多不算）。"""
     cache = {}
     ps = [p for it in items for p in item_polys(pg, it, cache)]
     if not ps or len(ps) > limit:
         return None
+    return _area_of(ps)
+
+
+def _area_of(ps):
+    key = _area_key(ps)
+    if key in _AREA:
+        return _AREA[key]
     u = B.fast_union(ps)
     per = 0.0
     for p in u:
         for o, hs in O.rings_of(p):
             for r in [o] + list(hs):
                 per += geom.path_length(np.vstack([r, r[:1]]))
-    return B.area(u), per
+    if len(_AREA) > 64:
+        _AREA.clear()
+    _AREA[key] = (B.area(u), per)
+    return _AREA[key]
+
+
+def area_summary_async(pg, items, show, limit=400):
+    """右邊屬性欄的總面積：算過的（或形狀很少）直接給；多的在背景算，算好再 show(文字)。→ 現在要顯示的文字。"""
+    cache = {}
+    ps = [p for it in items for p in item_polys(pg, it, cache)]
+    if not ps or len(ps) > limit:
+        return ""
+
+    def text(r):
+        return f"總面積 {r[0]:,.3f} µm²（重疊只算一次）、周長 {r[1]:,.3f} µm"
+    key = _area_key(ps)
+    if key in _AREA:
+        return text(_AREA[key])
+    if len(ps) <= 12 and sum(len(p) for p in ps) <= 600:
+        return text(_area_of(ps))
+    ps = [np.array(p, float) for p in ps]
+
+    def work():
+        r = _area_of(ps)
+        pg.app.post(("call", lambda: show(text(r))))
+    pg.app.submit(work)
+    return "總面積：計算中…"
 
 
 def covered_area(pg, f):
@@ -1214,7 +1260,6 @@ class BooleanDialog(tk.Toplevel):
         br.pack(side="right")
         self.ok_btn = br.add(ttk.Button(br, text="✓ 套用", style=f"{KEY}.Accent.TButton", command=self.apply))
         br.add(ttk.Button(br, text="預覽", style=f"{KEY}.Small.TButton", command=self.preview))
-        br.add(ttk.Button(br, text="☆ 存成常用", style=f"{KEY}.Small.TButton", command=self.save_preset))
         br.add(ttk.Button(br, text="關閉", style=f"{KEY}.Ghost.TButton", command=self.close))
         sf = ScrollFrame(self, bg=T.CARD)
         sf.pack(fill="both", expand=True)
@@ -1227,7 +1272,10 @@ class BooleanDialog(tk.Toplevel):
         self.preset_cb = ttk.Combobox(pr, textvariable=self.preset_var, state="readonly", width=18)
         self.preset_cb.pack(side="left", fill="x", expand=True, padx=(6, 4))
         self.preset_cb.bind("<<ComboboxSelected>>", lambda e: self.load_preset())
-        ttk.Button(pr, text="刪除常用", style=f"{KEY}.Small.TButton", command=self.delete_preset).pack(side="left")
+        pr2 = WrapRow(body, bg=T.CARD, padx=4)
+        pr2.pack(fill="x", pady=(2, 0))
+        pr2.add(ttk.Button(pr2, text="☆ 存成常用", style=f"{KEY}.Small.TButton", command=self.save_preset))
+        pr2.add(ttk.Button(pr2, text="刪除常用", style=f"{KEY}.Small.TButton", command=self.delete_preset))
         self.choices = FS.layer_choices(page)
         labs = [c[0] for c in self.choices]
         src = ([f"{SEL}（{len(self.sel_items)} 個）"] if self.sel_items else []) + labs

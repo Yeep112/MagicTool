@@ -787,7 +787,9 @@ class GroupSelect:
         edits = pg.d["template"].get("edits") or {}
         idx = [str(oid) for k, oid in self.items if k == "tpl" and (str(oid) in moves or str(oid) in edits)]
         if not idx:
+            pg.app.status("選的範本形狀本來就在原位、沒有刪掉或換層", "info")
             return False
+        n_del = sum(1 for i in idx if (edits.get(i) or {}).get("del"))
         pg.snapshot("範本回原位")
         for i in idx:
             moves.pop(i, None)
@@ -797,6 +799,8 @@ class GroupSelect:
         pg._update_tips()
         pg.changed()
         pg.fill_props()
+        pg.app.status(f"已恢復 {len(idx)} 個範本形狀（回到原位" + (f"，刪掉的 {n_del} 個加回來" if n_del else "") +
+                      "；Ctrl+Z 復原）", "ok")
         return True
 
     def reset_photos(self):
@@ -1323,11 +1327,23 @@ class GroupSelect:
         n_del = sum(1 for k, oid in self.items if k == "tpl" and (edits.get(str(oid)) or {}).get("del"))
         if n_mv:
             txt += f"\n其中 {n_mv} 個範本形狀改過（和範本檔不一樣）" + (f"，{n_del} 個刪掉了（匯出時拿掉）" if n_del else "")
-        from . import flake_edit as FE                     # v0.39：總面積、周長
+        from . import flake_edit as FE                     # v0.39：總面積、周長（v0.40：多的在背景算）
+        area_txt = ""
         if any(k != "photo" for k, _ in self.items):
-            sm = FE.area_summary(pg, self.items)
-            if sm is not None:
-                txt += f"\n總面積 {sm[0]:,.3f} µm²（重疊只算一次）、周長 {sm[1]:,.3f} µm"
+            gen = self._area_gen = getattr(self, "_area_gen", 0) + 1
+
+            def show_area(t, gen=gen):
+                lab = getattr(self, "props_lab", None)
+                if gen != self._area_gen or lab is None:
+                    return
+                try:
+                    if lab.winfo_exists():
+                        lab.configure(text=lab.cget("text").replace("總面積：計算中…", t))
+                except tk.TclError:
+                    pass
+            area_txt = FE.area_summary_async(pg, self.items, show_area)
+            if area_txt:
+                txt += "\n" + area_txt
         phs = self.photos_selected()
         n_adj = 0
         for ph in phs:

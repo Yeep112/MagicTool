@@ -306,9 +306,19 @@ class SamplePage:
                                          command=self.edit_review_step), side="right", compact="✎")
         rh.add(ttk.Button(rh, text="✓ 已確認", style=f"{KEY}.Small.TButton", command=self.resolve_selected), side="right",
                compact="✓")
-        self.rv_full = fit_label(tk.Label(rvf, text="", bg=T.CARD, fg=T.TEXT, font=T.font(9), anchor="w",
-                                          justify="left", wraplength=T.px(440)))
+        self.rv_full = tk.Label(rvf, text="", bg=T.CARD, fg=T.TEXT, font=T.font(9), anchor="w",
+                                justify="left", wraplength=T.px(300))
         self.rv_full.pack(side="bottom", fill="x", pady=(4, 0))      # 先放：區塊變矮時縮的是清單，不是這段說明
+
+        def _rv_wrap(e, lab=self.rv_full):
+            # v0.40：換行寬度直接跟著外框的寬度（不靠會被保險絲擋住的自動換行），文字長短都不會被切掉
+            w = max(T.px(80), int(e.width) - 6)
+            try:
+                if int(float(lab.cget("wraplength"))) != w:
+                    lab.configure(wraplength=w)
+            except (tk.TclError, ValueError):
+                pass
+        rvf.bind("<Configure>", _rv_wrap, add="+")
 
         self.rv_list = tk.Listbox(rvf, height=4, bd=0, highlightthickness=1, highlightbackground=T.BORDER,
                                   font=T.font(9), activestyle="none", selectbackground=T.mix_color(COLOR, "#ffffff", 0.75),

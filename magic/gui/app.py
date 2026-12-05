@@ -250,6 +250,8 @@ class App:
         self._last_input = time.monotonic()
         root.bind_all("<KeyPress>", self._note_input, add="+")       # 使用者正在用時不要暖身頁面
         root.bind_all("<ButtonPress>", self._note_input, add="+")
+        root.bind_all("<B1-Motion>", self._note_input, add="+")      # v0.40：拖曳中也算「正在用」
+        root.bind_all("<ButtonRelease>", self._note_input, add="+")
         from .ai_link import AILink                      # 🤖 AI 連線（預設關閉；勾了「下次自動打開」才會打開）
         self.ai = AILink(self)
         root.after(1200, self.ai.restore)
@@ -1309,6 +1311,9 @@ class App:
                 return
         except tk.TclError:
             pass
+        if self._busy_hands():                               # v0.40：正在畫圖 / 拖曳 / 打字：等手停下來再跳
+            self.root.after(1000, self._maybe_whats_new)
+            return
         from .. import updater
         since = self.state.pop("updated_from", None) or self.state.get("last_seen_version")
         self.state["last_seen_version"] = __version__
@@ -1321,6 +1326,14 @@ class App:
                    if updater.parse_version(since) < updater.parse_version(v) <= updater.parse_version(__version__)]
         if entries:
             self.show_whats_new(entries, since)
+
+    def _busy_hands(self):
+        """使用者正在操作：最近 3 秒有按鍵 / 滑鼠，或 Flake 頁正在畫（矩形、多邊形、量距離…還沒結束）。"""
+        if time.monotonic() - getattr(self, "_last_input", 0) < 3.0:
+            return True
+        pg = getattr(self, "pages", {}).get("Flake") if isinstance(getattr(self, "pages", None), dict) else None
+        mode = getattr(pg, "mode", "select") if pg is not None else "select"
+        return mode not in (None, "select")
 
     def show_whats_new(self, entries, since):
         from .notes_dialog import NotesDialog

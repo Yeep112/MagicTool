@@ -2005,6 +2005,17 @@ def _gui_guide(app, root, pump):
     _upd(root)
     assert mgr.win.winfo_ismapped() and "繪圖" not in mgr.lab.cget("text") and mgr.lab.cget("text"), mgr.lab.cget("text")
     mgr.hide()
+
+    class _Ev:                                            # v0.40：按了按鈕（跳出小視窗、焦點換來換去）又「進來」：不再跳提示
+        def __init__(self, w):
+            self.widget = w
+    mgr._press(_Ev(b))
+    mgr._enter(_Ev(b))
+    assert mgr.job is None and mgr.quiet is b, "按過的按鈕在滑鼠離開前不能再跳提示（會蓋住剛打開的小視窗）"
+    mgr.quiet = None
+    mgr._cancel()
+    app._last_input = time.monotonic()
+    assert app._busy_hands(), "剛按過鍵盤 / 滑鼠：「這版新增了什麼」要等一下再跳"
     sp = app.page("Samples")
     sp.tree.selection_remove(sp.tree.selection())
     sp.sample = None
@@ -8081,6 +8092,7 @@ def _gui_v0390_flake(app, root, pump, pg):
         assert lb in labs, (lb, labs)
     assert getattr(pg, "_layer_to_cb", None) is not None and pg._layer_to_cb.winfo_exists()
     _LAYOUT_EXTRA.extend(_layout_audit(pg.prop_host, "Flake 屬性欄（對齊 / 換層）"))
+    b_a0 = bb(a_id)[0]
     FE.align(pg, "top", "bbox", trio)
     tops = [bb(i)[3] for i in (a_id, d_id, e_id)]
     assert max(tops) - min(tops) < 1e-6, tops
@@ -8088,6 +8100,22 @@ def _gui_v0390_flake(app, root, pump, pg):
     FE.align(pg, "left", "last", trio)                     # 對齊到最後選的那一個（E3）
     assert abs(bb(a_id)[0] - bb(e_id)[0]) < 1e-6 and abs(bb(d_id)[0] - bb(e_id)[0]) < 1e-6
     pg.undo()
+    # v0.40：整組拖曳時右邊屬性欄不能每動一下就重建（v0.39 會卡）；放開才更新
+    sel(trio)
+    c0 = geom.centroid(np.asarray(fr(a_id)["pts"], float))
+    pg._click(ev(*c0), *c0)
+    assert pg.gs.drag is not None, "點選著的一組要可以拖"
+    t0 = time.perf_counter()
+    for k in range(1, 9):
+        q = (c0[0] + k * 0.5, c0[1])
+        pg._drag(ev(*q), *q)
+        assert getattr(pg, "_props_job", None) is None, "拖曳中不要排右邊屬性欄的更新"
+    dt = time.perf_counter() - t0
+    pg._release(ev(*q), *q)
+    assert pg.gs.drag is None and abs(bb(a_id)[0] - b_a0 - 4.0) < 1e-3, (bb(a_id), b_a0)
+    assert dt < 2.0, f"拖 8 下花了 {dt:.2f} 秒"
+    pg.undo()
+    sel(trio)
     FE.distribute(pg, "x", trio)
     g1 = bb(d_id)[0] - bb(a_id)[2]
     g2 = bb(e_id)[0] - bb(d_id)[2]

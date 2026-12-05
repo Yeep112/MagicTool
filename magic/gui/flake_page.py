@@ -1011,12 +1011,25 @@ class FlakePage:
         self._autosave_soon()
         if redraw:
             self.canvas.redraw_soon()
-        if self.sel is None and self.drag is None and getattr(self, "_props_job", None) is None:
-            self._props_job = self.app.root.after_idle(self._refresh_summary)
+        # 框選的一組改了：右邊的摘要（範圍、總面積）晚一點再更新。v0.40：拖曳中不更新（每動一下就重建右邊整欄會卡），
+        # 連按方向鍵也只在停下來 0.15 秒後更新一次；放開滑鼠時 release 會更新
+        if self.sel is None and self.drag is None and not self._dragging_now():
+            job = getattr(self, "_props_job", None)
+            if job is not None:
+                try:
+                    self.app.root.after_cancel(job)
+                except Exception:                       # noqa: BLE001
+                    pass
+            self._props_job = self.app.root.after(150, self._refresh_summary)
+
+    def _dragging_now(self):
+        gs = getattr(self, "gs", None)
+        pe = getattr(self, "pe", None)
+        return bool((gs is not None and gs.drag is not None) or (pe is not None and pe.drag is not None))
 
     def _refresh_summary(self):
         self._props_job = None
-        if self.sel is None:
+        if self.sel is None and not self._dragging_now():
             self.fill_props()
 
     # ================================================================== 自動暫存

@@ -102,25 +102,49 @@ class _Manager:
         self.win = None
         self.lab = None
         self.cur = None
+        self.quiet = None             # 剛按過的元件：滑鼠離開它之前不再跳提示
         for c in CLASSES:
             root.bind_class(c, "<Enter>", self._enter, add="+")
             root.bind_class(c, "<Leave>", self._leave, add="+")
-            root.bind_class(c, "<ButtonPress>", self._leave, add="+")
+            root.bind_class(c, "<ButtonPress>", self._press, add="+")
         for c in ("TButton", "Button"):
             root.bind_class(c, "<ButtonRelease-1>", self._clicked, add="+")
+        # v0.40：按了按鈕打開小視窗時，提示不能留在畫面上蓋住小視窗
+        root.bind_class("Toplevel", "<Map>", self._top_mapped, add="+")
+
+    def _top_mapped(self, e):
+        if self.win is not None and e.widget is self.win:
+            return
+        if self.cur is not None:
+            self.quiet = self.cur
+        self._leave()
+
+    def _press(self, e):
+        if not isinstance(e.widget, str):
+            self.quiet = e.widget
+        self._leave()
 
     def _enter(self, e):
         w = e.widget
         if isinstance(w, str):
             return
+        if w is self.quiet:                                  # 按了以後（跳出小視窗、焦點換來換去）又「進來」：不算
+            return
+        self.quiet = None
         self._cancel()
         self.cur = w
         try:
-            self.job = self.root.after(DELAY, lambda: self.show(w))
+            self.job = self.root.after(DELAY, lambda: self.show(w, check=True))
         except tk.TclError:
             self.job = None
 
     def _leave(self, e=None):
+        if e is not None and self.quiet is not None and getattr(e, "widget", None) is self.quiet:
+            try:
+                if not _pointer_over(self.quiet):          # 真的移出去了：下次進來再跳提示
+                    self.quiet = None
+            except tk.TclError:
+                self.quiet = None
         self._cancel()
         self.cur = None
         self.hide()
@@ -133,10 +157,12 @@ class _Manager:
                 pass
             self.job = None
 
-    def show(self, w, text=None):
+    def show(self, w, text=None, check=False):
         self.job = None
         try:
             if not w.winfo_exists() or not w.winfo_ismapped():
+                return
+            if check and not _pointer_over(w):                # 滑鼠已經不在上面（例如按了以後跳出小視窗）
                 return
             text = text if text is not None else tip_of(w)
             if not text:
@@ -181,6 +207,23 @@ class _Manager:
         except (tk.TclError, KeyError):
             return
         mark_used(self.app, w)
+
+
+def _pointer_over(w):
+    """滑鼠現在是不是真的在 w（或它裡面的元件）上面。"""
+    try:
+        px, py = w.winfo_pointerxy()
+        under = w.winfo_containing(px, py)
+    except (tk.TclError, KeyError):
+        return True
+    while under is not None:
+        if under is w:
+            return True
+        try:
+            under = under.master
+        except AttributeError:
+            return False
+    return False
 
 
 def install(root, app=None):
