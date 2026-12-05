@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import copy
+import pickle
 import math
 import os
 import re
@@ -1442,7 +1443,11 @@ class FlakePage:
     def snapshot(self, label=None):
         """記一步復原；v0.39：每一步有名字和時間（◷ 步驟清單用），沒給名字就看是誰叫的。"""
         keys = self.UNDO_KEYS
-        snap = copy.deepcopy({k: self.d[k] for k in keys if k in self.d})
+        part = {k: self.d[k] for k in keys if k in self.d}
+        try:                                               # v0.45：pickle 來回比 deepcopy 快好幾倍（大設計複製成陣列要 77 ms）
+            snap = pickle.loads(pickle.dumps(part, protocol=pickle.HIGHEST_PROTOCOL))
+        except Exception:                                  # noqa: BLE001
+            snap = copy.deepcopy(part)
         if label is None:
             try:
                 label = FE.label_for(sys._getframe(1).f_code.co_name)
@@ -4964,9 +4969,10 @@ class FlakePage:
                            justify="left"), 8).pack(fill="x", pady=(2, 0))         # 窄的欄位自動換行
         c = geom.centroid(f["pts"])
         tk.Label(host, text=f"重心 ({c[0]:.3f}, {c[1]:.3f}) µm", bg=T.CARD, fg=T.MUTED, font=T.font(8), anchor="w").pack(fill="x")
-        cov = FE.covered_area(self, f)                    # v0.39：被 contact / 電極蓋住的面積（接觸面積）
-        if cov:
-            tk.Label(host, text=f"被電極蓋住 {cov:,.3f} µm²", bg=T.CARD, fg=T.MUTED, font=T.font(8), anchor="w").pack(fill="x")
+        # v0.39：被 contact / 電極蓋住的面積（接觸面積）。v0.45：Boolean 很花時間（選 flake 要 0.25 秒）→ 背景算、記住
+        cov_lab = tk.Label(host, text="", bg=T.CARD, fg=T.MUTED, font=T.font(8), anchor="w")
+        cov_lab.pack(fill="x")
+        self._covered_soon(f, cov_lab)
         tv = self._field(self._form(host), "厚度", "" if f.get("thickness") is None else f"{f['thickness']:g}", 8,
                          unit="nm（選填）")
         if f.get("role") == "other":                     # v0.26：要不要避開（自動分級，可以手動改）
@@ -5026,6 +5032,39 @@ class FlakePage:
             self.changed()
             self.app.root.after_idle(self.fill_props)
         self._vx_ed = FS.vertex_editor(self, host, cur_pts, set_pts, kind="flake", oid=fid)   # v0.37：每個點的座標
+
+    def _covered_soon(self, f, lab):
+        """flake 被電極蓋住的面積：算過的（設計沒改）直接寫；沒有就背景算，算好再寫上去。"""
+        key = (getattr(self, "_rev", 0), id(self.d), f["id"], len(f["pts"]))
+        cache = self.__dict__.setdefault("_cov_cache", {})
+
+        def show(cov):
+            try:
+                if lab.winfo_exists():
+                    if cov:
+                        lab.configure(text=f"被電極蓋住 {cov:,.3f} µm²")
+                    else:
+                        lab.pack_forget()
+            except tk.TclError:
+                pass
+        if key in cache:
+            show(cache[key])
+            return
+        lab.configure(text="被電極蓋住：計算中…")
+        fp = [list(p) for p in f["pts"]]
+        shapes = [np.asarray(s_.pts, float) for s_ in self.eshapes()[0]]
+        app = self.app
+
+        def work():
+            try:
+                cov = FE.covered_area_of(fp, shapes)
+            except Exception:                            # noqa: BLE001
+                cov = None
+            if len(cache) > 200:
+                cache.clear()
+            cache[key] = cov
+            app.post(("call", lambda: show(cov)))
+        app.submit(work)
 
     def simplify_flake(self, f):
         self.snapshot()

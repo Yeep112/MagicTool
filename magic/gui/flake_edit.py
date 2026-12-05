@@ -1260,10 +1260,15 @@ def area_summary_async(pg, items, show, limit=400):
 
 def covered_area(pg, f):
     """flake 被 contact / 電極蓋住的面積。"""
-    fp = np.asarray(f["pts"], float)
+    return covered_area_of(f["pts"], [np.asarray(s.pts, float) for s in P.electrode_shapes(pg.d, pg.tips)])
+
+
+def covered_area_of(fpts, shapes):
+    """背景也可以跑：flake 外框 fpts 被 shapes（電極多邊形）蓋住的面積；太多（> 400 個碰到的）→ None。"""
+    fp = np.asarray(fpts, float)
     fb = geom.bbox(fp)
-    el = [np.asarray(s.pts, float) for s in P.electrode_shapes(pg.d, pg.tips)
-          if not (lambda b: b[2] < fb[0] or b[0] > fb[2] or b[3] < fb[1] or b[1] > fb[3])(geom.bbox(s.pts))]
+    el = [s for s in shapes
+          if not (lambda b: b[2] < fb[0] or b[0] > fb[2] or b[3] < fb[1] or b[1] > fb[3])(geom.bbox(s))]
     if not el or len(el) > 400:
         return 0.0 if not el else None
     return B.area(B.intersect([fp], el))
