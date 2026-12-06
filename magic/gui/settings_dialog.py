@@ -132,9 +132,13 @@ class SettingsDialog(tk.Toplevel):
         self.vars["_save_preview"] = pv
         r += 1
         xv = tk.BooleanVar(value=bool(self.app.state.get("export_ask", True)))       # v0.49
-        ttk.Checkbutton(body, text="匯出時問我存到哪裡（每一種匯出記住上次的資料夾；不勾 = 直接存到上面的輸出資料夾）",
-                        variable=xv, style="Neutral.TCheckbutton").grid(row=r, column=0, columnspan=3, sticky="w", pady=4)
+        ttk.Checkbutton(body, text="匯出時問我存到哪裡", variable=xv,
+                        style="Neutral.TCheckbutton").grid(row=r, column=0, columnspan=3, sticky="w", pady=(4, 0))
         self.vars["_export_ask"] = xv
+        r += 1
+        fit_label(tk.Label(body, text="每一種匯出記住上次的資料夾；不勾 = 直接存到上面的輸出資料夾",
+                           bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w", justify="left")).grid(
+            row=r, column=0, columnspan=3, sticky="ew", padx=(22, 0), pady=(0, 4))
         r += 1
         tk.Label(body, text="私人分析功能（不會上傳 GitHub）放在：", bg=T.CARD, fg=T.MUTED, font=T.font(9)).grid(
             row=r, column=0, columnspan=3, sticky="w", pady=(16, 0))
