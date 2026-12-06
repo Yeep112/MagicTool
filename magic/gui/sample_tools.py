@@ -34,7 +34,12 @@ def make_labels(page, which="selected", path=None, on_done=None):
     from ..core.settings import output_root
     folder = os.path.join(str(output_root(page.app.settings)), "樣品標籤")
     os.makedirs(folder, exist_ok=True)
-    path = path or os.path.join(folder, f"樣品標籤_{time.strftime('%Y%m%d_%H%M%S')}.pdf")
+    if path is None:                                     # v0.49：選存到哪裡
+        from . import export_dest as XD
+        path = XD.ask_file(page.app, "sample_labels", page.app.root,
+                           os.path.join(folder, f"樣品標籤_{time.strftime('%Y%m%d_%H%M%S')}.pdf"), "樣品標籤 PDF 存到哪裡")
+        if not path:
+            return None
     app = page.app
 
     def work():

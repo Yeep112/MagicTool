@@ -1003,8 +1003,14 @@ class Page:
         else:
             df = last["items"][0].data.df
             sources = [{"records": last["items"][0].path, "rows": [int(x) for x in df["#"]]}]
+        from . import export_dest as XD                  # v0.49：選存到哪裡（裡面照機台 / 日期分資料夾）
+        root_ = XD.ask_folder(self.app, f"result_{self.key}", self.app.root, str(self._out_dir().parent),
+                              "匯出結果存到哪個資料夾")
+        if root_ is None:
+            return
+        from pathlib import Path as _Path
         try:
-            out = export_result(self._out_dir().parent, self.key, last["analysis"].name, self.right.fig,
+            out = export_result(_Path(root_), self.key, last["analysis"].name, self.right.fig,
                                 last["result"], texts, sources, __version__,
                                 fig_format=self.app.settings.get("fig_format", "png"),
                                 dpi=max(600, int(self.app.settings.get("dpi", 200))) if self.right.journal()

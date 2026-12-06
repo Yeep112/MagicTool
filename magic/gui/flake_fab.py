@@ -315,6 +315,83 @@ def delete_at(pg, x, y, tol_px=8):
     return it
 
 
+def dirt_at(pg, x, y, tol_px=8):
+    """(編號, 髒東西) 或 None：點的地方的那一顆（藏起來的不算）。"""
+    if not pg.show.get("dirt", True):
+        return None
+    tol = tol_px / max(pg.canvas.s, 1e-9)
+    best = None
+    for k, it in enumerate(dirt_items(pg)):
+        q = np.asarray(it["pts"], float)
+        b = geom.bbox(q)
+        if x < b[0] - tol or x > b[2] + tol or y < b[1] - tol or y > b[3] + tol:
+            continue
+        d = 0.0 if geom.inside(q, x, y) else float(np.min(np.hypot(q[:, 0] - x, q[:, 1] - y)))
+        if d <= tol and (best is None or d < best[0]):
+            best = (d, k, it)
+    return None if best is None else (best[1], best[2])
+
+
+def set_item_level(pg, it, lv):
+    """v0.49：一顆髒東西自己的分級（auto = 照整體的設定）。"""
+    if lv not in ("auto",) + tuple(DT.LEVELS):
+        return False
+    if (it.get("level") or "auto") == lv:
+        return True
+    pg.snapshot()
+    it["level"] = lv
+    refresh(pg)
+    pg.changed()
+    return True
+
+
+ITEM_LEVELS = (("auto", "照整體設定"), ("must", "必須避開"), ("soft", "盡量避開"), ("ignore", "只標記（不用避開）"))
+
+
+def dirt_menu(pg, e, x, y):
+    """在髒東西上按右鍵：這一顆改分級、拿掉。→ 有沒有跳出選單。"""
+    hit = dirt_at(pg, x, y)
+    if hit is None:
+        return False
+    k, it = hit
+    m = tk.Menu(pg.canvas.cv, tearoff=0)
+    cur = it.get("level") or "auto"
+    pg._dirt_menu_var = tk.StringVar(value=cur)
+    m.add_command(label=f"髒東西（{float(it.get('area') or 0):.2f} µm²，{'自動找的' if str(it.get('src', '')).startswith('auto') else '手動標的'}）",
+                  state="disabled")
+    m.add_separator()
+    for lv, t in ITEM_LEVELS:
+        if lv == "auto":
+            t = f"{t}（現在：{DT.LEVELS[default_level(pg)]}）"
+        m.add_radiobutton(label=t, value=lv, variable=pg._dirt_menu_var,
+                          command=lambda lv=lv, it=it: set_item_level(pg, it, lv))
+    m.add_separator()
+    m.add_command(label="拿掉這一顆", command=lambda it=it: _remove(pg, it))
+    pg._dirt_menu = m
+    xr = getattr(e, "x_root", None)
+    yr = getattr(e, "y_root", None)
+    if xr is None or yr is None:
+        xr = pg.canvas.cv.winfo_rootx() + int(getattr(e, "x", 0))
+        yr = pg.canvas.cv.winfo_rooty() + int(getattr(e, "y", 0))
+    try:
+        m.tk_popup(xr, yr)
+    finally:
+        try:
+            m.grab_release()
+        except tk.TclError:
+            pass
+    return True
+
+
+def _remove(pg, it):
+    lst = dirt_items(pg)
+    if it in lst:
+        pg.snapshot()
+        lst.remove(it)
+        refresh(pg)
+        pg.changed()
+
+
 def delete_all(pg):
     if not dirt_items(pg):
         return 0
@@ -424,6 +501,120 @@ def place_comb(pg, sides=None, snap=True):
     return arrs
 
 
+def pair_flakes(pg):
+    """要一起接 contact 的兩片：所有「目標」flake（graphene、TaS2 都標成目標）；只有一片目標 → 加上選著的那片。"""
+    tg = [f for f in pg.d.get("flakes", []) if f.get("role") == "target"]
+    sel = getattr(pg, "sel", None)
+    if len(tg) < 2 and sel and sel[0] == "flake":
+        f = pg.flake(sel[1])
+        if f is not None and f not in tg and f.get("role") != "other":
+            tg.append(f)
+    return tg[:2]
+
+
+def exposure_layers(pg):
+    """第 1、第 2 次曝光各用哪一層：曝光設定裡有的照設定；不夠就從圖層表的電極層補（11/11 → 第 1 次、10/10 → 第 2 次…）。"""
+    ex = fab(pg)["exposures"]
+    els = pg.layers.electrode_layers()
+    by_exp = {}
+    for e in els:
+        k = FR.layer_key(e["layer"], e["datatype"])
+        if k in ex:
+            by_exp.setdefault(int(ex[k]), e)
+    out = [by_exp.get(1), by_exp.get(2)]
+    pref = [(11, 11), (10, 10), (12, 12)]
+    rest = sorted(els, key=lambda e: pref.index((e["layer"], e["datatype"])) if (e["layer"], e["datatype"]) in pref else 99)
+    for i in range(2):
+        if out[i] is None:
+            out[i] = next((e for e in rest if e not in out), None)
+    return [None if e is None else [int(e["layer"]), int(e["datatype"]), e.get("name", "")] for e in out]
+
+
+def place_pair(pg, gap=None):
+    """v0.49：兩片（例如 graphene、TaS2）的 contact 一次排好：各自沿長邊、只排在沒有和另一片重疊的地方（離另一片 gap µm），
+    第一片放第 1 次曝光的層、第二片放第 2 次曝光的層（曝光設定也一起設好）。"""
+    fl = pair_flakes(pg)
+    if len(fl) < 2:
+        pg.app.status("要兩片：把 graphene、TaS2 都標成「目標 flake」，或選著第二片再按", "warn")
+        return []
+    lys = exposure_layers(pg)
+    if lys[0] is None or lys[1] is None or lys[0][:2] == lys[1][:2]:
+        pg.app.status("圖層表裡要有兩層電極（例如 LC 11/11、lc 10/10）：▤ 圖層表… 加一層", "warn")
+        return []
+    from ..layout import boolean as B
+    from ..layout import router as R_
+    gap = float(pg.st.get("pair_gap") or 1.0) if gap is None else float(gap)
+    na = pg.new_array_params()
+    pg._save_new_array()
+    r = min(float(na.get("r", 0.0)), float(na["w"]) / 2)
+    must, soft = obstacles(pg)
+    sides = pg.st.get("comb_side") or "one"
+    pg.snapshot()
+    made, msgs = [], []
+    for f, other, ly in ((fl[0], fl[1], lys[0]), (fl[1], fl[0], lys[1])):
+        fp = np.asarray(f["pts"], float)
+        op = np.asarray(other["pts"], float)
+        piece = fp
+        try:
+            grown = R_.inflate(op, gap)
+            parts = [np.asarray(q, float) for q in B.subtract([fp], [grown]) if len(q) >= 3]
+            if parts:
+                piece = max(parts, key=lambda q: abs(geom.area(q)))
+        except Exception:                                  # noqa: BLE001 - 切不出來就用整片（之後自己調）
+            piece = fp
+        avoid = [q for q in must + soft if _box_near(geom.bbox(q), geom.bbox(fp), 5.0)] + [op]
+        arrs, info = E.comb(piece, na["n"], na["w"], na["s"], float(pg.st.get("comb_overhang") or 1.0), sides, ly, r,
+                            avoid=avoid)
+        for a in arrs:
+            a["flake"] = f["id"]
+            pg.d["arrays"].append(a)
+            made.append(a)
+        msgs.append(f"{f.get('name', 'flake')} → {ly[2] or ''} {ly[0]}/{ly[1]}"
+                    + (f"（{info['hits']} 條還碰到另一片 / 髒東西）" if info.get("hits") else ""))
+    ex = fab(pg)["exposures"]
+    ex[FR.layer_key(lys[0][0], lys[0][1])] = 1
+    ex[FR.layer_key(lys[1][0], lys[1][1])] = 2
+    pg._fab_sig = None
+    pg.multi = [a["id"] for a in made]
+    pg.sel = ("array", made[0]["id"]) if made else None
+    pg.fill_props()
+    pg.changed()
+    pg.app.status("兩片的 contact 排好了：" + "；".join(msgs) + f"。只排在離另一片 {gap:g} µm 以外的地方；Ctrl+Z 復原",
+                  "warn" if any("還碰到" in m for m in msgs) else "ok")
+    return made
+
+
+def material_gaps(pg, a):
+    """v0.49：這組每條 contact 離「別片材料」（目標、上下層裡不是它接的那片）多近 → [(距離, 名稱)]（每條一個；沒有別片 = None）。"""
+    own = pg.flake_of_array(a)
+    others = [f for f in pg.d.get("flakes", []) if f.get("role") in ("target", "stack")
+              and (own is None or f["id"] != own["id"]) and str(f.get("name", "")).lower() != "hbn"]
+    if not others:
+        return None
+    out = []
+    for i in range(a["n"]):
+        cp = E.contact_poly(a, i)
+        best = None
+        for f in others:
+            q = np.asarray(f["pts"], float)
+            dd = 0.0 if geom.poly_dist(cp, q) <= 1e-9 else geom.poly_dist(cp, q)
+            if best is None or dd < best[0]:
+                best = (dd, f.get("name", "flake"))
+        out.append(best)
+    return out
+
+
+def gap_text(pg, a):
+    gs = material_gaps(pg, a)
+    if not gs:
+        return ""
+    k = min(range(len(gs)), key=lambda i: gs[i][0])
+    d, nm = gs[k]
+    if d <= 1e-9:
+        return f"第 {k + 1} 條碰到 {nm}（另一片材料）"
+    return f"離另一片材料最近：第 {k + 1} 條離 {nm} {d:.2f} µm"
+
+
 def flip_comb(pg):
     """選著的「沿長邊」contact 換到另一邊出線（刪掉重排）。"""
     pg.st["comb_flip"] = not bool(pg.st.get("comb_flip"))
@@ -458,8 +649,10 @@ def build_comb_row(pg, f):
         "comb_side", next(k for k, v in SIDES.items() if v == pg.comb_side_var.get())))
     r.add(cb)
     r.add(ttk.Button(r, text="⇅ 換邊", style=f"{KEY}.Small.TButton", command=lambda: flip_comb(pg)))
+    r.add(ttk.Button(r, text="⟂ 兩片一起排", style=f"{KEY}.Ghost.TButton", command=lambda: place_pair(pg)))
     pg._hint(f, "⟂：選一片 flake（沒選 = 目標 flake），自動找長邊、上面的數量 / 寬 / 間距排一排，每條橫跨 flake（兩邊各超出 1 µm），"
-                "自動避開髒東西、末端圓角。TaS2 這種第二片：先選它、「新增到」選第二次曝光的那一層再按。")
+                "自動避開髒東西、末端圓角。TaS2 這種第二片：先選它、「新增到」選第二次曝光的那一層再按。"
+                "「⟂ 兩片一起排」：兩片（都標成目標 flake）各自排好，只排在沒和另一片重疊的地方，自動放到第 1、第 2 次曝光的層。")
 
 
 # ============================================================================ 製程規則
@@ -640,3 +833,116 @@ def show_check(pg):
         pass
     pg.app.status(txt, "ok" if not issues else ("warn"))
     return issues
+
+
+# ============================================================================ 參考圖（不用對位，放旁邊看）
+class ReferenceViewer(tk.Toplevel):
+    """v0.49：另一顆做好的樣品照片（或任何圖）放旁邊看：滾輪縮放、拖曳移動、雙擊回整張、可以釘在最上面。不用對位。"""
+
+    def __init__(self, pg, path=None):
+        super().__init__(pg.app.root)
+        from .widgets import fit_window
+        from .zoom import ZoomImage
+        self.pg = pg
+        self.title("參考圖")
+        self.configure(bg=T.CARD, padx=8, pady=6)
+        fit_window(self, T.px(560), T.px(460), T.px_min(320), T.px_min(260))
+        self.minsize(T.px_min(320), T.px_min(260))
+        bar = WrapRow(self, bg=T.CARD, padx=4)
+        bar.pack(side="top", fill="x")
+        from . import filehints as FH
+        bar.add(FH.attach(ttk.Button(bar, text="⇱ 換一張…", style=f"{KEY}.Small.TButton", command=self.pick), "om_photo"))
+        self.top_var = tk.BooleanVar(value=bool(pg.st.get("ref_topmost", True)))
+        bar.add(ttk.Checkbutton(bar, text="釘在最上面", variable=self.top_var, style=f"{KEY}.TCheckbutton",
+                                command=self._topmost))
+        bar.add(ttk.Button(bar, text="⤢ 整張", style=f"{KEY}.Small.TButton", command=lambda: self.view.fit()))
+        bar.add(ttk.Button(bar, text="關閉", style=f"{KEY}.Ghost.TButton", command=self.destroy))
+        self.lab = fit_label(tk.Label(self, text="", bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w", justify="left"), 6)
+        self.lab.pack(side="bottom", fill="x")
+        self.view = ZoomImage(self, bg=T.CANVAS)
+        self.view.pack(fill="both", expand=True, pady=(4, 0))
+        self._topmost()
+        self.path = None
+        p = path or pg.st.get("ref_image")
+        if p:
+            self.load(p)
+        else:
+            self.lab.configure(text="按「⇱ 換一張…」選一張照片（例如另一顆做好的樣品）；滾輪縮放、拖曳移動、雙擊回整張")
+
+    def _topmost(self):
+        on = bool(self.top_var.get())
+        self.pg.st["ref_topmost"] = on
+        try:
+            self.attributes("-topmost", on)
+        except tk.TclError:
+            pass
+
+    def pick(self):
+        from . import filehints as FH
+        p = FH.ask_open("om_photo", self, "參考圖（不用對位，放旁邊看）", multiple=False)
+        if p:
+            self.load(p)
+        return p
+
+    @staticmethod
+    def _read(path):
+        from PIL import Image
+        with Image.open(path) as im:
+            im.load()
+            im = im.convert("RGB")
+            if max(im.size) > 3000:                        # 舊電腦：太大的先縮
+                f = 3000 / max(im.size)
+                im = im.resize((max(1, int(im.width * f)), max(1, int(im.height * f))), Image.BOX)
+            return im.copy()
+
+    def load(self, path, sync=False):
+        """讀圖在背景做（大照片不會卡住畫面）；sync = 直接讀（自我測試）。"""
+        if sync:
+            try:
+                img = self._read(path)
+            except (OSError, ValueError) as e:
+                return self._shown(path, None, str(e))
+            return self._shown(path, img, None)
+        self.lab.configure(text="讀圖中…", fg=T.MUTED)
+        app = self.pg.app
+
+        def work():
+            try:
+                img, err = self._read(path), None
+            except (OSError, ValueError) as e:
+                img, err = None, str(e)
+            app.post(("call", lambda: self._shown(path, img, err)))
+        app.submit(work)
+        return True
+
+    def _shown(self, path, img, err):
+        import os
+        try:
+            if not self.winfo_exists():
+                return False
+        except tk.TclError:
+            return False
+        if err is not None or img is None:
+            self.lab.configure(text=f"讀不到這張圖：{err}", fg=T.WARNING)
+            return False
+        self.path = path
+        self.pg.st["ref_image"] = path
+        self.view.set_image(img)
+        self.title(f"參考圖 — {os.path.basename(path)}")
+        self.lab.configure(text=f"{os.path.basename(path)}（{img.width} × {img.height}）：滾輪縮放、拖曳移動、雙擊回整張",
+                           fg=T.MUTED)
+        return True
+
+
+def open_reference(pg, path=None):
+    d = getattr(pg, "_ref_dlg", None)
+    try:
+        if d is not None and d.winfo_exists():
+            d.lift()
+            if path:
+                d.load(path)
+            return d
+    except tk.TclError:
+        pass
+    pg._ref_dlg = ReferenceViewer(pg, path)
+    return pg._ref_dlg

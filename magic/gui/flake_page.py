@@ -56,6 +56,7 @@ STEPS = [("layout", "版圖", "晶片、marker 範本"), ("align", "對位", "OM
          ("trace", "描 flake", "目標、外面的 flake"), ("electrode", "電極", "contact、建議路線"),
          ("export", "匯出", "DXF、GDS、CSV")]
 PATH_ENDS_SHORT = {"flat": "平頭", "square": "方頭", "round": "圓頭"}       # v0.41：工具列「端點」
+LAND_MODES = {"U": "U 形包住尖端", "overlap": "直接疊上去"}     # v0.49：引線怎麼接到外圍引線
 FLAKE_ROLES = {"target": "目標 flake（要接電極）", "stack": "上下層（hBN 等）", "other": "外面的 flake（繞線要避開）"}
 MATERIALS = ["graphene", "hBN", "Bi", "graphite", "TaS2", "NbSe2", "WTe2", "MoS2", "WSe2"]
 
@@ -253,6 +254,7 @@ class FlakePage:
         fr.add(FH.attach(ttk.Button(fr, text="⇱ 開啟", style=f"{KEY}.Small.TButton", command=self.open_design_dialog),
                          "flake_design"))
         fr.add(ttk.Button(fr, text="⇩ 存檔", style=f"{KEY}.Small.TButton", command=self.save_design))
+        fr.add(ttk.Button(fr, text="⇩ 另存…", style=f"{KEY}.Small.TButton", command=self.save_design_as))   # v0.49
         from .recent import RecentButton                      # 最近開過的設計檔：點一下就開（放最後：窄的時候換到下一行的是它）
         self.recent_btn = fr.add(RecentButton(fr, self.app, "Flake", self.open_recent, style=f"{KEY}.Small.TButton",
                                               what="設計檔", exists=os.path.isfile))
@@ -626,6 +628,17 @@ class FlakePage:
             v = tk.StringVar(value=f"{self.d['landing'][k]:g}")
             ttk.Entry(g2, textvariable=v, width=6).grid(row=0, column=2 * i + 1, padx=3)
             self.land_vars[k] = v
+        g3 = tk.Frame(f, bg=T.CARD)                       # v0.49：接法（U 形包住 / 直接疊上去）
+        g3.pack(fill="x", pady=(2, 0))
+        tk.Label(g3, text="接法", bg=T.CARD, font=T.font(9)).grid(row=0, column=0, sticky="w")
+        self.land_mode_var = tk.StringVar(value=LAND_MODES.get((self.d.get("landing") or {}).get("mode") or "U"))
+        lcb = ttk.Combobox(g3, textvariable=self.land_mode_var, values=list(LAND_MODES.values()), state="readonly", width=13)
+        lcb.grid(row=0, column=1, padx=3, sticky="w")
+        lcb.bind("<<ComboboxSelected>>", lambda e: self._land_mode_picked())
+        tk.Label(g3, text="重疊 µm", bg=T.CARD, font=T.font(9)).grid(row=1, column=0, sticky="w")
+        v_ov = tk.StringVar(value=f"{float((self.d.get('landing') or {}).get('ov', E.DEFAULT_LANDING['ov'])):g}")
+        ttk.Entry(g3, textvariable=v_ov, width=6).grid(row=1, column=1, padx=3, sticky="w")
+        self.land_vars["ov"] = v_ov
         for v in list(self.taper_vars.values()) + list(self.land_vars.values()):
             v.trace_add("write", lambda *x: self._read_lead_params())
         FF.build_fab_section(self, f)                     # v0.48：曝光、外圍間距、marker 規則
@@ -636,6 +649,17 @@ class FlakePage:
         r2.add(ttk.Button(r2, text="清除路線", style=f"{KEY}.Small.TButton", command=self.clear_routes))
         self._hint(f, "避開外面的 flake、轉彎不超過 22.5°、引線之間保持間距（lift-off 才不會黏在一起）。"
                       "套用前會顯示外面的 flake 和安全距離；套用後每條都可以拖點編輯。")
+        g4 = tk.Frame(f, bg=T.CARD)                       # v0.49：轉角圓弧、避開另一片要接的 flake
+        g4.pack(fill="x", pady=(2, 0))
+        tk.Label(g4, text="轉角圓弧 µm", bg=T.CARD, font=T.font(9)).pack(side="left")
+        self.round_var = tk.StringVar(value=f"{float((self.d.get('route') or {}).get('round') or 0):g}")
+        e4 = ttk.Entry(g4, textvariable=self.round_var, width=6)
+        e4.pack(side="left", padx=3)
+        e4.bind("<FocusOut>", lambda ev: self._route_round_changed())
+        e4.bind("<Return>", lambda ev: self._route_round_changed())
+        self.avoid_other_var = tk.BooleanVar(value=bool((self.d.get("route") or {}).get("avoid_other_targets", True)))
+        ttk.Checkbutton(f, text="引線盡量不經過另一片要接的 flake", variable=self.avoid_other_var, style=f"{KEY}.TCheckbutton",
+                        command=self._avoid_other_changed).pack(anchor="w")
         self.route_lab = fit_label(tk.Label(f, text="", bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w",
                                             justify="left"), 14)
         self.route_lab.pack(fill="x", pady=(4, 0))
@@ -749,6 +773,8 @@ class FlakePage:
         tv.add(ttk.Button(tv, text="◈ 3D", style=f"{KEY}.Small.TButton", command=lambda: FM.show_3d(self)), compact="◈")
         tv.add(ttk.Button(tv, text="◫ 第二個視窗", style=f"{KEY}.Small.TButton", command=lambda: FM.open_second_view(self)),
                compact="◫")
+        tv.add(ttk.Button(tv, text="◩ 參考圖…", style=f"{KEY}.Small.TButton", command=lambda: FF.open_reference(self)),
+               compact="◩")                                  # v0.49：不用對位的參考圖，放旁邊看
         self.field_var = self._ribbon_combo(tv, "寫場", FM.FIELDS, str(int(float(self.st.get("write_field") or 0))),
                                             self._field_picked, 7)
         self.grid_kind_var = self._ribbon_combo(tv, "格點", FM.GRID_KINDS, self.st.get("grid_kind") or "square",
@@ -1227,6 +1253,12 @@ class FlakePage:
             from ..layout import fabrules as FR_
             v.set(f"{FR_.fab_params(self.d)[k]:g}")
         self._fab_sig = None
+        if hasattr(self, "land_mode_var"):             # v0.49
+            self.land_mode_var.set(LAND_MODES.get((d.get("landing") or {}).get("mode") or "U"))
+            self.round_var.set(f"{float((d.get('route') or {}).get('round') or 0):g}")
+            self.avoid_other_var.set(bool((d.get("route") or {}).get("avoid_other_targets", True)))
+            if "ov" in self.land_vars:
+                self.land_vars["ov"].set(f"{float((d.get('landing') or {}).get('ov', E.DEFAULT_LANDING['ov'])):g}")
         self.refresh_all()
         self.zoom_all()
         self._preload_photos()
@@ -1242,6 +1274,12 @@ class FlakePage:
             os.makedirs(folder, exist_ok=True)
             base = self.base_var.get().strip() if hasattr(self, "base_var") else ""
             path = os.path.join(folder, P.safe_name(base or self._default_base()) + P.EXT)
+            if not quiet:                                 # v0.49：第一次存檔選存到哪裡
+                from . import export_dest as XD
+                path = XD.ask_file(self.app, "flake_design", self.app.root, path, "設計檔存到哪裡",
+                                   hint="flake_design", filetypes=[("Flake 設計檔", "*" + P.EXT), ("JSON", "*.json")])
+                if not path:
+                    return None
         self.d["layers"] = self.layers.to_list()
         P.save(self.d, path)
         self.path = path
@@ -1253,6 +1291,19 @@ class FlakePage:
         if not quiet:
             self.app.status(f"已存設計檔：{path}", "ok", open_path=os.path.dirname(path))
         return path
+
+    def save_design_as(self):
+        """v0.49：另存新檔（自己選資料夾、檔名）。"""
+        from . import export_dest as XD
+        cur = self.path or os.path.join(self._dest_folder(), P.safe_name(
+            (self.base_var.get().strip() if hasattr(self, "base_var") else "") or self._default_base()) + P.EXT)
+        p = FH.ask_save("flake_design", self.app.root, "設計檔另存到哪裡", initialdir=XD.last_dir(
+            self.app, "flake_design", os.path.dirname(cur)), initialfile=os.path.basename(cur),
+            defaultextension=".json", filetypes=[("Flake 設計檔", "*" + P.EXT), ("JSON", "*.json")])
+        if not p:
+            return None
+        XD.remember(self.app, "flake_design", os.path.dirname(p))
+        return self.save_design(p)
 
     def _update_name(self):
         nm = os.path.basename(self.path) if self.path else "（新設計，還沒存檔）"
@@ -1629,11 +1680,15 @@ class FlakePage:
         self.wafer_w.set(f"{self.d['wafer']['w']:g}")
         self.wafer_h.set(f"{self.d['wafer']['h']:g}")
 
-    def export_layout_only(self):
+    def export_layout_only(self, folder=None):
         if self.tpl is None:
             self.app.status("先選範本檔", "warn")
             return None
-        folder = self._dest_folder()
+        if folder is None:                                # v0.49：選存到哪裡
+            from . import export_dest as XD
+            folder = XD.ask_folder(self.app, "flake_export", self.app.root, self._dest_folder(), "匯出版圖到哪個資料夾")
+            if folder is None:
+                return None
         base = P.safe_name((self.base_var.get().strip() or self._default_base()) + "_markers")
         from ..layout import dxf, gds
         shapes = P.all_shapes(self.d, self.tpl, which=("wafer", "template"))
@@ -2594,7 +2649,12 @@ class FlakePage:
         self.snapshot()
         a = E.make_array(**p)
         a["tip_r"] = round(min(float(tip_r or 0.0), float(a["w"]) / 2), 4)      # v0.48：末端圓角
-        f = self.target_flake()
+        f = self._flake_for_new()                         # v0.49：選著的那片（例如 TaS2）
+        if f is not None:
+            a["flake"] = f["id"]
+            if "cx" not in kw:
+                c_ = geom.centroid(np.asarray(f["pts"], float))
+                a["cx"], a["cy"] = round(float(c_[0]), 3), round(float(c_[1]), 3)
         if f is not None and trim:
             E.trim_to_flake(a, np.asarray(f["pts"], float))
         self.d["arrays"].append(a)
@@ -2618,9 +2678,11 @@ class FlakePage:
         else:
             arrs = E.template_arrays(kind, round(cx, 3), round(cy, 3), 0.0, ly, **p)
         self.snapshot()
-        f = self.target_flake()
+        f = self._flake_for_new()                         # v0.49
         r_ = float(self.new_array_params().get("r", 0.0))
         for a in arrs:
+            if f is not None:
+                a["flake"] = f["id"]
             a.setdefault("tip_r", round(min(r_, float(a["w"]) / 2), 4))
             if f is not None:
                 E.trim_to_flake(a, np.asarray(f["pts"], float))
@@ -2764,16 +2826,67 @@ class FlakePage:
         out, names, segs, order = [], {}, {}, []
         arrays = arrays if arrays is not None else self.d["arrays"]
         k = 0
+        avoid_other = bool((self.d.get("route") or {}).get("avoid_other_targets", True))
         for ai, a in enumerate(arrays):
+            own = self.flake_of_array(a)                 # v0.49：每組 contact 接自己那片（graphene、TaS2…）
+            tp = None if own is None else np.asarray(own["pts"], float)
+            oth = [np.asarray(f["pts"], float) for f in self.contact_flakes() if own is None or f["id"] != own["id"]] \
+                if avoid_other else []
             for i in range(a["n"]):
                 k += 1
                 key = P.lead_key(a["id"], i)
                 seg = E.segment(a, i)
-                out.append({"key": key, "seg": seg, "w": E.widths(a)[i], "gap_near": a["s"]})
+                out.append({"key": key, "seg": seg, "w": E.widths(a)[i], "gap_near": a["s"], "target": tp,
+                            "avoid_soft": oth})
                 names[key] = (a.get("names") or [""] * a["n"])[i] or f"{chr(65 + ai % 26)}{i + 1}"
                 segs[key] = seg
                 order.append(key)
         return out, names, segs, order
+
+    def _land_mode_picked(self):
+        mode = next((k for k, v in LAND_MODES.items() if v == self.land_mode_var.get()), "U")
+        if (self.d.get("landing") or {}).get("mode", "U") != mode:
+            self.snapshot()
+            self.d["landing"] = dict(self.d.get("landing") or {}, mode=mode)
+            self.changed()
+
+    def _route_round_changed(self):
+        x = _num(self.round_var.get())
+        if x is None or x < 0:
+            return
+        r = self.d.setdefault("route", {})
+        if abs(float(r.get("round") or 0) - x) > 1e-9:
+            self.snapshot()
+            r["round"] = round(x, 3)
+            self.changed()
+
+    def _avoid_other_changed(self):
+        self.d.setdefault("route", {})["avoid_other_targets"] = bool(self.avoid_other_var.get())
+        self.changed(redraw=False)
+
+    def flake_of_array(self, a):
+        """v0.49：這組 contact 接在哪一片（放的時候記住的；沒記 = 目標 flake）。"""
+        fid = a.get("flake")
+        f = self.flake(fid) if fid else None
+        return f if f is not None else self.target_flake()
+
+    def contact_flakes(self):
+        """有接 contact 的 flake（每組 contact 記住的那片 + 目標 flake）。"""
+        out, seen = [], set()
+        for f in [self.flake(a.get("flake")) for a in self.d.get("arrays", []) if a.get("flake")] + \
+                [f for f in self.d.get("flakes", []) if f.get("role") == "target"]:
+            if f is not None and f["id"] not in seen:
+                seen.add(f["id"])
+                out.append(f)
+        return out
+
+    def _flake_for_new(self):
+        """新的 contact 要接哪一片：畫布上選著的 flake（任何用途），沒選 = 目標 flake。"""
+        if self.sel and self.sel[0] == "flake":
+            f = self.flake(self.sel[1])
+            if f is not None and f.get("role") in ("target", "stack"):
+                return f
+        return self.target_flake()
 
     def route_context(self):
         contacts, names, segs, order = self.contacts_for_routing()
@@ -3014,6 +3127,17 @@ class FlakePage:
             if hasattr(self, "dest_var") and not self.dest_var.get():
                 self._fill_dest()
             folder = self._dest_folder()
+            from . import export_dest as XD              # v0.49：匯出前選存到哪裡（預設 = 上面「存到」的資料夾）
+            got = XD.ask_folder(self.app, "flake_export", self.app.root, folder, "匯出 DXF / GDS 到哪個資料夾")
+            if got is None:
+                self.app.status("沒有匯出（取消了）", "info")
+                return None
+            if os.path.normpath(got) != os.path.normpath(folder):
+                self.st["dest_custom"] = got
+                if hasattr(self, "dest_var"):
+                    self.dest_var.set("自己選的資料夾")
+                    self.dest_lab.configure(text=got)
+            folder = got
         base = (self.base_var.get().strip() if hasattr(self, "base_var") else "") or self._default_base()
         self._read_lead_params()
         d = self.d
@@ -3140,6 +3264,8 @@ class FlakePage:
             i = FX.ruler_near(self, e.x, e.y)
             if i is not None:
                 FX.delete_ruler(self, i)
+            return
+        if self.mode in ("select", "dirt_mark", "dirt_del") and FF.dirt_menu(self, e, x, y):   # v0.49：每一顆髒東西
             return
         if self.mode == "select" and self.gs.targets():
             self.gs.context_menu(e, x, y)
@@ -4391,9 +4517,13 @@ class FlakePage:
             for s in (P.electrode_shapes(sub, self.tips) if k in ("array", "lead", "free", "text", "inst") else []):
                 if s.tag == "electrode" and ((k == "array" and s.meta["array"] in ids) or
                                              (k == "lead" and P.lead_key(s.meta["array"], s.meta["i"]) == oid)):
-                    cv.poly(s.pts, outline="#f97316", width=2)
+                    cv.highlight(s.pts)                   # v0.49：選到的看得很清楚
                 if s.tag in ("free", "text", "inst") and k == s.tag and s.meta["id"] == oid:
-                    cv.poly(s.pts, outline="#f97316", width=2)
+                    cv.highlight(s.pts)
+            if k == "flake":
+                f_ = self.flake(oid)
+                if f_ is not None:
+                    cv.highlight(f_["pts"])
             if k == "array":
                 a = self.array(oid)
                 rh = next((hh for hh in self._handles() if hh[0] == "rot"), None) if a is not None else None
@@ -4816,6 +4946,11 @@ class FlakePage:
         v["overhang"] = self._field(fm, "超出 flake", _f3(a.get("overhang", 1.0)), 9, self._apply_array_fields, "µm")
         v["tip_r"] = self._field(fm, "末端圓角", _f3(a.get("tip_r", 0.0)), 9, self._apply_array_fields, "µm")   # v0.48
         self._hint(host, "角度：逆時針（和 KLayout 一樣）；0° = contact 往上伸。")
+        gt = FF.gap_text(self, a)                       # v0.49：離另一片材料（例如 TaS2）多近
+        if gt:
+            self.gap_lab = fit_label(tk.Label(host, text="⇔ " + gt, bg=T.CARD, fg=T.WARNING if "碰到" in gt else T.MUTED,
+                                              font=T.font(9), anchor="w", justify="left"), 6)
+            self.gap_lab.pack(fill="x")
         r = tk.Frame(host, bg=T.CARD)
         r.pack(fill="x", pady=1)
         tk.Label(r, text="圖層（金屬）", bg=T.CARD, font=T.font(9), anchor="w").pack(side="left", padx=(0, 6))
@@ -5030,14 +5165,15 @@ class FlakePage:
         self.changed()
 
     def trim_selected(self):
-        f = self.target_flake()
-        if f is None:
+        if self.target_flake() is None and not any(a.get("flake") for a in self.selected_arrays()):
             self.app.status("先描目標 flake（第 3 步）", "warn")
             return
         self.snapshot()
         n = 0
         for a in self.selected_arrays():
-            n += E.trim_to_flake(a, np.asarray(f["pts"], float))
+            f = self.flake_of_array(a)                    # v0.49：每組照自己接的那片裁
+            if f is not None:
+                n += E.trim_to_flake(a, np.asarray(f["pts"], float))
         self.fill_props()
         self.changed()
         self.app.status(f"已把 {n} 條 contact 裁到 flake 邊緣 + 超出量", "ok")

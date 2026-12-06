@@ -230,11 +230,15 @@ class RecipeDialog(tk.Toplevel):
         if not paths or self.busy:
             return None
         rec = self.recipe()
+        from . import export_dest as XD                  # v0.49：選存到哪裡
+        root_ = XD.ask_folder(self.app, "afm_recipe_out", self, self.page._out_dir(), "套用處理紀錄的結果存到哪個資料夾")
+        if root_ is None:
+            return None
         self.busy = True
         self.run_btn.state(["disabled"])
         self.tree.delete(*self.tree.get_children())
         self.sum_lab.configure(text="")
-        out = os.path.join(self.page._out_dir(), "處理紀錄_" + time.strftime("%Y%m%d_%H%M%S"))
+        out = os.path.join(root_, "處理紀錄_" + time.strftime("%Y%m%d_%H%M%S"))
         app = self.app
         self.info.configure(text=f"套用中：0 / {len(paths)}（在背景做，可以繼續用別的功能）", fg=T.TEXT)
 

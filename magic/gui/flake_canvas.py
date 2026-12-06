@@ -557,6 +557,31 @@ class LayoutCanvas(tk.Frame):
         x0, y0, x1, y1 = self.view_box()
         return not (box[2] < x0 - pad or box[0] > x1 + pad or box[3] < y0 - pad or box[1] > y1 + pad)
 
+    SEL_COLOR = "#2563eb"          # v0.49：選取的顏色（藍：在粉紅的電極、綠的 flake 上都看得清楚）
+
+    def highlight(self, pts, closed=True, dash=None, fill=True):
+        """v0.49：選到的形狀畫得很明顯：白色外暈 + 粗藍線 + 淡藍網點（Mac 沒有網點 → 只有線）。"""
+        if pts is None or len(pts) < 2:
+            return
+        sp = self.pts2s(pts).ravel().tolist()
+        col = self._ink(self.SEL_COLOR)
+        if closed and len(pts) >= 3:
+            if fill and sys.platform != "darwin":
+                self.cv.create_polygon(sp, fill=col, outline="", stipple="gray25")
+            self.cv.create_polygon(sp, fill="", outline="#ffffff", width=6)
+            self.cv.create_polygon(sp, fill="", outline=col, width=3, dash=dash or "")
+        else:
+            self.cv.create_line(sp, fill="#ffffff", width=6)
+            self.cv.create_line(sp, fill=col, width=3, dash=dash or "")
+
+    def badge(self, x, y, text):
+        """v0.49：選了好幾個時，每個上面標一個號碼（看得出選了哪幾個）。"""
+        u, v = self.w2s(x, y)
+        col = self._ink(self.SEL_COLOR)
+        r = 8 if len(str(text)) < 2 else 10
+        self.cv.create_oval(u - r, v - r, u + r, v + r, fill=col, outline="#ffffff", width=1.5)
+        self.cv.create_text(u, v, text=str(text), fill="#ffffff", font=T.font_exact(8, "bold"))
+
     def handle(self, x, y, r=5, fill="#ffffff", outline="#111827", shape="square", tags=()):
         outline = self._ink(outline)
         u, v = self.w2s(x, y)

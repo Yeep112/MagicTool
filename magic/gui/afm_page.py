@@ -2677,8 +2677,13 @@ class AfmPage:
         if self.img is None:
             self.app.status("先選一個 AFM 檔", "warn")
             return None
-        path = path or os.path.join(self._out_dir(), self._base() + ("_粗糙度.csv" if "grains" in (self.result or {})
-                                                                      else "_profile.csv"))
+        if path is None:                                  # v0.49：選存到哪裡
+            from . import export_dest as XD
+            path = XD.ask_file(self.app, "afm_csv", self.app.root,
+                               os.path.join(self._out_dir(), self._base() + ("_粗糙度.csv" if "grains" in (self.result or {})
+                                                                             else "_profile.csv")), "匯出 CSV 存到哪裡")
+            if not path:
+                return None
         with open(path, "w", encoding="utf-8-sig", newline="") as f:
             w = csv.writer(f)
             prof = self.result.get("profile")

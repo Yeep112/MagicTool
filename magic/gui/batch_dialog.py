@@ -108,6 +108,12 @@ class BatchDialog(tk.Toplevel):
         style = page.right.style_dict() if hasattr(page.right, "style_dict") else None
         edits = self.app.raman_edits.snapshot(paths) if self.key == "Raman" else None
         out_root = output_root(self.app.settings)
+        from . import export_dest as XD                  # v0.49：選存到哪裡
+        got = XD.ask_folder(self.app, "batch", self, str(out_root), "整批的結果存到哪個資料夾")
+        if got is None:
+            return None
+        from pathlib import Path as _Path
+        out_root = _Path(got)
         figs = bool(self.figs.get())
         page.remember(batch_figs=figs)
         self._stop = False

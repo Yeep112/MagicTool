@@ -346,7 +346,7 @@ def suggest(contacts, tips, others, target=None, metal=(), soft=(), taper=None, 
     lands = {}
     for k, t in enumerate(tips):
         if k in idx:
-            lands[k] = E.landing(t, land["L"], land["b"])
+            lands[k] = E.make_landing(t, land)
     for m in metal:
         grid.add("metal", m)
     for s in soft:
@@ -398,15 +398,19 @@ def suggest(contacts, tips, others, target=None, metal=(), soft=(), taper=None, 
             if j != i:
                 g.add("metal", cp)
         for k, (UU, _, _) in lands.items():
-            if k != idx[i]:
+            if k != idx[i] and UU is not None:
                 g.add("metal", UU)
         for key, r in routes.items():
             g.add("metal", r["poly"])
         for k_shape, poly in template_metal:          # 範本的外圍引線（自己要接的那條不算）
             if k_shape != tip.get("shape"):
                 g.add("metal", poly)
-        if tf is not None:
-            _add_target(g, tf, c, p)
+        own = c.get("target")                          # v0.49：每組 contact 自己接的那片（graphene、TaS2…）
+        own = own if own is not None and len(own) >= 3 else tf
+        if own is not None:
+            _add_target(g, own, c, p)
+        for q in c.get("avoid_soft") or ():           # v0.49：別片要接的材料：盡量不要從上面經過
+            g.add("soft", q)
         g.compute()
         s0, e0 = np.asarray(c["seg"][0], float), np.asarray(c["seg"][1], float)
         d = e0 - s0
@@ -458,7 +462,7 @@ def suggest(contacts, tips, others, target=None, metal=(), soft=(), taper=None, 
                 old = idx[i]
                 idx[i] = k
                 if k not in lands:
-                    lands[k] = E.landing(tips[k], land["L"], land["b"])
+                    lands[k] = E.make_landing(tips[k], land)
                 path, poly, U = _route(i)
                 if path is not None:
                     break

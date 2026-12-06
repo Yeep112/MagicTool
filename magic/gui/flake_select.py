@@ -1286,10 +1286,16 @@ class GroupSelect:
         live = [it for it in self.items if self.exists(it, cache)]
         if len(live) != len(self.items):
             self.items = live                            # 復原 / 刪掉後不存在的東西拿掉
-        for it in self.items:
-            for p, closed in self.polys(it, cache):
-                cv.poly(p, outline=SEL, width=2 if it[0] != "photo" else 3, closed=closed and len(p) >= 3,
-                        dash=(4, 2) if it[0] in ("tpl", "photo") else None)
+        many = len(self.items) > 1
+        for n_it, it in enumerate(self.items, 1):
+            ps = list(self.polys(it, cache))
+            for p, closed in ps:                         # v0.49：白色外暈 + 粗藍線 + 淡藍網點（以前細橘線看不清楚）
+                cv.highlight(p, closed=closed and len(p) >= 3, dash=(6, 3) if it[0] in ("tpl", "photo") else None,
+                             fill=it[0] != "photo")
+            if many and ps and len(self.items) <= 60:    # 選了好幾個：每個標號碼
+                allp = np.vstack([np.asarray(p, float) for p, _ in ps if len(p)])
+                bx = geom.bbox(allp)
+                cv.badge((bx[0] + bx[2]) / 2, (bx[1] + bx[3]) / 2, n_it)
             if it[0] == "photo":
                 fr = self.photo_frame(it[1])
                 if fr is not None:
@@ -1299,7 +1305,10 @@ class GroupSelect:
             if b is not None:
                 m = 4 / cv.s
                 cv.poly([(b[0] - m, b[1] - m), (b[2] + m, b[1] - m), (b[2] + m, b[3] + m), (b[0] - m, b[3] + m)],
-                        outline=SEL, width=1, dash=(2, 3))
+                        outline=cv.SEL_COLOR, width=1, dash=(2, 3))
+                u, v = cv.w2s(b[0] - m, b[3] + m)          # 框的左上角寫「已選 N 個」
+                cv.cv.create_text(u, v - 4, text=f"已選 {len(self.items)} 個", anchor="sw", fill=cv._ink(cv.SEL_COLOR),
+                                  font=T.font_exact(9, "bold"))
         if self.box is not None:
             (x0, y0), (x1, y1) = self.box
             crossing = x1 < x0

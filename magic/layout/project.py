@@ -477,9 +477,12 @@ def electrode_shapes(d, tips=None):
                 land = None
                 route = [np.asarray(q, float) for q in ld["pts"][1:]]
                 if tip is not None:
-                    lp = dict(d.get("landing") or E.DEFAULT_LANDING, **(ld.get("landing") or {}))
-                    land = E.landing(tip, lp["L"], lp["b"])
-                    route[-1] = land[1]               # 終點一定在 U 形入口
+                    lp = dict(E.DEFAULT_LANDING, **(d.get("landing") or {}), **(ld.get("landing") or {}))
+                    land = E.make_landing(tip, lp)    # v0.49：U 形或直接疊上去
+                    route[-1] = land[1]               # 終點一定在 U 形入口（直接疊 = 疊到引線裡面那一點）
+                rr = float((d.get("route") or {}).get("round") or 0.0)      # v0.49：轉角做成圓弧
+                if rr > 0 and len(route) >= 2:
+                    route = [np.asarray(q, float) for q in geom.fillet([seg[1]] + route, rr)[1:]]
                 w_end = min(E.width_at(1e9, w0, d.get("taper")), 0.8 * (tip["width"] + 2 * float(
                     (d.get("landing") or E.DEFAULT_LANDING)["b"]))) if tip is not None else None
                 # 第一點跟著 contact 外端走

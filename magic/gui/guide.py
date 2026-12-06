@@ -376,6 +376,12 @@ TIPS = {
                     "自動避開髒東西、末端圓角（取代 KLayout 畫一條、轉角度、Move 複製）",
         "⇅ 換邊": "選著的「沿長邊」contact 換到 flake 的另一邊出線",
         "⌕ 檢查製程規則": "不同次曝光碰在一起、外圍引線間距不夠、兩根壓同一個 marker、壓到髒東西：列在右邊、畫布上 ✕",
+        # v0.49
+        "⟂ 兩片一起排": "兩片（例如 graphene、TaS2，都標成目標 flake）的 contact 一次排好：各自沿長邊、只排在沒和另一片重疊的地方，"
+                     "自動放到第 1、第 2 次曝光的層",
+        "◩ 參考圖…": "開一張不用對位的照片放旁邊看（例如另一顆做好的樣品，決定引線往哪個 pad 走）：滾輪縮放、拖曳、可以釘在最上面",
+        "⇩ 另存…": "設計檔另存新檔（自己選資料夾、檔名）",
+        "引線盡量不經過另一片要接的 flake": "勾著：graphene 的引線盡量不從 TaS2 上面經過（反過來也是）；繞不過去還是可以經過",
         "▤ 圖層表": "看 / 改每種材料的圖層編號和顏色",
         "▤ 編輯圖層表": "看 / 改每種材料的圖層編號和顏色",
         "讀 CSV": "讀 Engauge 格式的 flake 輪廓 CSV",
@@ -578,6 +584,12 @@ TIPS = {
                      "▶ 對選的每一個": "選的每一個（contact 一個一個）各跑一次：腳本裡 s = 這一個、i = 第幾個",
                      "⌨ 綁數字鍵…": "存過的巨集綁到數字鍵 1–9：在畫布上按那個數字 = 在游標的位置跑一次"},
     "KeysEditDialog": {"↺ 回到預設": "快捷鍵都回到原本的字母"},
+    "ReferenceViewer": {
+        "⇱ 換一張…": "換一張參考圖（任何照片都可以，不用對位）",
+        "釘在最上面": "勾著：參考圖一直在最上面（點主視窗也不會被蓋住）",
+        "⤢ 整張": "縮放回看得到整張",
+        "關閉": "關掉參考圖（下次打開還是這一張）",
+    },
     "HotkeysDialog": {
         "⌨ 設定快捷鍵…": "幫上面表裡選的按鈕設一個快捷鍵：按了之後直接按想要的鍵（Esc 取消、Backspace 拿掉）；也可以雙擊那一列",
         "✕ 拿掉": "拿掉選的按鈕的快捷鍵",
@@ -757,7 +769,7 @@ PARENT = {"PPMS": "_meas", "SQUID": "_meas", "Raman": "_meas", "Etching": "_meas
           "RoundDialog": "Flake", "ScaleDialog": "Flake", "BooleanDialog": "Flake", "ShortcutDialog": "Flake",
           "VarDialog": "Flake", "OffsetDialog": "Flake", "RulesDialog": "Flake", "ScriptDialog": "Flake",
           "KeysEditDialog": "Flake", "SectionView": "Flake", "View3D": "Flake", "SecondView": "Flake",
-          "HotkeysDialog": "App"}
+          "HotkeysDialog": "App", "ReferenceViewer": "Flake"}
 
 _LEAD = re.compile(r"^[^\w（(]+")
 _TAIL = re.compile(r"[\s…▾▸→←.]+$")
@@ -1175,6 +1187,11 @@ EXTRA_SEARCH = [
 # ---------------------------------------------------------------------------------------------- 新功能
 # 版本 → [(頁面, 按鈕文字或功能標題, 一句話)]；更新後這些在提示列、搜尋結果標「新」，用過（按過）一次就不再標
 NEW = {
+    "0.49.0": [
+        ("Flake", "⟂ 兩片一起排", "graphene、TaS2 的 contact 一次排好，自動放到兩次曝光的層"),
+        ("Flake", "◩ 參考圖…", "不用對位的參考圖放旁邊看（例如另一顆做好的樣品）"),
+        ("Flake", "⇩ 另存…", "所有匯出都可以選存到哪裡（⚙ 設定 → 資料夾 可以關掉）"),
+    ],
     "0.48.0": [
         ("Flake", "⌕ 全部照片找髒東西", "自動找氣泡、殘膠（基板上、flake 上都找得到），也可以點一下標、點掉、隱藏；繞線和 contact 會避開"),
         ("Flake", "⟂ 沿長邊排", "沿 flake 長邊一次排好一排 contact（自動角度、橫跨 flake、避開髒東西、末端圓角）"),
@@ -1471,7 +1488,8 @@ DIALOG_OPEN = {"ExportDialog": ("Samples", "⇑ 做簡報"), "SampleSettings": (
                "BooleanDialog": ("Flake", "⊕ Boolean…"), "ShortcutDialog": ("Flake", "⌘ 快捷鍵"),
                "VarDialog": ("Flake", "ƒ 變數…"), "OffsetDialog": ("Flake", "⫽ 偏移…"),
                "RulesDialog": ("Flake", "⌕ 規則…"), "ScriptDialog": ("Flake", "⌨ 腳本…"),
-               "KeysEditDialog": ("Flake", "⌘ 改快捷鍵…"), "HotkeysDialog": ("App", "⚙ 設定")}
+               "KeysEditDialog": ("Flake", "⌘ 改快捷鍵…"), "HotkeysDialog": ("App", "⚙ 設定"),
+               "ReferenceViewer": ("Flake", "◩ 參考圖…")}
 MEAS = ("PPMS", "SQUID", "Raman", "Etching")
 
 

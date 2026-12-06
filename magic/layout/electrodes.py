@@ -17,7 +17,8 @@ import numpy as np
 from . import geom
 
 DEFAULT_TAPER = {"w1": 7.0, "d1": 60.0, "w2": 12.0, "d2": 200.0}     # 60 µm 外約 7 µm、200 µm 外 12 µm
-DEFAULT_LANDING = {"L": 120.0, "b": 5.0}                             # U 形：沿外圍引線包多長、邊框多寬
+DEFAULT_LANDING = {"L": 120.0, "b": 5.0, "mode": "U", "ov": 20.0}   # U 形：沿外圍引線包多長、邊框多寬；
+#                                                                      v0.49 mode = "overlap"：直接疊在外圍引線上 ov µm
 
 
 def new_id(prefix="c"):
@@ -418,6 +419,23 @@ def _line_x(p1, d1, p2, d2):
     return np.asarray(p1, float) + t[0] * np.asarray(d1, float)
 
 
+def make_landing(tip, lp=None):
+    """v0.49：照設定接到外圍引線 → (多邊形或 None, 終點, 方向)。
+    mode "U"：U 形包住尖端（終點 = U 形底邊外側中點）；"overlap"：引線直接疊上去，終點 = 尖端往引線裡面 ov µm。"""
+    lp = dict(DEFAULT_LANDING, **(lp or {}))
+    if lp.get("mode") == "overlap":
+        return landing_overlap(tip, lp.get("ov"))
+    return landing(tip, lp["L"], lp["b"])
+
+
+def landing_overlap(tip, ov=None):
+    ov = float(DEFAULT_LANDING["ov"] if ov is None else ov)
+    ax = np.array(tip["axis"], float)
+    ax = ax / (np.linalg.norm(ax) or 1.0)
+    mid = np.array(tip["mid"], float)
+    return None, mid + ax * max(ov, 0.0), ax
+
+
 def landing(tip, L=None, b=None):
     """U 形（8 點）：底邊跨在尖端上、兩臂沿著引線兩側的邊（跨在邊上），長 L、寬 b。
     回傳 (多邊形, 底邊外側中點, 接近方向)。"""
@@ -511,6 +529,10 @@ def electrode_poly(contact_seg, w0, route, taper=None, land=None, end_max=None, 
             poly = round_start(poly, center[0], center[1] - center[0], rr)
         return geom.snap(poly)
     U, entry, ax = land
+    if U is None:                                    # v0.49：直接疊在外圍引線上（沒有 U 形）
+        if rr > 0:
+            poly = round_start(poly, center[0], center[1] - center[0], rr)
+        return geom.snap(poly)
     n = len(center)
     left, right = poly[:n], poly[n:][::-1]          # 左邊（沿前進方向）由頭到尾、右邊由頭到尾
     # U 形 8 點：0 左臂內遠端、1 左內角、2 右內角、3 右臂內遠端、4 右臂外遠端、5 右外角、6 左外角、7 左臂外遠端

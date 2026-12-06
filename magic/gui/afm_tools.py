@@ -114,7 +114,11 @@ def export_paper(page, folder=None, on_done=None):
     回傳要存的 PNG 路徑，存好後 on_done(路徑或 None) 在主執行緒呼叫。"""
     if not _need(page):
         return None
-    folder = folder or page._out_dir()
+    if folder is None:                                   # v0.49：選存到哪裡
+        from . import export_dest as XD
+        folder = XD.ask_folder(page.app, "afm_paper", page.app.root, page._out_dir(), "論文用圖存到哪個資料夾")
+        if folder is None:
+            return None
     base = os.path.join(folder, page._base() + "_論文")
     fig = paper_figure(page)                        # 只建圖（快）；轉成點陣、寫檔在背景
     app = page.app
@@ -149,7 +153,11 @@ def run_batch(page, on_done=None):
     paths = [f["path"] for f in page.files]
     params = page.current_params()
     params["three"] = None                         # 三點校正是這一張的位置：整批不用
-    out = os.path.join(page._out_dir(), "整批_" + __import__("time").strftime("%Y%m%d_%H%M%S"))
+    from . import export_dest as XD                      # v0.49：選存到哪裡（裡面再開一個「整批_時間」資料夾）
+    root_ = XD.ask_folder(page.app, "afm_batch", page.app.root, page._out_dir(), "整批的結果存到哪個資料夾")
+    if root_ is None:
+        return None
+    out = os.path.join(root_, "整批_" + __import__("time").strftime("%Y%m%d_%H%M%S"))
     app = page.app
 
     def prog(k, n):

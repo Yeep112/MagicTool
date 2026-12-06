@@ -1130,6 +1130,7 @@ def run_gui(rep, timeout=90):
         prepare(root)
         app = App(root, check_updates=False)
         _CUR["app"] = app
+        app.state["export_ask"] = False                  # v0.49：匯出不問存到哪裡（測試會開檔案視窗卡住）；v0.49 的測試自己打開
         root.deiconify()
         root.geometry("1500x900+0+0")
         _gui_safe_destroy(root)
@@ -7330,6 +7331,7 @@ def _gui_flake(app, root, pump):
     _gui_v0460(app, root, pump, pg)
     _gui_v0470(app, root, pump, pg)
     _gui_v0480(app, root, pump, pg)
+    _gui_v0490(app, root, pump, pg, tmp)
     # 每一步的面板、右邊的屬性欄都不能被切掉（小視窗）
     from .gui.app import min_window
     geo = root.geometry()
@@ -7901,6 +7903,135 @@ def _gui_v0480(app, root, pump, pg):
     pg.refresh_all(keep_view=True)
     _upd(root)
     return "v0.48：選單列、髒東西、沿長邊排、圓角、製程規則"
+
+
+def _gui_v0490(app, root, pump, pg, tmp):
+    """v0.49：選取看得清楚、髒東西右鍵改分級、兩片一起排、離另一片多近、直接疊上去 / 轉角圓弧、參考圖、匯出選存到哪裡。"""
+    import copy
+    import tkinter as tk
+    import numpy as np
+    from PIL import Image
+    from .gui import filehints as FH
+    from .gui import flake_fab as FF
+    from .layout import geom
+    keys = ("flakes", "arrays", "leads", "free", "dirt", "dirt_level", "fab", "landing", "route")
+    saved = copy.deepcopy({k: pg.d.get(k) for k in keys})
+    path0, last0 = pg.path, pg.st.get("last_design")
+    n_undo = len(pg.undo_stack)
+    pg.cancel_mode()
+    pg.show_step(3)
+    _upd(root)
+    vb = pg.canvas.view_box()
+    cx, cy = (vb[0] + vb[2]) / 2, (vb[1] + vb[3]) / 2
+    W = vb[2] - vb[0]
+    # ---- 兩片：graphene、TaS2（部分重疊），都標成目標
+    if pg.layers.find(10, 10) is None:
+        pg.layers.set(10, 10, name="lc", role="electrode")
+    if pg.layers.find(11, 11) is None:
+        pg.layers.set(11, 11, name="LC", role="electrode")
+    g = pg.add_flake(geom.rect(cx, cy, W * 0.10, W * 0.012, 20), name="graphene", role="target")
+    t = pg.add_flake(geom.rect(cx + W * 0.04, cy, W * 0.012, W * 0.08, 20), name="TaS2", role="target")
+    pg._fill_flakes()
+    pg.changed()
+    for k_, v_ in (("n", "3"), ("w", f"{W * 0.002:.3f}"), ("s", f"{W * 0.004:.3f}"), ("r", "0")):
+        pg.na_vars[k_].set(v_)
+    na0 = len(pg.d["arrays"])
+    made = FF.place_pair(pg)
+    _upd(root)
+    assert made and len(pg.d["arrays"]) > na0, "兩片一起排：要排出 contact"
+    by = {}
+    for a in made:
+        by.setdefault(a["flake"], []).append(a)
+    assert set(by) == {g["id"], t["id"]}, "兩片都要有 contact"
+    ly_g = {tuple(a["layer"][:2]) for a in by[g["id"]]}
+    ly_t = {tuple(a["layer"][:2]) for a in by[t["id"]]}
+    assert ly_g.isdisjoint(ly_t), "兩片放在不同層（不同次曝光）"
+    ex = pg.d["fab"]["exposures"]
+    assert {ex[f"{a}/{b}"] for a, b in ly_g} != {ex[f"{a}/{b}"] for a, b in ly_t}
+    assert pg.flake_of_array(by[t["id"]][0])["id"] == t["id"]
+    gt = FF.gap_text(pg, by[g["id"]][0])
+    assert gt and ("離" in gt or "碰到" in gt), f"要寫離另一片材料多近：{gt}"
+    ctx = pg.route_context()
+    cg = next(c for c in ctx["contacts"] if c["key"].startswith(by[g["id"]][0]["id"]))
+    assert cg["target"] is not None and len(cg["avoid_soft"]) >= 1, "每條 contact：自己的那片、另一片盡量避開"
+    # ---- 選取看得清楚（好幾個：號碼、已選 N 個）
+    pg.gs.items = [("array", a["id"]) for a in made[:2]]
+    pg.canvas.redraw()
+    texts = [pg.canvas.cv.itemcget(i, "text") for i in pg.canvas.cv.find_all() if pg.canvas.cv.type(i) == "text"]
+    assert any(str(x).startswith("已選 ") for x in texts), "選了好幾個要寫「已選 N 個」"
+    pg.gs.items = []
+    # ---- 髒東西右鍵改分級
+    dx_, dy_ = cx - W * 0.2, cy - W * 0.1
+    pg.snapshot()
+    it = FF.add_dirt(pg, geom.rect(dx_, dy_, W * 0.02, W * 0.02))
+    FF.set_show(pg, True)
+    pg.changed()
+    menus = []
+    real = tk.Menu.tk_popup
+    tk.Menu.tk_popup = lambda self, *a, **k: menus.append(self)
+    try:
+        pg.start_mode("select")
+        u, v = pg.canvas.w2s(dx_, dy_)
+        pg._right_click(_MouseEv(u, v), dx_, dy_)
+    finally:
+        tk.Menu.tk_popup = real
+    assert menus, "在髒東西上按右鍵要有選單"
+    assert FF.set_item_level(pg, it, "must") and it["level"] == "must"
+    assert any(np.allclose(q, it["pts"]) for q in FF.obstacles(pg)[0]), "這一顆改成必須避開"
+    FF.set_item_level(pg, it, "ignore")
+    assert not any(np.allclose(q, it["pts"]) for q in FF.obstacles(pg)[0] + FF.obstacles(pg)[1])
+    # ---- 直接疊上去、轉角圓弧
+    pg.land_mode_var.set("直接疊上去")
+    pg._land_mode_picked()
+    assert pg.d["landing"]["mode"] == "overlap"
+    pg.round_var.set("5")
+    pg._route_round_changed()
+    assert abs(float(pg.d["route"]["round"]) - 5) < 1e-9
+    # ---- 參考圖
+    rp = os.path.join(tmp, "ref_sample.png")
+    Image.fromarray((np.random.default_rng(1).random((120, 160, 3)) * 255).astype("uint8")).save(rp)
+    dlg = FF.open_reference(pg)
+    assert dlg.load(rp, sync=True) and dlg.view.img is not None
+    _upd(root)
+    _audit_window(dlg, "參考圖", root)
+    dlg.destroy()
+    # ---- 匯出選存到哪裡
+    out = os.path.join(tmp, "export_here")
+    os.makedirs(out, exist_ok=True)
+    ra, rs = FH.ask_dir, FH.ask_save
+    app.state["export_ask"] = True
+    try:
+        FH.ask_dir = lambda *a, **k: out
+        p1 = pg.export_layout_only()
+        assert p1 and os.path.dirname(p1) == out and os.path.exists(p1), "匯出到選的資料夾"
+        FH.ask_dir = lambda *a, **k: ""
+        assert pg.export_layout_only() is None, "取消 = 不存"
+        sp = os.path.join(out, "另存測試.flake.json")
+        FH.ask_save = lambda *a, **k: sp
+        assert pg.save_design_as() == sp and os.path.exists(sp)
+    finally:
+        FH.ask_dir, FH.ask_save = ra, rs
+        app.state["export_ask"] = False
+    # ---- 排版
+    pg.show_step(3)
+    _upd(root)
+    _LAYOUT_EXTRA.extend(_layout_audit(pg.frame, "Flake 第 4 步（v0.49）"))
+    # ---- 放回去
+    for k_, v_ in saved.items():
+        if v_ is None:
+            pg.d.pop(k_, None)
+        else:
+            pg.d[k_] = v_
+    pg.path = path0
+    pg.st["last_design"] = last0
+    del pg.undo_stack[n_undo:]
+    pg.redo_stack.clear()
+    pg.sel, pg.multi = None, []
+    pg.land_mode_var.set("U 形包住尖端")
+    pg.round_var.set("0")
+    pg.refresh_all(keep_view=True)
+    _upd(root)
+    return "v0.49：兩片一起排、髒東西右鍵、選取、參考圖、匯出選地方"
 
 
 def _gui_flake_menu_sweep(app, root, pump, pg):
@@ -12006,6 +12137,7 @@ def _quick_gui(funcs, qrep):
         prepare(root)
         app = App(root, check_updates=False)
         _CUR["app"] = app
+        app.state["export_ask"] = False                  # v0.49：匯出不問存到哪裡（測試會開檔案視窗卡住）；v0.49 的測試自己打開
         root.deiconify()
         root.geometry("1500x900+0+0")
 

@@ -180,7 +180,11 @@ class StitchDialog(tk.Toplevel):
         from ..layout import stitch as S
         d = os.path.dirname(self.paths[0])
         name = f"拼接_{time.strftime('%Y%m%d_%H%M%S')}.jpg"
-        path = path or os.path.join(d, name)
+        if path is None:                                 # v0.49：選存到哪裡
+            from . import export_dest as XD
+            path = XD.ask_file(self.app, "stitch", self, os.path.join(d, name), "拼好的照片存到哪裡")
+            if not path:
+                return None
         try:
             S.save(self.result["image"], path)
         except OSError:

@@ -305,3 +305,38 @@ def nearest_vertex(pts, x, y):
     d = np.hypot(a[:, 0] - x, a[:, 1] - y)
     i = int(np.argmin(d))
     return i, float(d[i])
+
+
+def fillet(pts, r, n=6):
+    """v0.49：折線的每個轉角換成半徑 r 的圓弧（頭尾兩點不動）；r 會被限制在相鄰兩段一半的長度以內。"""
+    a = arr(pts)
+    if r is None or r <= 0 or len(a) < 3:
+        return a
+    out = [a[0]]
+    for i in range(1, len(a) - 1):
+        p0, p1, p2 = a[i - 1], a[i], a[i + 1]
+        v1, v2 = p0 - p1, p2 - p1
+        L1, L2 = float(np.hypot(*v1)), float(np.hypot(*v2))
+        if L1 < 1e-9 or L2 < 1e-9:
+            continue
+        u1, u2 = v1 / L1, v2 / L2
+        c = float(np.clip(u1 @ u2, -1.0, 1.0))
+        theta = math.acos(c)                         # 兩段之間的夾角（180° = 直線）
+        if theta > math.pi - 1e-3:
+            out.append(p1)
+            continue
+        t = r / math.tan(theta / 2)                  # 切點離轉角多遠
+        t = min(t, L1 / 2, L2 / 2)
+        rr = t * math.tan(theta / 2)
+        a1, a2 = p1 + u1 * t, p1 + u2 * t
+        bis = u1 + u2
+        bis = bis / (np.hypot(*bis) or 1.0)
+        cen = p1 + bis * (rr / math.sin(theta / 2))
+        s1, s2 = a1 - cen, a2 - cen
+        ang1, ang2 = math.atan2(s1[1], s1[0]), math.atan2(s2[1], s2[0])
+        d = (ang2 - ang1 + math.pi) % (2 * math.pi) - math.pi
+        for k in range(n + 1):
+            ang = ang1 + d * k / n
+            out.append(cen + rr * np.array([math.cos(ang), math.sin(ang)]))
+    out.append(a[-1])
+    return dedupe(np.array(out), 1e-7)
