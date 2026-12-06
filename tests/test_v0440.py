@@ -147,3 +147,15 @@ def test_rasterize_lines_only_outline():
     from magic.layout import flakes as FL
     m = FL.rasterize_lines([[(10, 10), (90, 10), (90, 90), (10, 90)]], (100, 100), width=3)
     assert m[10, 50] and m[50, 10] and not m[50, 50]
+
+
+def test_release_v0460():
+    import json
+    import os
+    root = os.path.dirname(os.path.dirname(__file__))
+    with open(os.path.join(root, "release.json"), encoding="utf-8") as f:
+        r = json.load(f)
+    ent = r if r["version"] == "0.46.0" else next(h for h in r["history"] if h["version"] == "0.46.0")
+    assert len(ent["notes"]) >= 3
+    from magic.gui import guide
+    assert "0.46.0" in guide.NEW
