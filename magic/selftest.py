@@ -7797,8 +7797,11 @@ def _gui_v0480(app, root, pump, pg):
     c = geom.centroid(fp)
     # ---- 髒東西：手動加、隱藏還是避開、點掉、點一下標
     n0 = len(FF.dirt_items(pg))
+    vb = pg.canvas.view_box()
+    dx_, dy_ = (vb[0] + vb[2]) / 2 + 0.2 * (vb[2] - vb[0]), (vb[1] + vb[3]) / 2 + 0.2 * (vb[3] - vb[1])   # 畫面裡
+    dsz = max(2.0, 0.02 * (vb[2] - vb[0]))
     pg.snapshot()
-    it = FF.add_dirt(pg, geom.rect(c[0] + 200, c[1] + 200, 2, 2))
+    it = FF.add_dirt(pg, geom.rect(dx_, dy_, dsz, dsz))
     pg.changed()
     _upd(root)
     pg.canvas.redraw()
@@ -7815,11 +7818,11 @@ def _gui_v0480(app, root, pump, pg):
     FF.set_level(pg, "soft")
     pg.start_mode("dirt_del")
     assert pg.show["dirt"], "要點掉髒東西：自動顯示出來"
-    u, v = pg.canvas.w2s(c[0] + 200, c[1] + 200)
-    pg._click(_MouseEv(u, v), c[0] + 200, c[1] + 200)
+    u, v = pg.canvas.w2s(dx_, dy_)
+    pg._click(_MouseEv(u, v), dx_, dy_)
     assert len(FF.dirt_items(pg)) == n0, "點掉"
     pg.start_mode("dirt_mark")
-    pg._click(_MouseEv(u, v), c[0] + 200, c[1] + 200)
+    pg._click(_MouseEv(u, v), dx_, dy_)
     assert len(FF.dirt_items(pg)) == n0 + 1, "點一下標"
     pg.cancel_mode()
     # 自動找（背景）：不出錯、回得來
