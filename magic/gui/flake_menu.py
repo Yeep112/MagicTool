@@ -129,7 +129,8 @@ def _fill(pg, m, items, look=None):
 
 def build(pg, parent):
     """選單列（放在工具列上面）。→ {名稱: (menubutton, menu)}"""
-    row = tk.Frame(parent, bg=T.SUBTLE)
+    from .widgets import WrapRow
+    row = WrapRow(parent, bg=T.SUBTLE, padx=2)          # 窄的時候自動換行（不會被切掉）
     row.pack(fill="x", pady=(0, 3))
     pg.menus = {}
     for name, tip, items in MENUS:
@@ -138,7 +139,7 @@ def build(pg, parent):
         m = tk.Menu(mb, tearoff=0, postcommand=lambda items=items, nm=name: _fill(pg, pg.menus[nm][1], items))
         mb.configure(menu=m)
         mb._tip_text = f"{name}：{tip}"
-        mb.pack(side="left", padx=(0, 2))
+        row.add(mb)
         pg.menus[name] = (mb, m)
     return row
 
