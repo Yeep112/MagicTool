@@ -139,6 +139,20 @@ def auto_flakes(img, thr=None, min_area_px=60, exclude=None, blur=1.2, simplify_
     return out
 
 
+def rasterize_lines(polys, shape, width=3):
+    """多邊形的外框線（pixel，寬 width）→ bool 陣列（只擋線，不塗滿裡面）。"""
+    from PIL import Image, ImageDraw
+    H, W = shape[:2]
+    im = Image.new("L", (W, H), 0)
+    d = ImageDraw.Draw(im)
+    for p in polys:
+        p = np.asarray(p, float)
+        if len(p) >= 2:
+            xy = [tuple(q) for q in p.tolist()]
+            d.line(xy + xy[:1], fill=255, width=int(width))
+    return np.asarray(im) > 0
+
+
 def rasterize(polys, shape):
     """多邊形（pixel）→ bool 陣列。"""
     from PIL import Image, ImageDraw
