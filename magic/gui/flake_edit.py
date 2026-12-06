@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import copy
 import math
+import re
 import sys
 import time
 import tkinter as tk
@@ -26,6 +27,7 @@ from ..layout import geom
 from ..layout import offset as O
 from ..layout import project as P
 from . import flake_shapes as FS
+from . import hotkeys as HK
 from . import theme as T
 from .widgets import ScrollFrame, WrapRow, fit_label, fit_window
 
@@ -1639,6 +1641,8 @@ class ShortcutDialog(tk.Toplevel):
         bot = tk.Frame(self, bg=T.CARD)
         bot.pack(side="bottom", fill="x", pady=(8, 0))
         ttk.Button(bot, text="關閉", style=f"{KEY}.Ghost.TButton", command=self.destroy).pack(side="right")
+        ttk.Button(bot, text="⌨ 自己加快捷鍵…", style=f"{KEY}.Ghost.TButton",          # v0.47
+                   command=lambda: HK.open_dialog(page.app, "Flake")).pack(side="right", padx=(0, 6))
         tk.Label(self, text="⌘ Flake 頁的快捷鍵（單一字母只在畫布上有效，打字時不會誤觸）", bg=T.CARD, fg=T.accent(KEY)["text"],
                  font=T.font(10, "bold"), anchor="w", justify="left", wraplength=T.px(460)).pack(fill="x")
         sr = tk.Frame(self, bg=T.CARD)
@@ -1677,7 +1681,42 @@ class ShortcutDialog(tk.Toplevel):
                 groups[g] = self.tree.insert("", "end", text=g, open=True)
             self.tree.insert(groups[g], "end", text="", values=(k, w))
             n += 1
+        for lab, k in sorted(HK.page_map(self.pg.app, "Flake").items(), key=lambda t: t[1]):     # v0.47：自己加的
+            w = f"按「{HK.guide.norm(lab)}」"
+            if q and q not in ("自訂" + k + w).lower():
+                continue
+            if "自訂" not in groups:
+                groups["自訂"] = self.tree.insert("", "end", text="自訂", open=True)
+            self.tree.insert(groups["自訂"], "end", text="", values=(k, w))
+            n += 1
         return n
+
+
+def builtin_key_names(pg):
+    """v0.47：Flake 頁本來的快捷鍵 → 做什麼（自己加快捷鍵時檢查有沒有撞到）。"""
+    from . import flake_more as FM_
+    out = {}
+    for _g, k, w in SHORTCUTS:
+        for piece in k.split(" / "):
+            piece = piece.replace(" + ", "+").strip()
+            if not piece or re.search(r"[\u4e00-\u9fff（）]", piece):
+                continue
+            if piece == "←" or piece == "→":
+                continue
+            out.setdefault(HK.norm_seq(piece), w)
+    for a, lab, _d, _f in FM_.KEY_ACTIONS:                 # 畫布的單一字母（照自己改過的）
+        kk = FM_.key_map(pg).get(a)
+        if kk:
+            out[kk.upper()] = lab
+            out["Shift+" + kk.upper()] = lab
+    for d, name in FM_.macro_keys(pg.app).items():
+        out[str(d)] = f"巨集「{name}」"
+    for k in ("←", "→", "↑", "↓"):
+        out[k] = "微調"
+        out["Shift+" + k] = "微調"
+        out["Alt+" + k] = "上一個 / 下一個視角"
+    out["Delete"] = "刪除選的東西"
+    return out
 
 
 def open_shortcuts(pg):

@@ -12,6 +12,7 @@ from tkinter import filedialog, messagebox, ttk
 from .. import __version__
 from ..core import settings as S
 from . import filehints as FH
+from . import guide
 from . import theme as T
 from .widgets import ScrollFrame, WrapRow, auto_wrap, fit_label, fit_window
 
@@ -41,6 +42,7 @@ class SettingsDialog(tk.Toplevel):
         self._folders_tab(nb)
         self._etching_tab(nb)
         self._look_tab(nb)
+        self._keys_tab(nb)
         self._ai_tab(nb)
         self._update_tab(nb)
         ttk.Button(bf, text="儲存", style="Neutral.Accent.TButton", command=self.save).pack(side="right")
@@ -336,6 +338,24 @@ class SettingsDialog(tk.Toplevel):
         readers.clear_cache()
         self._show_cache()
         self.app.status("已清除讀過的檔案快取（下次會重讀檔案）", "ok")
+
+    def _keys_tab(self, nb):
+        """v0.47：自己幫常用的按鈕加快捷鍵（每一頁分開設）。"""
+        from . import hotkeys as HK
+        body = self._tab(nb, "快捷鍵")
+        fit_label(tk.Label(body, text="任何一頁的按鈕都可以自己加快捷鍵（例如 Ctrl+Shift+R = 量距離、F6 = 存設計檔）。"
+                                      "每一頁分開設，同一個鍵在不同頁可以做不同的事；已經有用途的鍵會提醒。改了馬上生效。",
+                           bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w", justify="left"), 6).grid(
+            row=0, column=0, columnspan=2, sticky="ew", pady=(2, 8))
+        ttk.Button(body, text="⌨ 打開快捷鍵設定…", style="Neutral.Accent.TButton",
+                   command=lambda: HK.open_dialog(self.app)).grid(row=1, column=0, sticky="w")
+        tbl = HK.table(self.app)
+        names = guide.PAGE_NAMES
+        lines = [f"{names.get(k, k)}：" + "、".join(f"{v} = {guide.norm(lab)}" for lab, v in m.items())
+                 for k, m in tbl.items() if isinstance(m, dict) and m]
+        fit_label(tk.Label(body, text="\n".join(lines) if lines else "還沒有設任何自訂快捷鍵",
+                           bg=T.CARD, fg=T.TEXT, font=T.font(9), anchor="w", justify="left"), 6).grid(
+            row=2, column=0, columnspan=2, sticky="ew", pady=(8, 0))
 
     def _ai_tab(self, nb):
         """✱ AI 連線：權限（馬上生效）、操作紀錄、接上 Claude Desktop / Claude Code。"""

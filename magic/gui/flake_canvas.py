@@ -51,6 +51,12 @@ class LayoutCanvas(tk.Frame):
         self._full_view = None
         self._need_full = True
         self._n_static_imgs = 0
+        # v0.47 縮放先直接放大縮小畫面上的東西，但「圖」（照片、填色、很多範本合成的那張）不會跟著縮放 → 以前會疊影。
+        # 現在縮放中：填色的圖先藏起來、外框暫時填實心淡色（zoom_fills：tag → 顏色）；照片用最快的方式重畫一張
+        self.zoom_fills = {}
+        self._zooming = False
+        self._zoom_imgs = []
+        self._photo_idle = None
         self._pan = None
         self._loupe = None
         self.loupe_on = False
@@ -147,9 +153,49 @@ class LayoutCanvas(tk.Frame):
         k = self.s / s0
         try:
             self.cv.scale("all", u, v, k, k)
+            self._zoom_preview()
         except tk.TclError:
             pass
-        self.redraw_soon(45, content=False)
+        # 滾輪停下來 90 ms 才整個重畫（以前滾到一半也會整個重畫：大視窗一次要好幾百 ms，滾起來卡）
+        self._need_full = True
+        if self._job is not None:
+            try:
+                self.after_cancel(self._job)
+            except tk.TclError:
+                pass
+        self._job = self.after(90, self._redraw_job)
+
+    ZOOM_HIDE = ("fills", "tplimg", "scalebar")
+
+    def _zoom_preview(self):
+        """v0.47：縮放中不能跟著縮放的東西：填色的圖、範本合成圖、比例尺 → 藏起來；外框暫時填淡色；照片下一個空檔快速重畫。"""
+        cv = self.cv
+        if not self._zooming:
+            self._zooming = True
+            for tag in self.ZOOM_HIDE:
+                cv.itemconfigure(tag, state="hidden")
+            has_photo = bool(cv.find_withtag("photo"))
+            aqua = sys.platform == "darwin"
+            if not (has_photo and aqua):                  # 有照片：用網點（看得到底下的照片）；Mac 沒有網點 → 只留外框
+                st = "gray50" if has_photo else ""
+                for tag, col in self.zoom_fills.items():
+                    cv.itemconfigure(tag, fill=col, stipple=st)
+        if self._photo_idle is None and cv.find_withtag("photo"):
+            self._photo_idle = self.after_idle(self._zoom_photos)
+
+    def _zoom_photos(self):
+        self._photo_idle = None
+        if not self._zooming:
+            return
+        cv = self.cv
+        try:
+            cv.delete("photo")
+            self._zoom_imgs = []
+            self._draw_photos(fast=True)
+            if cv.find_withtag("photo"):
+                cv.tag_lower("photo")
+        except Exception:
+            pass
 
     def _wheel(self, e):
         num = getattr(e, "num", None)
@@ -278,6 +324,15 @@ class LayoutCanvas(tk.Frame):
         self.serial += 1
         cv.delete("all")
         self._tk_imgs = []
+        self._zooming = False                     # v0.47：縮放的暫時樣子結束
+        self._zoom_imgs = []
+        self.zoom_fills = {}
+        if self._photo_idle is not None:
+            try:
+                self.after_cancel(self._photo_idle)
+            except tk.TclError:
+                pass
+            self._photo_idle = None
         self._loupe = None
         try:
             self._draw_photos()
@@ -371,9 +426,11 @@ class LayoutCanvas(tk.Frame):
         self._flush_hist()
         return self._go_hist(self.hist_i + 1)
 
-    def _draw_photos(self):
+    def _draw_photos(self, fast=False):
+        """fast（v0.47 縮放中）：最近鄰取樣、不存快取、圖放在 _zoom_imgs（整個重畫時丟掉）。"""
         from PIL import Image, ImageTk
         w, h = self.size()
+        keep = self._zoom_imgs if fast else self._tk_imgs
         for ph in self.photos:
             if not ph.get("visible", True) or ph.get("img") is None or ph.get("aff") is None:
                 continue
@@ -398,14 +455,14 @@ class LayoutCanvas(tk.Frame):
             c2 = c + a * u0 + b * v0
             f2 = f + d * u0 + e * v0
             px_per_screen = math.hypot(a, d)
-            resample = Image.NEAREST if px_per_screen < 0.5 else Image.BILINEAR
+            resample = Image.NEAREST if (fast or px_per_screen < 0.5) else Image.BILINEAR
             key = (round(float(ph.get("bright", 1.0)), 3), round(float(ph.get("contrast", 1.0)), 3))
             # v0.44：視角、照片都沒變（拖形狀、選東西、畫到一半）→ 用上一次轉好的那張，不用再算一次
             ck = (id(img), key, round(float(ph.get("alpha", 1.0)), 3), u0, v0, u1, v1,
                   round(a, 12), round(b, 12), round(c2, 6), round(d, 12), round(e, 12), round(f2, 6), resample)
             hit = ph.get("_tkc")
             if hit is not None and hit[0] == ck:
-                self._tk_imgs.append(hit[1])
+                keep.append(hit[1])
                 self.cv.create_image(u0, v0, image=hit[1], anchor="nw", tags=("photo",))
                 continue
             src = ph.get("rgba")
@@ -425,8 +482,9 @@ class LayoutCanvas(tk.Frame):
                 al = al.point(lambda v, k=alpha: int(v * k))
                 out = Image.merge("RGBA", (r, g, bb, al))
             tkimg = ImageTk.PhotoImage(out)
-            ph["_tkc"] = (ck, tkimg)
-            self._tk_imgs.append(tkimg)
+            if not fast:
+                ph["_tkc"] = (ck, tkimg)
+            keep.append(tkimg)
             self.cv.create_image(u0, v0, image=tkimg, anchor="nw", tags=("photo",))
 
     def _draw_scalebar(self):
@@ -443,10 +501,10 @@ class LayoutCanvas(tk.Frame):
         x1, y = w - 18, h - 18
         x0 = x1 - px
         bgc, ink = ("#1f232b", "#e5e7eb") if self._dark else ("#ffffff", "#111827")
-        self.cv.create_rectangle(x0 - 6, y - 18, x1 + 6, y + 6, fill=bgc, outline="", stipple="")
-        self.cv.create_line(x0, y, x1, y, fill=ink, width=3)
+        self.cv.create_rectangle(x0 - 6, y - 18, x1 + 6, y + 6, fill=bgc, outline="", stipple="", tags=("scalebar",))
+        self.cv.create_line(x0, y, x1, y, fill=ink, width=3, tags=("scalebar",))
         txt = f"{L:g} µm" if L >= 1 else f"{L * 1000:g} nm"
-        self.cv.create_text((x0 + x1) / 2, y - 9, text=txt, fill=ink, font=T.font_exact(8, "bold"))
+        self.cv.create_text((x0 + x1) / 2, y - 9, text=txt, fill=ink, font=T.font_exact(8, "bold"), tags=("scalebar",))
 
     # ------------------------------------------------------------------ v0.40：深色底（外觀 C，像 KLayout 的黑底）
     def is_dark(self):

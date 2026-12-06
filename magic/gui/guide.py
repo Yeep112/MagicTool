@@ -453,7 +453,7 @@ TIPS = {
         "∿ 曲線": "畫曲線路徑：平滑（通過每一點）或三點圓弧；雙擊 / Enter 結束（快捷鍵 C）",
         "⇱ 匯入 SVG / PNG…": "SVG 的形狀、PNG 黑白圖（logo、編號）變成多邊形，放在畫面中間（先問要多寬）",
         "⊙ 全部顯示": "藏起來、鎖住的形狀全部恢復",
-        "⌘ 改快捷鍵…": "自己決定畫矩形、路徑、量距離…用哪個字母（重複的會提醒）",
+        "⌘ 改快捷鍵…": "幫任何按鈕加自己的快捷鍵（Ctrl / Alt + 字母、F 鍵…）；畫矩形、路徑、量距離的單一字母也在這裡改",
         "⌕ 規則…": "每一層自己的最小線寬 / 間距、即時檢查、存成規則組合（例如電子束 lift-off）",
         "⇩ 匯出圖（PDF / SVG）…": "畫面範圍的設計圖存成 PDF / SVG（圖層顏色），直接放進簡報、論文",
         "⇄ 比較…": "和另一份設計比：綠 = 這份多的、紅虛線 = 這份少的（每一層算）；Esc 清掉",
@@ -512,7 +512,7 @@ TIPS = {
         "刪除常用": "刪掉「常用」裡選的那一個",
         "關閉": "不改，關掉這個視窗",
     },
-    "ShortcutDialog": {"關閉": "關掉快捷鍵表"},
+    "ShortcutDialog": {"關閉": "關掉快捷鍵表", "⌨ 自己加快捷鍵…": "幫任何按鈕加自己的快捷鍵（⌨ 快捷鍵設定）"},
     "TextDialog": {
         "✓ 加上去": "照預覽（紫色虛線）加這段文字；視窗不關，在畫布上點別的地方可以繼續加",
         "✓ 套用": "照預覽改這段文字",
@@ -565,6 +565,14 @@ TIPS = {
                      "▶ 對選的每一個": "選的每一個（contact 一個一個）各跑一次：腳本裡 s = 這一個、i = 第幾個",
                      "⌨ 綁數字鍵…": "存過的巨集綁到數字鍵 1–9：在畫布上按那個數字 = 在游標的位置跑一次"},
     "KeysEditDialog": {"↺ 回到預設": "快捷鍵都回到原本的字母"},
+    "HotkeysDialog": {
+        "⌨ 設定快捷鍵…": "幫上面表裡選的按鈕設一個快捷鍵：按了之後直接按想要的鍵（Esc 取消、Backspace 拿掉）；也可以雙擊那一列",
+        "✕ 拿掉": "拿掉選的按鈕的快捷鍵",
+        "↺ 這一頁全部拿掉": "這一頁自己加的快捷鍵全部拿掉（軟體本來的快捷鍵不受影響）",
+        "✎ Flake 畫圖的單一字母…": "改 Flake 畫布上畫矩形、路徑、量距離…用的單一字母（B、P、R…）",
+        "只看有設的": "只列出已經設了快捷鍵的按鈕",
+        "關閉": "關掉這個視窗（設好的快捷鍵馬上就能用）",
+    },
     "VarDialog": {"儲存這個變數": "新增或修改左邊選的變數（名稱 = 公式，可以用其他變數）",
                   "刪除": "刪掉選的變數（用到它的形狀之後會算不出來，先改掉再刪）",
                   "✓ 套用（重新產生）": "照新的變數值，把用參數做的形狀（圓、Hall bar、TLM…）全部重新產生（Ctrl+Z 復原）"},
@@ -676,6 +684,7 @@ TIPS = {
         "檢查更新": "現在去 GitHub 看有沒有新版本",
         "還原上一版": "回到上一次更新前的版本（新版有問題時用）",
         "清除快取": "清掉讀過的檔案快取（記憶體）；下次開檔會重讀",
+        "⌨ 打開快捷鍵設定…": "幫任何一頁的按鈕加自己的快捷鍵（每一頁分開設；撞到本來的快捷鍵會提醒）",
         "▢ 打包錯誤紀錄": "把錯誤紀錄、卡頓紀錄和電腦環境打包成 zip（放在桌面），傳給維護的人",
         "≋ AI 操作紀錄": "打開 logs\\ai.log：AI 什麼時候做了什麼（看了哪一頁、改了哪個參數、被拒絕的動作）",
         "＋ 加到 Claude Desktop": "把 magic-tool 寫進 Claude Desktop 的設定檔（原本的設定都留著，會先備份）",
@@ -734,7 +743,8 @@ PARENT = {"PPMS": "_meas", "SQUID": "_meas", "Raman": "_meas", "Etching": "_meas
           "BatchDialog": "_meas", "TextDialog": "Flake", "CellDialog": "Flake", "SizeDialog": "Flake",
           "RoundDialog": "Flake", "ScaleDialog": "Flake", "BooleanDialog": "Flake", "ShortcutDialog": "Flake",
           "VarDialog": "Flake", "OffsetDialog": "Flake", "RulesDialog": "Flake", "ScriptDialog": "Flake",
-          "KeysEditDialog": "Flake", "SectionView": "Flake", "View3D": "Flake", "SecondView": "Flake"}
+          "KeysEditDialog": "Flake", "SectionView": "Flake", "View3D": "Flake", "SecondView": "Flake",
+          "HotkeysDialog": "App"}
 
 _LEAD = re.compile(r"^[^\w（(]+")
 _TAIL = re.compile(r"[\s…▾▸→←.]+$")
@@ -1151,6 +1161,11 @@ EXTRA_SEARCH = [
 # ---------------------------------------------------------------------------------------------- 新功能
 # 版本 → [(頁面, 按鈕文字或功能標題, 一句話)]；更新後這些在提示列、搜尋結果標「新」，用過（按過）一次就不再標
 NEW = {
+    "0.47.0": [
+        ("Flake", "⌘ 改快捷鍵…", "任何按鈕都可以自己加快捷鍵（⚙ 設定 → 快捷鍵，每一頁都可以）"),
+        ("SettingsDialog", "⌨ 打開快捷鍵設定…", "幫常用的按鈕加快捷鍵（Ctrl / Alt + 字母、F 鍵）"),
+        ("Flake", "↖ 選取", "放大縮小不會再疊影（填色、照片跟著縮放）；連續滾輪更順"),
+    ],
     "0.46.0": [
         ("Flake", "↖ 選取", "換選同樣子的形狀時右欄只換數字（快很多）；切步驟也更快"),
     ],
@@ -1437,7 +1452,7 @@ DIALOG_OPEN = {"ExportDialog": ("Samples", "⇑ 做簡報"), "SampleSettings": (
                "BooleanDialog": ("Flake", "⊕ Boolean…"), "ShortcutDialog": ("Flake", "⌘ 快捷鍵"),
                "VarDialog": ("Flake", "ƒ 變數…"), "OffsetDialog": ("Flake", "⫽ 偏移…"),
                "RulesDialog": ("Flake", "⌕ 規則…"), "ScriptDialog": ("Flake", "⌨ 腳本…"),
-               "KeysEditDialog": ("Flake", "⌘ 改快捷鍵…")}
+               "KeysEditDialog": ("Flake", "⌘ 改快捷鍵…"), "HotkeysDialog": ("App", "⚙ 設定")}
 MEAS = ("PPMS", "SQUID", "Raman", "Etching")
 
 

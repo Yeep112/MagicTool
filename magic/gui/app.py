@@ -274,6 +274,8 @@ class App:
             root.bind(f"<{mod}-e>", lambda e: self._shortcut("匯出結果"))
             root.bind(f"<{mod}-k>", lambda e: self.open_finder())
         root.bind("<F1>", lambda e: self.open_finder())
+        from . import hotkeys as HK                        # v0.47：自己幫按鈕加的快捷鍵（⚙ 設定 → 快捷鍵）
+        HK.install(self)
         for mod in mods:                                   # 復原 / 重做：交給現在這一頁（參數、AFM 的線和框、Flake 的設計）
             root.bind(f"<{mod}-z>", lambda e: self.undo_key(e))
             root.bind(f"<{mod}-y>", lambda e: self.undo_key(e, redo=True))

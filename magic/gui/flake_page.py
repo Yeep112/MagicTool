@@ -40,6 +40,7 @@ from . import flake_vars as FV
 from . import flake_extra as FX
 from . import flake_more as FM
 from . import flake_edit as FE
+from . import hotkeys as HK
 from .help_cards import help_button
 from .widgets import Chip, Paned, ScrollFrame, WrapRow, card, fit_label, section_title
 
@@ -853,7 +854,7 @@ class FlakePage:
         gck._tip_text = "拖曳時對齊別的東西的邊 / 中心（粉紅色線）；關掉 = 照滑鼠移動多少就多少"
         te.add(gck)
         te.add(ttk.Button(te, text="⌘ 改快捷鍵…", style=f"{KEY}.Small.TButton",
-                          command=lambda: FM.KeysEditDialog(self)), compact="⌘")
+                          command=lambda: HK.open_dialog(self.app, "Flake")), compact="⌘")    # v0.47：任何按鈕都可以加
         self.hist_btn = te.add(ttk.Button(te, text="◷ 步驟", style=f"{KEY}.Small.TButton",
                                           command=lambda: FE.history_menu(self, self.hist_btn)), compact="◷")   # v0.39
         # ---- 量測
@@ -3684,6 +3685,10 @@ class FlakePage:
         var._cb = cb
         return var
 
+    def builtin_key_names(self):
+        """v0.47：本來的快捷鍵 → 做什麼（⌨ 快捷鍵設定檢查有沒有撞到）。"""
+        return FE.builtin_key_names(self)
+
     def rebind_keys(self):
         FM.bind_keys(self, self.canvas.cv, {"text": lambda: FX.open_text_dialog(self), "grid": lambda: FE.toggle_grid(self)})
 
@@ -4255,7 +4260,7 @@ class FlakePage:
                     g.append(FST.line_of(e))
                 if self.show["fill"]:
                     g[3].append(cv.pts2s(s.pts))
-                outlines.append((s.pts, g[0], g[4] if len(g) > 4 else (1, None)))
+                outlines.append((s.pts, g[0], g[4] if len(g) > 4 else (1, None), k))
             pil_groups = {}
         if pil_groups:                                     # 電極沒顯示、但 flake 有花紋
             groups, outlines = pil_groups, []
@@ -4277,11 +4282,19 @@ class FlakePage:
                     cv._tk_imgs.append(tkimg)
                     cv.cv.create_image(0, 0, image=tkimg, anchor="nw", tags=("fills",))
             ocol = {}                                          # v0.44：外框顏色每種算一次（以前每個形狀算一次）
-            for pts, col, (lw, dash) in outlines:
+            ztag = {}                                          # v0.47：縮放中（填色的圖不能跟著縮放）暫時用的實心淡色
+            for pts, col, (lw, dash), k_ in outlines:
                 oc = ocol.get(col)
                 if oc is None:
                     oc = ocol[col] = T.mix_color("#000000", col, 0.55)
-                cv.poly(pts, outline=oc, width=lw, dash=dash)
+                zt = ztag.get(k_)
+                if zt is None:
+                    zt = ztag[k_] = f"ezf{len(ztag)}"
+                    g_ = groups.get(k_)
+                    if self.show["fill"] and g_ is not None and g_[2] != "none" and g_[1] > 0:
+                        a_ = float(g_[1]) * (1.0 if g_[2] == "solid" else 0.5)
+                        cv.zoom_fills[zt] = T.mix_color(cv.bg, cv._paper(g_[0]), max(0.0, min(1.0, a_)))
+                cv.poly(pts, outline=oc, width=lw, dash=dash, tags=("ezf", zt))
         # 對位點
         ph = self.photo()
         if ph is not None and (self.step == 1 or self.mode in ("pt", "pick_um")):

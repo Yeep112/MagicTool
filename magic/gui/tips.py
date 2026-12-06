@@ -54,7 +54,14 @@ def tip_of(w):
     base = _base_tip(w)
     fh = filehints.hint_of(w)
     if fh:
-        return f"{base}\n{fh}" if base else fh
+        base = f"{base}\n{fh}" if base else fh
+    try:                                                   # v0.47：有自己加快捷鍵的按鈕，說明後面寫出來
+        from . import hotkeys
+        hk = hotkeys.hint_of(w)
+    except Exception:
+        hk = ""
+    if hk and base:
+        return f"{base}\n{hk}"
     return base
 
 

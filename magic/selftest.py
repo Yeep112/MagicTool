@@ -2109,6 +2109,14 @@ class _MouseEv:
         self.x, self.y, self.state = x, y, state
 
 
+class _KeyEv:
+    """假的按鍵事件（v0.47 自訂快捷鍵）。"""
+
+    def __init__(self, keysym, state=0, widget=None):
+        self.keysym, self.state, self.widget = keysym, state, widget
+        self.char = keysym if len(keysym) == 1 else ""
+
+
 def _gui_guide(app, root, pump):
     """v0.12 提示：按鈕說明、下一步提示列、⌕ 我想要…、▶ 帶我走一次、新功能、舊電腦模式。"""
     from .core import machine
@@ -7316,6 +7324,7 @@ def _gui_flake(app, root, pump):
     _gui_v0440(app, root, pump, pg)
     _gui_v0450(app, root, pump, pg)
     _gui_v0460(app, root, pump, pg)
+    _gui_v0470(app, root, pump, pg)
     # 每一步的面板、右邊的屬性欄都不能被切掉（小視窗）
     from .gui.app import min_window
     geo = root.geometry()
@@ -7628,6 +7637,122 @@ def _gui_v0460(app, root, pump, pg):
     _upd(root)
     print(f"  ⏱ 換選同樣子的矩形：右欄 {t_re:.0f} ms（只換數字）", flush=True)
     return "v0.46：右欄只換數字、切步驟不重排"
+
+
+def _gui_v0470(app, root, pump, pg):
+    """v0.47：縮放不疊影（不能縮放的圖先藏起來、外框暫時填色、照片馬上重畫在對的位置）；停下來才整個重畫。
+    自訂快捷鍵：設定、撞到本來的鍵會擋、按下去真的按到按鈕、打字時不觸發、小視窗開著不觸發。"""
+    import tkinter as tk
+    from tkinter import ttk
+    import numpy as np
+    from .gui import hotkeys as HK
+    from .gui import tips as _tips
+    cv = pg.canvas
+    pg.cancel_mode()
+    pg.show_step(3)
+    _upd(root)
+    cv.redraw()
+    _upd(root)
+    n_fill = len(cv.cv.find_withtag("fills"))
+    n_ezf = len(cv.zoom_fills)
+    w_, h_ = cv.size()
+    cv.zoom_at(w_ * 0.4, h_ * 0.45, 1.2)
+    vis = lambda t: [i for i in cv.cv.find_withtag(t) if cv.cv.itemcget(i, "state") != "hidden"]
+    assert not vis("fills") and not vis("tplimg") and not vis("scalebar"), "縮放中：不能縮放的圖要先藏起來（不然會疊影）"
+    if n_ezf:
+        filled = [i for t in cv.zoom_fills for i in cv.cv.find_withtag(t) if cv.cv.itemcget(i, "fill")]
+        assert filled, "縮放中：外框要暫時填色（不然一下子變空心）"
+    cv.cv.update_idletasks()
+    for ph in cv.photos:
+        if not ph.get("visible", True) or ph.get("img") is None or ph.get("aff") is None:
+            continue
+        img = ph["img"]
+        sc = cv.pts2s(ph["aff"](np.array([(0, 0), (img.width, 0), (0, img.height), (img.width, img.height)], float)))
+        u0 = max(0, int(sc[:, 0].min()))
+        v0 = max(0, int(sc[:, 1].min()))
+        if u0 >= w_ or v0 >= h_ or sc[:, 0].max() < 2 or sc[:, 1].max() < 2:
+            continue
+        items = cv.cv.find_withtag("photo")
+        assert items, "縮放中：照片要馬上重畫（不能消失）"
+        got = [tuple(int(round(c)) for c in cv.cv.coords(i)) for i in items]
+        assert any(abs(g[0] - u0) <= 2 and abs(g[1] - v0) <= 2 for g in got), f"照片位置不對（疊影）：{got} vs {(u0, v0)}"
+        break
+    t0 = time.perf_counter()
+    cv.flush()
+    t_full = (time.perf_counter() - t0) * 1000
+    _upd(root)
+    assert not cv._zooming and len(cv.cv.find_withtag("fills")) == n_fill, "停下來要整個重畫回原本的樣子"
+    assert vis("scalebar"), "整個重畫後比例尺要回來"
+    # 連續滾：中間不整個重畫（停 90 ms 才畫）
+    s0 = cv.serial
+    for k in range(6):
+        cv.zoom_at(w_ * 0.5, h_ * 0.5, 1.1 if k % 2 else 1 / 1.1)
+    assert cv.serial == s0, "連續滾輪中間不要整個重畫（大視窗會卡）"
+    pump(lambda: cv.serial > s0, 2.0)
+    assert cv.serial > s0 and not cv._zooming, "滾輪停下來要整個重畫"
+    # ---- 自訂快捷鍵
+    HK.clear_page(app, "Flake")
+    dlg = HK.open_dialog(app, "Flake")
+    _upd(root)
+    _audit_window(dlg, "快捷鍵設定", root)
+    labs = list(dlg.rows.values())
+    assert len(labs) >= 20, f"Flake 頁的按鈕要列出來：{len(labs)}"
+    target = next((lab for lab in labs if HK.guide.norm(lab) == "步驟欄"), None)
+    assert target, "找不到「◧ 步驟欄」"
+    assert HK.set_hotkey(app, "Flake", target, "Ctrl+Z"), "撞到復原要擋"
+    err = HK.set_hotkey(app, "Flake", target, "B")
+    assert err and "畫矩形" in err, f"撞到畫布的單一字母要擋：{err}"
+    assert HK.set_hotkey(app, "Flake", target, "Shift+Q"), "Shift + 字母 不行（打字會用到）"
+    assert HK.set_hotkey(app, "Flake", target, "Ctrl+Shift+J") == ""
+    other = next(lab for lab in labs if HK.guide.norm(lab) == "全部顯示")
+    assert "已經是" in HK.set_hotkey(app, "Flake", other, "Ctrl+Shift+J"), "同一頁重複的要擋"
+    assert HK.set_hotkey(app, "Flake", other, "J") == ""
+    dlg.fill()
+    assert any(dlg.tree.set(i, "key") == "Ctrl+Shift+J" for i in dlg.tree.get_children()), "表上要顯示設好的鍵"
+    # 選一列 → 「設定快捷鍵…」→ 按鍵
+    iid = next(i for i, lab in dlg.rows.items() if lab == other)
+    dlg.tree.selection_set(iid)
+    assert dlg.start_capture()
+    dlg._key(_KeyEv("K", 0x4 | 0x1, dlg))
+    assert HK.seq_for(app, "Flake", other) == "Ctrl+Shift+K", "按鍵設定沒有存"
+    dlg.tree.selection_set(next(i for i, lab in dlg.rows.items() if lab == other))
+    dlg.start_capture()
+    dlg._key(_KeyEv("J", 0, dlg))
+    assert HK.seq_for(app, "Flake", other) == "J"
+    dlg.destroy()
+    _upd(root)
+    # 按下去 = 按到按鈕
+    calls = []
+    b_ = HK.find_button(pg, target)
+    real = b_.invoke
+    b_.invoke = lambda: calls.append(1)
+    try:
+        r_ = HK.dispatch(app, _KeyEv("J", 0x4 | 0x1, cv.cv))
+        assert r_ == "break" and calls == [1], "按快捷鍵要按到「◧ 步驟欄」"
+        ent = ttk.Entry(pg.frame)
+        b2 = HK.find_button(pg, other)
+        real2 = b2.invoke
+        b2.invoke = lambda: calls.append(2)
+        try:
+            assert HK.dispatch(app, _KeyEv("j", 0, ent)) is None and 2 not in calls, "在打字的欄位：單一字母不能觸發"
+            HK.dispatch(app, _KeyEv("j", 0, cv.cv))
+            assert 2 in calls, "畫布上按單一字母要觸發"
+            top = tk.Toplevel(root)
+            try:
+                assert HK.dispatch(app, _KeyEv("J", 0x5, top)) is None, "小視窗開著：不搶它的鍵"
+            finally:
+                top.destroy()
+        finally:
+            b2.invoke = real2
+            ent.destroy()
+    finally:
+        b_.invoke = real
+    tip = _tips.tip_of(b_)
+    assert "Ctrl+Shift+J" in tip, f"按鈕說明要寫快捷鍵：{tip}"
+    HK.clear_page(app, "Flake")
+    assert not HK.page_map(app, "Flake")
+    print(f"  ⏱ 縮放停下來整個重畫：{t_full:.0f} ms（縮放中不疊影）", flush=True)
+    return "v0.47：縮放不疊影、自訂快捷鍵"
 
 
 def _gui_flake_menu_sweep(app, root, pump, pg):
