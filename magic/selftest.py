@@ -7183,8 +7183,9 @@ def _gui_flake(app, root, pump):
     pg.redo()
     assert any(x["role"] == "other" for x in pg.d["flakes"]) and len(pg.undo_stack) == n_undo
     # v0.46：範本圖層連 0/0（晶片外框、視野框）一起選：大外框只擋線，外面的 flake 還是要找得到
-    pg.undo()
-    lay0 = pg.d["template"].get("layers")
+    import copy as _copy
+    pg.undo()                                              # 先拿掉剛剛找到的
+    lay0 = _copy.deepcopy(pg.d["template"].get("layers"))
     pg.d["template"]["layers"] = [[0, 0], [1, 1]]
     pg._tpl_cache = None
     try:
@@ -7192,13 +7193,12 @@ def _gui_flake(app, root, pump):
         assert len(o2) == 1, f"範本圖層有 0/0 時外面的 flake 找到 {len(o2)} 個：{getattr(pg, '_auto_dbg', None)}"
         assert pg._auto_dbg["範本外框（只擋線）"] >= 1, pg._auto_dbg
         pg.undo()
-    finally:
+    finally:                                               # 範本圖層放回去（復原紀錄裡記的是 0/0 那時的：不要再重做）
         pg.d["template"]["layers"] = lay0
         pg._tpl_cache = None
-    pg.redo() if not any(x["role"] == "other" for x in pg.d["flakes"]) and pg.redo_stack else None
-    if not any(x["role"] == "other" for x in pg.d["flakes"]):
-        pg.auto_others()
-    assert any(x["role"] == "other" for x in pg.d["flakes"])
+        pg.redo_stack.clear()
+    o3 = pg.auto_others()
+    assert len(o3) == 1 and any(x["role"] == "other" for x in pg.d["flakes"]), getattr(pg, "_auto_dbg", None)
     ld = FD.LayerDialog(pg)
     _audit_window(ld, "Flake：圖層表", root)
     ld.destroy()
