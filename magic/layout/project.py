@@ -483,7 +483,7 @@ def electrode_shapes(d, tips=None):
                 w_end = min(E.width_at(1e9, w0, d.get("taper")), 0.8 * (tip["width"] + 2 * float(
                     (d.get("landing") or E.DEFAULT_LANDING)["b"]))) if tip is not None else None
                 # 第一點跟著 contact 外端走
-                poly = E.electrode_poly(seg, w0, route, d.get("taper"), land, end_max=w_end)
+                poly = E.electrode_poly(seg, w0, route, d.get("taper"), land, end_max=w_end, tip_r=E.tip_r(a))
             else:
                 poly = E.contact_poly(a, i)
             out.append(Shape(int(ly[0]), int(ly[1]), poly, ly[2] if len(ly) > 2 else "", tag="electrode",

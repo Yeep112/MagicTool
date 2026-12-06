@@ -41,6 +41,7 @@ from . import flake_extra as FX
 from . import flake_more as FM
 from . import flake_edit as FE
 from . import hotkeys as HK
+from . import flake_fab as FF
 from .help_cards import help_button
 from .widgets import Chip, Paned, ScrollFrame, WrapRow, card, fit_label, section_title
 
@@ -124,7 +125,8 @@ class FlakePage:
         self.drag = None
         self.undo_stack, self.redo_stack = [], []
         self.route_params = dict(R.DEFAULTS, **(self.st.get("route") or {}))
-        self.show = {"photo": True, "template": True, "flake": True, "electrode": True, "fill": True, "tips": True}
+        self.show = {"photo": True, "template": True, "flake": True, "electrode": True, "fill": True, "tips": True,
+                     "dirt": bool(self.st.get("show_dirt", True))}      # v0.48：髒東西（藏起來還是會避開）
         self.gs = GroupSelect(self)   # v0.36：框選、整組移動、移到座標、照片微調 / 旋轉（flake_select.py）
         self.rect = FS.RectTool(self)  # v0.37：畫矩形（flake_shapes.py）
         self._vx_hl = None            # 右邊點的表格正在改的那一點：(種類, id, 第幾點)
@@ -527,6 +529,7 @@ class FlakePage:
         self._hint(f, "照片裡顏色和基板不一樣的地方都會被標成「外面的 flake」（marker、已經描的不算）；不要的可以刪。"
                       "「全部照片一起找」：每個地方用最清楚（倍率最高）的那張照片找，髒點、小 flake 都標出來，繞線會避開。")
         self.av.build(f)
+        FF.build_dirt_section(self, f)                    # v0.48：髒東西（氣泡、殘膠）
         self._sec(f, "已經描好的")
         lf = tk.Frame(f, bg=T.CARD)
         lf.pack(fill="x")
@@ -577,7 +580,7 @@ class FlakePage:
         nr.pack(fill="x")
         self.na_vars = {}
         for k, lab, unit, wd in (("n", "數量", "條", 4), ("w", "寬", "µm", 6), ("s", "間距", "µm", 6), ("L", "長", "µm", 6),
-                                 ("angle", "角度", "°", 6)):
+                                 ("angle", "角度", "°", 6), ("r", "末端圓角", "µm", 5)):
             cell = tk.Frame(nr, bg=T.CARD)
             tk.Label(cell, text=lab, bg=T.CARD, fg=T.TEXT, font=T.font(9)).pack(side="left")
             v = tk.StringVar(value=f"{na[k]:g}")
@@ -597,8 +600,9 @@ class FlakePage:
         r.add(ttk.Button(r, text="＋ contact 陣列", style=f"{KEY}.Ghost.TButton", command=lambda: self.add_array(ask=True)))
         r.add(ttk.Button(r, text="▦ 樣板…", style=f"{KEY}.Ghost.TButton", command=self.open_templates))
         r.add(ttk.Button(r, text="✏ 自己畫電極", style=f"{KEY}.Small.TButton", command=lambda: self.start_mode("poly", "free")))
-        self._hint(f, "選了 contact 陣列以後，右邊可以打數字（數量、寬、間距、長、角度、中心）；"
-                      "畫布上拖曳移動、圓點旋轉、拉每條的外端改長度。")
+        self._hint(f, "選了 contact 陣列以後，右邊可以打數字（數量、寬、間距、長、角度、中心、末端圓角）；"
+                      "畫布上拖曳移動、圓點旋轉、拉每條的外端改長度。末端圓角：樣品上那一端做圓的（曝光不容易 cracking 連在一起）。")
+        FF.build_comb_row(self, f)                        # v0.48：沿長邊排一排
         self._sec(f, "往外的引線")
         g = tk.Frame(f, bg=T.CARD)
         g.pack(fill="x")
@@ -624,6 +628,7 @@ class FlakePage:
             self.land_vars[k] = v
         for v in list(self.taper_vars.values()) + list(self.land_vars.values()):
             v.trace_add("write", lambda *x: self._read_lead_params())
+        FF.build_fab_section(self, f)                     # v0.48：曝光、外圍間距、marker 規則
         self._sec(f, "建議路線")
         r2 = WrapRow(f, bg=T.CARD, padx=4)
         r2.pack(fill="x")
@@ -712,6 +717,8 @@ class FlakePage:
         a = self.a
         bar = tk.Frame(p, bg=T.SUBTLE, padx=6, pady=4)
         bar.pack(fill="x")
+        from .flake_menu import build as build_menu       # v0.48：選單列（照 KLayout 分類：檔案、編輯、顯示…）
+        self.menu_row = build_menu(self, bar)
         # v0.41：分頁式工具列（檢視｜畫圖｜編輯｜量測｜匯出），常用的（步驟欄、選取、平移、復原）一直都在
         from .flake_ribbon import Ribbon
         rb = self.ribbon = Ribbon(bar, a["main"], on_change=self._ribbon_changed, initial=self.st.get("ribbon_tab", "view"))
@@ -747,7 +754,8 @@ class FlakePage:
         self.grid_kind_var = self._ribbon_combo(tv, "格點", FM.GRID_KINDS, self.st.get("grid_kind") or "square",
                                                 self._grid_kind_picked, 6)
         self.vis_vars = {}
-        for k, t in (("photo", "照片"), ("template", "範本"), ("flake", "flake"), ("electrode", "電極"), ("fill", "填色")):
+        for k, t in (("photo", "照片"), ("template", "範本"), ("flake", "flake"), ("electrode", "電極"), ("fill", "填色"),
+                     ("dirt", "髒東西")):
             v = tk.BooleanVar(value=self.show[k])
             self.vis_vars[k] = v
             tv.add(ttk.Checkbutton(tv, text=t, variable=v, style=f"{KEY}.TCheckbutton", command=self._vis_changed),
@@ -1212,6 +1220,13 @@ class FlakePage:
             self.app.status(f"找不到範本檔：{tp}（請重新選範本）", "warn")
         self.photo_i = 0
         self.gs.reset()
+        if hasattr(self, "dirt_level_var"):            # v0.48
+            from ..layout import dirt as DT_
+            self.dirt_level_var.set(DT_.LEVELS[FF.default_level(self)])
+        for k, v in (getattr(self, "fab_vars", None) or {}).items():
+            from ..layout import fabrules as FR_
+            v.set(f"{FR_.fab_params(self.d)[k]:g}")
+        self._fab_sig = None
         self.refresh_all()
         self.zoom_all()
         self._preload_photos()
@@ -1255,6 +1270,8 @@ class FlakePage:
             self._map_provider()
             self._update_name()
             self._paint_steps()
+            FF.fill_fab(self)                     # v0.48：曝光設定（用到的層變了才重建）
+            FF.refresh(self)
         self._autosave_soon()
         if redraw:
             self.canvas.redraw_soon(light=self._dragset is not None and self._dragging_now(any_drag=True))
@@ -2133,6 +2150,13 @@ class FlakePage:
         target = self.mode_arg
         self.poly_pts = []
         self.snapshot()
+        if target == "dirt":                      # v0.48：描髒東西
+            it = FF.add_dirt(self, pts, "manual")
+            FF.refresh(self)
+            self.changed()
+            if it:
+                self.app.status(f"標了一個髒東西（{it['area']:.2f} µm²）", "ok")
+            return
         if target == "free":
             ly = self.new_layer() or self._electrode_layer()
             self.d["free"].append({"id": E.new_id("e"), "layer": ly, "pts": geom.snap(pts).tolist(), "kind": "poly"})
@@ -2530,7 +2554,7 @@ class FlakePage:
         x0, y0, x1, y1 = self.canvas.view_box()
         return ((x0 + x1) / 2, (y0 + y1) / 2)
 
-    NEW_ARRAY = {"n": 4, "w": 1.0, "s": 2.0, "L": 4.0, "angle": 0.0, "trim": True}
+    NEW_ARRAY = {"n": 4, "w": 1.0, "s": 2.0, "L": 4.0, "angle": 0.0, "trim": True, "r": 0.3}
 
     def new_array_params(self):
         """v0.36：左邊「新的 contact 陣列」那一排（放之前就可以改：數量、寬、間距、長、角度、要不要裁到 flake 邊緣）。"""
@@ -2548,6 +2572,9 @@ class FlakePage:
                 p[k] = round(x % 360.0, 3)
             elif k == "trim":
                 p[k] = bool(x)
+            elif k == "r":
+                if x >= 0:
+                    p[k] = round(x, 4)
             elif x > 0:
                 p[k] = round(x, 4)
         return p
@@ -2562,9 +2589,11 @@ class FlakePage:
         p = dict(n=na["n"], w=na["w"], s=na["s"], L=na["L"], angle=na["angle"], cx=round(cx, 3), cy=round(cy, 3),
                  layer=self.new_layer() or self._electrode_layer())
         trim = kw.pop("trim", na["trim"])
+        tip_r = kw.pop("tip_r", na.get("r", 0.0))
         p.update(kw)
         self.snapshot()
         a = E.make_array(**p)
+        a["tip_r"] = round(min(float(tip_r or 0.0), float(a["w"]) / 2), 4)      # v0.48：末端圓角
         f = self.target_flake()
         if f is not None and trim:
             E.trim_to_flake(a, np.asarray(f["pts"], float))
@@ -2590,7 +2619,9 @@ class FlakePage:
             arrs = E.template_arrays(kind, round(cx, 3), round(cy, 3), 0.0, ly, **p)
         self.snapshot()
         f = self.target_flake()
+        r_ = float(self.new_array_params().get("r", 0.0))
         for a in arrs:
+            a.setdefault("tip_r", round(min(r_, float(a["w"]) / 2), 4))
             if f is not None:
                 E.trim_to_flake(a, np.asarray(f["pts"], float))
             self.d["arrays"].append(a)
@@ -2749,7 +2780,7 @@ class FlakePage:
         tgt = self.target_flake()
         others, soft_others, ignored = self.av.split3()   # v0.26：不用避開的不放進去；盡量避開的當 soft
         stack = [np.asarray(f["pts"], float) for f in self.d["flakes"] if f.get("role") == "stack"]
-        tmetal, soft, tview = [], [], []
+        tmetal, markers, tview = [], [], []
         for k, (s, b) in enumerate(self.placed()):
             if s.tag != "template":
                 continue
@@ -2757,7 +2788,7 @@ class FlakePage:
             if big:
                 tmetal.append((k, s.pts))
             else:
-                soft.append(s.pts)
+                markers.append(s.pts)                     # v0.48：marker 分開（最後手段、一個最多一根）
             tview.append(s.pts)
         # 尖端的 shape 編號要對到 placed() 的編號
         cshape = {}
@@ -2765,10 +2796,12 @@ class FlakePage:
             cshape[t["id"]] = t["shape"]
         free = [np.asarray(f["pts"], float) for f in self.d.get("free", [])]
         free += [np.asarray(s.pts, float) for s in P.text_shapes(self.d) + P.inst_shapes(self.d)]   # v0.38：文字、區塊也要繞開
-        soft = soft + soft_others
+        dmust, dsoft = FF.obstacles(self)                 # v0.48：髒東西（藏起來也算）
+        soft = list(soft_others) + list(dsoft)
         return {"contacts": contacts, "names": names, "segs": segs, "order": order, "target": None if tgt is None else
                 np.asarray(tgt["pts"], float), "others": others, "stack": stack, "template_metal": tmetal,
-                "soft": soft, "template": tview, "free": free, "soft_others": soft_others, "ignored": ignored,
+                "soft": soft, "template": tview, "free": free + list(dmust), "soft_others": soft_others, "ignored": ignored,
+                "markers": markers, "dirt_must": dmust, "dirt_soft": dsoft,
                 "contact_polys": [E.contact_poly(a, i) for a in self.d["arrays"] for i in range(a["n"])]}
 
     def suggest_routes(self, sync=False):
@@ -2793,7 +2826,8 @@ class FlakePage:
             # 範本的引線形狀編號：placed() 的順序和 find_tips 用的 shapes 一樣（都從 placed_template 來）
             return R.suggest(ctx["contacts"], self.tips, ctx["others"], target=ctx["target"], metal=ctx["free"],
                              soft=ctx["soft"], taper=self.d["taper"], landing=self.d["landing"],
-                             params=self.route_params, template_metal=ctx["template_metal"], progress=progress)
+                             params=self.route_params, template_metal=ctx["template_metal"], progress=progress,
+                             markers=ctx["markers"])
         if sync:
             res = work()
             self.last_routes = (res, ctx)
@@ -2853,12 +2887,13 @@ class FlakePage:
         old = self.d["leads"].pop(key, None)
         ctx = self.route_context()
         c = [x for x in ctx["contacts"] if x["key"] == key]
-        metal = list(ctx["free"]) + [s.pts for s in P.electrode_shapes(self.d, self.tips)]
+        metal = list(ctx["free"]) + [s.pts for s in P.electrode_shapes(self.d, self.tips)
+                                     if (s.meta or {}).get("array") != aid or (s.meta or {}).get("i") != int(i)]
         tip_used = {ld.get("tip") for k, ld in self.d["leads"].items()}
         free_tips = [t for t in self.tips if t["id"] not in tip_used]
         res = R.suggest(c, free_tips or self.tips, ctx["others"], target=ctx["target"], metal=metal, soft=ctx["soft"],
                         taper=self.d["taper"], landing=self.d["landing"], params=self.route_params,
-                        template_metal=ctx["template_metal"])
+                        template_metal=ctx["template_metal"], markers=ctx["markers"])
         if old is not None:
             self.d["leads"][key] = old
         if key in res["routes"]:
@@ -3168,7 +3203,14 @@ class FlakePage:
             "partial": "拖邊 / 點：靠近一條邊（變橘）拖 = 整條邊平移（Shift = 自由移動）；點頂點選它（Shift 加選）、"
                        "空白處拖框 = 框選頂點，拖其中一個 = 一起動；Esc 結束",
             "cut": "切開：點兩點畫一條線（會往兩邊延長，Shift 鎖角度），形狀沿線切成兩塊；Esc 取消",
+            "dirt_mark": "標髒東西：在照片上的髒點 / 氣泡點一下（自動長出外框，長不出來用小圓）；可以一直點，Esc 結束",
+            "dirt_del": "點掉髒東西：點黃色的髒東西拿掉（Ctrl+Z 復原）；可以一直點，Esc 結束",
         }.get(self.mode, "")
+        if self.mode == "poly" and self.mode_arg == "dirt":
+            txt = "描髒東西：點每個頂點，雙擊或 Enter 結束、Backspace 刪最後一點、Esc 取消"
+        if self.mode in ("dirt_mark", "dirt_del") or (self.mode == "poly" and self.mode_arg == "dirt"):
+            if not self.show.get("dirt", True):
+                FF.set_show(self, True)
         self.mode_lab.configure(text=txt)
         for k, b in self.tool_btns.items():
             try:
@@ -3179,6 +3221,8 @@ class FlakePage:
     def _vis_changed(self):
         for k, v in self.vis_vars.items():
             self.show[k] = bool(v.get())
+        if bool(self.st.get("show_dirt", True)) != self.show.get("dirt", True):     # v0.48
+            FF.set_show(self, self.show["dirt"])
         self._sync_photos()
         self.canvas.redraw_soon()
 
@@ -3200,6 +3244,12 @@ class FlakePage:
             return
         if m == "rect":                           # v0.37 畫矩形
             self.rect.press(e, x, y)
+            return
+        if m == "dirt_mark":                      # v0.48 點一下標髒東西
+            FF.mark_at(self, x, y)
+            return
+        if m == "dirt_del":                       # v0.48 點掉髒東西
+            FF.delete_at(self, x, y)
             return
         if m == "section":                        # v0.43 剖面：點兩點
             self._sec_pts = (getattr(self, "_sec_pts", None) or []) + [(x, y)]
@@ -4295,6 +4345,7 @@ class FlakePage:
                         a_ = float(g_[1]) * (1.0 if g_[2] == "solid" else 0.5)
                         cv.zoom_fills[zt] = T.mix_color(cv.bg, cv._paper(g_[0]), max(0.0, min(1.0, a_)))
                 cv.poly(pts, outline=oc, width=lw, dash=dash, tags=("ezf", zt))
+        FF.draw(self, cv, photos_on)                       # v0.48：髒東西（畫在電極上面，壓到看得出來）
         # 對位點
         ph = self.photo()
         if ph is not None and (self.step == 1 or self.mode in ("pt", "pick_um")):
@@ -4763,6 +4814,7 @@ class FlakePage:
         v["cx"] = self._field(fm, "中心 x", _f3(a["cx"]), 11, self._apply_array_fields, "µm")
         v["cy"] = self._field(fm, "中心 y", _f3(a["cy"]), 11, self._apply_array_fields, "µm")
         v["overhang"] = self._field(fm, "超出 flake", _f3(a.get("overhang", 1.0)), 9, self._apply_array_fields, "µm")
+        v["tip_r"] = self._field(fm, "末端圓角", _f3(a.get("tip_r", 0.0)), 9, self._apply_array_fields, "µm")   # v0.48
         self._hint(host, "角度：逆時針（和 KLayout 一樣）；0° = contact 往上伸。")
         r = tk.Frame(host, bg=T.CARD)
         r.pack(fill="x", pady=1)
@@ -4923,6 +4975,10 @@ class FlakePage:
             x = _num(v[k].get())
             if x is not None and (k not in ("w",) or x > 0):
                 a[k] = round(x, 3) if k != "angle" else round(x % 360, 3)
+        if "tip_r" in v:                                # v0.48：末端圓角（0 = 直角；最大 = 半寬 = 半圓頭）
+            x = _num(v["tip_r"].get())
+            if x is not None and x >= 0:
+                a["tip_r"] = round(min(x, max(E.widths(a)) / 2), 3)
         L = _num(v["L"].get())
         if L and L > 0 and abs(L - a["L"]) > 5e-4:
             a["L"] = round(L, 3)

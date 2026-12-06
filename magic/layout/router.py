@@ -4,6 +4,7 @@
 ‧ 轉彎：每次最多 22.5°，兩次轉彎之間至少直走一段（不會急轉；角度太大或兩條太近 lift-off 會黏在一起）
 ‧ 寬度：引線越往外越寬（漸寬），檢查間距時用的是那個位置實際的寬度
 ‧ 分配：contact 依角度順序對應到尖端（不會交叉）
+‧ marker（v0.48）：可以壓，但是最後手段（成本很高）；一個 marker 只能被一根壓到（marker 是金屬，兩根會 short）
 做法：在 µm 座標上做 A*（位置連續、16 個方向），障礙物先畫成 1 µm 的點陣再算距離場（scipy）。
 """
 from __future__ import annotations
@@ -29,6 +30,7 @@ DEFAULTS = {
     "escape": 4.0,         # 從 contact 外端先直直出去多長 µm
     "res": 1.0,            # 障礙物點陣的解析度 µm
     "max_nodes": 150000,
+    "marker_cost": 10.0,   # v0.48：壓到 marker 每一步多算幾步（最後手段：繞得過去就不壓）
 }
 
 
@@ -43,8 +45,11 @@ class Grid:
         self.flake = Image.new("L", (self.nx, self.ny), 0)
         self.metal = Image.new("L", (self.nx, self.ny), 0)
         self.soft = Image.new("L", (self.nx, self.ny), 0)
+        self.mark = Image.new("L", (self.nx, self.ny), 0)
         self.d_flake = self.d_metal = None
         self.soft_arr = None
+        self.mark_arr = None
+        self.d_mark = None
 
     def _px(self, pts):
         a = geom.arr(pts)
@@ -53,10 +58,10 @@ class Grid:
     def add(self, which, pts):
         if pts is None or len(pts) < 3:
             return
-        img = {"flake": self.flake, "metal": self.metal, "soft": self.soft}[which]
+        img = {"flake": self.flake, "metal": self.metal, "soft": self.soft, "mark": self.mark}[which]
         ImageDraw.Draw(img).polygon(self._px(pts), fill=255, outline=255)
 
-    def compute(self, which=("flake", "metal", "soft")):
+    def compute(self, which=("flake", "metal", "soft", "mark")):
         if "flake" in which:
             m = np.asarray(self.flake) > 0
             self.d_flake = ndimage.distance_transform_edt(~m) * self.res if m.any() else np.full(m.shape, 1e9)
@@ -65,6 +70,10 @@ class Grid:
             self.d_metal = ndimage.distance_transform_edt(~m) * self.res if m.any() else np.full(m.shape, 1e9)
         if "soft" in which:
             self.soft_arr = np.asarray(self.soft) > 0
+        if "mark" in which:
+            m = np.asarray(self.mark) > 0
+            self.mark_arr = m
+            self.d_mark = ndimage.distance_transform_edt(~m) * self.res if m.any() else None
 
     def idx(self, x, y):
         i = int(round((x - self.x0) / self.res))
@@ -109,6 +118,8 @@ def route_one(grid, start, start_dir, goal, goal_dir, w0, taper, p, gap_near=Non
     F = (grid.d_flake - fm).ravel().tolist()
     M = grid.d_metal.ravel().tolist()
     S = grid.soft_arr.ravel().tolist() if grid.soft_arr is not None else None
+    Mk = grid.d_mark.ravel().tolist() if getattr(grid, "d_mark", None) is not None else None    # 離 marker 多遠
+    mk_cost = float(p.get("marker_cost", 10.0)) * step
 
     def half_w(s):
         if s <= 0:
@@ -205,11 +216,14 @@ def route_one(grid, start, start_dir, goal, goal_dir, w0, taper, p, gap_near=Non
                 continue
             nks = 1 if dk != 0 else (ks + 1 if ks < k_str else k_str)
             cost = step + (turn_cost * abs(dk) if dk else 0.0)
-            if S is not None:
+            if S is not None or Mk is not None:
                 i = int((nx_ - x0) * inv + 0.5)
                 j = int((ny_ - y0) * inv + 0.5)
-                if 0 <= i < nx and 0 <= j < ny and S[j * nx + i]:
-                    cost += 3 * step
+                if 0 <= i < nx and 0 <= j < ny:
+                    if S is not None and S[j * nx + i]:
+                        cost += 3 * step
+                    if Mk is not None and Mk[j * nx + i] < half_w(s + step) + 0.5:     # 引線（含寬度）壓到 marker
+                        cost += mk_cost
             ng = g + cost
             nkey = (int(round(nx_ * istep)), int(round(ny_ * istep)), nh, nks)
             if ng + 1e-9 < best_g.get(nkey, 1e18):
@@ -290,11 +304,25 @@ def assign(starts, tips, center):
     return best[1]
 
 
+def _marker_hits(poly, markers, mboxes):
+    """這個多邊形壓到哪幾個 marker（編號）。"""
+    if poly is None or len(poly) < 3:
+        return set()
+    b = geom.bbox(poly)
+    out = set()
+    for k, (m, mb) in enumerate(zip(markers, mboxes)):
+        if b[0] > mb[2] or mb[0] > b[2] or b[1] > mb[3] or mb[1] > b[3]:
+            continue
+        if geom.poly_dist(poly, m) <= 1e-9:
+            out.add(k)
+    return out
+
+
 def suggest(contacts, tips, others, target=None, metal=(), soft=(), taper=None, landing=None, params=None,
-            progress=None, assignment=None, template_metal=()):
+            progress=None, assignment=None, template_metal=(), markers=()):
     """contacts：[{key, seg:(內端, 外端), w}]；tips：find_tips() 的結果；others：其他 flake 多邊形；
     target：被接的 flake；metal：已經有的金屬（已經畫好的引線）；template_metal：[(形狀編號, 多邊形)] 範本的外圍引線；
-    soft：盡量不要壓到的（marker）。
+    soft：盡量不要壓到的（盡量避開的 flake、髒東西）；markers：marker（壓到成本很高；被一根壓過的別根不能再壓）。
     回傳 {routes: {key: {tip, pts, poly, length, turns, clear}}, failed: [key], assignment, keepout: [多邊形]}"""
     p = dict(DEFAULTS, **(params or {}))
     land = dict(E.DEFAULT_LANDING, **(landing or {}))
@@ -323,6 +351,13 @@ def suggest(contacts, tips, others, target=None, metal=(), soft=(), taper=None, 
         grid.add("metal", m)
     for s in soft:
         grid.add("soft", s)
+    markers = [geom.arr(m) for m in (markers or ()) if m is not None and len(m) >= 3]
+    mboxes = [geom.bbox(m) for m in markers]
+    for m in markers:
+        grid.add("mark", m)
+    used_fixed = set()                                   # 已經有的金屬（畫好的引線、自己畫的形狀）壓到的 marker
+    for m_ in metal:
+        used_fixed |= _marker_hits(geom.arr(m_), markers, mboxes)
     # 每個 contact 本身也是金屬（給別條避開）
     cpolys = []
     for c in contacts:
@@ -350,6 +385,15 @@ def suggest(contacts, tips, others, target=None, metal=(), soft=(), taper=None, 
         g.flake = grid.flake.copy()
         g.metal = grid.metal.copy()
         g.soft = grid.soft
+        g.mark = grid.mark
+        used = set(used_fixed)                           # v0.48：別根已經壓到的 marker → 這一根不能再壓（當成金屬）
+        for j, cp in enumerate(cpolys):
+            if j != i:
+                used |= _marker_hits(cp, markers, mboxes)
+        for key, r in routes.items():
+            used |= _marker_hits(r["poly"], markers, mboxes)
+        for k_m in used:
+            g.add("metal", markers[k_m])
         for j, cp in enumerate(cpolys):
             if j != i:
                 g.add("metal", cp)
@@ -425,7 +469,8 @@ def suggest(contacts, tips, others, target=None, metal=(), soft=(), taper=None, 
         tip = tips[idx[i]]
         routes[c["key"]] = {"tip": tip["id"], "tip_index": idx[i], "pts": [q.tolist() for q in path],
                             "poly": poly, "length": geom.path_length(path),
-                            "turns": geom.turn_angles(path), "landing": U}
+                            "turns": geom.turn_angles(path), "landing": U,
+                            "markers": sorted(_marker_hits(poly, markers, mboxes))}
         done += 1
         if progress:
             progress(max(0, done), len(contacts))

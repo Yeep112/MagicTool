@@ -136,6 +136,11 @@ def run_drc(page, for_export=False, on_answer=None):
     w, s = drc_params(page)
     page.st["drc_w"], page.st["drc_s"] = w, s
     issues = DRC.check(page.d, page.tpl, w, s)
+    try:                                                   # v0.48：製程規則（曝光、外圍間距、marker、髒東西）
+        from . import flake_fab as FF
+        issues = sorted(issues + FF.check(page), key=lambda r: 0 if r["level"] == "error" else 1)
+    except Exception:                                      # noqa: BLE001 - 規則檢查壞掉不能擋匯出
+        pass
     page.drc_lab.configure(text=DRC.summary(issues), fg=T.SUCCESS if not issues else
                            (T.ERROR if any(r["level"] == "error" for r in issues) else T.WARNING))
     if not issues and for_export:

@@ -504,6 +504,12 @@ class RoutePreview(tk.Toplevel):
         n_ign = len(self.ctx.get("ignored") or [])
         if n_ign:
             msg.append(f"不用避開 {n_ign} 個（灰，路線不管）。")
+        n_d = len(self.ctx.get("dirt_must") or []) + len(self.ctx.get("dirt_soft") or [])
+        if n_d:
+            msg.append(f"髒東西 {n_d} 個（黃）。")
+        n_mk = sum(1 for r in res["routes"].values() if r.get("markers"))       # v0.48
+        if n_mk:
+            msg.append(f"{n_mk} 條不得不壓到 marker（最後手段；每個 marker 只有一根）。")
         self.msg.configure(text="　".join(msg))
 
     def draw(self):
@@ -535,6 +541,8 @@ class RoutePreview(tk.Toplevel):
             c = geom.centroid(poly)
             ax.text(c[0], c[1], f"橘{j + 1}" + ("（壓過）" if hit else ""), color="#7c2d12", fontsize=7,
                     ha="center", va="center", zorder=6)
+        for poly in (ctx.get("dirt_must") or []) + (ctx.get("dirt_soft") or []):     # v0.48：髒東西
+            ax.add_patch(Polygon(poly, closed=True, fc="#fde68a", ec="#a16207", lw=0.8, zorder=4))
         for poly in ctx.get("ignored") or []:
             ax.add_patch(Polygon(poly, closed=True, fc="#e5e7eb", ec="#9ca3af", ls=":", lw=0.8, alpha=0.6, zorder=2))
         for key, r in res["routes"].items():

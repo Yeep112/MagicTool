@@ -130,11 +130,52 @@ def segment(a, i):
     return base, base + d * L
 
 
+def tip_r(a):
+    """v0.48：contact 在樣品上那一端的圓角半徑 µm（0 = 直角）。曝光時直角容易 cracking、讓相鄰的 contact 連在一起。"""
+    try:
+        return max(0.0, float(a.get("tip_r") or 0.0))
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def round_start(pts, s0, d, r, k=6):
+    """多邊形的第一點和最後一點是起點那一端的兩個角（pts[0]、pts[-1]，都在 s0 旁邊）→ 把這兩個角改成半徑 r 的圓角。
+    d = 從起點往裡面的方向。r 會被限制在半寬以內（= 半寬時是半圓頭）。直接算出圓角，不用畫好再擦掉多的。"""
+    pts = [np.asarray(q, float) for q in pts]
+    if r <= 0 or len(pts) < 4:
+        return np.array(pts)
+    s0 = np.asarray(s0, float)
+    d = np.asarray(d, float)
+    d = d / (np.linalg.norm(d) or 1.0)
+    A, Bc = pts[0], pts[-1]
+    h = float(np.linalg.norm(A - s0))
+    if h <= 1e-9:
+        return np.array(pts)
+    u = (A - s0) / h                                       # 往 A 那一側
+    L = float(np.dot(pts[1] - s0, d)) if len(pts) > 1 else h
+    r = min(float(r), h, max(L, 0.0) / 2 if L > 0 else h)
+    if r <= 1e-9:
+        return np.array(pts)
+    cB = s0 + d * r - u * (h - r)
+    cA = s0 + d * r + u * (h - r)
+    arc = []
+    for t in np.linspace(0, math.pi / 2, k + 1):            # B 角：從 -u 轉到 -d
+        arc.append(cB + r * (math.cos(t) * -u + math.sin(t) * -d))
+    for t in np.linspace(0, math.pi / 2, k + 1):            # A 角：從 -d 轉到 +u
+        arc.append(cA + r * (math.cos(t) * -d + math.sin(t) * u))
+    out = arc + pts[1:-1]
+    return geom.dedupe(np.array(out), 1e-7)
+
+
 def contact_poly(a, i):
     p, d = axes_i(a, i)
     s, e = segment(a, i)
     h = widths(a)[i] / 2
-    return geom.snap(np.array([s - p * h, e - p * h, e + p * h, s + p * h]))
+    poly = np.array([s - p * h, e - p * h, e + p * h, s + p * h])
+    r = tip_r(a)
+    if r > 0:
+        poly = round_start(poly, s, e - s, r)
+    return geom.snap(poly)
 
 
 def contact_polys(a):
@@ -440,9 +481,9 @@ def _resample(pts, marks):
     return np.array(p), np.array(s_list)
 
 
-def electrode_poly(contact_seg, w0, route, taper=None, land=None, end_max=None):
+def electrode_poly(contact_seg, w0, route, taper=None, land=None, end_max=None, tip_r=0.0):
     """contact_seg = (內端, 外端)；route = 外端之後的中心線點（最後一點 = U 形底邊外側中點）；
-    land = landing() 的結果（沒有 → 引線直接結束）。回傳一個多邊形。"""
+    land = landing() 的結果（沒有 → 引線直接結束）；tip_r = 樣品上那一端的圓角（v0.48）。回傳一個多邊形。"""
     s0, e0 = np.asarray(contact_seg[0], float), np.asarray(contact_seg[1], float)
     route = [np.asarray(q, float) for q in (route or [])]
     if not route:
@@ -450,7 +491,10 @@ def electrode_poly(contact_seg, w0, route, taper=None, land=None, end_max=None):
         v = e0 - s0
         v = v / (np.linalg.norm(v) or 1)
         n = np.array([-v[1], v[0]])
-        return geom.snap(np.array([s0 - n * h, e0 - n * h, e0 + n * h, s0 + n * h]))
+        poly = np.array([s0 - n * h, e0 - n * h, e0 + n * h, s0 + n * h])
+        if tip_r and tip_r > 0:
+            poly = round_start(poly, s0, v, tip_r)
+        return geom.snap(poly)
     t = dict(DEFAULT_TAPER, **(taper or {}))
     pts, s = _resample([e0] + route, [t["d1"], t["d2"]])
     w = np.array([width_at(v, w0, t) for v in s])
@@ -459,7 +503,10 @@ def electrode_poly(contact_seg, w0, route, taper=None, land=None, end_max=None):
     w[0] = w0
     center, widths = _dedupe_line(np.vstack([s0, pts]), np.r_[w0, w])
     poly = geom.offset_polyline(center, widths)
+    rr = float(tip_r or 0.0)
     if land is None:
+        if rr > 0:
+            poly = round_start(poly, center[0], center[1] - center[0], rr)
         return geom.snap(poly)
     U, entry, ax = land
     n = len(center)
@@ -469,7 +516,10 @@ def electrode_poly(contact_seg, w0, route, taper=None, land=None, end_max=None):
     out = list(left[:-1]) + [left[-1]]
     out += [U[6], U[7], U[0], U[1], U[2], U[3], U[4], U[5]]
     out += [right[-1]] + list(right[:-1][::-1])
-    return geom.snap(geom.dedupe(np.array(out)))
+    out = geom.dedupe(np.array(out))
+    if rr > 0:
+        out = round_start(out, center[0], center[1] - center[0], rr)
+    return geom.snap(out)
 
 
 def _dedupe_line(pts, w, eps=1e-6):
@@ -484,3 +534,114 @@ def default_route(contact_end, direction, length=20.0):
     """還沒有繞線時：從 contact 外端直直往外拉一段。"""
     e = np.asarray(contact_end, float)
     return [e + np.asarray(direction, float) * length]
+
+
+# ---------------------------------------------------------------------------
+# v0.48 沿 flake 長邊排一排 contact（像 KLayout 裡畫一條、轉角度、Move 複製成一排，一次做好）
+# ---------------------------------------------------------------------------
+def long_axis(pts):
+    """flake 的長軸：最小外接矩形（凸包的每一條邊試一次）→ (中心, 長軸角度°, 長, 寬)。"""
+    a = geom.arr(pts)
+    if len(a) < 3:
+        return None
+    try:
+        from scipy.spatial import ConvexHull
+        h = a[ConvexHull(a).vertices]
+    except Exception:                                    # noqa: BLE001 - 退化的（一條線）：直接用全部的點
+        h = a
+    best = None
+    for k in range(len(h)):
+        e = h[(k + 1) % len(h)] - h[k]
+        L = float(np.hypot(*e))
+        if L < 1e-12:
+            continue
+        u = e / L
+        v = np.array([-u[1], u[0]])
+        pu, pv = h @ u, h @ v
+        area = (pu.max() - pu.min()) * (pv.max() - pv.min())
+        if best is None or area < best[0] - 1e-12:
+            best = (area, u, v, pu.min(), pu.max(), pv.min(), pv.max())
+    if best is None:
+        return None
+    _, u, v, u0, u1, v0, v1 = best
+    if (u1 - u0) < (v1 - v0):                            # u 一定是長的那一邊
+        u, v, u0, u1, v0, v1 = v, -u, v0, v1, -u1, -u0
+    c = u * (u0 + u1) / 2 + v * (v0 + v1) / 2
+    ang = math.degrees(math.atan2(u[1], u[0])) % 180.0
+    return c, ang, float(u1 - u0), float(v1 - v0)
+
+
+def comb(flake_pts, n=4, w=1.0, s=2.0, overhang=1.0, sides="one", layer=(11, 11, "LC"), tip_r=0.0, flip=False,
+         avoid=(), shift_max=None):
+    """沿 flake 長邊排 n 條 contact，每條都橫跨 flake（兩邊各超出 overhang），引線從一邊（sides="one"）
+    或兩邊交錯（"two"）出去。avoid：要避開的髒東西（µm 多邊形）→ 整排沿長邊小幅移動，壓到最少個。
+    → (陣列 list, 資訊 dict(angle, length, width, hits, shift, fit))"""
+    ax = long_axis(flake_pts)
+    if ax is None:
+        return [], {"fit": False}
+    c, ang, Lf, Wf = ax
+    fp = geom.arr(flake_pts)
+    t = math.radians(ang)
+    u = np.array([math.cos(t), math.sin(t)])
+    v = np.array([-math.sin(t), math.cos(t)])
+    if flip:
+        v = -v
+    pv = (fp - c) @ v
+    n = max(1, int(n))
+    pitch = float(w) + float(s)
+    span = (n - 1) * pitch + float(w)
+
+    def build(shift):
+        arrs = []
+        ts = [(k - (n - 1) / 2) * pitch + shift for k in range(n)]
+        groups = [list(range(n))] if sides != "two" else [list(range(0, n, 2)), list(range(1, n, 2))]
+        for gi, ks in enumerate(groups):
+            if not ks:
+                continue
+            tm = sum(ts[k] for k in ks) / len(ks)
+            side_v = v if gi == 0 else -v
+            base_off = (pv.min() if gi == 0 else -pv.max()) - float(overhang)   # 起點在對面那一邊外面
+            cen = c + u * tm + side_v * base_off
+            ang_a = math.degrees(math.atan2(side_v[1], side_v[0])) - 90.0        # 角度 0 = contact 往 +y 伸
+            sp = (2 * pitch - float(w)) if sides == "two" else float(s)
+            a = make_array(len(ks), w, sp, Wf + 2 * float(overhang), ang_a % 360.0, cen[0], cen[1], layer,
+                           overhang=overhang, group="沿長邊")
+            a["tip_r"] = float(tip_r)
+            trim_to_flake(a, fp)
+            arrs.append(a)
+        return arrs
+
+    def hits(arrs):
+        if not avoid:
+            return 0
+        k = 0
+        for a in arrs:
+            for i in range(a["n"]):
+                cp = contact_poly(a, i)
+                cb = geom.bbox(cp)
+                for q in avoid:
+                    qb = geom.bbox(q)
+                    if cb[0] > qb[2] or qb[0] > cb[2] or cb[1] > qb[3] or qb[1] > cb[3]:
+                        continue
+                    if geom.poly_dist(cp, q) <= 1e-9:
+                        k += 1
+                        break
+        return k
+    best = None
+    lim = pitch / 2 if shift_max is None else float(shift_max)
+    lim = max(0.0, min(lim, max(0.0, (Lf - span) / 2)))
+    steps = [0.0]
+    if avoid and lim > 0:
+        k = 1
+        while k * 0.25 <= lim + 1e-9:
+            steps += [k * 0.25, -k * 0.25]
+            k += 1
+    for sh in steps:
+        arrs = build(sh)
+        h = hits(arrs)
+        if best is None or h < best[0]:
+            best = (h, sh, arrs)
+        if h == 0:
+            break
+    h, sh, arrs = best
+    return arrs, {"angle": ang, "length": Lf, "width": Wf, "hits": h, "shift": sh, "fit": span <= Lf + 1e-9}

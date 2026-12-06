@@ -585,9 +585,15 @@ def _live_run(pg):
            pg.num(pg.drc_s_var.get(), 0.3) if hasattr(pg, "drc_s_var") else 0.3)
     lr = copy.deepcopy(rules(pg))
     rev = getattr(pg, "_rev", 0)
+    from . import flake_fab as FF                       # v0.48：製程規則一起即時檢查
+    fin, tips = FF.check_inputs(pg), list(pg.tips)
 
     def work():
         res = check_all(d, tpl, dfl, lr)
+        try:
+            res = sorted(res + FF.check_d(d, tips, fin), key=lambda r: 0 if r["level"] == "error" else 1)
+        except Exception:                               # noqa: BLE001
+            pass
         pg.app.post(("call", lambda: _live_done(pg, res, rev)))
     pg.app.submit(work)
 

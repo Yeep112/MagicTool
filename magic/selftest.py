@@ -7325,6 +7325,7 @@ def _gui_flake(app, root, pump):
     _gui_v0450(app, root, pump, pg)
     _gui_v0460(app, root, pump, pg)
     _gui_v0470(app, root, pump, pg)
+    _gui_v0480(app, root, pump, pg)
     # 每一步的面板、右邊的屬性欄都不能被切掉（小視窗）
     from .gui.app import min_window
     geo = root.geometry()
@@ -7753,6 +7754,146 @@ def _gui_v0470(app, root, pump, pg):
     assert not HK.page_map(app, "Flake")
     print(f"  ⏱ 縮放停下來整個重畫：{t_full:.0f} ms（縮放中不疊影）", flush=True)
     return "v0.47：縮放不疊影、自訂快捷鍵"
+
+
+def _gui_v0480(app, root, pump, pg):
+    """v0.48：選單列（每一項都找得到按鈕）、髒東西（自動找、點一下標、點掉、隱藏後還是避開）、沿長邊排 contact、
+    末端圓角、曝光與製程規則。做完把設計放回去。"""
+    import copy
+    import numpy as np
+    from .gui import flake_fab as FF
+    from .gui import flake_menu as FMN
+    from .gui import hotkeys as HK
+    from .layout import electrodes as E
+    from .layout import geom
+    saved = copy.deepcopy({k: pg.d.get(k) for k in ("flakes", "arrays", "leads", "free", "dirt", "dirt_level", "fab")})
+    n_undo = len(pg.undo_stack)
+    pg.cancel_mode()
+    # ---- 選單列：每一項都要對到一個按鈕；打開不出錯；按一項 = 按那個按鈕
+    missing = [lab for lab in FMN.all_labels() if HK.find_button(pg, lab) is None]
+    assert not missing, f"選單裡找不到按鈕：{missing}"
+    for name, (mb, m) in pg.menus.items():
+        FMN._fill(pg, m, next(it for n, _t, it in FMN.MENUS if n == name))
+        assert m.index("end") is not None, f"選單「{name}」是空的"
+    pg.show_step(0)
+    t0 = time.perf_counter()
+    FMN._fill(pg, pg.menus["樣品"][1], next(it for n, _t, it in FMN.MENUS if n == "樣品"))
+    t_menu = (time.perf_counter() - t0) * 1000
+    assert t_menu < 600, f"打開選單太慢：{t_menu:.0f} ms"
+    assert FMN.press(pg, "⬚ 框選找 flake") in (True, False)
+    assert pg.step == 2, "選單按到別的步驟的按鈕：要切到那一步"
+    pg.cancel_mode()
+    # ---- 目標 flake（沒有就加一片長條的）
+    tgt = pg.target_flake()
+    if tgt is None:
+        vb = pg.canvas.view_box()
+        cx, cy = (vb[0] + vb[2]) / 2, (vb[1] + vb[3]) / 2
+        tgt = pg.add_flake(geom.rect(cx, cy, 40, 4, 30), name="graphene", role="target")
+    fp = np.asarray(tgt["pts"], float)
+    c = geom.centroid(fp)
+    # ---- 髒東西：手動加、隱藏還是避開、點掉、點一下標
+    n0 = len(FF.dirt_items(pg))
+    pg.snapshot()
+    it = FF.add_dirt(pg, geom.rect(c[0] + 200, c[1] + 200, 2, 2))
+    pg.changed()
+    _upd(root)
+    pg.canvas.redraw()
+    assert pg.canvas.cv.find_withtag("dirt"), "髒東西要畫出來"
+    FF.set_show(pg, False)
+    pg.canvas.redraw()
+    assert not pg.canvas.cv.find_withtag("dirt"), "隱藏：不畫"
+    assert pg.vis_vars["dirt"].get() is False and pg.dirt_show_var.get() is False, "兩個勾選要同步"
+    ctx = pg.route_context()
+    assert any(np.allclose(q, it["pts"]) for q in ctx["dirt_soft"]), "藏起來還是要避開"
+    assert "markers" in ctx and ctx["markers"], "marker 要分開給建議路線"
+    FF.set_level(pg, "must")
+    assert any(np.allclose(q, it["pts"]) for q in pg.route_context()["dirt_must"])
+    FF.set_level(pg, "soft")
+    pg.start_mode("dirt_del")
+    assert pg.show["dirt"], "要點掉髒東西：自動顯示出來"
+    u, v = pg.canvas.w2s(c[0] + 200, c[1] + 200)
+    pg._click(_MouseEv(u, v), c[0] + 200, c[1] + 200)
+    assert len(FF.dirt_items(pg)) == n0, "點掉"
+    pg.start_mode("dirt_mark")
+    pg._click(_MouseEv(u, v), c[0] + 200, c[1] + 200)
+    assert len(FF.dirt_items(pg)) == n0 + 1, "點一下標"
+    pg.cancel_mode()
+    # 自動找（背景）：不出錯、回得來
+    got = {}
+    if any(p_.get("affine") for p_ in pg.d.get("photos", [])):
+        assert FF.find_dirt(pg, True, on_done=lambda added: got.setdefault("n", len(added)))
+        pump(lambda: "n" in got, 60)
+        assert "n" in got, "找髒東西（背景）沒有回來"
+    # ---- 沿長邊排 contact（末端圓角）、換邊、復原
+    pg.sel = ("flake", tgt["id"])
+    for k_, v_ in (("n", "4"), ("w", "1"), ("s", "2"), ("r", "0.3")):
+        pg.na_vars[k_].set(v_)
+    pg.comb_side_var.set(FF.SIDES["one"])
+    nl0 = pg.st.get("new_layer")
+    pg.set_new_layer(pg._electrode_layer())              # 先選好「新增到」：不跳出「放哪一層」
+    na0 = len(pg.d["arrays"])
+    arrs = FF.place_comb(pg)
+    _upd(root)
+    assert len(arrs) == 1 and len(pg.d["arrays"]) == na0 + 1
+    a0 = arrs[0]
+    assert a0["n"] == 4 and abs(a0["tip_r"] - 0.3) < 1e-9
+    _c, ang, _L, _W = E.long_axis(fp)
+    s0, e0 = E.segment(a0, 0)
+    dvec = (e0 - s0) / np.linalg.norm(e0 - s0)
+    assert abs(dvec @ np.array([np.cos(np.radians(ang)), np.sin(np.radians(ang))])) < 1e-6, "contact 要垂直長邊"
+    ang0 = a0["angle"]
+    nu = len(pg.undo_stack)
+    pg.multi = [a0["id"]]
+    pg.sel = ("array", a0["id"])
+    arrs2 = FF.flip_comb(pg)
+    assert arrs2 and abs(((arrs2[0]["angle"] - ang0) % 360) - 180) < 1e-6, "換邊 = 轉 180°"
+    assert len(pg.undo_stack) == nu + 1, "換邊只記一步復原"
+    assert len(pg.d["arrays"]) == na0 + 1
+    # 末端圓角：右邊欄位
+    pg.sel = ("array", arrs2[0]["id"])
+    pg.multi = []
+    pg.fill_props()
+    _upd(root)
+    pg._arr_vars["tip_r"].set("9")
+    pg._apply_array_fields()
+    assert abs(arrs2[0]["tip_r"] - arrs2[0]["w"] / 2) < 1e-9, "圓角最大 = 半寬"
+    # ---- 曝光與製程規則
+    FF.fill_fab(pg)
+    _upd(root)
+    key = f"{int(arrs2[0]['layer'][0])}/{int(arrs2[0]['layer'][1])}"
+    assert key in pg.exp_vars, "用到的層要列出來設定第幾次曝光"
+    cp = E.contact_poly(arrs2[0], 0)
+    other_ly = [12, 12, "LC"] if list(arrs2[0]["layer"][:2]) != [12, 12] else [10, 10, "lc"]
+    pg.d["free"].append({"id": "selftest_x", "layer": other_ly, "pts": geom.rect(*geom.centroid(cp), 0.5, 0.5).tolist(),
+                         "kind": "rect"})
+    pg.changed()
+    FF.fill_fab(pg)
+    issues = FF.check(pg)
+    assert any(i["kind"] == "不同次曝光碰在一起" for i in issues), "不同次曝光碰在一起要抓到"
+    FF.set_exposure(pg, f"{other_ly[0]}/{other_ly[1]}", pg.d["fab"]["exposures"][key])
+    assert not any(i["kind"] == "不同次曝光碰在一起" for i in FF.check(pg)), "設成同一次曝光就不算"
+    res = FF.show_check(pg)
+    assert isinstance(res, list) and pg.fab_lab.cget("text").startswith("製程規則")
+    # ---- 排版：第 3、4 步的面板（髒東西、沿長邊、曝光）不能被切掉
+    for i in (2, 3):
+        pg.show_step(i)
+        _upd(root)
+        _LAYOUT_EXTRA.extend(_layout_audit(pg.frame, f"Flake 第 {i + 1} 步（v0.48）"))
+    _LAYOUT_EXTRA.extend(_layout_audit(pg.menu_row, "Flake 選單列"))
+    # ---- 放回去
+    for k_, v_ in saved.items():
+        if v_ is None:
+            pg.d.pop(k_, None)
+        else:
+            pg.d[k_] = v_
+    del pg.undo_stack[n_undo:]
+    pg.redo_stack.clear()
+    pg.sel, pg.multi = None, []
+    FF.set_show(pg, True)
+    pg.set_new_layer(nl0)
+    pg.refresh_all(keep_view=True)
+    _upd(root)
+    return "v0.48：選單列、髒東西、沿長邊排、圓角、製程規則"
 
 
 def _gui_flake_menu_sweep(app, root, pump, pg):
