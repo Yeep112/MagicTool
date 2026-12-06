@@ -543,14 +543,14 @@ def _flake_tours():
             _step("自己標 / 拿掉", "「✧ 點一下標」點髒點；「✕ 點掉」拿掉找錯的", ["✧ 點一下標", "✕ 點掉"], before=_flake_step(2)),
             _step("隱藏", "勾掉「顯示髒東西」只是不畫，繞線、contact 還是會避開", ["顯示髒東西"], before=_flake_step(2))],
         "沿長邊排 contact、末端圓角": [
-            _step("數量、寬、間距、圓角", "「新的 contact 陣列」那一排先填好（末端圓角預設 0.3 µm）", ["@na_vars.r"],
+            _step("數量、寬、間距、圓角", "「新的 contact 陣列」那一排先填好（末端圓角預設 0.3 µm）", ["＋ contact 陣列"],
                   before=_flake_step(3)),
             _step("⟂ 沿長邊排", "選一片 flake（沒選 = 目標 flake）再按：自動角度、橫跨 flake、避開髒東西", ["⟂ 沿長邊排"],
                   done=_click(k, "⟂ 沿長邊排"), before=_flake_step(3)),
             _step("⇅ 換邊", "換到 flake 的另一邊出線", ["⇅ 換邊"], before=_flake_step(3))],
         "曝光與製程規則": [
             _step("第幾次曝光", "每一層設定第幾次曝光（鍍哪一種金屬）：不同次碰在一起 = short", ["@fab_box"], before=_flake_step(3)),
-            _step("外圍間距", "樣品周圍以外 ≥ 外圍最小間距（預設 2 µm）；樣品正上方照你自己判斷", ["@fab_vars.outer_space"],
+            _step("外圍間距", "樣品周圍以外 ≥ 外圍最小間距（預設 2 µm）；樣品正上方照你自己判斷", ["@fab_box", "⌕ 檢查製程規則"],
                   before=_flake_step(3)),
             _step("⌕ 檢查製程規則", "列出問題，畫布上 ✕；建議路線也照這些規則（marker 最後手段、一個最多一根）",
                   ["⌕ 檢查製程規則"], done=_click(k, "⌕ 檢查製程規則"), before=_flake_step(3))],
