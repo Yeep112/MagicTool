@@ -7121,6 +7121,10 @@ def _gui_flake(app, root, pump):
     # v0.46：從空白的新設計開始（前面的測試、範例資料留下的設計不影響這裡；例如範本圖層有 0/0 時以前
     # 「自動找外面的 flake」會被整片晶片外框擋掉、找到 0 個）。設定在暫存資料夾，只用合成資料。
     pg.new_design(ask=False)
+    # v0.48：新的 contact 預設有末端圓角；以前的測試比的是直角的 contact → 這裡先關掉（v0.48 的測試自己打開）
+    pg.st.setdefault("new_array", {})["r"] = 0.0
+    if getattr(pg, "na_vars", None) and "r" in pg.na_vars:
+        pg.na_vars["r"].set("0")
     _upd(root)
     # 描多邊形 / 自己畫電極：mode_arg 是字（v0.33 一按就出錯：TypeError）
     for kind, word in (("flake", "描多邊形"), ("free", "描多邊形")):

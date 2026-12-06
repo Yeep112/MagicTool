@@ -239,6 +239,8 @@ def explode(a):
                        group=a.get("group") or a["id"])
         if i < len(names) and names[i]:
             b["names"] = [names[i]]
+        if a.get("tip_r"):
+            b["tip_r"] = float(a["tip_r"])                # v0.48：末端圓角跟著
         out.append((i, b))
     return out
 
