@@ -1082,13 +1082,15 @@ class FlakePage:
 
     def show_step(self, i):
         i = max(0, min(len(STEPS) - 1, int(i)))
+        same = getattr(self, "step", None) == i and self.panels[i].winfo_manager() == "pack"
         self.step = i
         self.st["step"] = i
-        for k, f in enumerate(self.panels):
-            if k == i:
-                f.pack(fill="both", expand=True)
-            else:
-                f.pack_forget()
+        if not same:                                       # v0.46：已經在這一步：面板不用重新排
+            for k, f in enumerate(self.panels):
+                if k == i:
+                    f.pack(fill="both", expand=True)
+                elif f.winfo_manager():
+                    f.pack_forget()
         self.panel_host.to_top()
         self._paint_steps()
         if STEPS[i][0] == "align":
@@ -1102,7 +1104,7 @@ class FlakePage:
             self._sync_photos()                            # 照片疊放順序跟步驟有關（對位時目前這張在上）
         if getattr(self, "demos", None):
             self.demos[i].maybe_autoplay()
-        self.canvas.redraw_soon()
+        self.canvas.redraw_soon(content=False)             # v0.46：設計沒改（只有步驟相關的把手 / 照片順序）：形狀用算好的
 
     def _paint_steps(self):
         a = self.a
@@ -3594,14 +3596,19 @@ class FlakePage:
 
     # ---- v0.43
     def _props_user(self, host, gid):
-        """v0.43：自訂屬性（例如 用途=Hall 電壓、通道=3）：一行一個「名稱=值」，存在設計檔裡。"""
-        g = next((x for x in self.d["free"] if x["id"] == gid), None)
+        """v0.43：自訂屬性（例如 用途=Hall 電壓、通道=3）：一行一個「名稱=值」，存在設計檔裡。
+        gid 可以是函式（v0.46：右欄換選同樣子的形狀時，存到現在選的那個）。"""
+        cur = gid if callable(gid) else (lambda: gid)
+        g = next((x for x in self.d["free"] if x["id"] == cur()), None)
         if g is None:
             return
         txt = "；".join(f"{k}={v}" for k, v in (g.get("props") or {}).items())
         fm = self._form(host)
 
         def save():
+            g = next((x for x in self.d["free"] if x["id"] == cur()), None)
+            if g is None:
+                return
             raw = pv.get().strip()
             props = {}
             for part in re.split(r"[;；\n]", raw):
@@ -4466,8 +4473,34 @@ class FlakePage:
             self.zoom_all()
 
     # ================================================================== 右邊：屬性
+    def _props_sig(self):
+        """v0.46：右欄的「樣子」：一樣（例如兩個都是 4 點的矩形）就只換數字，不整個重建。None = 一定重建。"""
+        if not self.sel:
+            return None if self.gs.items else ("none",)
+        k, oid = self.sel
+        if k != "free":
+            return None
+        g = next((x for x in self.d["free"] if x["id"] == oid), None)
+        if g is None or g.get("path") or g.get("param") or g.get("cell_src"):
+            return None
+        rect = g.get("kind") == "rect" or (g.get("kind") is None and FS.is_rect(g["pts"]))
+        return ("free", bool(rect), len(g["pts"]), bool(g.get("grp")), hash(repr(self.layers.entries)),
+                id(self.layers), T.DARK)
+
     def fill_props(self):
         host = self.prop_host.body
+        sig = self._props_sig()
+        fn = getattr(self, "_retarget_fn", None)
+        if sig is not None and fn is not None and sig == getattr(self, "_props_sig_shown", None):
+            try:
+                ok = fn(self.sel)
+            except tk.TclError:
+                ok = False
+            if ok:                                         # v0.46：同樣子：只換數字（選一個形狀快很多）
+                if hasattr(self, "layer_tree"):
+                    self._fill_layer_tree()
+                return
+        self._retarget_fn, self._props_sig_shown = None, None
         for w in host.winfo_children():
             w.destroy()
         self._arr_vars = None
@@ -4512,8 +4545,21 @@ class FlakePage:
                  f"照片：{len(d['photos'])} 張（已對位 {sum(1 for p in d['photos'] if p.get('affine'))}）",
                  f"flake：目標 {n_t}、上下層 {sum(1 for f in d['flakes'] if f.get('role') == 'stack')}、外面的 {n_o}",
                  f"contact：{n_c} 條（{len(d['arrays'])} 組），已有路線 {len(d['leads'])} 條"]
-        tk.Label(host, text="\n".join(lines), bg=T.CARD, fg=T.TEXT, font=T.font(9), anchor="w", justify="left").pack(fill="x")
+        lab = tk.Label(host, text="\n".join(lines), bg=T.CARD, fg=T.TEXT, font=T.font(9), anchor="w", justify="left")
+        lab.pack(fill="x")
         self._hint(host, "在畫布上點一個物件（flake、contact、引線）就可以在這裡改它。")
+
+        def retarget(_sel):                                # v0.46：沒選東西的摘要：只換數字
+            d2 = self.d
+            n_t2 = sum(1 for f in d2["flakes"] if f.get("role") == "target")
+            n_o2 = sum(1 for f in d2["flakes"] if f.get("role") == "other")
+            lab.configure(text="\n".join([
+                f"範本：{os.path.basename(d2['template']['path']) if d2['template'].get('path') else '—'}",
+                f"照片：{len(d2['photos'])} 張（已對位 {sum(1 for p in d2['photos'] if p.get('affine'))}）",
+                f"flake：目標 {n_t2}、上下層 {sum(1 for f in d2['flakes'] if f.get('role') == 'stack')}、外面的 {n_o2}",
+                f"contact：{sum(a['n'] for a in d2['arrays'])} 條（{len(d2['arrays'])} 組），已有路線 {len(d2['leads'])} 條"]))
+            return lab.winfo_exists()
+        self._retarget_fn, self._props_sig_shown = retarget, ("none",)
 
     def _props_param(self, outer, gid, pm):
         """參數卡片：每個欄位改完按 Enter（或離開欄位）就重新產生；「存成樣板」之後在「打座標加形狀」選得到。
@@ -5164,6 +5210,7 @@ class FlakePage:
         g = next((g for g in self.d["free"] if g["id"] == gid), None)
         if g is None:
             return
+        ctx = {"gid": gid}                                 # v0.46：換選同樣子的形狀時只改這裡（欄位不重建）
         rect = g.get("kind") == "rect" or (g.get("kind") is None and FS.is_rect(g["pts"]))
         is_path = bool(g.get("path"))
         from .widgets import prop_card                     # v0.40：分成三張小卡片：這個形狀 / 座標 / 編輯
@@ -5184,16 +5231,21 @@ class FlakePage:
 
         def set_layer(e=None):
             i = cb.current()
-            if i < 0:
+            o = next((x for x in self.d["free"] if x["id"] == ctx["gid"]), None)
+            if i < 0 or o is None:
                 return
             self.snapshot()
-            g["layer"] = list(ch[i][1])
+            o["layer"] = list(ch[i][1])
             self.changed()
         cb.bind("<<ComboboxSelected>>", set_layer)
-        b = geom.bbox(g["pts"])
-        fit_label(tk.Label(host, text=f"{len(g['pts'])} 點　範圍 {b[2] - b[0]:,.3f} × {b[3] - b[1]:,.3f} µm　"
-                                      f"面積 {abs(geom.area(g['pts'])):,.3f} µm²", bg=T.CARD, fg=T.MUTED,
-                           font=T.mono(8), anchor="w", justify="left"), 8).pack(fill="x", pady=(2, 0))
+
+        def info_text(o):
+            b_ = geom.bbox(o["pts"])
+            return (f"{len(o['pts'])} 點　範圍 {b_[2] - b_[0]:,.3f} × {b_[3] - b_[1]:,.3f} µm　"
+                    f"面積 {abs(geom.area(o['pts'])):,.3f} µm²")
+        info_lab = fit_label(tk.Label(host, text=info_text(g), bg=T.CARD, fg=T.MUTED, font=T.mono(8), anchor="w",
+                                      justify="left"), 8)
+        info_lab.pack(fill="x", pady=(2, 0))
         self._param_vars = None
         pm = FS.param_sync(g, self.var_values()) if not is_path else None
         if pm is not None:                                 # v0.41：用參數做的形狀：改半徑 / 寬高就重新產生
@@ -5202,11 +5254,11 @@ class FlakePage:
         host = prop_card(outer, "座標", pad=6)
 
         def cur_pts():
-            o = next((x for x in self.d["free"] if x["id"] == gid), None)
+            o = next((x for x in self.d["free"] if x["id"] == ctx["gid"]), None)
             return None if o is None else o["pts"]
 
         def set_pts(new, keep_rect=False):
-            o = next((x for x in self.d["free"] if x["id"] == gid), None)
+            o = next((x for x in self.d["free"] if x["id"] == ctx["gid"]), None)
             if o is None:
                 return
             self.snapshot()
@@ -5305,10 +5357,13 @@ class FlakePage:
         else:
             if rect and len(g["pts"]) == 4:
                 self._rect_ed = FS.rect_editor(self, host, cur_pts, lambda new: set_pts(new, True))
-            self._vx_ed = FS.vertex_editor(self, host, cur_pts, set_pts, kind="free", oid=gid)
+            else:
+                self._rect_ed = None
+            self._vx_ed = FS.vertex_editor(self, host, cur_pts, set_pts, kind="free", oid=lambda: ctx["gid"])
         host = prop_card(outer, "編輯", pad=6)
-        self._flags_row(host, [gid])
-        self._props_user(host, gid)
+        ids_ref = [gid]
+        self._flags_row(host, ids_ref)
+        self._props_user(host, lambda: ctx["gid"])
         rb = WrapRow(host, bg=T.CARD, padx=4)
         rb.pack(fill="x")
         rb.add(ttk.Button(rb, text="刪除", style=f"{KEY}.Danger.TButton", command=self.delete_selected))
@@ -5321,6 +5376,36 @@ class FlakePage:
             rb.add(ttk.Button(rb, text="▣ 存成區塊", style=f"{KEY}.Small.TButton", command=lambda: FX.make_cell(self)))
         self._hint(outer, "每個點的 x, y 都可以打數字（Enter 套用）；在畫布上也可以拖白色方塊。"
                           "Shift 加選同一層的其他形狀 → 合併 / 相減 / 取交集。")
+        if is_path or pm is not None or g.get("cell_src"):
+            return
+
+        def retarget(sel):
+            """v0.46：換選另一個同樣子的形狀：欄位留著，只換數字（以前整欄重建，Windows 要 100 ms）。"""
+            g2 = next((x for x in self.d["free"] if x["id"] == sel[1]), None)
+            if g2 is None or not info_lab.winfo_exists():
+                return False
+            ctx["gid"] = ids_ref[0] = sel[1]
+            lab2 = next((lab for lab, ly in ch if ly[:2] == [int(g2["layer"][0]), int(g2["layer"][1])]),
+                        f"{g2['layer'][0]}/{g2['layer'][1]}")
+            lv.set(lab2)
+            info_lab.configure(text=info_text(g2))
+            red = getattr(self, "_rect_ed", None)
+            if red is not None and len(g2["pts"]) == 4:
+                cx, cy, w, h, ang = FS.rect_params(g2["pts"])
+                for k_, val in (("cx", cx), ("cy", cy), ("w", w), ("h", h), ("ang", ang)):
+                    red["vars"][k_].set(f"{val:.3f}" if k_ != "ang" else (f"{val:.3f}".rstrip("0").rstrip(".") or "0"))
+            vx = getattr(self, "_vx_ed", None)
+            if vx is not None:
+                for (vxv, vyv), p_ in zip(vx["rows"], g2["pts"]):
+                    vxv.set(f"{float(p_[0]):.3f}")
+                    vyv.set(f"{float(p_[1]):.3f}")
+            pv = getattr(self, "_props_user_var", None)
+            if pv is not None:
+                pv.set("；".join(f"{k_}={v_}" for k_, v_ in (g2.get("props") or {}).items()))
+            self._vx_hl = None
+            return True
+        self._retarget_fn = retarget
+        self._props_sig_shown = self._props_sig()
 
     # ================================================================== 全部更新
     def _map_provider(self):

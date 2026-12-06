@@ -7183,8 +7183,9 @@ def _gui_flake(app, root, pump):
     pg.redo()
     assert any(x["role"] == "other" for x in pg.d["flakes"]) and len(pg.undo_stack) == n_undo
     # v0.46：範本圖層連 0/0（晶片外框、視野框）一起選：大外框只擋線，外面的 flake 還是要找得到
-    pg.undo()
-    lay0 = pg.d["template"].get("layers")
+    import copy as _copy
+    pg.undo()                                              # 先拿掉剛剛找到的
+    lay0 = _copy.deepcopy(pg.d["template"].get("layers"))
     pg.d["template"]["layers"] = [[0, 0], [1, 1]]
     pg._tpl_cache = None
     try:
@@ -7192,13 +7193,12 @@ def _gui_flake(app, root, pump):
         assert len(o2) == 1, f"範本圖層有 0/0 時外面的 flake 找到 {len(o2)} 個：{getattr(pg, '_auto_dbg', None)}"
         assert pg._auto_dbg["範本外框（只擋線）"] >= 1, pg._auto_dbg
         pg.undo()
-    finally:
+    finally:                                               # 範本圖層放回去（復原紀錄裡記的是 0/0 那時的：不要再重做）
         pg.d["template"]["layers"] = lay0
         pg._tpl_cache = None
-    pg.redo() if not any(x["role"] == "other" for x in pg.d["flakes"]) and pg.redo_stack else None
-    if not any(x["role"] == "other" for x in pg.d["flakes"]):
-        pg.auto_others()
-    assert any(x["role"] == "other" for x in pg.d["flakes"])
+        pg.redo_stack.clear()
+    o3 = pg.auto_others()
+    assert len(o3) == 1 and any(x["role"] == "other" for x in pg.d["flakes"]), getattr(pg, "_auto_dbg", None)
     ld = FD.LayerDialog(pg)
     _audit_window(ld, "Flake：圖層表", root)
     ld.destroy()
@@ -7315,6 +7315,7 @@ def _gui_flake(app, root, pump):
     _gui_v0430(app, root, pump, pg, tmp)
     _gui_v0440(app, root, pump, pg)
     _gui_v0450(app, root, pump, pg)
+    _gui_v0460(app, root, pump, pg)
     # 每一步的面板、右邊的屬性欄都不能被切掉（小視窗）
     from .gui.app import min_window
     geo = root.geometry()
@@ -7553,6 +7554,80 @@ def _gui_v0450(app, root, pump, pg):
     cv.redraw()
     print(f"  ⏱ 大範本 600 個形狀：合成 {t_first:.0f} ms、再畫一次 {t_again:.1f} ms", flush=True)
     return "v0.45：工具列固定高度、圖層表不重填、大範本合成"
+
+
+def _gui_v0460(app, root, pump, pg):
+    """v0.46：換選同樣子的形狀時右欄只換數字（欄位留著）；改數字改到現在選的那個；樣子不同就重建。
+    切到同一步不重排；點一下（沒拖）不記復原。"""
+    import numpy as np
+    from .layout import geom
+    pg.cancel_mode()
+    pg.show_step(3)
+    pg.sel, pg.gs.items = None, []
+    pg.fill_props()
+    _upd(root)
+    vb = pg.canvas.view_box()
+    cx, cy = (vb[0] + vb[2]) / 2, (vb[1] + vb[3]) / 2
+    w = (vb[2] - vb[0]) * 0.02
+    LC = [11, 11, "LC"]
+    n_undo0 = len(pg.undo_stack)
+    a = pg.add_shape(geom.rect(cx - 3 * w, cy, w, w), kind="rect", layer=LC, ask=False)
+    b = pg.add_shape(geom.rect(cx + 3 * w, cy + w, 2 * w, w), kind="rect", layer=LC, ask=False)
+    poly = pg.add_shape([(cx, cy - 4 * w), (cx + w, cy - 4 * w), (cx + w, cy - 3 * w), (cx + 0.3 * w, cy - 3.2 * w),
+                         (cx, cy - 3 * w)], kind="poly", layer=LC, ask=False)
+    pg.sel = ("free", a["id"])
+    pg.fill_props()
+    _upd(root)
+    v_cx = pg._rect_ed["vars"]["cx"]
+    kids0 = len(pg.prop_host.body.winfo_children())
+    t0 = time.perf_counter()
+    pg.sel = ("free", b["id"])
+    pg.fill_props()
+    _upd(root)
+    t_re = (time.perf_counter() - t0) * 1000
+    assert pg._rect_ed["vars"]["cx"] is v_cx, "同樣是矩形：欄位要留著（只換數字）"
+    cb_ = geom.centroid(np.asarray(b["pts"], float))
+    assert abs(float(v_cx.get()) - cb_[0]) < 1e-3, (v_cx.get(), cb_)
+    assert abs(float(pg._rect_ed["vars"]["w"].get()) - 2 * w) < 1e-3
+    assert len(pg.prop_host.body.winfo_children()) == kids0
+    ca0 = geom.centroid(np.asarray(a["pts"], float))
+    pg._rect_ed["vars"]["cx"].set(f"{cb_[0] + w:.3f}")
+    pg._rect_ed["apply"]()
+    _upd(root)
+    bb = next(g for g in pg.d["free"] if g["id"] == b["id"])
+    aa = next(g for g in pg.d["free"] if g["id"] == a["id"])
+    assert abs(geom.centroid(np.asarray(bb["pts"], float))[0] - (cb_[0] + w)) < 1e-3, "改到選的那個"
+    assert np.allclose(geom.centroid(np.asarray(aa["pts"], float)), ca0), "沒選的不能動"
+    vx = pg._vx_ed
+    assert abs(float(vx["rows"][0][0].get()) - float(bb["pts"][0][0])) < 1e-3
+    pg.sel = ("free", poly["id"])
+    pg.fill_props()
+    _upd(root)
+    assert getattr(pg, "_rect_ed", None) is None or pg._rect_ed["vars"]["cx"] is not v_cx
+    assert len(pg._vx_ed["rows"]) == 5
+    _LAYOUT_EXTRA.extend(_layout_audit(pg.prop_host, "Flake 屬性欄（換選同樣子的形狀）"))
+    pg.sel = None
+    pg.fill_props()
+    lab0 = pg.prop_host.body.winfo_children()
+    pg.fill_props()
+    assert pg.prop_host.body.winfo_children() == lab0, "沒選東西的摘要只換數字"
+    n0 = len(pg.undo_stack)
+    c_ = geom.centroid(np.asarray(aa["pts"], float))
+    u, v = pg.canvas.w2s(*c_)
+    if pg._hit_object(*c_) == ("free", a["id"]):
+        pg._click(_MouseEv(u, v), *c_)
+        pg._release(_MouseEv(u, v), *c_)
+        assert len(pg.undo_stack) == n0, "點一下不用記復原"
+    pg.show_step(3)
+    pg.show_step(3)
+    assert pg.panels[3].winfo_manager() == "pack"
+    while len(pg.undo_stack) > n_undo0:
+        pg.undo()
+    pg.sel, pg.gs.items = None, []
+    pg.fill_props()
+    _upd(root)
+    print(f"  ⏱ 換選同樣子的矩形：右欄 {t_re:.0f} ms（只換數字）", flush=True)
+    return "v0.46：右欄只換數字、切步驟不重排"
 
 
 def _gui_flake_menu_sweep(app, root, pump, pg):

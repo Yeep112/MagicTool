@@ -269,9 +269,12 @@ def vertex_editor(page, host, get_pts, on_apply, title="每個點的座標（µm
     rows = []
     state = {"cur": 0}
 
+    def _oid():                                       # v0.46：oid 可以是函式（右欄換選同樣子的形狀）
+        return oid() if callable(oid) else oid
+
     def focus(i):
         state["cur"] = i
-        page._vx_hl = (kind, oid, i)
+        page._vx_hl = (kind, _oid(), i)
         page.canvas.redraw_soon(20)
 
     def read():
@@ -322,7 +325,7 @@ def vertex_editor(page, host, get_pts, on_apply, title="每個點的座標（µm
         else:
             a, b = np.asarray(cur[i]), np.asarray(cur[(i + 1) % len(cur)])
             cur.insert(i + 1, tuple((a + b) / 2))
-        page._vx_hl = (kind, oid, i + 1)
+        page._vx_hl = (kind, _oid(), i + 1)
         on_apply(cur)
 
     def remove():
