@@ -489,17 +489,19 @@ class HotkeysDialog(tk.Toplevel):
         row.pack(fill="x", pady=(6, 4))
         tk.Label(row, text="頁面", bg=T.CARD, fg=T.TEXT, font=T.font(10)).pack(side="left")
         self.page_var = tk.StringVar(value=names.get(cur, cur or ""))
-        self.page_cb = ttk.Combobox(row, textvariable=self.page_var, state="readonly", width=14,
+        self.page_cb = ttk.Combobox(row, textvariable=self.page_var, state="readonly", width=11,
                                     values=[names.get(k, k) for k in self.keys])
         self.page_cb.pack(side="left", padx=(6, 12))
         self.page_cb.bind("<<ComboboxSelected>>", lambda e: self.pick_page())
         tk.Label(row, text="找", bg=T.CARD, fg=T.TEXT, font=T.font(10)).pack(side="left")
         self.q = tk.StringVar()
-        ent = ttk.Entry(row, textvariable=self.q, width=16)
+        ent = ttk.Entry(row, textvariable=self.q, width=8)
         ent.pack(side="left", padx=(6, 8), fill="x", expand=True)
         self.q.trace_add("write", lambda *a: self.fill())
         self.only = tk.BooleanVar(value=False)
-        ttk.Checkbutton(row, text="只看有設的", variable=self.only, command=self.fill).pack(side="left")
+        row2 = tk.Frame(top, bg=T.CARD)                    # 自己一行：視窗窄（最小、Windows 字比較寬）時才不會被擠掉
+        row2.pack(fill="x", pady=(0, 4))
+        ttk.Checkbutton(row2, text="只看有設的", variable=self.only, command=self.fill).pack(side="left")
         body = tk.Frame(self, bg=T.CARD)
         body.pack(fill="both", expand=True)
         self.tree = ttk.Treeview(body, columns=("key", "tip"), show="tree headings", selectmode="browse")
