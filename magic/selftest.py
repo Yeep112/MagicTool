@@ -11785,10 +11785,26 @@ def _quick_gui(funcs, qrep):
 def quick_rerun(rec, log, tmp):
     """先重跑上次沒過的項目。回傳 (結果, 還是沒過的 fail_info)：
     結果 True = 上次沒過的都過了（接著跑完整的）；False = 還是沒過（這次先停）；None = 沒辦法單獨重跑（直接跑完整的）。"""
+    # v0.46：先重跑的用自己的設定資料夾（以前和後面的完整測試共用：重跑時留下的設計、暫存、「之後新增都用這一層」
+    # 會帶到完整測試，開出「復原沒存檔的工作」、外面的 flake 找到 0 個、不問放哪一層…）
+    old = os.environ.get("MAGIC_DATA")
+    qdir = os.path.join(tmp, "quick_appdata")
+    os.environ["MAGIC_DATA"] = qdir
+    try:
+        return _quick_rerun(rec, log, tmp, qdir)
+    finally:
+        if old is None:
+            os.environ.pop("MAGIC_DATA", None)
+        else:
+            os.environ["MAGIC_DATA"] = old
+
+
+def _quick_rerun(rec, log, tmp, qdir):
     from .testdata import write_all
     failed = rec.get("failed") or []
     names = [f.get("check", "") for f in failed]
     log(f"\n--- 先重跑上次沒過的（{rec.get('time', '')}，v{rec.get('version', '?')}）：{'、'.join(names)} ---")
+    log(f"  （先重跑用自己的設定資料夾：{os.path.basename(qdir)}）")
     paths = {}
     try:
         paths.update(write_all(os.path.join(tmp, "quick_data")))
@@ -11925,15 +11941,10 @@ def _check_quick(tmp, log):
         {"check": "介面流暢度", "gui": []}]}
     lines = []
     old = os.environ.get("MAGIC_DATA")
-    os.environ["MAGIC_DATA"] = os.path.join(tmp, "quick_appdata")
-    try:
-        res, still = quick_rerun(rec, lines.append, tmp)
-    finally:
-        if old is None:
-            os.environ.pop("MAGIC_DATA", None)
-        else:
-            os.environ["MAGIC_DATA"] = old
+    res, still = quick_rerun(rec, lines.append, tmp)          # v0.46：quick_rerun 自己換設定資料夾、做完換回來
+    assert os.environ.get("MAGIC_DATA") == old, "先重跑完設定資料夾要換回來（後面的完整測試才不會被影響）"
     text = "\n".join(lines)
+    assert "quick_appdata" in text, text
     if res is not True:
         raise AssertionError("先重跑上次沒過的沒有過：\n      " + text.replace("\n", "\n      "))
     assert "_gui_wheel" in text and "設定與工具" in text and "流暢度 要跑完整的測試" in text, text
