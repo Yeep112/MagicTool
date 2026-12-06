@@ -505,11 +505,21 @@ def pair_flakes(pg):
     """要一起接 contact 的兩片：所有「目標」flake（graphene、TaS2 都標成目標）；只有一片目標 → 加上選著的那片。"""
     tg = [f for f in pg.d.get("flakes", []) if f.get("role") == "target"]
     sel = getattr(pg, "sel", None)
-    if len(tg) < 2 and sel and sel[0] == "flake":
+    first = None
+    if sel and sel[0] == "flake":                      # 選著的那片優先
         f = pg.flake(sel[1])
-        if f is not None and f not in tg and f.get("role") != "other":
-            tg.append(f)
-    return tg[:2]
+        if f is not None and f.get("role") != "other":
+            first = f
+    if first is None and tg:
+        first = tg[0]
+    if first is None:
+        return []
+    nm = str(first.get("name", "")).lower()
+    # 第二片：不同材料的目標 flake（同材料的多片，用後面那片）
+    second = next((f for f in tg if f["id"] != first["id"] and str(f.get("name", "")).lower() != nm), None)
+    if second is None:
+        second = next((f for f in reversed(tg) if f["id"] != first["id"]), None)
+    return [first] + ([second] if second is not None else [])
 
 
 def exposure_layers(pg):

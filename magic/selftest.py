@@ -7936,6 +7936,8 @@ def _gui_v0490(app, root, pump, pg, tmp):
     for k_, v_ in (("n", "3"), ("w", f"{W * 0.002:.3f}"), ("s", f"{W * 0.004:.3f}"), ("r", "0")):
         pg.na_vars[k_].set(v_)
     na0 = len(pg.d["arrays"])
+    pg.sel = ("flake", g["id"])                          # 選著 graphene：另一片 = 不同材料的目標（TaS2）
+    assert [f["id"] for f in FF.pair_flakes(pg)] == [g["id"], t["id"]]
     made = FF.place_pair(pg)
     _upd(root)
     assert made and len(pg.d["arrays"]) > na0, "兩片一起排：要排出 contact"
