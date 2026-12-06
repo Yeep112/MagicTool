@@ -3315,13 +3315,17 @@ class FlakePage:
                 self.multi.append(obj[1])
         elif not (self.sel == obj or (obj[0] == "array" and obj[1] in self.multi)):
             self.multi = []
+        prev = self.sel
         self.sel = obj
-        self.snapshot()
-        self.drag = {"kind": "move", "obj": obj, "x0": x, "y0": y, "orig": self._orig_of(("move", obj)), "moved": False}
+        # v0.46：點一下（還沒拖）先不記復原：真的拖了才記（以前每點一下都把整個設計複製一份）
+        self.drag = {"kind": "move", "obj": obj, "x0": x, "y0": y, "orig": self._orig_of(("move", obj)), "moved": False,
+                     "lazy_snap": True}
         if obj[0] == "flake" and self.flake_tree.exists(obj[1]):
             self.flake_tree.selection_set(obj[1])
         self.fill_props()
-        self.canvas.redraw_soon()
+        # 選取框畫在上面那層；flake 選不選會影響設計圖那層（選到的 flake 畫粗）→ 那時才整個重畫
+        flake_involved = (obj[0] == "flake") or (prev is not None and prev[0] == "flake")
+        self.canvas.redraw_soon(light=not flake_involved)
 
     def _drag(self, e, x, y):
         self._mods(e)
@@ -3351,6 +3355,9 @@ class FlakePage:
         dx, dy = x - dr["x0"], y - dr["y0"]
         if not dr["moved"] and math.hypot(dx, dy) * self.canvas.s < 3:
             return
+        if not dr["moved"] and dr.get("lazy_snap"):
+            self.snapshot("點選 / 拖曳")           # v0.46：真的拖了才記一步復原
+            dr["lazy_snap"] = False
         if not dr["moved"] and dr["kind"] == "move" and dr["obj"][0] in ("free", "flake", "array", "text", "inst"):
             arrs = [t[0] for t in (dr["orig"] or {}).get("arrays", [])] if dr["obj"][0] == "array" and \
                 isinstance(dr["orig"], dict) else ()
@@ -3411,8 +3418,8 @@ class FlakePage:
         self.end_fast_drag()                      # v0.44：放開 = 整個重畫一次
         if dr is None:
             return
-        if not dr["moved"] and self.undo_stack:
-            self.undo_stack.pop()                 # 沒有拖：不用記復原
+        if not dr["moved"] and not dr.get("lazy_snap") and self.undo_stack:
+            self.undo_stack.pop()                 # 沒有拖：不用記復原（v0.46：點一下的那種本來就還沒記）
         else:
             self.fill_props()
 

@@ -347,8 +347,25 @@ class WrapRow(tk.Frame):
             w._tip_label = full                                 # 滑鼠停上去：完整名稱 + 說明（tips.py）
         self._watch(w)
         self._plan = None
-        self._relayout()
+        self._relayout_soon()
         return w
+
+    def _relayout_soon(self):
+        """v0.46：一次加很多按鈕時只排一次（以前每加一個就整排重排一次：右欄重建時佔了好幾 ms）。
+        閒下來（after_idle）就排；update_idletasks 也會先排好。"""
+        if getattr(self, "_rl_job", None) is None:
+            try:
+                self._rl_job = self.after_idle(self._relayout_now)
+            except tk.TclError:
+                self._relayout()
+
+    def _relayout_now(self):
+        self._rl_job = None
+        try:
+            if self.winfo_exists():
+                self._relayout()
+        except tk.TclError:
+            pass
 
     def add_head(self, text, store=None, key=None):
         """v0.41：一組按鈕前面的小標題（例如「結果」「重做」）：換行時會和後面那個按鈕放在同一行。
@@ -366,7 +383,7 @@ class WrapRow(tk.Frame):
             if store.get(key or text):
                 self.after_idle(lambda: self.set_group_folded(lab, True))
         self._plan = None
-        self._relayout()
+        self._relayout_soon()
         return lab
 
     def group_items(self, head):

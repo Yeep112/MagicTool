@@ -7688,6 +7688,7 @@ def _gui_flake_perf(app, root, pump, pg, n_free=400, n_text=40):
         t0 = time.perf_counter()
         fn()
         cv.flush()                                  # 排好的重畫也算進這一下（真的使用時就是下一格）
+        root.update_idletasks()                     # v0.46：閒下來才排的（按鈕排版、欄位）也算進去
         return (time.perf_counter() - t0) * 1000
 
     def stat(key, xs):
@@ -7818,9 +7819,13 @@ def _gui_flake_perf(app, root, pump, pg, n_free=400, n_text=40):
     prof_rb.disable()
     stat("切工具列分頁", xs)
     xs = []
-    for k in (0, 3, 4, 2, 3):
+    prof_step = cProfile.Profile()
+    prof_step.enable()
+    for k in (0, 3, 4, 2, 3, 1, 3, 0, 3):
         xs.append(frame(lambda k=k: (pg.show_step(k), _upd(root))))
+    prof_step.disable()
     stat("切步驟", xs)
+    profs["切步驟"] = prof_step
     pg.sel = None
     pg.fill_props()
     # 收尾：拿掉測試用的形狀
@@ -7845,6 +7850,8 @@ def _gui_flake_perf(app, root, pump, pg, n_free=400, n_text=40):
     for name_, pr_ in profs.items():
         lines_ = [ln for ln in top(pr_, "cumulative", 40) if "magic" in ln][:14]
         print(f"  ⏱ {name_}（cumulative）：\n    " + "\n    ".join(lines_), flush=True)
+        if name_ in ("選一個形狀", "切步驟"):
+            print(f"  ⏱ {name_}（tottime）：\n    " + "\n    ".join(top(pr_, "tottime", 14)), flush=True)
     return res
 
 
