@@ -141,3 +141,9 @@ def test_release_v0450():
     assert len(ent["notes"]) >= 4
     from magic.gui import guide
     assert "0.45.0" in guide.NEW
+
+
+def test_rasterize_lines_only_outline():
+    from magic.layout import flakes as FL
+    m = FL.rasterize_lines([[(10, 10), (90, 10), (90, 90), (10, 90)]], (100, 100), width=3)
+    assert m[10, 50] and m[50, 10] and not m[50, 50]

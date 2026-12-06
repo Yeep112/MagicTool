@@ -2181,18 +2181,30 @@ class FlakePage:
         img = np.asarray(self._image(ph["path"]))
         aff = P.photo_affine(ph)
         inv = aff.inverse()
-        excl = []
+        excl, outlines = [], []
+        H_, W_ = img.shape[:2]
         for f in self.d["flakes"]:
             excl.append(inv(np.asarray(f["pts"], float)))
         for s, b in self.placed():
             if s.tag == "template":
-                excl.append(inv(np.asarray(s.pts, float)))
+                p_ = inv(np.asarray(s.pts, float))
+                # v0.46：很大的範本形狀（晶片外框、視野框，範本圖層選了 0/0 時會有）只擋外框線，
+                # 不要整片塗掉（以前整張照片都被擋掉 → 找到 0 個）
+                if not s.closed or abs(geom.area(p_)) > 0.2 * H_ * W_:
+                    outlines.append(p_)
+                else:
+                    excl.append(p_)
         mask = FL.rasterize(excl, img.shape)
+        if outlines:
+            mask |= FL.rasterize_lines(outlines, img.shape, width=5)
         from scipy import ndimage
         mask = ndimage.binary_dilation(mask, iterations=4)
         um_px = aff.info()["um_per_px_x"]
         min_px = max(30, int(4.0 / max(um_px ** 2, 1e-9)))          # 至少 4 µm²
         polys = FL.auto_flakes(img, min_area_px=min_px, exclude=mask)
+        self._auto_dbg = {"照片": tuple(img.shape), "擋掉的比例": round(float(mask.mean()), 3), "flake": len(self.d["flakes"]),
+                          "範本形狀（塗滿）": len(excl) - len(self.d["flakes"]), "範本外框（只擋線）": len(outlines),
+                          "範本圖層": self.d["template"].get("layers"), "最小 px": min_px, "找到": len(polys)}
         if not polys:
             self.app.status("沒有找到外面的 flake", "ok")
             return []

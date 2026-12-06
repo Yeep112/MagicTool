@@ -7110,6 +7110,10 @@ def _gui_flake(app, root, pump):
     pg = app.pages["Flake"]
     assert app.current is pg and pg.frame.winfo_ismapped(), "切不到 Flake 定位頁"
     assert app.full_host.winfo_ismapped() and _shown_at(root, pg.frame) is not None, "Flake 定位頁是整頁寬：要蓋在三欄上面"
+    # v0.46：從空白的新設計開始（前面的測試、範例資料留下的設計不影響這裡；例如範本圖層有 0/0 時以前
+    # 「自動找外面的 flake」會被整片晶片外框擋掉、找到 0 個）。設定在暫存資料夾，只用合成資料。
+    pg.new_design(ask=False)
+    _upd(root)
     # 描多邊形 / 自己畫電極：mode_arg 是字（v0.33 一按就出錯：TypeError）
     for kind, word in (("flake", "描多邊形"), ("free", "描多邊形")):
         pg.start_mode("poly", kind)
@@ -7170,7 +7174,7 @@ def _gui_flake(app, root, pump):
     assert "5/0" in pg.layer_hint.cget("text"), pg.layer_hint.cget("text")
     pg.mat_var.set("graphene")
     others = pg.auto_others()
-    assert len(others) == 1, f"外面的 flake 找到 {len(others)} 個"
+    assert len(others) == 1, f"外面的 flake 找到 {len(others)} 個：{getattr(pg, '_auto_dbg', None)}"
     c = geom.centroid(others[0]["pts"])
     assert np.hypot(c[0] - sc["other_center"][0], c[1] - sc["other_center"][1]) < 2, c
     n_undo = len(pg.undo_stack)
@@ -7178,6 +7182,23 @@ def _gui_flake(app, root, pump):
     assert not any(x["role"] == "other" for x in pg.d["flakes"]), "復原沒有拿掉自動找到的 flake"
     pg.redo()
     assert any(x["role"] == "other" for x in pg.d["flakes"]) and len(pg.undo_stack) == n_undo
+    # v0.46：範本圖層連 0/0（晶片外框、視野框）一起選：大外框只擋線，外面的 flake 還是要找得到
+    pg.undo()
+    lay0 = pg.d["template"].get("layers")
+    pg.d["template"]["layers"] = [[0, 0], [1, 1]]
+    pg._tpl_cache = None
+    try:
+        o2 = pg.auto_others()
+        assert len(o2) == 1, f"範本圖層有 0/0 時外面的 flake 找到 {len(o2)} 個：{getattr(pg, '_auto_dbg', None)}"
+        assert pg._auto_dbg["範本外框（只擋線）"] >= 1, pg._auto_dbg
+        pg.undo()
+    finally:
+        pg.d["template"]["layers"] = lay0
+        pg._tpl_cache = None
+    pg.redo() if not any(x["role"] == "other" for x in pg.d["flakes"]) and pg.redo_stack else None
+    if not any(x["role"] == "other" for x in pg.d["flakes"]):
+        pg.auto_others()
+    assert any(x["role"] == "other" for x in pg.d["flakes"])
     ld = FD.LayerDialog(pg)
     _audit_window(ld, "Flake：圖層表", root)
     ld.destroy()
