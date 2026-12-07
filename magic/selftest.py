@@ -11065,11 +11065,21 @@ def _gui_v0430(app, root, pump, pg, tmp):
     assert pg.live_box.winfo_ismapped() and pg.live_tree.get_children(), "有問題就列在右邊"
     _LAYOUT_EXTRA.extend(_layout_audit(pg.live_box, "Flake 即時檢查的問題清單"))
     k0 = next(k for k in pg.live_tree.get_children() if "線寬" in str(pg.live_tree.set(k, "msg")))
+    at_ = pg._live_issues[int(k0)]["at"]
+
+    def jumped():
+        vb_ = pg.canvas.view_box()
+        return vb_[0] <= at_[0] <= vb_[2] and vb_[1] <= at_[1] <= vb_[3] and (vb_[2] - vb_[0]) < 100
     pg.live_tree.selection_set(k0)
     _upd(root)
-    vb = pg.canvas.view_box()
-    at_ = pg._live_issues[int(k0)]["at"]
-    assert vb[0] <= at_[0] <= vb[2] and vb[1] <= at_[1] <= vb[3] and (vb[2] - vb[0]) < 100, "點一下跳到那裡"
+    if not jumped():                     # 雲端偶爾：選取的事件晚一點才到、或畫布還沒有大小（fit 排到之後）→ 等一下
+        pump(jumped, 2.0)
+    if not jumped():                     # 再送一次「選了」的事件（測的還是同一個處理函式）
+        pg.live_tree.event_generate("<<TreeviewSelect>>")
+        _upd(root)
+        pump(jumped, 2.0)
+    assert jumped(), ("點一下跳到那裡", pg.canvas.view_box(), at_, pg.canvas.size(), pg.canvas._pending_fit,
+                      pg.live_tree.selection())
     pg.st["live_drc"] = False
     FM.rules(pg).pop("11/11", None)
     FM.fill_issue_list(pg)

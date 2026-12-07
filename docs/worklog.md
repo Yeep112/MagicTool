@@ -115,6 +115,9 @@
     `pinned_lines()` 找測試裡讀 repo release.json 又 assert 目前版本 == 寫死號碼的那幾行 → 提醒（加 `# version-check: ok` 略過）。
   - 測試：`tests/test_v0540_notes.py` 加篩選、期間、附件路徑、版本一致性；selftest `_gui_v0540` 加附件（同步資料夾內 / 外）、
     篩選（樣品、最近 7 天、自訂、看不懂的日期、清除）。
+  - 推 pending 後 pending 那一次雲端測試 Windows 偶爾沒過（同一個 commit 在 claude 分支是過的）：`_gui_v0430`「點一下跳到那裡」
+    選了問題清單後畫面還沒跳過去。改成等一下（最多 2 秒）、還沒跳就再送一次 <<TreeviewSelect>>，沒過時印出視角、畫布大小、
+    pending fit、選取（不放寬判斷）。
 - 版本號檢查：`tools/check_version.py`（比 origin/main 的 release.json；`--bump` 改 release.json 和 guide.py 的 NEW；
   讀不到 main → 只提醒不擋，離線也能用）。`.github/workflows/test.yml` 在 Linux 那一台、push 到 pending / claude/* 時先
   `git fetch origin main` 再跑它（只加嚴，不放寬）。**推 pending 前先跑 `python tools/check_version.py`。**
