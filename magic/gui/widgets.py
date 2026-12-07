@@ -844,26 +844,34 @@ class Segmented(tk.Frame):
     def paint(self):
         under = getattr(self, "_under", False)
         from . import motion
+        pc = self.__dict__.setdefault("_pc", {})            # v0.54：上次設的顏色；沒變的不再 configure（切換頁面比較快）
+
+        def cfg(w, **kw):
+            k = str(w)
+            old = pc.get(k)
+            if old != kw:
+                w.configure(**kw)
+                pc[k] = kw
         for _k, b_, _t, _s in self.buttons:                 # 正在淡入淡出的：先停，不然會蓋掉選到的顏色
+            if getattr(b_, "_hov_job", None) is not None:   # 淡到一半：顏色不知道停在哪，這一顆整個重設
+                for w in (b_, _t, _s):
+                    pc.pop(str(w), None)
             motion._cancel(b_, "_hov_job")
         for i, (key, b, t, s) in enumerate(self.buttons):
             if i == self.active:
                 a = T.accent(key)
                 if under:                                   # v0.40 外觀 A / C：底色不變，字用主色，下面一條線
-                    for w in (b, t, s):
-                        w.configure(bg=self._bg)
-                    t.configure(fg=a["text"] if T.DARK else a["main"])
-                    s.configure(fg=self._fg_off)
+                    cfg(b, bg=self._bg)
+                    cfg(t, bg=self._bg, fg=a["text"] if T.DARK else a["main"])
+                    cfg(s, bg=self._bg, fg=self._fg_off)
                 else:
-                    for w in (b, t, s):
-                        w.configure(bg=a["main"])
-                    t.configure(fg=a.get("on", "#ffffff"))
-                    s.configure(fg=T.mix_color(a.get("on", "#ffffff"), a["main"], 0.25))
+                    cfg(b, bg=a["main"])
+                    cfg(t, bg=a["main"], fg=a.get("on", "#ffffff"))
+                    cfg(s, bg=a["main"], fg=T.mix_color(a.get("on", "#ffffff"), a["main"], 0.25))
             else:
-                for w in (b, t, s):
-                    w.configure(bg=self._bg)
-                t.configure(fg=self._fg_off)
-                s.configure(fg=self._sub_off)
+                cfg(b, bg=self._bg)
+                cfg(t, bg=self._bg, fg=self._fg_off)
+                cfg(s, bg=self._bg, fg=self._sub_off)
         if under:
             self._move_bar(animate=getattr(self, "_bar_ready", False))
 
@@ -875,6 +883,8 @@ class Segmented(tk.Frame):
         key, b, t, s = self.buttons[i]
         hov = T.HEADER_HOVER if self._bg == T.HEADER_2 else T.HOVER
         c0, c1 = (self._bg, hov) if on else (hov, self._bg)
+        for w in (b, t, s):                                 # 滑過會改底色：paint 時這一顆要重設
+            self.__dict__.setdefault("_pc", {}).pop(str(w), None)
         motion.fade([b, t, s], "bg", c0, c1, attr="_hov_job")
 
     def _bar_target(self):

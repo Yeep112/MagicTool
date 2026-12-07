@@ -147,9 +147,14 @@ class GuideBar(tk.Frame):
             self._font = tkfont.Font(font=self.hint.cget("font"))
         text = self._hint_full
         if self._font.measure(text) > width:
-            while text and self._font.measure(text + "…") > width:
-                text = text[:-1]
-            text += "…"
+            lo, hi = 0, len(text)                          # v0.54：二分搜尋放得下幾個字（以前一個字一個字量，切換頁面時慢）
+            while lo < hi:
+                mid = (lo + hi + 1) // 2
+                if self._font.measure(text[:mid] + "…") <= width:
+                    lo = mid
+                else:
+                    hi = mid - 1
+            text = text[:lo] + "…"
         if self.hint.cget("text") != text:
             self.hint.configure(text=text)
         self.hint._tip_text = self._hint_full if text != self._hint_full else ""

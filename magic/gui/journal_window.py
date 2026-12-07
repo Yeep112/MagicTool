@@ -10,6 +10,9 @@
 """
 from __future__ import annotations
 
+import os
+import subprocess
+import sys
 import tkinter as tk
 from tkinter import messagebox, ttk
 
@@ -17,7 +20,8 @@ from ..fab import journal_link as JL
 from ..yeep_core import journal as J
 from . import theme as T
 from .drafts import DraftMixin, key_for
-from .widgets import fit_label, fit_window
+from .filehints import ask_open, attach
+from .widgets import Flow, fit_label, fit_window
 
 KEY = "Samples"
 VIEWS = [("我的樣品", "mine"), ("全部使用者", "all")]
@@ -50,6 +54,32 @@ class JournalWindow(tk.Toplevel):
         fe.pack(side="right", padx=(0, 6))
         tk.Label(top, text="⌕", bg=T.BG, fg=T.MUTED, font=T.font(11)).pack(side="right", padx=(0, 2))
         self.find_var.trace_add("write", lambda *a: self.fill())
+        # ---- 第二排：樣品、期間（窄的時候自動換行）
+        fl = Flow(self, bg=T.BG, padx=8, pady=2)
+        fl.pack(fill="x", pady=(4, 0))
+        g = fl.group()
+        tk.Label(g, text="樣品", bg=T.BG, fg=T.TEXT, font=T.font(9)).pack(side="left", padx=(0, 4))
+        self.sample_var = tk.StringVar()
+        self.sample_cb = ttk.Combobox(g, textvariable=self.sample_var, values=[], width=10)
+        self.sample_cb.pack(side="left")
+        g = fl.group()
+        tk.Label(g, text="期間", bg=T.BG, fg=T.TEXT, font=T.font(9)).pack(side="left", padx=(0, 4))
+        self.period_var = tk.StringVar(value=JL.PERIODS[0])
+        pc = ttk.Combobox(g, textvariable=self.period_var, values=JL.PERIODS, state="readonly", width=9)
+        pc.pack(side="left")
+        pc.bind("<<ComboboxSelected>>", lambda e: self.set_period(self.period_var.get()))
+        g = fl.group()
+        self.from_var, self.to_var = tk.StringVar(), tk.StringVar()
+        ttk.Entry(g, textvariable=self.from_var, width=10).pack(side="left")
+        tk.Label(g, text="～", bg=T.BG, fg=T.MUTED).pack(side="left", padx=2)
+        ttk.Entry(g, textvariable=self.to_var, width=10).pack(side="left")
+        g = fl.group()
+        self.b_clear = ttk.Button(g, text="清除篩選", style=f"{KEY}.Ghost.TButton", command=self.clear_filters)
+        self.b_clear.pack(side="left")
+        self._period_lock = False
+        self.sample_var.trace_add("write", lambda *a: self.fill())
+        for v in (self.from_var, self.to_var):
+            v.trace_add("write", lambda *a: self._dates_typed())
         fit_label(tk.Label(self, text="每一步、狀態、結果都會自動記一筆（時間、誰記的），存在 Sample Tracking 的「日誌」分頁；"
                                       "沒網路時先存在這台電腦，下次再送。雙擊一筆：到樣品頁的那一步；雙擊筆記：修改。"
                                       "「✎ 寫筆記…」：想法、組會、文獻。",
@@ -114,12 +144,49 @@ class JournalWindow(tk.Toplevel):
             es = [e for e in es if e.get("kind") in J.FREE_KINDS]
         elif kind == "import":
             es = [e for e in es if e.get("kind") == "import"]
+        es = JL.filter_entries(es, self.sample_var.get(), *self.date_range())
         q = self.find_var.get().strip().lower()
         if q:
             es = [e for e in es if q in " ".join([" ".join(e.get("samples") or []), e.get("raw") or "",
                                                   e.get("note") or "", JL.kind_label(e.get("kind")),
-                                                  e.get("author") or "", " ".join(e.get("links") or [])]).lower()]
+                                                  e.get("author") or "", " ".join(e.get("links") or []),
+                                                  " ".join(e.get("files") or [])]).lower()]
         return es
+
+    def date_range(self):
+        """(從, 到)：看不懂的那一邊當作不限（訊息寫在下面）。"""
+        f, t = JL.norm_date(self.from_var.get()), JL.norm_date(self.to_var.get())
+        self._bad_date = f is None or t is None
+        return f or "", t or ""
+
+    def set_period(self, period):
+        """選「最近 7 天」之類的 → 填好日期；「自訂」→ 日期留著讓你改。"""
+        self.period_var.set(period)
+        if period != "自訂":
+            f, t = JL.period_range(period)
+            self._period_lock = True
+            try:
+                self.from_var.set(f)
+                self.to_var.set(t)
+            finally:
+                self._period_lock = False
+        self.fill()
+
+    def _dates_typed(self):
+        if not self._period_lock:
+            self.period_var.set("自訂" if (self.from_var.get().strip() or self.to_var.get().strip()) else JL.PERIODS[0])
+            self.fill()
+
+    def clear_filters(self):
+        self._period_lock = True
+        try:
+            for v in (self.sample_var, self.from_var, self.to_var, self.find_var):
+                v.set("")
+            self.period_var.set(JL.PERIODS[0])
+            self.kind_var.set(KINDS[0][0])
+        finally:
+            self._period_lock = False
+        self.fill()
 
     def fill(self, msg=""):
         if not self.winfo_exists():
@@ -138,6 +205,9 @@ class JournalWindow(tk.Toplevel):
                 iid = self.tree.insert(d, "end", text="", values=(t, smp, what, who),
                                        tags=("draft",) if e.get("state") == "draft" else ())
                 self.items[iid] = e
+        labels = sorted({str(x) for e in self.page.journal.all() for x in e.get("samples") or []}, key=str.lower)
+        if list(self.sample_cb.cget("values") or ()) != labels:
+            self.sample_cb.configure(values=labels)
         jr = self.page.journal
         n_pend = len(jr.pending())
         bits = [f"{sum(len(v) for v in days.values())} 筆"]
@@ -147,6 +217,8 @@ class JournalWindow(tk.Toplevel):
             bits.append(f"上次同步 {jr.last_sync}")
         if not self.page.can_sync():
             bits.append("還沒有設定試算表寫入方式（⚙ 樣品設定），先存在這台電腦")
+        if getattr(self, "_bad_date", False):
+            bits.append("日期看不懂（例如 2026-12-01），先不限那一邊")
         self.info.configure(text="　·　".join(bits) + (f"\n{msg}" if msg else ""))
 
     # ------------------------------------------------------------------ 動作
@@ -278,7 +350,7 @@ class NoteDialog(DraftMixin, tk.Toplevel):
         self.title("寫筆記" if old is None else "修改筆記")
         self.configure(bg=T.CARD, padx=14, pady=12)
         self.transient(win)
-        fit_window(self, T.px(620), T.px(480), T.px_min(420), T.px_min(320))
+        fit_window(self, T.px(620), T.px(520), T.px_min(440), T.px_min(380))
         names = [J.FREE_KINDS[k] for k in JL.NOTE_KINDS]
         k0 = (old or {}).get("kind") or kind
         self.kind_var = tk.StringVar(value=J.FREE_KINDS.get(k0, names[0]))
@@ -317,6 +389,24 @@ class NoteDialog(DraftMixin, tk.Toplevel):
         ttk.Entry(g, textvariable=self.title_var).grid(row=2, column=1, sticky="ew", pady=2)
         lab(3, "連結")
         ttk.Entry(g, textvariable=self.links_var).grid(row=3, column=1, sticky="ew", pady=2)
+        lab(4, "檔案")
+        ff = tk.Frame(g, bg=T.CARD)
+        ff.grid(row=4, column=1, sticky="ew", pady=2)
+        ff.columnconfigure(0, weight=1)
+        self.files = list((old or {}).get("files") or [])
+        self.file_list = tk.Listbox(ff, height=2, activestyle="none", font=T.font(9), relief="solid", bd=1,
+                                    exportselection=False)
+        fs = ttk.Scrollbar(ff, orient="vertical", command=self.file_list.yview)
+        self.file_list.configure(yscrollcommand=fs.set)
+        self.file_list.grid(row=0, column=0, rowspan=2, sticky="nsew")
+        fs.grid(row=0, column=1, rowspan=2, sticky="ns")
+        self.b_attach = ttk.Button(ff, text="＋ 附加檔案…", style=f"{KEY}.Small.TButton", command=self.add_files)
+        self.b_attach.grid(row=0, column=2, sticky="ew", padx=(6, 0))
+        attach(self.b_attach, "journal_files")
+        self.b_unattach = ttk.Button(ff, text="移除檔案", style=f"{KEY}.Ghost.TButton", command=self.remove_file)
+        self.b_unattach.grid(row=1, column=2, sticky="ew", padx=(6, 0))
+        self.file_list.bind("<Double-1>", lambda e: self.open_file())
+        self._fill_files()
         self.hint = fit_label(tk.Label(self, text="", bg=T.CARD, fg=T.MUTED, font=T.font(8), anchor="w", justify="left"))
         self.hint.pack(fill="x", pady=(2, 6))
         # ---- 中：內容（可以捲動）
@@ -354,7 +444,72 @@ class NoteDialog(DraftMixin, tk.Toplevel):
     def values(self):
         return dict(kind=self.kind(), title=self.title_var.get(), body=self.text.get("1.0", "end-1c"),
                     samples=JL.split_list(self.samples_var.get()), links=JL.split_list(self.links_var.get(), links=True),
-                    time=self.time_var.get())
+                    time=self.time_var.get(), files=list(self.files))
+
+    # ---- 附加檔案（只存同步資料夾裡的相對路徑）
+    def base(self):
+        return JL.sync_base(self.page.cfg.get("root") or "")
+
+    def _fill_files(self):
+        self.file_list.delete(0, "end")
+        for f in self.files:
+            self.file_list.insert("end", f)
+
+    def add_files(self, paths=None):
+        """paths：自我測試用（不跳開檔視窗）。回傳加了幾個。"""
+        base = self.base()
+        if not base:
+            self.err.configure(text="先在樣品頁選「樣品根目錄」（Synology 同步資料夾），附件才知道從哪裡算", fg=T.ERROR)
+            return 0
+        if paths is None:
+            paths = ask_open("journal_files", self, "附加檔案", initialdir=self.page.cfg.get("root") or None)
+        outside, n = [], 0
+        for p in paths or ():
+            rel = JL.to_rel(p, base)
+            if rel is None:
+                outside.append(os.path.basename(str(p)))
+            elif rel not in self.files:
+                self.files.append(rel)
+                n += 1
+        self._fill_files()
+        if outside:
+            self.err.configure(text=f"{len(outside)} 個檔案不在同步資料夾裡（{base}），別台電腦打不開，沒有附上："
+                                    f"{'、'.join(outside[:3])}{'…' if len(outside) > 3 else ''}。先搬進同步資料夾再附", fg=T.ERROR)
+        elif n:
+            self.err.configure(text=f"附上 {n} 個檔案（只記相對位置，檔案本身不會被複製）", fg=T.SUCCESS)
+        return n
+
+    def remove_file(self):
+        sel = self.file_list.curselection()
+        if not sel:
+            self.err.configure(text="先在清單點一下要移除的檔案", fg=T.MUTED)
+            return False
+        del self.files[sel[0]]
+        self._fill_files()
+        return True
+
+    def open_file(self, i=None, run=True):
+        """雙擊附件：用電腦預設的程式打開。run=False：只回傳完整路徑（自我測試）。"""
+        if i is None:
+            sel = self.file_list.curselection()
+            i = sel[0] if sel else None
+        if i is None or i >= len(self.files):
+            return ""
+        path = JL.to_abs(self.files[i], self.base())
+        if not os.path.exists(path):
+            self.err.configure(text=f"這台電腦找不到：{path}（同步資料夾還沒同步完，或檔案被搬走了）", fg=T.ERROR)
+            return ""
+        if run:
+            try:
+                if os.name == "nt":
+                    os.startfile(path)                     # noqa: S606
+                elif sys.platform == "darwin":
+                    subprocess.Popen(["open", path])
+                else:
+                    subprocess.Popen(["xdg-open", path])
+            except Exception as e:
+                self.err.configure(text=f"打不開：{e}", fg=T.ERROR)
+        return path
 
     # ---- 自動暫存（drafts.py）
     def draft_key(self):
@@ -366,7 +521,8 @@ class NoteDialog(DraftMixin, tk.Toplevel):
 
     def draft_payload(self):
         return {"kind": self.kind_var.get(), "time": self.time_var.get(), "samples": self.samples_var.get(),
-                "title": self.title_var.get(), "links": self.links_var.get(), "body": self.text.get("1.0", "end-1c")}
+                "title": self.title_var.get(), "links": self.links_var.get(), "body": self.text.get("1.0", "end-1c"),
+                "files": list(self.files)}
 
     def apply_draft(self, p):
         for var, k in ((self.kind_var, "kind"), (self.time_var, "time"), (self.samples_var, "samples"),
@@ -375,6 +531,9 @@ class NoteDialog(DraftMixin, tk.Toplevel):
                 var.set(p[k])
         self.text.delete("1.0", "end")
         self.text.insert("1.0", p.get("body") or "")
+        if isinstance(p.get("files"), list):
+            self.files = [str(x) for x in p["files"]]
+            self._fill_files()
         self._kind_hint()
 
     # ---- 動作
@@ -387,10 +546,10 @@ class NoteDialog(DraftMixin, tk.Toplevel):
         p = self.page
         if self.old is None:
             e = JL.note_entry(v["kind"], v["title"], v["body"], v["samples"], v["links"], v["time"],
-                              user=p.cfg.get("user") or "", author=p.author())
+                              user=p.cfg.get("user") or "", author=p.author(), files=v["files"])
         else:
             e = J.edit(self.old, author=p.author(), **JL.note_changes(v["kind"], v["title"], v["body"], v["samples"],
-                                                                     v["links"], v["time"]))
+                                                                     v["links"], v["time"], v["files"]))
         err = self.win.save_note(e)
         if err:
             self.err.configure(text=err, fg=T.ERROR)

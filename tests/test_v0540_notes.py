@@ -94,6 +94,7 @@ def test_check_version_bump(tmp_path, monkeypatch):
     monkeypatch.setattr(cv, "REL", rel)
     monkeypatch.setattr(cv, "GUIDE", guide)
     monkeypatch.setattr(cv, "main_version", lambda ref="origin/main": "0.53.0")
+    monkeypatch.setattr(cv, "TESTS", tmp_path / "no_tests")
     assert cv.run([]) == 1
     assert cv.run(["--bump"]) == 0
     r = json.loads(rel.read_text(encoding="utf-8"))
@@ -102,3 +103,86 @@ def test_check_version_bump(tmp_path, monkeypatch):
     assert '"0.54.0": [' in g and '"0.52.0": [' in g and '"0.53.0"' not in g
     assert cv.run([]) == 0
 
+
+
+def test_check_version_consistency(tmp_path, monkeypatch):
+    """NEW 最上面要是目前版本、history 不能已經有這一號；測試寫死目前版本只提醒。"""
+    cv = _cv()
+    rel = tmp_path / "release.json"
+    guide = tmp_path / "guide.py"
+    tests = tmp_path / "tests"
+    tests.mkdir()
+    monkeypatch.setattr(cv, "REL", rel)
+    monkeypatch.setattr(cv, "GUIDE", guide)
+    monkeypatch.setattr(cv, "TESTS", tests)
+    rel.write_text(json.dumps({"version": "0.55.0", "history": [{"version": "0.54.0"}]}), encoding="utf-8")
+    guide.write_text('TIPS = {}\nNEW = {\n    "0.54.0": [\n    ],\n}\n', encoding="utf-8")
+    err, warn = cv.problems("0.55.0")
+    assert len(err) == 1 and "NEW" in err[0] and not warn
+    guide.write_text('NEW = {\n    "0.55.0": [\n    ],\n    "0.54.0": [\n    ],\n}\n', encoding="utf-8")
+    assert cv.problems("0.55.0") == ([], [])
+    rel.write_text(json.dumps({"version": "0.55.0", "history": [{"version": "0.55.0"}]}), encoding="utf-8")
+    assert "兩次" in cv.problems("0.55.0")[0][0]
+    rel.write_text(json.dumps({"version": "0.55.0", "history": []}), encoding="utf-8")
+    pinned = (
+        "ROOT = Path(__file__).resolve().parents[1]\n\n"
+        "def test_a():\n    rel = json.loads((ROOT / 'release.json').read_text(encoding='utf-8'))\n"
+        "    assert rel[\"version\"] == \"0.55.0\"\n\n"
+        "def test_b():\n    r = json.loads((ROOT / 'release.json').read_text(encoding='utf-8'))\n"
+        "    ent = r if r[\"version\"] == \"0.50.0\" else None\n"
+        "    assert r[\"version\"] == \"0.55.0\"  # version-check: ok\n\n"
+        "def test_c(tmp_path):\n    r = {'version': '1.0.1'}  # release.json ROOT\n    assert r[\"version\"] == \"1.0.1\"\n")
+    (tests / "test_x.py").write_text(pinned, encoding="utf-8")
+    err, warn = cv.problems("0.55.0")
+    assert not err and len(warn) == 1 and "test_x.py:5" in warn[0], warn
+
+
+# ---------------------------------------------------------------------------------------------- 篩選、附件
+def test_filter_entries_sample_and_dates():
+    a = JL.note_entry("idea", "a", "", ["150"], [], "2026-12-01 10:00")
+    b = JL.note_entry("meeting", "b", "", ["150", "151"], [], "2026-12-05")
+    c = JL.note_entry("idea", "c", "", [], [], "2026-11-20 09:00")
+    d = dict(JL.note_entry("idea", "d", "", ["P038"], []), time="")          # 舊資料：沒有日期
+    es = [a, b, c, d]
+    ids = lambda xs: [x["raw"] for x in xs]                                    # noqa: E731
+    assert ids(JL.filter_entries(es, "150")) == ["a", "b"]
+    assert ids(JL.filter_entries(es, "151、p038")) == ["b", "d"]
+    assert ids(JL.filter_entries(es, "", "2026-12-01", "2026-12-05")) == ["a", "b"]
+    assert ids(JL.filter_entries(es, "", "2026-12-02", "")) == ["b"]
+    assert ids(JL.filter_entries(es, "", "", "2026-11-30")) == ["c"]
+    assert ids(JL.filter_entries(es)) == ["a", "b", "c", "d"]
+
+
+def test_period_and_dates():
+    from datetime import date
+    t = date(2026, 12, 7)
+    assert JL.period_range("最近 7 天", t) == ("2026-12-01", "2026-12-07")
+    assert JL.period_range("最近 30 天", t) == ("2026-11-08", "2026-12-07")
+    assert JL.period_range("今年", t) == ("2026-01-01", "2026-12-31")
+    assert JL.period_range("全部期間", t) == ("", "") and JL.period_range("自訂", t) == ("", "")
+    assert JL.norm_date("2026/12/7") == "2026-12-07" and JL.norm_date("20261207") == "2026-12-07"
+    assert JL.norm_date("") == "" and JL.norm_date("12/7") is None and JL.norm_date("2026-13-01") is None
+
+
+def test_attachment_paths(tmp_path):
+    base = tmp_path / "SynologyDrive"
+    root = base / "00 Users" / "01 Yeep" / "00 Samples"
+    root.mkdir(parents=True)
+    assert JL.sync_base(str(root)) == str(base)
+    plain = tmp_path / "Samples"
+    plain.mkdir()
+    assert JL.sync_base(str(plain)) == str(plain)                           # 沒有 SynologyDrive：用樣品根目錄
+    assert JL.sync_base("") == ""
+    f = base / "00 Users" / "Papers" / "a.pdf"
+    f.parent.mkdir(parents=True)
+    f.write_bytes(b"%PDF")
+    rel = JL.to_rel(str(f), str(base))
+    assert rel == "00 Users/Papers/a.pdf"
+    assert Path(JL.to_abs(rel, str(base))) == f
+    assert JL.to_rel(str(tmp_path / "x.pdf"), str(base)) is None            # 同步資料夾外面：不收
+    assert JL.to_rel(str(base), str(base)) is None
+    e = JL.note_entry("literature", "a", "", [], [], "2026-12-07", files=[rel])
+    back = J.from_rows([J.COLUMNS, J.to_row(e)])[0]
+    assert back["files"] == [rel] and "檔案 1" in JL.line(e)[2]
+    e2 = J.edit(e, **JL.note_changes("literature", "a", "", [], [], "2026-12-07", []))
+    assert e2["files"] == []

@@ -86,6 +86,20 @@
   - `magic/gui/app.py`：復原沒存檔的工作認得 "journal_note"（`_recover_journal_note`：打開日誌，接著改原本那一筆或當新的）。
   - guide.py TIPS（✎ 寫筆記…、刪除這筆筆記）、PARENT（NoteDialog）、NEW["0.54.0"]；README、docs/research-log.md、release.json。
   - 測試：`tests/test_v0540_notes.py`；selftest `_gui_v0540` 加一段（寫、格式錯擋、篩選、雙擊修改、刪除、空白擋、排版檢查兩個視窗）。
+- 第三批（分支 claude/v0540-c，接在 pending 58d7171 後面；還是 0.54.0，main 0.53.0）：使用者照「可改進的地方」要做四件事
+  - 切換更快：`selftest._switch_profile` 在流暢度報告寫「切換最慢三頁最花時間的函式」（cProfile，只算 Python）。
+    雲端結果：Python 只佔每次切換幾 ms，其餘是 Tk 自己重新顯示（Windows 每個元件是一個視窗、圖要重貼）。
+    能改的 Python 部分：`Segmented.paint`（上方切換列）記住上次設的顏色，沒變的不再 configure（以前每次 40 次）；
+    滑過淡入淡出時清掉那一顆的記錄；`guidebar._set_hint` 截斷改二分搜尋。效果要看使用者電腦的收更新數字。
+  - 日誌篩選：`journal_link.PERIODS / period_range / norm_date / filter_entries`；日誌視窗第二排（Flow，窄了會換行）
+    樣品下拉（從日誌裡出現過的樣品）、期間、自訂日期、「清除篩選」。日期看不懂 → 那一邊不限，下面寫提醒。
+  - 筆記附檔案：`journal_link.sync_base / to_rel / to_abs`、`note_entry(files=)`、`note_changes(files)`；
+    NoteDialog「檔案」那一列（清單、＋ 附加檔案…、移除檔案、雙擊打開）；`filehints` 新增 "journal_files"。
+    樣品根目錄沒設 → 擋下來請先設。line() 寫「檔案 n」。
+  - 版本號檢查加嚴：`check_version.problems()`：NEW 最上面 ≠ 版本、history 已有這一號 → 擋；
+    `pinned_lines()` 找測試裡讀 repo release.json 又 assert 目前版本 == 寫死號碼的那幾行 → 提醒（加 `# version-check: ok` 略過）。
+  - 測試：`tests/test_v0540_notes.py` 加篩選、期間、附件路徑、版本一致性；selftest `_gui_v0540` 加附件（同步資料夾內 / 外）、
+    篩選（樣品、最近 7 天、自訂、看不懂的日期、清除）。
 - 版本號檢查：`tools/check_version.py`（比 origin/main 的 release.json；`--bump` 改 release.json 和 guide.py 的 NEW；
   讀不到 main → 只提醒不擋，離線也能用）。`.github/workflows/test.yml` 在 Linux 那一台、push 到 pending / claude/* 時先
   `git fetch origin main` 再跑它（只加嚴，不放寬）。**推 pending 前先跑 `python tools/check_version.py`。**

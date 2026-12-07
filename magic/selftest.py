@@ -12270,6 +12270,7 @@ def _gui_v0540(app, root, pump):
         assert not any(e["kind"] == "contact" for e in J.for_sample(sp.journal.all(), sp.owner(sp.record(s960)), "960"))
         # ---- 自由筆記（想法、組會、文獻）：寫、時間軸看得到、雙擊修改、刪除；格式錯擋下來
         from .gui import journal_window as JW
+        from .fab import journal_link as JL_
         nd = jw.new_note("meeting")
         _upd(root)
         assert isinstance(nd, JW.NoteDialog) and nd.kind() == "meeting"
@@ -12311,6 +12312,56 @@ def _gui_v0540(app, root, pump):
         nd = jw.new_note()
         assert nd.save() is None and "至少" in nd.err.cget("text"), "空白的筆記要擋下來"
         assert nd.cancel(confirm=False)
+        # ---- 筆記附檔案：只收同步資料夾（樣品根目錄）裡的，存相對路徑
+        root_ = sp.cfg.get("root") or ""
+        inside = os.path.join(root_, "v054_note_fig.png")
+        with open(inside, "wb") as f_:
+            f_.write(b"\x89PNG\r\n\x1a\n")
+        outside = os.path.join(tempfile.mkdtemp(prefix="magic_v054_out_"), "elsewhere.pdf")
+        with open(outside, "wb") as f_:
+            f_.write(b"%PDF-1.4")
+        try:
+            nd = jw.new_note("literature")
+            _upd(root)
+            nd.title_var.set("v054 附檔案")
+            assert nd.add_files([inside, outside]) == 1 and "不在同步資料夾" in nd.err.cget("text"), nd.err.cget("text")
+            rel_ = JL_.to_rel(inside, JL_.sync_base(root_))
+            assert nd.files == [rel_] and not os.path.isabs(rel_) and nd.file_list.size() == 1
+            assert os.path.samefile(nd.open_file(0, run=False), inside), "附件要打得開（相對路徑接回同步資料夾）"
+            _audit_window(nd, "研究日誌：寫筆記（有附件）", root)
+            e3 = nd.save()
+            _upd(root)
+            assert e3["files"] == [rel_] and "檔案 1" in JL_.line(e3)[2], e3
+            # ---- 篩選：樣品、期間
+            jw.kind_var.set(JW.KINDS[0][0])
+            jw.sample_var.set("960")
+            _upd(root)
+            assert jw.items and all("960" in e["samples"] for e in jw.items.values()), "樣品篩選只留 960 的"
+            jw.sample_var.set("")
+            jw.set_period("最近 7 天")
+            assert jw.from_var.get() and jw.to_var.get() and any(e["id"] == e3["id"] for e in jw.items.values())
+            jw.from_var.set("2000-01-01")
+            jw.to_var.set("2000-01-02")
+            _upd(root)
+            assert not jw.items and jw.period_var.get() == "自訂", "自訂日期：範圍外的不顯示"
+            jw.to_var.set("看不懂")
+            _upd(root)
+            assert "看不懂" in jw.info.cget("text")
+            jw.clear_filters()
+            _upd(root)
+            assert jw.items and not jw.from_var.get() and jw.period_var.get() == JL_.PERIODS[0]
+            jw.tree.selection_set(next(i for i, e in jw.items.items() if e["id"] == e3["id"]))
+            ed4 = jw.jump()
+            assert ed4.files == [rel_] and ed4.remove_file() is False      # 沒選：不會亂刪
+            ed4.file_list.selection_set(0)
+            assert ed4.remove_file() and ed4.files == []
+            assert ed4.delete(confirm=False) is not None
+        finally:
+            for f_ in (inside, outside):
+                try:
+                    os.remove(f_)
+                except OSError:
+                    pass
         jw.kind_var.set(JW.KINDS[0][0])
         jw.fill()
         jw.destroy()

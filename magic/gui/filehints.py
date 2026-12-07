@@ -187,6 +187,13 @@ HINTS = {
         example="Sample Tracking.xlsx",
         cant="舊版 Excel 的 .xls 請先另存成 .xlsx",
         where=("Samples", "⇓ 從試算表匯入")),
+    "journal_files": Hint(
+        "要附在日誌筆記上的檔案（照片、PDF、簡報…）：要放在 Synology 同步資料夾（樣品根目錄那一份）裡",
+        (("照片、PDF", "*.png *.jpg *.jpeg *.tif *.tiff *.bmp *.pdf"), ("簡報、文件", "*.pptx *.docx *.xlsx *.txt *.md")),
+        looks="只記檔案在同步資料夾裡的相對位置（每台電腦都打得開）；檔案本身不會被複製或上傳",
+        example="00 Users\\01 Yeep\\Papers\\2026 graphene TaS2.pdf",
+        cant="同步資料夾外面的檔案（例如下載資料夾）：先搬進同步資料夾再附",
+        many=True),
     "service_account": Hint(
         "Google 服務帳號的金鑰（.json）",
         (("服務帳號金鑰（.json）", "*.json"),),
