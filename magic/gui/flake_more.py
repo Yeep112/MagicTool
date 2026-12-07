@@ -996,8 +996,11 @@ def show_3d(pg, limit=300):
         top = [(x, y, z0 + h) for x, y in q]
         bot = [(x, y, z0) for x, y in q]
         faces = [top, bot] + [[bot[i], bot[(i + 1) % len(q)], top[(i + 1) % len(q)], top[i]] for i in range(len(q))]
-        ax.add_collection3d(Poly3DCollection(faces, facecolor=e.get("color", "#888888"), edgecolor="#111827",
-                                             linewidths=0.2, alpha=0.8))
+        col = Poly3DCollection(faces, facecolor=e.get("color", "#888888"), edgecolor="#111827", linewidths=0.2, alpha=0.8)
+        try:                                               # v0.51：範圍下面自己設，不要每加一塊就自動算一次
+            ax.add_collection3d(col, autolim=False)        # （又慢；遇到退化的面還會算出 NaN 範圍）
+        except TypeError:                                  # 舊的 matplotlib 沒有 autolim
+            ax.add_collection3d(col)
     ax.set_xlim(x0, x1)
     ax.set_ylim(y0, y1)
     ax.set_zlim(0, max(ztop * k if math.isfinite(ztop * k) else 0.0, 1e-3) * 1.2)
