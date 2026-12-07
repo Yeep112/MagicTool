@@ -8393,9 +8393,9 @@ def _gui_v0510(app, root, pump, pg):
     x2, y2 = pg.gs.pick_target(*q2)
     assert np.allclose((x2, y2), w0, atol=1e-4)
     pg.gs.close_dialog()
-    # ---- 排版：工具列加了很多按鈕也不能被切掉
+    # ---- 排版：工具列加了很多按鈕也不能被切掉（照現在的視窗大小：很矮時工具列本來就收起來）
     FMo.set_tools(pg, [t[0] for t in FMo.CATALOG])
-    tb.set_short(False)
+    assert len(tb.btns) == len(FMo.CATALOG)
     _upd(root)
     _LAYOUT_EXTRA.extend(_layout_audit(pg.frame, "Flake 自訂工具列（全部按鈕，v0.51）"))
     # ---- 放回去
