@@ -6619,7 +6619,7 @@ def _gui_warm(app, root, pump):
     if full is not None and not getattr(cur, "full", False):
         assert full._warmed and not app._full_shown, "整頁寬的頁面一直排著，不用暖身"
         f0 = cur.frames()[0]
-        assert str(_shown_at(root, f0) or "").startswith(str(f0)), "整頁寬的頁面藏在三欄下面：不能露出來"
+        assert str(_shown_at(root, f0) or "").startswith(str(f0)), "整頁寬的頁面藏起來時：不能露出來"
 
 
 def _gui_startup_trace(app, root, pump):
@@ -12402,14 +12402,14 @@ def _gui_v0540(app, root, pump):
         _upd(root)
         pump(lambda: False, 0.1)
         assert fp.canvas.serial == s0, ("切回 Flake 不用整個重畫畫布", s0, fp.canvas.serial, fp.canvas._full_view, fp.canvas.size())
-        # ---- Flake 一直排著（藏在三欄下面）：切走時不收起來、不能露出來、鍵盤焦點不能留在 Flake
+        # ---- Flake 一直排著（看不到時移到旁邊）：切走時不收起來、不能露出來、鍵盤焦點不能留在 Flake
         fp.canvas.cv.focus_set()
         _upd(root)
         app.segment.select("Samples")
         _upd(root)
         assert fp.frame.winfo_ismapped() and not app._full_shown, "Flake 切走時一直排著（切回來不用重新顯示兩百多個元件）"
         f0 = sp.frames()[0]
-        assert str(_shown_at(root, f0) or "").startswith(str(f0)), "Flake 藏在三欄下面：不能蓋住樣品頁"
+        assert str(_shown_at(root, f0) or "").startswith(str(f0)), "Flake 藏起來時：不能蓋住樣品頁"
         from .gui.widgets import focused as _focused
         fw_ = _focused(root)
         assert fw_ is None or not str(fw_).startswith(str(fp.frame)), "切走後鍵盤焦點不能留在 Flake（按 Delete 會刪到看不到的）"

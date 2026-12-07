@@ -830,12 +830,9 @@ class App:
             return
         self._full_shown = on
         if self._full_kept:
-            # v0.54：整頁寬的頁面（Flake）建好後一直排在三欄下面、不收起來：切過去只要疊到上面，
+            # v0.54：整頁寬的頁面（Flake）建好後一直排著、不收起來（看不到時移到旁邊）：切過去只要移回來，
             # 不用重新顯示兩百多個元件（使用者電腦上光是重新顯示就要 146 ms，切換門檻 150 ms）
-            if on:
-                self.full_host.lift(self.paned)
-            else:
-                self.full_host.lower(self.paned)
+            self._place_full(on)
             return
         if on:
             self.full_host.place(in_=self.paned, x=0, y=0, relwidth=1, relheight=1)
@@ -843,15 +840,20 @@ class App:
         else:
             self.full_host.place_forget()
 
-    def _keep_full(self, p):
-        """整頁寬的頁面建好時：一直排在 full_host 裡，full_host 一直放在三欄的位置（看不到時在三欄下面）。"""
-        for f in p.frames():
-            f.grid()
-        self.full_host.place(in_=self.paned, x=0, y=0, relwidth=1, relheight=1)
-        if self._full_shown:
+    def _place_full(self, on):
+        """看得到：放在三欄的位置、疊在上面；看不到：移到三欄左邊外面（還排著、大小不變）。
+        不用 lower 藏在三欄下面：Windows 會連被蓋住的 Flake 一起重畫，切回機台頁反而變慢（雲端 55 → 95 ms）。"""
+        if on:
+            self.full_host.place(in_=self.paned, relx=0, x=0, y=0, relwidth=1, relheight=1)
             self.full_host.lift(self.paned)
         else:
-            self.full_host.lower(self.paned)
+            self.full_host.place(in_=self.paned, relx=-1, x=-40, y=0, relwidth=1, relheight=1)
+
+    def _keep_full(self, p):
+        """整頁寬的頁面建好時：一直排在 full_host 裡，full_host 一直排著（看不到時移到三欄左邊外面）。"""
+        for f in p.frames():
+            f.grid()
+        self._place_full(self._full_shown)
         self._full_kept = True
         p._warmed = True                          # 已經一直排著：不用暖身
 
@@ -884,7 +886,7 @@ class App:
         if not getattr(new, "full", False):
             for f in new.frames():
                 f.grid()
-        if old is not None and not getattr(old, "full", False):     # 整頁寬的頁面一直排著（藏在三欄下面）
+        if old is not None and not getattr(old, "full", False):     # 整頁寬的頁面一直排著（看不到時移到旁邊）
             for f in old.frames():
                 f.grid_remove()
         elif old is not None:                                      # 鍵盤焦點留在藏起來的 Flake 上：按 Delete 會刪到看不到的東西

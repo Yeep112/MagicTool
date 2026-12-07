@@ -473,7 +473,8 @@ class NoteDialog(DraftMixin, tk.Toplevel):
                 n += 1
         self._fill_files()
         if outside:
-            self.err.configure(text=f"{len(outside)} 個檔案不在同步資料夾裡（{base}），別台電腦打不開，沒有附上："
+            self.err._tip_text = f"同步資料夾：{base}"            # 路徑很長、不能換行：放在滑鼠停上去的說明
+            self.err.configure(text=f"{len(outside)} 個檔案不在同步資料夾裡，別台電腦打不開，沒有附上："
                                     f"{'、'.join(outside[:3])}{'…' if len(outside) > 3 else ''}。先搬進同步資料夾再附", fg=T.ERROR)
         elif n:
             self.err.configure(text=f"附上 {n} 個檔案（只記相對位置，檔案本身不會被複製）", fg=T.SUCCESS)
@@ -497,7 +498,7 @@ class NoteDialog(DraftMixin, tk.Toplevel):
             return ""
         path = JL.to_abs(self.files[i], self.base())
         if not os.path.exists(path):
-            self.err.configure(text=f"這台電腦找不到：{path}（同步資料夾還沒同步完，或檔案被搬走了）", fg=T.ERROR)
+            self.err.configure(text=f"這台電腦找不到「{os.path.basename(path)}」（同步資料夾還沒同步完，或檔案被搬走了）", fg=T.ERROR)
             return ""
         if run:
             try:
