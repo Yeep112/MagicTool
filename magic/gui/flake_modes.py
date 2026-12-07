@@ -59,6 +59,7 @@ class ToolBar(tk.Frame):
         self.btns = {}
         self._full = None
         self._icon_only = False
+        self._short = None                                    # 視窗很矮：整列收起來（模式按鈕放回上面那排的小按鈕）
         size = T.px(22)
         for t in TOOLS:
             if t is None:
@@ -87,22 +88,42 @@ class ToolBar(tk.Frame):
 
     def _fit(self, e=None):
         """寬度不夠排成一行（有字）、或視窗很矮（畫布要留高度）→ 只顯示圖示；夠了再把字放回來。"""
-        w = self.winfo_width()
-        if w <= 1:
-            return
-        if self._full is None or not self._icon_only:
-            self._full = sum(it[0].winfo_reqwidth() + it[3] for it in self.row._items)
         try:
             h = self.winfo_toplevel().winfo_height()
         except tk.TclError:
             h = 0
-        short = 1 < h < T.px(760 if not self._icon_only else 790)        # 有一點遲滯：不要在邊界來回跳
-        want = w < self._full - 2 or short
+        if h > 1:
+            short = h < T.px(790 if self._short else 760)      # 有一點遲滯：不要在邊界來回跳
+            if short != self._short:
+                self.set_short(short)
+        w = self.winfo_width()
+        if w <= 1 or self._short:
+            return
+        if self._full is None or not self._icon_only:
+            self._full = sum(it[0].winfo_reqwidth() + it[3] for it in self.row._items)
+        want = w < self._full - 2
         if want != self._icon_only:
             self._icon_only = want
             for k, b in self.btns.items():
                 if self.icons.get(k):
                     b.configure(compound="image" if want else "top")
+
+    def set_short(self, short):
+        """視窗很矮（筆電 / 最小視窗）：工具列整列收起來，畫布多一點高度；選取、移動、局部、平移放回上面那排的小按鈕。"""
+        self._short = bool(short)
+        pg = self.pg
+        rb = getattr(pg, "ribbon", None)
+        try:
+            if short:
+                self.pack_forget()
+            elif not self.winfo_manager():
+                self.pack(fill="x", pady=(2, 3), before=rb) if rb is not None else self.pack(fill="x", pady=(2, 3))
+        except tk.TclError:
+            pass
+        mini = getattr(pg, "mini_btns", {})
+        if rb is not None:
+            for b in mini.values():
+                rb.top.set_visible(b, bool(short))
 
     def sync(self, mode):
         for k, b in self.btns.items():

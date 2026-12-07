@@ -752,11 +752,18 @@ class FlakePage:
         tb = rb.top
         self.tool_btns = {}
         tb.add(ttk.Button(tb, text="◧ 步驟欄", style=f"{KEY}.Small.TButton", command=self.toggle_left), compact="◧")
+        self.mini_btns = {}                                 # v0.50：視窗很矮、工具列收起來時才出現的模式小按鈕
+        for k, t, c in (("select", "↖ 選取", "↖"), ("move", "✣ 移動", "✣"), ("partial", "⬚ 局部", "⬚"),
+                        ("pan", "✥ 平移", "✥")):
+            self.mini_btns[k] = tb.add(ttk.Button(tb, text=t, style=f"{KEY}.Small.TButton",
+                                                  command=lambda k=k: self.start_mode(k)), compact=c)
         tb.add(ttk.Button(tb, text="↶", width=3, style=f"{KEY}.Small.TButton", command=self.undo))
         tb.add(ttk.Button(tb, text="↷", width=3, style=f"{KEY}.Small.TButton", command=self.redo))
         tb.add(ttk.Button(tb, text="⌘ 快捷鍵", style=f"{KEY}.Small.TButton", command=lambda: FE.open_shortcuts(self)),
                side="right", compact="⌘")                     # v0.39：快捷鍵表
         rb.finish()
+        self.toolbar.set_short(True)                        # 先當成矮的（小按鈕在）；視窗量好大小後 _fit 決定
+        self.toolbar.after_idle(self.toolbar._fit)
         # ---- 檢視
         tv = rb.page("view")
         tv.add(ttk.Button(tv, text="⤢ 全部", style=f"{KEY}.Small.TButton", command=self.zoom_all), compact="⤢")
@@ -3349,7 +3356,7 @@ class FlakePage:
             if not self.show.get("dirt", True):
                 FF.set_show(self, True)
         self.mode_lab.configure(text=txt)
-        for k, b in self.tool_btns.items():
+        for k, b in list(self.tool_btns.items()) + list(getattr(self, "mini_btns", {}).items()):
             try:
                 b.configure(style=f"{KEY}.Ghost.TButton" if k == self.mode else f"{KEY}.Small.TButton")
             except tk.TclError:

@@ -8242,11 +8242,22 @@ def _gui_v0500(app, root, pump, pg):
         assert not tb._icon_only and str(tb.btns["select"].cget("compound")) == "top", "夠寬就把字放回來"
         tb.winfo_toplevel = lambda: _Top(300)
         tb._fit()
-        assert tb._icon_only, "視窗很矮時只留圖示（畫布留高度）"
+        assert tb._short and not tb.winfo_manager(), "視窗很矮時工具列收起來（畫布留高度），模式按鈕放回上面那一排"
+        assert all(not pg.ribbon.top._hidden.__contains__(b) for b in pg.mini_btns.values())
+        tb.winfo_toplevel = lambda: _Top(3000)
+        tb._fit()
+        assert not tb._short and tb.winfo_manager(), "視窗夠高時工具列要出來"
+        assert all(b in pg.ribbon.top._hidden for b in pg.mini_btns.values()), "工具列出來時上面那排的小按鈕藏起來"
+        tb.winfo_width = real_w                               # 真的寬度、工具列出來：字和按鈕都不能被切掉
+        tb._full = None
+        tb._fit()
+        _upd(root)
+        _LAYOUT_EXTRA.extend(_layout_audit(pg.frame, "Flake 工具列出來時（v0.50）"))
     finally:
         tb.winfo_width, tb.winfo_toplevel = real_w, real_top
         tb._fit()
-    _LAYOUT_EXTRA.extend(_layout_audit(pg.frame, "Flake 工具列（v0.50）"))
+        _upd(root)
+    _LAYOUT_EXTRA.extend(_layout_audit(pg.frame, "Flake 工具列收起來時（v0.50）"))
     # ---- 放回去
     if pg.layers.find(13, 13) is not None:
         pg.layers.remove(13, 13)
@@ -8657,13 +8668,7 @@ def _gui_v0360_flake(app, root, pump, pg, sc, tmp):
     n_undo = len(pg.undo_stack)
     m0 = marks[four[0]]
     c0 = ((m0[0] + m0[2]) / 2, (m0[1] + m0[3]) / 2)
-    vb0 = cv.view_box()
-    if 5.0 * cv.s < 12:                                     # 畫布小（工具列多一列）：放大到拖 5 µm 至少十幾個像素
-        cv.fit(box, 0.02)
-        _upd(root)
     drag(c0, (c0[0] + 5.0, c0[1]))
-    cv.fit(vb0, 0.0)                                        # 畫面放回去（後面的步驟照原本的視角）
-    _upd(root)
     mv = pg.d["template"]["moves"]
     assert sorted(int(k) for k in mv) == four and all(abs(v[0] - 5.0) < 1e-6 and abs(v[1]) < 1e-6 for v in mv.values()), mv
     moved = {s_.meta["tpl_i"]: geom_bbox(s_.pts) for s_, b in pg.placed() if s_.meta.get("tpl_i") in four}
