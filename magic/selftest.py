@@ -6572,7 +6572,8 @@ def _gui_warm(app, root, pump):
     others = [p for k, p in app.pages.items() if p is not cur]
     assert others, "要有別的頁面"
     full = next((p for p in others if getattr(p, "full", False)), None)
-    p = full or others[0]
+    # v0.54：整頁寬的頁面（Flake）建好後一直排在三欄下面，不用暖身：拿別的頁面測
+    p = next((x for x in others if not getattr(x, "full", False)), others[0])
     assert pump(lambda: all(getattr(x, "busy", None) is None for x in app.pages.values()), 20)
     p._warmed = False
     app._last_input = time.monotonic()                    # 剛按過鍵盤：晚一點再暖身
@@ -6616,7 +6617,9 @@ def _gui_warm(app, root, pump):
     assert all(not f.winfo_ismapped() for f in p.frames()), "暖身完的頁面要收起來（不能蓋住現在這一頁）"
     assert all(f.winfo_ismapped() for f in cur.frames()), "現在這一頁要一直看得到"
     if full is not None and not getattr(cur, "full", False):
-        assert not app.full_host.winfo_ismapped(), "整頁寬的頁面暖身完要收起來"
+        assert full._warmed and not app._full_shown, "整頁寬的頁面一直排著，不用暖身"
+        f0 = cur.frames()[0]
+        assert str(_shown_at(root, f0) or "").startswith(str(f0)), "整頁寬的頁面藏在三欄下面：不能露出來"
 
 
 def _gui_startup_trace(app, root, pump):
@@ -7427,7 +7430,7 @@ def _gui_flake(app, root, pump):
     pg.show_step(0)
     app.segment.select("PPMS")
     _upd(root)
-    assert app.paned.winfo_ismapped() and not app.full_host.winfo_ismapped(), "切回機台頁時三欄沒有回來"
+    assert app.paned.winfo_ismapped() and not app._full_shown, "切回機台頁時三欄沒有回來"
     assert str(_shown_at(root, app.pages["PPMS"].frames()[1])).startswith(str(app.pages["PPMS"].frames()[1])), \
         "切回機台頁時還被 Flake 定位頁蓋住"
     return f"{len(res['routes'])} 條路線"
@@ -12399,6 +12402,17 @@ def _gui_v0540(app, root, pump):
         _upd(root)
         pump(lambda: False, 0.1)
         assert fp.canvas.serial == s0, ("切回 Flake 不用整個重畫畫布", s0, fp.canvas.serial, fp.canvas._full_view, fp.canvas.size())
+        # ---- Flake 一直排著（藏在三欄下面）：切走時不收起來、不能露出來、鍵盤焦點不能留在 Flake
+        fp.canvas.cv.focus_set()
+        _upd(root)
+        app.segment.select("Samples")
+        _upd(root)
+        assert fp.frame.winfo_ismapped() and not app._full_shown, "Flake 切走時一直排著（切回來不用重新顯示兩百多個元件）"
+        f0 = sp.frames()[0]
+        assert str(_shown_at(root, f0) or "").startswith(str(f0)), "Flake 藏在三欄下面：不能蓋住樣品頁"
+        from .gui.widgets import focused as _focused
+        fw_ = _focused(root)
+        assert fw_ is None or not str(fw_).startswith(str(fp.frame)), "切走後鍵盤焦點不能留在 Flake（按 Delete 會刪到看不到的）"
         app.segment.select("Samples")
         _upd(root)
     finally:

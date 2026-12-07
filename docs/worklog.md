@@ -91,6 +91,14 @@
     雲端結果：Python 只佔每次切換幾 ms，其餘是 Tk 自己重新顯示（Windows 每個元件是一個視窗、圖要重貼）。
     能改的 Python 部分：`Segmented.paint`（上方切換列）記住上次設的顏色，沒變的不再 configure（以前每次 40 次）；
     滑過淡入淡出時清掉那一顆的記錄；`guidebar._set_hint` 截斷改二分搜尋。效果要看使用者電腦的收更新數字。
+  - 收更新又沒過（22:41，pending 58d7171）：切到 Flake 還是最慢 159 ms；Flake 整頁重新顯示 146 ms（206 個元件），
+    畫布不重畫已經省下來（185 → 146）但還是不夠。**門檻不放寬**，改成 Flake 建好後一直排著：
+    `app._keep_full`：Flake 的 frame 一直 grid 在 full_host 裡，full_host 一直 place 在三欄的位置，看不到時 `lower(paned)`、
+    切過去 `lift(paned)`（只改疊放順序，不重新顯示兩百多個元件）；`_warm_pages` 不暖身整頁寬的頁面；
+    切走時鍵盤焦點在 Flake 裡 → 移到主視窗（不然按 Delete 會刪到看不到的形狀）。
+    之前試過「四頁疊在一起用 tkraise」比較慢（Windows 連被蓋住的也重畫），這次只有 Flake 一頁疊在三欄下面，要看收更新的數字。
+    selftest：`_gui_warm`、Flake 頁測試的「三欄回來」改看 `_full_shown` 和 `_shown_at`；`_gui_v0540` 檢查切走時 Flake 還排著、
+    不能露出來、焦點不在 Flake。
   - 日誌篩選：`journal_link.PERIODS / period_range / norm_date / filter_entries`；日誌視窗第二排（Flow，窄了會換行）
     樣品下拉（從日誌裡出現過的樣品）、期間、自訂日期、「清除篩選」。日期看不懂 → 那一邊不限，下面寫提醒。
   - 筆記附檔案：`journal_link.sync_base / to_rel / to_abs`、`note_entry(files=)`、`note_changes(files)`；

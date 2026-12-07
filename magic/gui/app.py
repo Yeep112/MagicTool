@@ -35,7 +35,7 @@ from .page import Page
 from .samples_page import COLOR as SAMPLES_COLOR
 from .samples_page import KEY as SAMPLES
 from .samples_page import SamplePage
-from .widgets import NavBar, Paned, auto_wrap, card, grab_active
+from .widgets import NavBar, Paned, auto_wrap, card, focused, grab_active
 
 # 特別的頁面（不是 INSTRUMENTS 裡的機台）：key → (標題, 副標, 主色)；頁面類別第一次用到才載入（啟動比較快）
 FLAKE, AFM = "Flake", "AFM"
@@ -677,6 +677,7 @@ class App:
         self.full_host.rowconfigure(0, weight=1)
         self.full_host.columnconfigure(0, weight=1)
         self._full_shown = False
+        self._full_kept = False                   # v0.54：Flake 建好後一直排著（_keep_full）
         hosts = []
         for size, minsize, stretch in ((T.px(290), T.px(230), False), (T.px(470), T.px(380), False),
                                        (None, T.px(420), True)):
@@ -828,11 +829,31 @@ class App:
         if on == self._full_shown:
             return
         self._full_shown = on
+        if self._full_kept:
+            # v0.54：整頁寬的頁面（Flake）建好後一直排在三欄下面、不收起來：切過去只要疊到上面，
+            # 不用重新顯示兩百多個元件（使用者電腦上光是重新顯示就要 146 ms，切換門檻 150 ms）
+            if on:
+                self.full_host.lift(self.paned)
+            else:
+                self.full_host.lower(self.paned)
+            return
         if on:
             self.full_host.place(in_=self.paned, x=0, y=0, relwidth=1, relheight=1)
             self.full_host.lift()
         else:
             self.full_host.place_forget()
+
+    def _keep_full(self, p):
+        """整頁寬的頁面建好時：一直排在 full_host 裡，full_host 一直放在三欄的位置（看不到時在三欄下面）。"""
+        for f in p.frames():
+            f.grid()
+        self.full_host.place(in_=self.paned, x=0, y=0, relwidth=1, relheight=1)
+        if self._full_shown:
+            self.full_host.lift(self.paned)
+        else:
+            self.full_host.lower(self.paned)
+        self._full_kept = True
+        p._warmed = True                          # 已經一直排著：不用暖身
 
     def page(self, key):
         p = self.pages.get(key)
@@ -846,6 +867,8 @@ class App:
                 f.grid(row=0, column=0, sticky="nsew")
                 f.grid_remove()
                 auto_wrap(f, 12)           # 文字放不下就換行（不同字型、螢幕縮放也不會被切掉）
+            if getattr(p, "full", False):
+                self._keep_full(p)
             p.restore()
         return p
 
@@ -858,11 +881,19 @@ class App:
             return
         old = self.current
         self._show_full(bool(getattr(new, "full", False)))
-        for f in new.frames():
-            f.grid()
-        if old is not None:
+        if not getattr(new, "full", False):
+            for f in new.frames():
+                f.grid()
+        if old is not None and not getattr(old, "full", False):     # 整頁寬的頁面一直排著（藏在三欄下面）
             for f in old.frames():
                 f.grid_remove()
+        elif old is not None:                                      # 鍵盤焦點留在藏起來的 Flake 上：按 Delete 會刪到看不到的東西
+            fw = focused(self.root)
+            try:
+                if fw is not None and any(str(fw).startswith(str(f)) for f in old.frames()):
+                    self.root.focus_set()
+            except tk.TclError:
+                pass
         self.current = new
         new.on_show()
         if self.segment.buttons[self.segment.active][0] != key:
@@ -939,7 +970,8 @@ class App:
         第一次切過去不用等（以前第一次進 Flake、AFM 要 0.2 秒以上）。一次一頁，排完馬上收起來。"""
         if self.dead:
             return
-        todo = [p for p in self.pages.values() if p is not self.current and not getattr(p, "_warmed", False)]
+        todo = [p for p in self.pages.values() if p is not self.current and not getattr(p, "_warmed", False)
+                and not getattr(p, "full", False)]
         if not todo:
             return
         busy = any(getattr(p, "busy", None) is not None for p in self.pages.values())
