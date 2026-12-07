@@ -8439,7 +8439,7 @@ def _gui_v0530(app, root, pump, pg):
     assert dlg.apply_again() and dlg.winfo_exists(), "「套用，繼續移」視窗不能關"
     assert dlg.apply() and not dlg.winfo_exists()
     c2 = np.asarray(fr("st53_A")["pts"], float).mean(axis=0)
-    assert np.allclose(c2 - c1, (10.0, -4.0), atol=1e-6), c2 - c1
+    assert np.allclose(c2 - c1, (10.0, -4.0), atol=2e-3), c2 - c1          # 座標會對齊到 1 nm
     assert pg.st.get("move_by") == [5.0, -2.0], "記住上次的距離"
     pg.undo()
     pg.undo()
