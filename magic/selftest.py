@@ -1256,6 +1256,11 @@ def run_gui(rep, timeout=90):
                 cells.append((sorted(ts)[1], count(f)))
             panes[key] = cells
         stats["panes"] = panes
+        # v0.54：切換最慢的三頁，切進去時最花時間的是哪些函式（cProfile；只算 Python，Tk 自己排版的時間算在 update 裡）
+        try:
+            stats["switch_prof"] = _switch_profile(app, root, moves, switch_ms)
+        except Exception as e:                               # 只是線索：量不到不影響測試
+            stats["switch_prof"] = [("", [f"（量不到：{type(e).__name__}: {e}）"])]
         stats["screen"] = f"{root.winfo_width()}×{root.winfo_height()}，介面縮放 {getattr(_T0, 'UI_FACTOR', 1):g}"
         # 四頁疊在一起：切換後滑鼠指到的地方，一定要是這一頁的元件（不能被別頁蓋住）
         _raise_for_check(root)
@@ -1472,6 +1477,10 @@ def run_gui(rep, timeout=90):
             for key, cells in stats["panes"].items():
                 rep.log(f"      {key:8s} " + "　".join(f"{n} {t:.0f} ms / {c} 個"
                                                      for n, (t, c) in zip(("左", "中", "右"), cells)))
+        for key_, lines_ in stats.get("switch_prof") or []:
+            rep.log(f"    切到 {key_} 最花時間的地方（三次合計）：" if key_ else "    切換的分析：")
+            for ln in lines_:
+                rep.log(f"      {ln}")
         if k != 1:
             rep.log(f"    （雲端測試機：門檻放寬 {k:g} 倍；真正的流暢度門檻在你電腦上的 publish / 收更新 檢查）")
         if sw[-1] > lim_sw:
@@ -12134,6 +12143,45 @@ def _gui_samples_visual(app, root, pump, pg, p):
     pg.set_view("detail")
     _upd(root)
     assert pg.sf.winfo_ismapped() and not pg.vis["frame"].winfo_ismapped()
+
+
+def _switch_profile(app, root, moves, switch_ms, n_pages=3, top=8):
+    """切換最慢的幾頁：每頁從上一頁切進去三次，用 cProfile 找出最花時間的函式（magic 裡的、Tk 的 update）。
+    回傳 [(頁, [一行說明…])]。給收更新沒過時看是哪裡慢。"""
+    import cProfile
+    import pstats
+    worst = {}
+    for (a, b), v in zip(moves, switch_ms):
+        if a is not None:
+            worst.setdefault(b, []).append((v, a))
+    order = sorted(worst, key=lambda k_: -sorted(x[0] for x in worst[k_])[len(worst[k_]) // 2])[:n_pages]
+    out = []
+    for key in order:
+        frm = max(worst[key])[1]
+        pr = cProfile.Profile()
+        for _ in range(3):
+            app.segment.select(frm)
+            _upd(root)
+            pr.enable()
+            app.segment.select(key)
+            _upd(root)
+            pr.disable()
+        st = pstats.Stats(pr)
+        rows = []
+        for (fn, line, name), (cc, nc, tt, ct, callers) in st.stats.items():
+            short = fn.replace("\\", "/")
+            if "/magic/" in short:
+                short = "magic/" + short.split("/magic/", 1)[1]
+            elif "tkinter" in short:
+                short = "tkinter/" + os.path.basename(short)
+            else:
+                continue
+            rows.append((ct, tt, nc, f"{short}:{line} {name}"))
+        rows.sort(reverse=True)
+        lines = [f"{ct * 1000:6.0f} ms（自己 {tt * 1000:4.0f} ms，{nc} 次）{where}"
+                 for ct, tt, nc, where in rows if "selftest.py" not in where][:top]
+        out.append((key, lines))
+    return out
 
 
 def _gui_v0540(app, root, pump):
