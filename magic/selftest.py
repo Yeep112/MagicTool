@@ -7755,7 +7755,7 @@ def _gui_v0470(app, root, pump, pg):
     cv.redraw()                                           # 同一個畫面整個重畫一次當標準（拉近後畫面外的形狀本來就不畫，數量會變）
     _upd(root)
     n_ref = len(cv.cv.find_withtag("fills"))
-    assert not cv._zooming and n_now == n_ref and (n_ref == 0 or vis("fills")) and (n_fill == 0 or n_ref > 0), \
+    assert not cv._zooming and n_now == n_ref and (n_ref == 0 or vis("fills")), \
         ("停下來要整個重畫回原本的樣子", n_fill, n_now, n_ref)
     assert vis("scalebar"), "整個重畫後比例尺要回來"
     # 連續滾：中間不整個重畫（停 90 ms 才畫）

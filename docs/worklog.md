@@ -118,6 +118,8 @@
   - 推 pending 後 pending 那一次雲端測試 Windows 偶爾沒過（同一個 commit 在 claude 分支是過的）：`_gui_v0430`「點一下跳到那裡」
     選了問題清單後畫面還沒跳過去。改成等一下（最多 2 秒）、還沒跳就再送一次 <<TreeviewSelect>>，沒過時印出視角、畫布大小、
     pending fit、選取（不放寬判斷）。
+    接著 `_gui_v0470` 拿掉我之前加的「原本有填色、重畫後也要有」：前一段跳到問題（放大到 ±15 µm）後，
+    再拉近 1.2 倍唯一一塊填色本來就會跑出畫面（雲端 1 → 0）；「停下來和同一個畫面整個重畫一樣」那一條還在。
 - 版本號檢查：`tools/check_version.py`（比 origin/main 的 release.json；`--bump` 改 release.json 和 guide.py 的 NEW；
   讀不到 main → 只提醒不擋，離線也能用）。`.github/workflows/test.yml` 在 Linux 那一台、push 到 pending / claude/* 時先
   `git fetch origin main` 再跑它（只加嚴，不放寬）。**推 pending 前先跑 `python tools/check_version.py`。**
