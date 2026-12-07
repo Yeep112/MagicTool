@@ -8441,7 +8441,8 @@ def _gui_v0530(app, root, pump, pg):
     v0 = np.asarray(fr("st53_A")["pts"][0], float)
     pg._motion(ev(*v0, state=0), *v0)
     pg._coord_hover_run()
-    assert "頂點" in pg.vtx_var.get() and pg.canvas.coord_var.get().startswith("x "), pg.vtx_var.get()
+    assert pg.vtx_var.get().startswith("頂點 #") and pg.canvas.coord_var.get().startswith("x "), pg.vtx_var.get()
+    assert f"{v0[0]:,.3f}" in pg.canvas.coord_var.get(), "滑到頂點：座標要寫那個頂點的"
     txt = pg.copy_coord()
     xs = [float(v) for v in txt.split("\t")]
     assert np.allclose(xs, v0, atol=1e-3), (txt, v0)

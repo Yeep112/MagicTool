@@ -945,6 +945,9 @@ class PartialTool:
         self._adopted = True
         if h[0] == "in":                                      # 點在形狀裡面：直接用轉好的那個
             return ("in", new[0][0], new[0][1], 0)
+        ob = self._obj(*new[0])
+        if ob is not None and 0 <= h[3] < len(ob["pts"]):      # 轉好的點順序一樣：同一條邊 / 同一個頂點
+            return (h[0], new[0][0], new[0][1], h[3])
         h2 = self.hit(e.x, e.y)
         return h2 if h2 is not None and h2[1] != "tpl" else None
 

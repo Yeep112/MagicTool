@@ -966,12 +966,11 @@ class FlakePage:
         cr.pack(side="bottom", fill="x")
         self.coord_copy_btn = ttk.Button(cr, text="⧉ 複製座標", style=f"{KEY}.Small.TButton", command=self.copy_coord)
         self.coord_copy_btn.pack(side="right")
-        tk.Label(cr, text="游標", bg=T.SUBTLE, fg=T.MUTED, font=T.font(9)).pack(side="left")
+        self.vtx_var = tk.StringVar(value="游標")          # 滑到頂點 = 「頂點 #k」，座標換成那個頂點的（同一個位置，不會被擠掉）
+        self._coord_head = tk.Label(cr, textvariable=self.vtx_var, bg=T.SUBTLE, fg=T.MUTED, font=T.font(9, "bold"))
+        self._coord_head.pack(side="left")
         tk.Label(cr, textvariable=self.canvas.coord_var, bg=T.SUBTLE, fg=T.TEXT,
                  font=(T.MONO_FAMILY, 10, "bold")).pack(side="left", padx=(4, 0))
-        self.vtx_var = tk.StringVar(value="")
-        tk.Label(cr, textvariable=self.vtx_var, bg=T.SUBTLE, fg=a["text"], font=(T.MONO_FAMILY, 10, "bold"),
-                 anchor="w").pack(side="left", padx=(10, 0), fill="x", expand=True)
         self._vtx_xy = None
         self.canvas.pack(fill="both", expand=True)
         self.sel_layer_var = tk.StringVar(value="")     # v0.53：選的東西在哪一層（像 KLayout 下面寫的 on 1/1）
@@ -3781,8 +3780,7 @@ class FlakePage:
         """v0.53：滑鼠靠近任何形狀的頂點 → 下面寫那個頂點的絕對座標（對位用）。"""
         if self.mode not in ("select", "move", "partial", "measure", "movebase", "movetarget", "rotpivot"):
             if self._vtx_xy is not None:
-                self._vtx_xy = None
-                self.vtx_var.set("")
+                self._set_vtx(None)
             return
         self._ch_uv = (e.x, e.y)                       # 形狀很多時每動一下都找會卡：最多 40 ms 找一次
         if getattr(self, "_ch_job", None) is None:
@@ -3802,9 +3800,25 @@ class FlakePage:
             ob = self.pe._obj(h[1], h[2])
             if ob is not None and 0 <= h[3] < len(ob["pts"]):
                 q = (float(ob["pts"][h[3]][0]), float(ob["pts"][h[3]][1]))
-        if q != self._vtx_xy:
-            self._vtx_xy = q
-            self.vtx_var.set("" if q is None else f"｜ 頂點 #{h[3] + 1}　x {q[0]:,.3f}　y {q[1]:,.3f} µm")
+        if q is not None or self._vtx_xy is not None:
+            self._set_vtx(q, h[3] + 1 if q is not None else 0)
+
+    def _set_vtx(self, q, k=0):
+        """滑到頂點：前面寫「頂點 #k」、座標換成那個頂點的絕對座標；離開 = 「游標」、照游標的位置。"""
+        self._vtx_xy = q
+        try:
+            if q is None:
+                self.vtx_var.set("游標")
+                self._coord_head.configure(fg=T.MUTED)
+                xy = getattr(self, "_last_xy", None)
+                if xy is not None:
+                    self.canvas.coord_var.set(f"x {xy[0]:,.3f}　y {xy[1]:,.3f} µm")
+            else:
+                self.vtx_var.set(f"頂點 #{k}")
+                self._coord_head.configure(fg=T.accent(KEY)["text"])
+                self.canvas.coord_var.set(f"x {q[0]:,.3f}　y {q[1]:,.3f} µm")
+        except tk.TclError:
+            pass
 
     def copy_coord(self):
         """「⧉ 複製座標」：滑到頂點 = 那個頂點；不然 = 最後游標的位置（x、y 用 Tab 分開，貼到 Excel 是兩欄）。"""
