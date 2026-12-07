@@ -144,16 +144,24 @@ def _fail_shot(win, title, rects=()):
         x, y, w, h = top.winfo_rootx(), top.winfo_rooty(), top.winfo_width(), top.winfo_height()
         if w < 20 or h < 20 or not top.winfo_ismapped():
             return None
-        try:
-            top.attributes("-topmost", True)                 # 截圖時放在最上面（不然可能被你正在用的視窗擋住）
-            top.lift()
-            _upd(top)
-            img = ImageGrab.grab(bbox=(x, y, x + w, y + h))
-        finally:
+        img = None
+        if _bg() and sys.platform.startswith("win"):         # v0.53 背景模式：被蓋住也拍得到，不用放到最上面
             try:
-                top.attributes("-topmost", False)
+                from .gui.ai_link import grab_windows
+                img = grab_windows(top)
             except Exception:
-                pass
+                img = None
+        if img is None:
+            try:
+                top.attributes("-topmost", True)             # 截圖時放在最上面（不然可能被你正在用的視窗擋住）
+                top.lift()
+                _upd(top)
+                img = ImageGrab.grab(bbox=(x, y, x + w, y + h))
+            finally:
+                try:
+                    top.attributes("-topmost", False)
+                except Exception:
+                    pass
         if rects:
             d = ImageDraw.Draw(img)
             for rx, ry, rw, rh in list(rects)[:12]:
@@ -1133,6 +1141,11 @@ def run_gui(rep, timeout=90):
         app.state["export_ask"] = False                  # v0.49：匯出不問存到哪裡（測試會開檔案視窗卡住）；v0.49 的測試自己打開
         root.deiconify()
         root.geometry("1500x900+0+0")
+        if _bg():                                         # v0.53：放到你正在用的視窗後面（不搶畫面）
+            try:
+                root.lower()
+            except Exception:
+                pass
         _gui_safe_destroy(root)
         gaps = []
         last = [time.perf_counter()]
@@ -1204,11 +1217,17 @@ def run_gui(rep, timeout=90):
         # 真的變慢（每次都慢）重量也一樣慢，照樣不會通過；原始數字會印在報告裡
         lim_sw = 150 * perf_factor()
         stats["switch_raw"] = list(switch_ms)
+        stats["busy"] = []
         for i, (a, b) in enumerate(moves):
             if switch_ms[i] <= lim_sw * 0.8 or a is None:
                 continue
             again = []
-            for _ in range(2):
+            for k_ in range(4):                          # v0.53：電腦正忙（你在用別的程式）時先等一下再量，最多量 4 次
+                if k_ >= 2 and min([switch_ms[i]] + again) <= lim_sw * 0.8:
+                    break
+                busy = _wait_idle()
+                if busy is not None:
+                    stats["busy"].append(busy)
                 app.segment.select(a)
                 _upd(root)
                 pump(lambda: False, 0.15)
@@ -1444,6 +1463,9 @@ def run_gui(rep, timeout=90):
         redo = [(r, v) for r, v in zip(raw, stats["switch_ms"]) if abs(r - v) > 0.5]
         if redo:
             rep.log("    （偶發變慢的那幾次已重量：" + "、".join(f"{r:.0f} → {v:.0f}" for r, v in redo) + " ms）")
+        busy = stats.get("busy") or []
+        if busy and max(busy) > 0.35:
+            rep.log(f"    （重量時電腦的 CPU 最忙 {max(busy) * 100:.0f}%：有別的程式在跑，數字可能偏慢）")
         if stats.get("panes"):
             rep.log(f"    每一欄重新顯示（ms / 顯示中的元件數；視窗 {stats.get('screen', '')}）：")
             for key, cells in stats["panes"].items():
@@ -1486,15 +1508,66 @@ def _texts(w):
     return out
 
 
+def _bg():
+    """v0.53：背景模式（收更新、發佈時預設）：測試視窗放在你正在用的視窗後面，不搶畫面、不放到最上層。"""
+    return os.environ.get("MAGIC_SELFTEST_BG") == "1"
+
+
 def _raise_for_check(root, on=True):
-    """檢查「畫面上看到什麼」時把軟體視窗放到最上層（執行測試的命令列視窗常常蓋在上面）。"""
+    """檢查「畫面上看到什麼」時把軟體視窗放到最上層（執行測試的命令列視窗常常蓋在上面）。
+    背景模式：只放到這個軟體自己的主視窗上面（不蓋住你正在用的程式）；被蓋住時那幾個螢幕位置的測試會自己跳過。"""
     try:
+        if _bg():
+            if on:
+                main = getattr(_CUR.get("app"), "root", None)
+                if main is not None and main is not root:
+                    root.lift(main)
+            _upd(root)
+            return
         root.attributes("-topmost", bool(on))
         if on:
             root.lift()
         _upd(root)
     except Exception:
         pass
+
+
+def _cpu_busy(dt=0.25):
+    """整台電腦的 CPU 有多忙（0～1；Windows 用 GetSystemTimes，其他系統用 load average；不知道 = None）。"""
+    try:
+        if sys.platform.startswith("win"):
+            import ctypes
+            from ctypes import wintypes
+
+            def times():
+                i, k, u = wintypes.FILETIME(), wintypes.FILETIME(), wintypes.FILETIME()
+                if not ctypes.windll.kernel32.GetSystemTimes(ctypes.byref(i), ctypes.byref(k), ctypes.byref(u)):
+                    return None
+                f = lambda t: (t.dwHighDateTime << 32) | t.dwLowDateTime      # noqa: E731
+                return f(i), f(k), f(u)
+            a = times()
+            time.sleep(dt)
+            b = times()
+            if a is None or b is None:
+                return None
+            idle, kern, user = (b[j] - a[j] for j in range(3))
+            tot = kern + user                                  # kernel 時間包含 idle
+            return None if tot <= 0 else max(0.0, min(1.0, 1 - idle / tot))
+        if hasattr(os, "getloadavg"):
+            return min(1.0, os.getloadavg()[0] / max(1, os.cpu_count() or 1))
+    except Exception:
+        return None
+    return None
+
+
+def _wait_idle(limit=0.35, max_wait=4.0):
+    """電腦很忙（你正在用別的程式）時，等一下再量（最多 max_wait 秒）。→ 最後量到的忙碌程度。"""
+    end = time.time() + max_wait
+    busy = _cpu_busy()
+    while busy is not None and busy > limit and time.time() < end:
+        time.sleep(0.4)
+        busy = _cpu_busy()
+    return busy
 
 
 def _shown_at(root, f):

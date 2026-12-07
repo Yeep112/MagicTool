@@ -374,6 +374,7 @@ def run_selftest(root, log=print, python=None):
     import sys as _sys
     env = dict(os.environ, PYTHONUTF8="1", PYTHONIOENCODING="utf-8", MPLBACKEND="Agg")
     env.pop("MAGIC_PERF_FACTOR", None)              # 你電腦上一律用原本的流暢度門檻（不放寬）
+    env.setdefault("MAGIC_SELFTEST_BG", "1")        # v0.53：測試視窗放在你正在用的視窗後面（不搶畫面，可以繼續用電腦）
     proc = subprocess.Popen([python or _sys.executable, "-m", "magic", "selftest", "--release"], cwd=root, env=env,
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
                             errors="replace")

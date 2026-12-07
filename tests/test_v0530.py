@@ -129,3 +129,15 @@ def test_combine_toolbar_default():
     assert "_union" in FMo.BY_KEY and "_subtract" in FMo.BY_KEY, "自訂工具列還是可以加回來"
     for icon in FMo.COMBINE_ICON.values():
         assert icon in TI.ICONS
+
+
+def test_selftest_background_mode(monkeypatch):
+    from magic import selftest as ST
+    monkeypatch.delenv("MAGIC_SELFTEST_BG", raising=False)
+    assert not ST._bg()
+    monkeypatch.setenv("MAGIC_SELFTEST_BG", "1")
+    assert ST._bg()
+    b = ST._cpu_busy(0.05)
+    assert b is None or 0.0 <= b <= 1.0
+    src = (ROOT / "magic" / "updater.py").read_text(encoding="utf-8")
+    assert 'MAGIC_SELFTEST_BG' in src, "收更新 / 發佈跑的自我測試要用背景模式"
