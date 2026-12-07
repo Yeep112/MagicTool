@@ -3450,6 +3450,12 @@ def _gui_ai_link(app, root, pump):
         assert ai.set_level(spec.OPERATE, ask=False) and ai.level == spec.OPERATE
         d = link.read_conn()
         assert d and d["level"] == spec.OPERATE
+        fp = ok("flake_photos")                            # v0.53：Flake 照片清單（背景看）
+        assert "photos" in fp and "auto_status" in fp, fp
+        fp2 = ok("flake_photo_action", {"action": "zoom_all"})
+        assert "photos" in fp2
+        b = ask("flake_photo_action", {"action": "select", "photo": "不存在的照片"})
+        assert "e" in b or not fp2["photos"], b
         assert ok("switch_page", {"page": "ppms"})["page"] == "PPMS"
         _upd(root)
         pp = app.pages["PPMS"]

@@ -42,7 +42,7 @@ def test_permissions_owner_and_others():
     assert not spec.allowed("set_params", spec.ASK, owner=False)
     assert not spec.allowed("nope", spec.OPERATE, owner=True)
     names = {t["name"] for t in spec.mcp_tools(owner=False)}
-    assert names == {"get_state", "screenshot", "list_analyses", "get_data", "get_notes"}   # 筆記：其他人只能看
+    assert names == {"get_state", "screenshot", "list_analyses", "get_data", "get_notes", "flake_photos"}   # 筆記、照片清單：其他人只能看
     assert not spec.allowed("add_note", spec.READ, owner=True) and spec.allowed("add_note", spec.ASK, owner=True)
     assert len(spec.mcp_tools(owner=True)) == len(spec.TOOLS)
     for t in spec.mcp_tools(owner=True):

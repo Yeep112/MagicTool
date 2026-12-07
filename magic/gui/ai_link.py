@@ -225,6 +225,11 @@ class AILink:
             return "AFM：" + "，".join(x for x in parts if x)
         if name == "export_result":
             return "匯出目前的結果到輸出資料夾（圖、表格、方法.txt）"
+        if name == "flake_photo_action":
+            act = {"select": "選這張照片", "auto_align": "⊛ 自動對位這張", "next_candidate": "切到下一個可能",
+                   "refine": "◎ 用所有 marker 精修", "zoom_photo": "畫面縮放到這張", "zoom_all": "看全部"}
+            ph = args.get("photo")
+            return f"Flake：{act.get(args.get('action'), args.get('action'))}" + (f"（照片 {ph}）" if ph not in (None, "") else "")
         if name == "add_note":
             from . import analysis_notes as AN
             ctx = AN.context(self.app)
@@ -638,6 +643,93 @@ class AILink:
                 pg.set_line(((x0 / pg.img.dx, y0 / pg.img.dy), (x1 / pg.img.dx, y1 / pg.img.dy)))
             return self._afm_state(pg)
         return self.main(go, need=spec.OPERATE)
+
+    # ============================================================================================ 工具：Flake 照片（v0.53，背景操作）
+    def _flake(self):
+        pg = self.app.pages.get("Flake")
+        if pg is None or not getattr(pg, "d", None):
+            raise ValueError("Flake 頁還沒有打開（請使用者先切到 Flake 定位）")
+        return pg
+
+    def _flake_photos(self, pg):
+        from ..layout import project as P
+        from .flake_autoalign import weak_align
+        photos = pg.d.get("photos", [])
+        sel = {oid for k, oid in pg.gs.items if k == "photo"}
+        out = []
+        for i in P.mag_order(photos):
+            ph = photos[i]
+            res, how = P.photo_um_px(ph, photos)
+            a = ph.get("auto") or {}
+            out.append({"index": i, "name": ph.get("name", ""), "current": i == pg.photo_i,
+                        "selected": ph.get("id") in sel, "visible": ph.get("visible", True),
+                        "aligned": bool(ph.get("affine")), "um_per_px": None if res is None else round(float(res), 5),
+                        "um_per_px_from": how, "method": a.get("method"), "markers": a.get("n"), "rms_um": a.get("rms"),
+                        "score": a.get("score"), "ref": a.get("ref"), "unreliable": weak_align(ph)})
+        try:
+            status = str(pg.auto_lab.cget("text"))
+        except tk.TclError:
+            status = ""
+        return {"photos": out, "auto_status": status, "busy": bool(pg.auto.busy)}
+
+    def t_flake_photos(self, args):
+        return self.main(lambda: self._flake_photos(self._flake()))
+
+    def _photo_index(self, pg, ph):
+        photos = pg.d.get("photos", [])
+        if ph is None or ph == "":
+            return pg.photo_i
+        if isinstance(ph, int) or str(ph).strip().isdigit():
+            i = int(ph)
+            if 0 <= i < len(photos):
+                return i
+        i = next((k for k, p in enumerate(photos) if p.get("name") == str(ph)), None)
+        if i is None:
+            i = next((k for k, p in enumerate(photos) if str(ph) in p.get("name", "")), None)
+        if i is None:
+            raise ValueError(f"找不到照片「{ph}」（用 flake_photos 看 index / name）")
+        return i
+
+    def t_flake_photo_action(self, args):
+        act = args.get("action")
+
+        def go():
+            pg = self._flake()
+            if self.app.state.get("instrument") != "Flake":
+                self.app.segment.select("Flake")
+            i = self._photo_index(pg, args.get("photo"))
+            if act == "zoom_all":
+                pg.zoom_all()
+                return "ok"
+            if i != pg.photo_i:
+                pg.pick_photo(i)
+            ph = pg.photo()
+            if act == "select":
+                if pg.mode != "select":
+                    pg.cancel_mode()
+                if ph.get("visible", True) and pg.gs.photo_rec(ph["id"]):
+                    pg.gs.select_photo(ph["id"])
+                return "ok"
+            if act == "zoom_photo":
+                pg.zoom_photo()
+                return "ok"
+            if act == "next_candidate":
+                if pg.auto.next_candidate() is None:
+                    raise ValueError("沒有其他可能了（先 auto_align）")
+                return "ok"
+            if act == "auto_align":
+                if not pg.auto_align_one():
+                    raise RuntimeError(self.app.status_var.get() or "自動對位沒有開始")
+                return "wait"
+            if act == "refine":
+                if not pg.auto_refine():
+                    raise RuntimeError(self.app.status_var.get() or "精修沒有開始")
+                return "wait"
+            raise ValueError(f"action 要是 select / auto_align / next_candidate / refine / zoom_photo / zoom_all")
+        r = self.main(go, need=spec.OPERATE)
+        if r == "wait":
+            self.wait(lambda: not self._flake().auto.busy, timeout=180)
+        return self.main(lambda: self._flake_photos(self._flake()))
 
     # ============================================================================================ 工具：分析筆記
     def _note_ctx(self):

@@ -203,6 +203,34 @@ TOOLS = [
         }),
     },
     {
+        "name": "flake_photos",
+        "level": READ,
+        "title": "Flake：照片清單與對位狀態",
+        "description": (
+            "Flake page (OM photos on the device layout): every photo, highest magnification first, with index, name, "
+            "aligned or not, µm/pixel, how it was aligned (method, matched markers, RMS µm, score, reference photo), "
+            "whether the alignment is unreliable (shape match only, no markers — grid-like markers can match the wrong "
+            "cell), which one is current / selected, and the auto-align status text. Works in the background."),
+        "inputSchema": _obj(),
+    },
+    {
+        "name": "flake_photo_action",
+        "level": OPERATE,
+        "title": "Flake：照片操作（選取、自動對位、下一個可能、精修、縮放）",
+        "description": (
+            "Flake page, one photo (photo = index or name from flake_photos): "
+            "select = make it the current photo and select it on the canvas; "
+            "auto_align = ⊛ auto-align this photo (registers to already-aligned photos first, then shape match); "
+            "next_candidate = switch to the next alignment possibility; refine = ◎ refine with all markers; "
+            "zoom_photo = zoom the canvas to this photo; zoom_all = show everything. Waits for background work and "
+            "returns the photo list and the status text. Runs without taking over the user's screen."),
+        "inputSchema": _obj({
+            "action": {"type": "string",
+                       "enum": ["select", "auto_align", "next_candidate", "refine", "zoom_photo", "zoom_all"]},
+            "photo": {"type": ["integer", "string"]},
+        }, ["action"]),
+    },
+    {
         "name": "add_note",
         "level": OPERATE,
         "title": "寫進分析筆記（標成 AI 寫的）",
