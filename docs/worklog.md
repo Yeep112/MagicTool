@@ -69,7 +69,7 @@
     標題或內容至少一個、時間格式）、`note_entry`、`note_changes`；`line()` 筆記顯示「標題 — 內容第一行（連結 n）」。
     資料格式沿用 journal.py 預留的：raw = 標題、note = 內容、links = DOI / 網址、samples 可空、params 不用。
   - `magic/gui/journal_window.py`：按鈕「✎ 寫筆記…」、種類篩選多「自由筆記」、搜尋也找連結、雙擊筆記 = `NoteDialog` 修改；
-    狀態文字移到按鈕上面另一列（按鈕多一個，窄視窗 / 150% 不要把按鈕擠掉）。
+    狀態文字和「⇩ 匯入舊資料…」移到按鈕上面另一列（按鈕全部一列在 600×380 會切到「✎ 寫筆記…」，雲端排版檢查抓到）。
     `NoteDialog`（DraftMixin：每 8 秒自動暫存，meta dialog = "journal_note"）：種類、時間、樣品、標題、連結、內容；
     儲存 / 刪除這筆筆記（Danger）/ 取消；Ctrl+Enter 儲存。存 = `JournalWindow.save_note` → `journal.add`（outbox，離線可用）+ 背景同步。
     筆記不受「自動記日誌」設定（cfg journal）影響：是使用者自己按儲存的。

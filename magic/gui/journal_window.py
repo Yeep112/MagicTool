@@ -60,15 +60,17 @@ class JournalWindow(tk.Toplevel):
         ttk.Button(bf, text="關閉", style=f"{KEY}.Ghost.TButton", command=self.destroy).pack(side="right")
         self.b_sync = ttk.Button(bf, text="↻ 同步", style=f"{KEY}.Small.TButton", command=self.sync)
         self.b_sync.pack(side="right", padx=(0, 6))
-        self.b_import = ttk.Button(bf, text="⇩ 匯入舊資料…", style=f"{KEY}.Small.TButton", command=self.import_old)
-        self.b_import.pack(side="right", padx=(0, 6))
         self.b_new = ttk.Button(bf, text="＋ 記一筆", style=f"{KEY}.Accent.TButton", command=self.new_entry)
         self.b_new.pack(side="right", padx=(0, 6))
         self.b_note = ttk.Button(bf, text="✎ 寫筆記…", style=f"{KEY}.Small.TButton", command=self.new_note)
         self.b_note.pack(side="right", padx=(0, 6))
-        # 狀態另外一列（按鈕那一列留給按鈕：視窗窄、字放大時不會把按鈕擠掉）
-        self.info = fit_label(tk.Label(self, text="", bg=T.BG, fg=T.MUTED, font=T.font(9), anchor="w", justify="left"))
-        self.info.pack(side="bottom", fill="x", pady=(6, 0))
+        # 狀態、不常用的按鈕放上面一列（按鈕全部擠一列：最小視窗、字放大時會被切掉）
+        bf2 = tk.Frame(self, bg=T.BG)
+        bf2.pack(side="bottom", fill="x", pady=(6, 0))
+        self.b_import = ttk.Button(bf2, text="⇩ 匯入舊資料…", style=f"{KEY}.Small.TButton", command=self.import_old)
+        self.b_import.pack(side="right", anchor="n")
+        self.info = fit_label(tk.Label(bf2, text="", bg=T.BG, fg=T.MUTED, font=T.font(9), anchor="w", justify="left"))
+        self.info.pack(side="left", fill="x", expand=True, padx=(0, 8))
         # ---- 中：時間軸
         mid = tk.Frame(self, bg=T.CARD, highlightthickness=1, highlightbackground=T.BORDER)
         mid.pack(fill="both", expand=True)
