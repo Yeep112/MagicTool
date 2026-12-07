@@ -11069,7 +11069,8 @@ def _gui_v0430(app, root, pump, pg, tmp):
 
     def jumped():
         vb_ = pg.canvas.view_box()
-        return vb_[0] <= at_[0] <= vb_[2] and vb_[1] <= at_[1] <= vb_[3] and (vb_[2] - vb_[0]) < 100
+        # 放大到 ±15 µm：短的那一邊 ≈ 30 µm（畫布很扁時長的那一邊會超過 100，雲端 340×97 遇過）
+        return vb_[0] <= at_[0] <= vb_[2] and vb_[1] <= at_[1] <= vb_[3] and min(vb_[2] - vb_[0], vb_[3] - vb_[1]) < 100
     pg.live_tree.selection_set(k0)
     _upd(root)
     if not jumped():                     # 雲端偶爾：選取的事件晚一點才到、或畫布還沒有大小（fit 排到之後）→ 等一下
