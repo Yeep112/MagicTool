@@ -8979,6 +8979,7 @@ class _FlakeEv:
 def _gui_v0360_flake(app, root, pump, pg, sc, tmp):
     """v0.36 Flake：框選範本形狀（照圖層）、整組拖曳、移到座標、照片依倍率排 / 微調 / 旋轉、單條 contact 轉角度、
     繞線前自動找外面的 flake。"""
+    import math
     import numpy as np
     from .gui import flake_select as FS
     from .layout import electrodes as E
@@ -8987,6 +8988,10 @@ def _gui_v0360_flake(app, root, pump, pg, sc, tmp):
     cv = pg.canvas
 
     def drag(p0, p1, state=0, steps=4):
+        dist = math.hypot(p1[0] - p0[0], p1[1] - p0[1])
+        if 0 < dist and dist * cv.s < 8:                 # 小視窗：拖的距離不到幾 pixel 會被當成「點一下」→ 先拉近
+            cv.center_on((p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2, 8 / dist)
+            _upd(root)
         u0, v0 = cv.w2s(*p0)
         pg._click(_FlakeEv(u0, v0, state), *p0)
         for k in range(1, steps + 1):
@@ -9039,9 +9044,6 @@ def _gui_v0360_flake(app, root, pump, pg, sc, tmp):
     n_undo = len(pg.undo_stack)
     m0 = marks[four[0]]
     c0 = ((m0[0] + m0[2]) / 2, (m0[1] + m0[3]) / 2)
-    if cv.s < 1.2:                                       # 視窗很小（Mac 1024×680）時 5 µm 不到 3 pixel = 不算拖：先拉近一點
-        cv.center_on(c0[0], c0[1], 1.2)
-        _upd(root)
     dbg_ = dict(mode=pg.mode, items=list(gs.items), obj=pg._hit_object(*c0), tpl=gs.hit_tpl(*c0),
                 handle=pg._hit_handle(*cv.w2s(*c0)), uv=cv.w2s(*c0), size=cv.size())
     drag(c0, (c0[0] + 5.0, c0[1]))
