@@ -42,6 +42,7 @@ from . import flake_more as FM
 from . import flake_edit as FE
 from . import hotkeys as HK
 from . import flake_fab as FF
+from . import flake_modes as FMo
 from .help_cards import help_button
 from .widgets import Chip, Paned, ScrollFrame, WrapRow, card, fit_label, section_title
 
@@ -744,15 +745,13 @@ class FlakePage:
         from .flake_menu import build as build_menu       # v0.48：選單列（照 KLayout 分類：檔案、編輯、顯示…）
         self.menu_row = build_menu(self, bar)
         # v0.41：分頁式工具列（檢視｜畫圖｜編輯｜量測｜匯出），常用的（步驟欄、選取、平移、復原）一直都在
+        FMo.build_toolbar(self, bar).pack(fill="x", pady=(2, 3))    # v0.50：工具列（像 KLayout：選取、移動、局部、量距離…）
         from .flake_ribbon import Ribbon
         rb = self.ribbon = Ribbon(bar, a["main"], on_change=self._ribbon_changed, initial=self.st.get("ribbon_tab", "view"))
         rb.pack(fill="x")
         tb = rb.top
         self.tool_btns = {}
         tb.add(ttk.Button(tb, text="◧ 步驟欄", style=f"{KEY}.Small.TButton", command=self.toggle_left), compact="◧")
-        for k, t, c in (("select", "↖ 選取", "↖"), ("pan", "✥ 平移", "✥")):
-            self.tool_btns[k] = tb.add(ttk.Button(tb, text=t, style=f"{KEY}.Small.TButton",
-                                                  command=lambda k=k: self.start_mode(k)), compact=c)
         tb.add(ttk.Button(tb, text="↶", width=3, style=f"{KEY}.Small.TButton", command=self.undo))
         tb.add(ttk.Button(tb, text="↷", width=3, style=f"{KEY}.Small.TButton", command=self.redo))
         tb.add(ttk.Button(tb, text="⌘ 快捷鍵", style=f"{KEY}.Small.TButton", command=lambda: FE.open_shortcuts(self)),
@@ -868,6 +867,15 @@ class FlakePage:
         te = rb.page("edit")
         self.tool_btns["partial"] = te.add(ttk.Button(te, text="⬚ 拖邊 / 點", style=f"{KEY}.Small.TButton",
                                                       command=lambda: self.start_mode("partial")), compact="⬚")   # v0.39
+        # v0.50：合併 / 相減 / 交集（選的形狀）、換圖層（Ctrl+L）
+        for t_, k_, c_ in (("⊕ 合併", "union", "∪"), ("⊖ 相減", "subtract", "∖"), ("⊗ 交集", "intersect", "∩")):
+            te.add(ttk.Button(te, text=t_, style=f"{KEY}.Small.TButton", command=lambda k_=k_: FX.boolean_op(self, k_)),
+                   compact=c_)
+        self.chg_layer_btn = te.add(ttk.Button(te, text="⇢ 換圖層…", style=f"{KEY}.Small.TButton",
+                                               command=lambda: FMo.change_layer_menu(
+                                                   self, self.chg_layer_btn.winfo_rootx(),
+                                                   self.chg_layer_btn.winfo_rooty() + self.chg_layer_btn.winfo_height())),
+                                    compact="⇢")
         te.add(ttk.Button(te, text="⌖ 移到座標", style=f"{KEY}.Small.TButton", command=lambda: self.gs.start_move_to()),
                compact="⌖")
         te.add(ttk.Button(te, text="⟲ 旋轉…", style=f"{KEY}.Small.TButton", command=lambda: self.gs.start_rotate()),
@@ -961,6 +969,7 @@ class FlakePage:
         for mod in (("Control", "Command") if sys.platform == "darwin" else ("Control",)):
             cv.bind(f"<{mod}-slash>", lambda e: (FE.open_shortcuts(self), "break")[1])
             cv.bind(f"<{mod}-g>", lambda e: (FX.make_cell(self), "break")[1])
+            cv.bind(f"<{mod}-l>", lambda e: (FMo.change_layer_menu(self), "break")[1])     # v0.50：換圖層
             cv.bind(f"<{mod}-G>", lambda e: (self._explode_selected_insts(), "break")[1])
         for k, (dx, dy) in (("Left", (-1, 0)), ("Right", (1, 0)), ("Up", (0, 1)), ("Down", (0, -1))):
             cv.bind(f"<{k}>", lambda e, dx=dx, dy=dy: self.nudge(dx, dy, 1.0))
@@ -3317,6 +3326,8 @@ class FlakePage:
             "mapmove": "移動 Raman 分布圖：按住拖曳；Esc 結束",
             "mapalign": "兩點對齊：先點分布圖上的特徵，再點照片上同一個特徵（兩組）；Esc 取消",
             "pan": "平移：拖曳移動畫面（滾輪縮放）",
+            "move": "移動：按住在哪裡拖都是移動選著的東西（不用剛好按在形狀上）；還沒選 = 按到的那個；會吸附、Shift 鎖方向；"
+                    "Esc 回到選取",
             "pt": f"點選對位點 {k}：在照片上點 marker（左上角是放大鏡）；Esc 取消",
             "pick_um": f"從設計圖點選點 {k} 的座標：點範本上的 marker（會吸附到頂點或中心）",
             "poly": "描多邊形：點每個頂點，雙擊或 Enter 結束、Backspace 刪最後一點、Esc 取消",
@@ -3326,8 +3337,8 @@ class FlakePage:
                        "折線雙擊或 Enter 結束；右鍵點一條 = 刪掉；Esc 結束",
             "textpos": "加文字：在畫布上點 = 文字放在那裡（會吸附）；小視窗按「✓ 加上去」；Esc 關掉",
             "placeinst": "放區塊：點一下放一個（會吸附），可以一直放；Esc 結束",
-            "partial": "拖邊 / 點：靠近一條邊（變橘）拖 = 整條邊平移（Shift = 自由移動）；點頂點選它（Shift 加選）、"
-                       "空白處拖框 = 框選頂點，拖其中一個 = 一起動；Esc 結束",
+            "partial": "局部：拖邊 = 整條邊平移（Shift 自由移動）；點一下邊 = 加一個頂點、Ctrl + 拖邊 = 加頂點拉出去；"
+                       "點頂點選它（Shift 加選）、空白處拖框 = 框選頂點一起拖；會吸附到別的形狀的頂點 / 中點；Esc 結束",
             "cut": "切開：點兩點畫一條線（會往兩邊延長，Shift 鎖角度），形狀沿線切成兩塊；Esc 取消",
             "dirt_mark": "標髒東西：在照片上的髒點 / 氣泡點一下（自動長出外框，長不出來用小圓）；可以一直點，Esc 結束",
             "dirt_del": "點掉髒東西：點黃色的髒東西拿掉（Ctrl+Z 復原）；可以一直點，Esc 結束",
@@ -3343,6 +3354,8 @@ class FlakePage:
                 b.configure(style=f"{KEY}.Ghost.TButton" if k == self.mode else f"{KEY}.Small.TButton")
             except tk.TclError:
                 pass
+        if getattr(self, "toolbar", None) is not None:          # v0.50 工具列：選著的模式有色框
+            self.toolbar.sync(self.mode)
 
     def _vis_changed(self):
         for k, v in self.vis_vars.items():
@@ -3473,6 +3486,9 @@ class FlakePage:
             self.measure.append((x, y))
             if len(self.measure) == 2:
                 self._finish_measure()
+            self.canvas.redraw_soon()
+            return
+        if m == "move" and FMo.move_press(self, e, x, y):   # v0.50 移動：按哪裡都拖選著的東西
             self.canvas.redraw_soon()
             return
         # 選取

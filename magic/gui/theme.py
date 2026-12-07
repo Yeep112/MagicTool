@@ -277,6 +277,15 @@ def setup_ttk(style, key=None, prefix=""):
     style.configure(f"{p}Small.TButton", background=CARD, foreground=MUTED, borderwidth=1, bordercolor=BORDER,
                     lightcolor=CARD, darkcolor=CARD, padding=(8, 3), font=font(9))
     style.map(f"{p}Small.TButton", background=[("active", a["soft"])], foreground=[("active", a["text"])])
+    # v0.50：工具列（圖示在上、字在下，像 KLayout）：平常沒有框，滑過去白底，選著的那個淡色底 + 色框
+    style.configure(f"{p}Tool.TButton", background=SUBTLE, foreground=TEXT, borderwidth=1, bordercolor=SUBTLE,
+                    lightcolor=SUBTLE, darkcolor=SUBTLE, focusthickness=0, padding=(6, 3), font=font(9))
+    style.map(f"{p}Tool.TButton", background=[("pressed", a["soft"]), ("active", CARD)],
+              bordercolor=[("active", BORDER)], lightcolor=[("active", CARD)], darkcolor=[("active", CARD)])
+    style.configure(f"{p}ToolOn.TButton", background=a["soft"], foreground=a["text"], borderwidth=1,
+                    bordercolor=a["main"], lightcolor=a["soft"], darkcolor=a["soft"], focusthickness=0,
+                    padding=(6, 3), font=font(9, "bold"))
+    style.map(f"{p}ToolOn.TButton", background=[("active", a["soft"])])
     # v0.40：按鈕三種——主要（Accent，實心）、次要（Ghost / Small，外框）、文字按鈕（Link）；刪除一律紅字（Danger）
     style.configure(f"{p}Link.TButton", background=CARD, foreground=a["text"], borderwidth=0, focusthickness=0,
                     lightcolor=CARD, darkcolor=CARD, padding=(4, 3), font=font(9))

@@ -1,0 +1,151 @@
+"""v0.50 Flake 工具列的圖示（像 KLayout 那一排：選取、移動、量測、局部、矩形…）。
+
+用 Pillow 畫（4 倍大畫再縮小 = 邊緣平滑），不用附圖檔；螢幕縮放 125%、150% 會照比例畫大。
+draw(name, size) → PIL.Image（RGBA）；photo(name, size) → ImageTk.PhotoImage（要自己留著參考）。
+"""
+from __future__ import annotations
+
+from PIL import Image, ImageDraw
+
+INK = (51, 65, 85, 255)          # 線
+BLUE = (37, 99, 235, 255)
+SKY = (191, 219, 254, 255)
+ORANGE = (245, 158, 11, 255)
+AMBER = (253, 230, 138, 255)
+TAN = (217, 180, 120, 255)
+GREEN = (22, 163, 74, 255)
+MINT = (187, 247, 208, 255)
+RED = (225, 29, 72, 255)
+WHITE = (255, 255, 255, 255)
+
+SS = 4                           # 先畫 4 倍大
+
+
+def _arrow(d, s):
+    p = [(0.22, 0.10), (0.22, 0.82), (0.40, 0.65), (0.53, 0.92), (0.65, 0.86), (0.52, 0.60), (0.76, 0.60)]
+    d.polygon([(x * s, y * s) for x, y in p], fill=SKY, outline=INK, width=max(1, s // 16))
+
+
+def _move(d, s):
+    c, a, w = 0.5 * s, 0.42 * s, 0.07 * s
+    h = 0.15 * s
+    for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+        x1, y1 = c + dx * a, c + dy * a
+        d.line([(c, c), (c + dx * (a - h * 0.8), c + dy * (a - h * 0.8))], fill=ORANGE, width=int(w * 1.6))
+        px, py = -dy, dx
+        d.polygon([(x1, y1), (x1 - dx * h + px * h * 0.8, y1 - dy * h + py * h * 0.8),
+                   (x1 - dx * h - px * h * 0.8, y1 - dy * h - py * h * 0.8)], fill=ORANGE, outline=INK)
+    r = 0.07 * s
+    d.ellipse([c - r, c - r, c + r, c + r], fill=WHITE, outline=INK, width=max(1, s // 24))
+
+
+def _partial(d, s):
+    p = [(0.15, 0.30), (0.62, 0.15), (0.85, 0.55), (0.45, 0.85), (0.18, 0.72)]
+    pts = [(x * s, y * s) for x, y in p]
+    d.polygon(pts, fill=AMBER, outline=INK, width=max(1, s // 18))
+    r = 0.075 * s
+    for i, (x, y) in enumerate(pts):
+        col = RED if i == 2 else ORANGE
+        d.rectangle([x - r, y - r, x + r, y + r], fill=col, outline=INK, width=max(1, s // 28))
+
+
+def _measure(d, s):
+    import math
+    ang = math.radians(-35)
+    cx, cy, L, W = 0.5 * s, 0.52 * s, 0.86 * s, 0.24 * s
+    ca, sa = math.cos(ang), math.sin(ang)
+
+    def rot(x, y):
+        return cx + x * ca - y * sa, cy + x * sa + y * ca
+    d.polygon([rot(-L / 2, -W / 2), rot(L / 2, -W / 2), rot(L / 2, W / 2), rot(-L / 2, W / 2)], fill=TAN,
+              outline=INK, width=max(1, s // 18))
+    for k in range(1, 8):
+        x = -L / 2 + k * L / 8
+        t = W * (0.45 if k % 2 == 0 else 0.25)
+        d.line([rot(x, -W / 2), rot(x, -W / 2 + t)], fill=INK, width=max(1, s // 24))
+
+
+def _pan(d, s):
+    w = max(1, s // 18)
+    # 手：手掌 + 四根手指 + 大拇指
+    d.rounded_rectangle([0.28 * s, 0.45 * s, 0.76 * s, 0.90 * s], radius=0.14 * s, fill=AMBER, outline=INK, width=w)
+    for i, top in enumerate((0.22, 0.12, 0.14, 0.24)):
+        x0 = (0.30 + i * 0.115) * s
+        d.rounded_rectangle([x0, top * s, x0 + 0.10 * s, 0.60 * s], radius=0.05 * s, fill=AMBER, outline=INK,
+                            width=w)
+    d.rounded_rectangle([0.12 * s, 0.48 * s, 0.36 * s, 0.62 * s], radius=0.06 * s, fill=AMBER, outline=INK, width=w)
+    d.rectangle([0.31 * s, 0.50 * s, 0.73 * s, 0.70 * s], fill=AMBER)
+
+
+def _box(d, s):
+    d.rectangle([0.14 * s, 0.26 * s, 0.86 * s, 0.76 * s], fill=AMBER, outline=INK, width=max(1, s // 14))
+
+
+def _polygon(d, s):
+    p = [(0.14, 0.84), (0.14, 0.40), (0.48, 0.14), (0.86, 0.32), (0.66, 0.56), (0.86, 0.84)]
+    pts = [(x * s, y * s) for x, y in p]
+    d.polygon(pts, fill=MINT, outline=INK, width=max(1, s // 16))
+    r = 0.05 * s
+    for x, y in pts:
+        d.ellipse([x - r, y - r, x + r, y + r], fill=GREEN)
+
+
+def _path(d, s):
+    p = [(0.12, 0.80), (0.42, 0.80), (0.42, 0.26), (0.86, 0.26)]
+    pts = [(x * s, y * s) for x, y in p]
+    d.line(pts, fill=INK, width=int(0.17 * s), joint="curve")
+    d.line(pts, fill=ORANGE, width=int(0.11 * s), joint="curve")
+
+
+def _text(d, s):
+    w = int(0.10 * s)
+    d.line([(0.18 * s, 0.86 * s), (0.50 * s, 0.12 * s), (0.82 * s, 0.86 * s)], fill=INK, width=w, joint="curve")
+    d.line([(0.32 * s, 0.60 * s), (0.68 * s, 0.60 * s)], fill=BLUE, width=int(w * 0.8))
+
+
+def _merge(d, s):
+    w = max(1, s // 16)
+    a = [0.12 * s, 0.14 * s, 0.62 * s, 0.62 * s]
+    b = [0.38 * s, 0.38 * s, 0.88 * s, 0.86 * s]
+    d.rectangle(a, fill=SKY)
+    d.rectangle(b, fill=SKY)
+    # 外框 = 聯集的輪廓
+    pts = [(a[0], a[1]), (a[2], a[1]), (a[2], b[1]), (b[2], b[1]), (b[2], b[3]), (b[0], b[3]), (b[0], a[3]), (a[0], a[3])]
+    d.polygon(pts, outline=BLUE, width=w)
+
+
+def _subtract(d, s):
+    w = max(1, s // 16)
+    a = [0.12 * s, 0.14 * s, 0.70 * s, 0.70 * s]
+    b = [0.42 * s, 0.42 * s, 0.88 * s, 0.86 * s]
+    d.rectangle(a, fill=SKY, outline=BLUE, width=w)
+    d.rectangle(b, fill=WHITE, outline=INK, width=w)
+    d.line([(b[0], b[1]), (b[2], b[3])], fill=RED, width=w)
+
+
+def _layer(d, s):
+    w = max(1, s // 18)
+    for k, (fill, out) in enumerate(((MINT, GREEN), (SKY, BLUE))):
+        y = (0.50 - k * 0.24) * s
+        d.polygon([(0.10 * s, y + 0.12 * s), (0.42 * s, y), (0.74 * s, y + 0.12 * s), (0.42 * s, y + 0.24 * s)],
+                  fill=fill, outline=out, width=w)
+    d.line([(0.70 * s, 0.30 * s), (0.88 * s, 0.30 * s), (0.88 * s, 0.70 * s)], fill=ORANGE, width=int(0.07 * s))
+    h = 0.10 * s
+    d.polygon([(0.88 * s - h, 0.66 * s), (0.88 * s + h, 0.66 * s), (0.88 * s, 0.84 * s)], fill=ORANGE)
+
+
+ICONS = {"select": _arrow, "move": _move, "partial": _partial, "measure": _measure, "pan": _pan, "box": _box,
+         "polygon": _polygon, "path": _path, "text": _text, "merge": _merge, "subtract": _subtract, "layer": _layer}
+
+
+def draw(name, size=20):
+    size = max(8, int(size))
+    big = size * SS
+    im = Image.new("RGBA", (big, big), (0, 0, 0, 0))
+    ICONS[name](ImageDraw.Draw(im), big)
+    return im.resize((size, size), Image.LANCZOS)
+
+
+def photo(name, size=20, master=None):
+    from PIL import ImageTk
+    return ImageTk.PhotoImage(draw(name, size), master=master)

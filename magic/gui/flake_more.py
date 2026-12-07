@@ -1635,13 +1635,15 @@ def open_script(pg):
 
 # ============================================================================ 自訂快捷鍵
 KEY_ACTIONS = [
+    ("select", "選取模式", "s", lambda pg: pg.start_mode("select")),           # v0.50 工具模式
+    ("move", "移動模式（按哪裡都拖選著的）", "v", lambda pg: pg.start_mode("move")),
     ("rect", "畫矩形", "b", lambda pg: pg.start_mode("rect")),
     ("poly", "畫多邊形", "p", lambda pg: pg.start_mode("poly", "free")),
     ("path", "畫路徑", "a", lambda pg: pg.start_mode("path")),
     ("curve", "畫曲線", "c", lambda pg: pg.start_mode("path", "curve")),
     ("text", "加文字", "t", None),
     ("measure", "量距離", "r", lambda pg: pg.start_mode("measure")),
-    ("partial", "拖邊 / 點", "l", lambda pg: pg.start_mode("partial")),
+    ("partial", "局部（拖邊 / 點、加頂點）", "l", lambda pg: pg.start_mode("partial")),
     ("moveto", "移到座標", "m", lambda pg: pg.gs.start_move_to()),
     ("rotate", "旋轉", "o", lambda pg: pg.gs.start_rotate()),
     ("grid", "格點開關", "g", None),

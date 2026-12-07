@@ -14,7 +14,61 @@ import numpy as np
 from . import boolean as B
 from . import geom
 
-DEFAULTS = {"outer_space": 2.0, "zone": 30.0, "exposures": {}}
+DEFAULTS = {"outer_space": 2.0, "zone": 30.0, "exposures": {}, "allow_touch": []}
+
+
+# ---- v0.50：故意連在一起（不同次曝光也不警告）：d["fab"]["allow_touch"] = [["free:id", "array:id"], …]
+def shape_key(s):
+    """電極形狀 → 是哪個東西（"array:id" / "free:id"）；文字、區塊 → None。"""
+    m = s.meta or {}
+    if "array" in m:
+        return f"array:{m['array']}"
+    if s.tag == "free" and m.get("id") is not None:
+        return f"free:{m['id']}"
+    return None
+
+
+def pair_key(a, b):
+    return tuple(sorted((str(a), str(b))))
+
+
+def allow_set(allow):
+    out = set()
+    for p in allow or ():
+        try:
+            a, b = p
+        except (TypeError, ValueError):
+            continue
+        out.add(pair_key(a, b))
+    return out
+
+
+def cross_touches(shapes, exposures=None, keys=None, allow=None):
+    """不同次曝光碰在一起的（每一對東西只列一次）；keys：只看跟這些東西有關的；allow：故意連在一起的不算。
+    → [dict(ka, kb, la, lb, at)]（la、lb = 層 "ly/dt"）"""
+    al = allow_set(allow)
+    keys = set(keys) if keys is not None else None
+    sh = [(s, shape_key(s)) for s in shapes if len(s.pts) >= 3]
+    sh = [(s, k) for s, k in sh if k is not None]
+    boxes = [geom.bbox(s.pts) for s, _ in sh]
+    exps = [exposure_of(s.layer, s.datatype, exposures) for s, _ in sh]
+    seen, out = set(), []
+    first = [i for i in range(len(sh)) if keys is None or sh[i][1] in keys]     # 只從有關的那幾個開始找
+    for i in first:
+        for j in range(len(sh)):
+            if j == i or (keys is None and j < i):
+                continue
+            ki, kj = sh[i][1], sh[j][1]
+            if ki == kj or exps[i] == exps[j]:
+                continue
+            pk = pair_key(ki, kj)
+            if pk in seen or pk in al or not _overlap(boxes[i], boxes[j]):
+                continue
+            if geom.poly_dist(sh[i][0].pts, sh[j][0].pts) <= 1e-9:
+                seen.add(pk)
+                out.append(dict(ka=ki, kb=kj, la=_lab(sh[i][0]), lb=_lab(sh[j][0]),
+                                at=_between(sh[i][0].pts, sh[j][0].pts)))
+    return out
 
 
 def fab_params(d):
@@ -30,6 +84,8 @@ def fab_params(d):
         f["zone"] = DEFAULTS["zone"]
     if not isinstance(f.get("exposures"), dict):
         f["exposures"] = {}
+    if not isinstance(f.get("allow_touch"), list):
+        f["allow_touch"] = []
     return f
 
 
@@ -81,10 +137,12 @@ def _overlap(b1, b2, pad=0.0):
     return not (b1[0] - pad > b2[2] or b2[0] - pad > b1[2] or b1[1] - pad > b2[3] or b2[1] - pad > b1[3])
 
 
-def check(shapes, names=None, markers=(), dirt=(), exposures=None, zone=None, outer_space=2.0):
+def check(shapes, names=None, markers=(), dirt=(), exposures=None, zone=None, outer_space=2.0, allow=None):
     """shapes：電極形狀（Shape：layer、datatype、pts）；names：id(shape) → 名稱；markers：marker 多邊形；
-    dirt：要避開的髒東西多邊形。→ [dict(level, kind, text, at)]"""
+    dirt：要避開的髒東西多邊形；allow：故意連在一起的（[["free:id", "array:id"], …]，不同次曝光碰到也不算錯）。
+    → [dict(level, kind, text, at)]"""
     out = []
+    al = allow_set(allow)
     names = names or {}
     nm = lambda s: names.get(id(s), "電極")             # noqa: E731
     shapes = [s for s in shapes if len(s.pts) >= 3]
@@ -101,6 +159,9 @@ def check(shapes, names=None, markers=(), dirt=(), exposures=None, zone=None, ou
         for j in range(i + 1, n):
             if exps[i] != exps[j]:
                 if not _overlap(boxes[i], boxes[j]):
+                    continue
+                ki, kj = shape_key(shapes[i]), shape_key(shapes[j])
+                if al and ki and kj and pair_key(ki, kj) in al:
                     continue
                 if geom.poly_dist(shapes[i].pts, shapes[j].pts) <= 1e-9:
                     out.append(dict(level="error", kind="不同次曝光碰在一起", at=_between(shapes[i].pts, shapes[j].pts),

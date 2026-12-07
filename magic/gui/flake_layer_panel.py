@@ -2,7 +2,7 @@
 
   ‧ 每一層前面一個小色塊（顏色 + 花紋 + 外框線型），一眼看出畫面上哪個顏色是哪一層
   ‧ 群組：同一個群組的圖層收在一起（點 ▸ 展開 / 收起；點群組的「顯示」= 整組顯示 / 隱藏）
-  ‧ 右鍵：只顯示這一層 / 全部顯示 / 換顏色 / 線寬 / 線型 / 花紋 / 群組 / 上移 / 下移
+  ‧ 右鍵：改名稱 / 改編號 / 把選的移到這一層 / 選這一層的全部（v0.50）、只顯示這一層 / 全部顯示 / 換顏色 / 線寬 / 線型 / 花紋 / 群組 / 上移 / 下移
   ‧ 拖曳一層到別的位置 = 改畫的順序（列表上面的畫在上面）
   ‧ 圖層表小視窗可以匯入 / 匯出 KLayout 的 .lyp（顏色、花紋、線型、群組）
 """
@@ -445,6 +445,8 @@ def context_menu(pg, e):
         m.add_command(label="整組換成同色系…", command=lambda: pick_group_color(pg, row))
         m.add_command(label="整組同一個顏色…", command=lambda: pick_group_color(pg, row, same=True))
     else:
+        from . import flake_modes as FMo                       # v0.50：改名稱、改編號、把選的移到這一層、選這一層
+        FMo.layer_menu_items(pg, m, row, sel)
         m.add_command(label="只顯示這一層" if len(sel) == 1 else f"只顯示這 {len(sel)} 層",
                       command=lambda: only_this(pg, sel))
     m.add_command(label="全部顯示", command=lambda: show_all(pg))

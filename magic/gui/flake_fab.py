@@ -707,7 +707,8 @@ def check_inputs(pg):
     fp = FR.fab_params(pg.d)
     must, soft = obstacles(pg)
     return {"markers": markers(pg), "dirt": must + soft, "exposures": dict(fp["exposures"]),
-            "zone": FR.sample_zone(pg.d.get("flakes", []), fp["zone"]), "outer_space": fp["outer_space"]}
+            "zone": FR.sample_zone(pg.d.get("flakes", []), fp["zone"]), "outer_space": fp["outer_space"],
+            "allow": [list(p) for p in fp["allow_touch"]]}
 
 
 def check_d(d, tips, inp):
@@ -717,7 +718,8 @@ def check_d(d, tips, inp):
     for s in shapes:
         m = s.meta or {}
         names[id(s)] = (f"電極 {str(m.get('array', ''))[-4:]}-{m.get('i', 0) + 1}" if "array" in m else "自己畫的形狀")
-    return FR.check(shapes, names, inp["markers"], inp["dirt"], inp["exposures"], inp["zone"], inp["outer_space"])
+    return FR.check(shapes, names, inp["markers"], inp["dirt"], inp["exposures"], inp["zone"], inp["outer_space"],
+                    inp.get("allow"))
 
 
 def check(pg):
@@ -780,6 +782,8 @@ def build_fab_section(pg, f):
     r = WrapRow(f, bg=T.CARD, padx=4)
     r.pack(fill="x", pady=(4, 0))
     r.add(ttk.Button(r, text="⌕ 檢查製程規則", style=f"{KEY}.Ghost.TButton", command=lambda: show_check(pg)))
+    from . import flake_modes as FMo                          # v0.50：換圖層時設的「故意連在一起」
+    r.add(ttk.Button(r, text="✕ 取消故意連在一起", style=f"{KEY}.Small.TButton", command=lambda: FMo.clear_allowed(pg)))
     pg._hint(f, "不同次曝光（鍍不同金屬）碰在一起 = short；同一次曝光在「樣品周圍」以外要 ≥ 外圍最小間距（lift-off 才不會黏在一起），"
                 "樣品正上方照你自己判斷。marker 可以壓（最後手段），但一個 marker 只能被一根壓到。")
     pg.fab_lab = fit_label(tk.Label(f, text="", bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w", justify="left"), 14)

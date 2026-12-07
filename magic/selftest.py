@@ -7332,6 +7332,7 @@ def _gui_flake(app, root, pump):
     _gui_v0470(app, root, pump, pg)
     _gui_v0480(app, root, pump, pg)
     _gui_v0490(app, root, pump, pg, tmp)
+    _gui_v0500(app, root, pump, pg)
     # 每一步的面板、右邊的屬性欄都不能被切掉（小視窗）
     from .gui.app import min_window
     geo = root.geometry()
@@ -8034,6 +8035,221 @@ def _gui_v0490(app, root, pump, pg, tmp):
     pg.refresh_all(keep_view=True)
     _upd(root)
     return "v0.49：兩片一起排、髒東西右鍵、選取、參考圖、匯出選地方"
+
+
+def _gui_v0500(app, root, pump, pg):
+    """v0.50：工具列（像 KLayout）、移動模式、局部模式點邊加頂點 + 吸附、貼上座標、圖層改名 / 改編號 / 移到這一層、
+    換圖層碰到另一次曝光的提醒（故意連在一起）。"""
+    import copy
+    import tkinter as tk
+    import numpy as np
+    from .gui import flake_fab as FF
+    from .gui import flake_layer_panel as LP
+    from .gui import flake_modes as FMo
+    from .layout import geom
+    keys = ("free", "fab", "arrays", "texts")
+    saved = copy.deepcopy({k: pg.d.get(k) for k in keys})
+    n_undo = len(pg.undo_stack)
+    pg.cancel_mode()
+    pg.show_step(3)
+    _upd(root)
+    # ---- 工具列：每一個都有，按下去切模式、有色框
+    tb = pg.toolbar
+    for t in FMo.TOOLS:
+        if t:
+            assert t[0] in tb.btns, f"工具列少了「{t[1]}」"
+    tb.btns["move"].invoke()
+    _upd(root)
+    assert pg.mode == "move", "按工具列的「移動」要切到移動模式"
+    assert str(tb.btns["move"].cget("style")).endswith("ToolOn.TButton"), "選著的模式要有色框"
+    tb.btns["partial"].invoke()
+    assert pg.mode == "partial"
+    tb.btns["select"].invoke()
+    assert pg.mode == "select"
+    assert str(tb.btns["select"].cget("style")).endswith("ToolOn.TButton")
+    assert str(tb.btns["move"].cget("style")).endswith(".Tool.TButton")
+    # ---- 三個測試形狀（合成）：A（10/10）、B（12/12，碰到 A 右邊）、C（遠一點）
+    for ly, nm in ((10, "lc"), (11, "LC"), (12, "lc2")):
+        if pg.layers.find(ly, ly) is None:
+            pg.layers.set(ly, ly, name=nm, role="electrode")
+    vb = pg.canvas.view_box()
+    cx, cy = (vb[0] + vb[2]) / 2, (vb[1] + vb[3]) / 2
+    W = vb[2] - vb[0]
+    a_ = W * 0.06
+    A = {"id": "st50_A", "layer": [10, 10, "lc"], "kind": "poly",
+         "pts": geom.rect(cx - W * 0.2, cy, a_, a_).tolist()}
+    B = {"id": "st50_B", "layer": [12, 12, "lc2"], "kind": "poly",
+         "pts": geom.rect(cx - W * 0.2 + a_, cy, a_, a_).tolist()}
+    C = {"id": "st50_C", "layer": [10, 10, "lc"], "kind": "poly",
+         "pts": geom.rect(cx + W * 0.15, cy + W * 0.12, a_, a_).tolist()}
+    pg.d["free"] += [A, B, C]
+    FF.fab(pg)["exposures"].update({"10/10": 1, "11/11": 2, "12/12": 1})
+    pg.changed()
+    pg.refresh_all(keep_view=True)
+    _upd(root)
+    # ---- 局部：點一下邊（沒拖）= 加一個頂點（吸到這條邊的中點）
+    pg.start_mode("partial")
+    p0 = np.asarray(A["pts"], float)
+    bc = np.asarray(B["pts"], float).mean(axis=0)            # 選離 B 最遠的那條邊（不要點到 B 的邊）
+    i0 = int(np.argmax([np.hypot(*((p0[i] + p0[(i + 1) % len(p0)]) / 2 - bc)) for i in range(len(p0))]))
+    a0, b0 = p0[i0], p0[(i0 + 1) % len(p0)]
+    mid = (a0 + b0) / 2
+    q = mid + (b0 - a0) * 0.04                            # 靠近中點一點點：要吸到中點
+    u, v = pg.canvas.w2s(*q)
+    n0 = len(A["pts"])
+    pg._motion(_MouseEv(u, v), *q)
+    pg._click(_MouseEv(u, v), *q)
+    pg._release(_MouseEv(u, v), *q)
+    _upd(root)
+    A = next(g for g in pg.d["free"] if g["id"] == "st50_A")
+    assert len(A["pts"]) == n0 + 1, "局部模式點一下邊要加一個頂點"
+    nv = np.asarray(A["pts"][i0 + 1], float)
+    assert np.allclose(nv, mid, atol=1e-3), f"加的頂點要吸到邊的中點：{nv} vs {mid}"
+    # ---- 拖這個頂點到 C 的頂點附近 → 吸過去
+    tgt = np.asarray(C["pts"][0], float)
+    near = tgt + np.array([3.0, -2.0]) / pg.canvas.s
+    u0, v0 = pg.canvas.w2s(*nv)
+    u1, v1 = pg.canvas.w2s(*near)
+    pg._motion(_MouseEv(u0, v0), *nv)
+    pg._click(_MouseEv(u0, v0), *nv)
+    pg._drag(_MouseEv((u0 + u1) / 2, (v0 + v1) / 2), *((nv + near) / 2))
+    pg._drag(_MouseEv(u1, v1), *near)
+    pg._release(_MouseEv(u1, v1), *near)
+    A = next(g for g in pg.d["free"] if g["id"] == "st50_A")
+    assert np.allclose(A["pts"][i0 + 1], tgt, atol=1e-3), f"拖頂點要吸到別的形狀的頂點：{A['pts'][i0 + 1]} vs {tgt}"
+    pg.undo()                                             # 拖頂點復原
+    pg.undo()                                             # 加頂點復原
+    A = next(g for g in pg.d["free"] if g["id"] == "st50_A")
+    assert len(A["pts"]) == n0, "Ctrl+Z 要回到加頂點之前"
+    # ---- 移動模式：選著 C，按在空白處拖 = 移動 C
+    pg.start_mode("move")
+    pg.gs.items = [("free", "st50_C")]
+    c0 = np.asarray(C["pts"], float).mean(axis=0)
+    e0 = np.array([cx + W * 0.30, cy - W * 0.25])          # 空白的地方
+    d_ = np.array([W * 0.05, 0.0])
+    s0 = pg.canvas.w2s(*e0)
+    s1 = pg.canvas.w2s(*(e0 + d_))
+    pg._click(_MouseEv(*s0), *e0)
+    pg._drag(_MouseEv((s0[0] + s1[0]) / 2, s0[1]), *(e0 + d_ / 2))
+    pg._drag(_MouseEv(*s1), *(e0 + d_))
+    pg._release(_MouseEv(*s1), *(e0 + d_))
+    C = next(g for g in pg.d["free"] if g["id"] == "st50_C")
+    moved = np.asarray(C["pts"], float).mean(axis=0) - c0
+    assert moved[0] > d_[0] * 0.5, f"移動模式在空白處拖也要移動選著的：{moved}"
+    pg.start_mode("select")
+    # ---- 點座標：複製 / 貼上 Excel 的兩欄
+    pg.gs.items = []
+    pg.sel = ("free", "st50_C")
+    pg.fill_props()
+    _upd(root)
+    ed = getattr(pg, "_vx_ed", None)
+    assert ed and "paste" in ed and "copy" in ed, "選了形狀要有點座标的複製 / 貼上"
+    txt = ed["copy"]()
+    assert txt and txt.count("\n") == len(C["pts"]) - 1
+    bx, by = cx + W * 0.15, cy + W * 0.12
+    tri = f"x\ty\n{bx:.3f}\t{by:.3f}\n{bx + a_:.3f}\t{by:.3f}\n{bx:.3f}\t{by + a_:.3f}\n"
+    assert ed["paste"](tri)
+    C = next(g for g in pg.d["free"] if g["id"] == "st50_C")
+    assert len(C["pts"]) == 3, "貼上三個點 = 換成三角形"
+    assert ed["paste"]("沒有數字") is None, "看不懂的文字不要貼"
+    # ---- 圖層右鍵：改名稱、改編號、把選的移到這一層
+    menus = []
+    real = tk.Menu.tk_popup
+    tk.Menu.tk_popup = lambda self, *a, **k: menus.append(self)
+    try:
+        pg._fill_layer_tree(force=True)
+        _upd(root)
+        t = pg.layer_tree
+        t.see("12/12")
+        _upd(root)
+        bb = t.bbox("12/12")
+        assert bb, "圖層列表要看得到 12/12"
+        LP.context_menu(pg, _MouseEv(bb[0] + 5, bb[1] + bb[3] // 2))
+    finally:
+        tk.Menu.tk_popup = real
+    assert menus, "圖層按右鍵要有選單"
+    labs = [menus[-1].entrycget(i, "label") for i in range(menus[-1].index("end") + 1)
+            if menus[-1].type(i) == "command"]
+    for need in ("✎ 改名稱", "# 改編號", "選這一層的全部"):
+        assert need in labs, f"圖層右鍵要有「{need}」：{labs}"
+    ent = FMo.edit_cell(pg, "12/12", "name")
+    assert ent is not None, "改名稱要在列表上出現輸入框"
+    ent.destroy()
+    pg._lt_edit = None
+    assert FMo.rename_layer(pg, 12, 12, "第二次曝光") is None
+    assert pg.layers.find(12, 12)["name"] == "第二次曝光"
+    assert FMo.renumber_layer(pg, 12, 12, "13/13") is None
+    assert pg.layers.find(13, 13) is not None and pg.layers.find(12, 12) is None
+    B = next(g for g in pg.d["free"] if g["id"] == "st50_B")
+    assert [int(x) for x in B["layer"][:2]] == [13, 13], "改編號：上面的東西要跟著換"
+    assert FF.fab(pg)["exposures"].get("13/13") == 1, "改編號：曝光設定要跟著換"
+    assert FMo.renumber_layer(pg, 13, 13, "10/10"), "換成已經有的編號要擋下來"
+    its = FMo.select_layer(pg, 13, 13)
+    assert ("free", "st50_B") in its
+    # ---- 換圖層：B 換到第 2 次曝光（11/11）→ 碰到 A → 馬上提醒
+    pg.gs.items = [("free", "st50_B")]
+    n = FMo.move_selection_to(pg, [11, 11, "LC"])
+    _upd(root)
+    assert n == 1
+    dlg = getattr(pg, "_touch_dlg", None)
+    assert dlg is not None and dlg.winfo_exists(), "換圖層後碰到另一次曝光要馬上提醒"
+    assert any({h["ka"], h["kb"]} == {"free:st50_A", "free:st50_B"} for h in dlg.hits)
+    _audit_window(dlg, "碰到另一次曝光", root)
+    dlg.allow()
+    _upd(root)
+    assert ["free:st50_A", "free:st50_B"] in FF.fab(pg)["allow_touch"], "故意連在一起要記下來"
+    assert not FMo.touches_for(pg, [("free", "st50_B")]), "故意連在一起：之後不再提醒"
+    assert FMo.clear_allowed(pg) == 1 and FMo.touches_for(pg, [("free", "st50_B")])
+    # 復原按鈕
+    pg.gs.items = [("free", "st50_B")]
+    FMo.move_selection_to(pg, [10, 10, "lc"])
+    pg.gs.items = [("free", "st50_B")]
+    FMo.move_selection_to(pg, [11, 11, "LC"])
+    _upd(root)
+    dlg = pg._touch_dlg
+    dlg.undo()
+    B = next(g for g in pg.d["free"] if g["id"] == "st50_B")
+    assert [int(x) for x in B["layer"][:2]] == [10, 10], "提醒視窗的「復原」要回到換之前"
+    # ---- Ctrl+L：跳出換到哪一層的選單
+    menus.clear()
+    tk.Menu.tk_popup = lambda self, *a, **k: menus.append(self)
+    try:
+        pg.gs.items = [("free", "st50_B")]
+        assert FMo.change_layer_menu(pg, 10, 10) is not None and menus
+    finally:
+        tk.Menu.tk_popup = real
+    # ---- 工具列窄的時候只留圖示（字不會被切掉）
+    tb._icon_only = False
+    tb._full = None
+    tb.update_idletasks()
+    real_w = tb.winfo_width
+    tb.winfo_width = lambda: 200
+    try:
+        tb._fit()
+        assert tb._icon_only and str(tb.btns["select"].cget("compound")) == "image"
+        tb.winfo_width = lambda: 5000
+        tb._fit()
+        assert not tb._icon_only and str(tb.btns["select"].cget("compound")) == "top"
+    finally:
+        tb.winfo_width = real_w
+        tb._fit()
+    _LAYOUT_EXTRA.extend(_layout_audit(pg.frame, "Flake 工具列（v0.50）"))
+    # ---- 放回去
+    if pg.layers.find(13, 13) is not None:
+        pg.layers.remove(13, 13)
+    for k_, v_ in saved.items():
+        if v_ is None:
+            pg.d.pop(k_, None)
+        else:
+            pg.d[k_] = v_
+    del pg.undo_stack[n_undo:]
+    pg.redo_stack.clear()
+    pg.sel, pg.multi = None, []
+    pg.gs.items = []
+    pg.layers_changed()
+    pg.refresh_all(keep_view=True)
+    _upd(root)
+    return "v0.50：工具列、移動、局部加頂點 + 吸附、貼座標、圖層改名 / 改編號、換層提醒"
 
 
 def _gui_flake_menu_sweep(app, root, pump, pg):

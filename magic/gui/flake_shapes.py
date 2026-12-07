@@ -339,11 +339,50 @@ def vertex_editor(page, host, get_pts, on_apply, title="每個點的座標（µm
         del cur[i]
         page._vx_hl = None
         on_apply(cur)
+    def copy_pts():                                   # v0.50：複製成「x<Tab>y」：貼到 Excel 剛好兩欄
+        from ..layout import coords as CO
+        cur = get_pts()
+        if not cur:
+            return None
+        txt = CO.format_xy(cur)
+        try:
+            host.clipboard_clear()
+            host.clipboard_append(txt)
+        except tk.TclError:
+            pass
+        page.app.status(f"{len(cur)} 個點的座標複製好了（x、y 兩欄，可以貼到 Excel）", "ok")
+        return txt
+
+    def paste_pts(text=None):
+        """v0.50：貼上 Excel 的兩欄座標（x、y）→ 一次換掉全部的點（點數可以不一樣）。"""
+        from ..layout import coords as CO
+        if text is None:
+            try:
+                text = host.clipboard_get()
+            except tk.TclError:
+                text = ""
+        new = CO.parse_xy(text)
+        if len(new) < min_n:
+            page.app.status(f"剪貼簿裡看不到座標（要每一列 x、y 兩個數字，至少 {min_n} 列；"
+                            "在 Excel 選 x、y 兩欄按 Ctrl+C 再按這裡）", "warn")
+            return None
+        if len(new) > 5000:
+            page.app.status("點太多（超過 5000 個），沒有貼上", "warn")
+            return None
+        if get_pts() is None:
+            return None
+        page._vx_hl = None
+        on_apply([(round(x, 4), round(y, 4)) for x, y in new])
+        page.app.status(f"貼上 {len(new)} 個點（Ctrl+Z 復原）", "ok")
+        return new
     r = WrapRow(host, bg=T.CARD, padx=4)
     r.pack(fill="x", pady=(2, 0))
     r.add(ttk.Button(r, text="＋ 在後面加一點", style=f"{KEY}.Small.TButton", command=insert))
     r.add(ttk.Button(r, text="－ 刪這一點", style=f"{KEY}.Danger.TButton", command=remove))
-    return {"rows": rows, "apply": apply, "insert": insert, "remove": remove, "focus": focus}
+    r.add(ttk.Button(r, text="⧉ 複製座標", style=f"{KEY}.Small.TButton", command=copy_pts))
+    r.add(ttk.Button(r, text="⎘ 貼上座標", style=f"{KEY}.Small.TButton", command=paste_pts))
+    return {"rows": rows, "apply": apply, "insert": insert, "remove": remove, "focus": focus,
+            "copy": copy_pts, "paste": paste_pts}
 
 
 def rect_editor(page, host, get_pts, on_apply):

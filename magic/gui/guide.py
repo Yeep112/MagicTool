@@ -397,6 +397,19 @@ TIPS = {
                  "Shift 加選）；右鍵 = 移到座標",
         "↖": "選取模式：點選、拖曳移動",
         "✥ 平移": "平移模式：拖曳移動畫面（滾輪縮放）",
+        "✣ 移動": "移動模式（快捷鍵 V）：按住在哪裡拖都是移動選著的東西，不用剛好按在形狀上；還沒選 = 按到的那個",
+        "✣": "移動模式：拖選著的東西",
+        "⬚ 局部": "局部模式（快捷鍵 L）：拖邊 = 拉長縮短、拖頂點 = 移點；點一下邊 = 加一個頂點、Ctrl + 拖邊 = 加頂點拉出尖角；"
+                 "會吸附到別的形狀的頂點 / 邊的中點（Alt 不吸）",
+        "∪": "合併選的形狀",
+        "∖": "相減（第一個減其他）",
+        "⊗ 交集": "選的形狀只留重疊的部分",
+        "∩": "交集",
+        "⇢ 換圖層…": "選的東西換到別的圖層（快捷鍵 Ctrl+L）；換完碰到另一次曝光的形狀會馬上提醒（可以設成故意連在一起）",
+        "⇢": "換圖層（Ctrl+L）",
+        "✕ 取消故意連在一起": "換圖層時設成「故意連在一起」的那幾對全部取消：之後不同次曝光碰到又會算錯",
+        "⧉ 複製座標": "這個形狀每個點的座標複製成 x、y 兩欄（可以貼到 Excel）",
+        "⎘ 貼上座標": "從 Excel 選 x、y 兩欄複製，按這裡 = 一次換掉全部的點（點數可以不一樣；Ctrl+Z 復原）",
         "✥": "平移模式：拖曳移動畫面",
         "⤢ 全部": "畫面縮放到看得到全部（快捷鍵 F2；Shift+F2 = 縮放到選取的東西）",
         "⤢": "看全部",
@@ -584,6 +597,12 @@ TIPS = {
                      "▶ 對選的每一個": "選的每一個（contact 一個一個）各跑一次：腳本裡 s = 這一個、i = 第幾個",
                      "⌨ 綁數字鍵…": "存過的巨集綁到數字鍵 1–9：在畫布上按那個數字 = 在游標的位置跑一次"},
     "KeysEditDialog": {"↺ 回到預設": "快捷鍵都回到原本的字母"},
+    "TouchWarnDialog": {
+        "↶ 復原（不要換）": "換圖層復原（回到換之前）",
+        "⚭ 故意連在一起": "這幾對是刻意要接在一起的：之後檢查製程規則不會再把它們算成錯（⌕ 曝光與製程規則可以取消）",
+        "⌖ 看在哪裡": "畫面移到碰在一起的地方",
+        "先這樣": "先不處理（檢查製程規則時還是會列出來）",
+    },
     "ReferenceViewer": {
         "⇱ 換一張…": "換一張參考圖（任何照片都可以，不用對位）",
         "釘在最上面": "勾著：參考圖一直在最上面（點主視窗也不會被蓋住）",
@@ -769,7 +788,7 @@ PARENT = {"PPMS": "_meas", "SQUID": "_meas", "Raman": "_meas", "Etching": "_meas
           "RoundDialog": "Flake", "ScaleDialog": "Flake", "BooleanDialog": "Flake", "ShortcutDialog": "Flake",
           "VarDialog": "Flake", "OffsetDialog": "Flake", "RulesDialog": "Flake", "ScriptDialog": "Flake",
           "KeysEditDialog": "Flake", "SectionView": "Flake", "View3D": "Flake", "SecondView": "Flake",
-          "HotkeysDialog": "App", "ReferenceViewer": "Flake"}
+          "HotkeysDialog": "App", "ReferenceViewer": "Flake", "TouchWarnDialog": "Flake"}
 
 _LEAD = re.compile(r"^[^\w（(]+")
 _TAIL = re.compile(r"[\s…▾▸→←.]+$")
@@ -1187,6 +1206,11 @@ EXTRA_SEARCH = [
 # ---------------------------------------------------------------------------------------------- 新功能
 # 版本 → [(頁面, 按鈕文字或功能標題, 一句話)]；更新後這些在提示列、搜尋結果標「新」，用過（按過）一次就不再標
 NEW = {
+    "0.50.0": [
+        ("Flake", "⬚ 局部", "工具模式照 KLayout 分類（選取｜移動｜局部｜量距離｜平移）；局部模式點一下邊 = 加頂點，拖點會吸附到別的形狀的頂點 / 中點"),
+        ("Flake", "⎘ 貼上座標", "選了形狀：右邊每個點的座標可以複製到 Excel、從 Excel 貼回來一次改完"),
+        ("Flake", "⇢ 換圖層…", "Ctrl+L 換圖層；圖層右鍵可以改名稱、改編號、把選的移到這一層；碰到另一次曝光會馬上提醒"),
+    ],
     "0.49.0": [
         ("Flake", "⟂ 兩片一起排", "graphene、TaS2 的 contact 一次排好，自動放到兩次曝光的層"),
         ("Flake", "◩ 參考圖…", "不用對位的參考圖放旁邊看（例如另一顆做好的樣品）"),
@@ -1489,7 +1513,7 @@ DIALOG_OPEN = {"ExportDialog": ("Samples", "⇑ 做簡報"), "SampleSettings": (
                "VarDialog": ("Flake", "ƒ 變數…"), "OffsetDialog": ("Flake", "⫽ 偏移…"),
                "RulesDialog": ("Flake", "⌕ 規則…"), "ScriptDialog": ("Flake", "⌨ 腳本…"),
                "KeysEditDialog": ("Flake", "⌘ 改快捷鍵…"), "HotkeysDialog": ("App", "⚙ 設定"),
-               "ReferenceViewer": ("Flake", "◩ 參考圖…")}
+               "ReferenceViewer": ("Flake", "◩ 參考圖…"), "TouchWarnDialog": ("Flake", "⇢ 換圖層…")}
 MEAS = ("PPMS", "SQUID", "Raman", "Etching")
 
 

@@ -670,6 +670,8 @@ def set_layer_items(pg, items, ly):
     pg.fill_props()
     pg.app.status(f"{n} 個換到 {ly[0]}/{ly[1]} {ly[2]}".strip() + (f"（{skip} 個區塊 / 照片不能換）" if skip else "") +
                   "（Ctrl+Z 復原）", "ok")
+    from . import flake_modes as FMo                          # v0.50：碰到另一次曝光 → 馬上提醒（可以設成故意連在一起）
+    FMo.after_layer_change(pg, items)
     return n
 
 
@@ -822,7 +824,9 @@ def to_path_selected(pg, items=None):
 class PartialTool:
     """「⬚ 拖邊 / 點」：靠近一條邊 → 變粗變橘，拖 = 整條邊平移（相鄰的邊方向不變，只是拉長縮短；Shift = 自由移動）；
     點一個頂點 = 選它（Shift 加選），拖 = 選的頂點一起動；空白處拖框 = 框選頂點（可以跨好幾個形狀 = Stretch）。
-    自己畫的形狀、flake 可以；contact 用原本的把手；範本形狀先轉成自己畫的。"""
+    自己畫的形狀、flake 可以；contact 用原本的把手；範本形狀先轉成自己畫的。
+    v0.50：點一下邊（沒拖）= 在那裡加一個頂點；Ctrl + 拖邊 = 加一個頂點並拖它（拉出尖角）；
+    拖頂點、加頂點都會吸附到別的形狀的頂點 / 邊的中點（按住 Alt 不吸附）；滑過頂點狀態列寫座標。"""
 
     def __init__(self, page):
         self.pg = page
@@ -833,6 +837,65 @@ class PartialTool:
         self.verts = []               # [(kind, oid, i)]
         self.drag = None
         self.box = None
+        self.mark = None              # v0.50：吸到哪裡 (x, y, 種類)
+        self._targets = None
+
+    # ---- v0.50 吸附：別的形狀的頂點 / 邊的中點（自己正在改的那幾個不算）
+    def _snap_targets(self, exclude):
+        pg = self.pg
+        try:
+            polys, bbs = pg.gs.snap_polys()
+        except Exception:                                    # noqa: BLE001 - 吸附只是方便，失敗就不吸
+            return [], np.zeros((0, 4))
+        ex = []
+        for kind, oid in exclude:
+            ob = self._obj(kind, oid)
+            if ob is not None and len(ob["pts"]):
+                ex.append(np.asarray(ob["pts"], float))
+        keep = []
+        for i, it in enumerate(polys):
+            p = it[0]
+            if any(len(p) == len(q) and np.allclose(p, q, atol=1e-6) for q in ex):
+                continue
+            keep.append(i)
+        return [polys[i] for i in keep], (bbs[keep] if len(keep) else np.zeros((0, 4)))
+
+    def snap(self, x, y, tol_px=10):
+        """→ (x, y, 種類) 或 None：最近的頂點 / 邊的中點（Alt = 不吸）。"""
+        from ..layout import snapping as SN
+        pg = self.pg
+        if getattr(pg, "_no_snap", False) or self._targets is None:
+            return None
+        polys, bbs = self._targets
+        if not len(bbs):
+            return None
+        tol = tol_px / pg.canvas.s
+        m = (bbs[:, 0] - tol <= x) & (bbs[:, 2] + tol >= x) & (bbs[:, 1] - tol <= y) & (bbs[:, 3] + tol >= y)
+        near = [polys[i] for i in np.nonzero(m)[0][:400]]
+        return SN.find(near, x, y, tol, kinds=("vertex", "mid")) if near else None
+
+    def insert_at(self, kind, oid, i, x, y):
+        """第 i 條邊上加一個頂點（點在 (x, y) 投影到邊上；附近有別的形狀的頂點 / 中點 → 對齊它）。→ 新頂點的編號或 None。"""
+        from ..layout import coords as CO
+        ob = self._obj(kind, oid)
+        if ob is None:
+            return None
+        self._targets = self._snap_targets([(kind, oid)])
+        hit = self.snap(x, y)
+        n = len(ob["pts"])
+        a, b = ob["pts"][i % n], ob["pts"][(i + 1) % n]
+        q = (hit[0], hit[1]) if hit is not None else (x, y)
+        mid = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)          # 自己這條邊的中點也吸
+        if hit is None and math.hypot(x - mid[0], y - mid[1]) * self.pg.canvas.s <= 8 and not getattr(self.pg, "_no_snap", False):
+            q, hit = mid, (mid[0], mid[1], "mid")
+        res = CO.insert_on_edge(ob["pts"], i, q)
+        self.mark = hit
+        if res is None:
+            return None
+        new, j = res
+        self._set(kind, ob, new)
+        self.verts = [(kind, oid, j)]
+        return j
 
     # ---- 形狀
     def _shapes(self):
@@ -884,6 +947,15 @@ class PartialTool:
         h = self.hit(e.x, e.y)
         if h != self.hover:
             self.hover = h
+            if h is not None and h[0] == "v":                 # v0.50：滑過頂點 = 狀態列寫座標
+                ob = self._obj(h[1], h[2])
+                if ob is not None and 0 <= h[3] < len(ob["pts"]):
+                    q = ob["pts"][h[3]]
+                    self.pg.app.status(f"頂點 #{h[3] + 1}：x {float(q[0]):,.3f}、y {float(q[1]):,.3f} µm（拖 = 移動；"
+                                       "會吸附到別的形狀的頂點 / 中點，Alt 不吸）", "info")
+            elif h is not None:
+                self.pg.app.status("邊：拖 = 整條邊平移（Shift 自由移動）；點一下 = 在這裡加一個頂點；"
+                                   "Ctrl + 拖 = 加一個頂點拉出去", "info")
             self.pg.canvas.redraw_soon(15, light=True)       # v0.44：滑過去的邊 / 點：只重畫上面那一層
 
     def press(self, e, x, y):
@@ -909,20 +981,36 @@ class PartialTool:
             if vk not in self.verts:
                 self.verts = [vk]
             pg.snapshot("拖頂點")
-            orig = {}
-            for kind, oid, _ in self.verts:
-                ob = self._obj(kind, oid)
-                if ob is not None:
-                    orig[(kind, oid)] = copy.deepcopy(ob["pts"])
-            self.drag = {"kind": "v", "x0": x, "y0": y, "orig": orig, "moved": False}
+            self._start_vdrag(x, y, vk)
         else:
             _, kind, oid, i = h
             ob = self._obj(kind, oid)
+            if bool(getattr(e, "state", 0) & 0x0004):        # v0.50：Ctrl + 拖邊 = 加一個頂點，拖它拉出去
+                pg.snapshot("加頂點")
+                j = self.insert_at(kind, oid, i, x, y)
+                if j is not None:
+                    self._start_vdrag(x, y, (kind, oid, j), inserted=True)
+                    pg.changed()
+                    pg.canvas.redraw_soon()
+                    return
+                pg.undo_stack.pop() if pg.undo_stack else None
             pg.snapshot("拖邊")
             self.verts = []
             self.drag = {"kind": "e", "x0": x, "y0": y, "orig": {(kind, oid): copy.deepcopy(ob["pts"])},
                          "edge": (kind, oid, i), "moved": False}
         pg.canvas.redraw_soon()
+
+    def _start_vdrag(self, x, y, vk, inserted=False):
+        orig = {}
+        for kind, oid, _ in self.verts:
+            ob = self._obj(kind, oid)
+            if ob is not None:
+                orig[(kind, oid)] = copy.deepcopy(ob["pts"])
+        ob = self._obj(vk[0], vk[1])
+        base = tuple(map(float, ob["pts"][vk[2]])) if ob is not None and 0 <= vk[2] < len(ob["pts"]) else (x, y)
+        self._targets = self._snap_targets(list(orig))
+        self.drag = {"kind": "v", "x0": x, "y0": y, "orig": orig, "moved": inserted, "lead": vk, "base": base,
+                     "inserted": inserted}
 
     def drag_to(self, e, x, y):
         pg = self.pg
@@ -937,9 +1025,17 @@ class PartialTool:
         if not dr["moved"] and math.hypot(dx, dy) * pg.canvas.s < 3:
             return
         dr["moved"] = True
-        if pg.grid():
-            dx, dy = pg.grid_xy(dx, dy)
         shift = bool(getattr(e, "state", 0) & 0x0001)
+        self.mark = None
+        hit = None
+        if dr["kind"] == "v" and not shift and dr.get("base") is not None:   # v0.50：拖的那個頂點吸到別的形狀
+            bx, by = dr["base"]
+            hit = self.snap(bx + dx, by + dy)
+            if hit is not None:
+                dx, dy = hit[0] - bx, hit[1] - by
+                self.mark = hit
+        if pg.grid() and hit is None:
+            dx, dy = pg.grid_xy(dx, dy)
         if dr["kind"] == "v":
             if shift:                                             # Shift：鎖水平 / 垂直
                 if abs(dx) >= abs(dy):
@@ -955,7 +1051,9 @@ class PartialTool:
                     if (k2, o2) == (kind, oid) and 0 <= i < len(new):
                         new[i] = [round(pts[i][0] + dx, 4), round(pts[i][1] + dy, 4)]
                 self._set(kind, ob, new)
-            pg.app.status(f"拖 {len(self.verts)} 個頂點：Δx {dx:+,.3f}、Δy {dy:+,.3f} µm", "info")
+            from ..layout.snapping import MARK
+            pg.app.status(f"拖 {len(self.verts)} 個頂點：Δx {dx:+,.3f}、Δy {dy:+,.3f} µm" +
+                          (f"（吸到{MARK.get(hit[2], '')}）" if hit is not None else ""), "info")
         else:
             kind, oid, i = dr["edge"]
             pts = dr["orig"][(kind, oid)]
@@ -990,11 +1088,29 @@ class PartialTool:
             return
         dr = self.drag
         self.drag = None
+        self.mark = None
         if dr is None:
             return
         if not dr["moved"]:
             if pg.undo_stack:
                 pg.undo_stack.pop()
+            if dr["kind"] == "e":                            # v0.50：點一下邊（沒拖）= 在這裡加一個頂點
+                kind, oid, i = dr["edge"]
+                pg.snapshot("加頂點")
+                j = self.insert_at(kind, oid, i, dr["x0"], dr["y0"])
+                if j is None:
+                    if pg.undo_stack:
+                        pg.undo_stack.pop()
+                    pg.app.status("太靠近頂點了：在邊的中間點一下才會加點", "warn")
+                    pg.canvas.redraw_soon()
+                    return
+                ob = self._obj(kind, oid)
+                q = ob["pts"][j]
+                pg.changed()
+                pg._fill_flakes()
+                pg.fill_props()
+                pg.app.status(f"加了頂點 #{j + 1}：x {float(q[0]):,.3f}、y {float(q[1]):,.3f} µm（已選著，可以直接拖；"
+                              "Ctrl+Z 復原）", "ok")
             return
         pg.changed()                                     # v0.44：拖曳中略過的（存檔記號、步驟打勾）放開時更新
         pg._fill_flakes()
@@ -1019,6 +1135,14 @@ class PartialTool:
         if self.box is not None:
             (x0, y0), (x1, y1) = self.box
             cv.poly([(x0, y0), (x1, y0), (x1, y1), (x0, y1)], outline=HOT, width=1, dash=(4, 3))
+        mk = self.mark                                        # v0.50：吸到別的形狀的頂點 / 中點
+        if mk is not None:
+            u, v = cv.w2s(mk[0], mk[1])
+            col = "#e11d48"
+            if mk[2] == "vertex":
+                cv.cv.create_rectangle(u - 6, v - 6, u + 6, v + 6, outline=col, width=2)
+            else:
+                cv.cv.create_polygon(u, v - 7, u + 7, v + 6, u - 7, v + 6, outline=col, fill="", width=2)
 
 
 def move_edge(pts, i, dx, dy, free=False):
@@ -1618,7 +1742,8 @@ SHORTCUTS = [
     ("畫圖", "Alt（按住）", "暫時不吸附"),
     ("編輯", "Ctrl+C / Ctrl+V / Ctrl+D / Ctrl+A", "複製 / 貼在滑鼠的地方 / 原地複製一份 / 全選"),
     ("編輯", "Delete", "刪除選的東西"), ("編輯", "方向鍵 / Shift + 方向鍵", "微調 1 µm / 0.1 µm"),
-    ("編輯", "M", "移到座標"), ("編輯", "O", "旋轉…"), ("編輯", "L", "拖邊 / 點（Partial edit）"),
+    ("編輯", "S / V", "選取模式 / 移動模式（按哪裡都拖選著的）"), ("編輯", "Ctrl+L", "換圖層"),
+    ("編輯", "M", "移到座標"), ("編輯", "O", "旋轉…"), ("編輯", "L", "局部（拖邊 / 點；點一下邊 = 加頂點）"),
     ("編輯", "Ctrl+G / Ctrl+Shift+G", "存成區塊 / 拆開區塊"), ("編輯", "Esc", "取消正在做的事、取消選取"),
     ("量測", "R", "量距離（尺規）"),
     ("檢視", "F2", "看全部"), ("檢視", "Shift+F2", "縮放到選取的東西"), ("檢視", "Alt + ← / →", "上一個 / 下一個視角"),
