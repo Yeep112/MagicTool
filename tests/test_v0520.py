@@ -258,6 +258,7 @@ def test_ci_has_python39_windows():
 
 
 def test_release_notes():
-    r = json.loads((ROOT / "release.json").read_text(encoding="utf-8"))
-    assert r["version"] == "0.52.0"
+    r0 = json.loads((ROOT / "release.json").read_text(encoding="utf-8"))
+    r = next((v for v in [r0] + list(r0.get("history", [])) if v.get("version") == "0.52.0"), None)
+    assert r is not None, "release.json 要有 0.52.0 的說明（目前版本或 history）"
     assert "yeep_core" in "".join(r["notes"]) or "共用" in "".join(r["notes"])

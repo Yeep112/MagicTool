@@ -824,7 +824,9 @@ def to_path_selected(pg, items=None):
 class PartialTool:
     """「⬚ 拖邊 / 點」：靠近一條邊 → 變粗變橘，拖 = 整條邊平移（相鄰的邊方向不變，只是拉長縮短；Shift = 自由移動）；
     點一個頂點 = 選它（Shift 加選），拖 = 選的頂點一起動；空白處拖框 = 框選頂點（可以跨好幾個形狀 = Stretch）。
-    自己畫的形狀、flake 可以；contact 用原本的把手；範本形狀先轉成自己畫的。
+    自己畫的形狀、flake 可以；contact 用原本的把手。
+    v0.53：範本形狀（版圖的 marker / pad）也抓得到：第一次動它（拖、點邊加點）會自動轉成自己畫的形狀
+    （範本原本那個匯出時拿掉；Ctrl+Z 可以退回去）。
     v0.50：點一下邊（沒拖）= 在那裡加一個頂點；Ctrl + 拖邊 = 加一個頂點並拖它（拉出尖角）；
     拖頂點、加頂點都會吸附到別的形狀的頂點 / 邊的中點（按住 Alt 不吸附）；滑過頂點狀態列寫座標。"""
 
@@ -839,6 +841,7 @@ class PartialTool:
         self.box = None
         self.mark = None              # v0.50：吸到哪裡 (x, y, 種類)
         self._targets = None
+        self._adopted = False         # v0.53：這一下是不是把範本形狀轉成自己畫的
 
     # ---- v0.50 吸附：別的形狀的頂點 / 邊的中點（自己正在改的那幾個不算）
     def _snap_targets(self, exclude):
@@ -898,7 +901,7 @@ class PartialTool:
         return j
 
     # ---- 形狀
-    def _shapes(self):
+    def _shapes(self, tpl=True, near=None):
         pg = self.pg
         hid = pg.hidden_layers()
         out = []
@@ -911,15 +914,58 @@ class PartialTool:
             for f in pg.d["flakes"]:
                 if f.get("visible", True) and not (hid and (int(f["layer"][0]), int(f["layer"][1])) in hid):
                     out.append(("flake", f["id"], f["pts"]))
+        if tpl:                                                   # v0.53：範本形狀（一動就轉成自己畫的）
+            for i, (sh, b) in self._tpl().items():
+                if near is not None and (b[0] - near[2] > near[0] or b[2] + near[2] < near[0] or
+                                         b[1] - near[2] > near[1] or b[3] + near[2] < near[1]):
+                    continue                                      # 範本可能有上千個：先用外框篩掉遠的
+                if sh.closed and len(sh.pts) >= 3 and not sh.meta.get("deleted"):
+                    out.append(("tpl", i, sh.pts))
         return out
 
+    def _tpl(self):
+        try:
+            return self.pg.gs.tpl_items()
+        except Exception:                                    # noqa: BLE001 - 沒有範本就當沒有
+            return {}
+
     def _obj(self, kind, oid):
+        if kind == "tpl":                                    # 範本形狀：唯讀（要改先 _adopt）
+            it = self._tpl().get(oid)
+            return {"pts": [[float(q[0]), float(q[1])] for q in it[0].pts]} if it is not None else None
         return free_of(self.pg, oid) if kind == "free" else self.pg.flake(oid)
+
+    def _adopt(self, e, h):
+        """v0.53：抓到的是範本形狀 → 先轉成自己畫的形狀，再重新找滑鼠下面那個點 / 邊。→ 新的 hit 或 None。"""
+        if h is None or h[1] != "tpl":
+            return h
+        new = tpl_to_free(self.pg, [("tpl", h[2])])
+        if not new:
+            return None
+        self._adopted = True
+        if h[0] == "in":                                      # 點在形狀裡面：直接用轉好的那個
+            return ("in", new[0][0], new[0][1], 0)
+        h2 = self.hit(e.x, e.y)
+        return h2 if h2 is not None and h2[1] != "tpl" else None
+
+    def shape_at(self, x, y):
+        """v0.53（像 KLayout 的局部模式）：點在形狀裡面（不是邊、頂點）→ ("in", kind, oid, 0)；最小的那個優先。"""
+        best = None
+        for kind, oid, pts in self._shapes(near=(x, y, 0.0)):
+            if len(pts) < 3:
+                continue
+            p = np.asarray(pts, float)
+            if geom.inside(p, x, y):
+                a = abs(geom.area(p))
+                if best is None or a < best[0]:
+                    best = (a, ("in", kind, oid, 0))
+        return None if best is None else best[1]
 
     def hit(self, u, v):
         cv = self.pg.canvas
         best_v = best_e = None
-        for kind, oid, pts in self._shapes():
+        wx, wy = cv.s2w(u, v)
+        for kind, oid, pts in self._shapes(near=(wx, wy, 12.0 / max(cv.s, 1e-12))):
             if len(pts) < 2:
                 continue
             sp = cv.pts2s(pts)
@@ -956,14 +1002,41 @@ class PartialTool:
             elif h is not None:
                 self.pg.app.status("邊：拖 = 整條邊平移（Shift 自由移動）；點一下 = 在這裡加一個頂點；"
                                    "Ctrl + 拖 = 加一個頂點拉出去", "info")
+            if h is not None and h[1] == "tpl":                 # v0.53
+                self.pg.app.status("範本形狀：一動（拖、點邊加點）就會轉成自己畫的形狀，範本原本那個匯出時拿掉"
+                                   "（Ctrl+Z 退回）", "info")
             self.pg.canvas.redraw_soon(15, light=True)       # v0.44：滑過去的邊 / 點：只重畫上面那一層
 
     def press(self, e, x, y):
         pg = self.pg
         shift = bool(getattr(e, "state", 0) & 0x0001)
         h = self.hit(e.x, e.y)
+        self._adopted = False
+        if h is not None and h[1] == "tpl":
+            h = self._adopt(e, h)
+            if h is None:
+                pg.canvas.redraw_soon()
+                return
         self.hover = h
         if h is None:
+            inside = self.shape_at(x, y)                      # v0.53：點在形狀裡面 = 整個形狀（所有頂點）一起選、拖
+            if inside is not None and inside[1] == "tpl":
+                inside = self._adopt(e, inside)
+            if inside is not None:
+                _, kind, oid, _ = inside
+                ob = self._obj(kind, oid)
+                allv = [(kind, oid, i) for i in range(len(ob["pts"]))] if ob is not None else []
+                if shift:
+                    self.verts += [v for v in allv if v not in self.verts]
+                else:
+                    self.verts = allv
+                if allv:
+                    pg.snapshot("拖形狀")
+                    self._start_vdrag(x, y, allv[0])
+                    pg.app.status(("範本形狀轉成自己畫的形狀；" if self._adopted else "") +
+                                  f"選了整個形狀（{len(allv)} 個頂點）：拖 = 整個移動；點邊 / 頂點 = 只動那裡", "info")
+                pg.canvas.redraw_soon()
+                return
             if not shift:
                 self.verts = []
             self.box = [(x, y), (x, y)]
@@ -1078,7 +1151,7 @@ class PartialTool:
             bx = (min(x0, x), min(y0, y), max(x0, x), max(y0, y))
             shift = bool(getattr(e, "state", 0) & 0x0001)
             got = []
-            for kind, oid, pts in self._shapes():
+            for kind, oid, pts in self._shapes(tpl=False):           # 範本形狀不框（要改先點它一下 = 轉成自己畫的）
                 for i, q in enumerate(pts):
                     if bx[0] <= q[0] <= bx[2] and bx[1] <= q[1] <= bx[3]:
                         got.append((kind, oid, i))
@@ -1109,7 +1182,8 @@ class PartialTool:
                 pg.changed()
                 pg._fill_flakes()
                 pg.fill_props()
-                pg.app.status(f"加了頂點 #{j + 1}：x {float(q[0]):,.3f}、y {float(q[1]):,.3f} µm（已選著，可以直接拖；"
+                pg.app.status(("範本形狀轉成自己畫的形狀，" if getattr(self, "_adopted", False) else "") +
+                              f"加了頂點 #{j + 1}：x {float(q[0]):,.3f}、y {float(q[1]):,.3f} µm（已選著，可以直接拖；"
                               "Ctrl+Z 復原）", "ok")
             return
         pg.changed()                                     # v0.44：拖曳中略過的（存檔記號、步驟打勾）放開時更新
@@ -1174,7 +1248,9 @@ def move_edge(pts, i, dx, dy, free=False):
 
 
 # ================================================================== 量測
-RULER_KINDS = (("line", "直線"), ("angle", "角度"), ("poly", "折線"), ("gap", "量間距"))
+from ..layout import rulers as RU                             # v0.53：尺的種類照 KLayout
+
+RULER_KINDS = RU.KINDS
 
 
 def ruler_kind(pg):
@@ -1183,11 +1259,22 @@ def ruler_kind(pg):
 
 
 def measure_click(pg, e, x, y):
-    """量距離的點（直線 / 角度 / 折線 / 量間距）→ 夠了就留下一條尺規。回傳 True = 處理了。"""
+    """量距離的點（照 KLayout 的尺：尺 / 多段尺 / 十字 / 自動量 / 量邊長 / 角度 / 半徑 / 橢圓 / 方框）
+    → 點夠了就留下一條尺規。回傳 True = 處理了（尺 = 頁面原本的兩點量法）。"""
     from . import flake_extra as FX
     k = ruler_kind(pg)
     if k == "line":
         return False
+    if k == "edge":                                           # v0.53 量邊長
+        ed = edge_at(pg, x, y)
+        if ed is None:
+            pg.app.status("附近沒有邊：把滑鼠移到一條邊上（會變粗）再點", "warn")
+            return True
+        FX.add_ruler(pg, ed[0], ed[1])
+        pg._edge_preview = None
+        pg.app.status(f"邊長 {math.dist(ed[0], ed[1]):,.3f} µm：留在畫面上了", "ok")
+        pg.canvas.redraw_soon()
+        return True
     if k == "gap":
         g = gap_at(pg, x, y)
         if g is None:
@@ -1198,14 +1285,36 @@ def measure_click(pg, e, x, y):
                       "留在畫面上了", "ok")
         return True
     q = pg._draw_pt(e, x, y, pg.measure)
+    if k in ("box", "ellipse") and pg.measure and getattr(e, "state", 0) & 0x0001:
+        q = _square(pg.measure[0], q)                          # Shift：正方形 / 圓
     pg.measure.append(q)
-    if k == "angle" and len(pg.measure) == 3:
-        a, v, b = pg.measure
-        add_ruler_kind(pg, "angle", [a, v, b])
-        pg.app.status(f"角度 {angle_of(a, v, b):.2f}°：留在畫面上了", "ok")
+    need = RU.CLICKS.get(k)
+    if need and len(pg.measure) >= need:
+        pts = list(pg.measure[:need])
         pg.measure = []
+        pg._rubber = None
+        if k in ("box", "ellipse") and (abs(pts[1][0] - pts[0][0]) < 1e-9 or abs(pts[1][1] - pts[0][1]) < 1e-9):
+            pg.app.status("兩點要拉開（寬、高都不能是 0）：再點一次", "warn")
+        elif k == "radius" and RU.circle3(*pts) is None:
+            pg.app.status("三點在一直線上，畫不出圓：再點三點", "warn")
+        else:
+            add_ruler_kind(pg, k, pts)
+            pg.app.status(f"{RU.NAMES[k]}：{RU.label(k, pts)}（留在畫面上了）", "ok")
+    elif need and need > 1:
+        pg.app.status(f"{RU.NAMES[k]}：第 {len(pg.measure)} / {need} 點（Backspace 退一點、Esc 取消）", "info")
     pg.canvas.redraw_soon()
     return True
+
+
+def _square(a, b):
+    s = max(abs(b[0] - a[0]), abs(b[1] - a[1]))
+    return (a[0] + math.copysign(s, (b[0] - a[0]) or 1.0), a[1] + math.copysign(s, (b[1] - a[1]) or 1.0))
+
+
+def edge_at(pg, x, y, tol_px=10):
+    """量邊長：滑鼠附近那條邊（範本、自己畫的、flake）→ ((x1, y1), (x2, y2)) 或 None。"""
+    R = tol_px / pg.canvas.s
+    return RU.nearest_edge(_gap_polys(pg, x, y, R), x, y, R)
 
 
 def finish_poly_ruler(pg):
@@ -1229,12 +1338,7 @@ def add_ruler_kind(pg, kind, pts):
 
 
 def angle_of(a, v, b):
-    u1 = np.asarray(a, float) - np.asarray(v, float)
-    u2 = np.asarray(b, float) - np.asarray(v, float)
-    n1, n2 = float(np.hypot(*u1)), float(np.hypot(*u2))
-    if n1 < 1e-12 or n2 < 1e-12:
-        return 0.0
-    return math.degrees(math.acos(max(-1.0, min(1.0, float(u1 @ u2) / (n1 * n2)))))
+    return RU.angle_of(a, v, b)
 
 
 def _gap_polys(pg, x, y, R):
@@ -1316,6 +1420,23 @@ def draw_measure(pg, cv):
         if k == "poly" and len(pts) >= 2:
             L = geom.path_length(np.asarray(pts, float))
             cv.text(pts[-1][0], pts[-1][1], f"  共 {L:,.3f} µm", "#0369a1", 9, anchor="w")
+    if k in ("radius", "box", "ellipse") and pg.measure:       # v0.53：畫到一半的樣子
+        pts = list(pg.measure) + ([rub] if rub else [])
+        for q in pg.measure:
+            cv.handle(q[0], q[1], r=3, fill="#ffffff", outline="#0369a1")
+        need = RU.CLICKS[k]
+        if len(pts) >= need:
+            for ln in RU.outline(k, pts[:need]):
+                cv.poly(ln, outline="#0ea5e9", width=2, closed=False)
+            a = RU.anchor(k, pts[:need])
+            cv.text(a[0], a[1], f"  {RU.label(k, pts[:need])}", "#0369a1", 9, anchor="w")
+        elif len(pts) >= 2:
+            cv.poly(pts, outline="#0ea5e9", width=1, closed=False, dash=(4, 2))
+    ed = getattr(pg, "_edge_preview", None)
+    if k == "edge" and ed is not None:                         # v0.53：量邊長：滑到的邊變粗
+        cv.poly([ed[0], ed[1]], outline="#0ea5e9", width=4, closed=False)
+        m = ((ed[0][0] + ed[1][0]) / 2, (ed[0][1] + ed[1][1]) / 2)
+        cv.text(m[0], m[1], f"  {math.dist(ed[0], ed[1]):,.3f} µm", "#0369a1", 9, anchor="w")
     g = getattr(pg, "_gap_preview", None)
     if k == "gap" and g is not None:
         cv.poly([g[0], g[1]], outline="#0ea5e9", width=2, closed=False, dash=(4, 2))

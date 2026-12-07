@@ -421,7 +421,8 @@ TIPS = {
         "⤢": "看全部",
         "◎ 樣品": "畫面移到樣品（照片 / flake）附近",
         "◎": "移到樣品附近",
-        "⟷ 量距離": "量距離（快捷鍵 R）：工具列「尺」選直線 / 角度 / 折線 / 量間距；量過的留在畫面上（會吸附到頂點、中點、交點）",
+        "⟷ 量距離": "量距離（快捷鍵 R）：旁邊的 ▾ 或上面的「尺」選尺 / 多段尺 / 十字 / 自動量 / 量邊長 / 角度 / 半徑 / 橢圓 / 方框"
+                    "（照 KLayout）；量過的留在畫面上（會吸附到頂點、中點、交點）",
         "⟷": "量距離",
         "✂ 裁到 flake 邊緣": "每條 contact 的內端剛好停在 flake 邊緣",
         "簡化頂點": "減少 flake 外框的點（形狀幾乎不變，檔案比較小）",
@@ -436,6 +437,13 @@ TIPS = {
         "⌖ 移到座標": "把選的東西（框選的一組、照片、flake、contact）移到指定座標：先點基準點（會吸附；右鍵 = 用中心），"
                      "再打目標 x, y（或在畫布上點），預覽後問要不要套用（快捷鍵 M）",
         "⌖": "移到座標",
+        # v0.53：照 KLayout
+        "↦ 移動距離…": "選的東西移動指定的距離：打 dx、dy（µm，往右 / 往上為正），先看紫色虛線預覽再套用（像 KLayout 的 Move By）",
+        "↦": "移動距離（指定 dx, dy）",
+        "▾ 尺的種類": "選尺的種類（照 KLayout）：尺、多段尺、十字、自動量、量邊長、角度、半徑、橢圓、方框；選了就開始量",
+        "⧉ 複製座標": "複製座標（x、y 用 Tab 分開，貼到 Excel 是兩欄）：滑鼠指著頂點 = 那個頂點，不然 = 游標的位置",
+        "◧ 組合方式": "組合方式（照 KLayout）：先選圖層，再選加上 / 合併 / 擦掉 / 遮罩 / 互斥，之後畫的矩形、多邊形會跟同一層碰到的形狀"
+                    "這樣組合（Ctrl+Z 一起復原）；選單下面也可以對選取的形狀合併 / 相減 / 交集",
         "全部圖層": "框選、點範本時不限圖層（圖層表都不選）；在圖層表點某幾層 = 只選那幾層",
         "⟲ 旋轉…": "選的東西（contact、多邊形、範本形狀、照片）轉幾度，可以打到 0.1°：原點選中心 / 照片左下角 / 自己點，"
                   "先預覽再套用（像 KLayout 的 Free rotation）；可以 Ctrl+Z（快捷鍵 O）",
@@ -603,6 +611,16 @@ TIPS = {
                      "▶ 對選的每一個": "選的每一個（contact 一個一個）各跑一次：腳本裡 s = 這一個、i = 第幾個",
                      "⌨ 綁數字鍵…": "存過的巨集綁到數字鍵 1–9：在畫布上按那個數字 = 在游標的位置跑一次"},
     "KeysEditDialog": {"↺ 回到預設": "快捷鍵都回到原本的字母"},
+    "MoveByDialog": {
+        "✓ 套用": "照預覽（紫色虛線）移過去並關掉視窗；可以 Ctrl+Z 復原",
+        "套用，繼續移": "移過去，視窗不關：再按一次 = 同樣的距離再移一次（像 KLayout 的 Apply）",
+        "取消": "不移動，關掉這個視窗",
+    },
+    "ShapePropsDialog": {
+        "✓ 確定": "套用改過的座標並關掉視窗（範本形狀會先轉成自己畫的形狀）；可以 Ctrl+Z 復原",
+        "⧉ 複製座標": "把所有點的座標複製起來（x、y 用 Tab 分開，貼到 Excel 是兩欄）",
+        "取消": "不改，關掉這個視窗",
+    },
     "ParamDiffDialog": {
         "⧉ 複製差異": "這張表（參數、這次用的、現在的預設、差在哪裡）複製起來，可以貼到 Excel 或筆記",
         "關閉": "關掉這個小視窗（重現用的還是當時的參數）",
@@ -808,7 +826,8 @@ PARENT = {"PPMS": "_meas", "SQUID": "_meas", "Raman": "_meas", "Etching": "_meas
           "RoundDialog": "Flake", "ScaleDialog": "Flake", "BooleanDialog": "Flake", "ShortcutDialog": "Flake",
           "VarDialog": "Flake", "OffsetDialog": "Flake", "RulesDialog": "Flake", "ScriptDialog": "Flake",
           "KeysEditDialog": "Flake", "SectionView": "Flake", "View3D": "Flake", "SecondView": "Flake",
-          "HotkeysDialog": "App", "ReferenceViewer": "Flake", "TouchWarnDialog": "Flake", "ToolbarDialog": "Flake", "ParamDiffDialog": "_meas"}
+          "HotkeysDialog": "App", "ReferenceViewer": "Flake", "TouchWarnDialog": "Flake", "ToolbarDialog": "Flake", "ParamDiffDialog": "_meas",
+          "MoveByDialog": "Flake", "ShapePropsDialog": "Flake"}
 
 # v0.52：找說明的方法（去掉圖示比對、由內而外找範圍、正規表示式）在 magic/yeep_core/help.py；這裡是 Magic Tool 的內容
 norm = YH.norm
@@ -1174,6 +1193,14 @@ EXTRA_SEARCH = [
 # ---------------------------------------------------------------------------------------------- 新功能
 # 版本 → [(頁面, 按鈕文字或功能標題, 一句話)]；更新後這些在提示列、搜尋結果標「新」，用過（按過）一次就不再標
 NEW = {
+    "0.53.0": [
+        ("Flake", "⬚ 局部", "範本形狀（版圖的 marker / pad）也能局部改了：一動就自動轉成自己畫的；點在形狀裡面 = 整個形狀一起拖（像 KLayout）"),
+        ("Flake", "▾ 尺的種類", "量距離照 KLayout 有九種尺：尺、多段尺、十字、自動量、量邊長、角度、半徑、橢圓、方框"),
+        ("Flake", "◧ 組合方式", "合併 / 相減整合成 KLayout 的組合方式：先選圖層，再選加上 / 合併 / 擦掉 / 遮罩 / 互斥，畫下去就組合；"
+                               "圖層表點一層 = 之後畫在那一層"),
+        ("Flake", "↦ 移動距離…", "選的東西移動指定的 dx、dy（像 KLayout 的 Move By）；旋轉指定角度用「⟲ 旋轉…」"),
+        ("Flake", "⧉ 複製座標", "畫布下面大字寫游標的絕對座標，滑到頂點再寫頂點座標；雙擊形狀 = 列出每一個點的座標（可以改、複製）"),
+    ],
     "0.52.0": [
         ("PPMS", "↻ 重現…", "重現時如果當時的參數和現在的預設不一樣，跳出一張表列出差在哪裡（SQUID、Raman、Etching 也有）"),
         ("Samples", "⚙ 樣品設定", "名字存在所有軟體共用的 identity.json；蝕刻精靈的操作者也預設用它"),
@@ -1491,7 +1518,8 @@ DIALOG_OPEN = {"ExportDialog": ("Samples", "⇑ 做簡報"), "SampleSettings": (
                "RulesDialog": ("Flake", "⌕ 規則…"), "ScriptDialog": ("Flake", "⌨ 腳本…"),
                "KeysEditDialog": ("Flake", "⌘ 改快捷鍵…"), "HotkeysDialog": ("App", "⚙ 設定"),
                "ReferenceViewer": ("Flake", "◩ 參考圖…"), "TouchWarnDialog": ("Flake", "⇢ 換圖層…"),
-               "ToolbarDialog": ("Flake", "⚙ 自訂工具列…"), "ParamDiffDialog": ("PPMS", "↻ 重現…")}
+               "ToolbarDialog": ("Flake", "⚙ 自訂工具列…"), "ParamDiffDialog": ("PPMS", "↻ 重現…"),
+               "MoveByDialog": ("Flake", "↦ 移動距離…"), "ShapePropsDialog": ("Flake", "↖ 選取")}
 MEAS = ("PPMS", "SQUID", "Raman", "Etching")
 
 

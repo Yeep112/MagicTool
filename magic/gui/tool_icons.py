@@ -256,9 +256,21 @@ def _gear(d, s):
     d.ellipse([c - r, c - r, c + r, c + r], fill=WHITE, outline=INK, width=max(1, s // 24))
 
 
+def _diff(d, s):
+    """v0.53 互斥（XOR）：兩個方塊，重疊的地方挖空。"""
+    w = max(1, s // 16)
+    a = [0.12 * s, 0.14 * s, 0.62 * s, 0.62 * s]
+    b = [0.38 * s, 0.38 * s, 0.88 * s, 0.86 * s]
+    d.rectangle(a, fill=SKY)
+    d.rectangle(b, fill=SKY)
+    d.rectangle([b[0], b[1], a[2], a[3]], fill=WHITE)
+    d.rectangle(a, outline=BLUE, width=w)
+    d.rectangle(b, outline=BLUE, width=w)
+
+
 ICONS.update({"intersect": _intersect, "moveto": _moveto, "rotate": _rotate, "array": _array, "offset": _offset,
               "fit": _fit, "undo": _undo, "redo": _redo, "save": _save, "check": _check, "section": _section,
-              "curve": _curve, "gear": _gear})
+              "curve": _curve, "gear": _gear, "diff": _diff})
 
 
 def draw(name, size=20):

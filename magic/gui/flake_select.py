@@ -1186,14 +1186,15 @@ class GroupSelect:
         m.add_command(label="⧉ 複製一份（Ctrl+D）", command=self.duplicate)
         m.add_command(label="⌖ 移到座標…（基準點 = 這裡）", command=lambda: self._menu_base(x, y, False))
         m.add_command(label="⌖ 移到座標…（基準點 = 選取的中心）", command=lambda: self._menu_base(x, y, True))
-        m.add_command(label="⟲ 旋轉…", command=self.start_rotate)
+        m.add_command(label="↦ 移動距離…（指定 dx, dy）", command=self.start_move_by)        # v0.53
+        m.add_command(label="⟲ 旋轉…（指定角度）", command=self.start_rotate)
         m.add_command(label="⇋ 左右翻", command=lambda: self.mirror_items("x"))
         m.add_command(label="⇅ 上下翻", command=lambda: self.mirror_items("y"))
         if self.copyable() or self.targets():
             m.add_command(label="⊞ 複製成陣列…", command=self.start_array)
         from . import flake_extra as FX                    # v0.38：布林運算、區塊
         tg = self.targets()
-        if sum(1 for k, _ in tg if k == "free") >= 2:
+        if sum(1 for k, _ in tg if k in ("free", "tpl")) >= 2:            # v0.53：範本形狀也可以合併 / 相減
             m.add_separator()
             m.add_command(label="⊕ 合併（同一層）", command=lambda: FX.boolean_op(pg, "union"))
             m.add_command(label="⊖ 相減（第一個選的 − 其他）", command=lambda: FX.boolean_op(pg, "subtract"))
@@ -1260,6 +1261,16 @@ class GroupSelect:
         pg.mode = "rotpivot"
         pg._update_mode_label()
         return dlg
+
+    def start_move_by(self):
+        """「↦ 移動距離…」：選的東西移 dx, dy（像 KLayout 的 Edit → Selection → Move By）。v0.53"""
+        pg = self.pg
+        if not self._take_single():
+            pg.app.status("先選東西（點一下，或在空白處拖一個框框選）", "warn")
+            return None
+        if pg.mode not in ("select", "move", "partial"):
+            pg.cancel_mode()
+        return self.open_dialog(MoveByDialog)
 
     def start_array(self):
         """「⊞ 複製成陣列…」：幾列 × 幾行、間隔或中心距、方向（比 KLayout 的 Make Array 直覺：不用自己算向量）。"""
@@ -1434,6 +1445,7 @@ class GroupSelect:
         r = WrapRow(c2, bg=T.CARD, padx=4)
         r.pack(fill="x")
         r.add(ttk.Button(r, text="⌖ 移到座標", style=f"{KEY}.Accent.TButton", command=self.start_move_to))
+        r.add(ttk.Button(r, text="↦ 移動距離…", style=f"{KEY}.Small.TButton", command=self.start_move_by))   # v0.53
         r.add(ttk.Button(r, text="⟲ 旋轉…", style=f"{KEY}.Small.TButton", command=self.start_rotate))
         if any(k in ("array", "free", "flake", "text", "inst") for k, _ in self.items):
             r.add(ttk.Button(r, text="⇋ 左右翻", style=f"{KEY}.Small.TButton", command=lambda: self.mirror_items("x")))
@@ -1443,7 +1455,7 @@ class GroupSelect:
         if self.copyable():
             r.add(ttk.Button(r, text="⊞ 複製成陣列…", style=f"{KEY}.Small.TButton", command=self.start_array))
         from . import flake_extra as FX                    # v0.38：布林運算、區塊
-        n_free = sum(1 for k, _ in self.items if k == "free")
+        n_free = sum(1 for k, _ in self.items if k in ("free", "tpl"))      # v0.53：範本形狀也算
         if n_free >= 2:
             r.add(ttk.Button(r, text="⊕ 合併", style=f"{KEY}.Small.TButton", command=lambda: FX.boolean_op(pg, "union")))
             r.add(ttk.Button(r, text="⊖ 相減", style=f"{KEY}.Small.TButton",
@@ -1615,6 +1627,106 @@ class MoveToDialog(_Dialog):
         if d is None or (abs(d[0]) < 1e-9 and abs(d[1]) < 1e-9):
             return False
         return self.gs.apply_move_to(*d)
+
+
+class MoveByDialog(_Dialog):  # 「↦ 移動距離…」
+    """平移（像 KLayout 的 Move By）：打 dx、dy（µm，可以打公式），畫布上先預覽；
+    「✓ 套用」= 移過去並關掉，「套用，繼續移」= 移過去、視窗留著（同樣的距離再移一次），「取消」不動。v0.53"""
+
+    def __init__(self, gs):
+        super().__init__(gs.pg.app.root)
+        body = self._frame(gs, "移動距離", 400, 320)
+        a = T.accent(KEY)
+        self.head = fit_label(tk.Label(body, text=f"↦ 把選的 {len(gs.items)} 個移動指定距離", bg=T.CARD, fg=a["text"],
+                                       font=T.font(11, "bold"), anchor="w", justify="left"), 6)
+        self.head.pack(fill="x")
+        self.ok_btn = self.btns.add(ttk.Button(self.btns, text="✓ 套用", style=f"{KEY}.Accent.TButton",
+                                               command=self.apply))
+        self.again_btn = self.btns.add(ttk.Button(self.btns, text="套用，繼續移", style=f"{KEY}.Small.TButton",
+                                                  command=self.apply_again))
+        self.btns.add(ttk.Button(self.btns, text="取消", style=f"{KEY}.Ghost.TButton", command=self.cancel))
+        last = gs.pg.st.get("move_by") or [0.0, 0.0]
+        g = tk.Frame(body, bg=T.CARD)
+        g.pack(fill="x", pady=(6, 0))
+        self.vars, self.entries = {}, {}
+        for r, k in enumerate(("dx", "dy")):
+            tk.Label(g, text=k, bg=T.CARD, fg=T.TEXT, font=T.font(10)).grid(row=r, column=0, sticky="w", pady=2)
+            try:
+                v0 = float(last[r])
+            except (TypeError, ValueError, IndexError):
+                v0 = 0.0
+            self.vars[k] = tk.StringVar(value=f"{v0:g}")
+            ent = ttk.Entry(g, textvariable=self.vars[k], width=12)
+            ent.grid(row=r, column=1, sticky="we", padx=(8, 4))
+            self.entries[k] = ent
+            tk.Label(g, text="µm", bg=T.CARD, fg=T.MUTED, font=T.font(9)).grid(row=r, column=2, sticky="w")
+            self.vars[k].trace_add("write", lambda *x: self.update_preview())
+        g.columnconfigure(1, weight=1)
+        self.info = fit_label(tk.Label(body, text="", bg=T.CARD, fg=T.TEXT, font=T.font(9), anchor="w",
+                                       justify="left"), 6)
+        self.info.pack(fill="x", pady=(6, 0))
+        fit_label(tk.Label(body, text="往右 / 往上為正；可以打公式（例如 2*5、用設計的變數）。畫布上紫色虛線 = 移過去的樣子。"
+                                      "Enter = 套用、Esc = 取消", bg=T.CARD, fg=T.FAINT, font=T.font(8), anchor="w",
+                           justify="left"), 6).pack(fill="x", pady=(2, 0))
+        self.update_preview()
+        self.after(50, self._focus)
+
+    def _focus(self):
+        try:
+            if self.winfo_exists():
+                self.entries["dx"].focus_set()
+                self.entries["dx"].select_range(0, "end")
+        except tk.TclError:
+            pass
+
+    def delta(self):
+        dx, dy = self._num("dx"), self._num("dy")
+        return None if dx is None or dy is None else (dx, dy)
+
+    def update_preview(self):
+        d = self.delta()
+        if d is None:
+            self.info.configure(text="看不懂這些數字：請打數字（µm）", fg=T.WARNING)
+            for b in (self.ok_btn, self.again_btn):
+                b.state(["disabled"])
+            self.gs.preview(None, None)
+            return None
+        moving = abs(d[0]) > 1e-9 or abs(d[1]) > 1e-9
+        self.info.configure(text=f"位移 dx {d[0]:+,.3f}、dy {d[1]:+,.3f} µm（距離 {math.hypot(*d):,.3f} µm）", fg=T.TEXT)
+        for b in (self.ok_btn, self.again_btn):
+            b.state(["!disabled"] if moving else ["disabled"])
+        self.gs.preview(*d) if moving else self.gs.preview(None, None)
+        return d
+
+    def _do(self):
+        d = self.delta()
+        if d is None or (abs(d[0]) < 1e-9 and abs(d[1]) < 1e-9):
+            return None
+        n = len(self.gs.items)
+        if not self.gs.move_by(*d):
+            return None
+        self.pg.st["move_by"] = [round(d[0], 6), round(d[1], 6)]
+        self.pg.app.status(f"已移動 {n} 個：dx {d[0]:+,.3f}、dy {d[1]:+,.3f} µm（Ctrl+Z 復原）", "ok")
+        return d
+
+    def apply(self):
+        d = self._do()
+        if d is None:
+            return False
+        self.gs.ghost = None
+        self.gs.close_dialog(keep_mode=True)
+        self.pg.app.status(f"已移動 {len(self.gs.items)} 個：dx {d[0]:+,.3f}、dy {d[1]:+,.3f} µm（Ctrl+Z 復原）", "ok")
+        return True
+
+    def apply_again(self):
+        d = self._do()
+        if d is not None:
+            self.update_preview()
+        return d is not None
+
+    def cancel(self):
+        self.gs.close_dialog(keep_mode=True)
+        self.pg.app.status("沒有移動", "info")
 
 
 class RotateDialog(_Dialog):

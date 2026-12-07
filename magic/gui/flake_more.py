@@ -1650,6 +1650,7 @@ KEY_ACTIONS = [
     ("measure", "量距離", "r", lambda pg: pg.start_mode("measure")),
     ("partial", "局部（拖邊 / 點、加頂點）", "l", lambda pg: pg.start_mode("partial")),
     ("moveto", "移到座標", "m", lambda pg: pg.gs.start_move_to()),
+    ("moveby", "移動距離（指定 dx, dy）", "", lambda pg: pg.gs.start_move_by()),            # v0.53
     ("rotate", "旋轉", "o", lambda pg: pg.gs.start_rotate()),
     ("grid", "格點開關", "g", None),
     ("section", "剖面", "x", lambda pg: pg.start_mode("section")),

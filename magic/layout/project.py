@@ -764,19 +764,34 @@ def remap(shapes, mp):
 
 
 def ruler_shapes(d, layer=(63, 0), width=0.2):
-    """留在畫面上的尺規 → 標註層的線（開放路徑）+ 長度文字（v0.43）。→ (shapes, texts)。"""
+    """留在畫面上的尺規 → 標註層的線（開放路徑）+ 文字（v0.43；v0.53 每種尺都照它的樣子輸出）。→ (shapes, texts)。"""
+    from . import rulers as RU
     shapes, texts = [], []
     for r in d.get("rulers", []):
         try:
-            p = np.asarray(r[:2] if isinstance(r[0], (list, tuple)) else r.get("pts")[:2], float)
-        except (TypeError, AttributeError, IndexError, KeyError):
+            kind, pts = RU.parse(r)
+        except (TypeError, AttributeError, IndexError, KeyError, ValueError):
             continue
-        if p.shape != (2, 2):
+        if kind == "line" or kind not in RU.NAMES:
+            if len(pts) != 2:
+                continue
+            p = np.asarray(pts, float)
+            L = float(np.hypot(*(p[1] - p[0])))
+            shapes.append(Shape(int(layer[0]), int(layer[1]), p, "ruler", closed=False, tag="ruler", meta={"width": width}))
+            m = (p[0] + p[1]) / 2
+            texts.append((int(layer[0]), int(layer[1]), f"{L:.3f} um", float(m[0]), float(m[1])))
             continue
-        L = float(np.hypot(*(p[1] - p[0])))
-        shapes.append(Shape(int(layer[0]), int(layer[1]), p, "ruler", closed=False, tag="ruler", meta={"width": width}))
-        m = (p[0] + p[1]) / 2
-        texts.append((int(layer[0]), int(layer[1]), f"{L:.3f} um", float(m[0]), float(m[1])))
+        lines = RU.outline(kind, pts, arm=5.0)
+        if not lines:
+            continue
+        for ln in lines:
+            p = np.asarray(ln, float)
+            if len(p) >= 2:
+                shapes.append(Shape(int(layer[0]), int(layer[1]), p, "ruler", closed=False, tag="ruler",
+                                    meta={"width": width}))
+        a = RU.anchor(kind, pts)
+        txt = RU.label_ascii(kind, pts)
+        texts.append((int(layer[0]), int(layer[1]), txt, float(a[0]), float(a[1])))
     return shapes, texts
 
 

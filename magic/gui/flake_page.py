@@ -144,6 +144,7 @@ class FlakePage:
         self._keys_dlg = None
         self._no_snap = False         # 按住 Alt = 不吸附
         self._gap_preview = None      # 量間距的預覽
+        self._edge_preview = None     # v0.53 量邊長：滑到的那條邊
         self._rev = 0
         self.pe = FE.PartialTool(self)
         self.path_pts = []            # 畫到一半的路徑（中心線）
@@ -814,6 +815,16 @@ class FlakePage:
         self.new_layer_cb.pack(side="left", padx=(4, 0))
         self.new_layer_cb.bind("<<ComboboxSelected>>", lambda e: self._new_layer_picked())
         td.add(nl)
+        from ..layout import combine as CB_                 # v0.53：組合方式（照 KLayout 的 Add / Merge / Erase / Mask / Diff）
+        cm = tk.Frame(td, bg=T.SUBTLE)
+        tk.Label(cm, text="組合", bg=T.SUBTLE, fg=T.TEXT, font=T.font(9)).pack(side="left")
+        self.combine_var = tk.StringVar(value=CB_.NAMES[FX.combine_mode(self)])
+        self.combine_cb = ttk.Combobox(cm, textvariable=self.combine_var, state="readonly", width=5,
+                                       values=[n for _, n, _ in CB_.MODES])
+        self.combine_cb.pack(side="left", padx=(4, 0))
+        self.combine_cb.bind("<<ComboboxSelected>>", lambda e: FX.set_combine_mode(
+            self, next((k for k, n, _ in CB_.MODES if n == self.combine_var.get()), "add")))
+        td.add(cm)
         gc = tk.Frame(td, bg=T.SUBTLE)                    # 格點、路徑寬
         tk.Label(gc, text="格點", bg=T.SUBTLE, fg=T.TEXT, font=T.font(9)).pack(side="left")
         self.grid_var = tk.StringVar(value="關" if not self.grid() else f"{self.grid():g}")
@@ -885,6 +896,8 @@ class FlakePage:
                                     compact="⇢")
         te.add(ttk.Button(te, text="⌖ 移到座標", style=f"{KEY}.Small.TButton", command=lambda: self.gs.start_move_to()),
                compact="⌖")
+        te.add(ttk.Button(te, text="↦ 移動距離…", style=f"{KEY}.Small.TButton", command=lambda: self.gs.start_move_by()),
+               compact="↦")                                # v0.53：像 KLayout 的 Move By
         te.add(ttk.Button(te, text="⟲ 旋轉…", style=f"{KEY}.Small.TButton", command=lambda: self.gs.start_rotate()),
                compact="⟲")
         te.add(ttk.Button(te, text="⊞ 複製成陣列…", style=f"{KEY}.Small.TButton", command=lambda: self.gs.start_array()),
@@ -910,9 +923,9 @@ class FlakePage:
         tm = rb.page("measure")
         tm.add(ttk.Button(tm, text="⟷ 量距離", style=f"{KEY}.Small.TButton", command=lambda: self.start_mode("measure")),
                compact="⟷")
-        rk = tk.Frame(tm, bg=T.SUBTLE)                    # v0.39：尺的種類（直線 / 角度 / 折線 / 量間距）
+        rk = tk.Frame(tm, bg=T.SUBTLE)                    # v0.39：尺的種類（v0.53 照 KLayout 的九種）
         tk.Label(rk, text="尺", bg=T.SUBTLE, fg=T.TEXT, font=T.font(9)).pack(side="left")
-        self.ruler_var = tk.StringVar(value=dict(FE.RULER_KINDS).get(FE.ruler_kind(self), "直線"))
+        self.ruler_var = tk.StringVar(value=dict(FE.RULER_KINDS).get(FE.ruler_kind(self), "尺"))
         self.ruler_cb = ttk.Combobox(rk, textvariable=self.ruler_var, values=[t for _, t in FE.RULER_KINDS],
                                      state="readonly", width=6)
         self.ruler_cb.pack(side="left", padx=(4, 0))
@@ -949,8 +962,18 @@ class FlakePage:
         self.canvas.overlay_fn = self.draw_overlay
         st = tk.Frame(p, bg=T.SUBTLE, padx=8, pady=3)
         st.pack(side="bottom", fill="x")                 # v0.38：先排下面的提示列（工具列變多、視窗矮時縮的是畫布，不是提示）
+        cr = tk.Frame(p, bg=T.SUBTLE, padx=8)             # v0.53：游標的絕對座標（大一點）、滑到的頂點座標、複製
+        cr.pack(side="bottom", fill="x")
+        self.coord_copy_btn = ttk.Button(cr, text="⧉ 複製座標", style=f"{KEY}.Small.TButton", command=self.copy_coord)
+        self.coord_copy_btn.pack(side="right")
+        tk.Label(cr, text="游標", bg=T.SUBTLE, fg=T.MUTED, font=T.font(9)).pack(side="left")
+        tk.Label(cr, textvariable=self.canvas.coord_var, bg=T.SUBTLE, fg=T.TEXT,
+                 font=(T.MONO_FAMILY, 10, "bold")).pack(side="left", padx=(4, 0))
+        self.vtx_var = tk.StringVar(value="")
+        tk.Label(cr, textvariable=self.vtx_var, bg=T.SUBTLE, fg=a["text"], font=(T.MONO_FAMILY, 10, "bold"),
+                 anchor="w").pack(side="left", padx=(10, 0), fill="x", expand=True)
+        self._vtx_xy = None
         self.canvas.pack(fill="both", expand=True)
-        tk.Label(st, textvariable=self.canvas.coord_var, bg=T.SUBTLE, fg=T.TEXT, font=(T.MONO_FAMILY, 9)).pack(side="right")
         self.mode_lab = tk.Label(st, text="", bg=T.SUBTLE, fg=a["text"], font=T.font(9, "bold"), anchor="w")
         self.mode_lab.pack(side="left", fill="x", expand=True)
         cv = self.canvas.cv
@@ -2236,6 +2259,7 @@ class FlakePage:
             objs = [("free", g0["id"])] + [("free", c["id"]) for c in FD.sym_copies(self, g0)]   # v0.42：對稱畫
             if self.new_layer() is None:          # v0.37：沒有先選圖層 → 加好再問要放哪一層
                 self.app.root.after_idle(lambda o=objs: self.ask_layer(o, "多邊形"))
+            FX.apply_combine(self, g0)            # v0.53：組合方式（Add / Merge / Erase / Mask / Diff）
         else:
             f = self.add_flake(pts)
             if f:
@@ -2503,7 +2527,28 @@ class FlakePage:
             else:
                 self.toggle_layer(row)
             return "break"                                 # 點眼睛那一欄不要改到框選的圖層
+        if row and not row.startswith("g:") and not (getattr(e, "state", 0) & 0x0005):
+            self.after_idle(lambda r=row: self.layer_click_draw(r))   # v0.53：像 KLayout，點一層 = 之後畫在這一層
         return None
+
+    def layer_click_draw(self, row):
+        """圖層表點一層（沒按 Ctrl / Shift）→ 之後畫的矩形、多邊形、路徑放這一層（像 KLayout 的「目前圖層」）。"""
+        t = self.layer_tree
+        try:
+            if tuple(t.selection()) != (row,):
+                return None
+            a, b = (int(v) for v in row.split("/"))
+        except (tk.TclError, ValueError):
+            return None
+        cur = self.new_layer()
+        if not cur or tuple(cur[:2]) != (a, b):
+            self.set_new_layer([a, b])
+            self._update_mode_label()
+        ly = self.new_layer()
+        if ly:
+            self.app.status(f"之後畫的矩形、多邊形、路徑放在 {ly[0]}/{ly[1]} {ly[2]}（✎）".strip() +
+                            "；框選也只選這一層（Ctrl / Shift 點 = 多選幾層、不換畫的圖層）", "info")
+        return ly
 
     def _layer_tree_double(self, e):
         t = self.layer_tree
@@ -2747,6 +2792,7 @@ class FlakePage:
         ly = self.new_layer()
         self.app.status(f"新增的矩形、多邊形、contact 放在 {ly[0]}/{ly[1]} {ly[2]}".strip() if ly else
                         "新增完再問要放哪一層", "info")
+        self._update_mode_label()
 
     def ask_layer(self, objs, what="新增的東西", electrode_first=False):
         """新增完問要放哪一層（工具列「新增到」沒選時）。"""
@@ -3340,8 +3386,9 @@ class FlakePage:
             "poly": "描多邊形：點每個頂點，雙擊或 Enter 結束、Backspace 刪最後一點、Esc 取消",
             "wand": "魔術棒：在 flake 上點一下（容許度在左邊調）",
             "scalebar": "比例尺：點比例尺的兩端",
-            "measure": "量距離（工具列「尺」選直線 / 角度 / 折線 / 量間距）：會吸附；量過的留在畫面上，可以一直量；"
-                       "折線雙擊或 Enter 結束；右鍵點一條 = 刪掉；Esc 結束",
+            "measure": "量距離（照 KLayout：工具列「⟷」旁的 ▾ 或上面「尺」選尺 / 多段尺 / 十字 / 自動量 / 量邊長 / 角度 / "
+                       "半徑 / 橢圓 / 方框）：會吸附；量過的留在畫面上，可以一直量；多段尺雙擊或 Enter 結束；"
+                       "右鍵點一條 = 刪掉；Esc 結束",
             "textpos": "加文字：在畫布上點 = 文字放在那裡（會吸附）；小視窗按「✓ 加上去」；Esc 關掉",
             "placeinst": "放區塊：點一下放一個（會吸附），可以一直放；Esc 結束",
             "partial": "局部：拖邊 = 整條邊平移（Shift 自由移動）；點一下邊 = 加一個頂點、Ctrl + 拖邊 = 加頂點拉出去；"
@@ -3352,6 +3399,9 @@ class FlakePage:
         }.get(self.mode, "")
         if self.mode == "poly" and self.mode_arg == "dirt":
             txt = "描髒東西：點每個頂點，雙擊或 Enter 結束、Backspace 刪最後一點、Esc 取消"
+        if self.mode in ("rect", "path") or (self.mode == "poly" and self.mode_arg == "free"):   # v0.53：畫之前就看到畫在哪一層
+            ly = self.new_layer()
+            txt = (f"【畫在 {ly[0]}/{ly[1]} {ly[2]}".rstrip() + "】" if ly else "【畫完再問圖層】") + txt
         if self.mode in ("dirt_mark", "dirt_del") or (self.mode == "poly" and self.mode_arg == "dirt"):
             if not self.show.get("dirt", True):
                 FF.set_show(self, True)
@@ -3653,8 +3703,15 @@ class FlakePage:
                 self.poly_pts.pop()               # 雙擊的第二下會多加一點
             self.finish_poly()
             return
-        if self.mode == "select" and self.sel and self.sel[0] == "flake":
+        if self.mode == "select" and self.sel and self.sel[0] == "flake" and self._near_sel_edge(e.x, e.y):
             self.insert_vertex(e.x, e.y, x, y)
+            return
+        if self.mode in ("select", "move"):                # v0.53：像 KLayout，雙擊形狀 = 形狀屬性（每個點的座標）
+            from . import shape_props as SP
+            t = SP.target_at(self, e, x, y)
+            if t is not None:
+                self.drag = None
+                SP.open_for(self, *t)
 
     def _near_sel_edge(self, u, v, tol_px=8):
         if not self.sel or self.sel[0] != "flake":
@@ -3718,11 +3775,62 @@ class FlakePage:
         self.app.status(f"刪掉一個頂點（剩 {len(f['pts'])} 個）", "ok")
         return True
 
+    def _coord_hover(self, e):
+        """v0.53：滑鼠靠近任何形狀的頂點 → 下面寫那個頂點的絕對座標（對位用）。"""
+        if self.mode not in ("select", "move", "partial", "measure", "movebase", "movetarget", "rotpivot"):
+            if self._vtx_xy is not None:
+                self._vtx_xy = None
+                self.vtx_var.set("")
+            return
+        self._ch_uv = (e.x, e.y)                       # 形狀很多時每動一下都找會卡：最多 40 ms 找一次
+        if getattr(self, "_ch_job", None) is None:
+            self._ch_job = self.after(40, self._coord_hover_run)
+
+    def _coord_hover_run(self):
+        self._ch_job = None
+        u, v = getattr(self, "_ch_uv", (None, None))
+        if u is None:
+            return
+        try:
+            h = self.pe.hit(u, v)
+        except Exception:                                  # noqa: BLE001 - 只是顯示，壞了就不寫
+            h = None
+        q = None
+        if h is not None and h[0] == "v":
+            ob = self.pe._obj(h[1], h[2])
+            if ob is not None and 0 <= h[3] < len(ob["pts"]):
+                q = (float(ob["pts"][h[3]][0]), float(ob["pts"][h[3]][1]))
+        if q != self._vtx_xy:
+            self._vtx_xy = q
+            self.vtx_var.set("" if q is None else f"｜ 頂點 #{h[3] + 1}　x {q[0]:,.3f}　y {q[1]:,.3f} µm")
+
+    def copy_coord(self):
+        """「⧉ 複製座標」：滑到頂點 = 那個頂點；不然 = 最後游標的位置（x、y 用 Tab 分開，貼到 Excel 是兩欄）。"""
+        q = self._vtx_xy or getattr(self, "_last_xy", None)
+        if q is None:
+            self.app.status("先把滑鼠移到畫布上（指到哪裡就複製哪裡的座標）", "info")
+            return None
+        txt = f"{q[0]:.4f}\t{q[1]:.4f}"
+        try:
+            self.app.root.clipboard_clear()
+            self.app.root.clipboard_append(txt)
+        except tk.TclError:
+            pass
+        self.app.status(f"複製了{'頂點' if self._vtx_xy else '游標'}的座標：x {q[0]:,.4f}、y {q[1]:,.4f} µm", "ok")
+        return txt
+
     def _motion(self, e, x, y):
         self._last_xy = (x, y)
         self._mods(e)
+        self._coord_hover(e)
         if self.mode == "partial":                # v0.39
             self.pe.motion(e, x, y)
+            return
+        if self.mode == "measure" and FE.ruler_kind(self) == "edge":     # v0.53 量邊長：滑到的邊變粗
+            ed = FE.edge_at(self, x, y)
+            if ed != getattr(self, "_edge_preview", None):
+                self._edge_preview = ed
+                self.canvas.redraw_soon(20, light=True)
             return
         if self.mode == "measure" and FE.ruler_kind(self) == "gap":
             g = FE.gap_at(self, x, y)
@@ -4051,11 +4159,22 @@ class FlakePage:
 
     def _ruler_kind_picked(self):
         k = next((k for k, t in FE.RULER_KINDS if t == self.ruler_var.get()), "line")
+        self.set_ruler_kind(k)
+
+    def set_ruler_kind(self, k):
+        """v0.53：換尺的種類（上面的「尺」選單、工具列 ⟷ 旁的 ▾ 都走這裡），然後開始量。"""
+        from ..layout import rulers as RU
+        k = k if k in RU.NAMES else "line"
         self.st["ruler_kind"] = k
+        try:
+            self.ruler_var.set(RU.NAMES[k])
+        except (AttributeError, tk.TclError):
+            pass
+        self.measure = []
+        self._edge_preview = None
         self.start_mode("measure")
-        self.app.status({"line": "直線：點兩點", "angle": "角度：點三點（邊 1 的端點、頂點、邊 2 的端點）",
-                         "poly": "折線：一直點，雙擊或 Enter 結束", "gap": "量間距：滑鼠移到兩個形狀中間（或形狀裡面量寬度），點一下留下來"}[k],
-                        "info")
+        self.app.status(RU.HELP[k], "info")
+        return k
 
     def _explode_selected_insts(self):
         ids = [oid for k, oid in self.gs.targets() if k == "inst"]
@@ -5002,6 +5121,7 @@ class FlakePage:
         rb.add(ttk.Button(rb, text="✂ 裁到 flake 邊緣", style=f"{KEY}.Ghost.TButton", command=self.trim_selected))
         rb.add(ttk.Button(rb, text="複製", style=f"{KEY}.Small.TButton", command=self.duplicate_selected))
         rb.add(ttk.Button(rb, text="刪除", style=f"{KEY}.Danger.TButton", command=self.delete_selected))
+        rb.add(ttk.Button(rb, text="↦ 移動距離…", style=f"{KEY}.Small.TButton", command=lambda: self.gs.start_move_by()))
         rb.add(ttk.Button(rb, text="⟲ 旋轉…", style=f"{KEY}.Small.TButton", command=lambda: self.gs.start_rotate()))
         rb.add(ttk.Button(rb, text="⊞ 複製成陣列…", style=f"{KEY}.Small.TButton", command=lambda: self.gs.start_array()))
         if a["n"] > 1:
@@ -5598,6 +5718,7 @@ class FlakePage:
         rb = WrapRow(host, bg=T.CARD, padx=4)
         rb.pack(fill="x")
         rb.add(ttk.Button(rb, text="刪除", style=f"{KEY}.Danger.TButton", command=self.delete_selected))
+        rb.add(ttk.Button(rb, text="↦ 移動距離…", style=f"{KEY}.Small.TButton", command=lambda: self.gs.start_move_by()))
         rb.add(ttk.Button(rb, text="⟲ 旋轉…", style=f"{KEY}.Small.TButton", command=lambda: self.gs.start_rotate()))
         rb.add(ttk.Button(rb, text="⊞ 複製成陣列…", style=f"{KEY}.Small.TButton", command=lambda: self.gs.start_array()))
         FE.group_buttons(self, rb, [("free", gid)])              # v0.39：長大 / 縮小、圓角、放大縮小、切開、拆開、轉成路徑

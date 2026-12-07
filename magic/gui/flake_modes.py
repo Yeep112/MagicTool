@@ -22,23 +22,28 @@ from .widgets import ScrollFrame, WrapRow, fit_label, fit_window
 KEY = "Flake"
 
 # 工具列：(模式 / 動作, 短名稱（圖示下面）, 完整名稱（說明、選單、快捷鍵用）, 圖示)；"|" = 分隔線
+COMBINE = "◧ 組合方式"                                     # v0.53：照 KLayout 的 Add / Merge / Erase / Mask / Diff
+COMBINE_ICON = {"add": "box", "merge": "merge", "erase": "subtract", "mask": "intersect", "diff": "diff"}
 # 前 12 個 = 預設；後面的是「⚙ 自訂工具列」可以加的（v0.51）
 CATALOG = (("select", "選取", "↖ 選取", "select"), ("move", "移動", "✣ 移動", "move"),
            ("partial", "局部", "⬚ 局部", "partial"), ("measure", "量距離", "⟷ 量距離", "measure"),
            ("pan", "平移", "✥ 平移", "pan"),
            ("rect", "矩形", "▭ 矩形", "box"), ("poly", "多邊形", "⬠ 多邊形", "polygon"),
            ("path", "路徑", "〰 路徑", "path"), ("textpos", "文字", "A 文字…", "text"),
+           ("_combine", "加上", COMBINE, "box"),
            ("_union", "合併", "⊕ 合併", "merge"), ("_subtract", "相減", "⊖ 相減", "subtract"),
            ("_layer", "換圖層", "⇢ 換圖層…", "layer"),
            ("_intersect", "交集", "⊗ 交集", "intersect"), ("curve", "曲線", "∿ 曲線", "curve"),
-           ("_moveto", "移到座標", "⌖ 移到座標", "moveto"), ("_rotate", "旋轉", "⟲ 旋轉…", "rotate"),
+           ("_moveto", "移到座標", "⌖ 移到座標", "moveto"), ("_moveby", "移動距離", "↦ 移動距離…", "move"),
+           ("_rotate", "旋轉", "⟲ 旋轉…", "rotate"),
            ("_array", "陣列", "⊞ 複製成陣列…", "array"), ("_offset", "偏移", "⫽ 偏移…", "offset"),
            ("_fit", "全部", "⤢ 全部", "fit"), ("section", "剖面", "⊟ 剖面", "section"),
            ("_undo", "復原", "↶ 復原", "undo"), ("_redo", "重做", "↷ 重做", "redo"),
            ("_save", "存檔", "⇩ 存檔", "save"), ("_check", "檢查", "⌕ 檢查製程規則", "check"))
 BY_KEY = {t[0]: t for t in CATALOG}
+RULER_DROP = "▾ 尺的種類"                                  # v0.53 量距離旁邊的小箭頭
 DEFAULT = ["select", "move", "partial", "measure", "pan", "|", "rect", "poly", "path", "textpos", "|",
-           "_union", "_subtract", "_layer"]
+           "_combine", "_layer"]                                 # v0.53：合併 / 相減整合成「組合方式」（像 KLayout）
 TOOLS = tuple(None if k == "|" else BY_KEY[k] for k in DEFAULT)       # 預設那一排（舊的程式、測試用）
 MODES = tuple(t for t in CATALOG if not t[0].startswith("_"))
 PRESS = {"_intersect": "⊗ 交集", "curve": "∿ 曲線", "_moveto": "⌖ 移到座標", "_rotate": "⟲ 旋轉…",
@@ -75,6 +80,11 @@ def _command(pg, key, btn_ref):
     from . import flake_menu as FMn
     if key == "textpos":
         return lambda: FX.open_text_dialog(pg)
+    if key == "_combine":
+        def cm():
+            tb = getattr(pg, "toolbar", None)
+            return tb.combine_menu() if tb is not None else None
+        return cm
     if key == "_union":
         return lambda: FX.boolean_op(pg, "union")
     if key == "_subtract":
@@ -108,6 +118,7 @@ def _direct(pg, key):
     from . import flake_fab as FF
     table = {"_intersect": lambda: FX.boolean_op(pg, "intersect"), "curve": lambda: pg.start_mode("path", "curve"),
              "_moveto": lambda: pg.gs.start_move_to(), "_rotate": lambda: pg.gs.start_rotate(),
+             "_moveby": lambda: pg.gs.start_move_by(),
              "_array": lambda: pg.gs.start_array(), "_offset": lambda: FD.open_offset(pg), "_fit": pg.zoom_all,
              "section": lambda: pg.start_mode("section"), "_save": pg.save_design, "_check": lambda: FF.show_check(pg)}
     return table.get(key)
@@ -141,6 +152,7 @@ class ToolBar(tk.Frame):
         self.row = WrapRow(self, bg=T.SUBTLE, padx=1, pady=1)
         self.row.pack(fill="x")
         self.btns = {}
+        self.ruler_btn = None
         self._full = None
         self._icon_only = False
         size = T.px(22)
@@ -150,6 +162,9 @@ class ToolBar(tk.Frame):
                 self.row.add(sep, padx=T.px(5))
                 continue
             self.btns[key] = self._button(key, *BY_KEY[key][1:], size=size)
+            if key == "measure":                              # v0.53：像 KLayout，尺的按鈕旁邊有 ▾ 選尺的種類
+                self.ruler_btn = self._ruler_drop()
+        self.sync_combine()
         self.gear = self._button("_custom", "自訂", "⚙ 自訂工具列…", "gear", size=size, side="right",
                                  command=lambda: open_toolbar_dialog(self.pg))
         for w in [self.row, self.gear] + list(self.btns.values()):
@@ -177,6 +192,96 @@ class ToolBar(tk.Frame):
         self.row.add(b, side=side)
         return b
 
+    def sync_combine(self):
+        """組合方式的按鈕：圖示、名稱跟著現在的方式（加上 / 合併 / 擦掉 / 遮罩 / 互斥）。"""
+        from . import flake_extra as FX
+        from ..layout import combine as CB
+        b = self.btns.get("_combine")
+        m = FX.combine_mode(self.pg)
+        try:
+            v = getattr(self.pg, "combine_var", None)
+            if v is not None and v.get() != CB.NAMES[m]:
+                v.set(CB.NAMES[m])
+        except tk.TclError:
+            pass
+        if b is None:
+            return m
+        key = f"_combine:{m}"
+        if key not in self.icons:
+            try:
+                self.icons[key] = _photo(COMBINE_ICON[m], T.px(22), self)
+            except Exception:                                 # noqa: BLE001 - 沒有 Pillow：只顯示字
+                self.icons[key] = ""
+        img = self.icons[key]
+        try:
+            b.configure(text=CB.NAMES[m] + " ▾", image=img,
+                        compound=("image" if self._icon_only else "top") if img else "none")
+        except tk.TclError:
+            pass
+        self.icons["_combine"] = img
+        return m
+
+    def combine_menu(self, popup=True):
+        """組合方式選單：之後畫的矩形 / 多邊形跟同一層碰到的形狀怎麼組合；下面是對選取的形狀做合併 / 相減 / 交集。"""
+        from . import flake_extra as FX
+        from ..layout import combine as CB
+        m = tk.Menu(self, tearoff=0)
+        self._cm_var = tk.StringVar(master=self, value=FX.combine_mode(self.pg))
+        for k, name, en in CB.MODES:
+            m.add_radiobutton(label=f"{name}（{en}）", value=k, variable=self._cm_var,
+                              command=lambda k=k: FX.set_combine_mode(self.pg, k))
+        m.add_separator()
+        m.add_command(label="⊕ 合併選取的（同一層）", command=lambda: FX.boolean_op(self.pg, "union"))
+        m.add_command(label="⊖ 相減選取的（第一個選的 − 其他）", command=lambda: FX.boolean_op(self.pg, "subtract"))
+        m.add_command(label="⊗ 交集選取的", command=lambda: FX.boolean_op(self.pg, "intersect"))
+        self._last_combine_menu = m
+        if popup:
+            b = self.btns.get("_combine")
+            try:
+                x = b.winfo_rootx() if b is not None else self.winfo_rootx()
+                y = (b.winfo_rooty() + b.winfo_height()) if b is not None else self.winfo_rooty()
+                m.tk_popup(x, y)
+            except tk.TclError:
+                pass
+            finally:
+                try:
+                    m.grab_release()
+                except tk.TclError:
+                    pass
+        return m
+
+    def _ruler_drop(self):
+        b = ttk.Button(self.row, text="▾", width=2, style=f"{KEY}.Tool.TButton", command=self.ruler_menu)
+        b._tip_label = RULER_DROP
+        b._tool_key = "_ruler_kind"
+        self.row.add(b, padx=0)
+        return b
+
+    def ruler_menu(self, popup=True):
+        """尺的種類選單（尺 / 多段尺 / 十字 / 自動量 / 量邊長 / 角度 / 半徑 / 橢圓 / 方框）→ 選了就開始量。"""
+        from . import flake_edit as FE
+        from ..layout import rulers as RU
+        m = tk.Menu(self, tearoff=0)
+        self._rk_var = tk.StringVar(master=self, value=FE.ruler_kind(self.pg))
+        for k, name in RU.KINDS:
+            m.add_radiobutton(label=name, value=k, variable=self._rk_var,
+                              command=lambda k=k: self.pg.set_ruler_kind(k))
+        self._last_ruler_menu = m
+        if popup:
+            b = getattr(self, "ruler_btn", None)
+            try:
+                x = b.winfo_rootx() if b is not None else self.winfo_rootx()
+                y = (b.winfo_rooty() + b.winfo_height()) if b is not None else self.winfo_rooty()
+                m.tk_popup(x, y)
+            except tk.TclError:
+                pass
+            finally:
+                try:
+                    m.grab_release()
+                except tk.TclError:
+                    pass
+        return m
+
     def _menu(self, e):
         m = tk.Menu(self, tearoff=0)
         m.add_command(label="⚙ 自訂工具列…（放哪些、什麼順序）", command=lambda: open_toolbar_dialog(self.pg))
@@ -189,7 +294,7 @@ class ToolBar(tk.Frame):
         return "break"
 
     def _all_btns(self):
-        return list(self.btns.items()) + [("_custom", self.gear)]
+        return list(self.btns.items()) + [("_custom", self.gear)]   # ▾ 沒有圖示：一直只是箭頭
 
     def _fit(self, e=None):
         """寬度不夠排成一行（有字）→ 只顯示圖示；視窗很矮（畫布要留高度）→ 整列收起來。"""

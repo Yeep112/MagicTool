@@ -240,6 +240,9 @@ class RectTool:
             pg.canvas.redraw_soon()
             return None
         g = pg.add_shape(pts, kind="rect", ask=True, what="矩形", sym=True)
+        if g is not None:                                  # v0.53：組合方式（照 KLayout 的 Add / Merge / Erase / Mask / Diff）
+            from . import flake_extra as FX
+            FX.apply_combine(pg, g)
         pg.canvas.redraw_soon()
         return g
 

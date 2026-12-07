@@ -341,14 +341,35 @@ def _frees_of(pg, items):
     return [g for k, oid in items if k == "free" for g in [pg.gs._free(oid)] if g is not None]
 
 
+def _bool_operands(pg, items):
+    """布林運算的形狀（照選的順序：相減 = 第一個減其他）：自己畫的形狀 + 範本形狀（v0.53）。
+    → [{"id", "layer", "pts", "_tpl"(範本的編號或 None)}]。"""
+    tm = None
+    out = []
+    for k, oid in items:
+        if k == "free":
+            g = pg.gs._free(oid)
+            if g is not None:
+                out.append({"id": g["id"], "layer": g["layer"], "pts": g["pts"], "_tpl": None})
+        elif k == "tpl":
+            if tm is None:
+                tm = pg.gs.tpl_items()
+            it = tm.get(oid)
+            if it is not None and it[0].closed and len(it[0].pts) >= 3 and not it[0].meta.get("deleted"):
+                sh = it[0]
+                out.append({"id": f"tpl:{oid}", "layer": [int(sh.layer), int(sh.datatype), sh.name or ""],
+                            "pts": np.asarray(sh.pts, float).tolist(), "_tpl": oid})
+    return out
+
+
 def boolean_op(pg, mode, items=None):
     """mode = "union" 合併 / "subtract" 第一個減其他 / "intersect" 取交集。→ 新的形狀 [dict] 或 None（沒做）。"""
     gs = pg.gs
     items = list(items) if items is not None else list(gs._take_single())
-    frees = _frees_of(pg, items)
+    frees = _bool_operands(pg, items)                        # v0.53：範本形狀（同一層）也算，照選的順序
     name = {"union": "合併", "subtract": "相減", "intersect": "取交集"}.get(mode, mode)
     if len(frees) < 2:
-        pg.app.status(f"{name}要選兩個以上自己畫的矩形 / 多邊形（Shift 加選或框選）", "warn")
+        pg.app.status(f"{name}要選兩個以上同一層的矩形 / 多邊形（自己畫的或範本的；Shift 加選或框選）", "warn")
         return None
     lys = {(int(g["layer"][0]), int(g["layer"][1])) for g in frees}
     if len(lys) > 1:
@@ -373,15 +394,20 @@ def boolean_op(pg, mode, items=None):
         return None
     pg.snapshot()
     ly = list(frees[0].get("layer") or pg._electrode_layer())
-    ids = {g["id"] for g in frees}
+    ids = {g["id"] for g in frees if not g.get("_tpl")}
+    tpls = [g["_tpl"] for g in frees if g.get("_tpl") is not None]
     pg.d["free"] = [g for g in pg.d["free"] if g["id"] not in ids]
+    if tpls:                                                  # 範本形狀：原本那個匯出時拿掉（和「轉成自己畫的」一樣）
+        from .flake_edit import tpl_delete
+        tpl_delete(pg, tpls)
+        pg._update_tips()
     new = []
     for r in res:
         g = {"id": E.new_id("e"), "layer": list(ly), "pts": geom.snap(r).tolist(),
              "kind": "rect" if FS.is_rect(r) else "poly"}
         pg.d["free"].append(g)
         new.append(g)
-    others = [it for it in items if not (it[0] == "free" and it[1] in ids)]
+    others = [it for it in items if not ((it[0] == "free" and it[1] in ids) or (it[0] == "tpl" and it[1] in tpls))]
     pg.sel, pg.multi = None, []
     gs.items = others + [("free", g["id"]) for g in new]
     if len(gs.items) == 1:
@@ -391,6 +417,81 @@ def boolean_op(pg, mode, items=None):
     pg.app.status(f"{name}：{len(frees)} 個 → {len(new)} 個（面積 {B.area(res):,.3f} µm²）" +
                   ("；有洞的地方用一條細縫接到外圈（GDS 沒有洞）" if any(_has_slit(r) for r in res) else "") +
                   "（Ctrl+Z 復原）", "ok")
+    return new
+
+
+# ================================================================== v0.53 組合方式（照 KLayout）
+def combine_mode(pg):
+    from ..layout import combine as CB
+    m = pg.st.get("combine_mode") or "add"
+    return m if m in CB.NAMES else "add"
+
+
+def set_combine_mode(pg, mode):
+    from ..layout import combine as CB
+    mode = mode if mode in CB.NAMES else "add"
+    if mode == "add":
+        pg.st.pop("combine_mode", None)
+    else:
+        pg.st["combine_mode"] = mode
+    tb = getattr(pg, "toolbar", None)
+    if tb is not None and hasattr(tb, "sync_combine"):
+        tb.sync_combine()
+    ly = pg.new_layer()
+    pg.app.status(CB.HELP[mode] + ("" if mode == "add" or ly else "；要先選圖層（上面「新增到」或在圖層表點一層）") +
+                  (f"；現在畫在 {ly[0]}/{ly[1]} {ly[2]}".rstrip() if ly else ""), "info")
+    return mode
+
+
+def apply_combine(pg, g):
+    """剛畫好的形狀 g（已經記了復原）照組合方式跟同一層、有碰到的形狀（自己畫的、範本的）組合；
+    算在畫的那一步裡（Ctrl+Z 一起復原）。→ 換上去的形狀 [dict] 或 None（沒動）。"""
+    from ..layout import combine as CB
+    mode = combine_mode(pg)
+    if mode == "add" or g is None:
+        return None
+    if pg.new_layer() is None:
+        pg.app.status(f"「{CB.NAMES[mode]}」要先選圖層（上面「新增到」或在圖層表點一層）；這次只是加上", "warn")
+        return None
+    lk = (int(g["layer"][0]), int(g["layer"][1]))
+    cands = []
+    for o in pg.d["free"]:
+        if o["id"] != g["id"] and (int(o["layer"][0]), int(o["layer"][1])) == lk and len(o["pts"]) >= 3:
+            cands.append(("free", o["id"], o["pts"]))
+    for i, (sh, _b) in pg.gs.tpl_items().items():
+        if (int(sh.layer), int(sh.datatype)) == lk and sh.closed and len(sh.pts) >= 3 and not sh.meta.get("deleted"):
+            cands.append(("tpl", i, sh.pts))
+    hit, res, keep = CB.combine(g["pts"], [c[2] for c in cands], mode)
+    if keep and not hit:
+        return None
+    rm_free = {cands[i][1] for i in hit if cands[i][0] == "free"}
+    rm_tpl = [cands[i][1] for i in hit if cands[i][0] == "tpl"]
+    if not keep:
+        rm_free.add(g["id"])
+    pg.d["free"] = [o for o in pg.d["free"] if o["id"] not in rm_free]
+    if rm_tpl:
+        from .flake_edit import tpl_delete
+        tpl_delete(pg, rm_tpl)
+        pg._update_tips()
+    new = []
+    for r in res:
+        o = {"id": E.new_id("e"), "layer": list(g["layer"]), "pts": geom.snap(r).tolist(),
+             "kind": "rect" if FS.is_rect(r) else "poly"}
+        pg.d["free"].append(o)
+        new.append(o)
+    pg.sel, pg.multi = None, []
+    pg.gs.items = []
+    if len(new) == 1:
+        pg.sel = ("free", new[0]["id"])
+    elif new:
+        pg.gs.items = [("free", o["id"]) for o in new]
+    pg.changed()
+    pg.fill_props()
+    if not hit:
+        pg.app.status(f"「{CB.NAMES[mode]}」：同一層沒有碰到的形狀，畫的這一塊拿掉了（Ctrl+Z 復原）", "warn")
+    else:
+        pg.app.status(f"「{CB.NAMES[mode]}」：和同一層 {len(hit)} 個形狀組合 → {len(new)} 塊" +
+                      (f"（{len(rm_tpl)} 個範本形狀轉成自己畫的）" if rm_tpl else "") + "（Ctrl+Z 復原）", "ok")
     return new
 
 
@@ -423,22 +524,27 @@ def clear_rulers(pg):
 
 
 def ruler_pts(r):
-    """尺規 → (種類, 點)：舊的 [[x1, y1], [x2, y2]] = 直線；v0.39 起 {"kind": "angle" / "poly", "pts": […]}。"""
-    if isinstance(r, dict):
-        return r.get("kind", "line"), [tuple(q) for q in r.get("pts", [])]
-    return "line", [tuple(q) for q in r]
+    """尺規 → (種類, 點)：舊的 [[x1, y1], [x2, y2]] = 直線；v0.39 起 {"kind": …, "pts": […]}（種類見 layout/rulers.py）。"""
+    from ..layout import rulers as RU
+    return RU.parse(r)
+
+
+CROSS_PX = 14                 # v0.53 十字尺：畫面上半臂長（px）
 
 
 def ruler_near(pg, u, v, tol_px=10):
+    from ..layout import rulers as RU
     best = None
+    arm = CROSS_PX / max(pg.canvas.s, 1e-12)
     for i, r in enumerate(pg.d.get("rulers", [])):
-        _, pts = ruler_pts(r)
-        if len(pts) < 2:
-            continue
-        sp = pg.canvas.pts2s(pts)
-        d = float(geom.points_to_segments([[u, v]], sp[:-1], sp[1:]).min())
-        if d <= tol_px and (best is None or d < best[0]):
-            best = (d, i)
+        kind, pts = ruler_pts(r)
+        for ln in RU.outline(kind, pts, arm=arm):
+            if len(ln) < 2:
+                continue
+            sp = pg.canvas.pts2s(ln)
+            d = float(geom.points_to_segments([[u, v]], sp[:-1], sp[1:]).min())
+            if d <= tol_px and (best is None or d < best[0]):
+                best = (d, i)
     return None if best is None else best[1]
 
 
@@ -466,6 +572,9 @@ def draw_rulers(pg, cv):
             continue
         if kind == "poly" and len(pts) >= 2:
             _draw_polyline(cv, pts)
+            continue
+        if kind in ("cross", "radius", "ellipse", "box"):         # v0.53：照 KLayout 的尺
+            _draw_shape_ruler(cv, kind, pts)
             continue
         if len(pts) != 2:
             continue
@@ -512,11 +621,52 @@ def _draw_angle(cv, pts):
     _label_box(cv, sp[1][0] + (r + 18) * math.cos(mid), sp[1][1] - (r + 18) * math.sin(mid), f"{angle_of(a, v, b):.2f}°")
 
 
+def _draw_shape_ruler(cv, kind, pts):
+    """十字、半徑、橢圓、方框（v0.53）。"""
+    from ..layout import rulers as RU
+    if kind == "cross":
+        if not pts:
+            return
+        u, v = cv.w2s(*pts[0])
+        h = CROSS_PX
+        cv.cv.create_line(u - h, v, u + h, v, fill=RULER, width=2)
+        cv.cv.create_line(u, v - h, u, v + h, fill=RULER, width=2)
+        _label_box(cv, u + h + 4, v - 4, RU.label(kind, pts), anchor="sw")
+        return
+    need = RU.CLICKS.get(kind, 2)
+    if len(pts) < need:
+        return
+    lines = RU.outline(kind, pts)
+    for j, ln in enumerate(lines):
+        sp = cv.pts2s(ln)
+        if len(sp) < 2:
+            continue
+        arrow = "last" if kind == "radius" and j == 1 else None
+        kw = {"arrow": arrow, "arrowshape": (8, 9, 3)} if arrow else {}
+        cv.cv.create_line(*sp.ravel().tolist(), fill=RULER, width=2 if j == 0 else 1,
+                          dash=(4, 3) if kind == "ellipse" and j > 0 else None, **kw)
+    if kind == "radius":
+        for q in pts:                                            # 點的那三點
+            u, v = cv.w2s(*q)
+            cv.cv.create_line(u - 5, v, u + 5, v, fill=RULER, width=1)
+            cv.cv.create_line(u, v - 5, u, v + 5, fill=RULER, width=1)
+    a = RU.anchor(kind, pts)
+    u, v = cv.w2s(*a)
+    _label_box(cv, u, v - 10 if kind in ("box", "ellipse") else v, RU.label(kind, pts),
+               anchor="s" if kind in ("box", "ellipse") else "center")
+
+
 def _draw_polyline(cv, pts):
     sp = cv.pts2s(pts)
     cv.cv.create_line(*sp.ravel().tolist(), fill=RULER, width=2)
     for u, v in sp:
         cv.cv.create_oval(u - 3, v - 3, u + 3, v + 3, outline=RULER, fill="#ffffff")
+    if 2 < len(pts) <= 40:                                      # v0.53 多段尺：每一段也標長度（像 KLayout）
+        for i in range(len(pts) - 1):
+            if math.hypot(sp[i + 1][0] - sp[i][0], sp[i + 1][1] - sp[i][1]) < 50:
+                continue
+            _label_box(cv, (sp[i][0] + sp[i + 1][0]) / 2, (sp[i][1] + sp[i + 1][1]) / 2,
+                       f"{math.dist(pts[i], pts[i + 1]):,.3f}")
     L = geom.path_length(np.asarray(pts, float))
     _label_box(cv, sp[-1][0] + 8, sp[-1][1] - 8, f"共 {L:,.3f} µm（{len(pts) - 1} 段）", anchor="sw")
 

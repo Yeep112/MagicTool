@@ -7297,6 +7297,7 @@ def _gui_flake(app, root, pump):
     _gui_v0490(app, root, pump, pg, tmp)
     _gui_v0500(app, root, pump, pg)
     _gui_v0510(app, root, pump, pg)
+    _gui_v0530(app, root, pump, pg)
     # 每一步的面板、右邊的屬性欄都不能被切掉（小視窗）
     from .gui.app import min_window
     geo = root.geometry()
@@ -8239,6 +8240,251 @@ def _gui_v0500(app, root, pump, pg):
     _upd(root)
     return "v0.50：工具列、移動、局部加頂點 + 吸附、貼座標、圖層改名 / 改編號、換層提醒"
 
+
+
+def _gui_v0530(app, root, pump, pg):
+    """v0.53（照 KLayout）：局部改範本形狀、點在形狀裡面整個拖、組合方式（合併 / 擦掉 / 遮罩…）、圖層表點一層 = 畫在那層、
+    布林運算含範本形狀、九種尺、移動距離、游標 / 頂點座標、雙擊形狀 = 形狀屬性。全部用合成的形狀。"""
+    import copy
+    import tkinter as tk
+    import numpy as np
+    from .gui import flake_edit as FE
+    from .gui import flake_extra as FX
+    from .gui import flake_select as FS_
+    from .gui import shape_props as SP
+    from .layout import geom
+    from .layout import project as P
+    keys = ("free", "rulers", "template")
+    saved = {k: copy.deepcopy(pg.d.get(k)) for k in keys}
+    st0 = {k: copy.deepcopy(pg.st.get(k)) for k in ("ruler_kind", "new_layer", "move_by", "combine_mode")}
+    n_undo = len(pg.undo_stack)
+    pg.cancel_mode()
+    pg.show_step(3)
+    _upd(root)
+    cv = pg.canvas
+    gs = pg.gs
+    if pg.layers.find(10, 10) is None:
+        pg.layers.set(10, 10, name="lc", role="electrode")
+    vb = cv.view_box()
+    cx, cy = (vb[0] + vb[2]) / 2, (vb[1] + vb[3]) / 2
+    W = vb[2] - vb[0]
+    a_ = W * 0.06
+    ALT = FE.ALT_MASK
+
+    def ev(x, y, state=ALT):                              # 預設按著 Alt：不吸附，位置才算得準
+        return _FlakeEv(*cv.w2s(x, y), state=state)
+
+    def fr(oid):
+        return next((g for g in pg.d["free"] if g["id"] == oid), None)
+
+    def n_tpl():
+        return sum(1 for s_ in P.all_shapes(pg.d, pg.tpl, pg.tips) if s_.tag == "template")
+
+    def drag_(p0, p1):
+        p0, p1 = np.asarray(p0, float), np.asarray(p1, float)
+        pg._click(ev(*p0), *p0)
+        pg._drag(ev(*((p0 + p1) / 2)), *((p0 + p1) / 2))
+        pg._drag(ev(*p1), *p1)
+        pg._release(ev(*p1), *p1)
+
+    A = {"id": "st53_A", "layer": [10, 10, "lc"], "kind": "rect", "pts": geom.rect(cx - W * 0.3, cy - W * 0.15, a_, a_).tolist()}
+    pg.d["free"].append(A)
+    pg.changed()
+    pg.refresh_all(keep_view=True)
+    _upd(root)
+    # ---- 局部：點在形狀裡面 = 整個形狀一起拖（像 KLayout）
+    pg.start_mode("partial")
+    c0 = np.asarray(A["pts"], float).mean(axis=0)
+    assert pg.pe.hit(*cv.w2s(*c0)) is None and pg.pe.shape_at(*c0) is not None
+    drag_(c0, c0 + (a_ * 0.5, 0.0))
+    p1 = np.asarray(fr("st53_A")["pts"], float)
+    moved = p1.mean(axis=0) - c0
+    assert moved[0] > a_ * 0.3 and abs(np.ptp(p1[:, 0]) - a_) < 1e-3, f"局部：點在形狀裡面拖要整個移動：{moved}"
+    pg.undo()
+    assert np.allclose(np.asarray(fr("st53_A")["pts"], float).mean(axis=0), c0, atol=1e-6)
+    # ---- 局部：範本形狀也能改（以前點了沒反應）→ 自動轉成自己畫的
+    tm = gs.tpl_items()
+    ti = next((i for i, (s_, b_) in tm.items() if s_.closed and len(s_.pts) >= 3 and not s_.meta.get("deleted")), None)
+    if ti is not None:
+        sh = tm[ti][0]
+        nt, nf = n_tpl(), len(pg.d["free"])
+        q = (np.asarray(sh.pts[0], float) * 0.6 + np.asarray(sh.pts[1], float) * 0.4)
+        pg._motion(ev(*q), *q)
+        assert pg.pe.hover is not None, "局部：滑到範本形狀的邊要變粗"
+        pg._click(ev(*q), *q)
+        pg._release(ev(*q), *q)
+        _upd(root)
+        assert len(pg.d["free"]) == nf + 1 and n_tpl() == nt - 1, "局部改範本形狀：要轉成自己畫的形狀"
+        assert len(pg.d["free"][-1]["pts"]) >= len(sh.pts) + 1, "點一下邊要加一個頂點"
+        pg.undo()
+        pg.undo()
+        assert n_tpl() == nt and len(pg.d["free"]) == nf, "Ctrl+Z 兩次退回範本形狀"
+    pg.cancel_mode()
+    # ---- 圖層表點一層 = 之後畫在那一層；畫的時候下面寫畫在哪一層
+    t = pg.layer_tree
+    pg._fill_layer_tree(force=True)
+    _upd(root)
+    assert t.exists("10/10"), "圖層表要有 10/10"
+    t.selection_set("10/10")
+    assert pg.layer_click_draw("10/10") and pg.new_layer()[:2] == [10, 10]
+    pg.start_mode("rect")
+    assert "畫在 10/10" in str(pg.mode_lab.cget("text")), pg.mode_lab.cget("text")
+    pg.cancel_mode()
+    t.selection_remove(*t.selection())
+    pg._layer_filter_changed()
+    # ---- 組合方式：合併 / 擦掉 / 遮罩（畫的時候就組合，Ctrl+Z 一起復原）
+    tb = pg.toolbar
+    assert "_combine" in tb.btns and "_union" not in tb.btns, "工具列：合併 / 相減整合成組合方式"
+    m = tb.combine_menu(popup=False)
+    assert m.index("end") >= 7
+    m.invoke(1)                                           # 合併（Merge）
+    assert FX.combine_mode(pg) == "merge" and "合併" in str(tb.btns["_combine"].cget("text"))
+    assert pg.combine_var.get() == "合併", "畫圖頁的「組合」要跟著變"
+    ap = np.asarray(fr("st53_A")["pts"], float)
+    x0, y0, x1, y1 = ap[:, 0].min(), ap[:, 1].min(), ap[:, 0].max(), ap[:, 1].max()
+    nf = len(pg.d["free"])
+    pg.start_mode("rect")
+    drag_((x1 - a_ * 0.2, y0 + a_ * 0.2), (x1 + a_ * 0.5, y0 + a_ * 0.6))
+    _upd(root)
+    assert fr("st53_A") is None and len(pg.d["free"]) == nf, "合併：畫的矩形和 A 合成一塊"
+    merged = pg.d["free"][-1]
+    assert abs(geom.area(np.asarray(merged["pts"], float))) > a_ * a_ * 1.1
+    pg.undo()
+    assert fr("st53_A") is not None and len(pg.d["free"]) == nf, "Ctrl+Z：畫的和合併一起退回"
+    for mode_, msg_ in (("erase", "擦掉：A 被挖掉左邊那一塊（剩一半），畫的不留"), ("mask", "遮罩：A 只留畫的範圍裡面（一半）")):
+        FX.set_combine_mode(pg, mode_)
+        before = {g["id"] for g in pg.d["free"]}
+        pg.start_mode("rect")
+        drag_((x0 - a_ * 0.1, y0 - a_ * 0.1), (x0 + a_ * 0.5, y1 + a_ * 0.1))
+        _upd(root)
+        got = [g for g in pg.d["free"] if g["id"] not in before]
+        area_ = sum(abs(geom.area(np.asarray(g["pts"], float))) for g in got)
+        assert fr("st53_A") is None and got and abs(area_ - a_ * a_ * 0.5) < a_ * a_ * 0.05, (msg_, area_ / (a_ * a_))
+        pg.undo()
+        assert fr("st53_A") is not None
+    FX.set_combine_mode(pg, "add")
+    pg.cancel_mode()
+    pg.set_new_layer(st0["new_layer"])
+    _upd(root)
+    # ---- 合併選取的：同一層的範本形狀也算
+    if ti is not None:
+        sh = gs.tpl_items()[ti][0]
+        bb_ = geom.bbox(np.asarray(sh.pts, float))
+        Bq = {"id": "st53_B", "layer": [int(sh.layer), int(sh.datatype), sh.name or ""], "kind": "rect",
+              "pts": geom.rect(bb_[2], (bb_[1] + bb_[3]) / 2, (bb_[2] - bb_[0]) * 0.8, (bb_[3] - bb_[1]) * 0.5).tolist()}
+        pg.d["free"].append(Bq)
+        pg.changed()
+        nt = n_tpl()
+        res = FX.boolean_op(pg, "union", [("free", "st53_B"), ("tpl", ti)])
+        assert res and fr("st53_B") is None and n_tpl() == nt - 1, "合併選取的：範本形狀也要合進去"
+        pg.undo()
+        assert n_tpl() == nt and fr("st53_B") is not None
+        pg.d["free"] = [g for g in pg.d["free"] if g["id"] != "st53_B"]
+        pg.changed()
+    # ---- 九種尺（照 KLayout）
+    n_r = len(pg.d.get("rulers") or [])
+    rm = tb.ruler_menu(popup=False)
+    assert rm.index("end") == 8, "尺的種類要有九種"
+    rm.invoke(8)
+    assert FE.ruler_kind(pg) == "box" and pg.mode == "measure"
+    for q in ((cx, cy + W * 0.25), (cx + W * 0.08, cy + W * 0.3)):
+        pg._click(ev(*q), *q)
+    pg.set_ruler_kind("cross")
+    q = (cx - W * 0.1, cy + W * 0.25)
+    pg._click(ev(*q), *q)
+    pg.set_ruler_kind("ellipse")
+    for q in ((cx + W * 0.1, cy + W * 0.2), (cx + W * 0.2, cy + W * 0.25)):
+        pg._click(ev(*q), *q)
+    pg.set_ruler_kind("radius")
+    R_ = W * 0.05
+    for k in range(3):
+        q = (cx + W * 0.25 + R_ * np.cos(k * 1.2), cy + R_ * np.sin(k * 1.2))
+        pg._click(ev(*q), *q)
+    rs = pg.d["rulers"][n_r:]
+    kinds = [r.get("kind") for r in rs if isinstance(r, dict)]
+    assert kinds == ["box", "cross", "ellipse", "radius"], kinds
+    from .layout import rulers as RU
+    assert abs(RU.values("radius", rs[-1]["pts"])["r"] - R_) < R_ * 0.02, "半徑：三點在圓上，量到的半徑要對"
+    pg.set_ruler_kind("edge")
+    ap = np.asarray(fr("st53_A")["pts"], float)
+    qe = (ap[0] + ap[1]) / 2
+    pg._motion(ev(*qe), *qe)
+    assert pg._edge_preview is not None, "量邊長：滑到邊要變粗"
+    pg._click(ev(*qe), *qe)
+    r_ = pg.d["rulers"][-1]
+    assert not isinstance(r_, dict) and abs(np.hypot(*(np.subtract(r_[1], r_[0]))) - a_) < 1e-3, "量邊長：整條邊的長度"
+    cv.redraw()
+    cr = next(i for i, r in enumerate(pg.d["rulers"]) if isinstance(r, dict) and r.get("kind") == "cross")
+    assert FX.ruler_near(pg, *cv.w2s(*pg.d["rulers"][cr]["pts"][0])) == cr, "十字尺：點得到"
+    pg.cancel_mode()
+    pg.st["ruler_kind"] = "line"
+    # ---- 移動距離（像 KLayout 的 Move By）
+    gs.items = [("free", "st53_A")]
+    pg.sel = None
+    dlg = gs.start_move_by()
+    assert isinstance(dlg, FS_.MoveByDialog)
+    _audit_window(dlg, "Flake：移動距離", root)
+    dlg.vars["dx"].set("5")
+    dlg.vars["dy"].set("-2")
+    _upd(root)
+    assert gs.ghost == (5.0, -2.0), gs.ghost
+    c1 = np.asarray(fr("st53_A")["pts"], float).mean(axis=0)
+    assert dlg.apply_again() and dlg.winfo_exists(), "「套用，繼續移」視窗不能關"
+    assert dlg.apply() and not dlg.winfo_exists()
+    c2 = np.asarray(fr("st53_A")["pts"], float).mean(axis=0)
+    assert np.allclose(c2 - c1, (10.0, -4.0), atol=1e-6), c2 - c1
+    assert pg.st.get("move_by") == [5.0, -2.0], "記住上次的距離"
+    pg.undo()
+    pg.undo()
+    # ---- 游標 / 頂點的絕對座標、複製
+    pg.start_mode("select")
+    v0 = np.asarray(fr("st53_A")["pts"][0], float)
+    pg._motion(ev(*v0, state=0), *v0)
+    pg._coord_hover_run()
+    assert "頂點" in pg.vtx_var.get() and pg.canvas.coord_var.get().startswith("x "), pg.vtx_var.get()
+    txt = pg.copy_coord()
+    xs = [float(v) for v in txt.split("\t")]
+    assert np.allclose(xs, v0, atol=1e-3), (txt, v0)
+    # ---- 雙擊形狀 = 形狀屬性（每個點的座標，可以改）
+    c0 = np.asarray(fr("st53_A")["pts"], float).mean(axis=0)
+    pg._double(ev(*c0, state=0), *c0)
+    dlg = getattr(pg, "_shape_props", None)
+    assert isinstance(dlg, SP.ShapePropsDialog) and dlg.kind == "free" and dlg.oid == "st53_A", "雙擊形狀要開形狀屬性"
+    _audit_window(dlg, "Flake：形狀屬性", root)
+    pts = dlg.points()
+    assert len(pts) == 4
+    new = [(x_ + 1.0, y_) for x_, y_ in pts]
+    dlg.text.delete("1.0", "end")
+    dlg.text.insert("1.0", "\n".join(f"{x_}\t{y_}" for x_, y_ in new))
+    dlg._modified()
+    assert dlg.changed() and dlg.copy().count("\n") == 3
+    assert dlg.apply()
+    assert np.allclose(np.asarray(fr("st53_A")["pts"], float), new, atol=1e-3)
+    pg.undo()
+    if ti is not None:
+        d2 = SP.open_for(pg, "tpl", ti)
+        assert d2 is not None and not d2.changed()
+        d2.cancel()
+    # ---- 放回去
+    for k, v in saved.items():
+        pg.d[k] = v
+    for k, v in st0.items():
+        if v is None:
+            pg.st.pop(k, None)
+        else:
+            pg.st[k] = v
+    pg.set_new_layer(st0["new_layer"])
+    tb.sync_combine()
+    del pg.undo_stack[n_undo:]
+    pg.redo_stack.clear()
+    pg.sel, pg.multi = None, []
+    gs.items = []
+    pg._tpl_cache = None
+    gs._tm = (None, {})
+    pg.cancel_mode()
+    pg.refresh_all(keep_view=True)
+    _upd(root)
+    return "v0.53：局部改範本、組合方式、圖層表選層、九種尺、移動距離、座標、形狀屬性"
 
 def _gui_v0510(app, root, pump, pg):
     """v0.51：自訂工具列、contact 點座標（唯讀、複製）、量距離 / 移到座標滑過去就看到會吸到哪裡。"""
