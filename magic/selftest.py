@@ -8224,16 +8224,27 @@ def _gui_v0500(app, root, pump, pg):
     tb._icon_only = False
     tb._full = None
     tb.update_idletasks()
-    real_w = tb.winfo_width
+    real_w, real_top = tb.winfo_width, tb.winfo_toplevel
+
+    class _Top:
+        def __init__(self, h):
+            self.h = h
+
+        def winfo_height(self):
+            return self.h
     tb.winfo_width = lambda: 200
+    tb.winfo_toplevel = lambda: _Top(3000)
     try:
         tb._fit()
-        assert tb._icon_only and str(tb.btns["select"].cget("compound")) == "image"
+        assert tb._icon_only and str(tb.btns["select"].cget("compound")) == "image", "窄的時候只留圖示"
         tb.winfo_width = lambda: 5000
         tb._fit()
-        assert not tb._icon_only and str(tb.btns["select"].cget("compound")) == "top"
+        assert not tb._icon_only and str(tb.btns["select"].cget("compound")) == "top", "夠寬就把字放回來"
+        tb.winfo_toplevel = lambda: _Top(300)
+        tb._fit()
+        assert tb._icon_only, "視窗很矮時只留圖示（畫布留高度）"
     finally:
-        tb.winfo_width = real_w
+        tb.winfo_width, tb.winfo_toplevel = real_w, real_top
         tb._fit()
     _LAYOUT_EXTRA.extend(_layout_audit(pg.frame, "Flake 工具列（v0.50）"))
     # ---- 放回去
@@ -8646,6 +8657,9 @@ def _gui_v0360_flake(app, root, pump, pg, sc, tmp):
     n_undo = len(pg.undo_stack)
     m0 = marks[four[0]]
     c0 = ((m0[0] + m0[2]) / 2, (m0[1] + m0[3]) / 2)
+    if 5.0 * cv.s < 12:                                     # 畫布小（工具列多一列）：放大到拖 5 µm 至少十幾個像素
+        cv.fit(box, 0.02)
+        _upd(root)
     drag(c0, (c0[0] + 5.0, c0[1]))
     mv = pg.d["template"]["moves"]
     assert sorted(int(k) for k in mv) == four and all(abs(v[0] - 5.0) < 1e-6 and abs(v[1]) < 1e-6 for v in mv.values()), mv

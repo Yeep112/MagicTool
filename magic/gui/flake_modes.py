@@ -15,7 +15,7 @@ from tkinter import ttk
 from ..layout import fabrules as FR
 from ..layout import project as P
 from . import theme as T
-from .widgets import WrapRow, fit_label, fit_window
+from .widgets import ScrollFrame, WrapRow, fit_label, fit_window
 
 KEY = "Flake"
 
@@ -79,15 +79,25 @@ class ToolBar(tk.Frame):
             self.row.add(b)
             self.btns[key] = b
         self.bind("<Configure>", self._fit, add="+")
+        try:
+            top = self.winfo_toplevel()
+            top.bind("<Configure>", lambda e: self._fit() if e.widget is top else None, add="+")
+        except tk.TclError:
+            pass
 
     def _fit(self, e=None):
-        """寬度不夠排成一行（有字）→ 只顯示圖示；夠了再把字放回來。"""
+        """寬度不夠排成一行（有字）、或視窗很矮（畫布要留高度）→ 只顯示圖示；夠了再把字放回來。"""
         w = self.winfo_width()
         if w <= 1:
             return
         if self._full is None or not self._icon_only:
             self._full = sum(it[0].winfo_reqwidth() + it[3] for it in self.row._items)
-        want = w < self._full - 2
+        try:
+            h = self.winfo_toplevel().winfo_height()
+        except tk.TclError:
+            h = 0
+        short = 1 < h < T.px(760 if not self._icon_only else 790)        # 有一點遲滯：不要在邊界來回跳
+        want = w < self._full - 2 or short
         if want != self._icon_only:
             self._icon_only = want
             for k, b in self.btns.items():
@@ -441,26 +451,30 @@ class TouchWarnDialog(tk.Toplevel):
         super().__init__(pg.app.root)
         self.pg, self.hits = pg, list(hits)
         self.title("碰到另一次曝光")
-        self.configure(bg=T.CARD, padx=12, pady=10)
+        self.configure(bg=T.CARD)
         self.transient(pg.app.root)
-        tk.Label(self, text="⚠ 換了圖層之後，碰到另一次曝光的形狀", bg=T.CARD, fg=T.ERROR, font=T.font(11, "bold"),
-                 anchor="w").pack(fill="x")
-        fit_label(tk.Label(self, text="不同次曝光鍍的是不同金屬，碰在一起會 short。如果是刻意要接在一起（例如兩種金屬要導通），"
-                                      "按「故意連在一起」：之後檢查就不會再把這幾對算成錯。",
+        sf = ScrollFrame(self, bg=T.CARD)                     # 視窗很小時可以捲動
+        sf.pack(fill="both", expand=True)
+        b = tk.Frame(sf.body, bg=T.CARD, padx=12, pady=10)
+        b.pack(fill="both", expand=True)
+        fit_label(tk.Label(b, text="⚠ 換了圖層之後，碰到另一次曝光的形狀", bg=T.CARD, fg=T.ERROR, font=T.font(11, "bold"),
+                           anchor="w", justify="left"), 6).pack(fill="x")
+        fit_label(tk.Label(b, text="不同次曝光鍍的是不同金屬，碰在一起會 short。如果是刻意要接在一起（例如兩種金屬要導通），"
+                                   "按「故意連在一起」：之後檢查就不會再把這幾對算成錯。",
                            bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w", justify="left"), 6).pack(fill="x", pady=(4, 6))
         lines = [f"• {_obj_name(pg, h['ka'])}（{h['la']}）↔ {_obj_name(pg, h['kb'])}（{h['lb']}）" for h in self.hits[:6]]
         if len(self.hits) > 6:
             lines.append(f"…還有 {len(self.hits) - 6} 對")
-        fit_label(tk.Label(self, text="\n".join(lines), bg=T.CARD, fg=T.TEXT, font=T.font(9), anchor="w",
+        fit_label(tk.Label(b, text="\n".join(lines), bg=T.CARD, fg=T.TEXT, font=T.font(9), anchor="w",
                            justify="left"), 6).pack(fill="x")
-        r = WrapRow(self, bg=T.CARD, padx=4)
+        r = WrapRow(b, bg=T.CARD, padx=4)
         r.pack(fill="x", pady=(10, 0))
         r.add(ttk.Button(r, text="↶ 復原（不要換）", style=f"{KEY}.Accent.TButton", command=self.undo))
         r.add(ttk.Button(r, text="⚭ 故意連在一起", style=f"{KEY}.Ghost.TButton", command=self.allow))
         r.add(ttk.Button(r, text="⌖ 看在哪裡", style=f"{KEY}.Ghost.TButton", command=self.show))
         r.add(ttk.Button(r, text="先這樣", style=f"{KEY}.Ghost.TButton", command=self.destroy))
         self.bind("<Escape>", lambda e: self.destroy())
-        fit_window(self, 420, 240)
+        fit_window(self, T.px(440), T.px(260))
 
     def undo(self):
         self.pg.undo()
