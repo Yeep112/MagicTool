@@ -8079,7 +8079,7 @@ def _gui_v0500(app, root, pump, pg):
     A = {"id": "st50_A", "layer": [10, 10, "lc"], "kind": "poly",
          "pts": geom.rect(cx - W * 0.2, cy, a_, a_).tolist()}
     B = {"id": "st50_B", "layer": [12, 12, "lc2"], "kind": "poly",
-         "pts": geom.rect(cx - W * 0.2 + a_, cy, a_, a_).tolist()}
+         "pts": geom.rect(cx - W * 0.2 + a_ * 0.9, cy, a_, a_).tolist()}      # 和 A 疊一點（不要剛好貼邊：差 1 nm 就不算碰到）
     C = {"id": "st50_C", "layer": [10, 10, "lc"], "kind": "poly",
          "pts": geom.rect(cx + W * 0.15, cy + W * 0.12, a_, a_).tolist()}
     pg.d["free"] += [A, B, C]
