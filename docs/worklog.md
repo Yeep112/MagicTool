@@ -7,7 +7,7 @@
 
 ---
 
-## v0.54.0（推到 pending，等使用者收更新）
+## v0.54.0（已發佈到 main：58d7171）
 
 ### 共用程式碼紀錄（2026-12-07，另一個對話接著做，一起放在 v0.54.0）
 - 新增 `docs/shared-code.md`（LowTempAnalysis 的 repo 裡有一份一模一樣的）：記哪些程式碼 / 檔案格式兩邊共用、正本在哪、
@@ -86,7 +86,10 @@
   - `magic/gui/app.py`：復原沒存檔的工作認得 "journal_note"（`_recover_journal_note`：打開日誌，接著改原本那一筆或當新的）。
   - guide.py TIPS（✎ 寫筆記…、刪除這筆筆記）、PARENT（NoteDialog）、NEW["0.54.0"]；README、docs/research-log.md、release.json。
   - 測試：`tests/test_v0540_notes.py`；selftest `_gui_v0540` 加一段（寫、格式錯擋、篩選、雙擊修改、刪除、空白擋、排版檢查兩個視窗）。
-- 第三批（分支 claude/v0540-c，接在 pending 58d7171 後面；還是 0.54.0，main 0.53.0）：使用者照「可改進的地方」要做四件事
+- 第三批 → **改成 v0.55.0**（分支 claude/v0540-c，接在 58d7171 後面）：做到一半使用者把 58d7171 發佈成 v0.54.0，
+  雲端的版本號檢查擋下來（「0.54.0 沒有比 main 的 0.54.0 新」），`check_version.py --bump` 改成 0.55.0；
+  release.json 的 0.54.0 說明搬到 history、這一版只留新的；guide.py NEW 的 0.54.0 照 main 的，新的放 0.55.0。
+  使用者照「可改進的地方」要做四件事
   - 切換更快：`selftest._switch_profile` 在流暢度報告寫「切換最慢三頁最花時間的函式」（cProfile，只算 Python）。
     雲端結果：Python 只佔每次切換幾 ms，其餘是 Tk 自己重新顯示（Windows 每個元件是一個視窗、圖要重貼）。
     能改的 Python 部分：`Segmented.paint`（上方切換列）記住上次設的顏色，沒變的不再 configure（以前每次 40 次）；
