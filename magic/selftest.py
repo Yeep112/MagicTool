@@ -8657,10 +8657,13 @@ def _gui_v0360_flake(app, root, pump, pg, sc, tmp):
     n_undo = len(pg.undo_stack)
     m0 = marks[four[0]]
     c0 = ((m0[0] + m0[2]) / 2, (m0[1] + m0[3]) / 2)
+    vb0 = cv.view_box()
     if 5.0 * cv.s < 12:                                     # 畫布小（工具列多一列）：放大到拖 5 µm 至少十幾個像素
         cv.fit(box, 0.02)
         _upd(root)
     drag(c0, (c0[0] + 5.0, c0[1]))
+    cv.fit(vb0, 0.0)                                        # 畫面放回去（後面的步驟照原本的視角）
+    _upd(root)
     mv = pg.d["template"]["moves"]
     assert sorted(int(k) for k in mv) == four and all(abs(v[0] - 5.0) < 1e-6 and abs(v[1]) < 1e-6 for v in mv.values()), mv
     moved = {s_.meta["tpl_i"]: geom_bbox(s_.pts) for s_, b in pg.placed() if s_.meta.get("tpl_i") in four}
