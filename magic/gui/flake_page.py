@@ -44,7 +44,7 @@ from . import hotkeys as HK
 from . import flake_fab as FF
 from . import flake_modes as FMo
 from .help_cards import help_button
-from .widgets import Chip, Paned, ScrollFrame, WrapRow, card, fit_label, section_title, tknum
+from .widgets import Chip, Paned, ScrollFrame, WrapRow, card, fit_label, section_title, set_if_changed, tknum
 
 AUTOSAVE_MS = 15000              # 改了以後 15 秒自動暫存一次（閃退、直接關掉都救得回來）
 FULL_KEEP = 3                     # 原尺寸照片最多留幾張在記憶體（舊電腦開十幾張大照片會不夠）
@@ -969,8 +969,13 @@ class FlakePage:
         self.sel_layer_var = tk.StringVar(value="")
         self.vtx_var = tk.StringVar(value="")
         self._hud_ids = None
-        self.mode_lab = tk.Label(st, text="", bg=T.SUBTLE, fg=a["text"], font=T.font(9, "bold"), anchor="w")
+        self.mode_lab = tk.Label(st, text="", bg=T.SUBTLE, fg=a["text"], font=T.font(9, "bold"), anchor="w",
+                                 justify="left")
         self.mode_lab.pack(side="left", fill="x", expand=True)
+        # v0.55：最多兩行，放不下的用「…」、滑鼠停上去看全部（工具列很多、視窗小時，四、五行的說明會被切掉）
+        self.mode_lab._no_wrap = True
+        self._mode_full, self._mode_font = "", None
+        self.mode_lab.bind("<Configure>", lambda e: self._fit_mode_label(e.width), add="+")
         cv = self.canvas.cv
         cv.bind("<Escape>", lambda e: self._escape())
         cv.bind("<Return>", lambda e: self._enter())
@@ -3416,7 +3421,8 @@ class FlakePage:
         if self.mode in ("dirt_mark", "dirt_del") or (self.mode == "poly" and self.mode_arg == "dirt"):
             if not self.show.get("dirt", True):
                 FF.set_show(self, True)
-        self.mode_lab.configure(text=txt)
+        self._mode_full = txt
+        self._fit_mode_label()
         for k, b in list(self.tool_btns.items()) + list(getattr(self, "mini_btns", {}).items()):
             try:
                 b.configure(style=f"{KEY}.Ghost.TButton" if k == self.mode else f"{KEY}.Small.TButton")
@@ -3424,6 +3430,35 @@ class FlakePage:
                 pass
         if getattr(self, "toolbar", None) is not None:          # v0.50 工具列：選著的模式有色框
             self.toolbar.sync(self.mode)
+
+    def _fit_mode_label(self, width=None, lines=2):
+        """下面的模式說明：照寬度換行，最多 lines 行；超過就截掉加「…」，完整的放在滑鼠停上去的說明。"""
+        lab = self.mode_lab
+        full = self._mode_full
+        try:
+            w = int(width or lab.winfo_width())
+        except tk.TclError:
+            return
+        if w <= 20:                                   # 還沒排版：先放全部（排好會收到 <Configure> 再算）
+            set_if_changed(lab, text=full)
+            return
+        if self._mode_font is None:
+            import tkinter.font as tkfont
+            self._mode_font = tkfont.Font(font=lab.cget("font"))
+        f = self._mode_font
+        budget = lines * w * 0.9                      # 換行會浪費一點：留 10%
+        text = full
+        if f.measure(full) > budget:
+            lo, hi = 0, len(full)
+            while lo < hi:
+                mid = (lo + hi + 1) // 2
+                if f.measure(full[:mid] + "…") <= budget:
+                    lo = mid
+                else:
+                    hi = mid - 1
+            text = full[:lo] + "…"
+        set_if_changed(lab, text=text, wraplength=w)
+        lab._tip_text = full if text != full else ""
 
     def _vis_changed(self):
         for k, v in self.vis_vars.items():

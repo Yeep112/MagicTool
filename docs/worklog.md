@@ -121,6 +121,10 @@
     ±15 µm 放大後寬度 105 µm，被「寬 < 100」判成沒跳 → 改成看短的那一邊。
     接著 `_gui_v0470` 拿掉我之前加的「原本有填色、重畫後也要有」：前一段跳到問題（放大到 ±15 µm）後，
     再拉近 1.2 倍唯一一塊填色本來就會跑出畫面（雲端 1 → 0）；「停下來和同一個畫面整個重畫一樣」那一條還在。
+  - pending 的雲端 Windows 又一次沒過：「Flake 自訂工具列（全部按鈕）」排版檢查，畫布下面的模式說明換成 4、5 行
+    （高 85 < 需要 90）。工具列按鈕全開、視窗 1028×749 時本來就會切到（是真的排版問題，只是時好時壞）→
+    `flake_page._fit_mode_label`：最多兩行，放不下的截掉加「…」，完整的放在滑鼠停上去的說明（_tip_text）；
+    mode_lab 不再給 auto_wrap 管（_no_wrap）。
 - 版本號檢查：`tools/check_version.py`（比 origin/main 的 release.json；`--bump` 改 release.json 和 guide.py 的 NEW；
   讀不到 main → 只提醒不擋，離線也能用）。`.github/workflows/test.yml` 在 Linux 那一台、push 到 pending / claude/* 時先
   `git fetch origin main` 再跑它（只加嚴，不放寬）。**推 pending 前先跑 `python tools/check_version.py`。**
