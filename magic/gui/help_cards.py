@@ -7,7 +7,7 @@ from tkinter import ttk
 
 from . import filehints as FH
 from . import theme as T
-from .widgets import ScrollFrame, WrapRow, fit_window
+from .widgets import ScrollFrame, WrapRow, fit_window, tknum
 
 # ---------------------------------------------------------------------------
 # 小圖
@@ -1553,7 +1553,7 @@ class HelpCard(tk.Toplevel):
             cap = max(T.px(48), int(self.winfo_height() * 0.3))
             h = max(1, min(need, cap))
             cv = self.toc_sf.canvas
-            if int(float(cv.cget("height"))) != h:
+            if int(tknum(cv.cget("height"))) != h:
                 cv.configure(height=h)
             sb = self.toc_sf.sb
             if need > cap and not sb.winfo_manager():

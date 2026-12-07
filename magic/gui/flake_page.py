@@ -44,7 +44,7 @@ from . import hotkeys as HK
 from . import flake_fab as FF
 from . import flake_modes as FMo
 from .help_cards import help_button
-from .widgets import Chip, Paned, ScrollFrame, WrapRow, card, fit_label, section_title
+from .widgets import Chip, Paned, ScrollFrame, WrapRow, card, fit_label, section_title, tknum
 
 AUTOSAVE_MS = 15000              # 改了以後 15 秒自動暫存一次（閃退、直接關掉都救得回來）
 FULL_KEEP = 3                     # 原尺寸照片最多留幾張在記憶體（舊電腦開十幾張大照片會不夠）
@@ -1022,7 +1022,7 @@ class FlakePage:
             if spare < 0:                                    # 不夠：從前面的清單開始減
                 need = -spare
                 for tv, full, mn in self._tree_rows:
-                    cur = int(tv.cget("height"))
+                    cur = int(tknum(tv.cget("height")))
                     while need > 0 and cur > mn:
                         cur -= 1
                         need -= rowh
@@ -1033,7 +1033,7 @@ class FlakePage:
             elif spare > rowh + T.px(8):                     # 夠：從後面的清單開始加回去（留一點餘量，不會一直跳）
                 room = spare - T.px(8)
                 for tv, full, mn in reversed(self._tree_rows):
-                    cur = int(tv.cget("height"))
+                    cur = int(tknum(tv.cget("height")))
                     while room >= rowh and cur < full:
                         cur += 1
                         room -= rowh

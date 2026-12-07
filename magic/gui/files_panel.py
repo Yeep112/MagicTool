@@ -10,7 +10,7 @@ from tkinter import ttk
 
 from . import filehints as FH
 from . import theme as T
-from .widgets import Chip, WrapRow, section_title
+from .widgets import Chip, WrapRow, section_title, tknum
 
 KIND_NAMES = {"PPMS": "PPMS", "SQUID": "SQUID", "QD": "QD", "Raman": "光譜", "?": "?", "": "…"}
 
@@ -138,7 +138,7 @@ class FilePanel(tk.Frame):
         if w <= 1 or h <= 1:
             w, h = T.px(340), T.px(400)
         wl = max(T.px(120), w - T.px(24))
-        if int(float(self.empty_hint.cget("wraplength"))) != wl:
+        if int(tknum(self.empty_hint.cget("wraplength"))) != wl:
             self.empty_hint.configure(wraplength=wl)
         gap = T.px(6)
 

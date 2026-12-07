@@ -88,9 +88,29 @@ def _command(pg, key, btn_ref):
             b = btn_ref.get("b")
             return change_layer_menu(pg, b.winfo_rootx(), b.winfo_rooty() + b.winfo_height()) if b else None
         return f
+    direct = _direct(pg, key)                                  # 有對應的函式就直接叫（不要從按鈕裡再按另一個按鈕）
+    if direct is not None:
+        return direct
     if key in PRESS:                                          # 其他：按頁面上那個按鈕（在別的步驟會先切過去）
-        return lambda: FMn.press(pg, PRESS[key])
+        def press_():
+            try:
+                return FMn.press(pg, PRESS[key])
+            except tk.TclError as e:
+                pg.app.status(f"「{PRESS[key]}」現在不能用：{e}", "warn")
+                return False
+        return press_
     return lambda: pg.start_mode(key)
+
+
+def _direct(pg, key):
+    from . import flake_draw as FD
+    from . import flake_extra as FX
+    from . import flake_fab as FF
+    table = {"_intersect": lambda: FX.boolean_op(pg, "intersect"), "curve": lambda: pg.start_mode("path", "curve"),
+             "_moveto": lambda: pg.gs.start_move_to(), "_rotate": lambda: pg.gs.start_rotate(),
+             "_array": lambda: pg.gs.start_array(), "_offset": lambda: FD.open_offset(pg), "_fit": pg.zoom_all,
+             "section": lambda: pg.start_mode("section"), "_save": pg.save_design, "_check": lambda: FF.show_check(pg)}
+    return table.get(key)
 
 
 class ToolBar(tk.Frame):

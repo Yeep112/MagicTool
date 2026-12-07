@@ -12,7 +12,7 @@ from tkinter import filedialog, messagebox, ttk
 from ..core import settings as S
 from ..etching import gsync, store
 from . import theme as T
-from .widgets import Chip, WrapRow, fit_label, fit_window, section_title
+from .widgets import Chip, WrapRow, fit_label, fit_window, section_title, tknum
 
 COLS = [("#", "#", 40, "e"), ("DateTime", "日期", 142, "w"), ("Material", "材料", 56, "w"),
         ("Method", "機台", 62, "w"), ("Gas", "氣體", 70, "w"), ("Power", "功率", 110, "w"),
@@ -154,7 +154,7 @@ class RecordsPanel(tk.Frame):
         head, path = getattr(self, "_path_parts", ("", ""))
         full = head + path
         try:
-            w = self.path_lab.winfo_width() - 2 * int(self.path_lab.cget("padx")) - 4
+            w = self.path_lab.winfo_width() - 2 * int(tknum(self.path_lab.cget("padx"))) - 4
             f = tkfont.Font(root=self.path_lab, font=self.path_lab.cget("font"))
         except (tk.TclError, ValueError):
             return

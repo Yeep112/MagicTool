@@ -16,7 +16,7 @@ from ..fab import steps as K
 from . import filehints as FH
 from . import theme as T
 from .drafts import DraftMixin, key_for
-from .widgets import ScrollFrame, fit_label, fit_to_content, fit_window
+from .widgets import ScrollFrame, fit_label, fit_to_content, fit_window, tknum
 
 KEY = "Samples"
 
@@ -1308,7 +1308,7 @@ def _swatch(cv, t):
         m = _re.search(r"#[0-9A-Fa-f]{6}", col or "")
         return m.group(0) if m else "#888888"
     cv.delete("all")
-    w, h = int(cv.cget("width")), int(cv.cget("height"))
+    w, h = int(tknum(cv.cget("width"))), int(tknum(cv.cget("height")))
     cv.create_rectangle(0, 0, w, h, fill=first(c["cover"]), outline="")
     if c.get("page"):
         cv.create_rectangle(3, 3, w - 5, h - 3, fill=c["page"], outline="")

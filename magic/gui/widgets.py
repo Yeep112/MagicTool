@@ -282,6 +282,20 @@ class ScrollFrame(tk.Frame):
         self.canvas.yview_moveto(max(0.0, (y - ch / 3) / bh))
 
 
+def tknum(v, default=0.0):
+    """Tk 設定值 → 數字。Python 3.9（Tk 8.6.12）的 cget 有時回傳 Tcl_Obj（例如 wraplength、padx），
+    float() / int() 直接轉會出錯；先轉成字串。空白 → default。"""
+    if isinstance(v, (int, float)):
+        return float(v)
+    s = str(v if v is not None else "").strip()
+    if not s:
+        return float(default)
+    try:
+        return float(s)
+    except ValueError:
+        return float(default)
+
+
 class WrapRow(tk.Frame):
     """一排按鈕：寬度不夠就自動換到下一行（不會被擠扁、文字不會被切掉）。
 
@@ -867,8 +881,8 @@ class Segmented(tk.Frame):
             return None
         key, b, t, s = self.buttons[self.active]
         try:
-            x = b.winfo_x() + int(b.cget("padx")) // 2
-            w = max(4, b.winfo_width() - int(b.cget("padx")))
+            x = b.winfo_x() + int(tknum(b.cget("padx"))) // 2
+            w = max(4, b.winfo_width() - int(tknum(b.cget("padx"))))
             y = b.winfo_y() + b.winfo_height() - 3
         except (tk.TclError, ValueError):
             return None
@@ -1206,7 +1220,7 @@ class Paned(tk.PanedWindow):
             H = self.winfo_width() if self._horizontal else self.winfo_height()
             if H <= 1:
                 return
-            sw = int(float(self.cget("sashwidth")))
+            sw = int(tknum(self.cget("sashwidth")))
             n2 = fixed_height(second, flex_min)
             n1 = fixed_height(first, first_flex)
             m1 = max(T.px(40), min(n1, H - n2 - sw))           # 上面那一格最少要多高（不夠時讓給下面）
@@ -1316,7 +1330,7 @@ class Flow(tk.Frame):
             x += w + self._padx
             rowh = max(rowh, h)
         total = y + rowh + self._pady
-        if int(self.cget("height")) != total:
+        if int(tknum(self.cget("height"))) != total:
             self.configure(height=total)
 
 

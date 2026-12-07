@@ -24,7 +24,7 @@ from . import filehints as FH
 from . import theme as T
 from . import samples_edit as SE
 from .samples_edit import _Dialog
-from .widgets import Chip, Paned, ScrollFrame, WrapRow, auto_wrap, fit_label, fit_to_content, fit_window, section_title
+from .widgets import Chip, Paned, ScrollFrame, WrapRow, auto_wrap, fit_label, fit_to_content, fit_window, section_title, tknum
 
 KEY = "Samples"
 COLOR = "#db2777"
@@ -615,7 +615,7 @@ class SamplePage:
                     while keep and -(-f.measure(keep + "…") // W) > n_fit:
                         keep = keep[:max(0, len(keep) - max(1, len(keep) // 12))]
                     out = keep + "…" if keep else ""
-            if int(float(lab.cget("wraplength"))) != W:
+            if int(tknum(lab.cget("wraplength"))) != W:
                 lab.configure(wraplength=W)
             if str(lab.cget("text")) != out:
                 lab.configure(text=out)
@@ -1272,7 +1272,7 @@ class SamplePage:
         v = self.vis
         w, h, _ = self._vis_size(max(v["w"], 50))
         wid = v["canvas"].get_tk_widget()
-        if int(wid.cget("width")) != w or int(wid.cget("height")) != h:
+        if int(tknum(wid.cget("width"))) != w or int(tknum(wid.cget("height"))) != h:
             wid.configure(width=w, height=h)
             wid.after_idle(v["fit"])
             wid.after(200, v["fit"])

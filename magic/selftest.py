@@ -1571,6 +1571,11 @@ def _missing_tips(container, name):
     return out
 
 
+
+def _tknum(v, default=0.0):
+    from .gui.widgets import tknum
+    return tknum(v, default)
+
 def _clip_diag(w):
     """被切掉的時候多寫一點線索（v0.52：在 magic/yeep_core/layoutcheck.py）。"""
     from .yeep_core import layoutcheck as LC
@@ -2403,7 +2408,7 @@ def _gui_dialog_tours(app, root, pump):
     assert tour.compact and tour._user_compact is True
     _audit_window(tour, "匯出 PPT 的導覽（一行）", root)
     assert not tour.body.winfo_ismapped() and tour.c_next.winfo_ismapped() and tour.head._tip_text
-    assert int(float(tour.head.cget("wraplength") or 0)) == 0 and tour.head.winfo_width() >= tour.head.winfo_reqwidth(), \
+    assert int(_tknum(tour.head.cget("wraplength"))) == 0 and tour.head.winfo_width() >= tour.head.winfo_reqwidth(), \
         f"一行模式：標題要完整一行（{tour.head.cget('text')}：寬 {tour.head.winfo_width()} < 需要 {tour.head.winfo_reqwidth()}）"
     assert tour.winfo_rootx() >= 0 and tour.winfo_rootx() + tour.winfo_width() <= sw_, "一行模式的導覽不能超出螢幕"
     tour.toggle_compact()
@@ -3293,7 +3298,7 @@ def _gui_help_nav(app, root, pump):
     win.toc_btns[-1].invoke()                                  # 目錄：點最後一張 → 跳過去、閃一下框
     _upd(win)
     assert in_view(win, n - 1), "點目錄的最後一張，要捲到看得到那一張"
-    assert int(float(win.cards[-1][0].cget("highlightthickness"))) == 3, "跳過去的那一張要閃一下框"
+    assert int(_tknum(win.cards[-1][0].cget("highlightthickness"))) == 3, "跳過去的那一張要閃一下框"
     win.search_var.set("CSV")                                  # 搜尋：只留下有提到的
     _upd(win)
     vis = list(win.visible)
@@ -7452,14 +7457,14 @@ def _gui_v0440(app, root, pump, pg):
             pump(lambda: False, 0.2)
             bad = _layout_audit(pg._right_col, f"{W_}x{hh} Flake 右欄")
             assert not bad, bad
-        assert int(pg.layer_tree.cget("height")) < 6 or int(pg.photo_tree.cget("height")) < 4, "矮的時候清單要少幾列"
+        assert int(_tknum(pg.layer_tree.cget("height"))) < 6 or int(_tknum(pg.photo_tree.cget("height"))) < 4, "矮的時候清單要少幾列"
     finally:
         root.minsize(*old_min)
         root.geometry(geo)
         pump(lambda: False, 0.3)
         _upd(root)
     pump(lambda: False, 0.2)
-    assert int(pg.layer_tree.cget("height")) == 6, "視窗變回來，清單也要變回來"
+    assert int(_tknum(pg.layer_tree.cget("height"))) == 6, "視窗變回來，清單也要變回來"
     return "v0.44：拖曳只重畫會動的、設計規則清單、右欄太矮時清單變短"
 
 
