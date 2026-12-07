@@ -8308,6 +8308,10 @@ def _gui_v0530(app, root, pump, pg):
     if ti is not None:
         sh = tm[ti][0]
         nt, nf = n_tpl(), len(pg.d["free"])
+        bb_ = geom.bbox(np.asarray(sh.pts, float))
+        pad_ = max(bb_[2] - bb_[0], bb_[3] - bb_[1]) * 0.6
+        cv.fit((bb_[0] - pad_, bb_[1] - pad_, bb_[2] + pad_, bb_[3] + pad_), 0.0)   # 拉近：邊要夠長才點得到邊（不是頂點）
+        _upd(root)
         q = (np.asarray(sh.pts[0], float) * 0.6 + np.asarray(sh.pts[1], float) * 0.4)
         pg._motion(ev(*q), *q)
         assert pg.pe.hover is not None, "局部：滑到範本形狀的邊要變粗"
@@ -8315,10 +8319,13 @@ def _gui_v0530(app, root, pump, pg):
         pg._release(ev(*q), *q)
         _upd(root)
         assert len(pg.d["free"]) == nf + 1 and n_tpl() == nt - 1, "局部改範本形狀：要轉成自己畫的形狀"
-        assert len(pg.d["free"][-1]["pts"]) >= len(sh.pts) + 1, "點一下邊要加一個頂點"
+        assert len(pg.d["free"][-1]["pts"]) >= len(sh.pts) + 1, \
+            ("點一下邊要加一個頂點", pg.mode, pg.pe.hover, str(pg.app.status_var.get() if hasattr(pg.app, "status_var") else ""))
         pg.undo()
         pg.undo()
         assert n_tpl() == nt and len(pg.d["free"]) == nf, "Ctrl+Z 兩次退回範本形狀"
+        cv.fit(tuple(vb), 0.0)
+        _upd(root)
     pg.cancel_mode()
     # ---- 圖層表點一層 = 之後畫在那一層；畫的時候下面寫畫在哪一層
     t = pg.layer_tree

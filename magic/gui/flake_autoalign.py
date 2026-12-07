@@ -91,15 +91,58 @@ class AutoAligner:
         pg.auto_status("⊛ 自動對位中…（找照片裡的 marker、和設計圖比對形狀）", "busy")
         path, pid = ph["path"], ph["id"]
         app = self.app
+        refs = self.ref_photos(ph)                   # v0.53：別張已經對好的照片（倍率最接近的先試）
 
         def work():
             try:
                 res = self._match(path, des)
+                reg = self._register_refs(path, refs, des)
+                if reg is not None:                  # 照片配準：用 flake、髒點這些紋理，不會被格子狀的 marker 騙
+                    res.setdefault("size", reg["size"])
+                    res["ok"] = True
+                    res["cands"] = [reg] + [c for c in (res.get("cands") or [])]
             except Exception as e:                   # 讀不了照片之類
                 res = {"ok": False, "note": f"自動對位失敗：{e}"}
             app.post(("call", lambda: self._done_one(pid, res, on_done)))
         app.submit(work)
         return True
+
+    def ref_photos(self, ph):
+        """已經對好的其他照片 → [(路徑, 原尺寸的轉換, 名稱)]，µm/pixel 小的（倍率高、最接近這張）先。最多 2 張。"""
+        import os
+        out = []
+        for p in self.page.d["photos"]:
+            if p["id"] == ph["id"] or not p.get("affine") or weak_align(p) or not os.path.isfile(p.get("path", "")):
+                continue
+            aff = P_aff(p)
+            out.append((float(math.sqrt(abs(np.linalg.det(aff.M[:, :2])))), p["path"], aff, p["name"]))
+        out.sort(key=lambda t: t[0])
+        return [(pth, aff, nm) for _, pth, aff, nm in out[:2]]
+
+    def _register_refs(self, path, refs, des, min_score=0.5):
+        """這張照片和已經對好的照片配準（不同倍率的同一個地方）→ 候選 dict 或 None（配不上）。"""
+        if not refs:
+            return None
+        img, f, size = _load(path)
+        sb = AA.scalebar(img)
+        for rpath, raff, rname in refs:
+            rimg, rf, _ = _load(rpath)
+            r = AA.register_any(rimg, img, AA.scalebar(rimg), sb)
+            if not r.get("ok") or r["score"] < min_score:
+                continue
+            aff_s = AA.compose(to_small(raff, rf), r["M"])          # 這張縮小的 pixel → µm
+            out = {"aff": to_full(aff_s, f), "score": float(r["score"]), "n": 0, "rms": float("nan"), "pairs": [],
+                   "method": "照片配準", "ref": rname, "size": size}
+            try:
+                rr = AA.refine(img, aff_s, des["marks"], sb=sb)
+                um = math.sqrt(abs(np.linalg.det(aff_s.M[:, :2])))
+                if rr["ok"] and rr["n"] >= 3 and rr["rms"] < 3 * um:     # 這張自己的 marker 再精修
+                    out.update(aff=to_full(rr["aff"], f), n=rr["n"], rms=rr["rms"], method="照片配準 + marker 精修",
+                               pairs=[([p[0] / f, p[1] / f], q) for p, q in rr["pairs"]])
+            except Exception:                                       # noqa: BLE001 - 精修失敗就用配準的結果
+                pass
+            return out
+        return None
 
     def _match(self, path, des, hints=None):
         img, f, size = _load(path)
@@ -150,7 +193,8 @@ class AutoAligner:
                 on_done(False)
             return
         self.cands, self.cand_i, self.cand_photo = res["cands"], 0, pid
-        self.apply(ph, res["cands"][0], res["size"])
+        r0 = res["cands"][0]
+        self.apply(ph, r0, res["size"], method=r0.get("method", "形狀比對"), ref=r0.get("ref"))
         if on_done:
             on_done(True)
 
@@ -163,7 +207,8 @@ class AutoAligner:
             return None
         self.cand_i = (self.cand_i + 1) % len(self.cands)
         size = tuple(ph.get("size") or (0, 0))
-        self.apply(ph, self.cands[self.cand_i], size)
+        r = self.cands[self.cand_i]
+        self.apply(ph, r, size, method=r.get("method", "形狀比對"), ref=r.get("ref"))
         return self.cand_i
 
     # ------------------------------------------------------------------ 套用到照片
@@ -208,7 +253,7 @@ class AutoAligner:
         if a.get("n", 0) >= 3:
             txt = f"✓ 用 {a['n']} 個 marker 對好：誤差 {a['rms']:.3g} µm（{um_px:.4g} µm/pixel）"
         elif a.get("ref"):
-            txt = f"✓ 從「{a['ref']}」接過來（照片配準 {a.get('score', 0):.2f}；這張沒有完整的 marker，三點是推算的）"
+            txt = f"✓ 從「{a['ref']}」接過來（照片配準 {a.get('score', 0):.2f}；這張沒有完整的 marker，三點是推算的；{um_px:.4g} µm/pixel）"
         else:
             txt = f"✓ 形狀對上了（分數 {a.get('score', 0):.2f}；{um_px:.4g} µm/pixel）：看照片和設計圖貼不貼合"
         if self.cand_photo == ph["id"] and len(self.cands) > 1:
@@ -231,7 +276,8 @@ class AutoAligner:
         self.busy = True
         pg.auto_status(f"⊛ 全部照片對位中…（{len(photos)} 張：先找看得到 pad / marker 的那張，其他倍率一張接一張接上）", "busy")
         app = self.app
-        jobs = [(p["id"], p["path"], p["name"], P_aff(p)) for p in photos]
+        # v0.53：只靠形狀比對、沒有配到 marker 的（格子狀的 marker 可能對錯格）不當參考，重新和別張照片配準
+        jobs = [(p["id"], p["path"], p["name"], None if weak_align(p) else P_aff(p)) for p in photos]
         hints = {p["id"]: self.scale_hints(tuple(p.get("size") or (0, 0))) for p in photos}
 
         def prog(k, n):
@@ -403,6 +449,12 @@ class AutoAligner:
             self._mk = des["marks"] if des else []
             self._mk_key = key
         return self._mk
+
+
+def weak_align(ph):
+    """這張的對位不可靠：自動「形狀比對」而且沒有配到 3 個以上的 marker（同樣的 marker 排成格子時可能對錯格、倍率也可能錯）。"""
+    a = ph.get("auto") or {}
+    return bool(ph.get("affine")) and a.get("method") == "形狀比對" and int(a.get("n") or 0) < 3
 
 
 def P_aff(ph):

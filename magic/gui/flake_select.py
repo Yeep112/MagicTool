@@ -375,10 +375,12 @@ class GroupSelect:
                 self._start_drag(x, y)
             return True
         sel_ph = [oid for k, oid in self.items if k == "photo"]
-        if sel_ph and not shift and self.hit_photo(x, y, only=set(sel_ph)) is not None:
+        top = self.hit_photo(x, y)                       # 滑鼠下面最上面那一張
+        if sel_ph and not shift and top is not None and top in sel_ph:
             self._start_drag(x, y)                       # 在選好的照片上按：拖曳移動（整組一起）
             return True
-        self._click_photo = self.hit_photo(x, y)
+        # v0.53：大張的低倍率照片選著時，點在上面那張小的（高倍率）= 改選小的（以前一直拖到大的，小的選不到）
+        self._click_photo = top
         if not shift:                                    # 空白處：先取消選取，拖一個框 = 框選
             self.items = []
             if pg.sel is not None or pg.multi:

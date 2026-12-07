@@ -939,9 +939,18 @@ class PartialTool:
         """v0.53：抓到的是範本形狀 → 先轉成自己畫的形狀，再重新找滑鼠下面那個點 / 邊。→ 新的 hit 或 None。"""
         if h is None or h[1] != "tpl":
             return h
-        new = tpl_to_free(self.pg, [("tpl", h[2])])
-        if not new:
+        pg = self.pg
+        it = pg.gs.tpl_items().get(h[2])
+        if it is None or not it[0].closed or len(it[0].pts) < 3:
             return None
+        sh = it[0]
+        pg.snapshot("範本轉成自己畫的")                       # 不用 tpl_to_free：它會換選取、重填右邊（拖到一半不要動到）
+        g = _new_free(pg, sh.pts, [int(sh.layer), int(sh.datatype), sh.name or ""])
+        tpl_delete(pg, [h[2]])
+        pg._update_tips()
+        pg.changed()
+        new = [("free", g["id"])]
+        pg.app.status("範本形狀轉成自己畫的形狀（範本原本那個匯出時拿掉；Ctrl+Z 退回）", "info")
         self._adopted = True
         if h[0] == "in":                                      # 點在形狀裡面：直接用轉好的那個
             return ("in", new[0][0], new[0][1], 0)

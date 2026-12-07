@@ -962,15 +962,18 @@ class FlakePage:
         self.canvas.overlay_fn = self.draw_overlay
         st = tk.Frame(p, bg=T.SUBTLE, padx=8, pady=3)
         st.pack(side="bottom", fill="x")                 # v0.38：先排下面的提示列（工具列變多、視窗矮時縮的是畫布，不是提示）
-        cr = tk.Frame(p, bg=T.SUBTLE, padx=8)             # v0.53：游標的絕對座標（大一點）、滑到的頂點座標、複製
-        cr.pack(side="bottom", fill="x")
-        self.coord_copy_btn = ttk.Button(cr, text="⧉ 複製座標", style=f"{KEY}.Small.TButton", command=self.copy_coord)
-        self.coord_copy_btn.pack(side="right")
+        cr = WrapRow(p, bg=T.SUBTLE, padx=4, pady=0)     # v0.53：游標的絕對座標（大一點）、滑到的頂點座標、複製；窄的時候換行
+        cr.pack(side="bottom", fill="x", padx=4)
+        cb = tk.Frame(cr, bg=T.SUBTLE)
         self.vtx_var = tk.StringVar(value="游標")          # 滑到頂點 = 「頂點 #k」，座標換成那個頂點的（同一個位置，不會被擠掉）
-        self._coord_head = tk.Label(cr, textvariable=self.vtx_var, bg=T.SUBTLE, fg=T.MUTED, font=T.font(9, "bold"))
+        self._coord_head = tk.Label(cb, textvariable=self.vtx_var, bg=T.SUBTLE, fg=T.MUTED, font=T.font(9, "bold"),
+                                    width=9, anchor="w")
         self._coord_head.pack(side="left")
-        tk.Label(cr, textvariable=self.canvas.coord_var, bg=T.SUBTLE, fg=T.TEXT,
-                 font=(T.MONO_FAMILY, 10, "bold")).pack(side="left", padx=(4, 0))
+        tk.Label(cb, textvariable=self.canvas.coord_var, bg=T.SUBTLE, fg=T.TEXT, font=(T.MONO_FAMILY, 10, "bold"),
+                 width=32, anchor="w").pack(side="left", padx=(4, 0))   # 固定寬度：數字變長變短不會跳、不會被切掉
+        cr.add(cb)
+        self.coord_copy_btn = cr.add(ttk.Button(cr, text="⧉ 複製座標", style=f"{KEY}.Small.TButton",
+                                                command=self.copy_coord), side="right")
         self._vtx_xy = None
         self.canvas.pack(fill="both", expand=True)
         self.sel_layer_var = tk.StringVar(value="")     # v0.53：選的東西在哪一層（像 KLayout 下面寫的 on 1/1）

@@ -426,8 +426,85 @@ class LayoutCanvas(tk.Frame):
         self._flush_hist()
         return self._go_hist(self.hist_i + 1)
 
+    FAST_BIG = 1_200_000          # v0.53：畫布超過這麼多 pixel（4K 螢幕）→ 縮放中的照片用一半解析度、合成一張
+
     def _draw_photos(self, fast=False):
-        """fast（v0.47 縮放中）：最近鄰取樣、不存快取、圖放在 _zoom_imgs（整個重畫時丟掉）。"""
+        """fast（v0.47 縮放中）：最近鄰取樣、不存快取、圖放在 _zoom_imgs（整個重畫時丟掉）。
+        v0.53：fast 時所有照片先合成一張（大螢幕再用一半解析度）才轉成 Tk 的圖：好幾張高解析照片疊在一起時，
+        每一格只轉一次（以前每張都轉一次，4K 螢幕放大縮小會卡）。"""
+        if fast:
+            try:
+                if self._draw_photos_fast():
+                    return
+            except Exception:                                   # noqa: BLE001 - 快速版失敗就用原本的畫法
+                pass
+        self._draw_photos_each(fast)
+
+    def _photo_jobs(self, q=1):
+        """每張要畫的照片 → [(src RGBA, 輸出大小, 轉換係數, 貼上位置, alpha)]；q = 輸出縮小幾倍。"""
+        from PIL import ImageEnhance
+        w, h = self.size()
+        out = []
+        for ph in self.photos:
+            if not ph.get("visible", True) or ph.get("img") is None or ph.get("aff") is None:
+                continue
+            img = ph["img"]
+            M = ph["aff"].inverse().M
+            a = M[0, 0] / self.s
+            b = -M[0, 1] / self.s
+            c = M[0, 0] * (-self.ox / self.s) + M[0, 1] * (self.oy / self.s) + M[0, 2]
+            d = M[1, 0] / self.s
+            e = -M[1, 1] / self.s
+            f = M[1, 0] * (-self.ox / self.s) + M[1, 1] * (self.oy / self.s) + M[1, 2]
+            corners = ph["aff"](np.array([(0, 0), (img.width, 0), (0, img.height), (img.width, img.height)], float))
+            sc = self.pts2s(corners)
+            u0, v0 = max(0, int(sc[:, 0].min())), max(0, int(sc[:, 1].min()))
+            u1, v1 = min(w, int(math.ceil(sc[:, 0].max()))), min(h, int(math.ceil(sc[:, 1].max())))
+            u0, v0 = u0 - u0 % q, v0 - v0 % q
+            if u1 - u0 < 2 or v1 - v0 < 2:
+                continue
+            key = (round(float(ph.get("bright", 1.0)), 3), round(float(ph.get("contrast", 1.0)), 3))
+            src = ph.get("rgba")
+            if src is None or ph.get("rgba_key", (1.0, 1.0)) != key:
+                src = img.convert("RGBA")
+                if key != (1.0, 1.0):
+                    al_ = src.split()[3]
+                    rgb = ImageEnhance.Contrast(ImageEnhance.Brightness(src.convert("RGB")).enhance(key[0])).enhance(key[1])
+                    src = rgb.convert("RGBA")
+                    src.putalpha(al_)
+                ph["rgba"], ph["rgba_key"] = src, key
+            size = ((u1 - u0 + q - 1) // q, (v1 - v0 + q - 1) // q)
+            coef = (a * q, b * q, c + a * u0 + b * v0, d * q, e * q, f + d * u0 + e * v0)
+            out.append((src, size, coef, (u0 // q, v0 // q), float(ph.get("alpha", 1.0))))
+        return out
+
+    def _draw_photos_fast(self):
+        """縮放 / 平移中：全部照片合成一張（大螢幕用一半解析度）→ 一張 Tk 的圖。→ True = 畫好了。"""
+        from PIL import Image, ImageTk
+        w, h = self.size()
+        q = 2 if w * h > self.FAST_BIG else 1
+        jobs = self._photo_jobs(q)
+        if not jobs:
+            return True
+        x0 = min(j[3][0] for j in jobs)
+        y0 = min(j[3][1] for j in jobs)
+        x1 = max(j[3][0] + j[1][0] for j in jobs)
+        y1 = max(j[3][1] + j[1][1] for j in jobs)
+        base = Image.new("RGBA", (max(1, x1 - x0), max(1, y1 - y0)), (0, 0, 0, 0))
+        for src, size, coef, (px, py), alpha in jobs:
+            part = src.transform(size, Image.AFFINE, coef, resample=Image.NEAREST)
+            if alpha < 0.999:
+                r, g, bb, al = part.split()
+                part = Image.merge("RGBA", (r, g, bb, al.point(lambda v, k=alpha: int(v * k))))
+            base.alpha_composite(part, (px - x0, py - y0))
+        if q > 1:
+            base = base.resize((base.width * q, base.height * q), Image.NEAREST)
+        tkimg = ImageTk.PhotoImage(base)
+        self._zoom_imgs.append(tkimg)
+        self.cv.create_image(x0 * q, y0 * q, image=tkimg, anchor="nw", tags=("photo",))
+        return True
+
+    def _draw_photos_each(self, fast=False):
         from PIL import Image, ImageTk
         w, h = self.size()
         keep = self._zoom_imgs if fast else self._tk_imgs

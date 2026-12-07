@@ -108,3 +108,27 @@ def test_similarity_recovers_transform():
     um = flip @ R.T + [1200.0, 3400.0]
     aff = AA.similarity(px, um)
     assert np.max(np.linalg.norm(aff(px) - um, axis=1)) < 1e-6
+
+
+def test_single_photo_registers_to_aligned_photo(scene):
+    """v0.53：自動對位這張時，先和已經對好的照片配準（格子狀的 marker 不會對錯格）；只靠形狀比對的不當參考。"""
+    from magic.gui import flake_autoalign as FA
+    shapes = [types.SimpleNamespace(pts=np.asarray(p, float)) for p in scene["gold"]]
+    photos = [{"id": "p0", "path": scene["photos"][0], "name": "om_0", "affine": scene["affines"][0],
+               "auto": {"method": "照片配準 + marker 精修", "n": 9}},
+              {"id": "p1", "path": scene["photos"][1], "name": "om_1"}]
+    page = types.SimpleNamespace(app=None, st={}, photos=[], d={"template": {"pos": [5000.0, 5000.0]}, "photos": photos},
+                                 placed=lambda: [(sh, None) for sh in shapes])
+    aa = FA.AutoAligner.__new__(FA.AutoAligner)
+    aa.page, aa.app, aa.busy, aa.cands, aa.cand_i, aa.cand_photo = page, None, False, [], 0, None
+    des = aa.design()
+    refs = aa.ref_photos(photos[1])
+    assert [r[2] for r in refs] == ["om_0"]
+    reg = aa._register_refs(photos[1]["path"], refs, des)
+    assert reg is not None and reg["ref"] == "om_0" and reg["method"].startswith("照片配準")
+    s = scene["scales"][1]
+    assert _err(reg["aff"].M, scene["affines"][1]) < max(2 * s, 0.6) * 3
+    weak = dict(photos[0], auto={"method": "形狀比對", "n": 0})
+    assert FA.weak_align(weak) and not FA.weak_align(photos[0])
+    page.d["photos"] = [weak, photos[1]]
+    assert aa.ref_photos(photos[1]) == [], "只靠形狀比對的照片不能當參考"
