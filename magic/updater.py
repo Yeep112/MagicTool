@@ -498,9 +498,11 @@ def publish(log=print, ask=input, root=None, test=True, ci=None, cloud=True, sle
             log(f"停止上傳 {f}（檔案仍留在你的電腦）")
 
     ident = ()
+    owner = (rel.get("repo") or "user/x").split("/")[0]
     if run("config", "user.email", check=False, quiet=True).returncode != 0:
-        owner = (rel.get("repo") or "user/x").split("/")[0]
-        ident = ("-c", f"user.name={owner}", "-c", f"user.email={owner}@users.noreply.github.com")
+        ident += ("-c", f"user.email={owner}@users.noreply.github.com")
+    if run("config", "user.name", check=False, quiet=True).returncode != 0:     # 只設了 email 沒設名字也能 commit
+        ident += ("-c", f"user.name={owner}")
     run("add", "-A")
     # Windows 的 git 不會記錄「可執行」：.command / .sh 要明確標記，Mac 下載後才能雙擊執行
     execs = [os.path.basename(f) for pat in EXEC_PATTERNS for f in glob.glob(os.path.join(root, pat))]

@@ -62,7 +62,7 @@ def make(params, meas, shape, name=""):
         m["mode"] = "hist"
         note.append("還沒有線 / 框：改用高度分布自動量")
     from .. import __version__
-    return {"magic_afm_recipe": 1, "name": name or time.strftime("處理紀錄 %m-%d %H:%M"), "process": proc,
+    return {"magic_afm_recipe": 1, "name": name or "處理紀錄 " + time.strftime("%m-%d %H:%M"), "process": proc,
             "measure": m, "note": note, "app": f"Magic Tool {__version__}", "saved": time.strftime("%Y-%m-%d %H:%M")}
 
 

@@ -94,4 +94,5 @@ def test_save_fig_px_matches_matplotlib():
         f.savefig(b, format="png", dpi=dpi)
         b.seek(0)
         with Image.open(b) as im:
-            assert im.size == _px(w, h, dpi)
+            px = _px(w, h, dpi)                 # 舊版 matplotlib（Python 3.9）遇到 696.9999 會捨去成 696：差 1 px 算一樣
+            assert all(abs(a - b_) <= 1 for a, b_ in zip(im.size, px)), (im.size, px)

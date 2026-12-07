@@ -53,6 +53,7 @@ def repos(tmp_path):
     (mine / "docs").mkdir()
     (mine / "docs" / "README.md").write_text("# docs\n", encoding="utf-8")
     git(mine, "config", "user.email", "t@users.noreply.github.com")           # git email 要是 noreply
+    git(mine, "config", "user.name", "t")
     git(mine, "add", "-A")
     git(mine, "commit", "-m", "v1.0.0")
     git(mine, "push", "origin", "HEAD:main")

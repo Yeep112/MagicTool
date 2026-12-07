@@ -4041,7 +4041,7 @@ def _gui_v0180(app, root, pump):
     dlg_ = getattr(pp, "_repro_dlg", None)
     if diff_:
         assert dlg_ is not None and dlg_.winfo_exists(), "有參數不一樣時要跳出差異表"
-        assert "差異" in app.status_var.get() or "不一樣" in app.status_var.get()
+        assert any("不一樣" in w for w in pp._repro_last.get("warn", [])), "狀態列要寫幾個參數不一樣"
         _audit_window(dlg_, "重現：參數和預設的差異", root)
         t_ = dlg_.copy()
         assert t_.count("\n") == len(diff_) and q_.label in t_
