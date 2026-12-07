@@ -8445,6 +8445,13 @@ def _gui_v0530(app, root, pump, pg):
     txt = pg.copy_coord()
     xs = [float(v) for v in txt.split("\t")]
     assert np.allclose(xs, v0, atol=1e-3), (txt, v0)
+    # ---- 選了形狀：下面寫它在哪一層（像 KLayout）
+    pg.sel, gs.items = ("free", "st53_A"), []
+    pg.fill_props()
+    assert "圖層 10/10" in pg.sel_layer_var.get(), pg.sel_layer_var.get()
+    pg.sel = None
+    pg.fill_props()
+    assert pg.sel_layer_var.get() == ""
     # ---- 雙擊形狀 = 形狀屬性（每個點的座標，可以改）
     c0 = np.asarray(fr("st53_A")["pts"], float).mean(axis=0)
     pg._double(ev(*c0, state=0), *c0)

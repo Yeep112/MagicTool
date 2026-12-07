@@ -1477,10 +1477,10 @@ class GroupSelect:
                 any(k in ("free", "text", "array", "flake", "tpl") for k, _ in self.items):
             FE.group_extras(pg, prop_card(top, "對齊與圖層"), self.items)    # v0.39：對齊 / 等距、換到哪一層
         if n_free >= 2:
-            first = next(oid for k, oid in self.items if k == "free")
-            ly = (self._free(first) or {}).get("layer") or ["?", "?"]
-            pg._hint(host, f"布林運算只用自己畫的形狀（同一層）；「相減」= 第一個選的（{ly[0]}/{ly[1]}）減掉其他的；"
-                           "結果取代原本的形狀。")
+            first = next(it for it in self.items if it[0] in ("free", "tpl"))
+            ly = self.layer_of(first) or ("?", "?")
+            pg._hint(host, f"布林運算用同一層的形狀（自己畫的、範本的都可以）；「相減」= 第一個選的（{ly[0]}/{ly[1]}）減掉其他的；"
+                           "結果取代原本的形狀（範本的那個匯出時拿掉）。")
         pg._hint(host, "拖曳任何一個 = 整組一起動；方向鍵微調（Shift = 0.1 µm）；右鍵 = 移到座標；Ctrl+C / Ctrl+V / Ctrl+D "
                        "複製、貼上、原地複製一份；Delete 刪（範本的形狀、照片不能刪）；Esc 取消選取")
 

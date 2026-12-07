@@ -974,6 +974,8 @@ class FlakePage:
                  anchor="w").pack(side="left", padx=(10, 0), fill="x", expand=True)
         self._vtx_xy = None
         self.canvas.pack(fill="both", expand=True)
+        self.sel_layer_var = tk.StringVar(value="")     # v0.53：選的東西在哪一層（像 KLayout 下面寫的 on 1/1）
+        tk.Label(st, textvariable=self.sel_layer_var, bg=T.SUBTLE, fg=T.TEXT, font=T.font(9, "bold")).pack(side="right")
         self.mode_lab = tk.Label(st, text="", bg=T.SUBTLE, fg=a["text"], font=T.font(9, "bold"), anchor="w")
         self.mode_lab.pack(side="left", fill="x", expand=True)
         cv = self.canvas.cv
@@ -4825,7 +4827,38 @@ class FlakePage:
         return ("free", bool(rect), len(g["pts"]), bool(g.get("grp")), hash(repr(self.layers.entries)),
                 id(self.layers), T.DARK)
 
+    def sel_layer_text(self):
+        """v0.53：選的東西在哪一層（像 KLayout 下面寫的 on 1/1）→ 文字；沒選 = ""。"""
+        items = list(self.gs.items) or ([tuple(self.sel)] if self.sel else [])
+        if not items:
+            return ""
+        lys = []
+        for it in items[:200]:
+            try:
+                ly = self.gs.layer_of(tuple(it))
+            except Exception:                              # noqa: BLE001 - 只是顯示
+                ly = None
+            if ly is not None and ly not in lys:
+                lys.append(ly)
+        if not lys:
+            return ""
+
+        def nm(ly):
+            e = self.layers.find(int(ly[0]), int(ly[1]))
+            return f"{ly[0]}/{ly[1]} {e.get('name', '') if e else ''}".rstrip()
+        head = f"選了 {len(items)} 個" if len(items) > 1 else "選取"
+        return f"{head}：圖層 " + ("、".join(nm(ly) for ly in lys[:4]) + ("…" if len(lys) > 4 else ""))
+
+    def _update_sel_layer(self):
+        v = getattr(self, "sel_layer_var", None)
+        if v is None:
+            return
+        txt = self.sel_layer_text()
+        if v.get() != txt:
+            v.set(txt)
+
     def fill_props(self):
+        self._update_sel_layer()                      # v0.53：選了什麼 → 下面寫在哪一層
         host = self.prop_host.body
         sig = self._props_sig()
         fn = getattr(self, "_retarget_fn", None)
