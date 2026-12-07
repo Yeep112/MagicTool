@@ -2530,7 +2530,7 @@ class FlakePage:
                 self.toggle_layer(row)
             return "break"                                 # 點眼睛那一欄不要改到框選的圖層
         if row and not row.startswith("g:") and not (getattr(e, "state", 0) & 0x0005):
-            self.after_idle(lambda r=row: self.layer_click_draw(r))   # v0.53：像 KLayout，點一層 = 之後畫在這一層
+            self.app.root.after_idle(lambda r=row: self.layer_click_draw(r))   # v0.53：像 KLayout，點一層 = 之後畫在這一層
         return None
 
     def layer_click_draw(self, row):
