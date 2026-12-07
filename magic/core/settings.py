@@ -16,8 +16,9 @@ from __future__ import annotations
 import copy
 import json
 import os
-import sys
 from pathlib import Path
+
+from ..yeep_core import settings as YS
 
 APP_FOLDER = "MagicTool"
 TOOL_ROOT = Path(__file__).resolve().parents[2]
@@ -55,17 +56,7 @@ DEFAULTS = {
 
 
 def data_dir() -> Path:
-    env = os.environ.get("MAGIC_DATA")
-    if env:
-        p = Path(env)
-    elif os.environ.get("LOCALAPPDATA"):
-        p = Path(os.environ["LOCALAPPDATA"]) / APP_FOLDER
-    elif sys.platform == "darwin":
-        p = Path.home() / "Library" / "Application Support" / APP_FOLDER
-    else:
-        p = Path.home() / ".magictool"
-    p.mkdir(parents=True, exist_ok=True)
-    return p
+    return YS.app_data_dir(APP_FOLDER, env="MAGIC_DATA", unix_name=".magictool")
 
 
 def secrets_dir() -> Path:
@@ -84,77 +75,12 @@ def settings_path() -> Path:
     return data_dir() / "settings.toml"
 
 
-def _merge(base, extra):
-    out = copy.deepcopy(base)
-    for k, v in (extra or {}).items():
-        if isinstance(v, dict) and isinstance(out.get(k), dict):
-            out[k] = _merge(out[k], v)
-        else:
-            out[k] = v
-    return out
-
-
-def _load_toml(path):
-    try:
-        import tomllib
-    except ModuleNotFoundError:          # Python 3.10 以前
-        try:
-            import tomli as tomllib
-        except ModuleNotFoundError:
-            return _load_toml_fallback(path)
-    with open(path, "rb") as f:
-        return tomllib.load(f)
-
-
-def _load_toml_fallback(path):
-    """沒有 tomllib / tomli 時，只讀得懂這個程式自己寫出來的簡單格式。"""
-    out, table = {}, None
-    for raw in Path(path).read_text(encoding="utf-8").splitlines():
-        line = raw.strip()
-        if not line or line.startswith("#"):
-            continue
-        if line.startswith("[") and line.endswith("]"):
-            table = out.setdefault(line[1:-1].strip(), {})
-            continue
-        if "=" not in line:
-            continue
-        k, v = (s.strip() for s in line.split("=", 1))
-        (table if table is not None else out)[k] = _parse_scalar(v)
-    return out
-
-
-def _parse_scalar(v):
-    if v.startswith("'") and v.endswith("'"):
-        return v[1:-1]
-    if v.startswith('"') and v.endswith('"'):
-        return json.loads(v)
-    if v in ("true", "false"):
-        return v == "true"
-    if v.startswith("["):
-        try:
-            return json.loads(v.replace("'", '"'))
-        except ValueError:
-            return []
-    try:
-        return int(v)
-    except ValueError:
-        try:
-            return float(v)
-        except ValueError:
-            return v
-
-
-def _toml_value(v):
-    if isinstance(v, bool):
-        return "true" if v else "false"
-    if isinstance(v, (int, float)):
-        return repr(v)
-    if isinstance(v, (list, tuple)):
-        return "[" + ", ".join(_toml_value(x) for x in v) + "]"
-    s = "" if v is None else str(v)
-    if "'" not in s and "\n" not in s:
-        return f"'{s}'"                      # 單引號：Windows 路徑的反斜線不用寫兩次
-    return json.dumps(s, ensure_ascii=False)
+# v0.52：讀寫設定檔的通用部分在 magic/yeep_core/settings.py（之後所有軟體共用）；這裡留 Magic Tool 自己的預設值和位置
+_merge = YS.merge
+_load_toml = YS.load_toml
+_load_toml_fallback = YS.load_toml_fallback
+_parse_scalar = YS.parse_scalar
+_toml_value = YS.toml_value
 
 
 HEADER = """# ============================================================
@@ -165,17 +91,7 @@ HEADER = """# ============================================================
 
 
 def dumps(data: dict) -> str:
-    lines = [HEADER]
-    scalars = {k: v for k, v in data.items() if not isinstance(v, dict)}
-    for k, v in scalars.items():
-        lines.append(f"{k} = {_toml_value(v)}")
-    for name, table in data.items():
-        if isinstance(table, dict):
-            lines.append(f"\n[{name}]")
-            for k, v in table.items():
-                if not isinstance(v, dict):
-                    lines.append(f"{k} = {_toml_value(v)}")
-    return "\n".join(lines) + "\n"
+    return YS.dumps(data, HEADER)
 
 
 def load_settings() -> dict:
@@ -194,6 +110,38 @@ def save_settings(data: dict) -> Path:
     tmp.write_text(dumps(_merge(DEFAULTS, data)), encoding="utf-8")
     os.replace(tmp, path)
     return path
+
+
+# ---------------------------------------------------------------------------
+# v0.52：使用者身分（所有 Yeep 的軟體共用 %LOCALAPPDATA%\Yeep\identity.json）
+# ---------------------------------------------------------------------------
+def _identity_env():
+    """測試（MAGIC_DATA 指到暫存資料夾）時，身分檔也放在那裡，不碰真的 identity.json。"""
+    if os.environ.get("MAGIC_DATA") and not os.environ.get("YEEP_DATA"):
+        os.environ["YEEP_DATA"] = str(Path(os.environ["MAGIC_DATA"]) / "Yeep")
+
+
+def user_name(settings=None) -> str:
+    """顯示名稱：identity.json 優先；沒有就用以前存在設定裡的（樣品頁的使用者名稱）。"""
+    from ..yeep_core import identity
+    _identity_env()
+    n = identity.get_name()
+    if n:
+        return n
+    s = settings if settings is not None else load_settings()
+    return str((s.get("samples") or {}).get("user") or "").strip()
+
+
+def set_user_name(name) -> Path:
+    from ..yeep_core import identity
+    _identity_env()
+    return identity.save_name(name)
+
+
+def identity_exists() -> bool:
+    from ..yeep_core import identity
+    _identity_env()
+    return identity.load() is not None
 
 
 def documents_dir() -> Path:

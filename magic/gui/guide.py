@@ -13,6 +13,8 @@ from __future__ import annotations
 
 import re
 
+from ..yeep_core import help as YH
+
 # ---------------------------------------------------------------------------------------------- 按鈕說明
 TIPS = {
     # ---- 到處都有的
@@ -601,6 +603,10 @@ TIPS = {
                      "▶ 對選的每一個": "選的每一個（contact 一個一個）各跑一次：腳本裡 s = 這一個、i = 第幾個",
                      "⌨ 綁數字鍵…": "存過的巨集綁到數字鍵 1–9：在畫布上按那個數字 = 在游標的位置跑一次"},
     "KeysEditDialog": {"↺ 回到預設": "快捷鍵都回到原本的字母"},
+    "ParamDiffDialog": {
+        "⧉ 複製差異": "這張表（參數、這次用的、現在的預設、差在哪裡）複製起來，可以貼到 Excel 或筆記",
+        "關閉": "關掉這個小視窗（重現用的還是當時的參數）",
+    },
     "ToolbarDialog": {
         "← 加進去": "右邊選的加到工具列（放在左邊選的那個後面）",
         "拿掉 →": "左邊選的從工具列拿掉",
@@ -802,66 +808,14 @@ PARENT = {"PPMS": "_meas", "SQUID": "_meas", "Raman": "_meas", "Etching": "_meas
           "RoundDialog": "Flake", "ScaleDialog": "Flake", "BooleanDialog": "Flake", "ShortcutDialog": "Flake",
           "VarDialog": "Flake", "OffsetDialog": "Flake", "RulesDialog": "Flake", "ScriptDialog": "Flake",
           "KeysEditDialog": "Flake", "SectionView": "Flake", "View3D": "Flake", "SecondView": "Flake",
-          "HotkeysDialog": "App", "ReferenceViewer": "Flake", "TouchWarnDialog": "Flake", "ToolbarDialog": "Flake"}
+          "HotkeysDialog": "App", "ReferenceViewer": "Flake", "TouchWarnDialog": "Flake", "ToolbarDialog": "Flake", "ParamDiffDialog": "_meas"}
 
-_LEAD = re.compile(r"^[^\w（(]+")
-_TAIL = re.compile(r"[\s…▾▸→←.]+$")
-
-
-def norm(text):
-    """比對用：去掉開頭的圖示、結尾的「…」「▾」「→」。只剩圖示時回傳原本的字（例如 "↻"）。"""
-    t = str(text or "").strip()
-    n = _TAIL.sub("", _LEAD.sub("", t)).strip()
-    n = re.sub(r"\s+", " ", n)
-    return n or t
-
-
-def _build():
-    plain, pats = {}, {}
-    for scope, tbl in TIPS.items():
-        p, r = plain.setdefault(scope, {}), pats.setdefault(scope, [])
-        for k, v in tbl.items():
-            if v is None or not isinstance(k, str):
-                continue
-            if k.startswith("re:"):
-                r.append((re.compile(k[3:]), v))
-            else:
-                p.setdefault(norm(k), v)
-                p.setdefault(k.strip(), v)
-    return plain, pats
-
-
-_PLAIN, _PATS = _build()
-
-
-def chain(scopes):
-    """要找的範圍（由內而外），加上每一層的上一層和 "*"。"""
-    out = []
-    for s in scopes:
-        while s and s not in out:
-            out.append(s)
-            s = PARENT.get(s)
-    out.append("*")
-    return out
-
-
-def lookup(label, scopes):
-    """按鈕文字 → (說明, 還不能按的原因)；找不到回傳 ("", "")。"""
-    raw = str(label or "").strip()
-    if not raw:
-        return "", ""
-    n = norm(raw)
-    for s in chain(scopes):
-        tbl = _PLAIN.get(s, {})
-        v = tbl.get(raw) or tbl.get(n)
-        if v is None:
-            for rx, vv in _PATS.get(s, []):
-                if rx.search(raw):
-                    v = vv
-                    break
-        if v is not None:
-            return (v, "") if isinstance(v, str) else (v[0], v[1])
-    return "", ""
+# v0.52：找說明的方法（去掉圖示比對、由內而外找範圍、正規表示式）在 magic/yeep_core/help.py；這裡是 Magic Tool 的內容
+norm = YH.norm
+_BOOK = YH.TipBook(TIPS, PARENT)
+_PLAIN, _PATS = _BOOK.plain, _BOOK.pats
+chain = _BOOK.chain
+lookup = _BOOK.lookup
 
 
 # ---------------------------------------------------------------------------------------------- 每一頁的步驟
@@ -1220,6 +1174,10 @@ EXTRA_SEARCH = [
 # ---------------------------------------------------------------------------------------------- 新功能
 # 版本 → [(頁面, 按鈕文字或功能標題, 一句話)]；更新後這些在提示列、搜尋結果標「新」，用過（按過）一次就不再標
 NEW = {
+    "0.52.0": [
+        ("PPMS", "↻ 重現…", "重現時如果當時的參數和現在的預設不一樣，跳出一張表列出差在哪裡（SQUID、Raman、Etching 也有）"),
+        ("Samples", "⚙ 樣品設定", "名字存在所有軟體共用的 identity.json；蝕刻精靈的操作者也預設用它"),
+    ],
     "0.51.0": [
         ("Flake", "⚙ 自訂工具列…", "工具列放哪些按鈕、什麼順序自己決定（還可以加移到座標、旋轉、陣列、復原、存檔…）"),
         ("Flake", "⧉ 複製全部 contact", "選 contact 也看得到每個點的座標，可以複製到 Excel"),
@@ -1533,7 +1491,7 @@ DIALOG_OPEN = {"ExportDialog": ("Samples", "⇑ 做簡報"), "SampleSettings": (
                "RulesDialog": ("Flake", "⌕ 規則…"), "ScriptDialog": ("Flake", "⌨ 腳本…"),
                "KeysEditDialog": ("Flake", "⌘ 改快捷鍵…"), "HotkeysDialog": ("App", "⚙ 設定"),
                "ReferenceViewer": ("Flake", "◩ 參考圖…"), "TouchWarnDialog": ("Flake", "⇢ 換圖層…"),
-               "ToolbarDialog": ("Flake", "⚙ 自訂工具列…")}
+               "ToolbarDialog": ("Flake", "⚙ 自訂工具列…"), "ParamDiffDialog": ("PPMS", "↻ 重現…")}
 MEAS = ("PPMS", "SQUID", "Raman", "Etching")
 
 
@@ -1606,19 +1564,4 @@ def build_index(app):
     return out
 
 
-def search(index, query, limit=60):
-    q = [t for t in query.lower().split() if t]
-    if not q:
-        return index[:limit]
-    scored = []
-    for e in index:
-        title, where, desc = e[0].lower(), e[1].lower(), e[2].lower()
-        hay = f"{title} {where} {desc}"
-        if not all(t in hay for t in q):
-            continue
-        sc = sum(3 if t in title else (2 if t in where else 1) for t in q)
-        if title.startswith(q[0]):
-            sc += 2
-        scored.append((-sc, len(title), e))
-    scored.sort(key=lambda x: (x[0], x[1]))
-    return [e for _, _, e in scored[:limit]]
+search = YH.search

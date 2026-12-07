@@ -50,6 +50,17 @@ def _jsonable(v):
     return str(v)
 
 
+def stamp_result(record, version):
+    """結果 dict → schema 2（magic/yeep_core/result.py）；使用者 = 共用的 identity.json（沒有就用樣品頁的使用者名稱）。"""
+    from ..yeep_core import result as YR
+    try:
+        from .settings import user_name
+        user = user_name()
+    except Exception:                                    # noqa: BLE001 - 讀不到身分也要能匯出
+        user = ""
+    return YR.stamp(record, "Magic Tool", version, user)
+
+
 def export_result(out_root, instrument, analysis_name, fig, result, params, sources, version,
                   fig_format="png", dpi=200, extra=None, tight=True):
     """回傳輸出資料夾。sources：來源檔路徑清單（或 dict 描述，例如 Etching 的紀錄）。"""
@@ -84,6 +95,7 @@ def export_result(out_root, instrument, analysis_name, fig, result, params, sour
     }
     if extra:
         record.update(extra)
+    record = stamp_result(record, version)                # v0.52：schema 2（加 provenance：參數、軟體、版本、使用者）
     (out / "result.json").write_text(json.dumps(record, ensure_ascii=False, indent=2, default=_jsonable),
                                      encoding="utf-8")
     return out

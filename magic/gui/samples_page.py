@@ -1880,6 +1880,14 @@ class SampleSettings(_Dialog):
         self.vars = {k: tk.StringVar(value=str(c.get(k, ""))) for k in ("user", "root", "record_name", "sheet",
                                                                         "service_account", "sheet_script_url",
                                                                         "sheet_token", "klayout_path", "autocad_path")}
+        self._user0 = self.vars["user"].get().strip()
+        if not self._user0:                                      # v0.52：還沒填過 → 用共用的 identity.json 的名字
+            try:                                                 # （已經填過的不換：樣品是照使用者名稱分開記的）
+                nm = S.user_name(page.app.settings)
+                if nm:
+                    self.vars["user"].set(nm)
+            except Exception:                                    # noqa: BLE001
+                pass
         self.cad = tk.StringVar(value="AutoCAD" if c.get("cad_default") == "autocad" else "KLayout")
         self.sync = tk.BooleanVar(value=bool(c.get("sheet_sync")))
         rule = c.get("folder_rule") or F.DEFAULT_RULE
@@ -1975,6 +1983,12 @@ class SampleSettings(_Dialog):
             if not messagebox.askyesno("樣品設定", "紀錄檔名稱沒有 {folder}：每個樣品的紀錄檔會同名（仍然各自放在自己的資料夾）。"
                                                     "要繼續嗎？", parent=self):
                 return
+        nm_ = self.vars["user"].get().strip()
+        if nm_ and (nm_ != self._user0 or not S.identity_exists()):
+            try:                                                 # v0.52：寫回共用的 identity.json（其他軟體也讀這個）
+                S.set_user_name(nm_)                             # 還沒有 → 建立；名字改了 → 跟著改
+            except OSError as e:
+                self.page.app.status(f"名字沒有存進 identity.json：{e}", "warn")
         self.page.save_cfg(**{k: v.get().strip() for k, v in self.vars.items()}, folder_rule=self.rule_var.get().strip(),
                            record_name=name, sheet_sync=bool(self.sync.get()),
                            cad_default="autocad" if self.cad.get() == "AutoCAD" else "klayout")

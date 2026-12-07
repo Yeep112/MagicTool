@@ -1295,8 +1295,24 @@ class Page:
             warn.append(f"{len(plan['moved'])} 個在別的資料夾找到")
         if rec.get("version") and rec.get("version") != __import__("magic").__version__:
             warn.append(f"當時是 v{rec['version']}（結果可能有一點不同）")
+        diff = []                                         # v0.52：當時的參數和現在的預設哪裡不一樣
+        try:
+            from . import repro_diff as RD
+            diff = RD.rows_for(self.current, rec.get("params") or {})
+        except Exception:                                 # noqa: BLE001 - 比不了也要能重現
+            self.app.log(traceback.format_exc())
+        if diff:
+            warn.append(f"{len(diff)} 個參數和現在的預設不一樣（見小視窗）")
         self.app.status(msg + ("；" + "；".join(warn) if warn else ""), "warn" if warn else "ok")
-        self._repro_last = dict(rec=rec, plan=plan, warn=warn)
+        self._repro_last = dict(rec=rec, plan=plan, warn=warn, diff=diff)
+        if diff:
+            try:
+                old = getattr(self, "_repro_dlg", None)
+                if old is not None and old.winfo_exists():
+                    old.destroy()
+                self._repro_dlg = RD.ParamDiffDialog(self.app, self.key, name, rec.get("time", ""), diff)
+            except tk.TclError:
+                pass
         if done:
             done(plan)
         return plan

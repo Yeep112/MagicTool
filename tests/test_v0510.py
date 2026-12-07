@@ -67,5 +67,7 @@ def test_contact_poly_points_match_array():
 def test_release_notes():
     with open(os.path.join(ROOT, "release.json"), encoding="utf-8") as f:
         r = json.load(f)
-    assert r["version"] == "0.51.0"
-    assert "自訂" in "".join(r["notes"])
+    vers = [r] + list(r.get("history", []))
+    rec = next((h for h in vers if h.get("version") == "0.51.0"), None)
+    assert rec is not None, "release.json 要有 0.51.0 的說明（目前版本或 history）"
+    assert "自訂" in "".join(rec["notes"])

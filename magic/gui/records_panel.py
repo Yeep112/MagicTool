@@ -77,10 +77,13 @@ class RecordsPanel(tk.Frame):
         self.more_btn._has_tip = True
         bar2.add(self.more_btn)
 
+        # v0.52：路徑只顯示一行（太長就把中間縮成「…」，完整的放在滑鼠提示）。以前會換行，路徑越長佔越多行，
+        # 小視窗時把下面的搜尋列擠掉（路徑長短每台電腦不一樣，雲端排版測試時過時不過）
         self.path_lab = tk.Label(self, text="", bg=T.CHIP, fg=T.MUTED, font=T.font(9), anchor="w", justify="left",
-                                 padx=8, pady=3)
+                                 padx=8, pady=3, width=1)
         self.path_lab.pack(fill="x", pady=(0, 4))
-        fit_label(self.path_lab, 16)
+        self._path_parts = ("", "")
+        self.path_lab.bind("<Configure>", lambda e: self._elide_path(), add="+")
         self.banner = tk.Frame(self, bg=T.WARN_BG, padx=8, pady=4)
         self.banner_lab = fit_label(tk.Label(self.banner, text="", bg=T.WARN_BG, fg=T.WARN_FG, font=T.font(9),
                                              anchor="w", justify="left", wraplength=T.px(330)))
@@ -139,6 +142,36 @@ class RecordsPanel(tk.Frame):
             return str(self.demo_path())
         return str(self.csv_path())
 
+    def set_path(self, head, path):
+        """上面那一行：「CSV：<路徑>」。一行放不下就把路徑中間縮成「…」（完整的在滑鼠提示）。"""
+        self._path_parts = (str(head), str(path))
+        self.path_lab._tip_text = f"{head}{path}"
+        self._elide_path()
+        return self.path_lab.cget("text")
+
+    def _elide_path(self):
+        import tkinter.font as tkfont
+        head, path = getattr(self, "_path_parts", ("", ""))
+        full = head + path
+        try:
+            w = self.path_lab.winfo_width() - 2 * int(self.path_lab.cget("padx")) - 4
+            f = tkfont.Font(root=self.path_lab, font=self.path_lab.cget("font"))
+        except (tk.TclError, ValueError):
+            return
+        if w <= 20 or f.measure(full) <= w:
+            text = full
+        else:
+            lo, hi = 0, len(path)                         # 留多少個路徑最後面的字
+            while lo < hi:
+                mid = (lo + hi + 1) // 2
+                if f.measure(head + "…" + path[len(path) - mid:]) <= w:
+                    lo = mid
+                else:
+                    hi = mid - 1
+            text = head + "…" + path[len(path) - lo:] if lo else head + "…"
+        if text != self.path_lab.cget("text"):
+            self.path_lab.configure(text=text)
+
     def reload(self, select_last=False, select_id=None):
         self._gen += 1
         gen = self._gen
@@ -147,11 +180,11 @@ class RecordsPanel(tk.Frame):
         et = settings.get("etching", {})
         demo = self.demo_path()
         if src == SOURCES[1]:
-            self.path_lab.configure(text=f"Google Sheet：{store.parse_sheet_key(et.get('gsheet_key', '')) or '（未設定）'}")
+            self.set_path("Google Sheet：", store.parse_sheet_key(et.get('gsheet_key', '')) or '（未設定）')
         elif src == SOURCES[2]:
-            self.path_lab.configure(text=f"範例（合成資料，唯讀；新增的紀錄仍寫到本機 CSV）：{demo}")
+            self.set_path("範例（合成資料，唯讀）：", str(demo))
         else:
-            self.path_lab.configure(text=f"CSV：{self.csv_path()}")
+            self.set_path("CSV：", str(self.csv_path()))
         self.count.set("讀取中…", fg=T.WARNING)
 
         def work():
@@ -160,8 +193,9 @@ class RecordsPanel(tk.Frame):
                     df, how = gsync.read(settings)
                     label = f"Google Sheet（{how}{'' if gsync.can_write(settings) else '，唯讀'}）：" \
                         f"{store.parse_sheet_key(et.get('gsheet_key', '')) or '（未設定）'}"
+                    head_ = label.split("：", 1)[0] + "："
                     self.app.post(("call", lambda: gen == self._gen and self.path_lab.winfo_exists()
-                                   and self.path_lab.configure(text=label)))
+                                   and self.set_path(head_, label[len(head_):])))
                 elif src == SOURCES[2]:
                     from ..etching.store import file_schema
                     if file_schema(demo) != "v2":

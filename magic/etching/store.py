@@ -26,6 +26,7 @@ import shutil
 import time
 from pathlib import Path
 
+from ..yeep_core import gsync as YG
 from .calc import HEADERS as V1
 
 EXTRA = [
@@ -49,7 +50,7 @@ HISTORY_HEADERS = ["Changed at", "Action", "Record ID", "Revision", "Row #", "Ch
 SCHEMA = "2"
 NUMERIC = [c for c in HEADERS if any(k in c for k in ("(nm", "(sec)", "nm/sec", "(W)", "(V)", "(Pa)", "(sccm)"))] + \
           ["N steps", "Selectivity", "Selectivity (material/resist)"]
-SCOPES = ["https://www.googleapis.com/auth/spreadsheets"]        # 只需要試算表權限，不需要整個雲端硬碟
+SCOPES = YG.SCOPES                     # 只需要試算表權限，不需要整個雲端硬碟（v0.52：通用部分在 yeep_core.gsync）
 
 
 class NeedsUpgrade(RuntimeError):
@@ -606,14 +607,8 @@ def find_duplicates(df, rec, last=300):
 # ---------------------------------------------------------------------------
 # Google Sheet（選用）
 # ---------------------------------------------------------------------------
-def parse_sheet_key(text):
-    s = (text or "").strip()
-    m = re.search(r"/spreadsheets/d/([A-Za-z0-9_-]+)", s)
-    return m.group(1) if m else s
-
-
-class SheetError(RuntimeError):
-    pass
+parse_sheet_key = YG.parse_sheet_key
+SheetError = YG.SheetError                # 同一個類別：yeep_core 丟出來的錯誤，這裡的 except 也接得到
 
 
 def open_worksheet(key, service_account, worksheet=""):

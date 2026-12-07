@@ -19,14 +19,12 @@
 from __future__ import annotations
 
 import base64
-import csv
-import io
 import json
 import math
 import re
-import urllib.request
 from pathlib import Path
 
+from ..yeep_core import gsync as YG
 from .store import HEADERS, V1, SheetError, _cell, normalize, open_worksheet, parse_sheet_key
 
 ALIASES = {"note": "Notes", "notes": "Notes", "備註": "Notes", "remark": "Notes", "remarks": "Notes",
@@ -56,8 +54,7 @@ def canonical(name):
     return _CANON.get(k) or _ALIAS.get(k)
 
 
-def _blank(v):
-    return not str(v if v is not None else "").strip()
+_blank = YG.blank
 
 
 # ---------------------------------------------------------------------------
@@ -197,13 +194,7 @@ def _key_idx(m):
     return [m[c] for c in KEY_INPUTS if c in m]
 
 
-def last_content_row(values, key_cols):
-    """最後一筆有資料的列（1 起算；只有標題列 → 1）。"""
-    for i in range(len(values) - 1, 0, -1):
-        r = values[i]
-        if any(j < len(r) and not _blank(r[j]) for j in key_cols):
-            return i + 1
-    return 1
+last_content_row = YG.last_content_row
 
 
 def _norm_dt(s):
@@ -281,148 +272,15 @@ def _expect(values, row, m):
 # ---------------------------------------------------------------------------
 # 兩種寫入方式（介面相同）
 # ---------------------------------------------------------------------------
-def _a1(row, col0):
-    n, s = col0 + 1, ""
-    while n:
-        n, r = divmod(n - 1, 26)
-        s = chr(65 + r) + s
-    return f"{s}{row}"
+# v0.52：兩種寫入方式的通用部分搬到 magic/yeep_core/gsync.py（之後所有軟體共用）；這裡只留蝕刻紀錄自己的設定
+_a1, _runs = YG.a1, YG.runs
+GspreadSheet = YG.GspreadSheet
 
 
-def _runs(cells):
-    """[(欄, 值)] → 連續的幾段 [(起始欄, [值…])]，中間沒寫的格子不會被蓋掉。"""
-    runs = []
-    for j, v in sorted(cells):
-        if runs and runs[-1][0] + len(runs[-1][1]) == j:
-            runs[-1][1].append(v)
-        else:
-            runs.append((j, [v]))
-    return runs
-
-
-class GspreadSheet:
-    """用服務帳號（gspread）寫。"""
-    kind = "服務帳號"
-
-    def __init__(self, ws):
-        self.ws = ws
-        self.title = getattr(ws, "title", "")
-
-    def values(self):
-        return self.ws.get_all_values()
-
-    def _grow(self, rows=0, cols=0):
-        rc, cc = getattr(self.ws, "row_count", None), getattr(self.ws, "col_count", None)
-        if rc is not None and rows > rc:
-            self.ws.add_rows(rows - rc)
-        if cc is not None and cols > cc:
-            self.ws.add_cols(cols - cc)
-
-    def _write(self, row, cells):
-        if not cells:
-            return
-        self._grow(rows=row, cols=max(j for j, _ in cells) + 1)
-        for j, vals in _runs(cells):
-            self.ws.update(range_name=_a1(row, j), values=[vals], value_input_option="USER_ENTERED")
-
-    def header(self, start, names, values=None):
-        head = (values or self.values() or [[]])[0]
-        for i, n in enumerate(names):
-            j = start + i
-            if j < len(head) and not _blank(head[j]) and head[j].strip() != n:
-                raise SheetError(f"標題列第 {j + 1} 欄已經有別的名稱（{head[j]}），為了不寫錯位置，沒有寫入")
-        self._grow(cols=start + len(names))
-        self.ws.update(range_name=_a1(1, start), values=[list(names)], value_input_option="USER_ENTERED")
-
-    def append(self, rows, key_cols, header=None, values=None):
-        values = values if values is not None else self.values()
-        if header and header[1]:
-            self.header(header[0], header[1], values)
-        start = last_content_row(values, key_cols) + 1
-        for k, cells in enumerate(rows):
-            self._write(start + k, cells)
-        return list(range(start, start + len(rows)))
-
-    def _check(self, row, expect):
-        r = self.values()
-        cur = r[row - 1] if row - 1 < len(r) else []
-        for j, v in expect:
-            if (cur[j] if j < len(cur) else "").strip() != str(v).strip():
-                raise SheetError(f"Google Sheet 第 {row} 列剛剛被別人改過，為了不改錯列，沒有寫入。請按 ↻ 再試一次")
-
-    def update(self, row, cells, expect, header=None, values=None):
-        if header and header[1]:
-            self.header(header[0], header[1], values)
-        self._check(row, expect)
-        self._write(row, cells)
-        return row
-
-    def delete(self, row, expect):
-        self._check(row, expect)
-        self.ws.delete_rows(row)
-        return row
-
-    def insert_cols(self, before, count, expect_header=""):
-        """在第 before 欄（0 起算）前面插入 count 個空白欄（整欄插入）。"""
-        head = (self.values() or [[]])[0]
-        if (head[before] if before < len(head) else "").strip() != expect_header:
-            raise SheetError("標題列和預期的不一樣，為了不插錯位置，沒有插入")
-        self.ws.insert_cols([[""]] * count, col=before + 1)
-        if getattr(self.ws, "col_count", None) is not None and not hasattr(self.ws, "grid"):
-            self.ws.col_count += count
-
-
-class ScriptSheet:
+class ScriptSheet(YG.ScriptSheet):
     """用 Apps Script 網頁應用程式寫（magic/etching/apps_script.gs）。"""
-    kind = "Apps Script"
-
-    def __init__(self, url, token, worksheet="", gid="", timeout=40):
-        self.url, self.token, self.worksheet, self.gid, self.timeout = url.strip(), token.strip(), worksheet, gid, timeout
-        self.title = ""
-        if not re.match(r"https://script\.google(usercontent)?\.com/", self.url):
-            raise SheetError("Apps Script 網址應該長得像 https://script.google.com/macros/s/…/exec")
-        if not self.token:
-            raise SheetError("還沒有填 Apps Script 的通行碼")
-
-    def call(self, action, **kw):
-        body = dict(kw, action=action, token=self.token, sheet=self.worksheet, gid=self.gid, client=SCRIPT_VERSION)
-        req = urllib.request.Request(self.url, data=json.dumps(body).encode("utf-8"), method="POST",
-                                     headers={"Content-Type": "text/plain;charset=utf-8", "User-Agent": "MagicTool"})
-        try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as r:     # Google 會轉址一次（POST → GET），urllib 會自己跟過去
-                ctype = r.headers.get("Content-Type", "")
-                text = r.read().decode("utf-8", errors="replace")
-        except OSError as e:
-            raise SheetError(f"連不到 Apps Script：{e}")
-        try:
-            res = json.loads(text)
-        except ValueError:
-            hint = "（部署時「誰可以存取」要選「所有人」）" if "html" in ctype.lower() else ""
-            raise SheetError(f"Apps Script 回應的不是資料{hint}。網址是不是 …/exec 結尾？")
-        if not res.get("ok"):
-            raise SheetError(f"Apps Script：{res.get('error', '不明的錯誤')}")
-        self.title = res.get("title", self.title)
-        return res
-
-    def values(self):
-        return self.call("read").get("values") or []
-
-    def append(self, rows, key_cols, header=None, values=None):
-        res = self.call("append", rows=[[list(c) for c in cells] for cells in rows], key_cols=key_cols,
-                        header=list(header) if header and header[1] else None)
-        return res.get("rows", [])
-
-    def update(self, row, cells, expect, header=None, values=None):
-        self.call("update", row=row, cells=[list(c) for c in cells], expect=[list(e) for e in expect],
-                  header=list(header) if header and header[1] else None)
-        return row
-
-    def delete(self, row, expect):
-        self.call("delete", row=row, expect=[list(e) for e in expect])
-        return row
-
-    def insert_cols(self, before, count, expect_header=""):
-        self.call("insert_cols", before=before, count=count, expect_header=expect_header)
+    client_version = SCRIPT_VERSION
+    user_agent = "MagicTool"
 
 
 # ---------------------------------------------------------------------------
@@ -473,22 +331,10 @@ def can_write(settings):
 
 
 def _public_csv(et, timeout=20):
-    key = parse_sheet_key(et.get("gsheet_key", ""))
-    if not key:
+    if not parse_sheet_key(et.get("gsheet_key", "")):
         raise SheetError("還沒有設定 Google Sheet 的網址（⚙ 設定 → 蝕刻紀錄）")
-    gid = _gid(et)
-    if gid or not et.get("gsheet_worksheet"):
-        url = f"https://docs.google.com/spreadsheets/d/{key}/export?format=csv" + (f"&gid={gid}" if gid else "")
-    else:
-        from urllib.parse import quote
-        url = f"https://docs.google.com/spreadsheets/d/{key}/gviz/tq?tqx=out:csv&sheet={quote(et['gsheet_worksheet'])}"
-    req = urllib.request.Request(url, headers={"User-Agent": "MagicTool"})
-    with urllib.request.urlopen(req, timeout=timeout) as r:
-        ctype = r.headers.get("Content-Type", "")
-        data = r.read()
-    if "text/html" in ctype:
-        raise SheetError("試算表沒有公開（需要登入）")
-    return [row for row in csv.reader(io.StringIO(data.decode("utf-8-sig")))]
+    return YG.public_csv(et.get("gsheet_key", ""), _gid(et), et.get("gsheet_worksheet", ""), timeout=timeout,
+                         user_agent="MagicTool")
 
 
 def read_values(settings):

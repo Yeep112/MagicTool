@@ -1,0 +1,57 @@
+# AGENTS.md（內容同 CLAUDE.md，給其他 AI 工具讀；改的時候兩份一起改）
+
+# Magic Tool：給 Claude 的專案說明（AI 程式審查也照這份）
+
+實驗室用的分析軟體（Python + Tk）：PPMS、SQUID、Raman、AFM、蝕刻紀錄、樣品製程、Flake 定位。
+使用者是實驗室的研究生，介面和訊息一律用**繁體中文**。
+
+## 共用的固定規則（所有 Yeep 的軟體都一樣）
+
+- 回覆用繁體中文、條列式；每次回答最後附上「目前版本可改進的地方」。
+- 發佈前一定要實際測試：selftest、排版檢查（layoutcheck，100% / 125% / 150%）。介面切換不能卡頓，縮放不能跑版。測試沒過不交付。
+- 交付時告訴使用者版本號；commit 第一行（GitHub Desktop 的 Summary）格式「Magic Tool v<版本>：<重點>」。
+- 版本號以 repo 目前的狀態為準（main 上最新的；已經發佈就往下一個號碼做），不照舊文件寫的目標版本。
+- 發佈走 pending 流程（下面「發佈流程」）：Claude 只推 pending，雲端測試沒通過不算完成。不要直接推 main、不要在 GitHub 按 Merge。
+- 真實量測資料不進 repo；自我測試只用合成資料。
+- 設定檔、token、密碼存在 %LOCALAPPDATA%（Mac：~/Library/Application Support），不放程式資料夾，也不寫進程式碼；
+  表格網址、冷凍機 IP 等也不寫死。
+- 使用者名字：所有軟體共用 `%LOCALAPPDATA%\Yeep\identity.json`（`{"name": "顯示名稱"}`）。
+- 會在量測電腦跑的程式要能在 Python 3.9 執行（qcodes 0.38.1）；雲端有一台 Windows Python 3.9。
+- 要付費的東西先問使用者，以免費的做法為主。
+- 共用核心模組放在 `magic/yeep_core/`：只能 import 標準函式庫、第三方套件或 yeep_core 自己（pytest 會檢查），
+  說明在 `docs/core-modules.md`。
+
+## 審查意見
+
+- **用繁體中文寫**，說清楚：哪裡有問題、什麼情況下會出錯、建議怎麼改。
+- 只提真的會出問題的地方（bug、資料遺失、安全、排版被切掉、明顯變慢）；風格偏好不用提。
+
+## 一定要檢查的事
+
+1. **不能放真實資料或機密**（這是公開的 repo）：量測資料檔、OM / AFM 照片、真實的樣品紀錄、
+   Google Sheet 網址、金鑰（`team_sheet_secret.txt`、`service_account*.json`、token）。測試只用程式產生的合成資料。
+2. **排版**：文字、按鈕不能被切掉；內容超出時要能捲動。小視窗（最小大小）和螢幕縮放 125%、150% 都要放得下。
+3. **編碼**：讀寫文字檔一定要寫 `encoding="utf-8"`（繁體中文 Windows 預設是 cp950，沒寫會壞掉）。
+4. **Tk 只能在主執行緒碰**：背景工作（`app.submit`）的結果要用 `app.post(("call", ...))` 回到主執行緒再更新畫面。
+5. **流暢度**：切換機台 ≤ 150 ms、背景計算時畫面停頓 ≤ 600 ms、動畫每格 ≤ 100 ms；不要在主執行緒做大量計算或讀大檔。
+6. **新功能要有測試**：數值計算放 `tests/`（pytest），介面流程放 `magic/selftest.py` 的 GUI 自我測試（雲端會實際開視窗跑）。
+7. **發佈相關**（`magic/updater.py`）：每一版都要先通過雲端測試（Windows、Mac、Linux）才能發佈；
+   任何讓沒通過、沒測過的版本也能發佈的修改都要提出來。
+8. **提示**：新按鈕要在 `magic/gui/guide.py` 的 `TIPS` 加一句說明（GUI 自我測試會檢查每個按鈕都有說明）；
+   改了流程要更新 `STEPS`（上方提示列、導覽用）、小視窗的 `DIALOG_STEPS`（蝕刻精靈、匯出 PPT 的導覽）；
+   新功能加進 `NEW`（更新後標「🆕」）。
+   新的開檔、選資料夾：用 `magic/gui/filehints.py` 的 `ask_open` / `ask_dir`，按鈕用 `attach` 接上「可以讀什麼」的說明
+   （pytest 會檢查 `magic/gui` 裡沒有直接呼叫 `askopenfilename` / `askdirectory`）。
+9. **舊電腦**：大檔、大照片在背景讀；快取要有上限；沒存檔的工作要能自動暫存（`magic/core/autosave.py`；
+   編輯視窗用 `magic/gui/drafts.py` 的 `DraftMixin`）。
+   雲端的「Linux 舊電腦」那一台（1 顆 CPU、2 GB 記憶體）也要通過。
+10. 改了功能要更新 `release.json` 的更新說明，必要時更新 `README.md`、說明卡片（`magic/gui/help_cards.py`）、`docs/`。
+11. **結果檔**：匯出的 `result.json` 是 schema 2（`magic/yeep_core/result.py`）；舊的 schema 1 要一直讀得到。
+12. **發佈前檢查**（`magic/yeep_core/release.py`，publish 和收更新都會跑）：不能把它放寬；要發佈的檔案裡不能有 .db、token、
+    寫死的 IP、Google Sheet 網址。
+
+## 發佈流程
+
+Claude 推到 `pending` 分支 → 雲端測試（`.github/workflows/test.yml`）→ 開 pending → main 的 PR（AI 審查在這裡）→
+使用者在自己電腦雙擊 `收更新.bat`（再跑一次實際開視窗的測試、量流暢度）→ 發佈到 main。
+不要在 GitHub 上直接按 Merge：那樣會跳過使用者電腦上的最後一關。詳見 `發佈與更新.md`。

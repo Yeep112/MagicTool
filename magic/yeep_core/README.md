@@ -1,0 +1,26 @@
+# 共用核心模組（yeep_core）
+
+之後要把幾個軟體都要用的東西抽成一個共用核心（yeep-core），LowTempAnalysis、launcher 等 Python 程式直接拿去用，
+不用每個軟體各寫一份、各自修 bug。這一輪（v0.52）先把它們集中到 `magic/yeep_core/`，把 Magic Tool 專用的部分切開。
+**功能不變**；舊的 import 路徑都還能用。要抽出去時，整個 `magic/yeep_core/` 搬走即可。
+
+規則（pytest `tests/test_v0520.py` 會檢查）：yeep_core 裡只能 import 標準函式庫、第三方套件或 yeep_core 自己；
+能在 Python 3.9 跑；文字檔一律 utf-8。
+
+| 模組 | 做什麼 | 從哪裡搬來 | Magic Tool 專用、留在原地的 |
+|---|---|---|---|
+| `settings.py` | 設定資料夾位置（Windows / Mac / Linux）、讀寫 JSON / TOML、合併預設值、安全寫檔 | `magic/core/settings.py` | 預設值（DEFAULTS）、設定檔名、輸出資料夾、蝕刻紀錄 / 金鑰位置（`magic/core/settings.py`） |
+| `identity.py` | 共用的 `%LOCALAPPDATA%\Yeep\identity.json`（`{"name": ...}`） | 新的 | 樣品設定、蝕刻精靈怎麼用它（`samples_page.py`、`etch_wizard.py`）；測試時放到 MAGIC_DATA 裡（`core/settings.py`） |
+| `autosave.py` | 沒存檔的工作自動暫存 / 復原 | `magic/core/autosave.py`（整個） | 暫存資料夾、各種工作的名稱（`core/autosave.py` 呼叫 configure）；編輯視窗的 `DraftMixin`（`gui/drafts.py`） |
+| `backup.py` | 改檔前留一份（加時間）、只留最近 N 份、還原 | 新的（整理自更新、紀錄檔升級的備份做法） | 什麼時候要備份 |
+| `result.py` | result.json schema 2（provenance）、讀 schema 1 / 2、參數和預設的差異、重現時找來源檔 | `magic/core/reproduce.py`、`core/records.py` | 每一頁要存哪些參數、匯出的圖和表（`core/records.py`、`gui/page.py`）；差異的小視窗（`gui/repro_diff.py`） |
+| `layoutcheck.py` | 被切掉的文字 / 按鈕、超出視窗 | `magic/selftest.py` | 要檢查哪些頁、哪些小視窗、截圖（`selftest.py`） |
+| `help.py` | 說明引擎：去圖示比對、由內而外找範圍、正規表示式、「我想要…」搜尋 | `magic/gui/guide.py` | 說明的內容（TIPS、STEPS、NEW…）、滑鼠提示和說明卡片的畫面（配合主題顏色） |
+| `gsync.py` | Google Sheet：Apps Script / 服務帳號兩種寫入、公開連結讀取、A1 位置、SheetError | `magic/etching/gsync.py`、`etching/store.py` | 蝕刻紀錄的欄位對應、別名、設定（`etching/gsync.py`） |
+| `release.py` | 發佈前檢查：git noreply email、CLAUDE.md / docs、.db / token / IP / Google Sheet 網址 | 新的 | 在哪裡呼叫（`updater.publish`，publish.bat 和收更新都會跑） |
+| `updater_base.py` | 版本號比較、release.json、更新說明、GitHub 網址、下載 | `magic/updater.py` | 收更新 / 發佈的流程、「沒通過雲端測試不能發佈」那道關卡（`magic/updater.py`；這是發佈的安全關卡，要搬要另外確認） |
+
+## 之後抽出去的步驟（還沒做）
+1. `magic/yeep_core/` 搬成獨立的 repo / 套件 `yeep_core`
+2. Magic Tool 的 `from ..yeep_core import X` 改成 `from yeep_core import X`
+3. LowTempAnalysis 等軟體開始用同一份

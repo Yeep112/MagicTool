@@ -133,5 +133,7 @@ def run_batch(instrument, analysis, paths, params, out_root, version, texts=None
     rec = {"software": "Magic Tool", "version": version, "time": time.strftime("%Y-%m-%d %H:%M:%S"),
            "instrument": instrument, "analysis": analysis.name, "params": texts or params, "sources": srcs,
            "n_ok": len(frames), "errors": [{k: v for k, v in e.items() if not k.startswith("_")} for e in errors]}
+    from .records import stamp_result
+    rec = stamp_result(rec, version)                      # v0.52：schema 2
     (out / "batch.json").write_text(json.dumps(rec, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
     return {"out": out, "table": table, "errors": errors, "n_ok": len(frames), "n": n}

@@ -25,6 +25,7 @@ import urllib.request
 import zipfile
 
 from .core.settings import TOOL_ROOT as _ROOT
+from .yeep_core import updater_base as UB   # v0.52：版本號、release.json、說明、網址、下載（通用）
 
 TOOL_ROOT = str(_ROOT)
 
@@ -39,50 +40,23 @@ KEEP_BACKUPS = 3
 # 版本資訊
 # ---------------------------------------------------------------------------
 def read_release(path=RELEASE_FILE):
-    try:
-        with open(path, encoding="utf-8") as f:
-            return json.load(f)
-    except (OSError, ValueError):
-        return {"version": "0", "repo": "", "branch": "main", "notes": []}
+    return UB.read_release(path)
 
 
 def write_release(data, path=RELEASE_FILE):
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=2)
-        f.write("\n")
+    return UB.write_release(data, path)
 
 
-def parse_version(v):
-    out = []
-    for part in str(v).lstrip("vV").split("."):
-        num = "".join(ch for ch in part if ch.isdigit())
-        out.append(int(num) if num else 0)
-    while len(out) < 3:
-        out.append(0)
-    return tuple(out)
+parse_version = UB.parse_version
 
 
-def push_history(rel):
-    """換版本號之前，把目前這一版的說明移到 history（最新的在前面）。"""
-    cur = {k: rel.get(k) for k in ("version", "date", "notes") if rel.get(k) is not None}
-    if not cur.get("version"):
-        return rel
-    hist = [h for h in rel.get("history", []) if h.get("version") != cur["version"]]
-    rel["history"] = ([cur] + hist)[:60]
-    return rel
+push_history = UB.push_history
 
 
-def all_notes(rel):
-    """[(版本, 日期, [說明…])]，最新的在前面。"""
-    out = [(rel.get("version", "?"), rel.get("date", ""), rel.get("notes", []))]
-    out += [(h.get("version", "?"), h.get("date", ""), h.get("notes", [])) for h in rel.get("history", [])
-            if h.get("version") != rel.get("version")]
-    return out
+all_notes = UB.all_notes
 
 
-def notes_since(remote, current):
-    """遠端 release.json 裡，比 current 新的每一版說明（同事跳過好幾版時一次列出）。"""
-    return [(v, d, n) for v, d, n in all_notes(remote or {}) if parse_version(v) > parse_version(current)]
+notes_since = UB.notes_since
 
 
 def disk_version(root=None):
@@ -90,12 +64,10 @@ def disk_version(root=None):
     return read_release(os.path.join(root or TOOL_ROOT, "release.json")).get("version", "0")
 
 
-def manifest_url(repo, branch="main"):
-    return f"https://raw.githubusercontent.com/{repo}/{branch}/release.json"
+manifest_url = UB.manifest_url
 
 
-def zip_url(repo, branch="main"):
-    return f"https://github.com/{repo}/archive/refs/heads/{branch}.zip"
+zip_url = UB.zip_url
 
 
 def is_dev_folder(root=None):
@@ -103,10 +75,7 @@ def is_dev_folder(root=None):
 
 
 def _get(url, timeout=10):
-    req = urllib.request.Request(url, headers={"User-Agent": "MagicTool-updater",
-                                               "Cache-Control": "no-cache"})
-    with urllib.request.urlopen(req, timeout=timeout) as r:
-        return r.read()
+    return UB.http_get(url, timeout, user_agent="MagicTool-updater")
 
 
 # ---------------------------------------------------------------------------
@@ -471,6 +440,22 @@ def publish(log=print, ask=input, root=None, test=True, ci=None, cloud=True, sle
         log("請把它們移出工具資料夾（或加進 .gitignore）後再執行 publish.bat。")
         return False
 
+    # v0.52：共用的發佈前檢查（magic/yeep_core/release.py）：任何一項沒過就停下來、說明原因
+    from .yeep_core import release as YR
+    email = run("config", "user.email", check=False, quiet=True).stdout.strip()
+    if not email:
+        email = f"{(rel.get('repo') or 'user/x').split('/')[0]}@users.noreply.github.com"   # 沒設定：下面會用這個
+    diff = run("diff", "--name-only", f"origin/{branch}...HEAD", check=False, quiet=True)
+    files = sorted(set(pending) | set(l.strip() for l in diff.stdout.splitlines() if l.strip()))
+    problems = YR.issues(root, files, email)
+    if problems:
+        log("\n發佈前檢查沒有通過，所以沒有發佈：")
+        for b in problems[:30]:
+            log(f"  ✗ {b}")
+        log("改好之後再執行一次（看不懂哪一項的話，把上面 ✗ 的訊息貼給 Claude）。")
+        return False
+    log(f"發佈前檢查：通過（{len(files)} 個要發佈的檔案、CLAUDE.md / docs、git email）")
+
 
     if remote and parse_version(local) <= parse_version(remote):
         if not changes:
@@ -521,7 +506,8 @@ def publish(log=print, ask=input, root=None, test=True, ci=None, cloud=True, sle
     execs = [os.path.basename(f) for pat in EXEC_PATTERNS for f in glob.glob(os.path.join(root, pat))]
     if execs:
         run("update-index", "--chmod=+x", *execs, check=False, quiet=True)
-    msg = f"v{rel['version']}"
+    first = next((str(n).strip() for n in rel.get("notes", []) if str(n).strip()), "小幅修正")
+    msg = f"Magic Tool v{rel['version']}：{first[:60] + ('…' if len(first) > 60 else '')}"   # GitHub Desktop 看到的 Summary
     body = "\n".join("- " + n for n in rel.get("notes", []))
     out = run("commit", "-m", msg, *(("-m", body) if body else ()), check=False, extra=ident)
     if out.returncode != 0 and "nothing to commit" not in (out.stdout + out.stderr):

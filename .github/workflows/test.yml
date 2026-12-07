@@ -29,6 +29,10 @@ jobs:
             label: Windows cp950
             python: "3.12"
             cp950: true
+          # 量測電腦：qcodes 0.38.1 + Python 3.9（會在那台電腦上跑，所以要能在 3.9 執行）
+          - os: windows-latest
+            label: Windows Python 3.9
+            python: "3.9"
           - os: macos-latest
             label: Mac
             python: "3.12"

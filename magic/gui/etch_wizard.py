@@ -106,6 +106,14 @@ class EtchWizard(EtchFormMixin, DraftMixin, tk.Toplevel):
             self.keep_box.pack_forget()
         else:
             last = dict(self.app.state.get("etch_last2", {}))
+            if not str(last.get("name") or "").strip():          # v0.52：操作者預設 = 共用的 identity.json 名字
+                try:
+                    from ..core.settings import user_name
+                    nm = user_name(self.app.settings)
+                except Exception:                                # noqa: BLE001
+                    nm = ""
+                if nm:
+                    last["name"] = nm
             self._load(last)
         if prefill:
             self._load(prefill)

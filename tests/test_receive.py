@@ -49,6 +49,10 @@ def repos(tmp_path):
     git(tmp_path, "clone", str(origin), str(mine))
     write_release(mine, "1.0.0", ["first"])
     (mine / "a.py").write_text("x = 1\n", encoding="utf-8")
+    (mine / "CLAUDE.md").write_text("# rules\n", encoding="utf-8")          # v0.52 發佈前檢查：要有 CLAUDE.md、docs/
+    (mine / "docs").mkdir()
+    (mine / "docs" / "README.md").write_text("# docs\n", encoding="utf-8")
+    git(mine, "config", "user.email", "t@users.noreply.github.com")           # git email 要是 noreply
     git(mine, "add", "-A")
     git(mine, "commit", "-m", "v1.0.0")
     git(mine, "push", "origin", "HEAD:main")

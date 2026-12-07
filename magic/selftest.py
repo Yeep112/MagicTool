@@ -1572,22 +1572,9 @@ def _missing_tips(container, name):
 
 
 def _clip_diag(w):
-    """被切掉的時候多寫一點線索（樣式、字型、父層要多高 / 拿到多高），雲端沒過時一看就知道是哪一層。"""
-    try:
-        bits = []
-        if w.winfo_class() == "TButton":
-            from tkinter import ttk as _ttk
-            st = str(w.cget("style") or "TButton")
-            bits.append(f"style {st}")
-            bits.append(f"padding {_ttk.Style(w).lookup(st, 'padding')}")
-            bits.append(f"font {_ttk.Style(w).lookup(st, 'font')}")
-        m, k = w.master, 0
-        while m is not None and k < 4:
-            bits.append(f"{m.winfo_class()} {m.winfo_height()}/{m.winfo_reqheight()}")
-            m, k = m.master, k + 1
-        return "　〔" + "；".join(bits) + "〕"
-    except Exception:
-        return ""
+    """被切掉的時候多寫一點線索（v0.52：在 magic/yeep_core/layoutcheck.py）。"""
+    from .yeep_core import layoutcheck as LC
+    return LC.clip_diag(w)
 
 
 def _wait_fit_fuse(win, root, limit=1.5):
@@ -1802,59 +1789,17 @@ def _sweep_buttons(app, root, pump, name, find, after=None, skip=(), wait=None, 
     return pressed
 
 
-_TEXTY = {"Label", "TLabel", "Button", "TButton", "Checkbutton", "TCheckbutton", "Radiobutton", "TRadiobutton"}
-
-
 def _in_scroll(w):
-    """在 ScrollFrame 裡面（直的超出可以捲動）。"""
-    while w is not None:
-        m = getattr(w, "master", None)
-        if m is not None and m.winfo_class() == "Canvas":
-            return True
-        w = m
-    return False
+    from .yeep_core import layoutcheck as LC
+    return LC.in_scroll(w)
 
 
 def _layout_audit(widget, where=""):
-    """找出被切掉的文字 / 按鈕、超出視窗的元件。回傳 ["位置：說明", …]。"""
-    out = []
-    try:
-        top = widget.winfo_toplevel()
-        tx, ty, tw, th = top.winfo_rootx(), top.winfo_rooty(), top.winfo_width(), top.winfo_height()
-    except Exception:
-        return out
-
-    rects = []
-
-    def walk(w):
-        try:
-            if not w.winfo_ismapped() or not w.winfo_viewable():
-                return
-            cls = w.winfo_class()
-            if cls in _TEXTY:
-                try:
-                    text = str(w.cget("text") or "")
-                except Exception:
-                    text = ""
-                if text.strip() and not str(w.cget("image") or ""):
-                    ww, wh, rw, rh = w.winfo_width(), w.winfo_height(), w.winfo_reqwidth(), w.winfo_reqheight()
-                    t = text.replace("\n", " ")[:24]
-                    scroll = _in_scroll(w)
-                    n0 = len(out)
-                    if ww > 1 and ww + 3 < rw:
-                        out.append(f"{where}：「{t}」被切掉（寬 {ww} < 需要 {rw}）")
-                    elif wh > 1 and wh + 3 < rh and not scroll:
-                        out.append(f"{where}：「{t}」被切掉（高 {wh} < 需要 {rh}）" + _clip_diag(w))
-                    elif not scroll and (w.winfo_rootx() + ww > tx + tw + 3 or w.winfo_rooty() + wh > ty + th + 3):
-                        out.append(f"{where}：「{t}」超出視窗")
-                    if len(out) > n0:
-                        rects.append((w.winfo_rootx(), w.winfo_rooty(), max(ww, 1), max(wh, 1)))
-            for c in w.winfo_children():
-                walk(c)
-        except Exception:
-            pass
-    walk(widget)
-    if out:                                               # 找到被切掉的：截一張當時的畫面（紅框標出來），記下是哪個測試找到的
+    """找出被切掉的文字 / 按鈕、超出視窗的元件（v0.52：檢查本身在 magic/yeep_core/layoutcheck.py）。
+    回傳 ["位置：說明", …]；找到的話截一張畫面（紅框標出來）、記下是哪個測試找到的。"""
+    from .yeep_core import layoutcheck as LC
+    out, rects = LC.audit(widget, where)
+    if out:
         src = _caller_gui()
         if src:
             _FAIL_SRC.add(src)
@@ -4088,6 +4033,19 @@ def _gui_v0180(app, root, pump):
     assert pp.panel().texts()["T_range"] == "2, 12"
     assert pump(lambda: pp.busy is None and pp.last is not None and pp.last["analysis"].name == "R–T 與 Tc", 30)
     assert not got["plan"]["changed"] and not got["plan"]["missing"], got["plan"]
+    # v0.52：當時的參數和現在的預設不一樣 → 列出差在哪裡（小視窗，可以複製）
+    q_ = next(q for q in pp.current.params if q.key == "T_range")
+    diff_ = pp._repro_last.get("diff") or []
+    if q_.to_text(q_.default) != "2, 12":
+        assert any(r["key"] == "T_range" and r["what"] == "changed" for r in diff_), f"參數差異要列出 T_range：{diff_}"
+    dlg_ = getattr(pp, "_repro_dlg", None)
+    if diff_:
+        assert dlg_ is not None and dlg_.winfo_exists(), "有參數不一樣時要跳出差異表"
+        assert "差異" in app.status_var.get() or "不一樣" in app.status_var.get()
+        _audit_window(dlg_, "重現：參數和預設的差異", root)
+        t_ = dlg_.copy()
+        assert t_.count("\n") == len(diff_) and q_.label in t_
+        dlg_.destroy()
     # ---- 配色、快取（⚙ 設定 → 外觀）
     from . import readers
     from .gui.settings_dialog import SettingsDialog
@@ -11293,6 +11251,17 @@ def _gui_sheet(app, root, pump):
             f"讀不到 Google Sheet（公開連結）的舊紀錄：{app.status_var.get()}（{None if rp.df is None else len(rp.df)} 筆）"
         pump(lambda: "公開連結" in rp.path_lab.cget("text"), 3)
         assert "公開連結，唯讀" in rp.path_lab.cget("text"), rp.path_lab.cget("text")
+        # v0.52：路徑只顯示一行（太長中間縮成「…」，完整的在滑鼠提示）：不會換行把搜尋列擠掉
+        _upd(root)
+        long_ = "C:\\" + "很長的資料夾名稱\\" * 30 + "etch_rate_log.csv"
+        rp.set_path("CSV：", long_)
+        _upd(root)
+        t_ = rp.path_lab.cget("text")
+        if rp.path_lab.winfo_width() > 40:
+            assert "…" in t_ and t_.endswith(".csv") and t_.startswith("CSV："), t_
+        assert rp.path_lab._tip_text == "CSV：" + long_
+        assert "\n" not in t_ and rp.path_lab.winfo_reqheight() <= rp.path_lab.winfo_height() + 3, "路徑要一行就好"
+        rp.set_path("Google Sheet（公開連結，唯讀）：", "TEST")
         assert len(rp.tree.get_children()) == 5
         # 用 Google Sheet 的舊紀錄畫圖（不選 = 全部）
         rp.tree.selection_set(())
