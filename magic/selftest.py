@@ -9039,9 +9039,12 @@ def _gui_v0360_flake(app, root, pump, pg, sc, tmp):
     n_undo = len(pg.undo_stack)
     m0 = marks[four[0]]
     c0 = ((m0[0] + m0[2]) / 2, (m0[1] + m0[3]) / 2)
+    dbg_ = dict(mode=pg.mode, items=list(gs.items), obj=pg._hit_object(*c0), tpl=gs.hit_tpl(*c0),
+                handle=pg._hit_handle(*cv.w2s(*c0)), uv=cv.w2s(*c0), size=cv.size())
     drag(c0, (c0[0] + 5.0, c0[1]))
     mv = pg.d["template"]["moves"]
-    assert sorted(int(k) for k in mv) == four and all(abs(v[0] - 5.0) < 1e-6 and abs(v[1]) < 1e-6 for v in mv.values()), mv
+    assert sorted(int(k) for k in mv) == four and all(abs(v[0] - 5.0) < 1e-6 and abs(v[1]) < 1e-6 for v in mv.values()), \
+        (mv, dbg_, list(gs.items), pg.app.status_var.get() if hasattr(pg.app, "status_var") else "")
     moved = {s_.meta["tpl_i"]: geom_bbox(s_.pts) for s_, b in pg.placed() if s_.meta.get("tpl_i") in four}
     assert all(abs(moved[i][0] - marks[i][0] - 5.0) < 1e-6 for i in four), "移過的 marker 位置不對"
     assert len(pg.undo_stack) == n_undo + 1
