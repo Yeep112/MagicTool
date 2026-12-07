@@ -91,15 +91,18 @@
     雲端結果：Python 只佔每次切換幾 ms，其餘是 Tk 自己重新顯示（Windows 每個元件是一個視窗、圖要重貼）。
     能改的 Python 部分：`Segmented.paint`（上方切換列）記住上次設的顏色，沒變的不再 configure（以前每次 40 次）；
     滑過淡入淡出時清掉那一顆的記錄；`guidebar._set_hint` 截斷改二分搜尋。效果要看使用者電腦的收更新數字。
-  - 收更新又沒過（22:41，pending 58d7171）：切到 Flake 還是最慢 159 ms；Flake 整頁重新顯示 146 ms（206 個元件），
-    畫布不重畫已經省下來（185 → 146）但還是不夠。**門檻不放寬**，改成 Flake 建好後一直排著：
-    `app._keep_full`：Flake 的 frame 一直 grid 在 full_host 裡，full_host 一直 place 著（不重新顯示兩百多個元件）；`_warm_pages` 不暖身整頁寬的頁面；
-    切走時鍵盤焦點在 Flake 裡 → 移到主視窗（不然按 Delete 會刪到看不到的形狀）。
-    第一版用 `lower(paned)` 藏在三欄下面：雲端 Windows 切到 Flake 100 → 40 ms，但從 Flake 切回 Etching 55 → 95 ms
-    （Windows 連被蓋住的 Flake 一起重畫，和以前「四頁疊在一起用 tkraise」一樣的問題）。
-    改成 `_place_full`：看不到時把 full_host 移到三欄左邊外面（relx=-1，大小不變、還排著，被裁掉不用畫），看得到時移回來。
-    selftest：`_gui_warm`、Flake 頁測試的「三欄回來」改看 `_full_shown` 和 `_shown_at`；`_gui_v0540` 檢查切走時 Flake 還排著、
-    不能露出來、焦點不在 Flake。
+  - 收更新又沒過（22:41，pending 58d7171）：切到 Flake 還是最慢 159 ms；Flake 整頁重新顯示 146 ms（206 個元件）。
+    試了兩種「Flake 建好後一直排著」（**都已經拿掉**，門檻沒有放寬）：
+    ① `lower(paned)` 藏在三欄下面：雲端 Windows 切到 Flake 100 → 40 ms，但從 Flake 切回 Etching 55 → 95 ms
+       （Windows 連被蓋住的 Flake 一起重畫；和以前「四頁疊在一起用 tkraise」一樣）。
+    ② 移到三欄左邊外面（relx=-1）：每一頁都變慢 30 ms 左右（Samples 39 → 67、Raman 57 → 98）：
+       Windows 上只要兩百多個子視窗還排著，別的頁面重排、重畫都會多花時間。
+    → 還原成原本的 place_forget。改成先量清楚：流暢度報告多「Flake 細分」（`_flake_breakdown`：左 / 中 / 右各自、
+       照片藏起來時整頁、元件數）和「切換最慢三頁最花時間的函式」，下一次收更新的輸出就看得出要減哪一塊。
+  - 自動對位（使用者 23:12 截圖：20261203_153625 對不到，「照片裡找不到金色的 marker」）：
+    `ref_photos` 以前只回傳倍率最高的 2 張已對好的照片，低倍率的照片和它們差 10 倍以上，`register` 的 k 範圍
+    （0.1–0.85）配不上，明明 153813（1.31 µm/px）已經對好。現在每一張都試（最多 6 張）取分數最高的（≥ 0.8 就停）；
+    兩種方法都失敗時訊息寫出和哪幾張比過、建議「⊙ 全部照片一鍵對位」或三點手動。測試 `test_low_mag_photo_registers_to_any_aligned_photo`。
   - 日誌篩選：`journal_link.PERIODS / period_range / norm_date / filter_entries`；日誌視窗第二排（Flow，窄了會換行）
     樣品下拉（從日誌裡出現過的樣品）、期間、自訂日期、「清除篩選」。日期看不懂 → 那一邊不限，下面寫提醒。
   - 筆記附檔案：`journal_link.sync_base / to_rel / to_abs`、`note_entry(files=)`、`note_changes(files)`；

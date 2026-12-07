@@ -1258,6 +1258,10 @@ def run_gui(rep, timeout=90):
         stats["panes"] = panes
         # v0.54：切換最慢的三頁，切進去時最花時間的是哪些函式（cProfile；只算 Python，Tk 自己排版的時間算在 update 裡）
         try:
+            stats["flake_parts"] = _flake_breakdown(app, root)
+        except Exception as e:                               # 只是線索
+            stats["flake_parts"] = [f"（量不到：{type(e).__name__}: {e}）"]
+        try:
             stats["switch_prof"] = _switch_profile(app, root, moves, switch_ms)
         except Exception as e:                               # 只是線索：量不到不影響測試
             stats["switch_prof"] = [("", [f"（量不到：{type(e).__name__}: {e}）"])]
@@ -1477,6 +1481,10 @@ def run_gui(rep, timeout=90):
             for key, cells in stats["panes"].items():
                 rep.log(f"      {key:8s} " + "　".join(f"{n} {t:.0f} ms / {c} 個"
                                                      for n, (t, c) in zip(("左", "中", "右"), cells)))
+        if stats.get("flake_parts"):
+            rep.log("    Flake 細分（重新顯示要多久；找出切到 Flake 最慢的是哪一塊）：")
+            for ln in stats["flake_parts"]:
+                rep.log(f"      {ln}")
         for key_, lines_ in stats.get("switch_prof") or []:
             rep.log(f"    切到 {key_} 最花時間的地方（三次合計）：" if key_ else "    切換的分析：")
             for ln in lines_:
@@ -6572,8 +6580,7 @@ def _gui_warm(app, root, pump):
     others = [p for k, p in app.pages.items() if p is not cur]
     assert others, "要有別的頁面"
     full = next((p for p in others if getattr(p, "full", False)), None)
-    # v0.54：整頁寬的頁面（Flake）建好後一直排在三欄下面，不用暖身：拿別的頁面測
-    p = next((x for x in others if not getattr(x, "full", False)), others[0])
+    p = full or others[0]
     assert pump(lambda: all(getattr(x, "busy", None) is None for x in app.pages.values()), 20)
     p._warmed = False
     app._last_input = time.monotonic()                    # 剛按過鍵盤：晚一點再暖身
@@ -6617,9 +6624,7 @@ def _gui_warm(app, root, pump):
     assert all(not f.winfo_ismapped() for f in p.frames()), "暖身完的頁面要收起來（不能蓋住現在這一頁）"
     assert all(f.winfo_ismapped() for f in cur.frames()), "現在這一頁要一直看得到"
     if full is not None and not getattr(cur, "full", False):
-        assert full._warmed and not app._full_shown, "整頁寬的頁面一直排著，不用暖身"
-        f0 = cur.frames()[0]
-        assert str(_shown_at(root, f0) or "").startswith(str(f0)), "整頁寬的頁面藏起來時：不能露出來"
+        assert not app.full_host.winfo_ismapped(), "整頁寬的頁面暖身完要收起來"
 
 
 def _gui_startup_trace(app, root, pump):
@@ -7430,7 +7435,7 @@ def _gui_flake(app, root, pump):
     pg.show_step(0)
     app.segment.select("PPMS")
     _upd(root)
-    assert app.paned.winfo_ismapped() and not app._full_shown, "切回機台頁時三欄沒有回來"
+    assert app.paned.winfo_ismapped() and not app.full_host.winfo_ismapped(), "切回機台頁時三欄沒有回來"
     assert str(_shown_at(root, app.pages["PPMS"].frames()[1])).startswith(str(app.pages["PPMS"].frames()[1])), \
         "切回機台頁時還被 Flake 定位頁蓋住"
     return f"{len(res['routes'])} 條路線"
@@ -12148,6 +12153,54 @@ def _gui_samples_visual(app, root, pump, pg, p):
     assert pg.sf.winfo_ismapped() and not pg.vis["frame"].winfo_ismapped()
 
 
+def _flake_breakdown(app, root, reps=3):
+    """Flake 整頁重新顯示的時間拆開：左 / 中 / 右三欄各自（藏起來再放回去）、照片藏起來時整頁、元件數。"""
+    pg = app.pages.get("Flake")
+    if pg is None:
+        return []
+    app.segment.select("Flake")
+    _upd(root)
+
+    def count(w):
+        return 1 + sum(count(c) for c in w.winfo_children() if c.winfo_manager())
+
+    def med(fn_hide, fn_show):
+        ts = []
+        for _ in range(reps):
+            fn_hide()
+            _upd(root)
+            t = time.perf_counter()
+            fn_show()
+            _upd(root)
+            ts.append((time.perf_counter() - t) * 1000)
+        return sorted(ts)[len(ts) // 2]
+    out = []
+    f = pg.frame
+    whole = med(f.grid_remove, f.grid)
+    out.append(f"整頁 {whole:.0f} ms / {count(f)} 個")
+    pw = pg.paned
+    for name, w in (("左欄", pg._left_outer), ("中間（工具列＋畫布）", pg._center_outer), ("右欄", pg._right_col)):
+        pane = w
+        while pane is not None and pane.master is not pw:
+            pane = pane.master
+        if pane is None:
+            continue
+        t = med(lambda p_=pane: pw.paneconfigure(p_, hide=1), lambda p_=pane: pw.paneconfigure(p_, hide=0))
+        out.append(f"{name} {t:.0f} ms / {count(pane)} 個")
+    cv = pg.canvas.cv
+    ids = cv.find_withtag("photo")
+    if ids:
+        for i in ids:
+            cv.itemconfigure(i, state="hidden")
+        try:
+            t = med(f.grid_remove, f.grid)
+        finally:
+            for i in ids:
+                cv.itemconfigure(i, state="normal")
+        out.append(f"照片藏起來時整頁 {t:.0f} ms（{len(ids)} 張圖；差很多 = 照片重貼最花時間）")
+    return out
+
+
 def _switch_profile(app, root, moves, switch_ms, n_pages=3, top=8):
     """切換最慢的幾頁：每頁從上一頁切進去三次，用 cProfile 找出最花時間的函式（magic 裡的、Tk 的 update）。
     回傳 [(頁, [一行說明…])]。給收更新沒過時看是哪裡慢。"""
@@ -12402,17 +12455,6 @@ def _gui_v0540(app, root, pump):
         _upd(root)
         pump(lambda: False, 0.1)
         assert fp.canvas.serial == s0, ("切回 Flake 不用整個重畫畫布", s0, fp.canvas.serial, fp.canvas._full_view, fp.canvas.size())
-        # ---- Flake 一直排著（看不到時移到旁邊）：切走時不收起來、不能露出來、鍵盤焦點不能留在 Flake
-        fp.canvas.cv.focus_set()
-        _upd(root)
-        app.segment.select("Samples")
-        _upd(root)
-        assert fp.frame.winfo_ismapped() and not app._full_shown, "Flake 切走時一直排著（切回來不用重新顯示兩百多個元件）"
-        f0 = sp.frames()[0]
-        assert str(_shown_at(root, f0) or "").startswith(str(f0)), "Flake 藏起來時：不能蓋住樣品頁"
-        from .gui.widgets import focused as _focused
-        fw_ = _focused(root)
-        assert fw_ is None or not str(fw_).startswith(str(fp.frame)), "切走後鍵盤焦點不能留在 Flake（按 Delete 會刪到看不到的）"
         app.segment.select("Samples")
         _upd(root)
     finally:

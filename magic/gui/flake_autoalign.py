@@ -91,7 +91,7 @@ class AutoAligner:
         pg.auto_status("⊛ 自動對位中…（找照片裡的 marker、和設計圖比對形狀）", "busy")
         path, pid = ph["path"], ph["id"]
         app = self.app
-        refs = self.ref_photos(ph)                   # v0.53：別張已經對好的照片（倍率最接近的先試）
+        refs = self.ref_photos(ph)                   # v0.53：別張已經對好的照片（v0.54：每一張都試，取最好的）
 
         def work():
             try:
@@ -101,14 +101,21 @@ class AutoAligner:
                     res.setdefault("size", reg["size"])
                     res["ok"] = True
                     res["cands"] = [reg] + [c for c in (res.get("cands") or [])]
+                elif refs and not res.get("ok"):     # 兩種都失敗：說清楚和哪幾張比過
+                    names = "、".join(r[2] for r in refs)
+                    res["note"] = ((res.get("note") or "自動對位失敗") +
+                                   f"；也和已經對好的 {len(refs)} 張照片（{names}）比過，都配不上"
+                                   "（倍率差超過 10 倍、或拍的不是同一個地方）。可以按「⊙ 全部照片一鍵對位」，或用下面的三點手動對位")
             except Exception as e:                   # 讀不了照片之類
                 res = {"ok": False, "note": f"自動對位失敗：{e}"}
             app.post(("call", lambda: self._done_one(pid, res, on_done)))
         app.submit(work)
         return True
 
-    def ref_photos(self, ph):
-        """已經對好的其他照片 → [(路徑, 原尺寸的轉換, 名稱)]，µm/pixel 小的（倍率高、最接近這張）先。最多 2 張。"""
+    def ref_photos(self, ph, limit=6):
+        """已經對好的其他照片 → [(路徑, 原尺寸的轉換, 名稱)]，µm/pixel 小的（倍率高）先。
+        v0.54：以前只試倍率最高的 2 張：低倍率的照片（例如整個晶片）和它們差太多倍就對不上，
+        明明還有一張倍率接近的已經對好了。現在每一張都試（最多 limit 張），取分數最好的。"""
         import os
         out = []
         for p in self.page.d["photos"]:
@@ -117,32 +124,43 @@ class AutoAligner:
             aff = P_aff(p)
             out.append((float(math.sqrt(abs(np.linalg.det(aff.M[:, :2])))), p["path"], aff, p["name"]))
         out.sort(key=lambda t: t[0])
-        return [(pth, aff, nm) for _, pth, aff, nm in out[:2]]
+        return [(pth, aff, nm) for _, pth, aff, nm in out[:limit]]
 
-    def _register_refs(self, path, refs, des, min_score=0.5):
-        """這張照片和已經對好的照片配準（不同倍率的同一個地方）→ 候選 dict 或 None（配不上）。"""
+    def _register_refs(self, path, refs, des, min_score=0.5, good=0.8):
+        """這張照片和已經對好的照片配準（不同倍率的同一個地方）→ 候選 dict 或 None（配不上）。
+        每一張參考都試，取分數最高的（分數 ≥ good 就不用再試後面的）。"""
         if not refs:
             return None
         img, f, size = _load(path)
         sb = AA.scalebar(img)
+        best = None
         for rpath, raff, rname in refs:
-            rimg, rf, _ = _load(rpath)
-            r = AA.register_any(rimg, img, AA.scalebar(rimg), sb)
+            try:
+                rimg, rf, _ = _load(rpath)
+                r = AA.register_any(rimg, img, AA.scalebar(rimg), sb)
+            except Exception:                                       # noqa: BLE001 - 參考照片讀不了：換下一張
+                continue
             if not r.get("ok") or r["score"] < min_score:
                 continue
-            aff_s = AA.compose(to_small(raff, rf), r["M"])          # 這張縮小的 pixel → µm
-            out = {"aff": to_full(aff_s, f), "score": float(r["score"]), "n": 0, "rms": float("nan"), "pairs": [],
-                   "method": "照片配準", "ref": rname, "size": size}
-            try:
-                rr = AA.refine(img, aff_s, des["marks"], sb=sb)
-                um = math.sqrt(abs(np.linalg.det(aff_s.M[:, :2])))
-                if rr["ok"] and rr["n"] >= 3 and rr["rms"] < 3 * um:     # 這張自己的 marker 再精修
-                    out.update(aff=to_full(rr["aff"], f), n=rr["n"], rms=rr["rms"], method="照片配準 + marker 精修",
-                               pairs=[([p[0] / f, p[1] / f], q) for p, q in rr["pairs"]])
-            except Exception:                                       # noqa: BLE001 - 精修失敗就用配準的結果
-                pass
-            return out
-        return None
+            if best is None or r["score"] > best[0]["score"]:
+                best = (r, rf, raff, rname)
+            if r["score"] >= good:
+                break
+        if best is None:
+            return None
+        r, rf, raff, rname = best
+        aff_s = AA.compose(to_small(raff, rf), r["M"])          # 這張縮小的 pixel → µm
+        out = {"aff": to_full(aff_s, f), "score": float(r["score"]), "n": 0, "rms": float("nan"), "pairs": [],
+               "method": "照片配準", "ref": rname, "size": size}
+        try:
+            rr = AA.refine(img, aff_s, des["marks"], sb=sb)
+            um = math.sqrt(abs(np.linalg.det(aff_s.M[:, :2])))
+            if rr["ok"] and rr["n"] >= 3 and rr["rms"] < 3 * um:     # 這張自己的 marker 再精修
+                out.update(aff=to_full(rr["aff"], f), n=rr["n"], rms=rr["rms"], method="照片配準 + marker 精修",
+                           pairs=[([p[0] / f, p[1] / f], q) for p, q in rr["pairs"]])
+        except Exception:                                       # noqa: BLE001 - 精修失敗就用配準的結果
+            pass
+        return out
 
     def _match(self, path, des, hints=None):
         img, f, size = _load(path)

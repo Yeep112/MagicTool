@@ -132,3 +132,27 @@ def test_single_photo_registers_to_aligned_photo(scene):
     assert FA.weak_align(weak) and not FA.weak_align(photos[0])
     page.d["photos"] = [weak, photos[1]]
     assert aa.ref_photos(photos[1]) == [], "只靠形狀比對的照片不能當參考"
+
+
+def test_low_mag_photo_registers_to_any_aligned_photo(scene):
+    """v0.54：低倍率的照片（整個晶片）以前只和倍率最高的兩張比（差 10 倍以上，配不上）；
+    現在每一張已經對好的都試，倍率接近的那一張配得上。"""
+    from magic.gui import flake_autoalign as FA
+    shapes = [types.SimpleNamespace(pts=np.asarray(p, float)) for p in scene["gold"]]
+    photos = [{"id": "p0", "path": scene["photos"][0], "name": "om_0"}]
+    for i in (1, 2, 3):
+        photos.append({"id": f"p{i}", "path": scene["photos"][i], "name": f"om_{i}", "affine": scene["affines"][i],
+                       "auto": {"method": "照片配準 + marker 精修", "n": 9}})
+    page = types.SimpleNamespace(app=None, st={}, photos=[], d={"template": {"pos": [5000.0, 5000.0]}, "photos": photos},
+                                 placed=lambda: [(sh, None) for sh in shapes])
+    aa = FA.AutoAligner.__new__(FA.AutoAligner)
+    aa.page, aa.app, aa.busy, aa.cands, aa.cand_i, aa.cand_photo = page, None, False, [], 0, None
+    des = aa.design()
+    refs = aa.ref_photos(photos[0])
+    assert [r[2] for r in refs] == ["om_3", "om_2", "om_1"], "每一張已經對好的都要試（倍率高的先）"
+    reg = aa._register_refs(photos[0]["path"], refs, des)
+    assert reg is not None and reg["ref"] == "om_1", reg and reg.get("ref")
+    s = scene["scales"][0]
+    assert _err(reg["aff"].M, scene["affines"][0]) < max(2 * s, 0.6) * 3
+    only_far = aa._register_refs(photos[0]["path"], refs[:2], des)            # 只和倍率高的比（以前）：分數比較差或配不上
+    assert only_far is None or only_far["score"] <= reg["score"]
