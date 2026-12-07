@@ -9039,6 +9039,9 @@ def _gui_v0360_flake(app, root, pump, pg, sc, tmp):
     n_undo = len(pg.undo_stack)
     m0 = marks[four[0]]
     c0 = ((m0[0] + m0[2]) / 2, (m0[1] + m0[3]) / 2)
+    if cv.s < 1.2:                                       # 視窗很小（Mac 1024×680）時 5 µm 不到 3 pixel = 不算拖：先拉近一點
+        cv.center_on(c0[0], c0[1], 1.2)
+        _upd(root)
     dbg_ = dict(mode=pg.mode, items=list(gs.items), obj=pg._hit_object(*c0), tpl=gs.hit_tpl(*c0),
                 handle=pg._hit_handle(*cv.w2s(*c0)), uv=cv.w2s(*c0), size=cv.size())
     drag(c0, (c0[0] + 5.0, c0[1]))
