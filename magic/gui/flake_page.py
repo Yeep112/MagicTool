@@ -964,18 +964,11 @@ class FlakePage:
         st.pack(side="bottom", fill="x")                 # v0.38：先排下面的提示列（工具列變多、視窗矮時縮的是畫布，不是提示）
         self._vtx_xy = None
         self.canvas.pack(fill="both", expand=True)
-        self.sel_layer_var = tk.StringVar(value="")     # v0.53：選的東西在哪一層（像 KLayout 下面寫的 on 1/1）
-        tk.Label(st, textvariable=self.sel_layer_var, bg=T.SUBTLE, fg=T.TEXT, font=T.font(9, "bold")).pack(side="right")
-        # v0.53：游標的絕對座標（大一點、固定寬度）；滑到頂點 = 「頂點 #k」+ 那個頂點的座標；⧉ 複製（貼到 Excel 兩欄）
-        self.coord_copy_btn = ttk.Button(st, text="⧉", width=2, style=f"{KEY}.Small.TButton", command=self.copy_coord)
-        self.coord_copy_btn._tip_label = "⧉ 複製座標"
-        self.coord_copy_btn.pack(side="right", padx=(4, 8))
-        tk.Label(st, textvariable=self.canvas.coord_var, bg=T.SUBTLE, fg=T.TEXT, font=(T.MONO_FAMILY, 9, "bold"),
-                 width=30, anchor="w").pack(side="right")
-        self.vtx_var = tk.StringVar(value="游標")
-        self._coord_head = tk.Label(st, textvariable=self.vtx_var, bg=T.SUBTLE, fg=T.MUTED, font=T.font(9, "bold"),
-                                    width=8, anchor="e")
-        self._coord_head.pack(side="right", padx=(8, 2))
+        tk.Label(st, textvariable=self.canvas.coord_var, bg=T.SUBTLE, fg=T.TEXT, font=(T.MONO_FAMILY, 9)).pack(side="right")
+        # v0.53：選的東西在哪一層、滑到的頂點座標 → 畫在畫布左上角（不佔排版的空間）；Ctrl+Shift+C 複製座標
+        self.sel_layer_var = tk.StringVar(value="")
+        self.vtx_var = tk.StringVar(value="")
+        self._hud_ids = None
         self.mode_lab = tk.Label(st, text="", bg=T.SUBTLE, fg=a["text"], font=T.font(9, "bold"), anchor="w")
         self.mode_lab.pack(side="left", fill="x", expand=True)
         cv = self.canvas.cv
@@ -988,6 +981,7 @@ class FlakePage:
             cv.bind(f"<{mod}-y>", lambda e: (self.redo(), "break")[1])
         for mod in (("Control", "Command") if sys.platform == "darwin" else ("Control",)):     # v0.37：像 KLayout
             cv.bind(f"<{mod}-c>", lambda e: (self.gs.copy(), "break")[1])
+            cv.bind(f"<{mod}-C>", lambda e: (self.copy_coord(), "break")[1])    # v0.53：Ctrl+Shift+C 複製游標 / 頂點座標
             cv.bind(f"<{mod}-v>", lambda e: (self.gs.paste(at=self._last_xy), "break")[1])
             cv.bind(f"<{mod}-d>", lambda e: (self.gs.duplicate(), "break")[1])
             cv.bind(f"<{mod}-a>", lambda e: (self.gs.select_all(), "break")[1])
@@ -3809,15 +3803,44 @@ class FlakePage:
         self._vtx_xy = q
         try:
             if q is None:
-                self.vtx_var.set("游標")
-                self._coord_head.configure(fg=T.MUTED)
+                self.vtx_var.set("")
                 xy = getattr(self, "_last_xy", None)
                 if xy is not None:
                     self.canvas.coord_var.set(f"x {xy[0]:,.3f}　y {xy[1]:,.3f} µm")
             else:
-                self.vtx_var.set(f"頂點 #{k}")
-                self._coord_head.configure(fg=T.accent(KEY)["text"])
+                self.vtx_var.set(f"頂點 #{k}　x {q[0]:,.3f}　y {q[1]:,.3f} µm（Ctrl+Shift+C 複製）")
                 self.canvas.coord_var.set(f"x {q[0]:,.3f}　y {q[1]:,.3f} µm")
+        except tk.TclError:
+            pass
+        self._hud_update()
+
+    def _hud_update(self):
+        """畫布左上角的小字：選的東西在哪一層、滑到的頂點座標（v0.53）。重畫後不見了就重新加上。"""
+        cv = self.canvas.cv
+        txt = "\n".join(t for t in (self.sel_layer_var.get(), self.vtx_var.get()) if t)
+        ids = self._hud_ids
+        try:
+            alive = ids is not None and bool(cv.type(ids[1]))
+            if not txt:
+                if alive:
+                    cv.delete("hud")
+                self._hud_ids = None
+                return
+            dark = getattr(self.canvas, "_dark", False)
+            fg, bg = ("#e5e7eb", "#1f232b") if dark else ("#0f172a", "#ffffff")
+            if not alive:
+                cv.delete("hud")
+                t = cv.create_text(10, 8, text=txt, anchor="nw", fill=fg, font=T.font_exact(9, "bold"), tags=("hud",))
+                r = cv.create_rectangle(0, 0, 1, 1, fill=bg, outline="#94a3b8", tags=("hud",))
+                self._hud_ids = (r, t)
+            else:
+                cv.itemconfigure(ids[1], text=txt)
+            r, t = self._hud_ids
+            bb = cv.bbox(t)
+            if bb:
+                cv.coords(r, bb[0] - 5, bb[1] - 3, bb[2] + 5, bb[3] + 3)
+            cv.tag_raise(r)
+            cv.tag_raise(t)
         except tk.TclError:
             pass
 
@@ -4645,6 +4668,8 @@ class FlakePage:
                     cv.handle(pt["um"][0], pt["um"][1], r=3, fill="#22c55e", outline="#14532d", shape="circle")
 
     def draw_overlay(self, cv):
+        self._hud_ids = None                      # v0.53：整個重畫過了，左上角的小字重新加
+        self.after(0, self._hud_update)
         self.mk.draw(cv)                          # v0.26：每個 marker 的誤差箭頭
         FD.draw_axis(self, cv)                    # v0.42：對稱畫的軸
         FM.draw_live(self, cv)                    # v0.43：即時檢查
@@ -4871,6 +4896,7 @@ class FlakePage:
         txt = self.sel_layer_text()
         if v.get() != txt:
             v.set(txt)
+            self._hud_update()
 
     def fill_props(self):
         self._update_sel_layer()                      # v0.53：選了什麼 → 下面寫在哪一層

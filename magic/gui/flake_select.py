@@ -1189,6 +1189,7 @@ class GroupSelect:
         m.add_command(label="⌖ 移到座標…（基準點 = 這裡）", command=lambda: self._menu_base(x, y, False))
         m.add_command(label="⌖ 移到座標…（基準點 = 選取的中心）", command=lambda: self._menu_base(x, y, True))
         m.add_command(label="↦ 移動距離…（指定 dx, dy）", command=self.start_move_by)        # v0.53
+        m.add_command(label="⧉ 複製這裡的座標（Ctrl+Shift+C）", command=pg.copy_coord)
         m.add_command(label="⟲ 旋轉…（指定角度）", command=self.start_rotate)
         m.add_command(label="⇋ 左右翻", command=lambda: self.mirror_items("x"))
         m.add_command(label="⇅ 上下翻", command=lambda: self.mirror_items("y"))
