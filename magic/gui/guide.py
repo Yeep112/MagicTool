@@ -241,6 +241,12 @@ TIPS = {
         "存圖": "存示意圖：先開預覽小視窗，選剖面 / 俯視、畫到哪一步、中英文、標題、大小（簡報或期刊 89 / 183 mm），看到存出來的樣子再存",
         "＃ QR 標籤": "做 QR 標籤（A4 標籤紙 PDF）：這一顆或清單上全部；手機相機一掃就看到樣品編號、類型、日期",
         "☰ 看板": "依狀態分欄看所有樣品（製作中 / 擱置 / 量測中 / 已量測 / 放棄），點一張卡片就選那顆",
+        "≣ 日誌": "研究日誌：依日期排的時間軸（跨所有樣品）。每一步、狀態、結果都自動記一筆，存在 Sample Tracking 的「日誌」分頁",
+        "＋ 記一筆": "選樣品 → 打開「新增步驟」，存了就自動記進日誌（contact / top gate 之前一定要有 marker）",
+        "↻ 同步": "把還沒送出的日誌送到試算表，並讀回別人記的",
+        "⇩ 匯入舊資料…": "每顆樣品記一筆舊紀錄（以前每一步沒有日期，只用開始日期）；只寫「日誌」分頁，不動工作表1；匯入過的不重複",
+        "下一步：新增步驟": "選好樣品，打開「新增步驟」",
+        "re:^⚠ 被別人改過的": "試算表那一列被別人手動改過的樣品：列出差異（試算表現在寫什麼、軟體要寫什麼），決定要不要用軟體的覆蓋",
         "選資料夾": "選放所有樣品資料夾的那一層（例如 D:\\Samples）",
         "⚙ 樣品設定": "樣品資料夾、試算表網址、自動更新試算表",
         "⚙": "樣品設定：樣品資料夾、試算表網址、自動更新試算表",
@@ -820,7 +826,7 @@ PARENT = {"PPMS": "_meas", "SQUID": "_meas", "Raman": "_meas", "Etching": "_meas
           "EtchWizard": "Etching", "AfmImportDialog": "Etching", "PeakLabelDialog": "Raman", "RamanEditor": "Raman",
           "ExportDialog": "Samples", "SampleSettings": "Samples", "ImportDialog": "Samples", "ReviewDialog": "Samples",
           "StepEditor": "Samples", "StateDialog": "Samples", "ResultDialog": "Samples", "NewSampleDialog": "Samples",
-          "SyncDialog": "Samples", "StageDialog": "Flake", "LayerDialog": "Flake", "RoutePreview": "Flake",
+          "SyncDialog": "Samples", "JournalWindow": "Samples", "PickSample": "Samples", "StageDialog": "Flake", "LayerDialog": "Flake", "RoutePreview": "Flake",
           "TemplateDialog": "Flake", "AskText": "Flake", "WriteSampleDialog": "AFM", "SendEtchDialog": "AFM",
           "BatchDialog": "_meas", "TextDialog": "Flake", "CellDialog": "Flake", "SizeDialog": "Flake",
           "RoundDialog": "Flake", "ScaleDialog": "Flake", "BooleanDialog": "Flake", "ShortcutDialog": "Flake",
@@ -1193,6 +1199,12 @@ EXTRA_SEARCH = [
 # ---------------------------------------------------------------------------------------------- 新功能
 # 版本 → [(頁面, 按鈕文字或功能標題, 一句話)]；更新後這些在提示列、搜尋結果標「新」，用過（按過）一次就不再標
 NEW = {
+    "0.54.0": [
+        ("Samples", "≣ 日誌", "研究日誌：每一步、狀態、結果都自動記一筆（時間、誰記的），存在 Sample Tracking 的「日誌」分頁；"
+                              "依日期排的時間軸、搜尋、雙擊跳到那一步；開始功能表也有「Magic Tool 研究日誌」直接打開"),
+        ("Samples", "＋ 新增步驟", "contact / top gate 之前一定要有 marker：還沒有 marker 會擋下來並說明"),
+        ("Samples", "☁ 試算表", "寫回工作表1 只寫自己的樣品；那一列被別人手動改過就先不覆蓋，列在「⚠ 被別人改過的」讓你決定"),
+    ],
     "0.53.0": [
         ("Flake", "⬚ 局部", "範本形狀（版圖的 marker / pad）也能局部改了：一動就自動轉成自己畫的；點在形狀裡面 = 整個形狀一起拖（像 KLayout）"),
         ("Flake", "▾ 尺的種類", "量距離照 KLayout 有九種尺：尺、多段尺、十字、自動量、量邊長、角度、半徑、橢圓、方框"),

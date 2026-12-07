@@ -1,6 +1,7 @@
 """自訂元件（取自 LowTempAnalysis）：卡片、可捲動區塊、機台切換鈕、功能卡片清單、分隔區塊。"""
 from __future__ import annotations
 
+import sys
 import tkinter as tk
 from tkinter import ttk
 
@@ -956,10 +957,11 @@ class NavBar(Segmented):
     """上方切換列，分組顯示：groups = [(組名, [(key, 標題, 副標), …]), …]。
     用法和 Segmented 一樣（select(key)、buttons、active），只是每組上面有一個小標題（製程 / 量測）。"""
 
-    def __init__(self, parent, groups, command, bg=None):
+    def __init__(self, parent, groups, command, bg=None, on_menu=None):
         bg = bg or T.CHIP
         tk.Frame.__init__(self, parent, bg=bg, padx=3, pady=2)
         self.command = command
+        self.on_menu = on_menu                          # v0.54：右鍵 → on_menu(key, event)（常用頁、最近用過）
         self.buttons = []
         self.active = 0
         self._bg = bg
@@ -983,6 +985,9 @@ class NavBar(Segmented):
                 self.columnconfigure(col, weight=1, uniform="seg")
                 for w in (b, t, s_):
                     w.bind("<Button-1>", lambda e, i=i: self.select(i))
+                    if on_menu is not None:
+                        for btn in ("<Button-3>", "<Button-2>" if sys.platform == "darwin" else "<Button-3>"):
+                            w.bind(btn, lambda e, k=key: self.on_menu(k, e))
                 self.buttons.append((key, b, t, s_))
                 col += 1
         self._compact = False

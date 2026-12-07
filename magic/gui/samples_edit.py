@@ -405,12 +405,35 @@ class StepEditor(DraftMixin, _Dialog):
                 msg = "日期請寫成 2026-03-05（或 2026/3/5、20260305）"
             self.err.configure(text=msg, fg=T.ERROR)
             return
+        msg = self.marker_rule(new)
+        if msg:
+            self.err.configure(text=msg, fg=T.ERROR)
+            return
         if self.new:
             self.page.add_step(self.s, new, self.after)
         else:
             self.page.edit_step(self.s, self.step["id"], new)
         self.clear_draft()
         self.destroy()
+
+
+    def marker_rule(self, new):
+        """v0.54：contact / top gate 之前一定要有 marker（曝光要對準 marker）。新增時看插入位置之前；
+        編輯時只有「改成 contact / top gate」才檢查（舊資料原本就沒有 marker 的不擋；從資料夾推測的步驟改種類也不擋）。"""
+        from ..fab import journal_link as JL
+        from ..yeep_core import journal as J
+        k = new.get("kind")
+        if k not in J.NEEDS_MARKER:
+            return ""
+        if self.new:
+            n = JL.markers_before(self.rec, self.after, include=True) if self.after else 0
+        else:
+            if (self.step or {}).get("kind") == k or (self.step or {}).get("guess"):
+                return ""                       # 從資料夾推測的種類本來就可能猜錯（例如推測成 marker 其實是 contact）：改正不擋
+            n = JL.markers_before(self.rec, self.step.get("id"), include=False)
+        if n:
+            return ""
+        return f"這一步之前還沒有 marker：要先做 marker（曝光對準用的標記）才能做 {K.label(k)}。先新增 marker，或把這一步放到 marker 後面"
 
 
 class StateDialog(_Dialog):
@@ -723,18 +746,48 @@ class SyncDialog(_Dialog):
         ttk.Button(bf, text="測試連線", style=f"{KEY}.Small.TButton", command=self.test).pack(side="left", padx=(6, 0))
         self.b_go = ttk.Button(bf, text="↑ 更新待更新的樣品", style=f"{KEY}.Accent.TButton", command=self.push_pending)
         self.b_go.pack(side="right", padx=(0, 6))
+        bc = tk.Frame(self, bg=T.CARD)                           # v0.54：試算表被別人改過的樣品
+        bc.pack(fill="x", pady=(6, 0))
+        self.b_conf = ttk.Button(bc, text="⚠ 被別人改過的（0）", style=f"{KEY}.Small.TButton", command=self.show_conflicts)
+        self.b_conf.pack(side="left")
         self.refresh()
         fit_to_content(self, 0, T.px(60))
 
     def refresh(self, extra=""):
         pend = self.page.pending_sync()
+        conf = self.page.conflict_sync()
         cfg = self.page.cfg
         how = ("Apps Script" if cfg.get("sheet_script_url") else "服務帳號金鑰") if self.page.can_sync() else "（還沒有設定寫入方式）"
         txt = (f"自動更新：{'開' if cfg.get('sheet_sync') else '關'}　寫入方式：{how}\n"
                f"待更新：{len(pend)} 個樣品" + (f"（{'、'.join(x['label'] for x in pend[:12])}" +
-                                            ("…" if len(pend) > 12 else "") + "）" if pend else ""))
+                                            ("…" if len(pend) > 12 else "") + "）" if pend else "") +
+               "\n只寫你自己的樣品；試算表那一列被別人手動改過時不會覆蓋，先列在「⚠ 被別人改過的」讓你決定。")
         self.info.configure(text=txt + ("\n\n" + extra if extra else ""), fg=T.TEXT)
         self.b_go.state(["!disabled"] if pend and self.page.can_sync() else ["disabled"])
+        self.b_conf.configure(text=f"⚠ 被別人改過的（{len(conf)}）")
+        self.b_conf.state(["!disabled"] if conf and self.page.can_sync() else ["disabled"])
+
+    def conflict_text(self, conf=None):
+        lines = []
+        for x in (conf if conf is not None else self.page.conflict_sync())[:8]:
+            lines.append(f"■ {x['label']}")
+            for name, now, want in ((x.get("rec") or {}).get("sync", {}).get("diff") or [])[:4]:
+                lines.append(f"   {name}：試算表「{now or '（空白）'}」\n      軟體「{want or '（空白）'}」")
+        return "\n".join(lines)
+
+    def show_conflicts(self, answer=None):
+        """列出差異，問要不要用軟體的覆蓋。answer：自我測試用（True / False，不跳視窗）。"""
+        conf = self.page.conflict_sync()
+        if not conf:
+            return None
+        if answer is None:
+            answer = messagebox.askyesno(
+                "試算表被別人改過", "這幾個樣品在試算表那一列被別人手動改過：\n\n" + self.conflict_text(conf) +
+                "\n\n要用軟體的內容覆蓋嗎？\n（選「否」= 先不動；想保留試算表的寫法，請在樣品頁把那一步改成一樣）", parent=self)
+        if answer:
+            self.info.configure(text="覆蓋中…")
+            self.page.sync_many(conf, lambda msg: self.winfo_exists() and self.refresh(msg), force=True)
+        return answer
 
     def _run(self, samples, label):
         self.info.configure(text=f"{label}中…")

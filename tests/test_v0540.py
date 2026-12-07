@@ -1,0 +1,184 @@
+"""v0.54：研究日誌和樣品紀錄的轉換、「-」= 放棄、工作表1 安全寫回（只寫自己的、被別人改過不覆蓋）、常用頁排序。
+全部是合成資料。"""
+import copy
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from magic.etching.gsync import GspreadSheet  # noqa: E402
+from magic.fab import edit as E  # noqa: E402
+from magic.fab import journal_link as JL  # noqa: E402
+from magic.fab import records as R  # noqa: E402
+from magic.fab import sheet as SH  # noqa: E402
+from magic.fab import sheet_sync as SS  # noqa: E402
+from magic.testdata import SAMPLE_SHEET, FakeWorksheet  # noqa: E402
+from magic.yeep_core import journal as J  # noqa: E402
+
+
+def _rec(label="901", user="tester"):
+    row = next(r for r in SH.parse_table([list(x) for x in SAMPLE_SHEET]) if r["label"] == label)
+    return R.build(label, user=user, sheet_row=row)
+
+
+def test_dash_means_abandoned_without_review():
+    st = SH.parse_status("-")
+    assert st["state"] == "abandoned" and st["review"] == []
+    rows = SH.parse_table([list(x) for x in SAMPLE_SHEET])
+    r903 = next(r for r in rows if r["label"] == "903")
+    assert r903["status"]["state"] == "abandoned" and not any("「-」" in i and "狀態" in i for i in r903["issues"])
+
+
+def test_push_only_own_samples():
+    ws = FakeWorksheet([list(r) for r in SAMPLE_SHEET])
+    with pytest.raises(SS.NotMine):
+        SS.push(_rec(user="Alice"), GspreadSheet(ws), owner="tester")
+    act, row = SS.push(_rec(user="tester"), GspreadSheet(ws), owner="Tester")      # 不分大小寫
+    assert act in ("same", "update")
+
+
+def test_push_stops_when_someone_edited_the_row():
+    ws = FakeWorksheet([list(r) for r in SAMPLE_SHEET])
+    sh = GspreadSheet(ws)
+    rec = _rec()
+    SS.push(rec, sh, owner="tester")                         # 第一次：記下這一列的樣子
+    assert isinstance(rec.get("sync_base"), dict) and rec["sync_base"]["status"]
+    i = next(k for k, r in enumerate(ws.get_all_values()) if len(r) > 1 and r[1] == "901")
+    ws.grid[i][0] = "R_1500 (SC) 別人手動加的備註"           # 有人直接在試算表改了 Status
+    E.insert_step(rec, {"kind": "raman", "params": {}, "substeps": []}, rec["steps"][-1]["id"], "tester")
+    rec["steps"][-1]["edited"] = True
+    E.set_results(rec, r_ohm=1700, user="tester")
+    with pytest.raises(SS.SyncConflict) as ei:
+        SS.push(copy.deepcopy(rec), sh, owner="tester")
+    assert any(n == "Status" and "別人手動加的備註" in now for n, now, want in ei.value.diff), ei.value.diff
+    assert ws.grid[i][0] == "R_1500 (SC) 別人手動加的備註"      # 沒有被覆蓋
+    act, _ = SS.push(rec, sh, owner="tester", force=True)       # 使用者選「用軟體的覆蓋」
+    assert act == "update" and ws.grid[i][0].startswith("measured R_1700")
+    # 覆蓋後 base 更新：下一次不再衝突
+    assert SS.push(rec, sh, owner="tester")[0] == "same"
+
+
+def test_push_no_conflict_when_edit_matches_or_legacy():
+    ws = FakeWorksheet([list(r) for r in SAMPLE_SHEET])
+    sh = GspreadSheet(ws)
+    rec = _rec()
+    rec.pop("sync_base", None)                                # 舊紀錄沒有 base：照舊寫（寫完開始記）
+    i = next(k for k, r in enumerate(ws.get_all_values()) if len(r) > 1 and r[1] == "901")
+    ws.grid[i][0] = "手改"
+    assert SS.push(rec, sh, owner="tester")[0] in ("update", "same")
+    assert rec["sync_base"]
+    # 別人改的剛好和軟體要寫的一樣 → 不算衝突
+    want = SS.status_text(rec)
+    ws.grid[i][0] = want
+    assert SS.push(rec, sh, owner="tester")[0] == "same"
+
+
+def test_new_sample_append_sets_base():
+    ws = FakeWorksheet([list(r) for r in SAMPLE_SHEET])
+    rec = {"label": "960", "user": "tester", "type": "Tri-TaS2", "start": "2026-12-07", "status": {"state": "active"},
+           "results": {}, "steps": [], "notes": ""}
+    act, row = SS.push(rec, GspreadSheet(ws), owner="tester")
+    assert act == "append" and rec["sync_base"]["type"] == "Tri-TaS2"
+
+
+# ---------------------------------------------------------------------------- 日誌 ↔ 樣品紀錄
+def test_step_entry_and_markers():
+    rec = _rec()
+    contact = next(s for s in rec["steps"] if s["kind"] == "contact")
+    e = JL.step_entry(rec, contact, "tester", "我")
+    assert e["kind"] == "contact" and e["samples"] == ["901"] and e["params"]["step_id"] == contact["id"]
+    assert e["aligns"] == 1 and e["n"] == 1 and "contact" in e["raw"] and e["source"] == "MagicTool"
+    first = rec["steps"][0]["id"]
+    assert JL.markers_before(rec, first) == 0
+    assert JL.markers_before(rec, rec["steps"][-1]["id"]) >= 1
+    assert JL.find_step_entry([e], "tester", "901", contact["id"]) is e
+    assert JL.find_step_entry([e], "Alice", "901", contact["id"]) is None
+    t, smp, what, who = JL.line(e)
+    assert smp == "901" and what.startswith("Contact #1（對準 marker #1）") and who == "我"
+
+
+def test_status_result_entries():
+    rec = _rec()
+    E.set_results(rec, r_ohm=1700, sc_contact=True, tc_k=4.2, user="tester")
+    r = JL.result_entry(rec, "tester", "我")
+    assert r["kind"] == "result" and r["result"]["r_ohm"] == 1700
+    assert "R 1700 Ω" in JL.line(r)[2] and "Tc 4.2 K" in JL.line(r)[2]
+    E.set_state(rec, "hold", "等 Raith", "2026-12-20", user="tester")
+    s = JL.state_entry(rec, "tester")
+    assert s["kind"] == "status" and s["params"]["next_date"] == "2026-12-20"
+
+
+def test_import_entries_once_per_sample():
+    recs = [(lab, _rec(lab)) for lab in ("901", "902", "903")]
+    first = JL.import_entries(recs, [], user="tester")
+    assert len(first) == 3 and all(e["kind"] == "import" and e["source"] == "import" for e in first)
+    assert first[0]["time"] == "2025-03-30" and "transfer" in first[0]["raw"]
+    assert JL.import_entries(recs, first, user="tester") == []              # 不重複
+    assert len(J.by_day(first)) == 3
+
+
+def test_journal_writer_uses_journal_tab():
+    w = JL.writer({"sheet_script_url": "https://script.google.com/macros/s/x/exec", "sheet_token": "t"})
+    assert w.worksheet == J.SHEET_NAME
+
+
+# ---------------------------------------------------------------------------- 常用頁
+def test_favourite_pages_go_first():
+    pytest.importorskip("tkinter")
+    from magic.gui.app import AFM, FLAKE, SAMPLES, all_keys
+    fab, meas = all_keys()
+    assert fab[0] == SAMPLES and meas[0] == AFM
+    fab2, meas2 = all_keys([FLAKE, "PPMS", "不存在"])
+    assert fab2[0] == FLAKE and sorted(fab2) == sorted(fab)
+    if "PPMS" in meas:
+        assert meas2[0] == "PPMS" and sorted(meas2) == sorted(meas)
+
+
+# ---------------------------------------------------------------------------- 收更新：開著的 Magic Tool、完成提醒
+def test_heartbeat_and_wait_others(tmp_path, monkeypatch):
+    import os
+    import time
+    from magic import updater as U
+    monkeypatch.setenv("MAGIC_DATA", str(tmp_path))
+    assert U.others_running() == 0
+    d = tmp_path / U.HEARTBEAT_DIR
+    d.mkdir()
+    (d / "99999.txt").write_text("x", encoding="utf-8")                      # 別的 Magic Tool（剛寫心跳）
+    old = d / "88888.txt"
+    old.write_text("x", encoding="utf-8")
+    os.utime(old, (time.time() - 3 * 86400,) * 2)                            # 很久以前沒關乾淨的：不算、順便刪掉
+    assert U.others_running() == 1 and not old.exists()
+    U.heartbeat_write()
+    assert U.others_running() == 1                                           # 自己不算
+    U.heartbeat_clear()
+    logs, notes = [], []
+    t = [0.0]
+    left = U.wait_others_closed(log=logs.append, notify=lambda *a, **k: notes.append(a), sleep=lambda s: t.__setitem__(0, t[0] + s),
+                                clock=lambda: t[0], timeout=10, count=iter([1, 1, 0]).__next__)
+    assert left == 0 and notes and any("關掉" in x for x in logs) and "已經關掉" in logs[-1]
+    t[0] = 0.0
+    left = U.wait_others_closed(log=logs.append, notify=lambda *a, **k: None, sleep=lambda s: t.__setitem__(0, t[0] + s),
+                                clock=lambda: t[0], timeout=6, count=lambda: 2)
+    assert left == 2 and "照樣測試" in logs[-1]                               # 沒關也照樣測（不會卡住）
+
+
+def test_receive_summary_lines():
+    from magic import updater as U
+    out = ["雲端測試：全部通過", "...", "✗ 2 / 120 項沒有通過：介面流暢度、排版", "（完整的紀錄存在 x）"]
+    assert U.summarize_failure(out) == "本機測試沒過：介面流暢度、排版"
+    assert U.summarize_failure(["→ 沒有通過，所以不會發佈。詳細：https://x"]).startswith("沒有通過")
+    assert U.summarize_failure(["✗ 上次沒過的還是沒過：設定與工具。這次先停在這裡"]) == "本機測試沒過：設定與工具"
+    assert U.summarize_success(["✓ 全部 131 項通過"]) == "本機測試全部 131 項通過"
+    assert U.summarize_failure(["沒事"]) == ""
+
+
+def test_release_notes_v054():
+    import json
+    r0 = json.loads((Path(__file__).resolve().parents[1] / "release.json").read_text(encoding="utf-8"))
+    rel = next((v for v in [r0] + list(r0.get("history", [])) if v.get("version") == "0.54.0"), None)
+    assert rel is not None, "release.json 要有 0.54.0 的說明（目前版本或 history）"
+    txt = " ".join(rel["notes"])
+    assert "研究日誌" in txt and "marker" in txt and "工作表1" in txt and "常用頁" in txt
+    assert any(h.get("version") == "0.53.0" for h in r0["history"])

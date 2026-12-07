@@ -7,6 +7,13 @@
   狀態：measured R_1700 (SC) sc on TaS2 Tc_4.2K ／ 擱置 原因 (8/7) ／ -（放棄）
 沒有在軟體裡改過的步驟，照抄試算表原本的文字（不會因為重新產生而改掉原本的寫法）。
 
+v0.54：工作表1 實驗室的人都會手動改，所以寫回時多兩道保護：
+  ‧ 只寫自己的樣品（紀錄檔的 user 和這台電腦的使用者不一樣 → 不寫，NotMine）
+  ‧ 每次寫完記下那一列「軟體管的格子」長什麼樣子（sync_base）；下次寫之前比對，有人手動改過（而且和軟體要寫的不一樣）
+    → 停下來（SyncConflict，列出哪一格、試算表現在寫什麼、軟體要寫什麼），使用者決定要不要用軟體的覆蓋（force）
+  ‧ 寫的時候把剛剛讀到的格子一起交給 Apps Script 比對（expect）：讀完到寫入中間有人改 → 也會停下來
+  還沒有 sync_base 的舊紀錄：第一次寫照舊（寫完開始記）。
+
 寫入方式和 Etching 共用（magic/etching/gsync.py）：Apps Script（推薦，同事不需要金鑰）或服務帳號。
 Apps Script 要裝在「這一份」試算表裡（擴充功能 → Apps Script，貼上同一份程式），會有自己的網址和通行碼。
 """
@@ -230,8 +237,59 @@ def writer(cfg, service_account=None):
     raise SheetError("還沒有設定試算表的寫入方式：⚙ 樣品設定 → 自動更新試算表（Apps Script 網址 + 通行碼，或服務帳號金鑰）")
 
 
-def push(rec, sheet, values=None):
-    """把一個樣品寫進試算表。回傳 ("update" / "append" / "same", 第幾列)。"""
+class NotMine(RuntimeError):
+    """不是這台電腦使用者的樣品：不寫。"""
+
+
+class SyncConflict(RuntimeError):
+    """試算表那一列在上次寫入後被別人手動改過。diff = [(欄位名稱, 試算表現在, 軟體要寫)]。"""
+
+    def __init__(self, label, diff):
+        self.label, self.diff = label, diff
+        lines = "；".join(f"{n}：試算表「{a or '（空白）'}」→ 軟體「{b or '（空白）'}」" for n, a, b in diff[:4])
+        super().__init__(f"{label} 在試算表被別人改過（{lines}{'…' if len(diff) > 4 else ''}），沒有覆蓋")
+
+
+FIELD_NAMES = {"status": "Status", "type": "Type", "start": "Start Time", "process": "Process", "remark": "備註"}
+
+
+def snap(row, ci):
+    """一列裡「軟體管的格子」→ {status, type, start, process: [有字的格子], remark}（去掉前後空白）。"""
+    def g(j):
+        return str(row[j]).strip() if j is not None and j < len(row) else ""
+    proc = [g(j) for j in range(ci["process"], ci["process_end"]) if g(j)]
+    return {"status": g(ci["status"]), "type": g(ci["type"]), "start": g(ci["start"]), "process": proc,
+            "remark": g(ci["remark"]) if ci["remark"] is not None else ""}
+
+
+def _apply(row, cells):
+    out = list(row)
+    for j, v in cells:
+        while len(out) <= j:
+            out.append("")
+        out[j] = v[1:] if isinstance(v, str) and v.startswith("'") and v[1:2] in "=+@" else v
+    return out
+
+
+def conflicts(base, now, want):
+    """base = 上次寫完的樣子、now = 試算表現在、want = 軟體要寫成的樣子。回傳 [(欄位名稱, 現在, 要寫)]。"""
+    out = []
+    for k in ("status", "type", "start", "process", "remark"):
+        if k not in base:
+            continue
+        b, n, w = base.get(k), now.get(k), want.get(k)
+        if n != b and n != w:                        # 有人改過，而且和軟體要寫的不一樣
+            show = (lambda v: " | ".join(v)) if k == "process" else (lambda v: v)
+            out.append((FIELD_NAMES[k], show(n), show(w)))
+    return out
+
+
+def push(rec, sheet, values=None, owner="", force=False):
+    """把一個樣品寫進試算表。回傳 ("update" / "append" / "same", 第幾列)。
+    寫完後 rec["sync_base"] = 那一列現在的樣子（下次比對用）。owner：這台電腦的使用者（空白 = 不檢查）。
+    force = True：試算表被改過也用軟體的覆蓋（使用者看過差異、選了「用軟體的」）。"""
+    if owner and rec.get("user") and str(rec["user"]).strip().lower() != str(owner).strip().lower():
+        raise NotMine(f"{rec.get('label', '')} 是 {rec['user']} 的樣品，這台電腦不寫（只寫自己的樣品）")
     values = values if values is not None else sheet.values()
     if not values:
         from .sheet import SheetError
@@ -250,11 +308,24 @@ def push(rec, sheet, values=None):
     if row:
         ex = values[row - 1]
         cells = row_cells(rec, ci, ex)
+        now = snap(ex, ci)
+        want = snap(_apply(ex, cells), ci)
+        base = rec.get("sync_base")
+        if isinstance(base, dict) and not force:
+            diff = conflicts(base, now, want)
+            if diff:
+                raise SyncConflict(rec.get("label", ""), diff)
         if not cells:
+            rec["sync_base"] = now
             return "same", row
-        sheet.update(row, cells, [(ci["label"], str(ex[ci["label"]]).strip())])
+        # 剛剛讀到的格子一起比對：讀完到寫入中間有人改 → Apps Script / gspread 會停下來（被別人改過）
+        expect = [(ci["label"], str(ex[ci["label"]]).strip())]
+        expect += [(j, str(ex[j]).strip()) for j, _ in cells if j < len(ex) and str(ex[j]).strip()][:12]
+        sheet.update(row, cells, expect)
+        rec["sync_base"] = want
         return "update", row
     cells = row_cells(rec, ci)
     keys = [j for j in (ci["label"], ci["status"], ci["process"]) if j is not None]
     rows = sheet.append([cells], keys)
+    rec["sync_base"] = snap(_apply([""] * (max(j for j, _ in cells) + 1 if cells else 0), cells), ci)
     return "append", (rows[0] if rows else None)

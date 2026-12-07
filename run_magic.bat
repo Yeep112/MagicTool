@@ -6,6 +6,7 @@ REM  This file can be copied anywhere. Keep it ASCII-only.
 REM
 REM  run_magic.bat                 open the program
 REM  run_magic.bat some.dat        open the program with that file or folder
+REM  run_magic.bat journal         open the research journal (lab notebook) directly
 REM  run_magic.bat install         Start menu + desktop shortcuts
 REM  run_magic.bat selftest        run the self test (synthetic data only)
 REM  run_magic.bat diag            show diagnostics
@@ -32,6 +33,7 @@ if errorlevel 1 exit /b 1
 set "ARG=%~1"
 if not defined ARG goto gui
 if /i "%ARG%"=="gui" goto gui
+if /i "%ARG%"=="journal" goto journal
 if /i "%ARG%"=="selftest" goto selftest
 if /i "%ARG%"=="install" goto install
 if /i "%ARG%"=="uninstall" goto uninstall
@@ -44,6 +46,10 @@ goto guipath
 
 :gui
 start "" "%PYW%" -m magic app
+exit /b
+
+:journal
+start "" "%PYW%" -m magic journal
 exit /b
 
 :guipath

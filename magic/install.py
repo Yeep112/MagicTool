@@ -311,11 +311,19 @@ def install_mac(where=("應用程式", "桌面"), log=print):
     return ok
 
 
+JOURNAL_NAME = APP_NAME + " 研究日誌"          # v0.54：直接打開研究日誌的捷徑（只放開始功能表，桌面不多放一個）
+
+
 def shortcut_paths():
     appdata = os.environ.get("APPDATA", "")
     start = os.path.join(appdata, "Microsoft", "Windows", "Start Menu", "Programs", APP_NAME + ".lnk")
     desktop = os.path.join(_desktop_dir(), APP_NAME + ".lnk")
     return {"開始功能表": start, "桌面": desktop}
+
+
+def journal_shortcut_path():
+    appdata = os.environ.get("APPDATA", "")
+    return os.path.join(appdata, "Microsoft", "Windows", "Start Menu", "Programs", JOURNAL_NAME + ".lnk")
 
 
 def _desktop_dir():
@@ -401,6 +409,16 @@ def install(where=("開始功能表", "桌面"), log=print):
             ok.append(path)
         except Exception as e:
             log(f"  ✗ {label}：{e}")
+    if "開始功能表" in where:                              # 研究日誌：開始功能表搜尋「研究日誌」
+        jp = journal_shortcut_path()
+        try:
+            try:
+                _make_with_pywin32(jp, target, "-m magic journal")
+            except ImportError:
+                _make_with_powershell(jp, target, "-m magic journal")
+            log(f"  ✓ 研究日誌：{jp}")
+        except Exception as e:
+            log(f"  ✗ 研究日誌：{e}")
     if ok:
         log("")
         log(f"完成！之後可以從「開始」搜尋「{APP_NAME}」或雙擊桌面圖示開啟，")
@@ -411,7 +429,7 @@ def install(where=("開始功能表", "桌面"), log=print):
 
 def uninstall(log=print):
     removed = 0
-    paths = mac_paths() if sys.platform == "darwin" else shortcut_paths()
+    paths = mac_paths() if sys.platform == "darwin" else dict(shortcut_paths(), 研究日誌=journal_shortcut_path())
     for label, path in paths.items():
         if os.path.islink(path) or os.path.isfile(path):
             os.remove(path)

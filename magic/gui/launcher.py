@@ -207,7 +207,7 @@ class Splash:
             pass
 
 
-def main(open_path=None, check_updates=True):
+def main(open_path=None, check_updates=True, start=None):
     setup_environment()
     try:
         import tkinter as tk
@@ -254,7 +254,7 @@ def main(open_path=None, check_updates=True):
         trace.phase("載入分析功能", tp)
         tp = time.perf_counter()
         splash.step("建立視窗…", 0.85)
-        app = App(root, open_path, check_updates=check_updates)
+        app = App(root, open_path, check_updates=check_updates, start=start)
         trace.phase("建立主視窗（第一頁）", tp)
         splash.step("完成", 1.0)
         # 載入畫面至少停留一下，避免一閃而過

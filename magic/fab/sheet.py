@@ -208,8 +208,7 @@ def parse_status(text, start=""):
     if not raw:
         return out
     if raw in ("-", "—", "–"):
-        out.update(state="abandoned", reason="試算表標記「-」")
-        out["review"].append("試算表狀態是「-」，先當成「放棄」，請確認")
+        out.update(state="abandoned", reason="試算表標記「-」")      # v0.54：實驗室的寫法「-」就是放棄（不再列進待確認）
         return out
     r = re.search(r"\bR_\s*([\d.]+)", raw, re.I)
     if r:

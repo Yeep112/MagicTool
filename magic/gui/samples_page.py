@@ -301,6 +301,9 @@ class SamplePage:
             b = ttk.Button(th, text=txt, style=f"{KEY}.Small.TButton", command=cmd, **({} if len(txt) > 2 else {"width": 3}))
             th.add(b, side="right", compact=txt.split(" ")[0] if len(txt) > 2 else None)   # 很窄時只顯示圖示
             self.tl_btns.append(b)
+        # v0.54：研究日誌（跨所有樣品的時間軸）。放這裡不放左欄：左欄很擠時會把「待確認」擠掉
+        self.journal_btn = th.add(ttk.Button(th, text="≣ 日誌", style=f"{KEY}.Small.TButton", command=self.open_journal),
+                                  side="right", compact="≣")
         tf = tk.Frame(tlf, bg=T.CARD)
         tf.pack(fill="both", expand=True)
         self.tl = ttk.Treeview(tf, columns=("step", "date", "dirs", "info"), show="headings", selectmode="browse",
@@ -1526,15 +1529,17 @@ class SamplePage:
     def add_step(self, s, new, after=None):
         rec = copy.deepcopy(self.lib.preview(s))
         sid = E.insert_step(rec, new, after, self.user())
-        self.commit(s, rec, f"已新增 {K.step_name(E.find(rec, sid))}", select_step=sid)
+        if self.commit(s, rec, f"已新增 {K.step_name(E.find(rec, sid))}", select_step=sid):
+            self.journal_step(rec, sid)
         return sid
 
     def edit_step(self, s, sid, new):
         rec = copy.deepcopy(self.lib.preview(s))
         step = E.update_step(rec, sid, new, self.user())
         n = self._resolve_step_reviews(rec, sid)
-        self.commit(s, rec, f"已修改 {K.step_name(step)}" + (f"（{n} 項待確認一併標成已確認）" if n else ""),
-                    select_step=sid)
+        if self.commit(s, rec, f"已修改 {K.step_name(step)}" + (f"（{n} 項待確認一併標成已確認）" if n else ""),
+                       select_step=sid):
+            self.journal_step(rec, sid)
 
     @staticmethod
     def _resolve_step_reviews(rec, sid):
@@ -1558,6 +1563,7 @@ class SamplePage:
                                                parent=self.app.root):
             return
         E.delete_step(rec, sid, self.user())
+        self.journal_delete(rec, sid)
         self._resolve_step_reviews(rec, sid)
         self.commit(self.sample, rec, f"已刪除 {K.step_name(step)}")
 
@@ -1581,7 +1587,9 @@ class SamplePage:
     def change_state(self, s, state, reason="", next_date=None):
         rec = copy.deepcopy(self.lib.preview(s))
         E.set_state(rec, state, reason, next_date, user=self.user())
-        self.commit(s, rec, f"{s['label']}：{K.state_label(state)}")
+        if self.commit(s, rec, f"{s['label']}：{K.state_label(state)}"):
+            from ..fab import journal_link as JL
+            self.log_journal(JL.state_entry(rec, self.owner(rec), self.author()))
 
     def open_results(self, source_page=None):
         return SE.ResultDialog(self, self.sample, source_page)
@@ -1589,7 +1597,9 @@ class SamplePage:
     def save_results(self, s, vals, source=""):
         rec = copy.deepcopy(self.lib.preview(s))
         E.set_results(rec, source=source, user=self.user(), **vals)
-        self.commit(s, rec, f"{s['label']}：已更新結果")
+        if self.commit(s, rec, f"{s['label']}：已更新結果"):
+            from ..fab import journal_link as JL
+            self.log_journal(JL.result_entry(rec, self.owner(rec), self.author()))
 
     # ---------------------------------------------------------------- v0.17 工具
     def make_labels(self, which="selected", path=None, on_done=None):
@@ -1637,14 +1647,17 @@ class SamplePage:
         if self.lib is not None:
             self.lib.samples.append(s)
             self.lib.samples.sort(key=lambda x: R._sort_key(x["label"]))
-        self.commit(s, rec, f"已建立樣品 {label}" + (f"：{d}" if d else "（紀錄存在這台電腦）"))
+        if self.commit(s, rec, f"已建立樣品 {label}" + (f"：{d}" if d else "（紀錄存在這台電腦）")):
+            from ..fab import journal_link as JL
+            self.log_journal(JL.new_sample_entry(rec, self.owner(rec), self.author()))
         self.refresh_list(select=s["key"])
         return s
 
     def commit(self, s, rec, msg="", select_step=None):
         """存紀錄檔 → 更新畫面 → （有開自動更新）背景寫進試算表。"""
         if self.cfg.get("sheet_sync"):
-            rec["sync"] = {"state": "pending", "time": time.strftime("%Y-%m-%d %H:%M")}
+            self._sync_seq = getattr(self, "_sync_seq", 0) + 1      # v0.54：哪一次修改（舊的寫入結果不會把新的修改標成已寫）
+            rec["sync"] = {"state": "pending", "time": time.strftime("%Y-%m-%d %H:%M"), "seq": self._sync_seq}
         try:
             R.save(rec, s["path"])
         except OSError as e:
@@ -1665,6 +1678,108 @@ class SamplePage:
         if self.cfg.get("sheet_sync") and self.can_sync():
             self.sync_many([s])
         return True
+
+    # ---- v0.54：研究日誌（每一步同時記一筆到 Sample Tracking 的「日誌」分頁）
+    @property
+    def journal(self):
+        if getattr(self, "_journal", None) is None:
+            from ..yeep_core.journal import Journal
+            self._journal = Journal(os.path.join(str(S.data_dir()), "journal"))
+        return self._journal
+
+    def author(self):
+        """誰記的：所有軟體共用的 identity.json（沒有 → 樣品設定的使用者名稱）。"""
+        try:
+            n = S.user_name(self.app.settings)
+        except Exception:
+            n = ""
+        return n or self.cfg.get("user") or ""
+
+    def owner(self, rec):
+        return (rec or {}).get("user") or self.cfg.get("user") or ""
+
+    def journal_on(self):
+        return bool(self.cfg.get("journal", True))
+
+    def log_journal(self, entry):
+        """記一筆（先存在這台電腦，再背景送到試算表；沒網路下次再送）。"""
+        if not self.journal_on():
+            return None
+        try:
+            self.journal.add(entry)
+        except OSError as e:
+            self.app.status(f"日誌存不進這台電腦：{e}", "warn")
+            return None
+        self.sync_journal()
+        jw = getattr(self, "journal_win", None)
+        if jw is not None and jw.winfo_exists():
+            jw.fill()
+        return entry
+
+    def journal_step(self, rec, sid):
+        from ..fab import journal_link as JL
+        from ..yeep_core import journal as J
+        step = E.find(rec, sid)
+        if step is None:
+            return None
+        e = JL.step_entry(rec, step, self.owner(rec), self.author())
+        prev = JL.find_step_entry(self.journal.all(), self.owner(rec), rec.get("label", ""), sid)
+        if prev is not None:
+            fields = {k: e[k] for k in ("time", "kind", "n", "aligns", "raw", "params", "note", "files")}
+            if prev.get("time") and not step.get("date"):
+                fields["time"] = prev["time"]                 # 沒填日期：保留第一次記的時間
+            e = J.edit(prev, author=self.author(), **fields)
+        return self.log_journal(e)
+
+    def journal_delete(self, rec, sid):
+        from ..fab import journal_link as JL
+        from ..yeep_core import journal as J
+        prev = JL.find_step_entry(self.journal.all(), self.owner(rec), rec.get("label", ""), sid)
+        return self.log_journal(J.delete(prev, author=self.author())) if prev is not None else None
+
+    def journal_writer(self):
+        from ..fab import journal_link as JL
+        return JL.writer(self.cfg, str(S.service_account_path(self.app.settings)))
+
+    def sync_journal(self, done=None):
+        """背景送出日誌（沒有設定寫入方式 → 留在這台電腦）。done(訊息)。"""
+        if not self.can_sync():
+            if done:
+                done("還沒有設定試算表的寫入方式：日誌先存在這台電腦（⚙ 樣品設定 → 自動更新試算表）")
+            return False
+        jr = self.journal
+
+        def work():
+            try:
+                sent, total = jr.sync(self.journal_writer())
+                msg = f"日誌：送出 {sent} 筆（試算表共 {total} 筆）" if sent else f"日誌：已同步（共 {total} 筆）"
+                kind = "ok"
+            except Exception as e:
+                msg, kind = f"日誌：{len(jr.pending())} 筆還沒送出，下次再送", "warn"     # 狀態列要短（長了會換行、把頁面擠矮）
+                detail = str(e)
+                self.app.post(("call", lambda: self.app.log(f"研究日誌沒有送出：{detail}")))
+            self.app.post(("call", lambda: self._journal_synced(msg, kind, done)))
+        self.app.submit(work)
+        return True
+
+    def _journal_synced(self, msg, kind, done=None):
+        if kind != "ok" or done is not None:
+            self.app.status(msg, kind)
+        jw = getattr(self, "journal_win", None)
+        if jw is not None and jw.winfo_exists():
+            jw.fill(msg)
+        if done:
+            done(msg)
+
+    def open_journal(self):
+        from .journal_window import JournalWindow
+        jw = getattr(self, "journal_win", None)
+        if jw is not None and jw.winfo_exists():
+            jw.deiconify()
+            jw.lift()
+            return jw
+        self.journal_win = JournalWindow(self)
+        return self.journal_win
 
     # ---- RIE 時間建議用的蝕刻率
     def etch_rates(self, kind="rie"):
@@ -1692,61 +1807,96 @@ class SamplePage:
 
     def pending_sync(self):
         return [x for x in (self.lib.samples if self.lib else [])
-                if (x.get("rec") or {}).get("sync", {}).get("state") in ("pending", "error")]
+                if (x.get("rec") or {}).get("sync", {}).get("state") in ("pending", "error", "conflict")]
+
+    def conflict_sync(self):
+        """v0.54：試算表那一列被別人手動改過、還沒決定要不要覆蓋的樣品。"""
+        return [x for x in (self.lib.samples if self.lib else [])
+                if (x.get("rec") or {}).get("sync", {}).get("state") == "conflict"]
 
     def _update_sync_btn(self):
         n = len(self.pending_sync())
         self.sync_btn.configure(text=f"☁ 試算表（{n}）" if n else "☁ 試算表")
 
-    def sync_many(self, samples, done=None):
-        """背景把幾個樣品寫進試算表（一次讀整張表，再一個一個寫）。"""
+    def sync_many(self, samples, done=None, force=False):
+        """背景把幾個樣品寫進試算表（一次讀整張表，再一個一個寫）。
+        v0.54：只寫自己的樣品；試算表被別人改過 → 先不覆蓋（狀態「衝突」），force = True 才用軟體的覆蓋。"""
         jobs = [(x, copy.deepcopy(x["rec"])) for x in samples if x.get("rec") is not None]
         if not jobs:
             return
 
         def work():
             with self._sync_lock:                              # 一次只寫一批（不然同時新增可能重複加一列）
-                results, err = self._push_jobs(jobs)
+                results, err = self._push_jobs(jobs, force)
             self.app.post(("call", lambda: self._synced(results, err, done)))
         self.app.submit(work)
 
-    def _push_jobs(self, jobs):
+    def _push_jobs(self, jobs, force=False):
+        """在背景執行緒、_sync_lock 裡面跑。每個樣品最新的 sync_base 記在 self._sync_bases（寫完馬上更新），
+        連續改好幾次時，後面那一次才會和前面剛寫進去的比對（不會拿到舊的、誤以為被別人改過）。"""
         from ..fab import sheet_sync as SS
         results, err = [], None
+        owner = (self.cfg.get("user") or "").strip()
+        bases = self.__dict__.setdefault("_sync_bases", {})
         try:
             sh = self.sheet_writer()
             values = sh.values()
             for s, rec in jobs:
+                if s["key"] in bases:
+                    rec["sync_base"] = bases[s["key"]]
                 try:
-                    act, row = SS.push(rec, sh, values)
-                    results.append((s, "ok", f"{act} {row}"))
+                    act, row = SS.push(rec, sh, values, owner=owner, force=force)
+                    bases[s["key"]] = rec.get("sync_base")
+                    results.append((s, "ok", f"{act} {row}", rec.get("sync_base"), (rec.get("sync") or {}).get("seq")))
                     if act == "append" or getattr(sh, "_values_dirty", False):   # 加了列 / 插了欄 → 重新讀
                         values = sh.values()
                         sh._values_dirty = False
+                except SS.NotMine as e:
+                    results.append((s, "skip", str(e), None, (rec.get("sync") or {}).get("seq")))
+                except SS.SyncConflict as e:
+                    results.append((s, "conflict", str(e), [list(d) for d in e.diff], (rec.get("sync") or {}).get("seq")))
                 except Exception as e:
-                    results.append((s, "error", str(e)))
+                    results.append((s, "error", str(e), None, (rec.get("sync") or {}).get("seq")))
         except Exception as e:
             err = str(e)
-            results = [(s, "error", err) for s, _ in jobs]
+            results = [(s, "error", err, None, (rec.get("sync") or {}).get("seq")) for s, rec in jobs]
         return results, err
 
     def _synced(self, results, err, done=None):
         ok = 0
-        for s, state, info in results:
+        for s, state, info, extra, seq in results:
             rec = s.get("rec")
             if rec is None:
                 continue
+            base = extra if state == "ok" else None
+            diff = extra if state == "conflict" else None
+            if base is not None:
+                rec["sync_base"] = base
+            cur = (rec.get("sync") or {}).get("seq")
+            if cur is not None and seq is not None and cur != seq and (rec.get("sync") or {}).get("state") == "pending":
+                ok += state in ("ok", "skip")                   # 這期間又改過：新的那一次還在排隊，狀態留給它
+                continue
             rec["sync"] = {"state": state, "time": time.strftime("%Y-%m-%d %H:%M"), "info": info}
+            if diff:
+                rec["sync"]["diff"] = diff
             try:
                 R.save(rec, s["path"])
             except OSError:
                 pass
-            ok += state == "ok"
-        bad = len(results) - ok
-        msg = f"試算表：已更新 {ok} 個樣品" + (f"，{bad} 個失敗：{err or results[-1][2]}" if bad else "")
+            ok += state in ("ok", "skip")
+        bad = [r for r in results if r[1] not in ("ok", "skip")]
+        conf = [r for r in bad if r[1] == "conflict"]
+        skip = [r for r in results if r[1] == "skip"]
+        msg = f"試算表：已更新 {ok - len(skip)} 個樣品"
+        if skip:
+            msg += f"，{len(skip)} 個不是你的樣品沒寫"
+        if conf:
+            msg += f"，{len(conf)} 個在試算表被別人改過、沒有覆蓋（☁ 試算表 → 看差異）"
+        if len(bad) > len(conf):
+            msg += f"，{len(bad) - len(conf)} 個失敗：{err or [r for r in bad if r[1] != 'conflict'][-1][2]}"
         self.app.status(msg, "ok" if not bad else "warn")
         if bad:
-            self.app.log("樣品試算表更新失敗：\n" + "\n".join(f"{s['label']}：{i}" for s, st, i in results if st != "ok"))
+            self.app.log("樣品試算表沒有寫入：\n" + "\n".join(f"{r[0]['label']}：{r[2]}" for r in bad))
         self._update_sync_btn()
         if self.sample:
             self._show_sample(self.sample, keep_step=True)

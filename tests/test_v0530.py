@@ -79,11 +79,12 @@ def test_ruler_export_each_kind():
 
 
 def test_release_notes():
-    rel = json.loads((ROOT / "release.json").read_text(encoding="utf-8"))
-    assert rel["version"] == "0.53.0"
+    r0 = json.loads((ROOT / "release.json").read_text(encoding="utf-8"))
+    rel = next((v for v in [r0] + list(r0.get("history", [])) if v.get("version") == "0.53.0"), None)
+    assert rel is not None, "release.json 要有 0.53.0 的說明（目前版本或 history）"
     txt = " ".join(rel["notes"])
     assert "範本形狀" in txt and "移動距離" in txt and "KLayout" in txt and "座標" in txt and "組合方式" in txt
-    assert any(h.get("version") == "0.52.0" for h in rel["history"])
+    assert any(h.get("version") == "0.52.0" for h in r0["history"])
 
 
 def test_new_ui_has_tips():

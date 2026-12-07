@@ -1,6 +1,7 @@
 """命令列入口。通常從 run_magic.bat 呼叫，也可以直接打：
 
   python -m magic app [檔案或資料夾]   開啟軟體（載入畫面 → 主視窗）
+  python -m magic journal              研究日誌（直接打開樣品頁的日誌；其他頁切過去才建立）
   python -m magic install / uninstall  建立 / 移除 開始功能表與桌面捷徑
   python -m magic selftest [--no-gui]  自我測試（合成資料，不會碰到真實資料）
   python -m magic selftest --release   發佈前檢查：一定要實際開視窗、量切換 / 計算 / 動畫的流暢度
@@ -27,6 +28,9 @@ if __name__ == "__main__" and len(sys.argv) > 1 and sys.argv[1] == "mcp":
 if __name__ == "__main__" and len(sys.argv) > 1 and sys.argv[1] in ("app", "gui"):
     from .gui.launcher import main as _launch
     sys.exit(_launch(sys.argv[2].strip('"') if len(sys.argv) > 2 else None))
+if __name__ == "__main__" and len(sys.argv) > 1 and sys.argv[1] == "journal":
+    from .gui.launcher import main as _launch
+    sys.exit(_launch(None, start="journal"))
 
 
 def main(argv=None):
@@ -36,6 +40,9 @@ def main(argv=None):
     if cmd in ("app", "gui"):
         from .gui.launcher import main as launch
         return launch(rest[0] if rest else None)
+    if cmd == "journal":
+        from .gui.launcher import main as launch
+        return launch(None, start="journal")
     if cmd == "mcp":
         from .ai.mcp import main as mcp
         return mcp()

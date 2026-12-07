@@ -771,6 +771,111 @@ def read_receive_result():
         return None
 
 
+# ---------------------------------------------------------------------------
+# v0.54：開著的 Magic Tool（每 20 秒寫一次心跳）。收更新量流暢度前，有別的 Magic Tool 開著會比較慢，所以先請你關掉
+# ---------------------------------------------------------------------------
+HEARTBEAT_DIR = "running"
+HEARTBEAT_FRESH = 60            # 心跳多久以內算「還開著」
+
+
+def _hb_dir():
+    from .core.settings import data_dir
+    return os.path.join(str(data_dir()), HEARTBEAT_DIR)
+
+
+def heartbeat_write():
+    d = _hb_dir()
+    os.makedirs(d, exist_ok=True)
+    with open(os.path.join(d, f"{os.getpid()}.txt"), "w", encoding="utf-8") as f:
+        f.write(time.strftime("%Y-%m-%d %H:%M:%S"))
+
+
+def heartbeat_clear():
+    try:
+        os.remove(os.path.join(_hb_dir(), f"{os.getpid()}.txt"))
+    except OSError:
+        pass
+
+
+def others_running(now=None):
+    """還開著的 Magic Tool 有幾個（心跳 60 秒內；舊的心跳檔順便刪掉）。"""
+    d = _hb_dir()
+    now = time.time() if now is None else now
+    n = 0
+    try:
+        names = os.listdir(d)
+    except OSError:
+        return 0
+    for name in names:
+        if not name.endswith(".txt") or name == f"{os.getpid()}.txt":
+            continue
+        path = os.path.join(d, name)
+        try:
+            age = now - os.path.getmtime(path)
+        except OSError:
+            continue
+        if age <= HEARTBEAT_FRESH:
+            n += 1
+        elif age > 24 * 3600:
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+    return n
+
+
+def wait_others_closed(log=print, notify=None, sleep=None, clock=None, timeout=45, count=None):
+    """有別的 Magic Tool 開著：響一聲、請你關掉，最多等 timeout 秒（關掉了馬上繼續；沒關也照樣測，只是報告會寫）。
+    回傳最後還開著幾個。count：測試用（取代 others_running）。"""
+    count = count or others_running
+    sleep = sleep or time.sleep
+    clock = clock or time.time
+    n = count()
+    if not n:
+        return 0
+    log(f"\n偵測到還有 {n} 個 Magic Tool 開著：量流暢度時它也會用到 CPU，結果會偏慢。")
+    log(f"→ 請先把它關掉（存好正在做的東西），關掉後會自動繼續；{timeout} 秒內沒關就照樣測。")
+    try:
+        (notify or _notify)("請先關掉 Magic Tool", f"收更新要量流暢度，開著的 Magic Tool 會讓結果偏慢（{timeout} 秒後照樣繼續）",
+                            ok=True, popup=True)
+    except Exception:
+        pass
+    t0 = clock()
+    while n and clock() - t0 < timeout:
+        sleep(3)
+        n = count()
+    log("✓ 已經關掉了，開始測試" if not n else f"（還有 {n} 個 Magic Tool 開著，照樣測試；流暢度可能偏慢）")
+    return n
+
+
+def summarize_failure(lines):
+    """從收更新的輸出找出「哪一項沒過」，給完成時的提醒用（找不到 → ""）。"""
+    import re as _re
+    for ln in reversed(lines):
+        m = _re.search(r"✗\s*\d+\s*/\s*\d+\s*項沒有通過：(.+)", ln)
+        if m:
+            return "本機測試沒過：" + m.group(1).strip()
+        m = _re.search(r"上次沒過的還是沒過：([^。]+)", ln)
+        if m:
+            return "本機測試沒過：" + m.group(1).strip()
+    for ln in reversed(lines):
+        s_ = ln.strip()
+        if s_.startswith("→") and ("沒有通過" in s_ or "不發佈" in s_ or "不會發佈" in s_ or "不能" in s_):
+            return s_.lstrip("→ ").strip()
+        if s_.startswith("✗"):
+            return s_.lstrip("✗ ").strip()
+    return ""
+
+
+def summarize_success(lines):
+    import re as _re
+    for ln in reversed(lines):
+        m = _re.search(r"✓\s*全部\s*(\d+)\s*項通過", ln)
+        if m:
+            return f"本機測試全部 {m.group(1)} 項通過"
+    return ""
+
+
 RECEIVE_WAIT = 15 * 60          # 收更新時雲端測試還在跑：最多等 15 分鐘（平常 5 分鐘左右）
 NOTIFY_AFTER = 60               # 收更新跑超過這麼久（你可能去做別的事了）：結束時響一聲、跳提醒
 
@@ -803,9 +908,16 @@ def receive(log=print, ask=input, root=None, test=True, ci=ci_status, do_publish
         except (OSError, ValueError):
             pass
 
+    seen = []                                     # v0.54：記下輸出，完成時的提醒直接寫「通過 / 沒過哪一項」
+
     def log(*a, **k):
         screen(*a, **k)
         to_file(*a)
+        try:
+            seen.extend(" ".join(str(x) for x in a).splitlines())
+            del seen[:-400]
+        except Exception:
+            pass
 
     # 等雲端測試時的進度：命令列視窗裡同一行一直更新（不會洗版）；紀錄檔只記有變的
     tty = screen is print and getattr(_sys.stdout, "isatty", lambda: False)()
@@ -852,11 +964,15 @@ def receive(log=print, ask=input, root=None, test=True, ci=ci_status, do_publish
     # 跑了比較久（等雲端測試、在你電腦上開視窗測試）：叫你回來看結果
     if state.get("applied") or state.get("waited") or clock() - t0 > NOTIFY_AFTER:
         if ok and state.get("applied"):
-            title, text = "收更新完成 ✓", f"已發佈 v{disk_version(root)}，同事會收到更新。"
+            good = summarize_success(seen)
+            title, text = "收更新完成 ✓", f"已發佈 v{disk_version(root)}，同事會收到更新。" + (f"（{good}）" if good else "")
         elif ok:
             title, text = "收更新", "不需要收：目前沒有待發佈的更新，或已經發佈過了。"
         else:
-            title, text = "收更新沒有完成", "這次沒有發佈（同事那邊沒有影響）。看命令列視窗裡 ✗ 的訊息，貼給 Claude。"
+            why = summarize_failure(seen)
+            title = "收更新沒有完成"
+            text = ("這次沒有發佈（同事那邊沒有影響）。" + (f"\n{why[:160]}" if why else "看命令列視窗裡 ✗ 的訊息") +
+                    "\n把命令列視窗的訊息貼給 Claude。")
         try:
             (notify or _notify)(title, text, ok=ok, popup=True)
         except Exception:
@@ -1005,6 +1121,8 @@ def _receive(log=print, ask=input, root=None, test=True, ci=ci_status, do_publis
         log(f"  · {n}")
 
     old = run("rev-parse", "HEAD").stdout.strip()
+    if test:                                                      # v0.54：量流暢度前，請你先關掉開著的 Magic Tool
+        state["others_open"] = wait_others_closed(log=log, notify=notify, sleep=sleep, clock=clock)
     run("merge", "--ff-only", pend)
     state["applied"] = True
     log("\n已套用到你的資料夾。接下來在你的電腦上實際開視窗測試，通過才會發佈給同事：\n")

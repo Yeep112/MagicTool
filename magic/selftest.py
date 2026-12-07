@@ -1412,6 +1412,7 @@ def run_gui(rep, timeout=90):
         _gui_hidpi(app, root, pump)
         _gui_cjk_wrap(app, root, pump)
         _gui_stuck_diag(app, root, pump)
+        _gui_v0540(app, root, pump)
         _gui_fail_shot(app, root, pump)
         stats.update(results=results, switch_ms=switch_ms, switch_total=switch_total, bg_gaps=bg_gaps,
                      timings=list(app.timings), fixed_ok=fixed_ok)
@@ -12115,6 +12116,127 @@ def _gui_samples_visual(app, root, pump, pg, p):
     pg.set_view("detail")
     _upd(root)
     assert pg.sf.winfo_ismapped() and not pg.vis["frame"].winfo_ismapped()
+
+
+def _gui_v0540(app, root, pump):
+    """v0.54：研究日誌（匯入舊資料、記一筆 → 自動寫進「日誌」分頁、時間軸、雙擊跳到那一步）、contact 之前一定要有 marker、
+    常用頁（右鍵 ★）、Ctrl+Tab 回到上一頁。全部用假的試算表（不連網路）。"""
+    import tempfile
+    from .etching.gsync import GspreadSheet
+    from .fab import steps as K
+    from .gui import samples_edit as SE
+    from .testdata import FakeWorksheet
+    from .yeep_core import journal as J
+    sp = app.page("Samples")
+    app.segment.select("Samples")
+    _upd(root)
+    if sp.lib is None or not sp.lib.samples:
+        from .testdata import write_samples
+        ps = write_samples(tempfile.mkdtemp(prefix="magic_v054_"))
+        sp.save_cfg(root=ps["root"], sheet="", user="tester")
+        assert pump(lambda: not sp.scanning and sp.lib is not None, 20)
+    ws = FakeWorksheet([], title=J.SHEET_NAME)
+    sp.journal_writer = lambda: GspreadSheet(ws)
+    sp.can_sync = lambda: True
+    s960 = None
+    try:
+        # ---- 日誌視窗：排版、匯入舊資料（每顆一筆，寫進「日誌」分頁）
+        jw = sp.open_journal()
+        _upd(root)
+        _audit_window(jw, "研究日誌", root)
+        n = jw.import_old(answer=True)
+        assert n >= 3, f"舊資料應該每顆樣品一筆：{n}"
+        assert pump(lambda: not sp.journal.pending(), 20), f"日誌沒有送出：{sp.journal.last_error}"
+        vals = ws.get_all_values()
+        assert vals[0][:len(J.COLUMNS)] == J.COLUMNS and len(vals) - 1 >= n, vals[:2]
+        assert jw.import_old(answer=True) == 0, "舊資料匯入第二次不能重複"
+        # ---- 新樣品（沒有任何步驟）：先記 contact 要擋下來；marker 之後才可以
+        s960 = sp.create_sample("960", "Tri-TaS2", "2026-12-07", None)
+        _upd(root)
+        rec = sp.record(s960)
+        ed = SE.StepEditor(sp, s960, rec, None, None)
+        names = [f"{K.icon(k)} {K.label(k)}" for k in ed.kinds]
+        ed.kind_var.set(names[ed.kinds.index("contact")])
+        ed._build_body()
+        ed.save()
+        assert ed.winfo_exists() and "marker" in ed.err.cget("text"), "還沒有 marker 就記 contact 要擋下來"
+        ed.kind_var.set(names[ed.kinds.index("marker")])
+        ed._build_body()
+        ed.save()
+        _upd(root)
+        assert not ed.winfo_exists() and [x["kind"] for x in sp.record(s960)["steps"]] == ["marker"]
+        rec = sp.record(s960)
+        ed = SE.StepEditor(sp, s960, rec, None, rec["steps"][-1]["id"])
+        ed.kind_var.set(names[ed.kinds.index("contact")])
+        ed._build_body()
+        ed.save()
+        _upd(root)
+        assert [x["kind"] for x in sp.record(s960)["steps"]] == ["marker", "contact"], "marker 之後的 contact 要存得進去"
+        mine = J.for_sample(sp.journal.all(), sp.owner(sp.record(s960)), "960")
+        kinds = [e["kind"] for e in mine]
+        assert "new_sample" in kinds and "marker" in kinds and "contact" in kinds, kinds
+        ce = next(e for e in mine if e["kind"] == "contact")
+        assert ce["aligns"] == 1 and ce["author"], ce
+        assert pump(lambda: not sp.journal.pending(), 20), sp.journal.last_error
+        assert any(r[J.FIELDS.index("id")] == ce["id"] for r in ws.get_all_values()), "contact 那一筆沒有寫進「日誌」分頁"
+        # ---- 改這一步 = 新增一筆取代舊的；刪掉 = 時間軸上不見
+        sp.tl.selection_set(sp.record(s960)["steps"][-1]["id"])
+        ed = sp.edit_selected_step()
+        ed.notes.insert("1.0", "v054 備註")
+        ed.save()
+        _upd(root)
+        mine = J.for_sample(sp.journal.all(), sp.owner(sp.record(s960)), "960")
+        ce2 = next(e for e in mine if e["kind"] == "contact")
+        assert ce2["supersedes"] == ce["id"] and ce2["note"].startswith("v054"), ce2
+        # ---- 時間軸：搜尋 960、雙擊跳到那一步
+        jw.find_var.set("960")
+        _upd(root)
+        iid = next(i for i, e in jw.items.items() if e["id"] == ce2["id"])
+        sp.sample = None
+        jw.tree.selection_set(iid)
+        got = jw.jump()
+        _upd(root)
+        assert got is not None and sp.sample["label"] == "960" and sp.tl.selection() == (ce2["params"]["step_id"],)
+        jw.find_var.set("")
+        sp.tl.selection_set(sp.record(s960)["steps"][-1]["id"])
+        sp.delete_selected_step(confirm=False)
+        _upd(root)
+        assert not any(e["kind"] == "contact" for e in J.for_sample(sp.journal.all(), sp.owner(sp.record(s960)), "960"))
+        jw.destroy()
+        # ---- 常用頁（右鍵 ★）：排到那一組最前面；再按一次取消
+        app.toggle_fav("Flake")
+        _upd(root)
+        keys = [b[0] for b in app.segment.buttons]
+        assert keys.index("Flake") < keys.index("Samples"), keys
+        assert "★" in app.segment.buttons[keys.index("Flake")][2].cget("text")
+        m = app.nav_menu("Flake")
+        assert "取消常用頁" in m.entrycget(0, "label")
+        m.destroy()
+        app.toggle_fav("Flake")
+        _upd(root)
+        assert [b[0] for b in app.segment.buttons].index("Samples") == 0
+        # ---- Ctrl+Tab：回到上一頁
+        other = next(k for k in app.keys() if k not in ("Samples", "Flake", "AFM"))
+        app.segment.select(other)
+        _upd(root)
+        app.segment.select("Samples")
+        _upd(root)
+        app.switch_back()
+        _upd(root)
+        assert app.state["instrument"] == other, app.state.get("recent_pages")
+        app.segment.select("Samples")
+        _upd(root)
+    finally:
+        for k in ("journal_writer", "can_sync"):
+            sp.__dict__.pop(k, None)
+        if s960 is not None and sp.lib is not None:
+            try:
+                sp.lib.samples.remove(s960)
+                os.remove(s960["path"])
+            except (ValueError, OSError):
+                pass
+            sp.sample = None
+            sp.refresh_list()
 
 
 def _gui_samples_edit(app, root, pump, pg, p):

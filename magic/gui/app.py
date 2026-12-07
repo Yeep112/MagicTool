@@ -69,10 +69,15 @@ def page_class(key):
     return None
 
 
-def all_keys():
-    """上面切換列的順序：製程（樣品、Flake 定位、紀錄類機台）→ 量測（AFM、其他機台）。"""
+def all_keys(favs=()):
+    """上面切換列的順序：製程（樣品、Flake 定位、紀錄類機台）→ 量測（AFM、其他機台）。
+    v0.54：favs = 常用頁（右鍵「★ 設為常用頁」），排在各組最前面。"""
     fab = [SAMPLES, FLAKE] + [k for k in INSTRUMENTS if INSTRUMENTS[k].source == "records"]
     meas = [AFM] + [k for k in INSTRUMENTS if INSTRUMENTS[k].source != "records"]
+    favs = [k for k in favs or () if k in fab or k in meas]
+    if favs:
+        fab = [k for k in favs if k in fab] + [k for k in fab if k not in favs]
+        meas = [k for k in favs if k in meas] + [k for k in meas if k not in favs]
     return fab, meas
 
 VIEW_DEFAULTS = dict(size_mode="填滿視窗", fig_w=1100, fig_h=650, grid=True, font="中",
@@ -185,7 +190,7 @@ def default_window(sw, sh):
 class App:
     UPDATE_INTERVAL_MS = 30 * 60 * 1000
 
-    def __init__(self, root, open_path=None, check_updates=True):
+    def __init__(self, root, open_path=None, check_updates=True, start=None):
         _install_safe_variable_del()
         _install_safe_destroy()
         from . import mpl_dpi                         # 螢幕縮放 125%、150%：圖跟畫布一樣大（不會右邊、下面被切掉）
@@ -193,6 +198,9 @@ class App:
         from . import cjk_wrap                        # 中英混排的換行：不會在空白處斷開、第一行只剩幾個字
         cjk_wrap.install_tk()
         self.root = root
+        # v0.54：start = "journal"（捷徑「Magic Tool 研究日誌」）：直接開樣品頁的日誌，其他頁等切過去才建立（開起來比較快）
+        self.start = start
+        self._light = start == "journal"
         self.prompts = check_updates                 # 一般使用（不是自我測試）：可以跳出「接上蝕刻紀錄表單」之類的提示
         self._sheet_prompted = False
         # 每個小視窗（精靈、編修、對話框）第一次出現時，裡面的長文字設成放不下就換行
@@ -243,7 +251,7 @@ class App:
         motion.install(root)
         self._tour = None
         self._dlg_tour = None
-        root.title(f"Magic Tool 實驗分析　v{__version__}" +
+        root.title(f"Magic Tool {'研究日誌' if self._light else '實驗分析'}　v{__version__}" +
                    ("　（試用 pending：還沒發佈，改的設定不會留下）" if os.environ.get("MAGIC_TRIAL") else ""))
         try:
             sw, sh = int(root.winfo_screenwidth()), int(root.winfo_screenheight())
@@ -263,9 +271,14 @@ class App:
         root.after(1200, self.ai.restore)
         keys = self.keys()
         key = self.state.get("instrument") if self.state.get("instrument") in keys else next(iter(INSTRUMENTS))
+        if self._light:
+            key = SAMPLES
         self.switch(key)
         root.after(40, self._poll)
-        root.after(400, self._prebuild)
+        if self._light:
+            root.after(300, lambda: self.dead or self.page(SAMPLES).open_journal())
+        else:
+            root.after(400, self._prebuild)
         root.protocol("WM_DELETE_WINDOW", self.close)
         root.bind("<F5>", lambda e: self.current and self.current.plot())
         mods = ("Control", "Command") if sys.platform == "darwin" else ("Control",)   # macOS 用 ⌘
@@ -283,6 +296,7 @@ class App:
         for i, k in enumerate(INSTRUMENTS, 1):
             for mod in mods:
                 root.bind(f"<{mod}-Key-{i}>", lambda e, k=k: self.segment.select(k))
+        root.bind("<Control-Tab>", self.switch_back)                 # v0.54：Ctrl+Tab = 回到上一頁（最近用過）
         for mod in mods:
             root.bind(f"<{mod}-Key-0>", lambda e: self.segment.select(SAMPLES))      # Ctrl+0 = 樣品
             root.bind(f"<{mod}-Key-{len(INSTRUMENTS) + 1}>", lambda e: self.segment.select(FLAKE))
@@ -297,6 +311,7 @@ class App:
             root.after(4500, self.check_pending)
             root.after(self.UPDATE_INTERVAL_MS, self._periodic_update)
         root.after(900, self._maybe_recover)
+        root.after(2000, self._heartbeat)                # v0.54：讓收更新知道還有 Magic Tool 開著（量流暢度前請你先關掉）
         if self.prompts:
             root.after(9000, self._maybe_old_pc)
         root.after(1500, self._maybe_whats_new)
@@ -612,12 +627,9 @@ class App:
         tt.pack(side="left")
         tk.Label(tt, text="Magic Tool", bg=T.HEADER, fg=T.HEADER_TEXT, font=T.font(15, "bold")).pack(anchor="w")
         tk.Label(tt, text=f"實驗分析　v{__version__}", bg=T.HEADER, fg=T.HEADER_MUTED, font=T.font(9)).pack(anchor="w")
-        names = {k: (k, i.title, i.sub) for k, i in INSTRUMENTS.items()}
-        names.update({k: (k, t, sub) for k, (t, sub, _) in SPECIAL.items()})
-        fab, meas = all_keys()
-        self.segment = NavBar(h, [("製程", [names[k] for k in fab]), ("量測", [names[k] for k in meas])], self.switch,
-                              bg=T.HEADER_2)
-        self.segment.pack(side="left", padx=10, pady=8)
+        self._logo = logo
+        self.segment = self._make_nav(h)
+        self.segment.pack(side="left", padx=10, pady=8, after=logo)
         self.set_btn = ttk.Button(h, text="⚙ 設定", style="Header.TButton", command=self.open_settings)
         self.set_btn.pack(side="right", padx=(6, 14))
         self.out_btn = ttk.Button(h, text="⇱ 輸出資料夾", style="Header.TButton",
@@ -671,6 +683,95 @@ class App:
         self.open_btn = ttk.Button(sb, text="開啟資料夾", style="Neutral.Small.TButton")
         self.busy_lab = tk.Label(sb, text="", bg=T.BG, fg=T.MUTED, font=T.font(9))
         self.busy_bar = ttk.Progressbar(sb, length=T.px(160), mode="determinate", maximum=1.0)
+
+    # ================================================================== v0.54：常用頁、最近用過
+    def favs(self):
+        return [k for k in self.state.get("fav_pages") or [] if isinstance(k, str)]
+
+    def _nav_groups(self):
+        names = {k: (k, i.title, i.sub) for k, i in INSTRUMENTS.items()}
+        names.update({k: (k, t, sub) for k, (t, sub, _) in SPECIAL.items()})
+        favs = set(self.favs())
+        fab, meas = all_keys(self.favs())
+
+        def item(k):
+            k_, t, sub = names[k]
+            return (k_, ("★ " + t) if k in favs else t, sub)
+        return [("製程", [item(k) for k in fab]), ("量測", [item(k) for k in meas])]
+
+    def _make_nav(self, h):
+        nav = NavBar(h, self._nav_groups(), self.switch, bg=T.HEADER_2, on_menu=self.nav_menu)
+        return nav
+
+    def nav_menu(self, key, event=None):
+        """切換列上按右鍵：★ 設為常用頁（排在那一組最前面）／最近用過的頁面。"""
+        m = tk.Menu(self.root, tearoff=0)
+        fav = key in self.favs()
+        title = SPECIAL[key][0] if key in SPECIAL else INSTRUMENTS[key].title
+        m.add_command(label=("☆ 取消常用頁" if fav else "★ 設為常用頁（排在最前面）") + f"：{title}",
+                      command=lambda: self.toggle_fav(key))
+        rec = [k for k in self.state.get("recent_pages") or [] if k in self.keys() and k != self.state.get("instrument")]
+        if rec:
+            m.add_separator()
+            m.add_command(label="最近用過（Ctrl+Tab 回到上一頁）", state="disabled")
+            for k in rec[:5]:
+                t = SPECIAL[k][0] if k in SPECIAL else INSTRUMENTS[k].title
+                m.add_command(label=f"   {t}", command=lambda k=k: self.segment.select(k))
+        if event is not None:
+            try:
+                m.tk_popup(event.x_root, event.y_root)
+            finally:
+                m.grab_release()
+        return m
+
+    def toggle_fav(self, key):
+        favs = self.favs()
+        favs = [k for k in favs if k != key] if key in favs else favs + [key]
+        self.state["fav_pages"] = favs
+        self.save_state_soon()
+        self._rebuild_nav()
+        return favs
+
+    def _rebuild_nav(self):
+        cur = self.state.get("instrument")
+        old = self.segment
+        new = self._make_nav(self.header)
+        new.pack(side="left", padx=10, pady=8, after=self._logo)
+        old.destroy()
+        self.segment = new
+        if self._head_compact:
+            new.compact(True)
+        if cur in self.keys():
+            new.select(cur, notify=False)
+        self.root.after_idle(self._fit_header)
+
+    def _note_recent(self, key):
+        rec = [key] + [k for k in self.state.get("recent_pages") or [] if k != key]
+        self.state["recent_pages"] = rec[:8]
+
+    def switch_back(self, event=None):
+        """Ctrl+Tab：回到上一頁。在小視窗裡的分頁（Notebook）上按的不算。"""
+        w = getattr(event, "widget", None)
+        try:
+            if w is not None and (w.winfo_class() == "TNotebook" or w.winfo_toplevel() is not self.root):
+                return None
+        except (tk.TclError, AttributeError):
+            pass
+        rec = [k for k in self.state.get("recent_pages") or [] if k in self.keys()]
+        if len(rec) < 2:
+            return None
+        self.segment.select(rec[1])
+        return "break"
+
+    def _heartbeat(self):
+        if self.dead:
+            return
+        try:
+            from .. import updater as _U
+            _U.heartbeat_write()
+        except Exception:
+            pass
+        self.root.after(20000, self._heartbeat)
 
     def _restore_sash(self):
         for i, pos in enumerate(self.state.get("sash", [])[:2]):
@@ -756,7 +857,11 @@ class App:
             new._restyle_pending = False
             new.root_after = self.root.after_idle(new.restyle)
         self.state["instrument"] = key
+        self._note_recent(key)
         self.save_state_soon()
+        if self._light and key != SAMPLES:                       # 研究日誌模式切到別頁：開始在空檔建立其他頁
+            self._light = False
+            self.root.after(400, self._prebuild)
         self.last_switch_ms = (time.perf_counter() - t0) * 1000
         self.root.after_idle(self._refresh_guide)
         if key == "Etching" and self.prompts and not self._sheet_prompted:
@@ -1436,6 +1541,11 @@ class App:
             ai.close()                                   # AI 連線：關掉、刪掉連線資訊
         self.save_state()
         self.dead = True
+        try:
+            from .. import updater as _U
+            _U.heartbeat_clear()                         # v0.54：收更新知道這個視窗關掉了
+        except Exception:
+            pass
         sw = getattr(self, "stallwatch", None)
         if sw is not None:
             sw.stop()
