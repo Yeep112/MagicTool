@@ -9,6 +9,16 @@
 
 ## v0.54.0（推到 pending，等使用者收更新）
 
+### 共用程式碼紀錄（2026-12-07，另一個對話接著做，一起放在 v0.54.0）
+- 新增 `docs/shared-code.md`（LowTempAnalysis 的 repo 裡有一份一模一樣的）：記哪些程式碼 / 檔案格式兩邊共用、正本在哪、
+  另一邊有沒有在用、最近一次改、指紋。第一筆：`numbering.py`（正本 = 這裡的 `magic/yeep_core/numbering.py`，
+  LowTempAnalysis 還沒用，之後「樣品資料夾」從 .db 路徑找樣品編號時整個複製成 `lta/core/numbering.py`）。
+- 規則：改共用的模組或格式 → 兩個 repo 的 `docs/shared-code.md` 一起更新，**兩個 repo 的 `docs/worklog.md` 都記一筆**。
+  寫進 CLAUDE.md / AGENTS.md 的固定規則、`docs/core-modules.md` 的 numbering 那一列。
+- `tests/test_shared_code.py`：比對 numbering.py 的指紋（換行統一成 \n 的 SHA-256 前 12 碼）和紀錄一樣；
+  改了 numbering.py 卻沒更新紀錄就失敗。
+- LowTempAnalysis 那邊同時記在它的 v2.47.0 worklog。
+
 接在 pending 的 4f3a66c（另一個對話的「v0.53.0：收更新的自我測試在背景跑、電腦忙時等一下再量流暢度」）後面。
 那一版還沒收更新，所以 v0.54.0 推 pending 時兩個會一起發佈。
 

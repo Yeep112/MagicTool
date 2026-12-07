@@ -20,6 +20,8 @@
 - 要付費的東西先問使用者，以免費的做法為主。
 - 共用核心模組放在 `magic/yeep_core/`：只能 import 標準函式庫、第三方套件或 yeep_core 自己（pytest 會檢查），
   說明在 `docs/core-modules.md`。
+- **和 LowTempAnalysis 共用的程式碼 / 檔案格式**（例如 `magic/yeep_core/numbering.py`）記在 `docs/shared-code.md`：
+  改了要更新那份表格，並在**兩個 repo** 的 `docs/worklog.md` 都記一筆，才不會兩邊各改各的（pytest 會比對指紋）。
 
 ## 審查意見
 
