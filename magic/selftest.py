@@ -8164,7 +8164,9 @@ def _gui_v0500(app, root, pump, pg):
         _upd(root)
         bb = t.bbox("12/12")
         assert bb, "圖層列表要看得到 12/12"
-        LP.context_menu(pg, _MouseEv(bb[0] + 5, bb[1] + bb[3] // 2))
+        ev_ = _MouseEv(bb[0] + 5, bb[1] + bb[3] // 2)
+        ev_.x_root, ev_.y_root = t.winfo_rootx() + ev_.x, t.winfo_rooty() + ev_.y
+        LP.context_menu(pg, ev_)
     finally:
         tk.Menu.tk_popup = real
     assert menus, "圖層按右鍵要有選單"
