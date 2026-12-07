@@ -895,7 +895,7 @@ def _z_levels(pg, items):
     z, out = 0.0, {}
     for ly in lys:
         out[ly] = z
-        z += max(it[2] for it in items if it[0] == ly)
+        z += max((it[2] for it in items if it[0] == ly and math.isfinite(it[2])), default=0.0)   # NaN 厚度不算
     return out, z
 
 
@@ -991,6 +991,8 @@ def show_3d(pg, limit=300):
     for ly, q, t, src in items:
         e = pg.layers.find(*ly) or {}
         z0, h = zs.get(ly, 0.0) * k, t * k
+        if not (np.all(np.isfinite(np.asarray(q, float))) and math.isfinite(z0) and math.isfinite(h)):
+            continue                                       # v0.51：厚度 / 座標壞掉（NaN）的不畫，不要整個 3D 打不開
         top = [(x, y, z0 + h) for x, y in q]
         bot = [(x, y, z0) for x, y in q]
         faces = [top, bot] + [[bot[i], bot[(i + 1) % len(q)], top[(i + 1) % len(q)], top[i]] for i in range(len(q))]
@@ -998,7 +1000,7 @@ def show_3d(pg, limit=300):
                                              linewidths=0.2, alpha=0.8))
     ax.set_xlim(x0, x1)
     ax.set_ylim(y0, y1)
-    ax.set_zlim(0, max(ztop * k, 1e-3) * 1.2)
+    ax.set_zlim(0, max(ztop * k if math.isfinite(ztop * k) else 0.0, 1e-3) * 1.2)
     ax.set_xlabel("x (µm)")
     ax.set_ylabel("y (µm)")
     n_afm = sum(1 for it in items if it[3] == "AFM")
