@@ -72,6 +72,14 @@ jobs:
           cache: pip                          # 記住下載過的套件（numpy、scipy…），不用每次重新下載
           cache-dependency-path: pyproject.toml
 
+      - name: 版本號檢查（main 已經發佈的號碼不能再推 pending）
+        # 只在 Claude 的分支、pending 檢查（check 分支是你自己發佈用的；每週測試跑的是 main，不用檢查）
+        if: matrix.label == 'Linux' && github.event_name == 'push' && (github.ref == 'refs/heads/pending' || startsWith(github.ref, 'refs/heads/claude/'))
+        shell: bash
+        run: |
+          git fetch --depth=1 origin main:refs/remotes/origin/main
+          python tools/check_version.py
+
       - name: 安裝套件
         run: python -m pip install --upgrade pip numpy scipy pandas matplotlib openpyxl pytest
 

@@ -246,6 +246,8 @@ TIPS = {
         "↻ 同步": "把還沒送出的日誌送到試算表，並讀回別人記的",
         "⇩ 匯入舊資料…": "每顆樣品記一筆舊紀錄（以前每一步沒有日期，只用開始日期）；只寫「日誌」分頁，不動工作表1；匯入過的不重複",
         "下一步：新增步驟": "選好樣品，打開「新增步驟」",
+        "✎ 寫筆記…": "自由筆記：想法、組會、文獻（可以不屬於任何樣品，也可以掛好幾顆）；沒網路也能記，連上再送",
+        "刪除這筆筆記": "刪掉這筆筆記（日誌只新增：會記一筆「刪除」，時間軸上就不見了）",
         "re:^⚠ 被別人改過的": "試算表那一列被別人手動改過的樣品：列出差異（試算表現在寫什麼、軟體要寫什麼），決定要不要用軟體的覆蓋",
         "選資料夾": "選放所有樣品資料夾的那一層（例如 D:\\Samples）",
         "⚙ 樣品設定": "樣品資料夾、試算表網址、自動更新試算表",
@@ -826,7 +828,7 @@ PARENT = {"PPMS": "_meas", "SQUID": "_meas", "Raman": "_meas", "Etching": "_meas
           "EtchWizard": "Etching", "AfmImportDialog": "Etching", "PeakLabelDialog": "Raman", "RamanEditor": "Raman",
           "ExportDialog": "Samples", "SampleSettings": "Samples", "ImportDialog": "Samples", "ReviewDialog": "Samples",
           "StepEditor": "Samples", "StateDialog": "Samples", "ResultDialog": "Samples", "NewSampleDialog": "Samples",
-          "SyncDialog": "Samples", "JournalWindow": "Samples", "PickSample": "Samples", "StageDialog": "Flake", "LayerDialog": "Flake", "RoutePreview": "Flake",
+          "SyncDialog": "Samples", "JournalWindow": "Samples", "PickSample": "Samples", "NoteDialog": "Samples", "StageDialog": "Flake", "LayerDialog": "Flake", "RoutePreview": "Flake",
           "TemplateDialog": "Flake", "AskText": "Flake", "WriteSampleDialog": "AFM", "SendEtchDialog": "AFM",
           "BatchDialog": "_meas", "TextDialog": "Flake", "CellDialog": "Flake", "SizeDialog": "Flake",
           "RoundDialog": "Flake", "ScaleDialog": "Flake", "BooleanDialog": "Flake", "ShortcutDialog": "Flake",
@@ -1203,6 +1205,8 @@ NEW = {
         ("Samples", "≣ 日誌", "研究日誌：每一步、狀態、結果都自動記一筆（時間、誰記的），存在 Sample Tracking 的「日誌」分頁；"
                               "依日期排的時間軸、搜尋、雙擊跳到那一步；開始功能表也有「Magic Tool 研究日誌」直接打開"),
         ("Samples", "＋ 新增步驟", "contact / top gate 之前一定要有 marker：還沒有 marker 會擋下來並說明"),
+        ("Samples", "✎ 寫筆記…", "研究日誌可以寫自由筆記了：想法、組會、文獻（標題、內容、DOI / 網址，可以掛好幾顆樣品）；"
+                                "沒網路也能記，連上再送；雙擊筆記可以修改 / 刪除"),
         ("Samples", "☁ 試算表", "寫回工作表1 只寫自己的樣品；那一列被別人手動改過就先不覆蓋，列在「⚠ 被別人改過的」讓你決定"),
     ],
     "0.53.0": [

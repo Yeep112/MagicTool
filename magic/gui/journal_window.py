@@ -5,6 +5,8 @@
   ＋ 記一筆        選樣品 → 打開「新增步驟」（存了就自動記一筆；contact 之前一定要有 marker）
   ↻ 同步           送出還沒送的、讀回別人記的
   ⇩ 匯入舊資料…    每顆樣品記一筆舊紀錄（每一步沒有日期，只用開始日期；只寫「日誌」分頁，不動工作表1）
+  ✎ 寫筆記…        自由筆記：想法、組會、文獻（可以不屬於任何樣品，也可以掛好幾顆）；雙擊一筆筆記 = 修改 / 刪除
+沒網路也能記：先存在這台電腦（journal_outbox.json），連上時再送。寫到一半每 8 秒自動暫存（drafts.py）。
 """
 from __future__ import annotations
 
@@ -14,11 +16,12 @@ from tkinter import messagebox, ttk
 from ..fab import journal_link as JL
 from ..yeep_core import journal as J
 from . import theme as T
+from .drafts import DraftMixin, key_for
 from .widgets import fit_label, fit_window
 
 KEY = "Samples"
 VIEWS = [("我的樣品", "mine"), ("全部使用者", "all")]
-KINDS = [("全部種類", None), ("製程步驟", "step"), ("狀態 / 結果", "status"), ("舊資料", "import")]
+KINDS = [("全部種類", None), ("製程步驟", "step"), ("狀態 / 結果", "status"), ("自由筆記", "free"), ("舊資料", "import")]
 
 
 class JournalWindow(tk.Toplevel):
@@ -48,7 +51,8 @@ class JournalWindow(tk.Toplevel):
         tk.Label(top, text="⌕", bg=T.BG, fg=T.MUTED, font=T.font(11)).pack(side="right", padx=(0, 2))
         self.find_var.trace_add("write", lambda *a: self.fill())
         fit_label(tk.Label(self, text="每一步、狀態、結果都會自動記一筆（時間、誰記的），存在 Sample Tracking 的「日誌」分頁；"
-                                      "沒網路時先存在這台電腦，下次再送。雙擊一筆：到樣品頁的那一步。",
+                                      "沒網路時先存在這台電腦，下次再送。雙擊一筆：到樣品頁的那一步；雙擊筆記：修改。"
+                                      "「✎ 寫筆記…」：想法、組會、文獻。",
                            bg=T.BG, fg=T.MUTED, font=T.font(9), anchor="w", justify="left")).pack(fill="x", pady=(4, 6))
         # ---- 下：狀態、按鈕（先排：視窗矮時不會被擠掉）
         bf = tk.Frame(self, bg=T.BG)
@@ -60,8 +64,11 @@ class JournalWindow(tk.Toplevel):
         self.b_import.pack(side="right", padx=(0, 6))
         self.b_new = ttk.Button(bf, text="＋ 記一筆", style=f"{KEY}.Accent.TButton", command=self.new_entry)
         self.b_new.pack(side="right", padx=(0, 6))
-        self.info = fit_label(tk.Label(bf, text="", bg=T.BG, fg=T.MUTED, font=T.font(9), anchor="w", justify="left"))
-        self.info.pack(side="left", fill="x", expand=True)
+        self.b_note = ttk.Button(bf, text="✎ 寫筆記…", style=f"{KEY}.Small.TButton", command=self.new_note)
+        self.b_note.pack(side="right", padx=(0, 6))
+        # 狀態另外一列（按鈕那一列留給按鈕：視窗窄、字放大時不會把按鈕擠掉）
+        self.info = fit_label(tk.Label(self, text="", bg=T.BG, fg=T.MUTED, font=T.font(9), anchor="w", justify="left"))
+        self.info.pack(side="bottom", fill="x", pady=(6, 0))
         # ---- 中：時間軸
         mid = tk.Frame(self, bg=T.CARD, highlightthickness=1, highlightbackground=T.BORDER)
         mid.pack(fill="both", expand=True)
@@ -101,13 +108,15 @@ class JournalWindow(tk.Toplevel):
             es = [e for e in es if e.get("kind") not in JL.KIND_EXTRA]
         elif kind == "status":
             es = [e for e in es if e.get("kind") in ("status", "result", "new_sample")]
+        elif kind == "free":
+            es = [e for e in es if e.get("kind") in J.FREE_KINDS]
         elif kind == "import":
             es = [e for e in es if e.get("kind") == "import"]
         q = self.find_var.get().strip().lower()
         if q:
             es = [e for e in es if q in " ".join([" ".join(e.get("samples") or []), e.get("raw") or "",
                                                   e.get("note") or "", JL.kind_label(e.get("kind")),
-                                                  e.get("author") or ""]).lower()]
+                                                  e.get("author") or "", " ".join(e.get("links") or [])]).lower()]
         return es
 
     def fill(self, msg=""):
@@ -151,6 +160,8 @@ class JournalWindow(tk.Toplevel):
     def jump(self, event=None):
         sel = self.tree.selection()
         e = self.items.get(sel[0]) if sel else None
+        if e and e.get("kind") in J.FREE_KINDS:            # 自由筆記：打開來改
+            return NoteDialog(self, e)
         if not e or not e.get("samples"):
             return None
         p = self.page
@@ -189,6 +200,21 @@ class JournalWindow(tk.Toplevel):
             p.tree.selection_set(s["key"])
             p._on_pick_sample()
         return p.new_step()
+
+    def new_note(self, kind="idea", draft=None, draft_kind=None):
+        """✎ 寫筆記：想法、組會、文獻。"""
+        return NoteDialog(self, None, kind=kind, draft=draft, draft_kind=draft_kind)
+
+    def save_note(self, entry):
+        """存一筆筆記（先存在這台電腦，再背景送；沒網路下次再送）。回傳錯誤訊息（沒問題 → ""）。"""
+        p = self.page
+        try:
+            p.journal.add(entry)
+        except OSError as e:
+            return f"存不進這台電腦：{e}"
+        self.fill("已記下筆記" + ("" if p.can_sync() else "（先存在這台電腦）"))
+        p.sync_journal(done=lambda m: self.winfo_exists() and self.fill(m))
+        return ""
 
     def import_old(self, answer=None):
         """每顆樣品記一筆舊紀錄（已經匯入過的不重複）。answer：自我測試用（不跳視窗）。"""
@@ -239,3 +265,157 @@ class PickSample(tk.Toplevel):
         label = self.var.get().strip()
         self.destroy()
         return self.win.new_entry(label) if label else None
+
+
+class NoteDialog(DraftMixin, tk.Toplevel):
+    """自由筆記：想法、組會、文獻。old = 要改的那一筆（None = 新的）。"""
+
+    def __init__(self, win, old=None, kind="idea", draft=None, draft_kind=None):
+        super().__init__(win)
+        self.win, self.page, self.old = win, win.page, old
+        self.title("寫筆記" if old is None else "修改筆記")
+        self.configure(bg=T.CARD, padx=14, pady=12)
+        self.transient(win)
+        fit_window(self, T.px(620), T.px(480), T.px_min(420), T.px_min(320))
+        names = [J.FREE_KINDS[k] for k in JL.NOTE_KINDS]
+        k0 = (old or {}).get("kind") or kind
+        self.kind_var = tk.StringVar(value=J.FREE_KINDS.get(k0, names[0]))
+        self.time_var = tk.StringVar(value=(old or {}).get("time") or J.now_text())
+        self.samples_var = tk.StringVar(value=J.SAMPLE_SEP.join((old or {}).get("samples") or []))
+        self.title_var = tk.StringVar(value=(old or {}).get("raw") or "")
+        self.links_var = tk.StringVar(value=" ".join((old or {}).get("links") or []))
+        # ---- 下：按鈕（先排：視窗矮時不會被擠掉）
+        bf = tk.Frame(self, bg=T.CARD)
+        bf.pack(side="bottom", fill="x", pady=(10, 0))
+        ttk.Button(bf, text="取消", style=f"{KEY}.Ghost.TButton", command=self.cancel).pack(side="right")
+        ttk.Button(bf, text="儲存", style=f"{KEY}.Accent.TButton", command=self.save).pack(side="right", padx=(0, 6))
+        if old is not None:
+            ttk.Button(bf, text="刪除這筆筆記", style=f"{KEY}.Danger.TButton", command=self.delete).pack(side="left")
+        self.err = fit_label(tk.Label(self, text="", bg=T.CARD, fg=T.ERROR, font=T.font(9), anchor="w", justify="left"))
+        self.err.pack(side="bottom", fill="x", pady=(6, 0))
+        # ---- 上：種類、時間、樣品、標題、連結
+        g = tk.Frame(self, bg=T.CARD)
+        g.pack(fill="x")
+        g.columnconfigure(1, weight=1)
+
+        def lab(r, text):
+            tk.Label(g, text=text, bg=T.CARD, fg=T.TEXT, font=T.font(10, "bold"), anchor="w").grid(
+                row=r, column=0, sticky="w", padx=(0, 8), pady=2)
+        lab(0, "種類")
+        row0 = tk.Frame(g, bg=T.CARD)
+        row0.grid(row=0, column=1, sticky="ew", pady=2)
+        self.kind_cb = ttk.Combobox(row0, textvariable=self.kind_var, values=names, state="readonly", width=6)
+        self.kind_cb.pack(side="left")
+        self.kind_cb.bind("<<ComboboxSelected>>", lambda e: self._kind_hint())
+        tk.Label(row0, text="時間", bg=T.CARD, fg=T.TEXT, font=T.font(10, "bold")).pack(side="left", padx=(12, 6))
+        ttk.Entry(row0, textvariable=self.time_var, width=16).pack(side="left")
+        lab(1, "樣品")
+        ttk.Entry(g, textvariable=self.samples_var).grid(row=1, column=1, sticky="ew", pady=2)
+        lab(2, "標題")
+        ttk.Entry(g, textvariable=self.title_var).grid(row=2, column=1, sticky="ew", pady=2)
+        lab(3, "連結")
+        ttk.Entry(g, textvariable=self.links_var).grid(row=3, column=1, sticky="ew", pady=2)
+        self.hint = fit_label(tk.Label(self, text="", bg=T.CARD, fg=T.MUTED, font=T.font(8), anchor="w", justify="left"))
+        self.hint.pack(fill="x", pady=(2, 6))
+        # ---- 中：內容（可以捲動）
+        mid = tk.Frame(self, bg=T.CARD)
+        mid.pack(fill="both", expand=True)
+        mid.rowconfigure(0, weight=1)
+        mid.columnconfigure(0, weight=1)
+        self.text = tk.Text(mid, height=4, wrap="word", font=T.font(10), relief="solid", bd=1, undo=True)
+        ys = ttk.Scrollbar(mid, orient="vertical", command=self.text.yview)
+        self.text.configure(yscrollcommand=ys.set)
+        self.text.grid(row=0, column=0, sticky="nsew")
+        ys.grid(row=0, column=1, sticky="ns")
+        self.text.insert("1.0", (old or {}).get("note") or "")
+        self._kind_hint()
+        self.protocol("WM_DELETE_WINDOW", self.cancel)
+        self.bind("<Control-Return>", lambda e: self.save())
+        self.start_draft(self.page.app, draft_kind)
+        if draft:
+            self.apply_draft(draft)
+            self.err.configure(text="已放回自動暫存的內容：確認沒問題後按「儲存」", fg=T.SUCCESS)
+        self.text.focus_set()
+
+    # ---- 欄位
+    def kind(self):
+        rev = {v: k for k, v in J.FREE_KINDS.items()}
+        return rev.get(self.kind_var.get(), "")
+
+    def _kind_hint(self):
+        k = self.kind()
+        tip = {"idea": "想法：可以不填樣品；之後想做的實驗、看到的現象都可以記",
+               "meeting": "組會：樣品可以填好幾顆（例如 150、151）；內容寫討論和決定",
+               "literature": "文獻：標題寫論文名稱 / 作者，連結貼 DOI 或網址（好幾個用空白分開）"}.get(k, "")
+        self.hint.configure(text=tip + "。Ctrl+Enter 儲存。")
+
+    def values(self):
+        return dict(kind=self.kind(), title=self.title_var.get(), body=self.text.get("1.0", "end-1c"),
+                    samples=JL.split_list(self.samples_var.get()), links=JL.split_list(self.links_var.get(), links=True),
+                    time=self.time_var.get())
+
+    # ---- 自動暫存（drafts.py）
+    def draft_key(self):
+        return key_for("jnote", (self.old or {}).get("id") or "new")
+
+    def draft_meta(self):
+        return {"dialog": "journal_note", "title": self.title(), "old_id": (self.old or {}).get("id") or "",
+                "notes_len": len(self.text.get("1.0", "end-1c"))}
+
+    def draft_payload(self):
+        return {"kind": self.kind_var.get(), "time": self.time_var.get(), "samples": self.samples_var.get(),
+                "title": self.title_var.get(), "links": self.links_var.get(), "body": self.text.get("1.0", "end-1c")}
+
+    def apply_draft(self, p):
+        for var, k in ((self.kind_var, "kind"), (self.time_var, "time"), (self.samples_var, "samples"),
+                       (self.title_var, "title"), (self.links_var, "links")):
+            if p.get(k) is not None:
+                var.set(p[k])
+        self.text.delete("1.0", "end")
+        self.text.insert("1.0", p.get("body") or "")
+        self._kind_hint()
+
+    # ---- 動作
+    def save(self):
+        v = self.values()
+        msg = JL.check_note(v["kind"], v["title"], v["body"], v["time"])
+        if msg:
+            self.err.configure(text=msg, fg=T.ERROR)
+            return None
+        p = self.page
+        if self.old is None:
+            e = JL.note_entry(v["kind"], v["title"], v["body"], v["samples"], v["links"], v["time"],
+                              user=p.cfg.get("user") or "", author=p.author())
+        else:
+            e = J.edit(self.old, author=p.author(), **JL.note_changes(v["kind"], v["title"], v["body"], v["samples"],
+                                                                     v["links"], v["time"]))
+        err = self.win.save_note(e)
+        if err:
+            self.err.configure(text=err, fg=T.ERROR)
+            return None
+        self.clear_draft()
+        self.destroy()
+        return e
+
+    def delete(self, confirm=True):
+        if self.old is None:
+            return None
+        if confirm and not messagebox.askyesno("刪除筆記", "刪除這筆筆記？\n（日誌只新增不改舊的：會記一筆「刪除」，試算表上舊的那一列還在）",
+                                               parent=self):
+            return None
+        e = J.delete(self.old, author=self.page.author())
+        err = self.win.save_note(e)
+        if err:
+            self.err.configure(text=err, fg=T.ERROR)
+            return None
+        self.clear_draft()
+        self.destroy()
+        return e
+
+    def cancel(self, confirm=True):
+        if confirm and self.draft_dirty() and not messagebox.askyesno(
+                "取消", "筆記改過還沒儲存，要放棄這些修改嗎？", parent=self):
+            return False
+        self.clear_draft()
+        self.destroy()
+        return True

@@ -7734,7 +7734,12 @@ def _gui_v0470(app, root, pump, pg):
     cv.flush()
     t_full = (time.perf_counter() - t0) * 1000
     _upd(root)
-    assert not cv._zooming and len(cv.cv.find_withtag("fills")) == n_fill, "停下來要整個重畫回原本的樣子"
+    n_now = len(cv.cv.find_withtag("fills"))
+    cv.redraw()                                           # 同一個畫面整個重畫一次當標準（拉近後畫面外的形狀本來就不畫，數量會變）
+    _upd(root)
+    n_ref = len(cv.cv.find_withtag("fills"))
+    assert not cv._zooming and n_now == n_ref and (n_ref == 0 or vis("fills")) and (n_fill == 0 or n_ref > 0), \
+        ("停下來要整個重畫回原本的樣子", n_fill, n_now, n_ref)
     assert vis("scalebar"), "整個重畫後比例尺要回來"
     # 連續滾：中間不整個重畫（停 90 ms 才畫）
     s0 = cv.serial
@@ -8345,7 +8350,19 @@ def _gui_v0530(app, root, pump, pg):
     gs = pg.gs
     if pg.layers.find(10, 10) is None:
         pg.layers.set(10, 10, name="lc", role="electrode")
-    vb = cv.view_box()
+    vb_old = tuple(cv.view_box())
+    W = vb_old[2] - vb_old[0]
+    H = vb_old[3] - vb_old[1]
+    # 在所有形狀右邊找一塊空地來測：不會剛好點到範本的邊（Mac 視窗大小每次不一樣，以前偶爾會點到別的形狀）
+    xs_ = [vb_old[2]]
+    for s_ in P.all_shapes(pg.d, pg.tpl, pg.tips):
+        if len(s_.pts):
+            xs_.append(float(np.max(np.asarray(s_.pts, float)[:, 0])))
+    sx0 = max(xs_) + W * 0.5
+    vb = (sx0, vb_old[1], sx0 + W, vb_old[3])
+    cv.fit(vb, 0.0)
+    _upd(root)
+    vb = tuple(cv.view_box())
     cx, cy = (vb[0] + vb[2]) / 2, (vb[1] + vb[3]) / 2
     W = vb[2] - vb[0]
     a_ = W * 0.06
@@ -8577,6 +8594,7 @@ def _gui_v0530(app, root, pump, pg):
     pg._tpl_cache = None
     gs._tm = (None, {})
     pg.cancel_mode()
+    cv.fit(vb_old, 0.0)
     pg.refresh_all(keep_view=True)
     _upd(root)
     return "v0.53：局部改範本、組合方式、圖層表選層、九種尺、移動距離、座標、形狀屬性"
@@ -9063,8 +9081,8 @@ def _gui_v0360_flake(app, root, pump, pg, sc, tmp):
 
     def drag(p0, p1, state=0, steps=4):
         dist = math.hypot(p1[0] - p0[0], p1[1] - p0[1])
-        if 0 < dist and dist * cv.s < 8:                 # 小視窗：拖的距離不到幾 pixel 會被當成「點一下」→ 先拉近
-            cv.center_on((p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2, 8 / dist)
+        if 0 < dist and dist * cv.s < 16:                # 小視窗：拖的距離不到幾 pixel 會被當成「點一下」→ 先拉近（留足夠的餘裕）
+            cv.center_on((p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2, 16 / dist)
             _upd(root)
         u0, v0 = cv.w2s(*p0)
         pg._click(_FlakeEv(u0, v0, state), *p0)
@@ -12202,6 +12220,51 @@ def _gui_v0540(app, root, pump):
         sp.delete_selected_step(confirm=False)
         _upd(root)
         assert not any(e["kind"] == "contact" for e in J.for_sample(sp.journal.all(), sp.owner(sp.record(s960)), "960"))
+        # ---- 自由筆記（想法、組會、文獻）：寫、時間軸看得到、雙擊修改、刪除；格式錯擋下來
+        from .gui import journal_window as JW
+        nd = jw.new_note("meeting")
+        _upd(root)
+        assert isinstance(nd, JW.NoteDialog) and nd.kind() == "meeting"
+        _audit_window(nd, "研究日誌：寫筆記", root)
+        nd.time_var.set("12/7")
+        nd.title_var.set("v054 組會")
+        assert nd.save() is None and nd.winfo_exists() and "格式" in nd.err.cget("text"), "時間格式錯要擋下來"
+        nd.time_var.set("2026-12-07 15:30")
+        nd.samples_var.set("960、961")
+        nd.links_var.set("https://doi.org/10.1000/xyz  10.1000/abc")
+        nd.text.insert("1.0", "討論 960 的 contact\n下週再量")
+        assert nd.draft_dirty() and nd.draft_payload()["title"] == "v054 組會"
+        e1 = nd.save()
+        _upd(root)
+        assert e1 is not None and not nd.winfo_exists(), "筆記要存得進去"
+        assert e1["kind"] == "meeting" and e1["samples"] == ["960", "961"] and len(e1["links"]) == 2 and e1["raw"] == "v054 組會", e1
+        assert pump(lambda: not sp.journal.pending(), 20), sp.journal.last_error
+        assert any(r[J.FIELDS.index("id")] == e1["id"] for r in ws.get_all_values()), "筆記沒有寫進「日誌」分頁"
+        jw.kind_var.set("自由筆記")
+        jw.fill()
+        assert [e["id"] for e in jw.items.values()] == [e1["id"]], "篩選「自由筆記」只看到筆記"
+        iid = next(iter(jw.items))
+        assert "v054 組會" in jw.tree.item(iid, "values")[2] and "討論" in jw.tree.item(iid, "values")[2]
+        jw.tree.selection_set(iid)
+        ed2 = jw.jump()
+        _upd(root)
+        assert isinstance(ed2, JW.NoteDialog) and ed2.old["id"] == e1["id"], "雙擊筆記要打開來改"
+        _audit_window(ed2, "研究日誌：修改筆記", root)
+        ed2.kind_var.set("文獻")
+        e2 = ed2.save()
+        _upd(root)
+        assert e2["supersedes"] == e1["id"] and e2["kind"] == "literature" and e2["note"].startswith("討論")
+        assert [e["id"] for e in jw.items.values()] == [e2["id"]], "修改後時間軸只留新的那一筆"
+        jw.tree.selection_set(next(iter(jw.items)))
+        ed3 = jw.jump()
+        assert ed3.delete(confirm=False) is not None and not ed3.winfo_exists()
+        _upd(root)
+        assert not jw.items, "刪除後時間軸上不見"
+        nd = jw.new_note()
+        assert nd.save() is None and "至少" in nd.err.cget("text"), "空白的筆記要擋下來"
+        assert nd.cancel(confirm=False)
+        jw.kind_var.set(JW.KINDS[0][0])
+        jw.fill()
         jw.destroy()
         # ---- 常用頁（右鍵 ★）：排到那一組最前面；再按一次取消
         app.toggle_fav("Flake")

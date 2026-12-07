@@ -10,6 +10,8 @@
   import_entries(樣品們, 已有的)     舊資料：每顆樣品一筆（日期 = 開始日期；每一步沒有日期）
   writer(cfg, 服務帳號)             寫「日誌」分頁的 writer（和樣品試算表同一份、同一組 Apps Script）
   line(紀錄)                        一行摘要（時間軸用）
+  note_entry / note_changes / check_note   自由筆記（想法、組會、文獻）：標題放「參數原文」、內容放「備註」、
+                                    DOI / 網址放「連結」；可以不屬於任何樣品，也可以掛好幾顆
 """
 from __future__ import annotations
 
@@ -20,6 +22,41 @@ from . import steps as K
 SOURCE = "MagicTool"
 KIND_EXTRA = {"status": "狀態", "result": "結果", "new_sample": "新樣品", "import": "舊資料匯入",
               **J.FREE_KINDS}
+
+
+NOTE_KINDS = list(J.FREE_KINDS)                   # idea / meeting / literature（介面的順序）
+_TIME_RE = r"\d{4}-\d{2}-\d{2}( \d{2}:\d{2})?"
+
+
+def split_list(text, links=False):
+    """「150、151」「150, 151」→ ['150', '151']；連結用空白或換行也可以分開。"""
+    import re
+    pat = r"[、,，;；\s]+" if links else r"[、,，;；]+"
+    return [x.strip() for x in re.split(pat, str(text or "")) if x.strip()]
+
+
+def check_note(kind, title, body, time):
+    """自由筆記存之前的檢查 → 錯誤訊息（沒問題 → ""）。"""
+    import re
+    if kind not in J.FREE_KINDS:
+        return "請選筆記的種類（想法、組會、文獻）"
+    if not str(title or "").strip() and not str(body or "").strip():
+        return "標題和內容至少要寫一個"
+    if not re.fullmatch(_TIME_RE, str(time or "").strip()):
+        return f"時間的格式是 2026-12-07 或 2026-12-07 18:05（現在是「{time}」）"
+    return ""
+
+
+def note_entry(kind, title="", body="", samples=(), links=(), time=None, user="", author=""):
+    """新的一筆自由筆記。"""
+    return J.new(kind, list(samples), user=user, author=author, source=SOURCE, time=(time or "").strip() or None,
+                 raw=str(title or "").strip(), note=str(body or "").rstrip(), links=list(links))
+
+
+def note_changes(kind, title="", body="", samples=(), links=(), time=None):
+    """改一筆自由筆記：J.edit(舊的, **note_changes(...))。"""
+    return {"kind": kind, "raw": str(title or "").strip(), "note": str(body or "").rstrip(),
+            "samples": [str(x) for x in samples], "links": list(links), "time": (time or "").strip() or J.now_text()}
 
 
 def kind_label(kind):
@@ -140,6 +177,11 @@ def line(e):
     if e.get("aligns"):
         what += f"（對準 marker #{e['aligns']}）"
     detail = e.get("raw") or e.get("note") or ""
+    if e.get("kind") in J.FREE_KINDS:
+        body = next((x.strip() for x in str(e.get("note") or "").splitlines() if x.strip()), "")
+        detail = " — ".join(x for x in (e.get("raw") or "", body if body != (e.get("raw") or "") else "") if x)
+        if e.get("links"):
+            detail += f"（連結 {len(e['links'])}）"
     if e.get("kind") == "result" and e.get("result"):
         r = e["result"]
         bits = [f"R {r['r_ohm']} Ω" if r.get("r_ohm") not in (None, "") else "",
