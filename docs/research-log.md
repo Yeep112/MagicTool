@@ -24,6 +24,9 @@ ID、時間、使用者（樣品擁有者）、樣品（可以空、可以好幾
 
 ## 入口
 - 樣品頁「≣ 日誌」：依日期排的時間軸、我的樣品 / 全部使用者、種類、搜尋；雙擊跳到樣品頁的那一步。
+- 「✎ 寫筆記…」（日誌視窗）：自由筆記 idea（想法）/ meeting（組會）/ literature（文獻）。
+  標題 → 「參數原文」、內容 → 「備註」、DOI / 網址 → 「連結」；樣品可以空白（一般想法）或好幾顆（組會討論 150、151）。
+  雙擊筆記 = 修改 / 刪除（一樣是新增一筆取代）；種類篩選「自由筆記」只看筆記。沒網路也能記（outbox），寫到一半自動暫存。
 - 開始功能表「Magic Tool 研究日誌」（`python -m magic journal`、`run_magic.bat journal`）：直接打開日誌，
   其他頁要切過去才建立（開起來比較快）。
 
@@ -43,7 +46,6 @@ ID、時間、使用者（樣品擁有者）、樣品（可以空、可以好幾
 - 照片：Synology Drive Client 同步資料夾，表格只存相對路徑。
 
 ## 之後
-- 介面開放自由筆記（想法、組會、文獻）
 - LowTempAnalysis 存圖時連到樣品，寫一筆量測紀錄（db 檔、run ID、R、Tc）：用 `yeep_core.journal` + `yeep_core.numbering`
 - 手機入口：Telegram bot（獨立的 Apps Script 專案接，bot token 不放在 Sample Tracking 的 Apps Script 裡：有編輯權的人看得到）
 - 製程計畫 / 待辦（取代 Status 欄裡的「RIE(8/7)」）、每週摘要 PPT

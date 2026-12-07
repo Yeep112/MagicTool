@@ -538,6 +538,10 @@ class App:
                 lines.append(f"填了 {m.get('filled', 0)} 個量測值")
             elif m.get("dialog") == "raman_material":
                 lines.append(f"Raman 材料資料庫：{m.get('title', '')}")
+            elif m.get("dialog") == "journal_note":
+                lines.append(f"研究日誌：{m.get('title', '')}")
+                if m.get("notes_len"):
+                    lines.append(f"寫了 {m['notes_len']} 個字")
             elif m.get("dialog") == "note":
                 lines.append(f"{m.get('page', '')}　{m.get('title', '')}")
                 if m.get("notes_len"):
@@ -566,9 +570,20 @@ class App:
                 self._recover_etch(r)
             elif answer == "yes" and (r.get("meta") or {}).get("dialog") == "note":
                 self._recover_note(r)
+            elif answer == "yes" and (r.get("meta") or {}).get("dialog") == "journal_note":
+                self._recover_journal_note(r)
             elif answer == "yes" and (r.get("meta") or {}).get("dialog") == "raman_material":
                 self.segment.select("Raman")
                 self.page("Raman").open_material_db(draft=r.get("payload"), draft_kind=kind)
+
+    def _recover_journal_note(self, r):
+        """研究日誌的筆記寫到一半：打開日誌、放回寫的內容（改舊的那一筆找得到就接著改，找不到就當新的）。"""
+        sp = self.page("Samples")
+        jw = sp.open_journal()
+        old_id = (r.get("meta") or {}).get("old_id") or ""
+        old = next((e for e in sp.journal.all() if e.get("id") == old_id), None) if old_id else None
+        from .journal_window import NoteDialog
+        return NoteDialog(jw, old, draft=r.get("payload"), draft_kind=r.get("kind"))
 
     def _recover_note(self, r):
         """分析筆記寫到一半：打開同一份筆記，放回寫的內容（還要按「加入筆記」才會存）。"""

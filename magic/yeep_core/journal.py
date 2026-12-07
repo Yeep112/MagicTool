@@ -10,7 +10,7 @@
   user        樣品的擁有者（編號邏輯是誰的）
   samples     [編號…]（可以空：一般筆記；可以好幾顆：例如一場組會討論 150、151）
   kind        步驟種類（marker、contact、rie…，和 magic.fab.steps 一樣）或 measurement / analysis，
-              以及預留的自由筆記 idea（想法）/ meeting（組會）/ literature（文獻）
+              以及自由筆記 idea（想法）/ meeting（組會）/ literature（文獻）：raw = 標題、note = 內容、links = DOI / 網址
   n           第幾次（marker 2、contact 1…；不是這三種 → 空）
   aligns      contact / top gate 對準第幾次 marker
   raw         參數原文（試算表的寫法，例如 "RIE_18s OE_3nm"）
@@ -54,7 +54,7 @@ FIELDS = ["id", "time", "user", "samples", "kind", "n", "aligns", "raw", "params
 
 NEEDS_MARKER = ("contact", "top_gate")          # 一定要先有 marker
 ROUND_KINDS = ("marker", "contact", "top_gate")
-FREE_KINDS = {"idea": "想法", "meeting": "組會", "literature": "文獻"}    # 預留：介面之後再開放
+FREE_KINDS = {"idea": "想法", "meeting": "組會", "literature": "文獻"}    # 自由筆記（v0.54 起介面可以寫）
 SAMPLE_SEP = "、"
 
 

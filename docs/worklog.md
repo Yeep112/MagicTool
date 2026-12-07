@@ -69,4 +69,30 @@
   - 這個沙箱沒有中文字型：`_gui_v0440` 的 Flake 右欄 1500×480 排版在 v0.53 基準版也一樣過不了，以雲端為準。
   - 在 git clone 裡跑自我測試時，開發資料夾會真的去問 GitHub 有沒有 pending，「待發佈提示列」會出現、把視窗擠矮；
     要和基準版比較請在 worktree 裡跑。
-- 還沒做：LowTempAnalysis 連到樣品寫量測紀錄、自由筆記介面、編號規則分頁、製程計畫 / 待辦、Telegram。
+- 還沒做：LowTempAnalysis 連到樣品寫量測紀錄、編號規則分頁、製程計畫 / 待辦、Telegram。（自由筆記介面：見下一段，已做）
+
+### v0.54.0 續（另一個對話，分支 claude/v0540-more，接在 pending 0fe67ac 後面；版本號一樣是 0.54.0：main 還是 0.53.0）
+使用者的三個要求：①Mac 上 Flake 拖曳的自我測試偶爾失敗、②推 pending 前自動檢查版本號、③開放自由筆記介面。
+
+- 自由筆記（想法、組會、文獻）：
+  - `magic/fab/journal_link.py`：`NOTE_KINDS`、`split_list`（樣品用 、, 分開；連結也可以用空白）、`check_note`（種類、
+    標題或內容至少一個、時間格式）、`note_entry`、`note_changes`；`line()` 筆記顯示「標題 — 內容第一行（連結 n）」。
+    資料格式沿用 journal.py 預留的：raw = 標題、note = 內容、links = DOI / 網址、samples 可空、params 不用。
+  - `magic/gui/journal_window.py`：按鈕「✎ 寫筆記…」、種類篩選多「自由筆記」、搜尋也找連結、雙擊筆記 = `NoteDialog` 修改；
+    狀態文字移到按鈕上面另一列（按鈕多一個，窄視窗 / 150% 不要把按鈕擠掉）。
+    `NoteDialog`（DraftMixin：每 8 秒自動暫存，meta dialog = "journal_note"）：種類、時間、樣品、標題、連結、內容；
+    儲存 / 刪除這筆筆記（Danger）/ 取消；Ctrl+Enter 儲存。存 = `JournalWindow.save_note` → `journal.add`（outbox，離線可用）+ 背景同步。
+    筆記不受「自動記日誌」設定（cfg journal）影響：是使用者自己按儲存的。
+  - `magic/gui/app.py`：復原沒存檔的工作認得 "journal_note"（`_recover_journal_note`：打開日誌，接著改原本那一筆或當新的）。
+  - guide.py TIPS（✎ 寫筆記…、刪除這筆筆記）、PARENT（NoteDialog）、NEW["0.54.0"]；README、docs/research-log.md、release.json。
+  - 測試：`tests/test_v0540_notes.py`；selftest `_gui_v0540` 加一段（寫、格式錯擋、篩選、雙擊修改、刪除、空白擋、排版檢查兩個視窗）。
+- 版本號檢查：`tools/check_version.py`（比 origin/main 的 release.json；`--bump` 改 release.json 和 guide.py 的 NEW；
+  讀不到 main → 只提醒不擋，離線也能用）。`.github/workflows/test.yml` 在 Linux 那一台、push 到 pending / claude/* 時先
+  `git fetch origin main` 再跑它（只加嚴，不放寬）。**推 pending 前先跑 `python tools/check_version.py`。**
+- 自我測試更穩（沒有放寬任何門檻）：
+  - `_gui_v0530`：在所有形狀右邊找一塊空地、拉到那裡再測（以前 A 放在目前畫面的固定比例位置，Mac 視窗大小不同時
+    中心點偶爾剛好在範本形狀的邊上 → `pe.hit` 不是 None）；結束時拉回原本的畫面。
+  - `_gui_v0360_flake` 的 drag：拖的距離不到 16 px 先拉近（原本 8 px，剛好在邊緣）。
+  - `_gui_v0470`：「停下來要整個重畫回原本的樣子」改成和同一個畫面整個重畫一次比（拉近後畫面外的形狀本來就不畫，
+    Windows 有一次因為 fills 數量不同沒過）。
+
