@@ -3748,6 +3748,8 @@ class FlakePage:
             self._rubber = (self._draw_pt(e, x, y, self.measure) if self.mode == "measure" else
                             self._draw_pt(e, x, y, self.poly_pts) if self.mode_arg == "free" else (x, y))
             self.canvas.redraw_soon(20, light=True)
+        if self.mode in FMo.HOVER_MODES:          # v0.51：量距離、移到座標：滑過去就看到會吸到哪裡
+            FMo.hover_snap(self, x, y)
         if self.mode == "placeinst":              # v0.38：放區塊的預覽跟著游標
             self._inst_ghost = FX.inst_ghost(self, x, y)
             self.canvas.redraw_soon(20, light=True)
@@ -5054,6 +5056,7 @@ class FlakePage:
         self._arr_id = a["id"]
         self._hint(host, "解除 ⊠ 以後可以改每一條的寬度；在畫布上左右拖曳單一條會改它的位置。"
                          "整組旋轉：拖中心旁邊的圓點或改「角度」；單一條：拖它外端旁邊的小圓點（勾「全部一起調整」= 每條轉一樣）。")
+        FMo.array_coords(self, host, a)                 # v0.51：每個點的座標（唯讀、可以複製到 Excel）
 
     def _fill_array_fields(self):
         v = getattr(self, "_arr_vars", None)

@@ -7333,6 +7333,7 @@ def _gui_flake(app, root, pump):
     _gui_v0480(app, root, pump, pg)
     _gui_v0490(app, root, pump, pg, tmp)
     _gui_v0500(app, root, pump, pg)
+    _gui_v0510(app, root, pump, pg)
     # 每一步的面板、右邊的屬性欄都不能被切掉（小視窗）
     from .gui.app import min_window
     geo = root.geometry()
@@ -8274,6 +8275,146 @@ def _gui_v0500(app, root, pump, pg):
     pg.refresh_all(keep_view=True)
     _upd(root)
     return "v0.50：工具列、移動、局部加頂點 + 吸附、貼座標、圖層改名 / 改編號、換層提醒"
+
+
+def _gui_v0510(app, root, pump, pg):
+    """v0.51：自訂工具列、contact 點座標（唯讀、複製）、量距離 / 移到座標滑過去就看到會吸到哪裡。"""
+    import copy
+    import tkinter as tk
+    import numpy as np
+    from .gui import flake_modes as FMo
+    from .layout import geom
+    saved_free = copy.deepcopy(pg.d.get("free"))
+    st0 = copy.deepcopy(pg.st.get("toolbar_tools"))
+    rk0 = pg.st.get("ruler_kind")
+    n_undo = len(pg.undo_stack)
+    pg.cancel_mode()
+    pg.show_step(3)
+    _upd(root)
+    tb = pg.toolbar
+    # ---- 自訂工具列
+    keys = FMo.set_tools(pg, ["select", "partial", "|", "_fit", "_undo", "_save"])
+    _upd(root)
+    assert list(tb.btns) == ["select", "partial", "_fit", "_undo", "_save"], f"工具列要照設定排：{list(tb.btns)}"
+    assert pg.st.get("toolbar_tools") == keys, "工具列設定要記下來"
+    assert set(pg.mode_btns) == {"select", "partial"}
+    tb.btns["partial"].invoke()
+    assert pg.mode == "partial" and str(tb.btns["partial"].cget("style")).endswith("ToolOn.TButton")
+    pg.start_mode("select")
+    tb.btns["_fit"].invoke()
+    _upd(root)
+    menus = []
+    real = tk.Menu.tk_popup
+    tk.Menu.tk_popup = lambda self, *a, **k: menus.append(self)
+    try:
+        ev = _MouseEv(5, 5)
+        ev.x_root, ev.y_root = tb.winfo_rootx() + 5, tb.winfo_rooty() + 5
+        assert tb._menu(ev) == "break" and menus, "工具列按右鍵要有「自訂工具列」"
+    finally:
+        tk.Menu.tk_popup = real
+    dlg = FMo.open_toolbar_dialog(pg)
+    _upd(root)
+    assert dlg.keys == keys
+    i = dlg.rest.index("_rotate")
+    dlg.off.selection_clear(0, "end")
+    dlg.off.selection_set(i)
+    dlg.on.selection_clear(0, "end")
+    dlg.on.selection_set(0)
+    assert dlg.add() and dlg.keys[1] == "_rotate", "加進去：放在左邊選的後面"
+    dlg.on.selection_clear(0, "end")
+    dlg.on.selection_set(1)
+    assert dlg.move(1) and dlg.keys[2] == "_rotate"
+    dlg.add_sep()
+    dlg.on.selection_clear(0, "end")
+    dlg.on.selection_set(len(dlg.keys) - 1)
+    assert dlg.remove()
+    dlg.apply()
+    _upd(root)
+    assert "_rotate" in tb.btns and list(tb.btns).index("_rotate") == 2
+    _audit_window(dlg, "自訂工具列", root)
+    dlg.reset()
+    _upd(root)
+    assert [k for k in FMo.DEFAULT if k != "|"] == list(tb.btns), "回到預設"
+    assert "toolbar_tools" not in pg.st
+    dlg.destroy()
+    # ---- contact 點座標（唯讀、複製）
+    if pg.d.get("arrays"):
+        a = pg.d["arrays"][0]
+        pg.gs.items = []
+        pg.sel = ("array", a["id"])
+        pg.fill_props()
+        _upd(root)
+        ed = getattr(pg, "_arr_coords", None)
+        assert ed and len(ed["parts"]) >= a["n"], "選 contact 要列出每一條的點座標"
+        body = ed["text"].get("1.0", "end")
+        assert "x" in body and any(ch.isdigit() for ch in body)
+        assert str(ed["text"].cget("state")) == "disabled", "contact 的座標只能看（唯讀）"
+        t1 = ed["copy"]()
+        assert t1.count("\t") == len(ed["parts"][0][1])
+        ta = ed["copy_all"]()
+        assert ta.count("#") >= a["n"]
+        _LAYOUT_EXTRA.extend(_layout_audit(pg.prop_host, "contact 的屬性欄（點座標）"))
+        pg.sel = None
+        pg.fill_props()
+    # ---- 量距離：還沒點第一點，滑過去就看到會吸到哪個頂點
+    vb = pg.canvas.view_box()
+    cx, cy = (vb[0] + vb[2]) / 2, (vb[1] + vb[3]) / 2
+    W = vb[2] - vb[0]
+    sq = {"id": "st51_S", "layer": [10, 10, "lc"], "kind": "poly",
+          "pts": geom.rect(cx - W * 0.25, cy - W * 0.1, W * 0.05, W * 0.05).tolist()}
+    ot = {"id": "st51_O", "layer": [10, 10, "lc"], "kind": "poly",
+          "pts": geom.rect(cx + W * 0.2, cy + W * 0.1, W * 0.05, W * 0.05).tolist()}
+    pg.d["free"] += [sq, ot]
+    pg.changed()
+    pg.refresh_all(keep_view=True)
+    _upd(root)
+    pg.st["ruler_kind"] = "line"
+    pg.start_mode("measure")
+    v0 = np.asarray(sq["pts"][0], float)
+    q = v0 + np.array([3.0, 2.0]) / pg.canvas.s
+    pg._motion(_MouseEv(*pg.canvas.w2s(*q)), *q)
+    mk = pg.gs.mark
+    assert mk is not None and mk[2] == "vertex" and np.allclose(mk[:2], v0, atol=1e-4), f"量距離滑過頂點要吸到：{mk}"
+    pg.cancel_mode()
+    # ---- 移到座標：目標只吸別的形狀（不吸自己）
+    pg.gs.items = [("free", "st51_S")]
+    assert pg.gs.start_move_to()
+    pg.gs.pick_base(*v0)
+    _upd(root)
+    assert pg.mode == "movetarget"
+    v1 = np.asarray(sq["pts"][2], float)                  # 自己的另一個頂點：不能吸
+    q1 = v1 + np.array([2.0, 2.0]) / pg.canvas.s
+    x1, y1 = pg.gs.pick_target(*q1)
+    assert not np.allclose((x1, y1), v1, atol=1e-4), "移到座標的目標不能吸到自己要移動的形狀"
+    w0 = np.asarray(ot["pts"][1], float)                  # 別的形狀的頂點：要吸
+    q2 = w0 + np.array([2.0, -2.0]) / pg.canvas.s
+    pg._motion(_MouseEv(*pg.canvas.w2s(*q2)), *q2)
+    assert pg.gs.mark is not None and np.allclose(pg.gs.mark[:2], w0, atol=1e-4), "滑過別的形狀的頂點要看到會吸到"
+    x2, y2 = pg.gs.pick_target(*q2)
+    assert np.allclose((x2, y2), w0, atol=1e-4)
+    pg.gs.close_dialog()
+    # ---- 排版：工具列加了很多按鈕也不能被切掉
+    FMo.set_tools(pg, [t[0] for t in FMo.CATALOG])
+    tb.set_short(False)
+    _upd(root)
+    _LAYOUT_EXTRA.extend(_layout_audit(pg.frame, "Flake 自訂工具列（全部按鈕，v0.51）"))
+    # ---- 放回去
+    FMo.set_tools(pg, st0)
+    tb._short = None
+    tb._fit()
+    pg.d["free"] = saved_free
+    if rk0 is None:
+        pg.st.pop("ruler_kind", None)
+    else:
+        pg.st["ruler_kind"] = rk0
+    del pg.undo_stack[n_undo:]
+    pg.redo_stack.clear()
+    pg.sel, pg.multi = None, []
+    pg.gs.items = []
+    pg.cancel_mode()
+    pg.refresh_all(keep_view=True)
+    _upd(root)
+    return "v0.51：自訂工具列、contact 點座標、量距離 / 移到座標吸附預覽"
 
 
 def _gui_flake_menu_sweep(app, root, pump, pg):

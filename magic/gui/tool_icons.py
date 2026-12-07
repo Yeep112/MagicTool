@@ -138,6 +138,129 @@ ICONS = {"select": _arrow, "move": _move, "partial": _partial, "measure": _measu
          "polygon": _polygon, "path": _path, "text": _text, "merge": _merge, "subtract": _subtract, "layer": _layer}
 
 
+# ---- v0.51：自訂工具列可以加的
+def _intersect(d, s):
+    w = max(1, s // 16)
+    a = [0.12 * s, 0.14 * s, 0.62 * s, 0.62 * s]
+    b = [0.38 * s, 0.38 * s, 0.88 * s, 0.86 * s]
+    d.rectangle([b[0], b[1], a[2], a[3]], fill=BLUE)
+    d.rectangle(a, outline=INK, width=w)
+    d.rectangle(b, outline=INK, width=w)
+
+
+def _moveto(d, s):
+    w = max(1, s // 14)
+    c, r = 0.5 * s, 0.30 * s
+    d.ellipse([c - r, c - r, c + r, c + r], outline=ORANGE, width=w)
+    d.line([(c, 0.08 * s), (c, 0.92 * s)], fill=INK, width=max(1, s // 22))
+    d.line([(0.08 * s, c), (0.92 * s, c)], fill=INK, width=max(1, s // 22))
+    r2 = 0.07 * s
+    d.ellipse([c - r2, c - r2, c + r2, c + r2], fill=RED)
+
+
+def _rotate(d, s):
+    w = int(0.09 * s)
+    d.arc([0.16 * s, 0.16 * s, 0.84 * s, 0.84 * s], start=200, end=500 - 60, fill=BLUE, width=w)
+    h = 0.14 * s
+    x, y = 0.80 * s, 0.30 * s
+    d.polygon([(x - h, y - h * 0.2), (x + h * 0.6, y - h * 0.9), (x + h * 0.5, y + h * 0.9)], fill=BLUE)
+
+
+def _array(d, s):
+    w = max(1, s // 24)
+    for i in range(3):
+        for j in range(3):
+            x0, y0 = (0.12 + i * 0.28) * s, (0.12 + j * 0.28) * s
+            d.rectangle([x0, y0, x0 + 0.20 * s, y0 + 0.20 * s], fill=AMBER if (i, j) != (0, 0) else ORANGE,
+                        outline=INK, width=w)
+
+
+def _offset(d, s):
+    w = max(1, s // 16)
+    d.rounded_rectangle([0.08 * s, 0.10 * s, 0.92 * s, 0.90 * s], radius=0.12 * s, outline=BLUE, width=w)
+    d.rectangle([0.28 * s, 0.30 * s, 0.72 * s, 0.70 * s], fill=AMBER, outline=INK, width=w)
+
+
+def _fit(d, s):
+    w = int(0.08 * s)
+    L = 0.24 * s
+    for cx, cy, sx, sy in ((0.12, 0.12, 1, 1), (0.88, 0.12, -1, 1), (0.12, 0.88, 1, -1), (0.88, 0.88, -1, -1)):
+        x, y = cx * s, cy * s
+        d.line([(x + sx * L, y), (x, y), (x, y + sy * L)], fill=INK, width=w, joint="curve")
+    d.rectangle([0.38 * s, 0.38 * s, 0.62 * s, 0.62 * s], fill=SKY, outline=BLUE, width=max(1, s // 22))
+
+
+def _turn(d, s, flip):
+    w = int(0.09 * s)
+    box = [0.18 * s, 0.22 * s, 0.86 * s, 0.90 * s]
+    d.arc(box, start=180, end=360 + 60, fill=INK, width=w)
+    h = 0.15 * s
+    x, y = 0.18 * s + w / 2, 0.56 * s
+    d.polygon([(x - h, y - h * 0.6), (x + h, y - h * 0.6), (x, y + h * 0.8)], fill=INK)
+
+
+def _undo(d, s):
+    _turn(d, s, False)
+
+
+def _redo(d, s):
+    big = d.im.size[0]
+    tmp = Image.new("RGBA", (big, big), (0, 0, 0, 0))
+    _turn(ImageDraw.Draw(tmp), big, True)
+    d._image.paste(tmp.transpose(Image.FLIP_LEFT_RIGHT), (0, 0), tmp.transpose(Image.FLIP_LEFT_RIGHT))
+
+
+def _save(d, s):
+    w = max(1, s // 16)
+    d.rounded_rectangle([0.12 * s, 0.12 * s, 0.88 * s, 0.88 * s], radius=0.08 * s, fill=SKY, outline=INK, width=w)
+    d.rectangle([0.28 * s, 0.12 * s, 0.70 * s, 0.38 * s], fill=WHITE, outline=INK, width=w)
+    d.rectangle([0.26 * s, 0.56 * s, 0.74 * s, 0.88 * s], fill=WHITE, outline=INK, width=w)
+
+
+def _check(d, s):
+    w = int(0.08 * s)
+    c, r = 0.42 * s, 0.28 * s
+    d.ellipse([c - r, c - r, c + r, c + r], fill=WHITE, outline=INK, width=w)
+    d.line([(c + r * 0.7, c + r * 0.7), (0.90 * s, 0.90 * s)], fill=INK, width=int(w * 1.4))
+    d.line([(0.30 * s, 0.43 * s), (0.40 * s, 0.53 * s), (0.56 * s, 0.32 * s)], fill=GREEN, width=w, joint="curve")
+
+
+def _section(d, s):
+    w = max(1, s // 22)
+    for k, col in enumerate((AMBER, MINT, SKY)):
+        y = (0.34 + k * 0.18) * s
+        d.rectangle([0.10 * s, y, 0.90 * s, y + 0.16 * s], fill=col, outline=INK, width=w)
+    d.line([(0.10 * s, 0.18 * s), (0.90 * s, 0.18 * s)], fill=RED, width=int(0.06 * s))
+    for x in (0.10, 0.90):
+        r = 0.06 * s
+        d.ellipse([x * s - r, 0.18 * s - r, x * s + r, 0.18 * s + r], fill=RED)
+
+
+def _curve(d, s):
+    import math
+    pts = [((0.10 + 0.8 * t / 40) * s, (0.5 - 0.30 * math.sin(t / 40 * 2 * math.pi)) * s) for t in range(41)]
+    d.line(pts, fill=INK, width=int(0.14 * s), joint="curve")
+    d.line(pts, fill=BLUE, width=int(0.08 * s), joint="curve")
+
+
+def _gear(d, s):
+    import math
+    c = 0.5 * s
+    pts = []
+    for k in range(32):
+        ang = k / 32 * 2 * math.pi
+        r = (0.44 if (k // 2) % 2 == 0 else 0.32) * s
+        pts.append((c + r * math.cos(ang), c + r * math.sin(ang)))
+    d.polygon(pts, fill=(148, 163, 184, 255), outline=INK, width=max(1, s // 24))
+    r = 0.13 * s
+    d.ellipse([c - r, c - r, c + r, c + r], fill=WHITE, outline=INK, width=max(1, s // 24))
+
+
+ICONS.update({"intersect": _intersect, "moveto": _moveto, "rotate": _rotate, "array": _array, "offset": _offset,
+              "fit": _fit, "undo": _undo, "redo": _redo, "save": _save, "check": _check, "section": _section,
+              "curve": _curve, "gear": _gear})
+
+
 def draw(name, size=20):
     size = max(8, int(size))
     big = size * SS

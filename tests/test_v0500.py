@@ -99,5 +99,5 @@ def test_layer_number_parse():
 def test_release_notes():
     with open(os.path.join(ROOT, "release.json"), encoding="utf-8") as f:
         r = json.load(f)
-    assert r["version"] == "0.50.0"
+    assert r["version"] >= "0.50.0"
     assert "工具列" in "".join(r["notes"])

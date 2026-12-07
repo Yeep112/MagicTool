@@ -1048,9 +1048,10 @@ class GroupSelect:
         self._snap_cache = (key, polys, bbs)
         return polys, bbs
 
-    def snap(self, x, y, tol_px=12):
+    def snap(self, x, y, tol_px=12, exclude_items=False):
         """吸附（v0.39）：最近的頂點 / 邊的中點 / 交點 / 中心 → 邊上 → 格點（按住 Alt = 不吸附，只對格點）。
-        → (x, y, 有沒有吸到)；吸到什麼記在 self.mark（畫布上畫小記號）。"""
+        → (x, y, 有沒有吸到)；吸到什麼記在 self.mark（畫布上畫小記號）。
+        exclude_items（v0.51）：不吸選著的東西自己（移到座標選目標時：要吸到「別的」形狀）。"""
         from ..layout import snapping as SN
         pg = self.pg
         self.mark = None
@@ -1064,7 +1065,7 @@ class GroupSelect:
         polys, bbs = self.snap_polys()
         sel = []
         cache = {}
-        for it in self.items:
+        for it in (self._moving or self.items) if exclude_items else self.items:
             for p, closed in self.polys(it, cache):
                 if len(p):
                     sel.append((np.asarray(p, float), bool(closed), True))
@@ -1072,6 +1073,10 @@ class GroupSelect:
         if len(bbs):
             m = (bbs[:, 0] - tol <= x) & (bbs[:, 2] + tol >= x) & (bbs[:, 1] - tol <= y) & (bbs[:, 3] + tol >= y)
             near = [polys[i] for i in np.nonzero(m)[0][:400]]
+        if exclude_items:                                 # 選著的（要移動的）自己不算
+            mine = [q[0] for q in sel]
+            near = [it for it in near if not any(len(it[0]) == len(q) and np.allclose(it[0], q, atol=1e-6) for q in mine)]
+            sel = []
         hit = SN.find(sel + near, x, y, tol)
         if hit is not None:
             self.mark = hit
@@ -1134,7 +1139,7 @@ class GroupSelect:
         return self.base
 
     def pick_target(self, x, y):
-        x, y, _ = self.snap(x, y)
+        x, y, _ = self.snap(x, y, exclude_items=True)      # v0.51：目標吸到別的形狀（不吸自己）
         if isinstance(self.dlg, MoveToDialog) and self.dlg.winfo_exists():
             self.dlg.set_target(x, y)
         return x, y

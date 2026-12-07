@@ -1,7 +1,7 @@
 """v0.50 Flake 畫布的工具模式（照 KLayout 分類）和圖層編輯。
 
   ‧ 工具列（畫布上面一直都在，像 KLayout：圖示在上、字在下）：選取｜移動｜局部｜量距離｜平移 ┃ 矩形｜多邊形｜路徑｜文字 ┃
-    合併｜相減｜換圖層；放不下時只留圖示
+    合併｜相減｜換圖層；放不下時只留圖示；v0.51：「⚙ 自訂」自己決定放哪些、什麼順序（記在設定裡）
   ‧ ✣ 移動：在哪裡按住拖都是移動選著的東西（不用剛好按在形狀上）；還沒選 = 按到的那個
   ‧ 圖層：右鍵「✎ 改名稱」「# 改編號」直接在列表上打（Enter 確定、Esc 取消）、「⇢ 把選的移到這一層」「選這一層的全部」
   ‧ 換圖層（Ctrl+L 或右鍵）：換完如果碰到另一次曝光的形狀 → 馬上跳出提醒：復原 / 故意連在一起（之後不再算錯）/ 先這樣
@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import re
 import tkinter as tk
+
+import numpy as np
 from tkinter import ttk
 
 from ..layout import fabrules as FR
@@ -19,66 +21,92 @@ from .widgets import ScrollFrame, WrapRow, fit_label, fit_window
 
 KEY = "Flake"
 
-# 工具列：(模式 / 動作, 短名稱（圖示下面）, 完整名稱（說明、選單、快捷鍵用）, 圖示)；None = 分隔線
-TOOLS = (("select", "選取", "↖ 選取", "select"), ("move", "移動", "✣ 移動", "move"),
-         ("partial", "局部", "⬚ 局部", "partial"), ("measure", "量距離", "⟷ 量距離", "measure"),
-         ("pan", "平移", "✥ 平移", "pan"), None,
-         ("rect", "矩形", "▭ 矩形", "box"), ("poly", "多邊形", "⬠ 多邊形", "polygon"),
-         ("path", "路徑", "〰 路徑", "path"), ("textpos", "文字", "A 文字…", "text"), None,
-         ("_union", "合併", "⊕ 合併", "merge"), ("_subtract", "相減", "⊖ 相減", "subtract"),
-         ("_layer", "換圖層", "⇢ 換圖層…", "layer"))
-MODES = tuple(t for t in TOOLS if t and not t[0].startswith("_"))
+# 工具列：(模式 / 動作, 短名稱（圖示下面）, 完整名稱（說明、選單、快捷鍵用）, 圖示)；"|" = 分隔線
+# 前 12 個 = 預設；後面的是「⚙ 自訂工具列」可以加的（v0.51）
+CATALOG = (("select", "選取", "↖ 選取", "select"), ("move", "移動", "✣ 移動", "move"),
+           ("partial", "局部", "⬚ 局部", "partial"), ("measure", "量距離", "⟷ 量距離", "measure"),
+           ("pan", "平移", "✥ 平移", "pan"),
+           ("rect", "矩形", "▭ 矩形", "box"), ("poly", "多邊形", "⬠ 多邊形", "polygon"),
+           ("path", "路徑", "〰 路徑", "path"), ("textpos", "文字", "A 文字…", "text"),
+           ("_union", "合併", "⊕ 合併", "merge"), ("_subtract", "相減", "⊖ 相減", "subtract"),
+           ("_layer", "換圖層", "⇢ 換圖層…", "layer"),
+           ("_intersect", "交集", "⊗ 交集", "intersect"), ("curve", "曲線", "∿ 曲線", "curve"),
+           ("_moveto", "移到座標", "⌖ 移到座標", "moveto"), ("_rotate", "旋轉", "⟲ 旋轉…", "rotate"),
+           ("_array", "陣列", "⊞ 複製成陣列…", "array"), ("_offset", "偏移", "⫽ 偏移…", "offset"),
+           ("_fit", "全部", "⤢ 全部", "fit"), ("section", "剖面", "⊟ 剖面", "section"),
+           ("_undo", "復原", "↶ 復原", "undo"), ("_redo", "重做", "↷ 重做", "redo"),
+           ("_save", "存檔", "⇩ 存檔", "save"), ("_check", "檢查", "⌕ 檢查製程規則", "check"))
+BY_KEY = {t[0]: t for t in CATALOG}
+DEFAULT = ["select", "move", "partial", "measure", "pan", "|", "rect", "poly", "path", "textpos", "|",
+           "_union", "_subtract", "_layer"]
+TOOLS = tuple(None if k == "|" else BY_KEY[k] for k in DEFAULT)       # 預設那一排（舊的程式、測試用）
+MODES = tuple(t for t in CATALOG if not t[0].startswith("_"))
+PRESS = {"_intersect": "⊗ 交集", "curve": "∿ 曲線", "_moveto": "⌖ 移到座標", "_rotate": "⟲ 旋轉…",
+         "_array": "⊞ 複製成陣列…", "_offset": "⫽ 偏移…", "_fit": "⤢ 全部", "section": "⊟ 剖面",
+         "_save": "⇩ 存檔", "_check": "⌕ 檢查製程規則"}
+
+
+def tool_keys(pg):
+    """現在工具列上要放的（照順序；"|" = 分隔線）：記在設定裡；壞掉的、重複的拿掉。"""
+    raw = pg.st.get("toolbar_tools")
+    if not isinstance(raw, list) or not raw:
+        return list(DEFAULT)
+    return clean_keys(raw)
+
+
+def clean_keys(raw):
+    out, seen = [], set()
+    for k in raw:
+        k = str(k)
+        if k == "|":
+            if out and out[-1] != "|":
+                out.append("|")
+            continue
+        if k in BY_KEY and k not in seen:
+            seen.add(k)
+            out.append(k)
+    while out and out[-1] == "|":
+        out.pop()
+    return out or list(DEFAULT)
 
 
 def _command(pg, key, btn_ref):
     from . import flake_extra as FX
+    from . import flake_menu as FMn
     if key == "textpos":
         return lambda: FX.open_text_dialog(pg)
     if key == "_union":
         return lambda: FX.boolean_op(pg, "union")
     if key == "_subtract":
         return lambda: FX.boolean_op(pg, "subtract")
+    if key == "_undo":
+        return pg.undo
+    if key == "_redo":
+        return pg.redo
     if key == "_layer":
         def f():
             b = btn_ref.get("b")
             return change_layer_menu(pg, b.winfo_rootx(), b.winfo_rooty() + b.winfo_height()) if b else None
         return f
+    if key in PRESS:                                          # 其他：按頁面上那個按鈕（在別的步驟會先切過去）
+        return lambda: FMn.press(pg, PRESS[key])
     return lambda: pg.start_mode(key)
 
 
 class ToolBar(tk.Frame):
     """畫布上面的工具列（像 KLayout）：圖示在上、字在下；選著的模式有色框。
-    放不下時只留圖示（滑鼠停上去看名稱和說明）；再放不下就換行。"""
+    放不下時只留圖示（滑鼠停上去看名稱和說明）；再放不下就換行。右鍵 / 最右邊的「⚙ 自訂」= 自己決定放哪些、什麼順序。"""
 
     def __init__(self, pg, parent):
         super().__init__(parent, bg=T.SUBTLE)
         self.pg = pg
-        self.row = WrapRow(self, bg=T.SUBTLE, padx=1, pady=1)
-        self.row.pack(fill="x")
+        self.row = None
         self.icons = {}
         self.btns = {}
         self._full = None
         self._icon_only = False
         self._short = None                                    # 視窗很矮：整列收起來（模式按鈕放回上面那排的小按鈕）
-        size = T.px(22)
-        for t in TOOLS:
-            if t is None:
-                sep = tk.Frame(self.row, bg=T.BORDER, width=max(1, T.px(1)), height=T.px(34))
-                self.row.add(sep, padx=T.px(5))
-                continue
-            key, short, full, icon = t
-            try:
-                self.icons[key] = img = _photo(icon, size, self)
-            except Exception:                                 # noqa: BLE001 - 沒有 Pillow：只顯示字
-                img = ""
-            ref = {}
-            b = ttk.Button(self.row, text=short, image=img, compound="top" if img else "none",
-                           style=f"{KEY}.Tool.TButton", command=_command(pg, key, ref))
-            ref["b"] = b
-            b._tip_label = full                               # 說明、選單、快捷鍵、導覽照完整名稱找
-            b._tool_key = key
-            self.row.add(b)
-            self.btns[key] = b
+        self.build()
         self.bind("<Configure>", self._fit, add="+")
         try:
             top = self.winfo_toplevel()
@@ -86,8 +114,65 @@ class ToolBar(tk.Frame):
         except tk.TclError:
             pass
 
+    def build(self):
+        """照設定（tool_keys）重排一次。"""
+        if self.row is not None:
+            self.row.destroy()
+        self.row = WrapRow(self, bg=T.SUBTLE, padx=1, pady=1)
+        self.row.pack(fill="x")
+        self.btns = {}
+        self._full = None
+        self._icon_only = False
+        size = T.px(22)
+        for key in tool_keys(self.pg):
+            if key == "|":
+                sep = tk.Frame(self.row, bg=T.BORDER, width=max(1, T.px(1)), height=T.px(34))
+                self.row.add(sep, padx=T.px(5))
+                continue
+            self.btns[key] = self._button(key, *BY_KEY[key][1:], size=size)
+        self.gear = self._button("_custom", "自訂", "⚙ 自訂工具列…", "gear", size=size, side="right",
+                                 command=lambda: open_toolbar_dialog(self.pg))
+        for w in [self.row, self.gear] + list(self.btns.values()):
+            w.bind("<Button-3>", self._menu, add="+")
+            if self.pg.app.root.tk.call("tk", "windowingsystem") == "aqua":
+                w.bind("<Button-2>", self._menu, add="+")
+        self.pg.mode_btns = {k: b for k, b in self.btns.items() if not k.startswith("_")}
+        self.sync(getattr(self.pg, "mode", "select"))
+        self.after_idle(self._fit)
+        return self.btns
+
+    def _button(self, key, short, full, icon, size, side="left", command=None):
+        if key not in self.icons:
+            try:
+                self.icons[key] = _photo(icon, size, self)
+            except Exception:                                 # noqa: BLE001 - 沒有 Pillow：只顯示字
+                self.icons[key] = ""
+        img = self.icons[key]
+        ref = {}
+        b = ttk.Button(self.row, text=short, image=img, compound="top" if img else "none",
+                       style=f"{KEY}.Tool.TButton", command=command or _command(self.pg, key, ref))
+        ref["b"] = b
+        b._tip_label = full                                   # 說明、選單、快捷鍵、導覽照完整名稱找
+        b._tool_key = key
+        self.row.add(b, side=side)
+        return b
+
+    def _menu(self, e):
+        m = tk.Menu(self, tearoff=0)
+        m.add_command(label="⚙ 自訂工具列…（放哪些、什麼順序）", command=lambda: open_toolbar_dialog(self.pg))
+        m.add_command(label="↺ 工具列回到預設", command=lambda: set_tools(self.pg, None))
+        self._last_menu = m
+        try:
+            m.tk_popup(e.x_root, e.y_root)
+        finally:
+            m.grab_release()
+        return "break"
+
+    def _all_btns(self):
+        return list(self.btns.items()) + [("_custom", self.gear)]
+
     def _fit(self, e=None):
-        """寬度不夠排成一行（有字）、或視窗很矮（畫布要留高度）→ 只顯示圖示；夠了再把字放回來。"""
+        """寬度不夠排成一行（有字）→ 只顯示圖示；視窗很矮（畫布要留高度）→ 整列收起來。"""
         try:
             h = self.winfo_toplevel().winfo_height()
         except tk.TclError:
@@ -97,14 +182,14 @@ class ToolBar(tk.Frame):
             if short != self._short:
                 self.set_short(short)
         w = self.winfo_width()
-        if w <= 1 or self._short:
+        if w <= 1 or self._short or self.row is None:
             return
         if self._full is None or not self._icon_only:
             self._full = sum(it[0].winfo_reqwidth() + it[3] for it in self.row._items)
         want = w < self._full - 2
         if want != self._icon_only:
             self._icon_only = want
-            for k, b in self.btns.items():
+            for k, b in self._all_btns():
                 if self.icons.get(k):
                     b.configure(compound="image" if want else "top")
 
@@ -139,9 +224,153 @@ def _photo(name, size, master):
 
 
 def build_toolbar(pg, parent):
-    tb = pg.toolbar = ToolBar(pg, parent)
-    pg.mode_btns = {k: b for k, b in tb.btns.items() if not k.startswith("_")}
+    pg.toolbar = None
+    tb = ToolBar(pg, parent)
+    pg.toolbar = tb
     return tb
+
+
+def set_tools(pg, keys):
+    """工具列換成 keys（None = 預設），記在設定裡，馬上重排。"""
+    keys = list(DEFAULT) if keys is None else clean_keys(keys)
+    if keys == list(DEFAULT):
+        pg.st.pop("toolbar_tools", None)
+    else:
+        pg.st["toolbar_tools"] = list(keys)
+    try:
+        pg.app.save_state_soon()
+    except Exception:                                         # noqa: BLE001 - 存設定失敗不要擋住
+        pass
+    tb = getattr(pg, "toolbar", None)
+    if tb is not None:
+        tb.build()
+    pg.app.status("工具列改好了" if keys != list(DEFAULT) else "工具列回到預設", "ok")
+    return keys
+
+
+def _tool_name(k):
+    return "──── 分隔線 ────" if k == "|" else BY_KEY[k][2]
+
+
+class ToolbarDialog(tk.Toplevel):
+    """⚙ 自訂工具列：左邊 = 工具列上的（照順序），右邊 = 還可以加的。"""
+
+    def __init__(self, pg):
+        super().__init__(pg.app.root)
+        self.pg = pg
+        self.title("自訂工具列")
+        self.configure(bg=T.CARD)
+        self.transient(pg.app.root)
+        self.keys = tool_keys(pg)
+        sf = ScrollFrame(self, bg=T.CARD)
+        sf.pack(fill="both", expand=True)
+        b = tk.Frame(sf.body, bg=T.CARD, padx=12, pady=10)
+        b.pack(fill="both", expand=True)
+        fit_label(tk.Label(b, text="左邊是工具列上的（由左到右），右邊是還可以加的。選一個按中間的按鈕加進去、拿掉、排順序；"
+                                   "「┃ 分隔線」可以把一組隔開。按「✓ 套用」馬上換。",
+                           bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w", justify="left"), 6).pack(fill="x")
+        g = tk.Frame(b, bg=T.CARD)
+        g.pack(fill="both", expand=True, pady=(6, 0))
+        g.grid_columnconfigure(0, weight=1)
+        g.grid_columnconfigure(2, weight=1)
+        tk.Label(g, text="工具列上的", bg=T.CARD, font=T.font(9, "bold"), anchor="w").grid(row=0, column=0, sticky="w")
+        tk.Label(g, text="可以加的", bg=T.CARD, font=T.font(9, "bold"), anchor="w").grid(row=0, column=2, sticky="w")
+        self.on = tk.Listbox(g, height=10, exportselection=False, activestyle="none", font=T.font(10))
+        self.off = tk.Listbox(g, height=10, exportselection=False, activestyle="none", font=T.font(10))
+        self.on.grid(row=1, column=0, sticky="nsew")
+        self.off.grid(row=1, column=2, sticky="nsew")
+        g.grid_rowconfigure(1, weight=1)
+        mid = tk.Frame(g, bg=T.CARD, padx=6)
+        mid.grid(row=1, column=1, sticky="ns")
+        for t, f in (("← 加進去", self.add), ("拿掉 →", self.remove), ("↑ 往前", lambda: self.move(-1)),
+                     ("↓ 往後", lambda: self.move(1)), ("┃ 分隔線", self.add_sep)):
+            ttk.Button(mid, text=t, style=f"{KEY}.Small.TButton", command=f).pack(fill="x", pady=2)
+        self.off.bind("<Double-Button-1>", lambda e: self.add())
+        self.on.bind("<Double-Button-1>", lambda e: self.remove())
+        r = WrapRow(b, bg=T.CARD, padx=4)
+        r.pack(fill="x", pady=(10, 0))
+        r.add(ttk.Button(r, text="✓ 套用", style=f"{KEY}.Accent.TButton", command=self.apply))
+        r.add(ttk.Button(r, text="↺ 回到預設", style=f"{KEY}.Ghost.TButton", command=self.reset))
+        r.add(ttk.Button(r, text="關閉", style=f"{KEY}.Ghost.TButton", command=self.destroy))
+        self.bind("<Escape>", lambda e: self.destroy())
+        self.fill()
+        fit_window(self, T.px(520), T.px(440))
+
+    def fill(self, sel_on=None, sel_off=None):
+        self.on.delete(0, "end")
+        for k in self.keys:
+            self.on.insert("end", _tool_name(k))
+        self.off.delete(0, "end")
+        self.rest = [t[0] for t in CATALOG if t[0] not in self.keys]
+        for k in self.rest:
+            self.off.insert("end", _tool_name(k))
+        for lb, i in ((self.on, sel_on), (self.off, sel_off)):
+            if i is not None and lb.size():
+                i = max(0, min(i, lb.size() - 1))
+                lb.selection_set(i)
+                lb.see(i)
+
+    def _cur(self, lb):
+        s = lb.curselection()
+        return s[0] if s else None
+
+    def add(self):
+        i = self._cur(self.off)
+        if i is None:
+            return None
+        j = self._cur(self.on)
+        pos = len(self.keys) if j is None else j + 1
+        self.keys.insert(pos, self.rest[i])
+        self.fill(sel_on=pos, sel_off=i)
+        return self.keys
+
+    def add_sep(self):
+        j = self._cur(self.on)
+        pos = len(self.keys) if j is None else j + 1
+        self.keys.insert(pos, "|")
+        self.fill(sel_on=pos)
+        return self.keys
+
+    def remove(self):
+        j = self._cur(self.on)
+        if j is None:
+            return None
+        if len([k for k in self.keys if k != "|"]) <= 1 and self.keys[j] != "|":
+            self.pg.app.status("工具列至少要留一個", "warn")
+            return None
+        self.keys.pop(j)
+        self.fill(sel_on=j)
+        return self.keys
+
+    def move(self, d):
+        j = self._cur(self.on)
+        if j is None or not 0 <= j + d < len(self.keys):
+            return None
+        self.keys[j], self.keys[j + d] = self.keys[j + d], self.keys[j]
+        self.fill(sel_on=j + d)
+        return self.keys
+
+    def apply(self):
+        self.keys = set_tools(self.pg, self.keys)
+        self.fill()
+        return self.keys
+
+    def reset(self):
+        self.keys = list(DEFAULT)
+        self.fill()
+        return set_tools(self.pg, None)
+
+
+def open_toolbar_dialog(pg):
+    old = getattr(pg, "_tb_dlg", None)
+    try:
+        if old is not None and old.winfo_exists():
+            old.lift()
+            return old
+    except tk.TclError:
+        pass
+    pg._tb_dlg = ToolbarDialog(pg)
+    return pg._tb_dlg
 
 
 def selection(pg):
@@ -516,3 +745,111 @@ class TouchWarnDialog(tk.Toplevel):
         except Exception:                                     # noqa: BLE001
             pass
         self.pg.canvas.redraw_soon()
+
+
+# ================================================================== v0.51：量距離、移到座標滑過去就看到會吸到哪裡
+HOVER_MODES = ("measure", "movebase", "movetarget")
+
+
+def hover_snap(pg, x, y):
+    """量距離（還沒點第一點）、移到座標（選基準點 / 目標）：滑鼠滑過去就畫出會吸到的頂點 / 中點，狀態列寫座標。
+    → 吸到的 (x, y, 種類) 或 None。"""
+    from ..layout.snapping import MARK
+    gs = pg.gs
+    if pg.mode == "measure":
+        from . import flake_edit as FE
+        if FE.ruler_kind(pg) == "gap" or pg.measure:
+            return None
+    sx, sy, ok = gs.snap(x, y, tol_px=12, exclude_items=(pg.mode == "movetarget"))
+    mk = gs.mark if ok else None
+    key = (round(sx, 4), round(sy, 4), mk[2] if mk else None)
+    if key != getattr(pg, "_hover_key", None):
+        pg._hover_key = key
+        if mk is not None and mk[2] != "grid":
+            what = {"measure": "量距離", "movebase": "基準點", "movetarget": "目標"}[pg.mode]
+            pg.app.status(f"{what}會吸到{MARK.get(mk[2], '')}：x {sx:,.3f}、y {sy:,.3f} µm（按住 Alt 不吸）", "info")
+        pg.canvas.redraw_soon(20, light=True)
+    return mk
+
+
+# ================================================================== v0.51：contact 每個點的座標（唯讀、可以複製）
+def contact_polys(pg, a):
+    """一組 contact 每一條：[(名稱, 點)]：contact 本體；接了引線的再多一個「整條（含引線）」。"""
+    from ..layout import electrodes as E
+    out = []
+    whole = {s.meta.get("i"): s.pts for s in P.electrode_shapes({**pg.d, "arrays": [a]}, pg.tips)
+             if (s.meta or {}).get("array") == a["id"]}
+    for i in range(int(a["n"])):
+        body = np.asarray(E.contact_poly(a, i), float)
+        out.append((f"#{i + 1} contact", body))
+        w = whole.get(i)
+        if w is not None and (len(w) != len(body) or not np.allclose(w, body)):
+            out.append((f"#{i + 1} 整條（含引線）", np.asarray(w, float)))
+    return out
+
+
+def array_coords(pg, host, a):
+    """右欄：contact 的點座標（唯讀；參數產生的，要改請改上面的數字）。→ dict(choose, text, copy, copy_all)"""
+    from ..layout import coords as CO
+    parts = contact_polys(pg, a)
+    if not parts:
+        return None
+    tk.Label(host, text="點座標（唯讀）", bg=T.CARD, fg=T.TEXT, font=T.font(9, "bold"), anchor="w").pack(
+        fill="x", pady=(8, 0))
+    names = [n for n, _ in parts]
+    cv_ = tk.StringVar(value=names[0])
+    pg._keep = list(getattr(pg, "_keep", [])) + [cv_]
+    cb = ttk.Combobox(host, textvariable=cv_, values=names, state="readonly", width=22)
+    cb.pack(anchor="w", pady=(2, 2))
+    fr = tk.Frame(host, bg=T.CARD)
+    fr.pack(fill="x")
+    txt = tk.Text(fr, height=6, width=30, font="TkFixedFont",
+                  bg=T.SUBTLE, fg=T.TEXT, relief="flat", wrap="none", padx=4, pady=2)
+    sb = ttk.Scrollbar(fr, orient="vertical", command=txt.yview)
+    txt.configure(yscrollcommand=sb.set)
+    sb.pack(side="right", fill="y")
+    txt.pack(side="left", fill="x", expand=True)
+    st = {"i": 0}
+
+    def show(_e=None):
+        i = max(0, cb.current())
+        st["i"] = i
+        pts = parts[i][1]
+        txt.configure(state="normal")
+        txt.delete("1.0", "end")
+        lines = [f"{k + 1:>4}  {float(q[0]):>12,.4f}  {float(q[1]):>12,.4f}" for k, q in enumerate(pts[:3000])]
+        if len(pts) > 3000:
+            lines.append(f"…還有 {len(pts) - 3000} 個點（複製會全部複製）")
+        txt.insert("1.0", "   #             x             y\n" + "\n".join(lines))
+        txt.configure(state="disabled")
+        return pts
+
+    def _clip(t, n, what):
+        try:
+            host.clipboard_clear()
+            host.clipboard_append(t)
+        except tk.TclError:
+            pass
+        pg.app.status(f"{what}：{n} 個點的座標複製好了（x、y 兩欄，可以貼到 Excel）", "ok")
+        return t
+
+    def copy_one():
+        n, pts = parts[st["i"]]
+        return _clip(CO.format_xy(pts), len(pts), n)
+
+    def copy_all():
+        blocks = [f"{n}\n" + CO.format_xy(pts) for n, pts in parts]
+        return _clip("\n\n".join(blocks), sum(len(p) for _, p in parts), f"全部 {len(parts)} 個形狀")
+    cb.bind("<<ComboboxSelected>>", show)
+    show()
+    r = WrapRow(host, bg=T.CARD, padx=4)
+    r.pack(fill="x", pady=(2, 0))
+    r.add(ttk.Button(r, text="⧉ 複製座標", style=f"{KEY}.Small.TButton", command=copy_one))
+    r.add(ttk.Button(r, text="⧉ 複製全部 contact", style=f"{KEY}.Small.TButton", command=copy_all))
+    fit_label(tk.Label(host, text="contact 是照上面的數字（寬、長度、角度、末端圓角…）產生的，所以這裡只能看、不能直接改；"
+                                  "要改形狀請改上面的數字。",
+                       bg=T.CARD, fg=T.FAINT, font=T.font(8), anchor="w", justify="left"), 6).pack(fill="x")
+    ed = {"choose": lambda i: (cb.current(i), show())[1], "text": txt, "copy": copy_one, "copy_all": copy_all,
+          "parts": parts}
+    pg._arr_coords = ed
+    return ed

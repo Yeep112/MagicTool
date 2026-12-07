@@ -407,6 +407,10 @@ TIPS = {
         "∩": "交集",
         "⇢ 換圖層…": "選的東西換到別的圖層（快捷鍵 Ctrl+L）；換完碰到另一次曝光的形狀會馬上提醒（可以設成故意連在一起）",
         "⇢": "換圖層（Ctrl+L）",
+        "↶ 復原": "復原上一步（Ctrl+Z）",
+        "↷ 重做": "重做（Ctrl+Y）",
+        "⚙ 自訂工具列…": "自己決定工具列放哪些按鈕、什麼順序（也可以在工具列上按右鍵）；記在設定裡",
+        "⧉ 複製全部 contact": "這組每一條 contact（和接了引線的整條）的點座標全部複製，一個形狀一段（可以貼到 Excel）",
         "✕ 取消故意連在一起": "換圖層時設成「故意連在一起」的那幾對全部取消：之後不同次曝光碰到又會算錯",
         "⧉ 複製座標": "這個形狀每個點的座標複製成 x、y 兩欄（可以貼到 Excel）",
         "⎘ 貼上座標": "從 Excel 選 x、y 兩欄複製，按這裡 = 一次換掉全部的點（點數可以不一樣；Ctrl+Z 復原）",
@@ -597,6 +601,16 @@ TIPS = {
                      "▶ 對選的每一個": "選的每一個（contact 一個一個）各跑一次：腳本裡 s = 這一個、i = 第幾個",
                      "⌨ 綁數字鍵…": "存過的巨集綁到數字鍵 1–9：在畫布上按那個數字 = 在游標的位置跑一次"},
     "KeysEditDialog": {"↺ 回到預設": "快捷鍵都回到原本的字母"},
+    "ToolbarDialog": {
+        "← 加進去": "右邊選的加到工具列（放在左邊選的那個後面）",
+        "拿掉 →": "左邊選的從工具列拿掉",
+        "↑ 往前": "往左移一格",
+        "↓ 往後": "往右移一格",
+        "┃ 分隔線": "加一條分隔線（把一組按鈕隔開）",
+        "✓ 套用": "馬上換成左邊這樣（記在設定裡，下次打開還在）",
+        "↺ 回到預設": "工具列回到預設：選取、移動、局部、量距離、平移 ┃ 矩形、多邊形、路徑、文字 ┃ 合併、相減、換圖層",
+        "關閉": "關掉（沒按套用的不會改）",
+    },
     "TouchWarnDialog": {
         "↶ 復原（不要換）": "換圖層復原（回到換之前）",
         "⚭ 故意連在一起": "這幾對是刻意要接在一起的：之後檢查製程規則不會再把它們算成錯（⌕ 曝光與製程規則可以取消）",
@@ -788,7 +802,7 @@ PARENT = {"PPMS": "_meas", "SQUID": "_meas", "Raman": "_meas", "Etching": "_meas
           "RoundDialog": "Flake", "ScaleDialog": "Flake", "BooleanDialog": "Flake", "ShortcutDialog": "Flake",
           "VarDialog": "Flake", "OffsetDialog": "Flake", "RulesDialog": "Flake", "ScriptDialog": "Flake",
           "KeysEditDialog": "Flake", "SectionView": "Flake", "View3D": "Flake", "SecondView": "Flake",
-          "HotkeysDialog": "App", "ReferenceViewer": "Flake", "TouchWarnDialog": "Flake"}
+          "HotkeysDialog": "App", "ReferenceViewer": "Flake", "TouchWarnDialog": "Flake", "ToolbarDialog": "Flake"}
 
 _LEAD = re.compile(r"^[^\w（(]+")
 _TAIL = re.compile(r"[\s…▾▸→←.]+$")
@@ -1206,6 +1220,11 @@ EXTRA_SEARCH = [
 # ---------------------------------------------------------------------------------------------- 新功能
 # 版本 → [(頁面, 按鈕文字或功能標題, 一句話)]；更新後這些在提示列、搜尋結果標「新」，用過（按過）一次就不再標
 NEW = {
+    "0.51.0": [
+        ("Flake", "⚙ 自訂工具列…", "工具列放哪些按鈕、什麼順序自己決定（還可以加移到座標、旋轉、陣列、復原、存檔…）"),
+        ("Flake", "⧉ 複製全部 contact", "選 contact 也看得到每個點的座標，可以複製到 Excel"),
+        ("Flake", "⟷ 量距離", "量距離、移到座標：滑鼠滑過去就看到會吸到哪個頂點 / 中點"),
+    ],
     "0.50.0": [
         ("Flake", "⬚ 局部", "工具模式照 KLayout 分類（選取｜移動｜局部｜量距離｜平移）；局部模式點一下邊 = 加頂點，拖點會吸附到別的形狀的頂點 / 中點"),
         ("Flake", "⎘ 貼上座標", "選了形狀：右邊每個點的座標可以複製到 Excel、從 Excel 貼回來一次改完"),
@@ -1513,7 +1532,8 @@ DIALOG_OPEN = {"ExportDialog": ("Samples", "⇑ 做簡報"), "SampleSettings": (
                "VarDialog": ("Flake", "ƒ 變數…"), "OffsetDialog": ("Flake", "⫽ 偏移…"),
                "RulesDialog": ("Flake", "⌕ 規則…"), "ScriptDialog": ("Flake", "⌨ 腳本…"),
                "KeysEditDialog": ("Flake", "⌘ 改快捷鍵…"), "HotkeysDialog": ("App", "⚙ 設定"),
-               "ReferenceViewer": ("Flake", "◩ 參考圖…"), "TouchWarnDialog": ("Flake", "⇢ 換圖層…")}
+               "ReferenceViewer": ("Flake", "◩ 參考圖…"), "TouchWarnDialog": ("Flake", "⇢ 換圖層…"),
+               "ToolbarDialog": ("Flake", "⚙ 自訂工具列…")}
 MEAS = ("PPMS", "SQUID", "Raman", "Etching")
 
 
