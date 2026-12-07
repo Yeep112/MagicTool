@@ -1017,6 +1017,20 @@ class FlakePage:
         self.app.status("第 5 步：選存到哪裡、檔名，按「⇑ 匯出」（會先自動檢查設計規則）", "info")
 
     # ---------------------------------------------------------------- 右：圖層、屬性
+    def _right_configure(self, e):
+        wh = (int(e.width), int(e.height))
+        try:
+            if not self._right_col.winfo_ismapped():     # 藏著的時候改了大小：_fit_right 不會做，下次顯示要重算
+                self._right_wh = None
+                self._fit_right_soon()
+                return
+        except tk.TclError:
+            return
+        if wh == self._right_wh:                 # v0.54：切回這一頁（大小沒變）：不用重算右欄（切換頁面比較快）
+            return
+        self._right_wh = wh
+        self._fit_right_soon()
+
     def _fit_right_soon(self):
         if self._fit_right_job is None:
             try:
@@ -1134,7 +1148,8 @@ class FlakePage:
         self._right_col = p
         self._tree_rows = [(self.live_tree, 4, 2), (self.photo_tree, 4, 2), (self.layer_tree, 6, 3)]
         self._fit_right_job = None
-        p.bind("<Configure>", lambda e: self._fit_right_soon(), add="+")
+        self._right_wh = None
+        p.bind("<Configure>", self._right_configure, add="+")
         self.fill_props()
 
     # ================================================================== 步驟

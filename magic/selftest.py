@@ -12287,6 +12287,19 @@ def _gui_v0540(app, root, pump):
         app.switch_back()
         _upd(root)
         assert app.state["instrument"] == other, app.state.get("recent_pages")
+        # ---- 切回 Flake（大小、視角沒變）：畫布不用整個重畫（切換頁面比較快；收更新時 Flake 最接近 150 ms）
+        fp = app.page("Flake")
+        app.segment.select("Flake")
+        _upd(root)
+        pump(lambda: fp.canvas._job is None, 3)
+        pump(lambda: False, 0.2)
+        s0 = fp.canvas.serial
+        app.segment.select("Samples")
+        _upd(root)
+        app.segment.select("Flake")
+        _upd(root)
+        pump(lambda: False, 0.1)
+        assert fp.canvas.serial == s0, ("切回 Flake 不用整個重畫畫布", s0, fp.canvas.serial, fp.canvas._full_view, fp.canvas.size())
         app.segment.select("Samples")
         _upd(root)
     finally:

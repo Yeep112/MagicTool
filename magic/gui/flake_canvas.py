@@ -84,11 +84,14 @@ class LayoutCanvas(tk.Frame):
         wheel_under_pointer(cv, self._wheel)          # 滾輪（或 Ctrl + 滾輪）縮放：滑鼠指著就有效，不用先點一下
 
     def _on_configure(self, e):
-        self._wh = (max(int(e.width), 2), max(int(e.height), 2))   # v0.44：記下大小（重畫時每個形狀都要問，問 Tk 很慢）
+        wh = (max(int(e.width), 2), max(int(e.height), 2))
+        self._wh = wh                                               # v0.44：記下大小（重畫時每個形狀都要問，問 Tk 很慢）
         if self._pending_fit is not None and e.width >= 40 and e.height >= 40:
             box, margin = self._pending_fit
             self.after_idle(lambda: self.fit(box, margin))
             return
+        if self._job is None and self._full_view == (self.s, self.ox, self.oy, wh):
+            return              # v0.54：切回這一頁（大小、視角都沒變）：畫好的還在，不用整個重畫（切換頁面比較快）
         self.redraw_soon(content=False)
 
     # ------------------------------------------------------------------ 座標
