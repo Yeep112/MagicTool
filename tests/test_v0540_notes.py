@@ -95,6 +95,7 @@ def test_check_version_bump(tmp_path, monkeypatch):
     monkeypatch.setattr(cv, "GUIDE", guide)
     monkeypatch.setattr(cv, "main_version", lambda ref="origin/main": "0.53.0")
     monkeypatch.setattr(cv, "TESTS", tmp_path / "no_tests")
+    monkeypatch.setattr(cv, "_main_file", lambda rel, ref="origin/main": None)
     assert cv.run([]) == 1
     assert cv.run(["--bump"]) == 0
     r = json.loads(rel.read_text(encoding="utf-8"))
@@ -203,3 +204,21 @@ def test_absorbed_template_shape_meta():
     assert out[0].meta.get("absorbed") and out[0].meta.get("deleted")
     assert out[1].meta.get("deleted") and not out[1].meta.get("absorbed")
     assert P.placed_template(d, tpl) == []
+
+
+def test_bump_splits_published_notes_and_new():
+    """v0.56：main 已經發佈 0.55.0 時往 0.56.0：發佈過的說明搬到 history、NEW 發佈過的留在 0.55.0。"""
+    cv = _cv()
+    main = {"version": "0.55.0", "date": "2026-12-08", "notes": ["a", "b"], "history": [{"version": "0.54.0", "notes": ["x"]}]}
+    cur = {"version": "0.55.0", "date": "2026-12-08", "notes": ["c", "a", "b"], "history": [{"version": "0.54.0", "notes": ["x"]}]}
+    out = cv.split_release(cur, main, "0.56.0")
+    assert out["version"] == "0.56.0" and out["notes"] == ["c"]
+    assert [h["version"] for h in out["history"]] == ["0.55.0", "0.54.0"] and out["history"][0]["notes"] == ["a", "b"]
+    main_g = '\nNEW = {\n    "0.55.0": [\n        ("A", "x", "old1"),\n        ("A", "y", "old2"),\n    ],\n}\n'
+    cur_g = '\nNEW = {\n    "0.55.0": [\n        ("A", "z", "new1"),\n        ("A", "x", "old1"),\n        ("A", "y", "old2"),\n    ],\n}\n'
+    g = cv.split_new(cur_g, main_g, "0.55.0", "0.56.0")
+    assert cv.new_keys(g) == ["0.56.0", "0.55.0"]
+    i, j, items = cv._new_block(g, "0.56.0")
+    assert items == ['        ("A", "z", "new1"),']
+    assert cv._new_block(g, "0.55.0")[2] == ['        ("A", "x", "old1"),', '        ("A", "y", "old2"),']
+    assert cv.split_new(cur_g, None, "0.55.0", "0.56.0").count('"0.56.0"') == 1          # 讀不到 main：整段改名

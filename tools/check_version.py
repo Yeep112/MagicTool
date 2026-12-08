@@ -117,19 +117,91 @@ def pinned_lines(text: str) -> list[tuple[int, str]]:
     return out
 
 
+def _main_file(rel: str, ref: str = "origin/main") -> str | None:
+    try:
+        out = subprocess.run(["git", "show", f"{ref}:{rel}"], cwd=ROOT, capture_output=True, text=True,
+                             encoding="utf-8", timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return out.stdout if out.returncode == 0 else None
+
+
+def _new_block(text: str, key: str):
+    """guide.py 裡 NEW 的 "key": [ ... ], 那一段 → (開始, 結束, [每一筆的文字]) 或 None。"""
+    head = f'    "{key}": [\n'
+    i = text.find(head)
+    if i < 0:
+        return None
+    j = text.find("\n    ],\n", i)
+    if j < 0:
+        return None
+    body = text[i + len(head):j]
+    items, cur = [], []
+    for ln in body.split("\n"):
+        if ln.startswith("        (") and cur:
+            items.append("\n".join(cur))
+            cur = [ln]
+        else:
+            cur.append(ln)
+    if cur:
+        items.append("\n".join(cur))
+    return i, j + len("\n    ],\n"), [x for x in items if x.strip()]
+
+
+def split_release(cur: dict, main: dict | None, new: str) -> dict:
+    """main 已經發佈的那一版說明搬到 history；這一版只留 main 沒有的說明。"""
+    out = dict(cur)
+    out["version"] = new
+    if not main:
+        return out
+    old = set(main.get("notes") or [])
+    out["notes"] = [n for n in cur.get("notes") or [] if n not in old]
+    top = {k: v for k, v in main.items() if k not in ("history",)}
+    hist = [{"version": top.get("version"), "date": top.get("date", ""), "notes": top.get("notes") or []}]
+    out["history"] = hist + [h for h in (main.get("history") or []) if h.get("version") != top.get("version")]
+    return out
+
+
+def split_new(text: str, main_text: str | None, old: str, new: str) -> str:
+    """guide.py 的 NEW：main 已經發佈的 old 那一段照 main 的留著，main 沒有的那幾筆搬到新的 new 那一段。"""
+    cur = _new_block(text, old)
+    if cur is None:
+        return text
+    mb = _new_block(main_text or "", old)
+    if mb is None:                                       # main 沒有這一版的 NEW：整段改名
+        return text.replace(f'    "{old}": [', f'    "{new}": [', 1)
+    i, j, items = cur
+    keep = mb[2]
+    fresh = [x for x in items if x not in keep]
+    old_block = f'    "{old}": [\n' + "\n".join(keep) + "\n    ],\n"
+    new_block = f'    "{new}": [\n' + "\n".join(fresh) + ("\n" if fresh else "") + "    ],\n"
+    return text[:i] + new_block + old_block + text[j:]
+
+
 def bump(new: str) -> list[str]:
-    """把 release.json 的版本（和最上面那一筆說明）、guide.py 的 NEW 改成 new；回傳改了哪些檔。"""
+    """往 new 這一號：release.json（main 發佈過的說明搬到 history）、guide.py 的 NEW（發佈過的留在原本那一版）。
+    回傳改了哪些檔。"""
     changed = []
     old = local_version()
     if old == new:
         return changed
-    text = REL.read_text(encoding="utf-8")
-    text2 = text.replace(f'"version": "{old}"', f'"version": "{new}"', 1)
-    if text2 != text:
-        REL.write_text(text2, encoding="utf-8")
+    try:
+        main_rel = json.loads(_main_file("release.json") or "null")
+    except ValueError:
+        main_rel = None
+    if main_rel and str(main_rel.get("version")) == old:
+        cur = json.loads(REL.read_text(encoding="utf-8"))
+        REL.write_text(json.dumps(split_release(cur, main_rel, new), ensure_ascii=False, indent=2) + "\n",
+                       encoding="utf-8")
         changed.append("release.json")
+    else:
+        text = REL.read_text(encoding="utf-8")
+        text2 = text.replace(f'"version": "{old}"', f'"version": "{new}"', 1)
+        if text2 != text:
+            REL.write_text(text2, encoding="utf-8")
+            changed.append("release.json")
     g = GUIDE.read_text(encoding="utf-8")
-    g2 = g.replace(f'    "{old}": [', f'    "{new}": [', 1)
+    g2 = split_new(g, _main_file("magic/gui/guide.py"), old, new)
     if g2 != g:
         GUIDE.write_text(g2, encoding="utf-8")
         changed.append("magic/gui/guide.py")
@@ -144,8 +216,8 @@ def run(argv: list[str]) -> int:
     if not ok and "--bump" in argv:
         new = next_minor(main)
         files = bump(new)
-        print(f"已改成 {new}：{'、'.join(files) or '（沒有檔案要改）'}。"
-              f"release.json 的更新說明：main 已經發佈的那幾條要搬到 history（{main}），這一版只留新的。")
+        print(f"已改成 {new}：{'、'.join(files) or '（沒有檔案要改）'}（main 發佈過的 {main} 說明搬到 history、"
+              f"NEW 發佈過的留在 {main}）。docs/worklog.md 記一筆。")
         local, ok = new, True
     errors, warns = problems(local)
     for w in warns:

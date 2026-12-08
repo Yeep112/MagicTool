@@ -138,7 +138,8 @@
     期間是「最近 N 天、今年」的記期間（下次重新算），自訂的記日期。
   - 測試：selftest `_gui_flake` 加收起 / 打開、reveal_for、從對好的照片三點（同一張照片再開一次當新的）、點在外面不收、算出來和真的一樣；
     `_gui_v0540` 加篩選關掉再開（最近 30 天、自訂、清除）。
-- 第五批（v0.55.0 續，分支 claude/v0550-c，接在 pending d6f572f 後面；main 還是 0.54.0）
+- 第五批 → **v0.56.0**（分支 claude/v0550-c，接在 d6f572f 後面）：做到一半使用者把 d6f572f 發佈成 v0.55.0，雲端版本號檢查擋下來 →
+  `check_version.py --bump` 改 0.56.0；0.55.0 說明搬到 history，guide NEW 的 0.55.0 照 main、新的放 0.56.0
   - 「⋯ 更多 ▾」：`flake_page._MoreMenu`（`_more(row)`，記在 `pg._more_menus[頁]`）。`button()` 的按鈕放在不排出來的
     holder（`_more_holder`）裡：還找得到（tips / hotkeys 的 find_button、選單列、F1、快捷鍵都照舊），
     `_flash_proxy` = 「更多」按鈕（`tips.flash` 看不到時改閃它），`_ribbon_label` 讓 `Pins.find` 找得到（☆ 放到最前面）。
@@ -155,6 +156,9 @@
     `project.placed_template` 帶 meta["absorbed"]；畫面不畫虛線、`tpl_items` 選不到。Delete 刪的照舊畫虛線（可以選了加回來）。
     使用者也說操作有點卡：影片看不出是哪一步；selftest 量「合併畫一個矩形（拖曳 + 合併 + 重畫）」記在 _SWEEP_TIMES，
     請使用者開 Magic Tool 的 AI 連線，讀 stall.log（get_diagnostics）找原因。
+  - `check_version.py --bump` 這次只把 NEW 最上面那一段改名，0.55.0 發佈過的那幾筆也跑到 0.56.0（手動分回去）→
+    改成 `split_release`（main 發佈過的說明搬到 history、這一版只留 main 沒有的）、`split_new`（NEW 裡 main 發佈過的
+    那幾筆留在原本那一版，其他的放新的一版）；讀不到 main 時照舊整段改名。測試 `test_bump_splits_published_notes_and_new`。
 - 版本號檢查：`tools/check_version.py`（比 origin/main 的 release.json；`--bump` 改 release.json 和 guide.py 的 NEW；
   讀不到 main → 只提醒不擋，離線也能用）。`.github/workflows/test.yml` 在 Linux 那一台、push 到 pending / claude/* 時先
   `git fetch origin main` 再跑它（只加嚴，不放寬）。**推 pending 前先跑 `python tools/check_version.py`。**
