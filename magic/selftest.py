@@ -8511,16 +8511,32 @@ def _gui_v0530(app, root, pump, pg):
     x0, y0, x1, y1 = ap[:, 0].min(), ap[:, 1].min(), ap[:, 0].max(), ap[:, 1].max()
     nf = len(pg.d["free"])
     pg.start_mode("rect")
+    # v0.56：拆開量：按下、拖兩下、放開（合併在這裡）、畫面更新
+    p0_, p1_ = np.array((x1 - a_ * 0.2, y0 + a_ * 0.2)), np.array((x1 + a_ * 0.5, y0 + a_ * 0.6))
+    ph_ = []
+
+    def tstep(name, fn):
+        t_ = time.perf_counter()
+        fn()
+        ph_.append((name, (time.perf_counter() - t_) * 1000))
     t_merge = time.perf_counter()
-    drag_((x1 - a_ * 0.2, y0 + a_ * 0.2), (x1 + a_ * 0.5, y0 + a_ * 0.6))
-    _upd(root)
+    tstep("按下", lambda: (pg._click(ev(*p0_), *p0_), _upd(root)))
+    tstep("拖 1", lambda: (pg._drag(ev(*((p0_ + p1_) / 2)), *((p0_ + p1_) / 2)), _upd(root)))
+    tstep("拖 2", lambda: (pg._drag(ev(*p1_), *p1_), _upd(root)))
+    tstep("放開（合併）", lambda: pg._release(ev(*p1_), *p1_))
+    tstep("畫面更新", lambda: _upd(root))
     t_merge = (time.perf_counter() - t_merge) * 1000          # v0.55：畫一個矩形（合併）到畫面更新好要多久（看卡不卡）
     _SWEEP_TIMES.append(("Flake 畫圖", "合併畫一個矩形（拖曳 + 合併 + 重畫）", t_merge))
+    print("  ⏱ 合併畫一個矩形：" + "、".join(f"{n_} {t_:.0f} ms" for n_, t_ in ph_), flush=True)
     assert fr("st53_A") is None and len(pg.d["free"]) == nf, "合併：畫的矩形和 A 合成一塊"
     merged = pg.d["free"][-1]
     assert abs(geom.area(np.asarray(merged["pts"], float))) > a_ * a_ * 1.1
     pg.undo()
     assert fr("st53_A") is not None and len(pg.d["free"]) == nf, "Ctrl+Z：畫的和合併一起退回"
+    pg.start_mode("rect")                                  # v0.56：同一個動作再做一次，看時間花在哪
+    _profile_print("合併畫一個矩形（自己畫的那一層）", lambda: drag_(p0_, p1_), root)
+    pg.undo()
+    assert fr("st53_A") is not None and len(pg.d["free"]) == nf
     for mode_, msg_ in (("erase", "擦掉：A 被挖掉左邊那一塊（剩一半），畫的不留"), ("mask", "遮罩：A 只留畫的範圍裡面（一半）")):
         FX.set_combine_mode(pg, mode_)
         before = {g["id"] for g in pg.d["free"]}
@@ -8545,6 +8561,21 @@ def _gui_v0530(app, root, pump, pg):
         pg.d["free"].append(Bq)
         pg.changed()
         nt = n_tpl()
+        # v0.56：在範本那一層用「合併」畫矩形（使用者影片：1/1 marker 範本層，卡卡的）→ 看時間花在哪
+        st_nl = pg.st.get("new_layer")
+        pg.set_new_layer((int(sh.layer), int(sh.datatype)))
+        FX.set_combine_mode(pg, "merge")
+        pg.start_mode("rect")
+        nu_ = len(pg.undo_stack)
+        q0 = np.array((bb_[2] - (bb_[2] - bb_[0]) * 0.2, (bb_[1] + bb_[3]) / 2))
+        q1 = np.array((bb_[2] + (bb_[2] - bb_[0]) * 0.5, bb_[3] + (bb_[3] - bb_[1]) * 0.3))
+        _profile_print("合併畫一個矩形（範本 marker 那一層）", lambda: drag_(q0, q1), root)
+        if len(pg.undo_stack) > nu_:
+            pg.undo()
+        assert n_tpl() == nt and fr("st53_B") is not None, "範本那一層合併後 Ctrl+Z 要回來"
+        FX.set_combine_mode(pg, "add")
+        pg.cancel_mode()
+        pg.set_new_layer(st_nl)
         res = FX.boolean_op(pg, "union", [("free", "st53_B"), ("tpl", ti)])
         assert res and fr("st53_B") is None and n_tpl() == nt - 1, "合併選取的：範本形狀也要合進去"
         # v0.55：被合併吃掉的範本形狀：不畫灰色虛線、選不到（Delete 刪的才留虛線）
@@ -9440,7 +9471,8 @@ def _gui_v0360_flake(app, root, pump, pg, sc, tmp):
     assert gs.array_ghost and "要複製嗎" in dlg.info.cget("text"), dlg.info.cget("text")
     cv.redraw()
     n_arr = len(pg.d["arrays"])
-    assert dlg.apply() and len(pg.d["arrays"]) == n_arr + 2 and len(gs.items) == 3, (len(pg.d["arrays"]), gs.items)
+    ok_arr = _profile_print("複製成陣列 ✓ 套用", dlg.apply, root)      # v0.56：雲端 Windows 238 ms，看時間花在哪
+    assert ok_arr and len(pg.d["arrays"]) == n_arr + 2 and len(gs.items) == 3, (len(pg.d["arrays"]), gs.items)
     pg.undo()
     assert len(pg.d["arrays"]) == n_arr
     # ---- 拆成單條：每一條位置不變、引線跟著
@@ -10026,7 +10058,7 @@ def _gui_v0390_flake(app, root, pump, pg):
     assert "計算中" not in dlg.info.cget("text")
     cv.redraw()
     n = len(pg.d["free"])
-    new = dlg.apply()
+    new = _profile_print("長大 / 縮小 ✓ 套用", dlg.apply, root)       # v0.56：雲端 Windows 350 ms，看時間花在哪
     assert new and len(pg.d["free"]) == n + 1 and not dlg.winfo_exists() and pg._edit_ghost is None
     g = fr(new[0][1])
     assert abs(abs(geom.area(g["pts"])) - 121.0) < 1e-3 and g["layer"][:2] == OL[:2], g
@@ -12348,6 +12380,42 @@ def _flake_breakdown(app, root, reps=3):
             for i in ids:
                 cv.itemconfigure(i, state="normal")
         out.append(f"照片藏起來時整頁 {t:.0f} ms（{len(ids)} 張圖；差很多 = 照片重貼最花時間）")
+    return out
+
+
+def _profile_print(title, fn, root, top=12):
+    """v0.56：做一次 fn（含畫面更新到閒下來），印出總時間和最花時間的函式（magic 裡的、Tk 的回呼）。→ fn 的結果。"""
+    import cProfile
+    import pstats
+    pr = cProfile.Profile()
+    t0 = time.perf_counter()
+    pr.enable()
+    try:
+        out = fn()
+        _upd(root)
+    finally:
+        pr.disable()
+    total = (time.perf_counter() - t0) * 1000
+    st = pstats.Stats(pr)
+    rows = []
+    for (f, line, name), (cc, nc, tt, ct, callers) in st.stats.items():
+        short = f.replace("\\", "/")
+        if "/magic/" in short:
+            short = "magic/" + short.split("/magic/", 1)[1]
+        elif "tkinter" in short or "PIL" in short or "numpy" in short:
+            short = os.path.basename(os.path.dirname(short)) + "/" + os.path.basename(short)
+        else:
+            continue
+        if "selftest.py" in short:
+            continue
+        rows.append((ct, tt, nc, f"{short}:{line} {name}"))
+    rows.sort(reverse=True)
+    print(f"  ⏱ 剖析「{title}」共 {total:.0f} ms；最花時間（含裡面呼叫的 / 自己）：", flush=True)
+    for ct, tt, nc, where in rows[:top]:
+        print(f"      {ct * 1000:6.0f} ms / {tt * 1000:5.0f} ms（{nc} 次）{where}", flush=True)
+    selfs = sorted(rows, key=lambda r: -r[1])[:6]
+    print("      自己最花時間：" + "；".join(f"{w.split(' ', 1)[-1]} {tt * 1000:.0f} ms" for ct, tt, nc, w in selfs),
+          flush=True)
     return out
 
 
