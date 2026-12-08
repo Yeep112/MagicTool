@@ -134,7 +134,36 @@ class _MoreMenu:
                 for k, t in choices.items():
                     sub.add_radiobutton(label=t, value=t, variable=var, command=lambda k=k, c=cmd: c(k))
                 m.add_cascade(label=f"{label}：{var.get()}", menu=sub)
+        pins = getattr(self.pg, "pins", None)
+        btns = [e[1] for e in self.entries if e[0] == "btn"]
+        if pins is not None and btns:                       # v0.56：放到最前面（選單上按右鍵不可靠：改成子選單）
+            m.add_separator()
+            sub = tk.Menu(m, tearoff=0)
+            have = set(pins.labels())
+            for b in btns:
+                lab = str(b._ribbon_label)
+                on = lab in have
+                sub.add_command(label=("✓ " if on else "　") + lab + ("（拿掉）" if on else ""),
+                                command=lambda lab=lab, on=on: self.toggle_pin(lab, on))
+            m.add_cascade(label="☆ 放到最前面", menu=sub)
         return m
+
+    def toggle_pin(self, label, on=None):
+        """「☆ 放到最前面」子選單：沒放的放上去、放了的拿掉。→ 現在有沒有放。"""
+        pins = getattr(self.pg, "pins", None)
+        if pins is None:
+            return False
+        if on is None:
+            on = label in pins.labels()
+        if on:
+            pins.unpin(label)
+            self.pg.app.status(f"「{label}」從最前面拿掉了", "info")
+            return False
+        if pins.pin(label) is None:
+            self.pg.app.status("最前面最多放 8 個（先拿掉一個）", "warn")
+            return False
+        self.pg.app.status(f"「{label}」放到工具列最前面了（右鍵可以拿掉、拖曳排順序）", "ok")
+        return True
 
     def post(self):
         m = self.menu()
@@ -1556,7 +1585,9 @@ class FlakePage:
                 cv.poly(pts, fill="" if photos_on else sty[0], outline=sty[1], width=sty[2])
             return False
         w, h = cv.size()
-        key = (round(cv.s, 12), round(cv.ox, 3), round(cv.oy, 3), w, h, getattr(self, "_rev", 0), id(self.tpl),
+        # v0.56：以前 key 有 _rev（設計任何地方改了都 +1）→ 畫一個矩形、套用長大縮小，範本那張整張重畫（大視窗幾十 ms）；
+        # 範本形狀只有範本變了才會變（placed() 重算時 _tpl_gen +1），改看這個
+        key = (round(cv.s, 12), round(cv.ox, 3), round(cv.oy, 3), w, h, getattr(self, "_tpl_gen", 0), id(self.tpl),
                id(self.d), tuple(sorted(hid)), photos_on, len(batch), getattr(cv, "_dark", False),
                tuple(sorted({sty for _, sty in batch}, key=repr)))
         got = getattr(self, "_tpl_img", None)
@@ -1770,6 +1801,7 @@ class FlakePage:
         if self._tpl_cache is None:
             shapes = P.placed_template(self.d, self.tpl, include_deleted=True) if self.tpl is not None else []
             self._tpl_cache = [(s, geom.bbox(s.pts)) for s in shapes]
+            self._tpl_gen = getattr(self, "_tpl_gen", 0) + 1     # v0.56：範本真的變了才 +1（合成圖看這個）
         return self._tpl_cache
 
     def apply_layout(self):
@@ -2419,7 +2451,7 @@ class FlakePage:
             objs = [("free", g0["id"])] + [("free", c["id"]) for c in FD.sym_copies(self, g0)]   # v0.42：對稱畫
             if self.new_layer() is None:          # v0.37：沒有先選圖層 → 加好再問要放哪一層
                 self.app.root.after_idle(lambda o=objs: self.ask_layer(o, "多邊形"))
-            FX.apply_combine(self, g0)            # v0.53：組合方式（Add / Merge / Erase / Mask / Diff）
+            FX.apply_combine(self, g0, refresh=False)    # v0.53：組合方式；右邊下面一起填（v0.56 不填兩次）
         else:
             f = self.add_flake(pts)
             if f:
@@ -2980,7 +3012,7 @@ class FlakePage:
             ids.append(self.sel[1])
         return ids
 
-    def add_shape(self, pts, kind="poly", layer=None, ask=True, what="形狀", extra=None, sym=False):
+    def add_shape(self, pts, kind="poly", layer=None, ask=True, what="形狀", extra=None, sym=False, refresh=True):
         """加一個自己畫的形狀（矩形 / 多邊形 / 路徑，存在 free）：放在 layer → 工具列「新增到」→ 都沒有就先放電極層、加好再問。"""
         ly = layer or self.new_layer()
         self.snapshot()
@@ -2991,7 +3023,8 @@ class FlakePage:
         copies = FD.sym_copies(self, g) if sym else []      # v0.42：對稱畫（另一邊同步一份）
         self.sel, self.multi = ("free", g["id"]), []
         self.gs.items = []
-        self.fill_props()
+        if refresh:                                         # v0.56：refresh=False = 呼叫的人之後自己填右邊（不重建兩次）
+            self.fill_props()
         self.changed()
         if copies:
             self.app.status(f"{what}和對稱的 {len(copies)} 份一起加好了（Ctrl+Z 一起復原）", "ok")

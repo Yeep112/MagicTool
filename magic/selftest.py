@@ -10594,7 +10594,21 @@ def _gui_v0410(app, root, pump, pg, tmp):
     menu_ = pg._more_menus["view"].menu()
     labels_ = [menu_.entrycget(i_, "label") for i_ in range(menu_.index("end") + 1) if menu_.type(i_) != "separator"]
     assert "⊟ 剖面" in labels_ and any(l_.startswith("寫場：") for l_ in labels_), labels_
+    assert "☆ 放到最前面" in labels_, labels_
     menu_.destroy()
+    # v0.56：「⋯ 更多 ▾」→「☆ 放到最前面」子選單：放上去、再按一次拿掉
+    mv_ = pg._more_menus["view"]
+    for lab_ in list(pg.pins.labels()):
+        pg.pins.unpin(lab_)
+    assert mv_.toggle_pin("◈ 3D") and "◈ 3D" in pg.pins.labels()
+    _upd(root)
+    assert pg.pins.clones["◈ 3D"].winfo_ismapped(), "放到最前面的要看得到"
+    menu_ = mv_.menu()
+    sub_ = menu_.nametowidget(menu_.entrycget(menu_.index("end"), "menu"))
+    sl_ = [sub_.entrycget(i_, "label") for i_ in range(sub_.index("end") + 1)]
+    assert any(l_.startswith("✓ ◈ 3D") for l_ in sl_), sl_
+    menu_.destroy()
+    assert mv_.toggle_pin("◈ 3D") is False and "◈ 3D" not in pg.pins.labels()
     pg._goto_export()
     _upd(root)
     assert pg.left_shown()

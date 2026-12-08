@@ -159,6 +159,15 @@
   - `check_version.py --bump` 這次只把 NEW 最上面那一段改名，0.55.0 發佈過的那幾筆也跑到 0.56.0（手動分回去）→
     改成 `split_release`（main 發佈過的說明搬到 history、這一版只留 main 沒有的）、`split_new`（NEW 裡 main 發佈過的
     那幾筆留在原本那一版，其他的放新的一版）；讀不到 main 時照舊整段改名。測試 `test_bump_splits_published_notes_and_new`。
+- 第六批（v0.56.0 續，分支 claude/v0560-b，接在 pending 310405e 後面；main 0.55.0）：卡頓、Size / 陣列套用、更多選單放到最前面
+  - selftest `_profile_print(標題, fn, root)`：cProfile 一個動作（含畫面更新），印總時間和最花時間的函式；
+    合併畫矩形拆成 按下 / 拖 / 放開（合併）/ 畫面更新 各多久；長大縮小、複製成陣列的 ✓ 套用也剖析。
+  - 雲端「Linux 舊電腦」剖析結果：陣列套用 141 ms 裡 75 ms 是右邊屬性欄的總面積（`area_summary_async` 對 ≤12 塊 / 600 點
+    當場算 boolean union）；合併畫矩形 55 ms 裡右邊屬性欄重建兩次（add_shape 一次、apply_combine 一次，每次拆掉重建 ~70 個元件）。
+    → 總面積只有 ≤3 塊、≤60 點才當場算，其他背景算；`add_shape(refresh=)`、`apply_combine(refresh=)`：
+    矩形 / 多邊形用組合方式時只填一次右邊。`_draw_tpl_batch` 的 key 從 `_rev`（設計任何地方改都變）改成 `_tpl_gen`
+    （placed() 重算才 +1）：範本形狀多於 250 個時，畫一個矩形不用整張範本合成圖重做。
+  - 「⋯ 更多 ▾」最下面「☆ 放到最前面」子選單（`_MoreMenu.toggle_pin`）：選單上按右鍵在 Windows 原生選單裡不可靠，改用子選單。
 - 版本號檢查：`tools/check_version.py`（比 origin/main 的 release.json；`--bump` 改 release.json 和 guide.py 的 NEW；
   讀不到 main → 只提醒不擋，離線也能用）。`.github/workflows/test.yml` 在 Linux 那一台、push 到 pending / claude/* 時先
   `git fetch origin main` 再跑它（只加嚴，不放寬）。**推 pending 前先跑 `python tools/check_version.py`。**

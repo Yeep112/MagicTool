@@ -1513,8 +1513,8 @@ def area_summary_async(pg, items, show, limit=400):
     key = _area_key(ps)
     if key in _AREA:
         return text(_AREA[key])
-    if len(ps) <= 12 and sum(len(p) for p in ps) <= 600:
-        return text(_area_of(ps))
+    if len(ps) <= 3 and sum(len(p) for p in ps) <= 60:     # v0.56：只有很小的才當場算（以前 12 塊 / 600 點：陣列 3 個 contact
+        return text(_area_of(ps))                          # 圓角就要 75 ms，套用後右邊重填時卡一下）
     ps = [np.array(p, float) for p in ps]
 
     def work():

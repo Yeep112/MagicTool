@@ -443,7 +443,7 @@ def set_combine_mode(pg, mode):
     return mode
 
 
-def apply_combine(pg, g):
+def apply_combine(pg, g, refresh=True):
     """剛畫好的形狀 g（已經記了復原）照組合方式跟同一層、有碰到的形狀（自己畫的、範本的）組合；
     算在畫的那一步裡（Ctrl+Z 一起復原）。→ 換上去的形狀 [dict] 或 None（沒動）。"""
     from ..layout import combine as CB
@@ -486,7 +486,8 @@ def apply_combine(pg, g):
     elif new:
         pg.gs.items = [("free", o["id"]) for o in new]
     pg.changed()
-    pg.fill_props()
+    if refresh:                                               # v0.56：呼叫的人等一下會自己重填右邊的就不用填兩次
+        pg.fill_props()
     if not hit:
         pg.app.status(f"「{CB.NAMES[mode]}」：同一層沒有碰到的形狀，畫的這一塊拿掉了（Ctrl+Z 復原）", "warn")
     else:

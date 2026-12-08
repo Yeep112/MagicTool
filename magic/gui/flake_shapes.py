@@ -239,10 +239,12 @@ class RectTool:
             pg.app.status("矩形太小：拖大一點，或點兩個角", "warn")
             pg.canvas.redraw_soon()
             return None
-        g = pg.add_shape(pts, kind="rect", ask=True, what="矩形", sym=True)
-        if g is not None:                                  # v0.53：組合方式（照 KLayout 的 Add / Merge / Erase / Mask / Diff）
-            from . import flake_extra as FX
-            FX.apply_combine(pg, g)
+        from . import flake_extra as FX
+        combine = FX.combine_mode(pg) != "add" and pg.new_layer() is not None
+        g = pg.add_shape(pts, kind="rect", ask=True, what="矩形", sym=True, refresh=not combine)
+        if g is not None and combine:                      # v0.53：組合方式（照 KLayout 的 Add / Merge / Erase / Mask / Diff）
+            if FX.apply_combine(pg, g) is None:            # 沒有組合到：右邊照「加了一個矩形」填（v0.56：只填一次）
+                pg.fill_props()
         pg.canvas.redraw_soon()
         return g
 
