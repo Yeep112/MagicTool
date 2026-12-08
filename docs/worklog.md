@@ -239,3 +239,9 @@
   也可以自己打「自動 10px」（`_grid_picked` 用 regex 取數字）；顯示 `自動 Npx`；下拉變寬（width 8）。
 - 測試：pytest `test_template_center_pick`；selftest `_gui_v0570` 加：自動 12px（格點變粗、≥ 12 px）、換回自動、
   框 marker → 那一點放到樣品位置、第 1 步欄位跟著換、可以復原、用滑鼠在 pick_tc 模式框一次。
+- 第二批（v0.59.0 續，分支 claude/v0590-b，接在 pending c39024e 後面；main 0.58.0）：
+  - `StageDialog`：選項下面加「◎ 在範本上點中心…」（`apply_and_pick`：算得出位置就 `apply()`（設樣品位置、關視窗），
+    再 `start_mode("pick_tc")`）。TIPS 放在 `TIPS["StageDialog"]`。
+  - 框範本中心的預覽：`draw_overlay` 畫 `_box` 時，`pick_tc` 模式另外 `_draw_tc_preview`：`tc_box_preview` 用 `placed()`
+    已經算好的外框（不重算形狀）找整個在框裡的形狀 → 橘色細框 + 中心十字 + 「中心（N 個）」；結果放在 `_tc_preview`
+    （selftest 拿來比 `P.center_in_box`）。拖曳中是 light 重畫（只重畫動態的部分）。

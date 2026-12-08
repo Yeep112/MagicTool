@@ -90,6 +90,11 @@ class StageDialog(tk.Toplevel):
             opt.add(ttk.Checkbutton(opt, text=t, variable=v, style=f"{KEY}.TCheckbutton", command=self.update_result))
         fit_label(tk.Label(body, text="平台的方向如果和設計圖相反（例如往右走 x 變小），勾「翻 X」；位置 = 樣品 − 左下角。",
                            bg=T.CARD, fg=T.FAINT, font=T.font(8), anchor="w", justify="left"), 12).pack(fill="x", pady=(6, 0))
+        tc = WrapRow(body, bg=T.CARD, padx=6)              # v0.59：算完直接選範本中心（不用切回第 1 步）
+        tc.pack(fill="x", pady=(8, 0))
+        self.tc_btn = tc.add(ttk.Button(tc, text="◎ 在範本上點中心…", style=f"{KEY}.Ghost.TButton", command=self.apply_and_pick))
+        fit_label(tk.Label(body, text="◎ = 先套用樣品位置，再到畫布上框住中間的 marker 陣列當範本中心（那裡會對到樣品）",
+                           bg=T.CARD, fg=T.MUTED, font=T.font(8), anchor="w", justify="left"), 12).pack(fill="x")
         self.rows = []
         self.pos = None
         self.formula = ""
@@ -156,6 +161,16 @@ class StageDialog(tk.Toplevel):
                   flip_y=self.fy.get(), swap=self.sw.get(), corner=list(self.rows[ci][1:]), sample=list(self.rows[si][1:]))
         self.page.set_sample_pos(*self.pos)
         self.destroy()
+
+    def apply_and_pick(self):
+        """v0.59：套用樣品位置（算得出來的話）→ 關掉視窗 → 在範本上框 / 點範本中心。"""
+        page = self.page
+        if self.pos is not None:
+            self.apply()
+        else:
+            self.destroy()
+        page.start_mode("pick_tc")
+        return page.mode == "pick_tc"
 
 
 # ---------------------------------------------------------------------------

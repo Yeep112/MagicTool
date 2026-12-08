@@ -1850,6 +1850,34 @@ class FlakePage:
         self._update_tips()
         self.changed()
 
+    def tc_box_preview(self, box):
+        """v0.59：框範本中心時的預覽 → (中心 or None, 框到的形狀的外框 [bbox])。用 placed() 算好的外框，不重算形狀。"""
+        x0, y0, x1, y1 = (min(box[0], box[2]), min(box[1], box[3]), max(box[0], box[2]), max(box[1], box[3]))
+        inside = [b for s, b in self.placed()
+                  if len(s.pts) and not (s.meta or {}).get("deleted")
+                  and b[0] >= x0 and b[1] >= y0 and b[2] <= x1 and b[3] <= y1]
+        if not inside:
+            return None, []
+        u = geom.bbox_union(inside)
+        return ((u[0] + u[2]) / 2.0, (u[1] + u[3]) / 2.0), inside
+
+    def _draw_tc_preview(self, cv, box):
+        c, inside = self.tc_box_preview(box)
+        self._tc_preview = c
+        if c is None:
+            return
+        col = "#f97316"
+        for b in inside[:400]:                            # 框到的 marker：橘色細框
+            cv.poly([(b[0], b[1]), (b[2], b[1]), (b[2], b[3]), (b[0], b[3])], outline=col, width=1)
+        r = 14 / max(cv.s, 1e-12)                         # 十字：螢幕上 14 pixel
+        cv.poly([(c[0] - r, c[1]), (c[0] + r, c[1])], outline="#ffffff", width=5, closed=False)
+        cv.poly([(c[0], c[1] - r), (c[0], c[1] + r)], outline="#ffffff", width=5, closed=False)
+        cv.poly([(c[0] - r, c[1]), (c[0] + r, c[1])], outline=col, width=2, closed=False)
+        cv.poly([(c[0], c[1] - r), (c[0], c[1] + r)], outline=col, width=2, closed=False)
+        u, v = cv.w2s(*c)
+        cv.cv.create_text(u + 10, v - 10, text=f"中心（{len(inside)} 個）", fill=col, anchor="sw",
+                          font=T.font_exact(9, "bold"))
+
     def pick_template_center(self, point=None, box=None):
         """v0.59：在設計圖上點一點（吸附）或框一塊（框裡的範本形狀合起來的中心）→ 範本中心。
         範本中心會放到樣品的位置 → 點的那一點（例如中間 marker 陣列的中心）就對到樣品。→ 新的中心（範本座標）或 None。"""
@@ -5119,6 +5147,8 @@ class FlakePage:
         if getattr(self, "_box", None):
             (bx0, by0), (bx1, by1) = self._box
             cv.poly([(bx0, by0), (bx1, by0), (bx1, by1), (bx0, by1)], outline="#0ea5e9", width=2, dash=(5, 3))
+            if self.mode == "pick_tc":                    # v0.59：放開前就看到算出來的中心（框到的 marker 也框起來）
+                self._draw_tc_preview(cv, (bx0, by0, bx1, by1))
         hi = getattr(self, "_find_hi", None)
         for pts, on, num in getattr(self, "_find_preview", None) or []:
             if num == hi:                                 # 要加校正的那一片

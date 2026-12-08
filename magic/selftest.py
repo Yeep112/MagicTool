@@ -8891,6 +8891,12 @@ def _gui_v0570(app, root, pump, pg):
             _upd(root)
         pg._click(evp(*p0), *p0)
         pg._drag(evp(*p1), *p1)
+        pg._tc_preview = None
+        pg.canvas.redraw()                                # v0.59：放開前就畫出算出來的中心（預覽十字）
+        _upd(root)
+        want2 = P.center_in_box([s_ for s_, b_ in pg.placed() if not (s_.meta or {}).get("deleted")], (*p0, *p1))
+        assert pg._tc_preview is not None and want2 is not None and \
+            abs(pg._tc_preview[0] - want2[0]) < 1e-6 and abs(pg._tc_preview[1] - want2[1]) < 1e-6, (pg._tc_preview, want2)
         pg._release(evp(*p1), *p1)
         assert pg.mode != "pick_tc" and pg.d["template"].get("center") is not None, "框完要設好範本中心"
         pg.undo()
@@ -8908,7 +8914,11 @@ def _gui_v0570(app, root, pump, pg):
         assert dlg.pos == (7187.0, 5712.0), dlg.pos
         assert "7,187" in dlg.formula and "5,712" in dlg.formula, dlg.formula
         _audit_window(dlg, "Flake：平台座標（整張表）", root)
-        dlg.destroy()
+        from .gui.guide import TIPS as TIPS2_
+        assert str(dlg.tc_btn.cget("text")) in TIPS2_["StageDialog"]
+        assert dlg.apply_and_pick(), "平台座標視窗的「◎ 在範本上點中心…」：套用後直接進入選範本中心"
+        assert pg.d["template"]["pos"] == [7187.0, 5712.0] and not dlg.winfo_exists()
+        pg.cancel_mode()
     # ---- 放回去
     for k, v in saved.items():
         if v is None:
