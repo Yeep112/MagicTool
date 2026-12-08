@@ -125,6 +125,19 @@
     （高 85 < 需要 90）。工具列按鈕全開、視窗 1028×749 時本來就會切到（是真的排版問題，只是時好時壞）→
     `flake_page._fit_mode_label`：最多兩行，放不下的截掉加「…」，完整的放在滑鼠停上去的說明（_tip_text）；
     mode_lab 不再給 auto_wrap 管（_no_wrap）。
+- 第四批（v0.55.0 續，分支 claude/v0550-b，接在 pending 79249de 後面；main 還是 0.54.0）：使用者照「可改進的地方」要做的四件事
+  - Flake 左欄：本來就只排目前這一步的面板；對位那一步最大的是三點手動對位（4 個點 × 十幾個元件）。
+    `flake_page`：`pts_head`（點一下打開 / 收起，▸ / ▾）+ `pts_body`；`open_points(on)`、`points_open()`，記在 st["pts_open"]（預設收起）。
+    `reveal_for` 認得 pts_body（導覽 @pt_btns、功能搜尋要指的時候先打開）；自動對位這張失敗 → `_done_one` 打開（一鍵全部的不打開）。
+    「✓ 計算對位」「⟷ 比例尺」在收起來那一段裡；對位檢查（check_box）在外面。
+  - 從對好的照片點：`ref_cb`（對照的照片：已經對好、不是目前這張，倍率高的先；用 index 找，同名也不會錯）、
+    每一點多「從對好的照片」→ `start_mode("pick_ref", i)`：拉到對照的照片、放大鏡；點在那張照片的範圍裡 → 那一點的 µm =
+    點的位置（不吸附範本）；點在外面 → 提醒、不收。`zoom_photo(ph=None)` 可以指定照片。`_sync_photos`：pick_ref 時目前這張不放最上面。
+  - `_flake_breakdown`：每一欄改成收起欄裡面直接排著的元件再照原本順序放回去（`unmap_kids`），欄的大小不變。
+  - 日誌篩選記住：`JournalWindow.filters / restore_filters / _save_filters`，存在 app.state["journal_filters"]；
+    期間是「最近 N 天、今年」的記期間（下次重新算），自訂的記日期。
+  - 測試：selftest `_gui_flake` 加收起 / 打開、reveal_for、從對好的照片三點（同一張照片再開一次當新的）、點在外面不收、算出來和真的一樣；
+    `_gui_v0540` 加篩選關掉再開（最近 30 天、自訂、清除）。
 - 版本號檢查：`tools/check_version.py`（比 origin/main 的 release.json；`--bump` 改 release.json 和 guide.py 的 NEW；
   讀不到 main → 只提醒不擋，離線也能用）。`.github/workflows/test.yml` 在 Linux 那一台、push 到 pending / claude/* 時先
   `git fetch origin main` 再跑它（只加嚴，不放寬）。**推 pending 前先跑 `python tools/check_version.py`。**

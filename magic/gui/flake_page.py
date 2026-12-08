@@ -402,16 +402,31 @@ class FlakePage:
         self._hint(f, "照片裡的金色 marker / pad 和範本比對形狀，三個點自動填好；同一種 marker 排成格子、"
                       "有好幾種可能時按「下一個可能 ▸」。對不上再用下面的三點手動對位。")
         self.mk.build(f)
-        self._sec(f, "三個對位點（自動填好，或你自己點）")
+        # v0.55：三點手動對位收起來（自動對位成功就用不到；收起來時切到 Flake 少排 60 個元件，切換比較快）
+        outer = f
+        self.pts_head = tk.Label(outer, text="", bg=T.CARD, fg=self.a["text"], font=T.font(10, "bold"), anchor="w",
+                                 cursor="hand2")
+        self.pts_head.pack(fill="x", pady=(10, 2))
+        self.pts_head._tip_text = "點一下打開 / 收起：自動對位對不上時，用三個點手動對位（在照片上點、再到設計圖或對好的照片點同一個地方）"
+        self.pts_head.bind("<Button-1>", lambda e: self.open_points(not self.points_open()))
+        f = self.pts_body = tk.Frame(outer, bg=T.CARD)
         self._hint(f, "按「在照片上點選」→ 點 marker（左上角有放大鏡）→ 輸入它在設計圖上的座標（µm，到 1 nm），"
-                      "或按「從設計圖」直接在範本上點那個 marker。")
+                      "或按「從設計圖」直接在範本上點那個 marker；設計圖上找不到的地方，按「從對好的照片」"
+                      "在已經對好的照片上點同一個特徵（flake 的角、髒點都可以）。")
         tr = WrapRow(f, bg=T.CARD, padx=4)
         tr.pack(fill="x", pady=(2, 2))
         self.align_tour_btn = ttk.Button(tr, text="◎ 一步一步帶我對位", style=f"{KEY}.Small.TButton",
                                          command=lambda: self.app.start_align_tour())
         tr.add(self.align_tour_btn)
+        rr = tk.Frame(f, bg=T.CARD)
+        rr.pack(fill="x", pady=(0, 2))
+        tk.Label(rr, text="對照的照片", bg=T.CARD, fg=T.TEXT, font=T.font(9)).pack(side="left", padx=(0, 4))
+        self.ref_var = tk.StringVar()
+        self.ref_cb = ttk.Combobox(rr, textvariable=self.ref_var, state="readonly", width=18)
+        self.ref_cb.pack(side="left", fill="x", expand=True)
         self.pt_rows = []
         self.pt_btns = []                  # 每一點：(在照片上點選, 從設計圖, x 欄, y 欄)（導覽要一個一個指）
+        self.pt_ref_btns = []              # v0.55：每一點的「從對好的照片」
         for i in range(4):
             box = tk.Frame(f, bg=T.SUBTLE if i < 3 else T.CARD, padx=6, pady=4)
             box.pack(fill="x", pady=2)
@@ -429,6 +444,10 @@ class FlakePage:
             b_um = ttk.Button(br, text="從設計圖", style=f"{KEY}.Small.TButton",
                               command=lambda i=i: self.start_mode("pick_um", i))
             br.add(b_um)
+            b_ref = ttk.Button(br, text="從對好的照片", style=f"{KEY}.Small.TButton",
+                               command=lambda i=i: self.start_mode("pick_ref", i))
+            br.add(b_ref)
+            self.pt_ref_btns.append(b_ref)
             vx, vy = tk.StringVar(), tk.StringVar()
             r2 = tk.Frame(box, bg=box.cget("bg"))
             r2.pack(fill="x", pady=(2, 0))
@@ -451,8 +470,10 @@ class FlakePage:
         r3.pack(fill="x", pady=(6, 0))
         r3.add(ttk.Button(r3, text="✓ 計算對位", style=f"{KEY}.Accent.TButton", command=self.solve_alignment))
         r3.add(ttk.Button(r3, text="⟷ 比例尺", style=f"{KEY}.Small.TButton", command=lambda: self.start_mode("scalebar")))
+        f = outer
         self.check_box = tk.Frame(f, bg=T.CARD)
         self.check_box.pack(fill="x", pady=(6, 0))
+        self.open_points(bool(self.st.get("pts_open", False)), save=False)
         self._sec(f, "照片顯示")
         self.alpha_var = tk.DoubleVar(value=1.0)
         self.alpha_scale = ttk.Scale(f, from_=0.15, to=1.0, variable=self.alpha_var, command=lambda v: self._set_alpha())
@@ -1159,7 +1180,14 @@ class FlakePage:
 
     # ================================================================== 步驟
     def reveal_for(self, w):
-        """功能搜尋、提示列「指給我看」：要指的按鈕在別一步的面板裡 → 先切到那一步。"""
+        """功能搜尋、提示列「指給我看」：要指的按鈕在別一步的面板裡 → 先切到那一步；在收起來的三點對位裡 → 打開。"""
+        body = getattr(self, "pts_body", None)
+        m = w
+        while body is not None and m is not None:
+            if m is body:
+                self.open_points(True)
+                break
+            m = getattr(m, "master", None)
         for k, f in enumerate(self.panels):
             m = w
             while m is not None:
@@ -1169,6 +1197,47 @@ class FlakePage:
                     return True
                 m = getattr(m, "master", None)
         return False
+
+    def points_open(self):
+        return getattr(self, "pts_body", None) is not None and bool(self.pts_body.winfo_manager())
+
+    def open_points(self, on=True, save=True):
+        """三點手動對位那一段：打開 / 收起（v0.55；記在設定裡）。"""
+        body = getattr(self, "pts_body", None)
+        if body is None:
+            return
+        if on and not body.winfo_manager():
+            body.pack(fill="x", after=self.pts_head)
+        elif not on and body.winfo_manager():
+            body.pack_forget()
+        self.pts_head.configure(text=("▾ " if on else "▸ ") + "三個對位點（手動；自動對不上時用）")
+        if save:
+            self.st["pts_open"] = bool(on)
+
+    def ref_photos(self):
+        """可以拿來對照的照片：已經對好、不是目前這張 → [照片]（倍率高的先）。"""
+        cur = self.photo()
+        out = [ph for ph in self.d.get("photos", []) if ph.get("affine") and ph is not cur]
+        out.sort(key=lambda ph: P.photo_um_px(ph, self.d["photos"])[0] or 1e9)
+        return out
+
+    def _fill_refs(self):
+        refs = self.ref_photos()
+        names = [ph["name"] for ph in refs]
+        if list(self.ref_cb.cget("values") or ()) != names:
+            self.ref_cb.configure(values=names)
+        if self.ref_cb.current() < 0 or self.ref_var.get() not in names:
+            if names:
+                self.ref_cb.current(0)
+            else:
+                self.ref_var.set("")
+
+    def ref_photo(self):
+        refs = self.ref_photos()
+        k = self.ref_cb.current() if getattr(self, "ref_cb", None) is not None else -1
+        if 0 <= k < len(refs):
+            return refs[k]
+        return refs[0] if refs else None
 
     def show_step(self, i):
         i = max(0, min(len(STEPS) - 1, int(i)))
@@ -1991,6 +2060,8 @@ class FlakePage:
 
     def _fill_points(self):
         ph = self.photo()
+        if getattr(self, "ref_cb", None) is not None:
+            self._fill_refs()
         for i, (pxl, vx, vy) in enumerate(self.pt_rows):
             pt = (ph["points"][i] if ph and i < len(ph["points"]) else {"px": None, "um": None})
             pxl.configure(text=f"pixel ({pt['px'][0]:.1f}, {pt['px'][1]:.1f})" if pt.get("px") else "未點選",
@@ -2112,6 +2183,8 @@ class FlakePage:
                                 if r["aligned"] else 0))
         cur = self.photo()
         on_top = cur is not None and (self.mode in ("pt", "pick_um", "scalebar") or not cur.get("affine"))
+        if self.mode == "pick_ref":                        # 點對照的照片：它要在最上面（目前這張還沒對好，放在旁邊）
+            on_top = False
         if on_top:                                         # 正在點對位點時目前這張在最上面；其他時候高倍率在上
             idx = next((k for k, r in enumerate(out) if r["id"] == cur["id"]), None)
             if idx is not None:
@@ -2164,8 +2237,8 @@ class FlakePage:
             return None
         return rec["aff"](np.asarray(px, float))
 
-    def zoom_photo(self):
-        ph = self.photo()
+    def zoom_photo(self, ph=None):
+        ph = ph or self.photo()
         if ph is None:
             return
         rec = next((r for r in self.canvas.photos if r.get("id") == ph["id"]), None)
@@ -3318,6 +3391,20 @@ class FlakePage:
         if mode == "pick_um":
             self._pick_um_prev = self.show["photo"]
             self.zoom_sample(tight=False)
+        if mode == "pick_ref":                    # v0.55：在已經對好的照片上點同一個特徵 → 那裡的 µm
+            ref = self.ref_photo()
+            if ref is None:
+                self.mode = "select"
+                self.app.status("還沒有已經對好的照片可以對照：先對好一張（例如低倍率、看得到 marker 的），"
+                                "或用「從設計圖」", "warn")
+                self._update_mode_label()
+                return
+            if not self.show["photo"]:
+                self.show["photo"] = True
+                self.vis_vars["photo"].set(True)
+                self._sync_photos()
+            self.canvas.loupe_on = True
+            self.zoom_photo(ref)
         self._update_mode_label()
         self.canvas.cv.focus_set()
         self.canvas.redraw_soon()
@@ -3399,6 +3486,8 @@ class FlakePage:
                     "Esc 回到選取",
             "pt": f"點選對位點 {k}：在照片上點 marker（左上角是放大鏡）；Esc 取消",
             "pick_um": f"從設計圖點選點 {k} 的座標：點範本上的 marker（會吸附到頂點或中心）",
+            "pick_ref": f"從對好的照片點選點 {k}：在「{self.ref_var.get() if hasattr(self, 'ref_var') else ''}」上點"
+                        "和這張照片同一個特徵（左上角是放大鏡）；Esc 取消",
             "poly": "描多邊形：點每個頂點，雙擊或 Enter 結束、Backspace 刪最後一點、Esc 取消",
             "wand": "魔術棒：在 flake 上點一下（容許度在左邊調）",
             "scalebar": "比例尺：點比例尺的兩端",
@@ -3552,6 +3641,23 @@ class FlakePage:
                 self._update_mode_label()
             else:
                 self.cancel_mode()
+            return
+        if m == "pick_ref":
+            ph, ref = self.photo(), self.ref_photo()
+            fr = self.gs.photo_frame(ref["id"]) if ref is not None else None
+            if ph is None or fr is None or not geom.inside(fr, x, y):
+                self.app.status(f"要點在「{ref['name'] if ref else '對照的照片'}」的範圍裡", "warn")
+                return
+            self._commit_typed()
+            self.snapshot()
+            i = self.mode_arg or 0
+            ph["points"][i]["um"] = [round(float(x), 3), round(float(y), 3)]
+            self._fill_points()
+            self.changed()
+            self.app.status(f"點 {i + 1}：在「{ref['name']}」上 ({x:.3f}, {y:.3f}) µm", "ok")
+            self.cancel_mode()
+            if not ph.get("affine"):
+                self.zoom_photo()
             return
         if m == "pick_um":
             sx, sy = self._snap_design(x, y)

@@ -105,7 +105,8 @@ class AutoAligner:
                     names = "、".join(r[2] for r in refs)
                     res["note"] = ((res.get("note") or "自動對位失敗") +
                                    f"；也和已經對好的 {len(refs)} 張照片（{names}）比過，都配不上"
-                                   "（倍率差超過 10 倍、或拍的不是同一個地方）。可以按「⊙ 全部照片一鍵對位」，或用下面的三點手動對位")
+                                   "（倍率差超過 10 倍、或拍的不是同一個地方）。可以按「⊙ 全部照片一鍵對位」，或用下面的三點手動對位"
+                                   "（「從對好的照片」：在對好的照片上點同一個特徵）")
             except Exception as e:                   # 讀不了照片之類
                 res = {"ok": False, "note": f"自動對位失敗：{e}"}
             app.post(("call", lambda: self._done_one(pid, res, on_done)))
@@ -207,6 +208,8 @@ class AutoAligner:
         if not res.get("ok"):
             pg.auto_status("✗ " + (res.get("note") or "自動對位失敗"), "error")
             self.app.status(res.get("note") or "自動對位失敗", "warn")
+            if on_done is None and hasattr(pg, "open_points"):    # 只對這一張：打開三點手動對位（一鍵全部的不打開）
+                pg.open_points(True)
             if on_done:
                 on_done(False)
             return

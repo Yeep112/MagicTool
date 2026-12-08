@@ -124,8 +124,69 @@ class JournalWindow(tk.Toplevel):
         self.tree.tag_configure("draft", foreground=T.MUTED)
         self.tree.bind("<Double-1>", self.jump)
         self.tree.bind("<Return>", self.jump)
+        self._restoring = False
+        self.restore_filters()
         self.fill()
         self.after(300, self.sync)
+
+    # ------------------------------------------------------------------ 篩選記下來（v0.55：關掉再開還在）
+    def _state(self):
+        st = getattr(self.page.app, "state", None)
+        return st if isinstance(st, dict) else None
+
+    def filters(self):
+        """目前的篩選 → dict（「最近 7 天」這種記期間，下次打開重新算日期；自訂的記日期）。"""
+        per = self.period_var.get()
+        d = {"view": self.view_var.get(), "kind": self.kind_var.get(), "find": self.find_var.get(),
+             "sample": self.sample_var.get(), "period": per}
+        if per == "自訂":
+            d.update({"from": self.from_var.get(), "to": self.to_var.get()})
+        return d
+
+    def restore_filters(self, d=None):
+        st = self._state()
+        d = d if d is not None else ((st or {}).get("journal_filters") or {})
+        if not isinstance(d, dict) or not d:
+            return
+        self._restoring = True
+        try:
+            if d.get("view") in dict(VIEWS):
+                self.view_var.set(d["view"])
+            if d.get("kind") in dict(KINDS):
+                self.kind_var.set(d["kind"])
+            self.find_var.set(str(d.get("find") or ""))
+            self.sample_var.set(str(d.get("sample") or ""))
+            per = d.get("period") if d.get("period") in JL.PERIODS else JL.PERIODS[0]
+            if per == "自訂":
+                self._period_lock = True
+                try:
+                    self.from_var.set(str(d.get("from") or ""))
+                    self.to_var.set(str(d.get("to") or ""))
+                finally:
+                    self._period_lock = False
+                self.period_var.set(per)
+            else:
+                f, t = JL.period_range(per)
+                self._period_lock = True
+                try:
+                    self.from_var.set(f)
+                    self.to_var.set(t)
+                finally:
+                    self._period_lock = False
+                self.period_var.set(per)
+        finally:
+            self._restoring = False
+
+    def _save_filters(self):
+        st = self._state()
+        if st is None or self._restoring:
+            return
+        d = self.filters()
+        if st.get("journal_filters") != d:
+            st["journal_filters"] = d
+            fn = getattr(self.page.app, "save_state_soon", None)
+            if callable(fn):
+                fn()
 
     # ------------------------------------------------------------------ 資料
     def entries(self):
@@ -191,6 +252,9 @@ class JournalWindow(tk.Toplevel):
     def fill(self, msg=""):
         if not self.winfo_exists():
             return
+        if getattr(self, "_restoring", True):          # 還在放回上次的篩選：放完再一次畫
+            return
+        self._save_filters()
         open_days = {self.tree.item(i, "text") for i in self.tree.get_children("") if self.tree.item(i, "open")}
         first = not self.items
         self.tree.delete(*self.tree.get_children(""))

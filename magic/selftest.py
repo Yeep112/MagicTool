@@ -7219,6 +7219,38 @@ def _gui_flake(app, root, pump):
     truth = np.array(sc["affine"])
     assert np.allclose(aff.M, truth, atol=1e-6), aff.M
     _upd(root)
+    # ---- v0.55：三點對位平常收起來；「從對好的照片」：在已經對好的照片上點同一個特徵
+    pg.open_points(False)
+    _upd(root)
+    assert not pg.pts_body.winfo_ismapped() and pg.st.get("pts_open") is False and "▸" in pg.pts_head.cget("text")
+    assert pg.reveal_for(pg.pt_btns[0][0]) and pg.points_open(), "導覽要指三點裡的按鈕：先打開"
+    _upd(root)
+    ph2 = pg.add_photo(sc["photo"])                   # 同一張照片再開一次（還沒對位）
+    pg.pick_photo(pg.d["photos"].index(ph2))
+    _upd(root)
+    assert pg.photo() is ph2 and not ph2.get("affine")
+    pg._fill_points()
+    assert pg.ref_photo() is ph and list(pg.ref_cb.cget("values")) == [ph["name"]], pg.ref_cb.cget("values")
+    for i, (px, um) in enumerate(sc["markers"][:3]):
+        ph2["points"][i]["px"] = [float(px[0]), float(px[1])]
+        pg.start_mode("pick_ref", i)
+        _upd(root)
+        assert pg.mode == "pick_ref" and "從對好的照片" in pg._mode_full, pg._mode_full
+        vb_ = pg.canvas.view_box()
+        assert vb_[0] <= um[0] <= vb_[2] and vb_[1] <= um[1] <= vb_[3], "要拉到對照的照片"
+        pg._click(None, float(um[0]), float(um[1]))
+        _upd(root)
+        assert pg.mode != "pick_ref" and np.allclose(ph2["points"][i]["um"], um, atol=2e-3), ph2["points"][i]
+    pg.start_mode("pick_ref", 0)
+    pg._click(None, -1e6, -1e6)                       # 點在照片外面：不收
+    assert pg.mode == "pick_ref" and np.allclose(ph2["points"][0]["um"], sc["markers"][0][1], atol=2e-3)
+    pg.cancel_mode()
+    aff2 = pg.solve_alignment()
+    assert aff2 is not None and np.allclose(aff2.M, truth, atol=1e-2), (aff2.M if aff2 is not None else None)
+    pg.remove_photo()
+    pg.pick_photo(pg.d["photos"].index(ph))
+    pg.open_points(False)
+    _upd(root)
     # 每個工具按鈕的模式都要能進去（以前「✏ 描多邊形」「✏ 自己畫電極」一按就出錯：mode_arg 是文字還拿來加 1）
     for mode, arg, want in (("poly", "flake", "描多邊形"), ("poly", "free", "描多邊形"), ("pt", 2, "點選對位點 3"),
                             ("pick_um", 1, "點 2 的座標"), ("measure", None, "量距離"), ("scalebar", None, "比例尺"),
@@ -12165,7 +12197,9 @@ def _gui_samples_visual(app, root, pump, pg, p):
 
 
 def _flake_breakdown(app, root, reps=3):
-    """Flake 整頁重新顯示的時間拆開：左 / 中 / 右三欄各自（藏起來再放回去）、照片藏起來時整頁、元件數。"""
+    """Flake 整頁重新顯示的時間拆開：左 / 中 / 右三欄各自、照片藏起來時整頁、元件數。
+    v0.55：每一欄是把欄裡面的東西收起來再放回去（欄本身的大小不變 → 畫布不會跟著變大小重畫；
+    以前用 PanedWindow 的 hide，別的欄會變寬，畫布整個重畫，數字偏大）。"""
     pg = app.pages.get("Flake")
     if pg is None:
         return []
@@ -12185,6 +12219,30 @@ def _flake_breakdown(app, root, reps=3):
             _upd(root)
             ts.append((time.perf_counter() - t) * 1000)
         return sorted(ts)[len(ts) // 2]
+
+    def unmap_kids(w):
+        """w 裡面直接排著的元件收起來 → 放回去的函式（照原本的順序）。"""
+        kids = [c for c in w.winfo_children() if c.winfo_manager() in ("pack", "grid", "place")]
+        packed = [(c, c.pack_info()) for c in w.pack_slaves()]
+        gridded = [c for c in kids if c.winfo_manager() == "grid"]
+        placed = [(c, c.place_info()) for c in kids if c.winfo_manager() == "place"]
+        for c, _ in packed:
+            c.pack_forget()
+        for c in gridded:
+            c.grid_remove()
+        for c, _ in placed:
+            c.place_forget()
+
+        def back():
+            for c, info in packed:
+                info = {k: v for k, v in info.items() if k != "in"}
+                c.pack(in_=w, **info)
+            for c in gridded:
+                c.grid()
+            for c, info in placed:
+                info = {k: v for k, v in info.items() if k != "in"}
+                c.place(in_=w, **info)
+        return back
     out = []
     f = pg.frame
     whole = med(f.grid_remove, f.grid)
@@ -12196,8 +12254,18 @@ def _flake_breakdown(app, root, reps=3):
             pane = pane.master
         if pane is None:
             continue
-        t = med(lambda p_=pane: pw.paneconfigure(p_, hide=1), lambda p_=pane: pw.paneconfigure(p_, hide=0))
+        holder = {}
+
+        def hide(p_=pane, h_=holder):
+            h_["back"] = unmap_kids(p_)
+
+        def show(h_=holder):
+            h_.pop("back")()
+        t = med(hide, show)
         out.append(f"{name} {t:.0f} ms / {count(pane)} 個")
+    left = getattr(pg, "pts_body", None)
+    if left is not None:
+        out.append(f"（三點手動對位：{'打開' if pg.points_open() else '收起來'}；第 {getattr(pg, 'step', 0) + 1} 步的面板）")
     cv = pg.canvas.cv
     ids = cv.find_withtag("photo")
     if ids:
@@ -12431,6 +12499,26 @@ def _gui_v0540(app, root, pump):
                     pass
         jw.kind_var.set(JW.KINDS[0][0])
         jw.fill()
+        # ---- v0.55：篩選關掉再開還在（「最近 30 天」重新算日期；自訂的記日期）
+        jw.sample_var.set("960")
+        jw.set_period("最近 30 天")
+        _upd(root)
+        jw.destroy()
+        _upd(root)
+        jw = sp.open_journal()
+        _upd(root)
+        assert jw.sample_var.get() == "960" and jw.period_var.get() == "最近 30 天", app.state.get("journal_filters")
+        assert (jw.from_var.get(), jw.to_var.get()) == JL_.period_range("最近 30 天")
+        assert jw.items and all("960" in e["samples"] for e in jw.items.values())
+        jw.from_var.set("2026-01-01")
+        jw.to_var.set("2026-02-01")
+        _upd(root)
+        jw.destroy()
+        jw = sp.open_journal()
+        _upd(root)
+        assert jw.period_var.get() == "自訂" and jw.from_var.get() == "2026-01-01" and jw.to_var.get() == "2026-02-01"
+        jw.clear_filters()
+        assert app.state["journal_filters"]["sample"] == "" and app.state["journal_filters"]["period"] == JL_.PERIODS[0]
         jw.destroy()
         # ---- 常用頁（右鍵 ★）：排到那一組最前面；再按一次取消
         app.toggle_fav("Flake")
