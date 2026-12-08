@@ -294,6 +294,28 @@ class TextDialog(tk.Toplevel):
             pass
 
 
+def text_dialog_follow_layer(pg):
+    """v0.57：加文字的小視窗開著時，圖層表點了別層 → 新文字也改放那一層（改舊文字的不動）。"""
+    d = getattr(pg, "_text_dlg", None)
+    ly = pg.new_layer()
+    if d is None or not ly or getattr(d, "tid", None):
+        return None
+    try:
+        if not d.winfo_exists():
+            return None
+        d.choices = FS.layer_choices(pg)
+        lab = next((lab for lab, c in d.choices if list(c[:2]) == list(ly[:2])), None)
+        if lab is None:
+            return None
+        d.layer_cb.configure(values=[c[0] for c in d.choices])
+        if d.layer_var.get() != lab:
+            d.layer_var.set(lab)
+            d.update_preview()
+        return lab
+    except tk.TclError:
+        return None
+
+
 def open_text_dialog(pg, tid=None):
     d = getattr(pg, "_text_dlg", None)
     if d is not None and d.winfo_exists():

@@ -28,6 +28,9 @@ MAX_ROWS = 60
 
 
 # ---------------------------------------------------------------------------- 幾何（不碰 Tk，pytest 直接測）
+from ..layout.coords import is_box, box_corners, box_pts   # noqa: E402,F401  v0.57（不碰 Tk，pytest 測得到）
+
+
 def is_rect(pts, tol_deg=0.05):
     """4 個點、四個角都是直角 → 矩形。"""
     p = np.asarray(pts, float).reshape(-1, 2)
@@ -258,12 +261,16 @@ class RectTool:
 
 
 # ---------------------------------------------------------------------------- 右邊：每個點的座標
-def vertex_editor(page, host, get_pts, on_apply, title="每個點的座標（µm）", kind="free", oid=None, min_n=3):
+def vertex_editor(page, host, get_pts, on_apply, title="每個點的座標（µm）", kind="free", oid=None, min_n=3, as_box=False):
     """點的表格：#i、x、y 都可以打；Enter / 離開欄位 = 套用。「＋ 在後面加一點」「－ 刪這一點」照目前游標所在的那一列。
     get_pts() → 現在的點（東西不在了 = None）；on_apply(新的點) → 寫回去（呼叫的人負責 snapshot / changed）。
     點太多（> MAX_ROWS）只顯示說明。"""
     pts = get_pts() or []
-    tk.Label(host, text=title, bg=T.CARD, fg=T.TEXT, font=T.font(9, "bold"), anchor="w").pack(fill="x", pady=(8, 0))
+    can_box = bool(as_box) and is_box(pts)                   # v0.57：沒轉角度的矩形 → 可以換成「左下 / 右上」
+    head = tk.Frame(host, bg=T.CARD)
+    head.pack(fill="x", pady=(8, 0))
+    title_lab = tk.Label(head, text=title, bg=T.CARD, fg=T.TEXT, font=T.font(9, "bold"), anchor="w")
+    title_lab.pack(side="left", fill="x", expand=True)
     n = len(pts)
     if n > MAX_ROWS:
         fit_label(tk.Label(host, text=f"{n} 個點太多，不列出來：在畫布上拖白色方塊改；或先「簡化頂點」。", bg=T.CARD,
@@ -318,6 +325,76 @@ def vertex_editor(page, host, get_pts, on_apply, title="每個點的座標（µm
         rows.append((vx, vy))
     box.columnconfigure(1, weight=1)
     box.columnconfigure(2, weight=1)
+    bx = None                                             # v0.57：左下 (lower) / 右上 (upper) 的 x、y（像 KLayout 的 Box）
+    if can_box:
+        bx = {"frame": tk.Frame(host, bg=T.CARD), "vars": {}}
+        b0 = box_corners(pts)
+        for r_, (k_, lab_) in enumerate((("l", "Lower（左下）"), ("u", "Upper（右上）"))):
+            tk.Label(bx["frame"], text=lab_, bg=T.CARD, fg=T.MUTED, font=T.font(9)).grid(row=r_, column=0, sticky="w")
+            for c_, ax in ((1, "x"), (2, "y")):
+                val = b0[(0 if k_ == "l" else 2) + (0 if ax == "x" else 1)]
+                v_ = bx["vars"][k_ + ax] = tk.StringVar(value=f"{val:.3f}")
+                ent = ttk.Entry(bx["frame"], textvariable=v_, width=10)
+                ent.grid(row=r_, column=c_, sticky="we", padx=(4, 0), pady=1)
+                ent.bind("<Return>", lambda e: apply_box())
+                ent.bind("<FocusOut>", lambda e: apply_box())
+        bx["frame"].columnconfigure(1, weight=1)
+        bx["frame"].columnconfigure(2, weight=1)
+
+    def apply_box():
+        if bx is None:
+            return False
+        try:
+            v = {k_: float(str(x.get()).replace(",", "").strip()) for k_, x in bx["vars"].items()}
+        except ValueError:
+            page.app.status("左下 / 右上要是數字（µm）", "warn")
+            return False
+        x0, x1 = sorted((v["lx"], v["ux"]))
+        y0, y1 = sorted((v["ly"], v["uy"]))
+        if x1 - x0 <= 0 or y1 - y0 <= 0:
+            page.app.status("左下和右上要是不同的點（寬、高要大於 0）", "warn")
+            return False
+        now = get_pts()
+        if now is None or len(now) != 4:
+            return False
+        if np.allclose(box_corners(now), [x0, y0, x1, y1], atol=5e-5):
+            return False
+        on_apply(box_pts(now, x0, y0, x1, y1))
+        return True
+
+    def sync(new_pts):
+        """換選同樣子的形狀：表格的數字跟著換（欄位不重建）。"""
+        for (vxv, vyv), p_ in zip(rows, new_pts):
+            vxv.set(f"{float(p_[0]):.3f}")
+            vyv.set(f"{float(p_[1]):.3f}")
+        if bx is not None and is_box(new_pts):
+            b_ = box_corners(new_pts)
+            for k_, val in zip(("lx", "ly", "ux", "uy"), b_):
+                bx["vars"][k_].set(f"{val:.3f}")
+
+    def show_mode(m=None):
+        """「pts」= 每個點；「box」= 左下 / 右上。記在設定裡（下次選矩形照上次的看法）。"""
+        if bx is None:
+            return "pts"
+        m = m or ("box" if page.st.get("rect_coord") == "box" else "pts")
+        page.st["rect_coord"] = m
+        if m == "box":
+            box.pack_forget()
+            bx["frame"].pack(fill="x", after=head)
+            title_lab.configure(text="矩形的兩個角（µm）")
+            tog.configure(text="⇄ 每個點")
+        else:
+            bx["frame"].pack_forget()
+            box.pack(fill="x", after=head)
+            title_lab.configure(text=title)
+            tog.configure(text="⇄ 左下 / 右上")
+        return m
+    tog = None
+    if bx is not None:
+        tog = ttk.Button(head, text="⇄ 左下 / 右上", style=f"{KEY}.Small.TButton",
+                         command=lambda: show_mode("pts" if page.st.get("rect_coord") == "box" else "box"))
+        tog.pack(side="right")
+        show_mode()
 
     def insert():
         cur = read()
@@ -387,7 +464,8 @@ def vertex_editor(page, host, get_pts, on_apply, title="每個點的座標（µm
     r.add(ttk.Button(r, text="⧉ 複製座標", style=f"{KEY}.Small.TButton", command=copy_pts))
     r.add(ttk.Button(r, text="⎘ 貼上座標", style=f"{KEY}.Small.TButton", command=paste_pts))
     return {"rows": rows, "apply": apply, "insert": insert, "remove": remove, "focus": focus,
-            "copy": copy_pts, "paste": paste_pts}
+            "copy": copy_pts, "paste": paste_pts, "sync": sync, "box": bx, "apply_box": apply_box,
+            "show_mode": show_mode, "toggle": tog}
 
 
 def rect_editor(page, host, get_pts, on_apply):

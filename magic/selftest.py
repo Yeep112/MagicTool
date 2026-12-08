@@ -7441,6 +7441,7 @@ def _gui_flake(app, root, pump):
     _gui_v0500(app, root, pump, pg)
     _gui_v0510(app, root, pump, pg)
     _gui_v0530(app, root, pump, pg)
+    _gui_v0570(app, root, pump, pg)
     # 每一步的面板、右邊的屬性欄都不能被切掉（小視窗）
     from .gui.app import min_window
     geo = root.geometry()
@@ -8699,6 +8700,147 @@ def _gui_v0530(app, root, pump, pg):
     pg.refresh_all(keep_view=True)
     _upd(root)
     return f"v0.53：局部改範本、組合方式（合併畫一個矩形 {t_merge:.0f} ms）、圖層表選層、九種尺、移動距離、座標、形狀屬性"
+
+def _gui_v0570(app, root, pump, pg):
+    """v0.57：工具列的多邊形 / 矩形 / 路徑 / 文字都畫在圖層表選的那一層、多邊形是實心的電極（以前工具列的多邊形變成 flake）；
+    加文字的小視窗跟著圖層表換層；矩形的座標可以換成「左下 / 右上」；平台座標表看得懂整張表（有 Lens Z、Stage Z）。合成資料。"""
+    import copy
+    import numpy as np
+    from .gui import flake_dialogs as FD
+    from .gui import flake_extra as FX
+    from .gui import flake_modes as FMo
+    from .gui.guide import TIPS
+    from .layout import geom
+    from .layout import project as P
+    keys = ("free", "texts", "flakes", "template", "stage")
+    saved = {k: copy.deepcopy(pg.d.get(k)) for k in keys}
+    st0 = {k: copy.deepcopy(pg.st.get(k)) for k in ("new_layer", "rect_coord", "combine_mode")}
+    n_undo = len(pg.undo_stack)
+    pg.cancel_mode()
+    pg.show_step(3)
+    pg.st["combine_mode"] = None
+    _upd(root)
+    if pg.layers.find(10, 10) is None:
+        pg.layers.set(10, 10, name="lc", role="electrode")
+    if pg.layers.find(11, 0) is None:
+        pg.layers.set(11, 0, name="st57", role="electrode")
+    t = pg.layer_tree
+    pg._fill_layer_tree(force=True)
+    _upd(root)
+    assert t.exists("10/10") and t.exists("11/0"), "圖層表要有 10/10、11/0"
+    t.selection_set("10/10")
+    assert pg.layer_click_draw("10/10") and pg.new_layer()[:2] == [10, 10]
+    xs_ = [0.0]
+    for s_ in P.all_shapes(pg.d, pg.tpl, pg.tips):
+        if len(s_.pts):
+            xs_.append(float(np.max(np.asarray(s_.pts, float)[:, 0])))
+    x0 = max(xs_) + 500.0                                  # 在所有形狀右邊的空地（不會吸到別的形狀）
+    nf = len(pg.d["flakes"])
+    # ---- 工具列的「多邊形」= 電極（放 10/10、實心），不是 flake
+    cmd = FMo._command(pg, "poly", {})
+    cmd()
+    assert pg.mode == "poly" and pg.mode_arg == "free", (pg.mode, pg.mode_arg)
+    assert "畫在 10/10" in str(pg.mode_lab.cget("text")), pg.mode_lab.cget("text")
+    tri = [(x0, 0.0), (x0 + 40.0, 0.0), (x0 + 20.0, 30.0)]
+    pg.poly_pts = list(tri)
+    pg.finish_poly()
+    g = pg.d["free"][-1]
+    assert len(pg.d["flakes"]) == nf, "工具列的多邊形不能變成 flake"
+    assert g["layer"][:2] == [10, 10] and g.get("kind") == "poly" and abs(geom.area(g["pts"])) > 500, g
+    shp = next((s_ for s_ in P.all_shapes(pg.d, pg.tpl, pg.tips) if (s_.meta or {}).get("id") == g["id"]), None)
+    assert shp is not None and shp.closed and (shp.layer, shp.datatype) == (10, 10), "多邊形要是封閉、實心（匯出、填色）"
+    pg.cancel_mode()
+    pg.start_mode("poly")                                  # 沒指定也是電極
+    pg.poly_pts = [(x0, 60.0), (x0 + 30.0, 60.0), (x0 + 30.0, 90.0)]
+    pg.finish_poly()
+    assert len(pg.d["flakes"]) == nf and pg.d["free"][-1]["layer"][:2] == [10, 10]
+    pg.cancel_mode()
+    # ---- 矩形、路徑：一樣在選的那一層
+    r = pg.add_shape(geom.rect(x0 + 100.0, 0.0, 40.0, 20.0), kind="rect")
+    assert r["layer"][:2] == [10, 10]
+    pg.start_mode("path")
+    pg.path_pts = [(x0, 150.0), (x0 + 80.0, 150.0)]
+    pth = pg.finish_path()
+    assert pth is not None and pth["layer"][:2] == [10, 10] and pth.get("path"), "路徑要在選的那一層"
+    pg.cancel_mode()
+    # ---- 文字：放選的那一層；小視窗開著時圖層表換層 → 新文字跟著換
+    tx = FX.add_text(pg, "AB12", x0, 200.0, h=20.0, select=False)
+    assert tx["layer"][:2] == [10, 10]
+    polys = P.text_polys_of(tx)
+    assert polys and all(abs(geom.area(q)) > 1e-3 for q in polys), "文字要是實心的封閉多邊形"
+    dlg = FX.open_text_dialog(pg)
+    _upd(root)
+    t.selection_set("11/0")
+    assert pg.layer_click_draw("11/0") and pg.new_layer()[:2] == [11, 0]
+    assert dlg.layer_var.get().startswith("11/0") or "11/0" in dlg.layer_var.get(), dlg.layer_var.get()
+    dlg.close()
+    t.selection_set("10/10")
+    pg.layer_click_draw("10/10")
+    # ---- 矩形：每個點 ⇄ 左下 / 右上（像 KLayout 的 Box）
+    pg.st["rect_coord"] = "pts"
+    pg.sel, pg.multi = ("free", r["id"]), []
+    pg.gs.items = []
+    pg.fill_props()
+    _upd(root)
+    vx = pg._vx_ed
+    assert vx is not None and vx.get("toggle") is not None, "矩形要有「⇄ 左下 / 右上」"
+    tog = vx["toggle"]
+    assert str(tog.cget("text")) in TIPS and "⇄ 每個點" in TIPS
+    tog.invoke()
+    _upd(root)
+    assert pg.st["rect_coord"] == "box" and vx["box"]["frame"].winfo_ismapped(), "按了要看到左下 / 右上"
+    bv = vx["box"]["vars"]
+    assert abs(float(bv["lx"].get()) - (x0 + 80.0)) < 1e-3 and abs(float(bv["uy"].get()) - 10.0) < 1e-3, \
+        [v.get() for v in bv.values()]
+    bv["lx"].set(f"{x0 + 70.0:.3f}")
+    bv["uy"].set("25")
+    assert vx["apply_box"]()
+    rr = next(x for x in pg.d["free"] if x["id"] == r["id"])
+    b_ = geom.bbox(rr["pts"])
+    assert np.allclose(b_, (x0 + 70.0, -10.0, x0 + 120.0, 25.0), atol=1e-3) and len(rr["pts"]) == 4, b_
+    pg.app.root.update()
+    _upd(root)
+    vx2 = pg._vx_ed                                        # 改完右邊重建：還是左下 / 右上的看法
+    assert vx2 is not None and vx2["box"] is not None and vx2["box"]["frame"].winfo_ismapped()
+    vx2["toggle"].invoke()
+    _upd(root)
+    assert pg.st["rect_coord"] == "pts" and not vx2["box"]["frame"].winfo_ismapped()
+    # ---- 平台座標表：顯微鏡整張表（No. / Objective / X / Y / Lens Z / Stage Z）
+    if pg.tpl is not None:
+        dlg = FD.StageDialog(pg)
+        dlg.text.delete("1.0", "end")
+        dlg.text.insert("1.0", "No.\tObjective\tX\tY\tLens Z\tStage Z\n"
+                               "1\tX2000\t-4239µm\t-8883µm\t1945\t42308\n"
+                               "2\tX2000\t2948µm\t-3171µm\t1945\t42308\n")
+        dlg.parse()
+        _upd(root)
+        assert dlg.pos == (7187.0, 5712.0), dlg.pos
+        assert "7,187" in dlg.formula and "5,712" in dlg.formula, dlg.formula
+        _audit_window(dlg, "Flake：平台座標（整張表）", root)
+        dlg.destroy()
+    # ---- 放回去
+    for k, v in saved.items():
+        if v is None:
+            pg.d.pop(k, None)
+        else:
+            pg.d[k] = v
+    for k, v in st0.items():
+        if v is None:
+            pg.st.pop(k, None)
+        else:
+            pg.st[k] = v
+    pg.set_new_layer(st0["new_layer"])
+    t.selection_remove(*t.selection())
+    del pg.undo_stack[n_undo:]
+    pg.redo_stack.clear()
+    pg.sel, pg.multi = None, []
+    pg.gs.items = []
+    pg._tpl_cache = None
+    pg.cancel_mode()
+    pg.refresh_all(keep_view=True)
+    _upd(root)
+    return "v0.57：工具列畫的形狀都在選的圖層、實心；文字跟著換層；矩形左下 / 右上；平台座標整張表"
+
 
 def _gui_v0510(app, root, pump, pg):
     """v0.51：自訂工具列、contact 點座標（唯讀、複製）、量距離 / 移到座標滑過去就看到會吸到哪裡。"""

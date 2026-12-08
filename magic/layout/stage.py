@@ -11,24 +11,108 @@ NUM = re.compile(r"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?")
 UNITS = {"µm": 1.0, "mm": 1000.0, "nm": 0.001}
 
 
+_UNIT = re.compile(r"([-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?)\s*(µm|μm|um|mm|nm)(?![A-Za-z])")
+_TAG = re.compile(r"(?<![A-Za-z])([XxYy])\s*[=:：]\s*([-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?)")
+_SPLIT = re.compile(r"\t|\s{2,}|,|;|\|")
+
+
+def _cells(line):
+    return [c.strip() for c in _SPLIT.split(line)]
+
+
+def _header_cols(line):
+    """標題列（例如「No.  Objective  X  Y  Lens Z  Stage Z」）→ (x 欄, y 欄)；不是標題列 → None。"""
+    cells = [c.strip().lower().replace("（", "(").split("(")[0].strip() for c in _cells(line)]
+    if NUM.search(line.replace("Z", "").replace("z", "")) and not any(c in ("x", "y") for c in cells):
+        return None
+    xi = next((i for i, c in enumerate(cells) if c in ("x", "stage x", "x 座標", "x座標")), None)
+    yi = next((i for i, c in enumerate(cells) if c in ("y", "stage y", "y 座標", "y座標")), None)
+    if xi is None or yi is None or xi == yi:
+        return None
+    return xi, yi
+
+
+def _num_in(cell):
+    m = NUM.search(cell or "")
+    return float(m.group()) if m else None
+
+
 def parse_table(text):
-    """→ [(名稱, x, y)]：每一列取最後兩個數字當 x、y，前面的文字當名稱。"""
+    """→ [(名稱, x, y)]。
+
+    v0.57：看得懂顯微鏡整張座標表（No. / Objective / X / Y / Lens Z / Stage Z…），以前只取每列最後兩個數字
+    （有 Lens Z、Stage Z 的時候會拿錯）。照順序試：
+      1. 有標題列寫 X、Y → 照那兩欄
+      2. 寫了 X= / Y= → 照寫的
+      3. 帶單位的數字（-4239µm、2.948 mm）→ 前兩個
+      4. 都沒有 → 最後兩個數字（舊的做法：「名稱 x y」）
+    """
     rows = []
+    cols = None
     for line in (text or "").splitlines():
         line = line.strip()
         if not line:
             continue
-        nums = list(NUM.finditer(line))
-        if len(nums) < 2:
+        hc = _header_cols(line)
+        if hc is not None:
+            cols = hc
             continue
-        a, b = nums[-2], nums[-1]
-        label = line[:a.start()].strip(" \t,;:=|")
-        # 名稱裡的數字（例如 "P1"）不算座標：只有兩個數字以上才取
-        try:
-            rows.append((label or f"點 {len(rows) + 1}", float(a.group()), float(b.group())))
-        except ValueError:
-            continue
+        got = None
+        if cols is not None:
+            cells = _cells(line)
+            if len(cells) > max(cols):
+                x, y = _num_in(cells[cols[0]]), _num_in(cells[cols[1]])
+                if x is not None and y is not None:
+                    cut = line.find(cells[cols[0]]) if cells[cols[0]] else -1
+                    lab = " ".join(c for c in cells[:min(cols)] if c)
+                    got = (lab, x, y, cut)
+        if got is None:
+            tags = {m.group(1).lower(): m for m in _TAG.finditer(line)}
+            if "x" in tags and "y" in tags:
+                first = min(tags["x"].start(), tags["y"].start())
+                got = (line[:first], float(tags["x"].group(2)), float(tags["y"].group(2)), None)
+        if got is None:
+            um = list(_UNIT.finditer(line))
+            if len(um) >= 2:
+                got = (line[:um[0].start()], float(um[0].group(1)), float(um[1].group(1)), None)
+        if got is None:
+            nums = list(NUM.finditer(line))
+            if len(nums) < 2:
+                continue
+            a, b = nums[-2], nums[-1]
+            try:
+                got = (line[:a.start()], float(a.group()), float(b.group()), None)
+            except ValueError:
+                continue
+        label = str(got[0]).strip(" \t,;:=|")
+        label = re.sub(r"\s+", " ", label)
+        rows.append((label or f"點 {len(rows) + 1}", got[1], got[2]))
     return rows
+
+
+def detect_unit(text):
+    """表裡的數字有寫單位 → "µm" / "mm" / "nm"（大部分寫的那個）；沒寫 → None。"""
+    cnt = {}
+    for m in _UNIT.finditer(text or ""):
+        u = {"μm": "µm", "um": "µm"}.get(m.group(2), m.group(2))
+        cnt[u] = cnt.get(u, 0) + 1
+    return max(cnt, key=cnt.get) if cnt else None
+
+
+def explain(corner, sample, unit="µm", flip_x=False, flip_y=False, swap=False):
+    """算式（給畫面看）：x = 2948 − (−4239) = 7187 …"""
+    def f(v):
+        v = float(v)
+        s = f"{v:,.3f}".rstrip("0").rstrip(".")
+        return f"({s})" if v < 0 else s
+    dx, dy = relative(corner, sample, unit, flip_x, flip_y, swap)
+    ex = f"{f(sample[0])} − {f(corner[0])}"
+    ey = f"{f(sample[1])} − {f(corner[1])}"
+    if swap:
+        ex, ey = ey, ex
+    k = "" if unit == "µm" else f"（× {UNITS.get(unit, 1.0):g}）"
+    return (f"x = {'−[' if flip_x else ''}{ex}{']' if flip_x else ''}{k} = {dx:,.3f} µm　"
+            f"y = {'−[' if flip_y else ''}{ey}{']' if flip_y else ''}{k} = {dy:,.3f} µm")
 
 
 def guess_roles(rows):

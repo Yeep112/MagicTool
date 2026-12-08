@@ -54,7 +54,9 @@ class StageDialog(tk.Toplevel):
         sf.pack(fill="both", expand=True)
         body = tk.Frame(sf.body, bg=T.CARD, padx=14, pady=10)
         body.pack(fill="both", expand=True)
-        fit_label(tk.Label(body, text="從顯微鏡軟體複製座標表貼在這裡（每列：名稱 x y），或直接打：", bg=T.CARD, fg=T.MUTED,
+        fit_label(tk.Label(body, text="從顯微鏡軟體複製座標表貼在這裡（整張表也可以：No.、Objective、X、Y、Lens Z、Stage Z…，"
+                                      "會自己找 X、Y 那兩欄），或直接打「名稱 x y」：No1 = 晶片最左下角（當 0, 0），"
+                                      "No2 = 樣品", bg=T.CARD, fg=T.MUTED,
                            font=T.font(9), anchor="w", justify="left"), 12).pack(fill="x")
         self.text = tk.Text(body, height=5, font=(T.MONO_FAMILY, 10), relief="solid", bd=1, wrap="none")
         self.text.pack(fill="x", pady=(4, 6))
@@ -90,6 +92,7 @@ class StageDialog(tk.Toplevel):
                            bg=T.CARD, fg=T.FAINT, font=T.font(8), anchor="w", justify="left"), 12).pack(fill="x", pady=(6, 0))
         self.rows = []
         self.pos = None
+        self.formula = ""
         self.parse()
 
     def _modified(self, e=None):
@@ -97,7 +100,11 @@ class StageDialog(tk.Toplevel):
         self.after_idle(self.parse)
 
     def parse(self):
-        self.rows = stage.parse_table(self.text.get("1.0", "end"))
+        txt = self.text.get("1.0", "end")
+        self.rows = stage.parse_table(txt)
+        u = stage.detect_unit(txt)                        # v0.57：表裡寫了 µm / mm → 單位跟著換
+        if u and u in stage.UNITS and self.unit_var.get() != u:
+            self.unit_var.set(u)
         self.tree.delete(*self.tree.get_children())
         for nm, x, y in self.rows:
             self.tree.insert("", "end", values=(nm, f"{x:.3f}", f"{y:.3f}"))
@@ -129,7 +136,16 @@ class StageDialog(tk.Toplevel):
         self.pos = stage.relative(c, s, self.unit_var.get(), self.fx.get(), self.fy.get(), self.sw.get())
         w, h = self.page.d["wafer"]["w"], self.page.d["wafer"]["h"]
         warn = "" if 0 <= self.pos[0] <= w and 0 <= self.pos[1] <= h else "　⚠ 在晶片外面：方向或單位可能不對"
-        self.result.configure(text=f"樣品位置：x = {self.pos[0]:,.3f} µm、y = {self.pos[1]:,.3f} µm{warn}")
+        args = (self.unit_var.get(), self.fx.get(), self.fy.get(), self.sw.get())
+        self.formula = stage.explain(c, s, *args)         # v0.57：算式給使用者對（樣品 − 左下角）
+        tpl = getattr(self.page, "tpl", None)
+        tc = ""
+        if tpl is not None:
+            from ..layout import project as P_
+            cc = P_.template_center(self.page.d, tpl)
+            tc = f"\n範本中心（{float(cc[0]):,.3f}, {float(cc[1]):,.3f}）會移到這一點：樣品在 marker 版圖正中間"
+        self.result.configure(text=f"樣品位置：x = {self.pos[0]:,.3f} µm、y = {self.pos[1]:,.3f} µm{warn}\n"
+                                   f"{self.formula}{tc}")
 
     def apply(self):
         if self.pos is None:

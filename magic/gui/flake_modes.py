@@ -117,6 +117,7 @@ def _direct(pg, key):
     from . import flake_extra as FX
     from . import flake_fab as FF
     table = {"_intersect": lambda: FX.boolean_op(pg, "intersect"), "curve": lambda: pg.start_mode("path", "curve"),
+             "poly": lambda: pg.start_mode("poly", "free"),          # v0.57：工具列的多邊形 = 電極（不是 flake）
              "_moveto": lambda: pg.gs.start_move_to(), "_rotate": lambda: pg.gs.start_rotate(),
              "_moveby": lambda: pg.gs.start_move_by(),
              "_array": lambda: pg.gs.start_array(), "_offset": lambda: FD.open_offset(pg), "_fit": pg.zoom_all,

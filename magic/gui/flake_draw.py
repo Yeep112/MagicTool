@@ -73,7 +73,7 @@ def type_point(pg, text):
             p = parse_point(text, pg.path_pts[-1] if pg.path_pts else None, vars_)
             pg.path_pts.append(p)
             pg.app.status(f"路徑第 {len(pg.path_pts)} 點 ({p[0]:g}, {p[1]:g})：繼續打，Enter（空白）或雙擊結束", "info")
-        elif m == "poly" and pg.mode_arg == "free":
+        elif m == "poly" and pg.mode_arg in ("free", None):
             p = parse_point(text, pg.poly_pts[-1] if pg.poly_pts else None, vars_)
             pg.poly_pts.append(p)
             pg.app.status(f"多邊形第 {len(pg.poly_pts)} 點 ({p[0]:g}, {p[1]:g})：繼續打，空白按 Enter 結束", "info")
@@ -91,7 +91,7 @@ def finish_typed(pg):
     """「下一點」空白按 Enter = 結束多邊形 / 路徑。"""
     if pg.mode == "path":
         return pg.finish_path()
-    if pg.mode == "poly" and pg.mode_arg == "free" and len(pg.poly_pts) >= 3:
+    if pg.mode == "poly" and pg.mode_arg in ("free", None) and len(pg.poly_pts) >= 3:
         return pg.finish_poly()
     return None
 

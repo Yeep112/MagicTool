@@ -184,3 +184,26 @@
   - `_gui_v0470`：「停下來要整個重畫回原本的樣子」改成和同一個畫面整個重畫一次比（拉近後畫面外的形狀本來就不畫，
     Windows 有一次因為 fills 數量不同沒過）。
 
+
+## v0.57.0（分支 claude/v0570，接在 main 5538176 = v0.56.0 後面）
+使用者 12-08 17:37 的三件事（附 OM 照片、平台座標表、KLayout Box Properties 截圖、影片）：
+- **畫圖的工具都照選的圖層、實心**：工具列的「⬠ 多邊形」以前走 `flake_modes._command` 最後的 `pg.start_mode(key)`，
+  `mode_arg = None` → `finish_poly` 走 else 變成 `add_flake`（flake 只畫外框、放 flake 圖層）。
+  修：`_direct` 加 `"poly": start_mode("poly", "free")`；`finish_poly`、`flake_draw`、吸附、模式說明都把 `mode_arg None` 當 free
+  （描 flake 是第 3 步按鈕明確傳 "flake"，描髒東西傳 "dirt"，不受影響）。矩形 / 路徑本來就用 `new_layer()`；文字也是，
+  另外 `FX.text_dialog_follow_layer`：加文字小視窗開著時在圖層表點別層（`layer_click_draw`），新文字跟著換（改舊文字不動）。
+  路徑維持「中心線 + 寬度」（使用者說路徑只是描邊）。文字多邊形本來就是封閉有面積的（測試確認）。
+- **矩形左下 / 右上**：`flake_shapes.vertex_editor(as_box=)`：沒轉角度的 4 點矩形，標題右邊「⇄ 左下 / 右上」↔「⇄ 每個點」，
+  Lower / Upper 的 x、y 四格（Enter / 離開欄位套用，`box_pts` 保持每個點原本的角、順序不變）；看法記在 `pg.st["rect_coord"]`。
+  純計算 `is_box / box_corners / box_pts` 放 `magic/layout/coords.py`（pytest 測得到）。`_props_sig` 多一項「是不是沒轉角度」，
+  換選轉了角度的矩形會重建右欄；retarget 改用 `vx["sync"]`（每個點 + 左下右上一起換）。
+- **樣品位置（平台座標）**：功能本來就有（第 1 步「⊙ 貼上平台座標表…」= `StageDialog`、`magic/layout/stage.py`），
+  但 `parse_table` 取每列「最後兩個數字」→ 使用者的表（No. / Objective X2000 / X / Y / Lens Z / Stage Z）會拿到 Lens Z、Stage Z。
+  改成：標題列有 X、Y → 照欄；`X=` / `Y=`；帶單位的數字（-4239µm）前兩個；都沒有才用舊的最後兩個。
+  `detect_unit`（表裡寫 mm 自動換單位）、`explain`（算式：x = 2948 − (−4239) = 7187 µm）；視窗下面寫算式和
+  「範本中心（x, y）會移到這一點」。範例算出 (7187, 5712)，和使用者手算一樣。
+- 測試：pytest `test_stage_table_microscope_full`、`test_box_corners`；selftest `_gui_v0570`（工具列多邊形不變 flake、
+  在 10/10、封閉；矩形 / 路徑 / 文字的圖層；文字小視窗跟著換層；⇄ 左下 / 右上 改數字、重建後看法還在、換回；
+  平台座標整張表 + 視窗排版檢查）。TIPS 加「⇄ 左下 / 右上」「⇄ 每個點」，NEW["0.57.0"] 三筆。
+- 還沒做：範本中心目前是「500 µm 視野框中心 / 1/1 外框中心」，使用者紅圈 = 中間 marker 陣列中心；兩者一般相同，
+  不同時可以在第 1 步改範本中心。之後可以加「點範本上的一點當中心」。

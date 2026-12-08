@@ -104,6 +104,34 @@ def test_affine_three_points_and_checks():
     assert np.allclose(inv(a(px)), px, atol=1e-9)
 
 
+def test_stage_table_microscope_full():
+    """v0.57：顯微鏡整張座標表（有 Objective X2000、Lens Z、Stage Z）→ 只取 X、Y 那兩欄。"""
+    full = ("No.\tObjective\tX\tY\tLens Z\tStage Z\n"
+            "1\tX2000\t-4239µm\t-8883µm\t1945\t42308\n"
+            "2\tX2000\t2948µm\t-3171µm\t1945\t42308\n")
+    for text in (full, full.replace("µm", ""), full.replace("\t", "  "),
+                 "1 X2000 -4239µm -8883µm 1945 42308\n2 X2000 2948µm -3171µm 1945 42308\n",
+                 "No1 X2000 X=-4239µm Y=-8883µm LensZ 1945\nNo2 X2000 X=2948 Y=-3171 StageZ 42308\n"):
+        rows = stage.parse_table(text)
+        assert [r[1:] for r in rows] == [(-4239.0, -8883.0), (2948.0, -3171.0)], (text, rows)
+        ci, si = stage.guess_roles(rows)
+        assert stage.relative(rows[ci][1:], rows[si][1:]) == (7187.0, 5712.0)
+    assert stage.detect_unit(full) == "µm" and stage.detect_unit("a 1.2 mm 3.4 mm") == "mm"
+    assert stage.detect_unit("a 1 2") is None
+    ex = stage.explain((-4239, -8883), (2948, -3171))
+    assert "7,187.000" in ex and "5,712.000" in ex
+
+
+def test_box_corners():
+    """v0.57：矩形 ↔ 左下 / 右上；點的順序不變。"""
+    from magic.layout import coords
+    pts = [(0, 10), (5, 10), (5, 0), (0, 0)]
+    assert coords.is_box(pts) and coords.box_corners(pts) == (0.0, 0.0, 5.0, 10.0)
+    assert coords.box_pts(pts, 1, 2, 7, 9) == [(1.0, 9.0), (7.0, 9.0), (7.0, 2.0), (1.0, 2.0)]
+    assert not coords.is_box([(0, 0), (1, 1), (0, 2), (-1, 1)])     # 轉了 45°
+    assert not coords.is_box([(0, 0), (1, 0), (1, 1)]) and not coords.is_box([])
+
+
 def test_stage_table():
     rows = stage.parse_table("chip corner\t12000.5\t3400.25\nsample: 14521.734, 5893.001\n")
     assert rows[0][0] == "chip corner" and rows[1][1] == 14521.734

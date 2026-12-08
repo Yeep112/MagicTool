@@ -3,6 +3,7 @@
 parse_xy(文字) → [(x, y)]：每一列取前兩個數字（Tab / 逗號 / 分號 / 空白分開都可以；看不懂的列跳過，像標題列）。
   Excel 複製兩欄（x、y）是 Tab 分開；數字裡的千分位逗號（1,234.5）在 Tab 分開時也看得懂。
 format_xy(點) → "x<Tab>y" 一列一點（貼回 Excel 剛好兩欄）。
+is_box / box_corners / box_pts（v0.57）：沒轉角度的矩形 ↔ 左下 (lower) / 右上 (upper) 的 x、y（像 KLayout 的 Box）。
 """
 from __future__ import annotations
 
@@ -67,3 +68,28 @@ def insert_on_edge(pts, i, q, min_gap=1e-3):
         return None
     new = p[:i + 1] + [(round(float(r[0]), 4), round(float(r[1]), 4))] + p[i + 1:]
     return new, i + 1
+
+
+# ---------------------------------------------------------------- v0.57 矩形：左下 / 右上
+def is_box(pts, tol=1e-6):
+    """v0.57：4 個點、邊都是水平 / 垂直的矩形（沒轉角度）→ 可以用左下 / 右上表示。"""
+    p = np.asarray(pts, float).reshape(-1, 2) if len(pts) else np.zeros((0, 2))
+    if len(p) != 4:
+        return False
+    xs, ys = np.unique(np.round(p[:, 0], 6)), np.unique(np.round(p[:, 1], 6))
+    if len(xs) != 2 or len(ys) != 2 or xs[1] - xs[0] <= tol or ys[1] - ys[0] <= tol:
+        return False
+    return {(round(float(x), 6), round(float(y), 6)) for x, y in p} == {(x, y) for x in xs for y in ys}
+
+
+def box_corners(pts):
+    """矩形 → (左下 x, 左下 y, 右上 x, 右上 y)。"""
+    p = np.asarray(pts, float).reshape(-1, 2)
+    return (float(p[:, 0].min()), float(p[:, 1].min()), float(p[:, 0].max()), float(p[:, 1].max()))
+
+
+def box_pts(old, x0, y0, x1, y1):
+    """新的左下 / 右上 → 4 個點；每個點留在原本那個角（第 1 點原本是左上就還是左上，順序不變）。"""
+    o = np.asarray(old, float).reshape(-1, 2)
+    cx, cy = o[:, 0].mean(), o[:, 1].mean()
+    return [(round(float(x1 if p[0] > cx else x0), 4), round(float(y1 if p[1] > cy else y0), 4)) for p in o]

@@ -2443,7 +2443,7 @@ class FlakePage:
             if it:
                 self.app.status(f"標了一個髒東西（{it['area']:.2f} µm²）", "ok")
             return
-        if target == "free":
+        if target in ("free", None):              # v0.57：沒指定 = 一般多邊形（放選的圖層、實心），不是 flake
             ly = self.new_layer() or self._electrode_layer()
             self.d["free"].append({"id": E.new_id("e"), "layer": ly, "pts": geom.snap(pts).tolist(), "kind": "poly"})
             g0 = self.d["free"][-1]
@@ -2736,9 +2736,10 @@ class FlakePage:
         if not cur or tuple(cur[:2]) != (a, b):
             self.set_new_layer([a, b])
             self._update_mode_label()
+        FX.text_dialog_follow_layer(self)                   # v0.57：加文字的小視窗也跟著換層
         ly = self.new_layer()
         if ly:
-            self.app.status(f"之後畫的矩形、多邊形、路徑放在 {ly[0]}/{ly[1]} {ly[2]}（✎）".strip() +
+            self.app.status(f"之後畫的矩形、多邊形、路徑、文字放在 {ly[0]}/{ly[1]} {ly[2]}（✎）".strip() +
                             "；框選也只選這一層（Ctrl / Shift 點 = 多選幾層、不換畫的圖層）", "info")
         return ly
 
@@ -3608,7 +3609,7 @@ class FlakePage:
         }.get(self.mode, "")
         if self.mode == "poly" and self.mode_arg == "dirt":
             txt = "描髒東西：點每個頂點，雙擊或 Enter 結束、Backspace 刪最後一點、Esc 取消"
-        if self.mode in ("rect", "path") or (self.mode == "poly" and self.mode_arg == "free"):   # v0.53：畫之前就看到畫在哪一層
+        if self.mode in ("rect", "path") or (self.mode == "poly" and self.mode_arg in ("free", None)):   # v0.53：畫之前就看到畫在哪一層
             ly = self.new_layer()
             txt = (f"【畫在 {ly[0]}/{ly[1]} {ly[2]}".rstrip() + "】" if ly else "【畫完再問圖層】") + txt
         if self.mode in ("dirt_mark", "dirt_del") or (self.mode == "poly" and self.mode_arg == "dirt"):
@@ -3783,7 +3784,7 @@ class FlakePage:
                 u0, v0 = self.canvas.w2s(*self.poly_pts[0])
                 if math.hypot(e.x - u0, e.y - v0) < 8:
                     return self.finish_poly()
-            if self.mode_arg == "free":               # v0.37：自己畫的多邊形：吸附、格點、Shift 鎖角度（描 flake 不吸附）
+            if self.mode_arg in ("free", None):       # v0.37：自己畫的多邊形：吸附、格點、Shift 鎖角度（描 flake 不吸附）
                 x, y = self._draw_pt(e, x, y, self.poly_pts)
             self.poly_pts.append((x, y))
             self.canvas.redraw_soon()
@@ -4156,7 +4157,7 @@ class FlakePage:
             return
         if self.mode in ("poly", "measure", "scalebar") and (self.poly_pts or self.measure):
             self._rubber = (self._draw_pt(e, x, y, self.measure) if self.mode == "measure" else
-                            self._draw_pt(e, x, y, self.poly_pts) if self.mode_arg == "free" else (x, y))
+                            self._draw_pt(e, x, y, self.poly_pts) if self.mode_arg in ("free", None) else (x, y))
             self.canvas.redraw_soon(20, light=True)
         if self.mode in FMo.HOVER_MODES:          # v0.51：量距離、移到座標：滑過去就看到會吸到哪裡
             FMo.hover_snap(self, x, y)
@@ -5136,7 +5137,8 @@ class FlakePage:
         if g is None or g.get("path") or g.get("param") or g.get("cell_src"):
             return None
         rect = g.get("kind") == "rect" or (g.get("kind") is None and FS.is_rect(g["pts"]))
-        return ("free", bool(rect), len(g["pts"]), bool(g.get("grp")), hash(repr(self.layers.entries)),
+        box = bool(rect) and FS.is_box(g["pts"])           # v0.57：沒轉角度的矩形才有「左下 / 右上」
+        return ("free", bool(rect), box, len(g["pts"]), bool(g.get("grp")), hash(repr(self.layers.entries)),
                 id(self.layers), T.DARK)
 
     def sel_layer_text(self):
@@ -6056,7 +6058,8 @@ class FlakePage:
                 self._rect_ed = FS.rect_editor(self, host, cur_pts, lambda new: set_pts(new, True))
             else:
                 self._rect_ed = None
-            self._vx_ed = FS.vertex_editor(self, host, cur_pts, set_pts, kind="free", oid=lambda: ctx["gid"])
+            self._vx_ed = FS.vertex_editor(self, host, cur_pts, set_pts, kind="free", oid=lambda: ctx["gid"],
+                                           as_box=rect and len(g["pts"]) == 4)
         host = prop_card(outer, "編輯", pad=6)
         ids_ref = [gid]
         self._flags_row(host, ids_ref)
@@ -6094,9 +6097,7 @@ class FlakePage:
                     red["vars"][k_].set(f"{val:.3f}" if k_ != "ang" else (f"{val:.3f}".rstrip("0").rstrip(".") or "0"))
             vx = getattr(self, "_vx_ed", None)
             if vx is not None:
-                for (vxv, vyv), p_ in zip(vx["rows"], g2["pts"]):
-                    vxv.set(f"{float(p_[0]):.3f}")
-                    vyv.set(f"{float(p_[1]):.3f}")
+                vx["sync"](g2["pts"])                       # v0.57：每個點 + 左下 / 右上一起換
             pv = getattr(self, "_props_user_var", None)
             if pv is not None:
                 pv.set("；".join(f"{k_}={v_}" for k_, v_ in (g2.get("props") or {}).items()))
