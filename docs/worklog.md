@@ -150,6 +150,11 @@
     Alt = 不吸附（`_no_snap`）。狀態列寫吸到什麼。
   - selftest：`_gui_v0410` 改用「⟲ 旋轉…」測 reveal，另外測收起來的「⊕ Boolean…」找得到、閃「更多」、每頁都有「更多」、
     檢視的選單有「⊟ 剖面」和「寫場：…」；`_gui_flake` 的從對好的照片：第一點點在 marker 旁邊要吸過去、其他用 Alt 點準。
+  - 使用者影片（11:14）：在 1/1 marker 範本層用「合併」畫矩形，合併後原本的 marker 還畫成灰色虛線（刪掉的範本形狀）。
+    `tpl_delete(pg, idx, absorbed=True)`：被合併 / 組合 / 合併選取的 / 轉成自己畫的吃掉的範本形狀記 `absorbed`；
+    `project.placed_template` 帶 meta["absorbed"]；畫面不畫虛線、`tpl_items` 選不到。Delete 刪的照舊畫虛線（可以選了加回來）。
+    使用者也說操作有點卡：影片看不出是哪一步；selftest 量「合併畫一個矩形（拖曳 + 合併 + 重畫）」記在 _SWEEP_TIMES，
+    請使用者開 Magic Tool 的 AI 連線，讀 stall.log（get_diagnostics）找原因。
 - 版本號檢查：`tools/check_version.py`（比 origin/main 的 release.json；`--bump` 改 release.json 和 guide.py 的 NEW；
   讀不到 main → 只提醒不擋，離線也能用）。`.github/workflows/test.yml` 在 Linux 那一台、push 到 pending / claude/* 時先
   `git fetch origin main` 再跑它（只加嚴，不放寬）。**推 pending 前先跑 `python tools/check_version.py`。**

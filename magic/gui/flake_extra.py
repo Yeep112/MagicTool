@@ -399,7 +399,7 @@ def boolean_op(pg, mode, items=None):
     pg.d["free"] = [g for g in pg.d["free"] if g["id"] not in ids]
     if tpls:                                                  # 範本形狀：原本那個匯出時拿掉（和「轉成自己畫的」一樣）
         from .flake_edit import tpl_delete
-        tpl_delete(pg, tpls)
+        tpl_delete(pg, tpls, absorbed=True)
         pg._update_tips()
     new = []
     for r in res:
@@ -471,7 +471,7 @@ def apply_combine(pg, g):
     pg.d["free"] = [o for o in pg.d["free"] if o["id"] not in rm_free]
     if rm_tpl:
         from .flake_edit import tpl_delete
-        tpl_delete(pg, rm_tpl)
+        tpl_delete(pg, rm_tpl, absorbed=True)
         pg._update_tips()
     new = []
     for r in res:

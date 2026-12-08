@@ -676,10 +676,17 @@ def set_layer_items(pg, items, ly):
 
 
 # ================================================================== 範本形狀：刪、轉成自己畫的
-def tpl_delete(pg, idx):
+def tpl_delete(pg, idx, absorbed=False):
+    """範本形狀標成刪掉（匯出時拿掉）。absorbed=True（v0.55）：被合併 / 組合 / 轉成自己畫的吃掉了：
+    新的形狀已經包含它，畫面上不畫灰色虛線、也選不到（Delete 刪的才留虛線，可以選了加回來）。"""
     edits = pg.d["template"].setdefault("edits", {})
     for i in idx:
-        edits.setdefault(str(i), {})["del"] = True
+        ed = edits.setdefault(str(i), {})
+        ed["del"] = True
+        if absorbed:
+            ed["absorbed"] = True
+        else:
+            ed.pop("absorbed", None)
     pg._tpl_cache = None
     pg.gs._tm = (None, {})
 
@@ -699,7 +706,7 @@ def tpl_to_free(pg, items=None):
         if not s.closed or len(s.pts) < 3:
             continue
         new.append(("free", _new_free(pg, s.pts, [int(s.layer), int(s.datatype), s.name or ""])["id"]))
-    tpl_delete(pg, use)
+    tpl_delete(pg, use, absorbed=True)
     pg._update_tips()
     pg.changed()
     _select(pg, new)
@@ -946,7 +953,7 @@ class PartialTool:
         sh = it[0]
         pg.snapshot("範本轉成自己畫的")                       # 不用 tpl_to_free：它會換選取、重填右邊（拖到一半不要動到）
         g = _new_free(pg, sh.pts, [int(sh.layer), int(sh.datatype), sh.name or ""])
-        tpl_delete(pg, [h[2]])
+        tpl_delete(pg, [h[2]], absorbed=True)
         pg._update_tips()
         pg.changed()
         new = [("free", g["id"])]

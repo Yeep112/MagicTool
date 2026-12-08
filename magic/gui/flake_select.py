@@ -120,6 +120,8 @@ class GroupSelect:
                 continue
             if hid and (s.layer, s.datatype) in hid:            # v0.37：藏起來的圖層選不到
                 continue
+            if s.meta.get("absorbed"):                          # v0.55：被合併 / 組合吃掉的：選不到（看不到）
+                continue
             if W > 0 and (b[2] - b[0]) * (b[3] - b[1]) >= 0.2 * W:
                 continue
             out[i] = (s, b)

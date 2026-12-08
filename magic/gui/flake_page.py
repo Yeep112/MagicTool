@@ -101,6 +101,7 @@ class _MoreMenu:
         self.holder._more_holder = True
         self.entries = []
         self.btn = ttk.Button(row, text="⋯ 更多 ▾", style=f"{KEY}.Small.TButton", command=self.post)
+        self.btn._more_menu = self                          # 視窗窄時字會變成「⋯」：用這個認
         row.add(self.btn, compact="⋯")
 
     def button(self, text, command):
@@ -4770,7 +4771,8 @@ class FlakePage:
                     cv.poly(s.pts, outline="#3B6D11", width=1, dash=(3, 3))
                     continue
                 if s.meta.get("deleted"):                  # v0.39：刪掉的範本形狀（匯出時拿掉）：灰色虛線
-                    cv.poly(s.pts, outline="#9ca3af", width=1, dash=(2, 3))
+                    if not s.meta.get("absorbed"):         # v0.55：被合併 / 組合吃掉的不畫（新的形狀已經包含它）
+                        cv.poly(s.pts, outline="#9ca3af", width=1, dash=(2, 3))
                     continue
                 if (b[2] - b[0]) * cv.s < 1.2 and (b[3] - b[1]) * cv.s < 1.2:
                     u, v = cv.w2s((b[0] + b[2]) / 2, (b[1] + b[3]) / 2)

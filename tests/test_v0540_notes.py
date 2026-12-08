@@ -186,3 +186,20 @@ def test_attachment_paths(tmp_path):
     assert back["files"] == [rel] and "檔案 1" in JL.line(e)[2]
     e2 = J.edit(e, **JL.note_changes("literature", "a", "", [], [], "2026-12-07", []))
     assert e2["files"] == []
+
+
+def test_absorbed_template_shape_meta():
+    """v0.55：被合併吃掉的範本形狀 meta 帶 absorbed（畫面不畫虛線）；Delete 刪的只有 deleted。"""
+    from magic.layout import project as P
+    from magic.layout.shapes import Shape
+    import numpy as np
+    tpl = type("T", (), {})()
+    tpl.shapes = [Shape(1, 1, np.array([[0, 0], [10, 0], [10, 10], [0, 10]], float), "m"),
+                  Shape(1, 1, np.array([[20, 0], [30, 0], [30, 10], [20, 10]], float), "m")]
+    tpl.field = None
+    tpl.auto_center = [0.0, 0.0]
+    d = {"template": {"pos": None, "layers": [[1, 1]], "edits": {"0": {"del": True, "absorbed": True}, "1": {"del": True}}}}
+    out = P.placed_template(d, tpl, include_deleted=True)
+    assert out[0].meta.get("absorbed") and out[0].meta.get("deleted")
+    assert out[1].meta.get("deleted") and not out[1].meta.get("absorbed")
+    assert P.placed_template(d, tpl) == []

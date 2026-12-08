@@ -8511,8 +8511,11 @@ def _gui_v0530(app, root, pump, pg):
     x0, y0, x1, y1 = ap[:, 0].min(), ap[:, 1].min(), ap[:, 0].max(), ap[:, 1].max()
     nf = len(pg.d["free"])
     pg.start_mode("rect")
+    t_merge = time.perf_counter()
     drag_((x1 - a_ * 0.2, y0 + a_ * 0.2), (x1 + a_ * 0.5, y0 + a_ * 0.6))
     _upd(root)
+    t_merge = (time.perf_counter() - t_merge) * 1000          # v0.55：畫一個矩形（合併）到畫面更新好要多久（看卡不卡）
+    _SWEEP_TIMES.append(("Flake 畫圖", "合併畫一個矩形（拖曳 + 合併 + 重畫）", t_merge))
     assert fr("st53_A") is None and len(pg.d["free"]) == nf, "合併：畫的矩形和 A 合成一塊"
     merged = pg.d["free"][-1]
     assert abs(geom.area(np.asarray(merged["pts"], float))) > a_ * a_ * 1.1
@@ -8544,6 +8547,10 @@ def _gui_v0530(app, root, pump, pg):
         nt = n_tpl()
         res = FX.boolean_op(pg, "union", [("free", "st53_B"), ("tpl", ti)])
         assert res and fr("st53_B") is None and n_tpl() == nt - 1, "合併選取的：範本形狀也要合進去"
+        # v0.55：被合併吃掉的範本形狀：不畫灰色虛線、選不到（Delete 刪的才留虛線）
+        gone_ = next((s_ for s_, _b in pg.placed() if s_.meta.get("tpl_i") == ti), None)
+        assert gone_ is not None and gone_.meta.get("deleted") and gone_.meta.get("absorbed"), gone_ and gone_.meta
+        assert ti not in gs.tpl_items(), "合併吃掉的範本形狀選不到"
         pg.undo()
         assert n_tpl() == nt and fr("st53_B") is not None
         pg.d["free"] = [g for g in pg.d["free"] if g["id"] != "st53_B"]
@@ -8660,7 +8667,7 @@ def _gui_v0530(app, root, pump, pg):
     cv.fit(vb_old, 0.0)
     pg.refresh_all(keep_view=True)
     _upd(root)
-    return "v0.53：局部改範本、組合方式、圖層表選層、九種尺、移動距離、座標、形狀屬性"
+    return f"v0.53：局部改範本、組合方式（合併畫一個矩形 {t_merge:.0f} ms）、圖層表選層、九種尺、移動距離、座標、形狀屬性"
 
 def _gui_v0510(app, root, pump, pg):
     """v0.51：自訂工具列、contact 點座標（唯讀、複製）、量距離 / 移到座標滑過去就看到會吸到哪裡。"""
@@ -10548,8 +10555,7 @@ def _gui_v0410(app, root, pump, pg, tmp):
     more_ = [w_ for w_ in rb.pages["view"].winfo_children() if getattr(w_, "_more_holder", False)]
     assert more_ and _tp.find_button(more_[0], "◈ 3D") is not None
     for k_ in ("view", "draw", "edit"):
-        assert any(isinstance(w_, ttk.Button) and str(w_.cget("text")) == "⋯ 更多 ▾"
-                   for w_ in rb.pages[k_].winfo_children()), k_
+        assert any(getattr(w_, "_more_menu", None) is not None for w_ in rb.pages[k_].winfo_children()), k_
     rb.select("view")
     _upd(root)
     menu_ = pg._more_menus["view"].menu()

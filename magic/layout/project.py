@@ -224,6 +224,8 @@ def placed_template(d, tpl, include_deleted=False):
         kw = {}
         if ed.get("del"):
             meta["deleted"] = True
+            if ed.get("absorbed"):                   # v0.55：被合併 / 組合吃掉的：畫面上不畫虛線、選不到
+                meta["absorbed"] = True
         ly = ed.get("layer")
         if ly:
             kw = dict(layer=int(ly[0]), datatype=int(ly[1]), name=ly[2] if len(ly) > 2 else "")
