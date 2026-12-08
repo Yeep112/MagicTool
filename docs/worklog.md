@@ -249,3 +249,7 @@
     原因：總面積在背景算（`area_summary_async`），算好時把「總面積：計算中…」換成比較長的字，`fit_label` 要等下一輪才換行，
     1 顆 CPU 的機器剛好在排版檢查時算完 → 短暫被切掉。修：`flake_select.props` 的 `show_area` 換完字馬上 `lab._fit_check()`。
     沒有放寬任何檢查。
+  - 雲端 Mac 一次「蝕刻動畫最多卡住 425 ms（> 400）」（平常 106 ～ 168 ms；那格 dooneevent 自己 264 ms、示意圖重畫 102 ms，
+    其中建立物件 88 ms）。沒有放寬門檻，改成真的變快：`etch_schematic.Schematic.redraw` 不再 `delete("all")`，
+    文字物件（Mac 上建立最慢）照「內容和設定」留著重複用（`create_text` 覆寫：池子裡有一樣的就 `coords` + `tag_raise`，
+    照呼叫順序疊，畫面和整個重建一樣），其他圖形照舊重畫；這一格沒用到的字刪掉。selftest 檢查重畫後文字物件 id 不變。

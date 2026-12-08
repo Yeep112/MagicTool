@@ -1373,6 +1373,12 @@ def run_gui(rep, timeout=90):
             last_t = now
             time.sleep(0.002)
         assert wz._anim is None, "蝕刻動畫沒有結束"
+        sc_ = wz.canvas                                   # v0.59：重畫時一樣的字留著（Mac 建文字很慢），畫面不變
+        ids1 = set(sc_.find_withtag("_txt"))
+        sc_.redraw()
+        ids2 = set(sc_.find_withtag("_txt"))
+        assert ids1 and ids1 == ids2, f"示意圖重畫要沿用文字物件：{len(ids1)} → {len(ids2)}"
+        assert len({sc_.itemcget(i, "text") for i in ids2}) >= 2
         stats["anim_why"] = _slow_frame_why(slow, len(frame))
         wz.save()
         assert pump(lambda: ep.data.df is not None and len(ep.data.df) == n0 + 1

@@ -119,11 +119,52 @@ class Schematic(tk.Canvas):
         return min(d_mat, T), d_s, under
 
     # ------------------------------------------------------------------ 畫圖
+    # ------------------------------------------------------------------ 文字重複用（v0.59）
+    # 蝕刻動畫每格整張重畫；Mac 上建立文字物件很慢（雲端 Mac 一格 100 ms 以上，偶爾卡到 400 ms）。
+    # 一樣的字（內容、字型、顏色、位置以外的設定都一樣）留著，只搬位置、照原本的順序疊上來，畫面和重建完全一樣。
+    def create_text(self, *args, **kw):
+        pool = getattr(self, "_txt_pool", None)
+        key = repr(sorted((k, str(v)) for k, v in kw.items()))
+        if pool is not None:
+            ids = pool.get(key)
+            if ids:
+                i = ids.pop()
+                xy = args[0] if len(args) == 1 and isinstance(args[0], (tuple, list)) else args
+                self.coords(i, *xy)
+                self.tag_raise(i)
+                return i
+        tags = kw.get("tags", ())
+        tags = (tags,) if isinstance(tags, str) else tuple(tags or ())
+        kw = dict(kw, tags=tags + ("_txt",))
+        i = super().create_text(*args, **kw)
+        self._txt_keys = getattr(self, "_txt_keys", {})
+        self._txt_keys[i] = key
+        return i
+
     def redraw(self):
         w, h = self.winfo_width(), self.winfo_height()
         if w < 50 or h < 50:
             return
-        self.delete("all")
+        keys = getattr(self, "_txt_keys", {})
+        pool = {}
+        for i in self.find_withtag("_txt"):
+            k = keys.get(i)
+            if k is not None:
+                pool.setdefault(k, []).append(i)
+        self.addtag_all("_old")                            # 文字以外全部重畫
+        self.dtag("_txt", "_old")
+        self.delete("_old")
+        self._txt_pool = pool
+        try:
+            self._redraw(w, h)
+        finally:
+            self._txt_pool = None
+            for ids in pool.values():                      # 這一格沒用到的字拿掉
+                for i in ids:
+                    self.delete(i)
+                    keys.pop(i, None)
+
+    def _redraw(self, w, h):
         g = Geometry(w, h, self.vals)
         st = self.stage
         etched = st >= 4
