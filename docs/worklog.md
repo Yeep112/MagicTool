@@ -164,7 +164,7 @@
     合併畫矩形拆成 按下 / 拖 / 放開（合併）/ 畫面更新 各多久；長大縮小、複製成陣列的 ✓ 套用也剖析。
   - 雲端「Linux 舊電腦」剖析結果：陣列套用 141 ms 裡 75 ms 是右邊屬性欄的總面積（`area_summary_async` 對 ≤12 塊 / 600 點
     當場算 boolean union）；合併畫矩形 55 ms 裡右邊屬性欄重建兩次（add_shape 一次、apply_combine 一次，每次拆掉重建 ~70 個元件）。
-    → 總面積只有 ≤3 塊、≤60 點才當場算，其他背景算；`add_shape(refresh=)`、`apply_combine(refresh=)`：
+    → 總面積只有一塊（不用聯集）當場算，兩塊以上一律背景算（雲端 Windows：陣列套用後 3 個矩形的聯集要 200 ms）；`add_shape(refresh=)`、`apply_combine(refresh=)`：
     矩形 / 多邊形用組合方式時只填一次右邊。`_draw_tpl_batch` 的 key 從 `_rev`（設計任何地方改都變）改成 `_tpl_gen`
     （placed() 重算才 +1）：範本形狀多於 250 個時，畫一個矩形不用整張範本合成圖重做。
   - 「⋯ 更多 ▾」最下面「☆ 放到最前面」子選單（`_MoreMenu.toggle_pin`）：選單上按右鍵在 Windows 原生選單裡不可靠，改用子選單。

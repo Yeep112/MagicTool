@@ -1513,8 +1513,10 @@ def area_summary_async(pg, items, show, limit=400):
     key = _area_key(ps)
     if key in _AREA:
         return text(_AREA[key])
-    if len(ps) <= 3 and sum(len(p) for p in ps) <= 60:     # v0.56：只有很小的才當場算（以前 12 塊 / 600 點：陣列 3 個 contact
-        return text(_area_of(ps))                          # 圓角就要 75 ms，套用後右邊重填時卡一下）
+    if len(ps) == 1 and len({tuple(np.round(v, 6)) for v in np.asarray(ps[0], float)}) == len(ps[0]):
+        # v0.56：一塊（沒有挖洞的切縫）不用聯集，當場算；兩塊以上一律背景算
+        a = np.asarray(ps[0], float)                       # （以前 ≤12 塊當場算：陣列套用後 3 個矩形的聯集在雲端 Windows 要 200 ms）
+        return text((abs(geom.area(a)), geom.path_length(np.vstack([a, a[:1]]))))
     ps = [np.array(p, float) for p in ps]
 
     def work():
