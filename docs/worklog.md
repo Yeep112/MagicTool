@@ -167,6 +167,8 @@
     → 總面積只有一塊（不用聯集）當場算，兩塊以上一律背景算（雲端 Windows：陣列套用後 3 個矩形的聯集要 200 ms）；`add_shape(refresh=)`、`apply_combine(refresh=)`：
     矩形 / 多邊形用組合方式時只填一次右邊。`_draw_tpl_batch` 的 key 從 `_rev`（設計任何地方改都變）改成 `_tpl_gen`
     （placed() 重算才 +1）：範本形狀多於 250 個時，畫一個矩形不用整張範本合成圖重做。
+  - pending 的雲端 Mac 偶爾沒過：`_gui_v0510`「量距離滑過頂點要吸到」吸到旁邊範本形狀的中點（和 v0.54 的 v0530 一樣：
+    形狀放在目前畫面的固定比例位置）→ 改到所有形狀右邊的空地測，結束拉回原本的畫面。
   - 「⋯ 更多 ▾」最下面「☆ 放到最前面」子選單（`_MoreMenu.toggle_pin`）：選單上按右鍵在 Windows 原生選單裡不可靠，改用子選單。
 - 版本號檢查：`tools/check_version.py`（比 origin/main 的 release.json；`--bump` 改 release.json 和 guide.py 的 NEW；
   讀不到 main → 只提醒不擋，離線也能用）。`.github/workflows/test.yml` 在 Linux 那一台、push 到 pending / claude/* 時先

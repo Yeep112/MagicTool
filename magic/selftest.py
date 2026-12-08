@@ -8780,6 +8780,17 @@ def _gui_v0510(app, root, pump, pg):
         pg.sel = None
         pg.fill_props()
     # ---- 量距離：還沒點第一點，滑過去就看到會吸到哪個頂點
+    # v0.56：在所有形狀右邊的空地測（以前在目前畫面的固定比例位置，Mac 視窗小時旁邊範本形狀的中點偶爾比較近）
+    from .layout import project as P
+    vb_old51 = tuple(pg.canvas.view_box())
+    W = vb_old51[2] - vb_old51[0]
+    xs51 = [vb_old51[2]]
+    for s_ in P.all_shapes(pg.d, pg.tpl, pg.tips):
+        if len(s_.pts):
+            xs51.append(float(np.max(np.asarray(s_.pts, float)[:, 0])))
+    sx51 = max(xs51) + W * 0.5
+    pg.canvas.fit((sx51, vb_old51[1], sx51 + W, vb_old51[3]), 0.0)
+    _upd(root)
     vb = pg.canvas.view_box()
     cx, cy = (vb[0] + vb[2]) / 2, (vb[1] + vb[3]) / 2
     W = vb[2] - vb[0]
@@ -8835,6 +8846,7 @@ def _gui_v0510(app, root, pump, pg):
     pg.sel, pg.multi = None, []
     pg.gs.items = []
     pg.cancel_mode()
+    pg.canvas.fit(vb_old51, 0.0)
     pg.refresh_all(keep_view=True)
     _upd(root)
     return "v0.51：自訂工具列、contact 點座標、量距離 / 移到座標吸附預覽"
