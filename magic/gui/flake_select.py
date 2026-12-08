@@ -1421,6 +1421,9 @@ class GroupSelect:
                 try:
                     if lab.winfo_exists():
                         lab.configure(text=lab.cget("text").replace("總面積：計算中…", t))
+                        fc = getattr(lab, "_fit_check", None)
+                        if fc is not None and lab.winfo_ismapped():
+                            fc()                       # v0.59：背景算好的總面積比較長 → 馬上換行（以前等下一輪，舊電腦會短暫被切掉）
                 except tk.TclError:
                     pass
             area_txt = FE.area_summary_async(pg, self.items, show_area)

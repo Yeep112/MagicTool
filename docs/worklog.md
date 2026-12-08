@@ -245,3 +245,7 @@
   - 框範本中心的預覽：`draw_overlay` 畫 `_box` 時，`pick_tc` 模式另外 `_draw_tc_preview`：`tc_box_preview` 用 `placed()`
     已經算好的外框（不重算形狀）找整個在框裡的形狀 → 橘色細框 + 中心十字 + 「中心（N 個）」；結果放在 `_tc_preview`
     （selftest 拿來比 `P.center_in_box`）。拖曳中是 light 重畫（只重畫動態的部分）。
+  - pending 的雲端「Linux 舊電腦」排版檢查沒過一次（分支那次有過）：多選的摘要「選了 3 個…」寬 256 < 263。
+    原因：總面積在背景算（`area_summary_async`），算好時把「總面積：計算中…」換成比較長的字，`fit_label` 要等下一輪才換行，
+    1 顆 CPU 的機器剛好在排版檢查時算完 → 短暫被切掉。修：`flake_select.props` 的 `show_area` 換完字馬上 `lab._fit_check()`。
+    沒有放寬任何檢查。
