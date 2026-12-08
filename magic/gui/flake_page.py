@@ -421,7 +421,11 @@ class FlakePage:
         for ent in self._xy_row(f, "範本中心", self.tc_x, self.tc_y):
             ent.bind("<Return>", lambda ev: self.apply_layout())
             ent.bind("<FocusOut>", lambda ev: self.apply_layout())
-        ttk.Button(f, text="用視野框中心", style=f"{KEY}.Small.TButton", command=self.reset_center).pack(anchor="w", pady=2)
+        rc = WrapRow(f, bg=T.CARD, padx=4)
+        rc.pack(fill="x", pady=2)
+        rc.add(ttk.Button(rc, text="用視野框中心", style=f"{KEY}.Small.TButton", command=self.reset_center))
+        rc.add(ttk.Button(rc, text="◎ 在範本上點中心…", style=f"{KEY}.Small.TButton",          # v0.59
+                          command=lambda: self.start_mode("pick_tc")))
         self._sec(f, "晶片（破片）尺寸")
         r2 = tk.Frame(f, bg=T.CARD)
         r2.pack(fill="x")
@@ -928,8 +932,9 @@ class FlakePage:
         gc = tk.Frame(td, bg=T.SUBTLE)                    # 格點、路徑寬
         tk.Label(gc, text="格點", bg=T.SUBTLE, fg=T.TEXT, font=T.font(9)).pack(side="left")
         self.grid_var = tk.StringVar(value=self._grid_text())
-        gcb = ttk.Combobox(gc, textvariable=self.grid_var, values=["關", "自動", "0.01", "0.1", "0.5", "1", "5", "10"],
-                           width=5)
+        gcb = ttk.Combobox(gc, textvariable=self.grid_var,
+                           values=["關"] + [self.auto_grid_label(v) for v in self.AUTO_GRID_CHOICES] +
+                                  ["0.01", "0.1", "0.5", "1", "5", "10"], width=8)
         gcb.pack(side="left", padx=(4, 2))
         self.grid_cb = gcb
         gcb.bind("<<ComboboxSelected>>", lambda e: self._grid_picked())
@@ -1844,6 +1849,36 @@ class FlakePage:
         d["wafer"] = wafer
         self._update_tips()
         self.changed()
+
+    def pick_template_center(self, point=None, box=None):
+        """v0.59：在設計圖上點一點（吸附）或框一塊（框裡的範本形狀合起來的中心）→ 範本中心。
+        範本中心會放到樣品的位置 → 點的那一點（例如中間 marker 陣列的中心）就對到樣品。→ 新的中心（範本座標）或 None。"""
+        if self.tpl is None:
+            self.app.status("先在第 1 步選範本檔", "warn")
+            return None
+        how = ""
+        if box is not None:
+            got = P.center_in_box([s for s, _b in self.placed() if not (s.meta or {}).get("deleted")], box)
+            if got is None:
+                self.app.status("框裡沒有整個框到的範本形狀：框大一點，把中間的 marker 陣列整個框進去", "warn")
+                return None
+            x, y = got
+            how = "框裡 marker 的正中心"
+        else:
+            x, y = self._snap_design(*point) if not getattr(self, "_no_snap", False) else point
+            how = "點的位置" if (x, y) == tuple(point) else "吸附到的頂點 / marker 中心"
+        c = P.design_to_template(self.d, self.tpl, x, y)
+        self.snapshot()
+        self.d["template"]["center"] = [round(c[0], 3), round(c[1], 3)]
+        self._fill_layout()
+        self._update_tips()
+        self.changed()
+        self.zoom_sample(tight=False)
+        where = ("這一點已經放到樣品的位置" if self.d["template"].get("pos") else
+                 "設好樣品位置（「⊙ 貼上平台座標表…」）後這一點會放到樣品那裡")
+        self.app.status(f"範本中心 = {how}（範本座標 {c[0]:,.3f}, {c[1]:,.3f}）：{where}"
+                        "（Ctrl+Z 復原；「用視野框中心」換回來）", "ok")
+        return self.d["template"]["center"]
 
     def reset_center(self):
         self.snapshot()
@@ -2767,7 +2802,8 @@ class FlakePage:
         self.app.status(f"之後畫的矩形、多邊形、路徑、contact 都放在 {ly[0]}/{ly[1]} {ly[2]}（✎）".strip(), "ok")
         return "break"
 
-    AUTO_GRID_PX = 6                                       # v0.57：格點「自動」= 螢幕上大約 6 pixel 一格
+    AUTO_GRID_PX = 6                                       # v0.58：格點「自動」預設螢幕上大約 6 pixel 一格
+    AUTO_GRID_CHOICES = (3, 6, 12, 24)                     # v0.59：下拉選單的粗細（也可以自己打「自動 10px」）
 
     def grid(self, snap=False):
         """格點（µm；0 = 關）。「自動」= 跟著縮放（拉近就變細，拖到哪裡就在哪裡）。
@@ -2789,11 +2825,23 @@ class FlakePage:
         """現在的縮放下「自動」格點多大：1、2、5 × 10ⁿ µm 裡，螢幕上 ≥ 6 pixel 的最小那個（最小 1 nm）。"""
         cv = getattr(self, "canvas", None)
         s = float(getattr(cv, "s", 0.0) or 0.0)
-        return nice_step(self.AUTO_GRID_PX / s) if s > 0 else 1.0
+        return nice_step(self.auto_grid_px() / s) if s > 0 else 1.0
+
+    def auto_grid_px(self):
+        """v0.59：「自動」格點的粗細 = 螢幕上大約幾 pixel 一格（2 ～ 50；預設 6）。"""
+        try:
+            v = float(self.st.get("auto_grid_px") or self.AUTO_GRID_PX)
+        except (TypeError, ValueError):
+            v = self.AUTO_GRID_PX
+        return max(2.0, min(50.0, v))
+
+    @staticmethod
+    def auto_grid_label(px):
+        return f"自動 {px:g}px"
 
     def _grid_text(self):
         if self.grid_is_auto():
-            return "自動"
+            return self.auto_grid_label(self.auto_grid_px())
         return "關" if not self.grid() else f"{self.grid():g}"
 
     def set_grid(self, g):
@@ -2807,9 +2855,12 @@ class FlakePage:
 
     def _grid_picked(self):
         t = self.grid_var.get().strip()
-        if t in ("自動", "auto"):
+        if t.startswith("自動") or t.lower().startswith("auto"):
+            m = re.search(r"\d+(?:\.\d+)?", t)              # v0.59：「自動 12px」= 粗細自己選 / 自己打
+            self.st["auto_grid_px"] = max(2.0, min(50.0, float(m.group()))) if m else self.AUTO_GRID_PX
             self.set_grid("auto")
-            self.app.status("格點自動：跟著縮放變細（拉近就可以放到很細的位置）；按住 Alt 拖 = 完全不對齊", "info")
+            self.app.status(f"格點自動（螢幕上大約 {self.auto_grid_px():g} pixel 一格，跟著縮放變細；數字越大越粗）；"
+                            "按住 Alt 拖 = 完全不對齊", "info")
             return
         try:
             g = 0.0 if t == "關" else float(t)
@@ -3527,6 +3578,12 @@ class FlakePage:
         if mode == "pick_um":
             self._pick_um_prev = self.show["photo"]
             self.zoom_sample(tight=False)
+        if mode == "pick_tc":                     # v0.59：在範本上點 / 框 → 範本中心
+            if self.tpl is None:
+                self.cancel_mode()
+                self.app.status("先在第 1 步選範本檔", "warn")
+                return
+            self.zoom_sample(tight=False)
         if mode == "pick_ref":                    # v0.55：在已經對好的照片上點同一個特徵 → 那裡的 µm
             ref = self.ref_photo()
             if ref is None:
@@ -3622,6 +3679,8 @@ class FlakePage:
                     "Alt = 不對齊格點（放到任意位置）；Esc 回到選取",
             "pt": f"點選對位點 {k}：在照片上點 marker（左上角是放大鏡）；Esc 取消",
             "pick_um": f"從設計圖點選點 {k} 的座標：點範本上的 marker（會吸附到頂點或中心）",
+            "pick_tc": "範本中心：框住中間的 marker 陣列 = 陣列正中心；或點一下（吸附到頂點 / marker 中心，Alt 不吸附）；"
+                       "這一點會放到樣品的位置；Esc 取消",
             "pick_ref": f"從對好的照片點選點 {k}：在「{self.ref_var.get() if hasattr(self, 'ref_var') else ''}」上點"
                         "和這張照片同一個特徵（左上角是放大鏡；會吸附到 flake 的角、marker 中心，Alt = 不吸附）；Esc 取消",
             "poly": "描多邊形：點每個頂點，雙擊或 Enter 結束、Backspace 刪最後一點、Esc 取消",
@@ -3823,7 +3882,7 @@ class FlakePage:
         if m == "wand":
             self.wand_at(x, y)
             return
-        if m == "boxfind":
+        if m in ("boxfind", "pick_tc"):
             self._box = [(x, y), (x, y)]
             self.canvas.redraw_soon()
             return
@@ -3893,7 +3952,7 @@ class FlakePage:
             from .flake_raman_ui import on_drag
             on_drag(self, x, y)
             return
-        if self.mode == "boxfind" and self._box:
+        if self.mode in ("boxfind", "pick_tc") and self._box:
             self._box[1] = (x, y)
             self.canvas.redraw_soon(20, light=True)
             return
@@ -3950,6 +4009,15 @@ class FlakePage:
         if self.mode == "mapmove":
             from .flake_raman_ui import on_release
             on_release(self, x, y)
+            return
+        if self.mode == "pick_tc" and self._box:     # v0.59：範本中心
+            (x0, y0), _ = self._box
+            self._box = None
+            self.cancel_mode()
+            if abs(x - x0) * self.canvas.s < 8 and abs(y - y0) * self.canvas.s < 8:
+                self.pick_template_center(point=(x0, y0))
+            else:
+                self.pick_template_center(box=(x0, y0, x, y))
             return
         if self.mode == "boxfind" and self._box:
             (x0, y0), _ = self._box

@@ -338,3 +338,16 @@ def test_cad_command_loads_lyp(tmp_path):
     cmd = cad.command("/x/klayout_app.exe", str(g))
     assert cmd[-3:] == ["-l", str(tmp_path / "a.lyp"), "-lx"] or cmd[-4:] == ["--args", "-l", str(tmp_path / "a.lyp"), "-lx"]
     assert "-l" not in cad.command("/x/acad.exe", str(g))
+
+
+def test_template_center_pick():
+    """v0.59：框住幾個 marker → 合起來的外框中心；設計圖座標 → 範本座標（減掉平移）。"""
+    sq = lambda cx, cy, a=2.0: Shape(1, 1, [[cx - a, cy - a], [cx + a, cy - a], [cx + a, cy + a], [cx - a, cy + a]])
+    shapes = [sq(0, 0), sq(10, 0), sq(0, 10), sq(10, 10), sq(100, 100)]
+    assert project.center_in_box(shapes, (-5, -5, 13, 14)) == (5.0, 5.0)          # 框歪的也是陣列正中心
+    assert project.center_in_box(shapes, (12, 12, 13, 13)) is None
+    d = project.new_design()
+    d["template"]["center"] = [250.0, 250.0]
+    d["template"]["pos"] = [7187.0, 5712.0]
+    x, y = project.design_to_template(d, None, 7187.0 + 3.0, 5712.0 - 4.0)
+    assert (round(x, 6), round(y, 6)) == (253.0, 246.0)

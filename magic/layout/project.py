@@ -195,6 +195,29 @@ def template_offset(d, tpl=None):
     return np.array([float(pos[0]) - float(c[0]), float(pos[1]) - float(c[1])])
 
 
+def design_to_template(d, tpl, x, y):
+    """v0.59：設計圖（放好的範本）上的一點 → 範本檔自己的座標（減掉範本的平移）。"""
+    off = template_offset(d, tpl)
+    return float(x) - float(off[0]), float(y) - float(off[1])
+
+
+def center_in_box(shapes, box):
+    """v0.59：框裡（整個在框裡）的形狀合起來的外框中心 → (x, y)；框裡沒有形狀 → None。
+    例：框住中間的 marker 陣列 → 陣列的正中心（不管框畫得歪不歪）。"""
+    x0, y0, x1, y1 = (min(box[0], box[2]), min(box[1], box[3]), max(box[0], box[2]), max(box[1], box[3]))
+    bbs = []
+    for s in shapes:
+        if not len(s.pts):
+            continue
+        b = geom.bbox(s.pts)
+        if b[0] >= x0 and b[1] >= y0 and b[2] <= x1 and b[3] <= y1:
+            bbs.append(b)
+    if not bbs:
+        return None
+    u = geom.bbox_union(bbs)
+    return (u[0] + u[2]) / 2.0, (u[1] + u[3]) / 2.0
+
+
 def placed_template(d, tpl, include_deleted=False):
     """放好位置的範本形狀（平移後）。
 

@@ -8824,7 +8824,7 @@ def _gui_v0570(app, root, pump, pg):
     # ---- 格點「自動」：跟著縮放變細；按住 Alt 拖 = 不對齊格點
     g_old = pg.st.get("grid")
     pg.set_grid("auto")
-    assert pg.grid_var.get() == "自動" and pg.grid_is_auto()
+    assert pg.grid_var.get().startswith("自動") and pg.grid_is_auto()
     cv = pg.canvas
     vb0 = tuple(cv.view_box())
     g1 = pg.grid()
@@ -8832,7 +8832,17 @@ def _gui_v0570(app, root, pump, pg):
     cv.fit((vb0[0], vb0[1], vb0[0] + w0 / 20, vb0[1] + (vb0[3] - vb0[1]) / 20), 0.0)
     _upd(root)
     g2 = pg.grid()
-    assert 0 < g2 < g1 and g2 * cv.s >= pg.AUTO_GRID_PX - 1e-6, (g1, g2, cv.s)
+    assert 0 < g2 < g1 and g2 * cv.s >= pg.auto_grid_px() - 1e-6, (g1, g2, cv.s)
+    # v0.59：自動格點的粗細自己選（下拉「自動 12px」或自己打）
+    pg.grid_var.set("自動 12px")
+    pg._grid_picked()
+    assert pg.auto_grid_px() == 12 and pg.grid_var.get() == "自動 12px" and pg.grid_is_auto()
+    g3 = pg.grid()
+    assert g3 >= g2 and g3 * cv.s >= 12 - 1e-6, (g2, g3)
+    assert "自動 3px" in tuple(pg.grid_cb.cget("values"))
+    pg.grid_var.set("自動")
+    pg._grid_picked()
+    assert pg.auto_grid_px() == pg.AUTO_GRID_PX
     assert pg.grid_xy(1.2345, 0.0)[0] != 1.2345 or g2 <= 0.001
     cv.fit(vb0, 0.0)
     _upd(root)
@@ -8846,6 +8856,46 @@ def _gui_v0570(app, root, pump, pg):
     assert FE_.toggle_grid(pg) == 0 and FE_.toggle_grid(pg) > 0 and pg.grid_is_auto(), "G 關掉再打開要回到自動"
     pg.st["grid"] = g_old
     pg.set_grid(g_old if g_old == "auto" else float(g_old or 0.0))
+    # ---- v0.59：在範本上框 / 點 → 範本中心（框住的 marker 合起來的中心放到樣品的位置）
+    if pg.tpl is not None:
+        if not pg.d["template"].get("pos"):
+            pg.set_sample_pos(5000.0, 5000.0)
+        pos = [float(v) for v in pg.d["template"]["pos"]]
+        sh = [s_ for s_, b_ in pg.placed() if not (s_.meta or {}).get("deleted") and len(s_.pts) >= 3]
+        assert sh, "範本要有形狀"
+        bb = geom.bbox(sh[0].pts)
+        pad = max(bb[2] - bb[0], bb[3] - bb[1]) * 0.2 + 1.0
+        box = (bb[0] - pad, bb[1] - pad, bb[2] + pad, bb[3] + pad)
+        want = P.center_in_box(sh, box)
+        assert want is not None
+        n_u = len(pg.undo_stack)
+        c = pg.pick_template_center(box=box)
+        assert c is not None and len(pg.undo_stack) == n_u + 1
+        sh2 = [s_ for s_, b_ in pg.placed() if not (s_.meta or {}).get("deleted") and len(s_.pts) >= 3]
+        got = P.center_in_box(sh2, (box[0] - want[0] + pos[0], box[1] - want[1] + pos[1],
+                                    box[2] - want[0] + pos[0], box[3] - want[1] + pos[1]))
+        assert got is not None and abs(got[0] - pos[0]) < 1e-3 and abs(got[1] - pos[1]) < 1e-3, (got, pos)
+        assert abs(float(pg.tc_x.get().replace(",", "")) - c[0]) < 1e-3, "第 1 步的範本中心欄位要跟著換"
+        pg.undo()
+        # 用滑鼠：模式 → 框一塊 → 放開
+        pg.start_mode("pick_tc")
+        assert pg.mode == "pick_tc" and "範本中心" in str(pg.mode_lab.cget("text"))
+        cvs = pg.canvas
+        bb = geom.bbox(sh[0].pts)
+
+        def evp(x_, y_):
+            return _FlakeEv(*cvs.w2s(x_, y_), state=0)
+        p0, p1 = (bb[0] - pad, bb[1] - pad), (bb[2] + pad, bb[3] + pad)
+        if (p1[0] - p0[0]) * cvs.s < 12:
+            cvs.fit((p0[0] - pad, p0[1] - pad, p1[0] + pad, p1[1] + pad), 0.0)
+            _upd(root)
+        pg._click(evp(*p0), *p0)
+        pg._drag(evp(*p1), *p1)
+        pg._release(evp(*p1), *p1)
+        assert pg.mode != "pick_tc" and pg.d["template"].get("center") is not None, "框完要設好範本中心"
+        pg.undo()
+        from .gui.guide import TIPS as TIPS_
+        assert "◎ 在範本上點中心…" in TIPS_["Flake"]
     # ---- 平台座標表：顯微鏡整張表（No. / Objective / X / Y / Lens Z / Stage Z）
     if pg.tpl is not None:
         dlg = FD.StageDialog(pg)

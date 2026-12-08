@@ -227,3 +227,15 @@
   `fab/cad.command`：用 KLayout 開 .gds / .dxf 而旁邊有同名 .lyp → 加 `-l <lyp> -lx`（-lx：lyp 沒有的層也顯示；Mac 用 `--args`）。
   DXF 的 LAYER 表本來就列全部的層（`dxf.write(…, table)`），沒改，以免 TEXT 實體被當成要曝光的圖形。
   測試：pytest `test_export_keeps_empty_layers`、`test_cad_command_loads_lyp`。
+
+## v0.59.0（分支 claude/v0590，接在 main c8883f3 = v0.58.0 後面）
+使用者 19:42 照「可改進的地方」要的兩件事：
+- **範本中心：在範本上點 / 框**：第 1 步「用視野框中心」旁邊加「◎ 在範本上點中心…」→ 模式 `pick_tc`（沒有範本就提醒、取消）。
+  按下拖框（沿用 boxfind 的 `_box` 預覽）→ `P.center_in_box`：整個在框裡的範本形狀（不含刪掉的）合起來的外框中心
+  （框歪也是 marker 陣列的正中心）；拖不到 8 px 算點一下 → `_snap_design`（頂點 / 小形狀中心，Alt 不吸附）。
+  `pick_template_center` → `P.design_to_template`（減掉範本平移）存進 `d["template"]["center"]`，可以復原；
+  `_fill_layout` 更新第 1 步欄位、`_update_tips`、`zoom_sample`。範本中心放到樣品位置 → 框的那一點就對到樣品。
+- **自動格點粗細**：`auto_grid_px()`（`st["auto_grid_px"]`，2 ～ 50，預設 6）；下拉「自動 3px / 6px / 12px / 24px」，
+  也可以自己打「自動 10px」（`_grid_picked` 用 regex 取數字）；顯示 `自動 Npx`；下拉變寬（width 8）。
+- 測試：pytest `test_template_center_pick`；selftest `_gui_v0570` 加：自動 12px（格點變粗、≥ 12 px）、換回自動、
+  框 marker → 那一點放到樣品位置、第 1 步欄位跟著換、可以復原、用滑鼠在 pick_tc 模式框一次。
