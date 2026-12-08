@@ -7220,6 +7220,8 @@ def _gui_flake(app, root, pump):
     assert np.allclose(aff.M, truth, atol=1e-6), aff.M
     _upd(root)
     # ---- v0.55：三點對位平常收起來；「從對好的照片」：在已經對好的照片上點同一個特徵
+    import math
+    from .gui import flake_edit as FE
     pg.open_points(False)
     _upd(root)
     assert not pg.pts_body.winfo_ismapped() and pg.st.get("pts_open") is False and "▸" in pg.pts_head.cget("text")
@@ -7238,11 +7240,23 @@ def _gui_flake(app, root, pump):
         assert pg.mode == "pick_ref" and "從對好的照片" in pg._mode_full, pg._mode_full
         vb_ = pg.canvas.view_box()
         assert vb_[0] <= um[0] <= vb_[2] and vb_[1] <= um[1] <= vb_[3], "要拉到對照的照片"
-        pg._click(None, float(um[0]), float(um[1]))
+        if i == 0:                                    # 點在 marker 旁邊幾個 pixel：吸到 marker 中心（不會差太多）
+            u_, v_ = pg.canvas.w2s(float(um[0]), float(um[1]))
+            x_, y_ = pg.canvas.s2w(u_ + 4, v_ + 3)
+            pg._click(_MouseEv(u_ + 4, v_ + 3), x_, y_)
+            _upd(root)
+            got_ = ph2["points"][0]["um"]
+            assert pg.mode != "pick_ref" and math.hypot(got_[0] - um[0], got_[1] - um[1]) < math.hypot(x_ - um[0], y_ - um[1]), \
+                ("吸附到 marker 中心要比點的位置更接近", got_, um, (x_, y_))
+            pg.start_mode("pick_ref", i)
+            _upd(root)
+        alt_ = FE.ALT_MASK                            # 按住 Alt：不吸附，點哪裡就是哪裡
+        u_, v_ = pg.canvas.w2s(float(um[0]), float(um[1]))
+        pg._click(_MouseEv(u_, v_, alt_), float(um[0]), float(um[1]))
         _upd(root)
         assert pg.mode != "pick_ref" and np.allclose(ph2["points"][i]["um"], um, atol=2e-3), ph2["points"][i]
     pg.start_mode("pick_ref", 0)
-    pg._click(None, -1e6, -1e6)                       # 點在照片外面：不收
+    pg._click(_MouseEv(0, 0, FE.ALT_MASK), -1e6, -1e6)   # 點在照片外面：不收
     assert pg.mode == "pick_ref" and np.allclose(ph2["points"][0]["um"], sc["markers"][0][1], atol=2e-3)
     pg.cancel_mode()
     aff2 = pg.solve_alignment()
@@ -10517,12 +10531,31 @@ def _gui_v0410(app, root, pump, pg, tmp):
     pg.start_mode("rect")
     assert rb.active == "draw", "開始畫矩形 → 切到畫圖"
     pg.cancel_mode()
-    bb = _tp.find_button(pg.frame, "⊕ Boolean…")
+    bb = _tp.find_button(pg.frame, "⟲ 旋轉…")
     assert bb is not None
     rb.select("view")
     _tp.reveal(bb)
     _upd(root)
     assert rb.active == "edit" and bb.winfo_ismapped(), "要指的按鈕在別頁：自動切過去"
+    # v0.55：收在「⋯ 更多 ▾」裡的：一樣找得到、按得到；要指它時閃「更多」；選單列出它、寫場是子選單
+    from tkinter import ttk
+    bo = _tp.find_button(pg.frame, "⊕ Boolean…")
+    assert bo is not None and not bo.winfo_ismapped() and getattr(bo, "_flash_proxy", None) is not None
+    rb.select("view")
+    assert _tp.flash(bo), "收起來的按鈕：閃「⋯ 更多 ▾」"
+    _upd(root)
+    assert rb.active == "edit" and bo._flash_proxy.winfo_ismapped()
+    more_ = [w_ for w_ in rb.pages["view"].winfo_children() if getattr(w_, "_more_holder", False)]
+    assert more_ and _tp.find_button(more_[0], "◈ 3D") is not None
+    for k_ in ("view", "draw", "edit"):
+        assert any(isinstance(w_, ttk.Button) and str(w_.cget("text")) == "⋯ 更多 ▾"
+                   for w_ in rb.pages[k_].winfo_children()), k_
+    rb.select("view")
+    _upd(root)
+    menu_ = pg._more_menus["view"].menu()
+    labels_ = [menu_.entrycget(i_, "label") for i_ in range(menu_.index("end") + 1) if menu_.type(i_) != "separator"]
+    assert "⊟ 剖面" in labels_ and any(l_.startswith("寫場：") for l_ in labels_), labels_
+    menu_.destroy()
     assert pg.st.get("ribbon_tab") == "edit"
     pg._goto_export()
     _upd(root)
@@ -12263,9 +12296,41 @@ def _flake_breakdown(app, root, reps=3):
             h_.pop("back")()
         t = med(hide, show)
         out.append(f"{name} {t:.0f} ms / {count(pane)} 個")
-    left = getattr(pg, "pts_body", None)
-    if left is not None:
-        out.append(f"（三點手動對位：{'打開' if pg.points_open() else '收起來'}；第 {getattr(pg, 'step', 0) + 1} 步的面板）")
+    out.append(f"（上面是第 {getattr(pg, 'step', 0) + 1} 步的面板）")
+    # v0.55：左欄每一步各量一次（對位那一步：三點收起來 / 打開各一次）
+    lpane = pg._left_outer
+    while lpane is not None and lpane.master is not pw:
+        lpane = lpane.master
+    if lpane is not None and getattr(pg, "panels", None):
+        from .gui.flake_page import STEPS as _FST
+        step0, open0 = getattr(pg, "step", 0), pg.points_open() if hasattr(pg, "points_open") else None
+        bits = []
+        try:
+            for k in range(len(pg.panels)):
+                variants = [None]
+                if _FST[k][0] == "align" and open0 is not None:
+                    variants = [False, True]
+                for v in variants:
+                    pg.show_step(k)
+                    if v is not None:
+                        pg.open_points(v, save=False)
+                    _upd(root)
+                    holder = {}
+
+                    def hide(h_=holder):
+                        h_["back"] = unmap_kids(lpane)
+
+                    def show(h_=holder):
+                        h_.pop("back")()
+                    t = med(hide, show)
+                    tag = "" if v is None else ("（三點收起來）" if not v else "（三點打開）")
+                    bits.append(f"{k + 1} {_FST[k][1]}{tag} {t:.0f} ms / {count(lpane)} 個")
+        finally:
+            if open0 is not None:
+                pg.open_points(open0, save=False)
+            pg.show_step(step0)
+            _upd(root)
+        out.append("左欄每一步：" + "、".join(bits))
     cv = pg.canvas.cv
     ids = cv.find_withtag("photo")
     if ids:

@@ -396,7 +396,10 @@ def flash(w, times=3, color=None):
         top = w.winfo_toplevel()
         top.update_idletasks()
         if not w.winfo_ismapped():
-            return False
+            proxy = getattr(w, "_flash_proxy", None)       # v0.55：收在「⋯ 更多 ▾」裡的按鈕 → 閃「更多」
+            if proxy is None or proxy is w:
+                return False
+            return flash(proxy, times, color)
     except tk.TclError:
         return False
     color = color or "#f59e0b"

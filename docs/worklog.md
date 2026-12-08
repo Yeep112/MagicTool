@@ -138,6 +138,18 @@
     期間是「最近 N 天、今年」的記期間（下次重新算），自訂的記日期。
   - 測試：selftest `_gui_flake` 加收起 / 打開、reveal_for、從對好的照片三點（同一張照片再開一次當新的）、點在外面不收、算出來和真的一樣；
     `_gui_v0540` 加篩選關掉再開（最近 30 天、自訂、清除）。
+- 第五批（v0.55.0 續，分支 claude/v0550-c，接在 pending d6f572f 後面；main 還是 0.54.0）
+  - 「⋯ 更多 ▾」：`flake_page._MoreMenu`（`_more(row)`，記在 `pg._more_menus[頁]`）。`button()` 的按鈕放在不排出來的
+    holder（`_more_holder`）裡：還找得到（tips / hotkeys 的 find_button、選單列、F1、快捷鍵都照舊），
+    `_flash_proxy` = 「更多」按鈕（`tips.flash` 看不到時改閃它），`_ribbon_label` 讓 `Pins.find` 找得到（☆ 放到最前面）。
+    `combo()` 變成子選單（單選，var 還是存顯示的文字；`field_var`、`grid_kind_var`、`curve_var`、`sym_var` 照舊）。
+    檢視：剖面、3D、第二個視窗、參考圖、寫場、格點種類；畫圖：曲線、曲線種類、對稱、區塊、變數、匯入 SVG / PNG；
+    編輯：陣列、整層 Boolean、偏移、全部顯示、改快捷鍵。路徑寬 / 端點 / 下一點 / 角度 / 選取篩選 / ◷ 步驟留在外面（常用或測試、導覽會指）。
+  - 「Flake 細分」左欄每一步：`show_step(k)` 後 `unmap_kids(左欄)` 量，對位那一步三點收起來 / 打開各量一次，量完回原本那一步。
+  - 從對好的照片點吸附：`_snap_ref(ref, x, y)`：螢幕 12 px 內最近的描好 flake 頂點、或對照照片裡的金色 blob（`FL.gold_blobs`）中心；
+    Alt = 不吸附（`_no_snap`）。狀態列寫吸到什麼。
+  - selftest：`_gui_v0410` 改用「⟲ 旋轉…」測 reveal，另外測收起來的「⊕ Boolean…」找得到、閃「更多」、每頁都有「更多」、
+    檢視的選單有「⊟ 剖面」和「寫場：…」；`_gui_flake` 的從對好的照片：第一點點在 marker 旁邊要吸過去、其他用 Alt 點準。
 - 版本號檢查：`tools/check_version.py`（比 origin/main 的 release.json；`--bump` 改 release.json 和 guide.py 的 NEW；
   讀不到 main → 只提醒不擋，離線也能用）。`.github/workflows/test.yml` 在 Linux 那一台、push 到 pending / claude/* 時先
   `git fetch origin main` 再跑它（只加嚴，不放寬）。**推 pending 前先跑 `python tools/check_version.py`。**

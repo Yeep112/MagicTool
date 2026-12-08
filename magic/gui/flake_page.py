@@ -92,6 +92,58 @@ def _read_rgb(path):
         return e
 
 
+class _MoreMenu:
+    """工具列一頁的「⋯ 更多 ▾」（v0.55）。button() 的按鈕放在不排出來的框裡；combo() 變成子選單（單選）。"""
+
+    def __init__(self, pg, row):
+        self.pg, self.row = pg, row
+        self.holder = tk.Frame(row, bg=T.SUBTLE)            # 不排出來（裡面的按鈕還找得到、按得到）
+        self.holder._more_holder = True
+        self.entries = []
+        self.btn = ttk.Button(row, text="⋯ 更多 ▾", style=f"{KEY}.Small.TButton", command=self.post)
+        row.add(self.btn, compact="⋯")
+
+    def button(self, text, command):
+        b = ttk.Button(self.holder, text=text, style=f"{KEY}.Small.TButton", command=command)
+        b._flash_proxy = self.btn                           # 要指它時：閃「⋯ 更多 ▾」
+        b._ribbon_label = text                              # 一樣可以「☆ 放到最前面」（Pins.find 找得到）
+        self.entries.append(("btn", b))
+        return b
+
+    def combo(self, label, choices, cur, cmd):
+        var = tk.StringVar(value=choices.get(cur, list(choices.values())[0]))
+        self.entries.append(("combo", label, var, choices, cmd))
+        return var
+
+    def sep(self):
+        self.entries.append(("sep",))
+
+    def menu(self):
+        from .flake_menu import ACCEL
+        m = tk.Menu(self.btn, tearoff=0)
+        for e in self.entries:
+            if e[0] == "btn":
+                b = e[1]
+                m.add_command(label=str(b.cget("text")), accelerator=ACCEL.get(str(b.cget("text")), ""), command=b.invoke)
+            elif e[0] == "sep":
+                m.add_separator()
+            else:
+                _, label, var, choices, cmd = e
+                sub = tk.Menu(m, tearoff=0)
+                for k, t in choices.items():
+                    sub.add_radiobutton(label=t, value=t, variable=var, command=lambda k=k, c=cmd: c(k))
+                m.add_cascade(label=f"{label}：{var.get()}", menu=sub)
+        return m
+
+    def post(self):
+        m = self.menu()
+        try:
+            m.tk_popup(self.btn.winfo_rootx(), self.btn.winfo_rooty() + self.btn.winfo_height())
+        finally:
+            m.grab_release()
+        return m
+
+
 class FlakePage:
     key = KEY
     full = True                       # 整頁寬（不用三欄）
@@ -795,18 +847,16 @@ class FlakePage:
         tv.add(ttk.Button(tv, text="▶", width=3, style=f"{KEY}.Small.TButton", command=self.view_forward))
         self.view_btn = tv.add(ttk.Button(tv, text="★ 視角", style=f"{KEY}.Small.TButton",
                                           command=lambda: FX.view_menu(self, self.view_btn)), compact="★")
-        # v0.43：剖面、3D、第二個視窗、寫場、格點種類
-        tv.add(ttk.Button(tv, text="⊟ 剖面", style=f"{KEY}.Small.TButton", command=lambda: self.start_mode("section")),
-               compact="⊟")
-        tv.add(ttk.Button(tv, text="◈ 3D", style=f"{KEY}.Small.TButton", command=lambda: FM.show_3d(self)), compact="◈")
-        tv.add(ttk.Button(tv, text="◫ 第二個視窗", style=f"{KEY}.Small.TButton", command=lambda: FM.open_second_view(self)),
-               compact="◫")
-        tv.add(ttk.Button(tv, text="◩ 參考圖…", style=f"{KEY}.Small.TButton", command=lambda: FF.open_reference(self)),
-               compact="◩")                                  # v0.49：不用對位的參考圖，放旁邊看
-        self.field_var = self._ribbon_combo(tv, "寫場", FM.FIELDS, str(int(float(self.st.get("write_field") or 0))),
-                                            self._field_picked, 7)
-        self.grid_kind_var = self._ribbon_combo(tv, "格點", FM.GRID_KINDS, self.st.get("grid_kind") or "square",
-                                                self._grid_kind_picked, 6)
+        # v0.43：剖面、3D、第二個視窗、寫場、格點種類 → v0.55 收進「⋯ 更多 ▾」（切到 Flake 少排一些元件、工具列矮一點）
+        mv = self._more(tv)
+        mv.button("⊟ 剖面", lambda: self.start_mode("section"))
+        mv.button("◈ 3D", lambda: FM.show_3d(self))
+        mv.button("◫ 第二個視窗", lambda: FM.open_second_view(self))
+        mv.button("◩ 參考圖…", lambda: FF.open_reference(self))          # v0.49：不用對位的參考圖，放旁邊看
+        mv.sep()
+        self.field_var = mv.combo("寫場", FM.FIELDS, str(int(float(self.st.get("write_field") or 0))), self._field_picked)
+        self.grid_kind_var = mv.combo("格點種類", FM.GRID_KINDS, self.st.get("grid_kind") or "square",
+                                      self._grid_kind_picked)
         self.vis_vars = {}
         for k, t in (("photo", "照片"), ("template", "範本"), ("flake", "flake"), ("electrode", "電極"), ("fill", "填色"),
                      ("dirt", "髒東西")):
@@ -827,8 +877,6 @@ class FlakePage:
                compact="A")                                   # v0.38
         td.add(ttk.Button(td, text="⌨ 打座標…", style=f"{KEY}.Small.TButton", command=self.open_shape_dialog),
                compact="⌨")
-        td.add(ttk.Button(td, text="▣ 區塊…", style=f"{KEY}.Small.TButton", command=lambda: FX.open_cell_dialog(self)),
-               compact="▣")
         nl = tk.Frame(td, bg=T.SUBTLE)
         tk.Label(nl, text="新增到", bg=T.SUBTLE, fg=T.TEXT, font=T.font(9)).pack(side="left")
         self.new_layer_var = tk.StringVar(value=FS.ASK)
@@ -873,14 +921,6 @@ class FlakePage:
         self.path_ends_cb.bind("<<ComboboxSelected>>", lambda e: self._path_ends_picked())
         td.add(pe)
         # v0.42：對稱畫、打下一點、變數
-        sy = tk.Frame(td, bg=T.SUBTLE)
-        tk.Label(sy, text="對稱", bg=T.SUBTLE, fg=T.TEXT, font=T.font(9)).pack(side="left")
-        self.sym_var = tk.StringVar(value=FD.SYM_MODES.get(self.st.get("sym") or "off", "關"))
-        self.sym_cb = ttk.Combobox(sy, textvariable=self.sym_var, values=list(FD.SYM_MODES.values()), state="readonly",
-                                   width=7)
-        self.sym_cb.pack(side="left", padx=(4, 0))
-        self.sym_cb.bind("<<ComboboxSelected>>", lambda e: self._sym_picked())
-        td.add(sy)
         npf = tk.Frame(td, bg=T.SUBTLE)
         tk.Label(npf, text="下一點", bg=T.SUBTLE, fg=T.TEXT, font=T.font(9)).pack(side="left")
         self.next_pt_var = tk.StringVar()
@@ -890,18 +930,18 @@ class FlakePage:
         self.next_pt_e._tip_text = ("畫矩形 / 多邊形 / 路徑時打座標：x, y（絕對）、@dx, dy（相對上一點）、@長度<角度；"
                                     "可以用公式和變數；空白按 Enter = 結束")
         td.add(npf)
-        td.add(ttk.Button(td, text="ƒ 變數…", style=f"{KEY}.Small.TButton", command=lambda: FV.open_vars(self)),
-               compact="ƒ")
-        # v0.43：曲線（平滑 / 三點圓弧）、角度限制、匯入圖形
-        td.add(ttk.Button(td, text="∿ 曲線", style=f"{KEY}.Small.TButton",
-                          command=lambda: self.start_mode("path", "curve")), compact="∿")
-        self.curve_var = self._ribbon_combo(td, "曲線", {"spline": "平滑", "arc": "三點圓弧"},
-                                            self.st.get("curve_kind") or "spline", self._curve_picked, 7)
         self.angle_var = self._ribbon_combo(td, "角度", FM.ANGLE_LOCKS, self.st.get("angle_lock") or "any",
                                             self._angle_picked, 5)
-        b_imp = ttk.Button(td, text="⇱ 匯入 SVG / PNG…", style=f"{KEY}.Small.TButton", command=lambda: FM.import_vector(self))
-        FH.attach(b_imp, "vector_import")
-        td.add(b_imp, compact="⇱")
+        # v0.55：很少用的收進「⋯ 更多 ▾」：區塊、變數、曲線、對稱、匯入圖形
+        md = self._more(td)
+        md.button("∿ 曲線", lambda: self.start_mode("path", "curve"))       # v0.43：曲線（平滑 / 三點圓弧）
+        self.curve_var = md.combo("曲線", {"spline": "平滑", "arc": "三點圓弧"}, self.st.get("curve_kind") or "spline",
+                                  self._curve_picked)
+        self.sym_var = md.combo("對稱", FD.SYM_MODES, self.st.get("sym") or "off", lambda k: self._sym_picked())
+        md.sep()
+        md.button("▣ 區塊…", lambda: FX.open_cell_dialog(self))
+        md.button("ƒ 變數…", lambda: FV.open_vars(self))
+        FH.attach(md.button("⇱ 匯入 SVG / PNG…", lambda: FM.import_vector(self)), "vector_import")
         # ---- 編輯
         te = rb.page("edit")
         self.tool_btns["partial"] = te.add(ttk.Button(te, text="⬚ 拖邊 / 點", style=f"{KEY}.Small.TButton",
@@ -921,25 +961,23 @@ class FlakePage:
                compact="↦")                                # v0.53：像 KLayout 的 Move By
         te.add(ttk.Button(te, text="⟲ 旋轉…", style=f"{KEY}.Small.TButton", command=lambda: self.gs.start_rotate()),
                compact="⟲")
-        te.add(ttk.Button(te, text="⊞ 複製成陣列…", style=f"{KEY}.Small.TButton", command=lambda: self.gs.start_array()),
-               compact="⊞")
-        te.add(ttk.Button(te, text="⊕ Boolean…", style=f"{KEY}.Small.TButton", command=lambda: FE.open_boolean(self)),
-               compact="⊕")                                    # v0.39：整層 Boolean
-        te.add(ttk.Button(te, text="⫽ 偏移…", style=f"{KEY}.Small.TButton", command=lambda: FD.open_offset(self)),
-               compact="⫽")                                   # v0.42：平行線 / 等距外框
         self.sel_filter_var = self._ribbon_combo(te, "選取", FM.SEL_FILTERS, self.st.get("sel_filter") or "all",
                                                  self._sel_filter_picked, 9)       # v0.43：只選某一種
-        te.add(ttk.Button(te, text="⊙ 全部顯示", style=f"{KEY}.Small.TButton", command=lambda: FM.show_all_hidden(self)),
-               compact="⊙")
         self.guides_var = tk.BooleanVar(value=bool(self.st.get("guides", True)))
         gck = ttk.Checkbutton(te, text="參考線", variable=self.guides_var, style=f"{KEY}.TCheckbutton",
                               command=lambda: self.st.__setitem__("guides", bool(self.guides_var.get())))
         gck._tip_text = "拖曳時對齊別的東西的邊 / 中心（粉紅色線）；關掉 = 照滑鼠移動多少就多少"
         te.add(gck)
-        te.add(ttk.Button(te, text="⌘ 改快捷鍵…", style=f"{KEY}.Small.TButton",
-                          command=lambda: HK.open_dialog(self.app, "Flake")), compact="⌘")    # v0.47：任何按鈕都可以加
         self.hist_btn = te.add(ttk.Button(te, text="◷ 步驟", style=f"{KEY}.Small.TButton",
                                           command=lambda: FE.history_menu(self, self.hist_btn)), compact="◷")   # v0.39
+        # v0.55：很少用的收進「⋯ 更多 ▾」：陣列、整層 Boolean、偏移、全部顯示、改快捷鍵
+        me = self._more(te)
+        me.button("⊞ 複製成陣列…", lambda: self.gs.start_array())
+        me.button("⊕ Boolean…", lambda: FE.open_boolean(self))              # v0.39：整層 Boolean
+        me.button("⫽ 偏移…", lambda: FD.open_offset(self))                  # v0.42：平行線 / 等距外框
+        me.sep()
+        me.button("⊙ 全部顯示", lambda: FM.show_all_hidden(self))
+        me.button("⌘ 改快捷鍵…", lambda: HK.open_dialog(self.app, "Flake"))   # v0.47：任何按鈕都可以加
         # ---- 量測
         tm = rb.page("measure")
         tm.add(ttk.Button(tm, text="⟷ 量距離", style=f"{KEY}.Small.TButton", command=lambda: self.start_mode("measure")),
@@ -2268,6 +2306,38 @@ class FlakePage:
             return [bx + x0, by + y0]
         return px
 
+    def _snap_ref(self, ref, x, y, tol_px=12):
+        """從對好的照片點（v0.55）：吸附到附近描好的 flake 的角、或對照照片裡的金色 marker 中心（螢幕上 tol_px 以內）。
+        → (x, y, 吸到什麼 or "")。按住 Alt 不吸附。"""
+        if getattr(self, "_no_snap", False):
+            return x, y, ""
+        tol = tol_px / max(self.canvas.s, 1e-12)
+        best = (None, tol * tol, "")
+        for f in self.d.get("flakes", []):
+            for q in f.get("pts") or []:
+                d2 = (q[0] - x) ** 2 + (q[1] - y) ** 2
+                if d2 < best[1]:
+                    best = ((float(q[0]), float(q[1])), d2, "flake 的角")
+        rec = next((r for r in self.canvas.photos if r.get("id") == ref.get("id")), None)
+        img = self._image(ref["path"]) if rec is not None else None
+        if img is not None:
+            try:
+                px = rec["aff"].inverse()(np.array([x, y], float))
+                um_px = max(abs(float(rec["aff"].info()["um_per_px_x"])), 1e-12)
+                r_px = int(min(80, max(10, tol / um_px)))
+                x0, y0 = int(px[0]) - r_px, int(px[1]) - r_px
+                crop = np.asarray(img.crop((x0, y0, x0 + 2 * r_px, y0 + 2 * r_px)))
+                for bx, by, _ in FL.gold_blobs(crop, min_area=12):
+                    q = rec["aff"](np.array([bx + x0, by + y0], float))
+                    d2 = (q[0] - x) ** 2 + (q[1] - y) ** 2
+                    if d2 < best[1]:
+                        best = ((float(q[0]), float(q[1])), d2, "marker 中心")
+            except Exception:                              # noqa: BLE001 - 吸不到就照點的位置
+                pass
+        if best[0] is None:
+            return x, y, ""
+        return best[0][0], best[0][1], best[2]
+
     def _snap_design(self, x, y):
         """設計圖上點一下 → 吸附到最近的範本頂點或小形狀（marker）的中心。"""
         best = (None, 1e18)
@@ -3487,7 +3557,7 @@ class FlakePage:
             "pt": f"點選對位點 {k}：在照片上點 marker（左上角是放大鏡）；Esc 取消",
             "pick_um": f"從設計圖點選點 {k} 的座標：點範本上的 marker（會吸附到頂點或中心）",
             "pick_ref": f"從對好的照片點選點 {k}：在「{self.ref_var.get() if hasattr(self, 'ref_var') else ''}」上點"
-                        "和這張照片同一個特徵（左上角是放大鏡）；Esc 取消",
+                        "和這張照片同一個特徵（左上角是放大鏡；會吸附到 flake 的角、marker 中心，Alt = 不吸附）；Esc 取消",
             "poly": "描多邊形：點每個頂點，雙擊或 Enter 結束、Backspace 刪最後一點、Esc 取消",
             "wand": "魔術棒：在 flake 上點一下（容許度在左邊調）",
             "scalebar": "比例尺：點比例尺的兩端",
@@ -3648,13 +3718,15 @@ class FlakePage:
             if ph is None or fr is None or not geom.inside(fr, x, y):
                 self.app.status(f"要點在「{ref['name'] if ref else '對照的照片'}」的範圍裡", "warn")
                 return
+            x, y, what = self._snap_ref(ref, x, y)
             self._commit_typed()
             self.snapshot()
             i = self.mode_arg or 0
             ph["points"][i]["um"] = [round(float(x), 3), round(float(y), 3)]
             self._fill_points()
             self.changed()
-            self.app.status(f"點 {i + 1}：在「{ref['name']}」上 ({x:.3f}, {y:.3f}) µm", "ok")
+            self.app.status(f"點 {i + 1}：在「{ref['name']}」上 ({x:.3f}, {y:.3f}) µm" +
+                            (f"（吸附到{what}；按住 Alt 不吸附）" if what else ""), "ok")
             self.cancel_mode()
             if not ph.get("affine"):
                 self.zoom_photo()
@@ -4178,6 +4250,15 @@ class FlakePage:
         self.fill_props()
         self.app.status(f"{len(shapes)} 個形狀倒角 {c:g} µm（Ctrl+Z 復原）", "ok")
         return len(shapes)
+
+    def _more(self, row):
+        """工具列一頁的「⋯ 更多 ▾」：很少用的按鈕放這裡（v0.55）。按鈕還在、只是不排出來：
+        選單列、快捷鍵、功能搜尋都找得到；提示列「指給我看」會閃「⋯ 更多 ▾」。"""
+        mm = _MoreMenu(self, row)
+        rb = getattr(self, "ribbon", None)
+        key = next((k for k, v in (rb.pages.items() if rb is not None else ()) if v is row), str(row))
+        self.__dict__.setdefault("_more_menus", {})[key] = mm
+        return mm
 
     def _ribbon_combo(self, row, label, choices, cur, cmd, width):
         fr = tk.Frame(row, bg=T.SUBTLE)

@@ -172,6 +172,11 @@ class Pins:
             for w, *_ in page._items:
                 if getattr(w, "_ribbon_label", None) == label:
                     return page, w
+            for h in page.winfo_children():                  # v0.55：收在「⋯ 更多 ▾」裡的也可以放到最前面
+                if getattr(h, "_more_holder", False):
+                    for w in h.winfo_children():
+                        if getattr(w, "_ribbon_label", None) == label:
+                            return page, w
         return None, None
 
     def pin(self, label, save=True):
