@@ -8785,7 +8785,7 @@ def _gui_v0570(app, root, pump, pg):
     vx = pg._vx_ed
     assert vx is not None and vx.get("toggle") is not None, "矩形要有「⇄ 左下 / 右上」"
     tog = vx["toggle"]
-    assert str(tog.cget("text")) in TIPS and "⇄ 每個點" in TIPS
+    assert str(tog.cget("text")) in TIPS["Flake"] and "⇄ 每個點" in TIPS["Flake"]
     tog.invoke()
     _upd(root)
     assert pg.st["rect_coord"] == "box" and vx["box"]["frame"].winfo_ismapped(), "按了要看到左下 / 右上"
