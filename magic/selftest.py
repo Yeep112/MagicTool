@@ -10544,6 +10544,7 @@ def _gui_v0410(app, root, pump, pg, tmp):
     _tp.reveal(bb)
     _upd(root)
     assert rb.active == "edit" and bb.winfo_ismapped(), "要指的按鈕在別頁：自動切過去"
+    assert pg.st.get("ribbon_tab") == "edit"
     # v0.55：收在「⋯ 更多 ▾」裡的：一樣找得到、按得到；要指它時閃「更多」；選單列出它、寫場是子選單
     from tkinter import ttk
     bo = _tp.find_button(pg.frame, "⊕ Boolean…")
@@ -10562,7 +10563,6 @@ def _gui_v0410(app, root, pump, pg, tmp):
     labels_ = [menu_.entrycget(i_, "label") for i_ in range(menu_.index("end") + 1) if menu_.type(i_) != "separator"]
     assert "⊟ 剖面" in labels_ and any(l_.startswith("寫場：") for l_ in labels_), labels_
     menu_.destroy()
-    assert pg.st.get("ribbon_tab") == "edit"
     pg._goto_export()
     _upd(root)
     assert pg.left_shown()
