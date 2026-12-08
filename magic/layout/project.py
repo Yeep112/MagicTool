@@ -870,6 +870,9 @@ def export(d, folder, base, tpl=None, per_layer=False, csv_out=True, layers=None
              [(int(e["layer"]), int(e["datatype"]), e.get("name", "")) for e in (d.get("layers") or [])])
     base = safe_name(base)
     gpath = os.path.join(folder, base + ".gds")
+    # v0.58：圖層表每一層都要在 GDS 裡（沒有形狀的層放一個不曝光的文字標籤，KLayout 打開就看得到那一層）
+    table_m = [(*mp.get((ly, dt), (ly, dt)), nm) for ly, dt, nm in table]
+    texts = texts + empty_layer_texts(shapes, table_m, texts)
     if opts.get("keep_cells") and d.get("insts"):
         cells, refs = hier_parts(d, mp)
         gres = gds.write_hier(gpath, [s for s in shapes if s.tag != "inst"], cells, refs, texts, dbu=dbu)
@@ -880,6 +883,9 @@ def export(d, folder, base, tpl=None, per_layer=False, csv_out=True, layers=None
     res = {"dxf": dxf.write(os.path.join(folder, base + ".dxf"), [s for s in shapes if s.closed or s.tag == "ruler"],
                             table),
            "gds": gres, "csv": [], "per_layer": []}
+    ents = (list(layers.entries) if isinstance(layers, LayerTable) else list(d.get("layers") or []))
+    if ents:                                               # v0.58：KLayout 的圖層設定檔（名稱、顏色；空的層也列出來）
+        res["lyp"] = write_lyp(os.path.join(folder, base + ".lyp"), ents, mp)
     if per_layer:
         el = sorted({(s.layer, s.datatype, s.name) for s in shapes if s.tag in ("electrode", "free", "text", "inst")})
         common = [s for s in shapes if s.tag in ("wafer", "template", "field")]
@@ -891,6 +897,37 @@ def export(d, folder, base, tpl=None, per_layer=False, csv_out=True, layers=None
     if csv_out:
         res["csv"] = write_csvs(d, folder)
     return res
+
+
+def empty_layer_texts(shapes, table, texts=(), at=(0.0, 0.0)):
+    """v0.58：圖層表裡沒有任何形狀的層 → [(layer, datatype, 字, x, y)] 不曝光的 GDS 文字標籤。
+    GDS 沒有「圖層表」：沒有東西的層存不進去，KLayout 打開就不會列出來。放一個文字標籤（寫圖層名稱），
+    那一層就會出現；文字標籤不會曝光（電子束軟體不畫 TEXT）。名稱不是英文字的只寫編號（GDS 字串只能 ASCII）。"""
+    have = {(int(s.layer), int(s.datatype)) for s in shapes}
+    have |= {(int(t[0]), int(t[1])) for t in texts or ()}
+    out, seen = [], set()
+    for ly, dt, nm in table:
+        k = (int(ly), int(dt))
+        if k in have or k in seen:
+            continue
+        seen.add(k)
+        nm = str(nm or "").strip()
+        label = f"{k[0]}/{k[1]}" + (f" {nm}" if nm and nm.isascii() else "")
+        out.append((k[0], k[1], label, float(at[0]), float(at[1])))
+    return out
+
+
+def write_lyp(path, entries, mp=None):
+    """圖層表 → KLayout .lyp（v0.58：跟著 GDS 一起匯出；有圖層對應時用換過的編號）。"""
+    from . import lyp as LYP
+    ents = []
+    for e in entries:
+        e2 = dict(e)
+        k = (mp or {}).get((int(e["layer"]), int(e["datatype"])))
+        if k:
+            e2["layer"], e2["datatype"] = k
+        ents.append(e2)
+    return LYP.write(path, ents)
 
 
 def write_csvs(d, folder):

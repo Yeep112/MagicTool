@@ -67,10 +67,17 @@ def default_app(path, preferred="klayout"):
 
 
 def command(app_path, path):
-    """開檔的指令（Mac 的 .app 用 open -a）。"""
+    """開檔的指令（Mac 的 .app 用 open -a）。
+    v0.58：用 KLayout 開、旁邊有同名的 .lyp（Magic Tool 匯出的圖層設定）→ 一起載入（-l），
+    圖層名稱、顏色照 Magic Tool，空的層也列出來；-lx = 設定檔裡沒有的層也顯示。"""
+    extra = []
+    lyp = os.path.splitext(path)[0] + ".lyp"
+    if "klayout" in os.path.basename(app_path).lower() and os.path.splitext(path)[1].lower() in (".gds", ".dxf", ".oas") \
+            and os.path.isfile(lyp):
+        extra = ["-l", lyp, "-lx"]
     if sys.platform == "darwin" and app_path.endswith(".app"):
-        return ["open", "-a", app_path, path]
-    return [app_path, path]
+        return ["open", "-a", app_path, path] + (["--args"] + extra if extra else [])
+    return [app_path, path] + extra
 
 
 def open_with(app_path, path):

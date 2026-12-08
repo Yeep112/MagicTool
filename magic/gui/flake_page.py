@@ -26,6 +26,7 @@ from ..layout import geom
 from ..layout import project as P
 from ..layout import router as R
 from ..layout.affine import Affine, worst
+from ..layout.coords import nice_step
 from ..layout import offset as O
 from ..layout import params as PR
 from ..layout.layers import ROLES, LayerTable
@@ -926,8 +927,9 @@ class FlakePage:
         td.add(cm)
         gc = tk.Frame(td, bg=T.SUBTLE)                    # 格點、路徑寬
         tk.Label(gc, text="格點", bg=T.SUBTLE, fg=T.TEXT, font=T.font(9)).pack(side="left")
-        self.grid_var = tk.StringVar(value="關" if not self.grid() else f"{self.grid():g}")
-        gcb = ttk.Combobox(gc, textvariable=self.grid_var, values=["關", "0.01", "0.1", "0.5", "1", "5", "10"], width=5)
+        self.grid_var = tk.StringVar(value=self._grid_text())
+        gcb = ttk.Combobox(gc, textvariable=self.grid_var, values=["關", "自動", "0.01", "0.1", "0.5", "1", "5", "10"],
+                           width=5)
         gcb.pack(side="left", padx=(4, 2))
         self.grid_cb = gcb
         gcb.bind("<<ComboboxSelected>>", lambda e: self._grid_picked())
@@ -1889,7 +1891,9 @@ class FlakePage:
         shapes = P.all_shapes(self.d, self.tpl, which=("wafer", "template"))
         os.makedirs(folder, exist_ok=True)
         p1 = dxf.write(os.path.join(folder, base + ".dxf"), shapes, self.layers.triples())
-        gds.write(os.path.join(folder, base + ".gds"), shapes)
+        texts = P.empty_layer_texts(shapes, self.layers.triples())      # v0.58：每一層都在（空的層放文字標籤）
+        gds.write_hier(os.path.join(folder, base + ".gds"), shapes, {}, (), texts)
+        P.write_lyp(os.path.join(folder, base + ".lyp"), list(self.layers.entries))
         self.app.status(f"已匯出版圖：{p1}（與 .gds）", "ok", open_path=folder)
         return p1
 
@@ -2763,29 +2767,56 @@ class FlakePage:
         self.app.status(f"之後畫的矩形、多邊形、路徑、contact 都放在 {ly[0]}/{ly[1]} {ly[2]}（✎）".strip(), "ok")
         return "break"
 
-    def grid(self):
+    AUTO_GRID_PX = 6                                       # v0.57：格點「自動」= 螢幕上大約 6 pixel 一格
+
+    def grid(self, snap=False):
+        """格點（µm；0 = 關）。「自動」= 跟著縮放（拉近就變細，拖到哪裡就在哪裡）。
+        snap=True：拖曳 / 畫點用 → 按住 Alt 時不對齊格點（v0.57）。"""
+        if snap and getattr(self, "_no_snap", False):
+            return 0.0
+        v = self.st.get("grid")
+        if v == "auto":
+            return self.auto_grid()
         try:
-            return max(0.0, float(self.st.get("grid") or 0.0))
+            return max(0.0, float(v or 0.0))
         except (TypeError, ValueError):
             return 0.0
 
+    def grid_is_auto(self):
+        return self.st.get("grid") == "auto"
+
+    def auto_grid(self):
+        """現在的縮放下「自動」格點多大：1、2、5 × 10ⁿ µm 裡，螢幕上 ≥ 6 pixel 的最小那個（最小 1 nm）。"""
+        cv = getattr(self, "canvas", None)
+        s = float(getattr(cv, "s", 0.0) or 0.0)
+        return nice_step(self.AUTO_GRID_PX / s) if s > 0 else 1.0
+
+    def _grid_text(self):
+        if self.grid_is_auto():
+            return "自動"
+        return "關" if not self.grid() else f"{self.grid():g}"
+
     def set_grid(self, g):
-        self.st["grid"] = float(g or 0.0)
+        self.st["grid"] = "auto" if g == "auto" else float(g or 0.0)
         v = getattr(self, "grid_var", None)
         if v is not None:
-            txt = "關" if not self.grid() else f"{self.grid():g}"
+            txt = self._grid_text()
             if v.get() != txt:
                 v.set(txt)
         self.canvas.redraw_soon()
 
     def _grid_picked(self):
-        t = self.grid_var.get()
+        t = self.grid_var.get().strip()
+        if t in ("自動", "auto"):
+            self.set_grid("auto")
+            self.app.status("格點自動：跟著縮放變細（拉近就可以放到很細的位置）；按住 Alt 拖 = 完全不對齊", "info")
+            return
         try:
             g = 0.0 if t == "關" else float(t)
         except ValueError:
             g = 0.0
         self.set_grid(g)
-        self.app.status(f"格點 {g:g} µm：畫的點、拖曳的距離都對齊格點" if g else "格點關掉", "info")
+        self.app.status(f"格點 {g:g} µm：畫的點、拖曳的距離都對齊格點（按住 Alt 拖 = 不對齊）" if g else "格點關掉", "info")
 
     def grid_xy(self, x, y):
         if (self.st.get("grid_kind") or "square") == "polar" and self.grid():   # v0.43：極座標格點
@@ -3587,8 +3618,8 @@ class FlakePage:
             "mapmove": "移動 Raman 分布圖：按住拖曳；Esc 結束",
             "mapalign": "兩點對齊：先點分布圖上的特徵，再點照片上同一個特徵（兩組）；Esc 取消",
             "pan": "平移：拖曳移動畫面（滾輪縮放）",
-            "move": "移動：按住在哪裡拖都是移動選著的東西（不用剛好按在形狀上）；還沒選 = 按到的那個；會吸附、Shift 鎖方向；"
-                    "Esc 回到選取",
+            "move": "移動：按住在哪裡拖都是移動選著的東西（不用剛好按在形狀上）；還沒選 = 按到的那個；會吸附、Shift 鎖方向、"
+                    "Alt = 不對齊格點（放到任意位置）；Esc 回到選取",
             "pt": f"點選對位點 {k}：在照片上點 marker（左上角是放大鏡）；Esc 取消",
             "pick_um": f"從設計圖點選點 {k} 的座標：點範本上的 marker（會吸附到頂點或中心）",
             "pick_ref": f"從對好的照片點選點 {k}：在「{self.ref_var.get() if hasattr(self, 'ref_var') else ''}」上點"
@@ -3886,7 +3917,7 @@ class FlakePage:
                 isinstance(dr["orig"], dict) else ()
             self.begin_fast_drag([dr["obj"]], arrays=arrs)
         dr["moved"] = True
-        if self.grid():                           # v0.37：格點：拖的距離 / 拖到的點對齊格點
+        if self.grid(snap=True):                  # v0.37：格點：拖的距離 / 拖到的點對齊格點（v0.57：Alt = 不對齊）
             dx, dy = self.grid_xy(dx, dy)
             if dr["kind"] == "handle" and dr["hit"][0] in ("ev", "lv"):
                 x, y = self.grid_xy(x, y)
@@ -4180,7 +4211,7 @@ class FlakePage:
         """畫圖時的點：Shift = 從上一點鎖水平 / 垂直 / 45°；不然吸附到附近的頂點，再對齊格點。"""
         if prev and getattr(e, "state", 0) & 0x0001:
             q = FS.ortho(prev[-1], (x, y))
-            return self.grid_xy(*q) if self.grid() else q
+            return self.grid_xy(*q) if self.grid(snap=True) else q
         sx, sy, _ = self.gs.snap(x, y, tol_px=10)
         if prev and (self.st.get("angle_lock") or "any") != "any":       # v0.43：角度限制
             return FM.lock_angle(self, prev, sx, sy)

@@ -93,3 +93,16 @@ def box_pts(old, x0, y0, x1, y1):
     o = np.asarray(old, float).reshape(-1, 2)
     cx, cy = o[:, 0].mean(), o[:, 1].mean()
     return [(round(float(x1 if p[0] > cx else x0), 4), round(float(y1 if p[1] > cy else y0), 4)) for p in o]
+
+
+# ---------------------------------------------------------------- v0.57 格點「自動」
+def nice_step(at_least, minimum=0.001):
+    """≥ at_least 的最小「好看」間距：1、2、5 × 10ⁿ（最小 minimum，預設 1 nm）。"""
+    import math
+    a = max(float(at_least), float(minimum))
+    e = math.floor(math.log10(a))
+    for k in (1, 2, 5, 10):
+        v = k * 10.0 ** e
+        if v >= a * (1 - 1e-9):
+            return round(v, 6)
+    return round(10.0 ** (e + 1), 6)

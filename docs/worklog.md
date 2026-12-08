@@ -207,3 +207,23 @@
   平台座標整張表 + 視窗排版檢查）。TIPS 加「⇄ 左下 / 右上」「⇄ 每個點」，NEW["0.57.0"] 三筆。
 - 還沒做：範本中心目前是「500 µm 視野框中心 / 1/1 外框中心」，使用者紅圈 = 中間 marker 陣列中心；兩者一般相同，
   不同時可以在第 1 步改範本中心。之後可以加「點範本上的一點當中心」。
+
+## v0.58.0（分支 claude/v0580，接在 main a1146bb = v0.57.0 後面）
+使用者 12-08 18:47 影片：格點 5 µm 時拉近移動矩形一次跳 5 µm（7270 → 7275），想移到任意點；右邊矩形兩個角的欄位沒寫哪個是 x、哪個是 y。
+- 格點「自動」：`st["grid"] = "auto"`；`flake_page.grid()` 回 `auto_grid()` = `coords.nice_step(6 px / canvas.s)`
+  （1、2、5 × 10ⁿ，最小 1 nm），拉近就變細。工具列格點下拉多「自動」，`_grid_text()` 顯示；`set_grid("auto")`；
+  `flake_edit.toggle_grid`（G）記得上次是自動。沒有改使用者現在的設定（還是 5 µm），回覆裡告訴他選「自動」或「關」。
+- Alt = 不對齊格點：`grid(snap=True)` 在 `_no_snap`（按住 Alt，`_mods(e)` 每次滑鼠事件設）時回 0。
+  拖曳 / 畫點的地方都改用 `grid(snap=True)`：`flake_page._drag`、畫點、`flake_select` 拖曳移動 / 吸附、
+  `flake_edit` 局部拖頂點、`flake_more` 量尺點、`flake_extra` 放文字。畫格點、方向鍵距離等還是用 `grid()`。
+  移動模式說明加「Alt = 不對齊格點」。
+- `flake_shapes.vertex_editor`：每個點、左下 / 右上兩欄上面加 x、y 標題（點的列往下一列）。
+- 測試：pytest `test_nice_step_auto_grid`；selftest `_gui_v0570` 加：x、y 標題、自動格點拉近變細（且 ≥ 6 px）、
+  Alt 時 `grid(snap=True) == 0`、G 關掉再打開回到自動。
+- 同一版（使用者 18:53，附 KLayout 截圖：只看到 0/0、1/1、10/10）：匯出要包含所有圖層，空的也要。
+  GDS 沒有圖層表，沒有東西的層存不進去 → `project.empty_layer_texts`：圖層表裡沒有形狀（也沒有文字標籤）的層，
+  在 (0, 0) 放一個 TEXT（`層/型 名稱`，名稱非 ASCII 只寫編號），有圖層對應（layer_map）時用換過的編號；
+  `export` 和 `flake_page.export_layout_only` 都加。另外 `project.write_lyp` 一起寫 `<檔名>.lyp`（`res["lyp"]`）。
+  `fab/cad.command`：用 KLayout 開 .gds / .dxf 而旁邊有同名 .lyp → 加 `-l <lyp> -lx`（-lx：lyp 沒有的層也顯示；Mac 用 `--args`）。
+  DXF 的 LAYER 表本來就列全部的層（`dxf.write(…, table)`），沒改，以免 TEXT 實體被當成要曝光的圖形。
+  測試：pytest `test_export_keeps_empty_layers`、`test_cad_command_loads_lyp`。

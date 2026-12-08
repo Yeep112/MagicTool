@@ -313,12 +313,14 @@ def vertex_editor(page, host, get_pts, on_apply, title="每個點的座標（µm
         on_apply(new)
         return True
 
+    for c, ax in ((1, "x"), (2, "y")):                 # v0.57：欄位上面寫 x、y
+        tk.Label(box, text=ax, bg=T.CARD, fg=T.MUTED, font=T.font(9, "bold")).grid(row=0, column=c, sticky="w", padx=(6, 0))
     for i, p in enumerate(pts):
-        tk.Label(box, text=f"#{i + 1}", bg=T.CARD, fg=T.MUTED, font=T.font(9)).grid(row=i, column=0, sticky="w")
+        tk.Label(box, text=f"#{i + 1}", bg=T.CARD, fg=T.MUTED, font=T.font(9)).grid(row=i + 1, column=0, sticky="w")
         vx, vy = tk.StringVar(value=f"{float(p[0]):.3f}"), tk.StringVar(value=f"{float(p[1]):.3f}")
         for c, v in ((1, vx), (2, vy)):
             ent = ttk.Entry(box, textvariable=v, width=10)
-            ent.grid(row=i, column=c, sticky="we", padx=(4, 0), pady=1)
+            ent.grid(row=i + 1, column=c, sticky="we", padx=(4, 0), pady=1)
             ent.bind("<Return>", apply)
             ent.bind("<FocusOut>", apply)
             ent.bind("<FocusIn>", lambda e, i=i: focus(i))
@@ -329,7 +331,10 @@ def vertex_editor(page, host, get_pts, on_apply, title="每個點的座標（µm
     if can_box:
         bx = {"frame": tk.Frame(host, bg=T.CARD), "vars": {}}
         b0 = box_corners(pts)
-        for r_, (k_, lab_) in enumerate((("l", "Lower（左下）"), ("u", "Upper（右上）"))):
+        for c_, ax in ((1, "x"), (2, "y")):            # v0.57：兩欄上面寫 x、y
+            tk.Label(bx["frame"], text=ax, bg=T.CARD, fg=T.MUTED, font=T.font(9, "bold")).grid(row=0, column=c_, sticky="w",
+                                                                                              padx=(6, 0))
+        for r_, (k_, lab_) in enumerate((("l", "Lower（左下）"), ("u", "Upper（右上）")), start=1):
             tk.Label(bx["frame"], text=lab_, bg=T.CARD, fg=T.MUTED, font=T.font(9)).grid(row=r_, column=0, sticky="w")
             for c_, ax in ((1, "x"), (2, "y")):
                 val = b0[(0 if k_ == "l" else 2) + (0 if ax == "x" else 1)]

@@ -7420,6 +7420,14 @@ def _gui_flake(app, root, pump):
     from .layout import dxf as DX
     back, ly = DX.read(res2["dxf"])
     assert any(s_.layer == 11 for s_ in back) and any(s_.layer == 4 for s_ in back)
+    from .layout import gds as GD                     # v0.58：GDS 有圖層表的每一層（空的層 = 文字標籤）、一起存 .lyp
+    gc = GD.read_cells(res2["gds"])
+    top_ = gc["cells"][gc["top"]]
+    have_ = {(s_.layer, s_.datatype) for s_ in top_["shapes"]} | {(t_[0], t_[1]) for t_ in top_["texts"]}
+    miss_ = [(int(e_["layer"]), int(e_["datatype"])) for e_ in pg.layers.entries
+             if (int(e_["layer"]), int(e_["datatype"])) not in have_]
+    assert not miss_, f"GDS 少了這些圖層：{miss_}"
+    assert res2.get("lyp") and os.path.isfile(res2["lyp"])
     assert os.path.exists(os.path.join(out, "901_selftest_design" + P.EXT))
     d2 = P.load(os.path.join(out, "901_selftest_design" + P.EXT))
     assert len(d2["leads"]) == len(pg.d["leads"]) and d2["photos"][0]["affine"]
@@ -8805,6 +8813,39 @@ def _gui_v0570(app, root, pump, pg):
     vx2["toggle"].invoke()
     _upd(root)
     assert pg.st["rect_coord"] == "pts" and not vx2["box"]["frame"].winfo_ismapped()
+    # ---- 左下 / 右上、每個點的欄位上面寫 x、y（v0.57 第二批）
+    import tkinter as tk
+    vx2["toggle"].invoke()
+    _upd(root)
+    heads = [str(w.cget("text")) for w in vx2["box"]["frame"].winfo_children() if isinstance(w, tk.Label)]
+    assert "x" in heads and "y" in heads, heads
+    vx2["toggle"].invoke()
+    _upd(root)
+    # ---- 格點「自動」：跟著縮放變細；按住 Alt 拖 = 不對齊格點
+    g_old = pg.st.get("grid")
+    pg.set_grid("auto")
+    assert pg.grid_var.get() == "自動" and pg.grid_is_auto()
+    cv = pg.canvas
+    vb0 = tuple(cv.view_box())
+    g1 = pg.grid()
+    w0 = vb0[2] - vb0[0]
+    cv.fit((vb0[0], vb0[1], vb0[0] + w0 / 20, vb0[1] + (vb0[3] - vb0[1]) / 20), 0.0)
+    _upd(root)
+    g2 = pg.grid()
+    assert 0 < g2 < g1 and g2 * cv.s >= pg.AUTO_GRID_PX - 1e-6, (g1, g2, cv.s)
+    assert pg.grid_xy(1.2345, 0.0)[0] != 1.2345 or g2 <= 0.001
+    cv.fit(vb0, 0.0)
+    _upd(root)
+    pg.set_grid(5)
+    pg._no_snap = True
+    assert pg.grid() == 5 and pg.grid(snap=True) == 0, "按住 Alt：拖曳不對齊格點"
+    pg._no_snap = False
+    assert pg.grid(snap=True) == 5
+    from .gui import flake_edit as FE_
+    pg.set_grid("auto")
+    assert FE_.toggle_grid(pg) == 0 and FE_.toggle_grid(pg) > 0 and pg.grid_is_auto(), "G 關掉再打開要回到自動"
+    pg.st["grid"] = g_old
+    pg.set_grid(g_old if g_old == "auto" else float(g_old or 0.0))
     # ---- 平台座標表：顯微鏡整張表（No. / Objective / X / Y / Lens Z / Stage Z）
     if pg.tpl is not None:
         dlg = FD.StageDialog(pg)

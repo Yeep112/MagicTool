@@ -1126,7 +1126,7 @@ class PartialTool:
             if hit is not None:
                 dx, dy = hit[0] - bx, hit[1] - by
                 self.mark = hit
-        if pg.grid() and hit is None:
+        if pg.grid(snap=True) and hit is None:
             dx, dy = pg.grid_xy(dx, dy)
         if dr["kind"] == "v":
             if shift:                                             # Shift：鎖水平 / 垂直
@@ -2012,12 +2012,13 @@ def zoom_selection(pg):
 def toggle_grid(pg):
     g = pg.grid()
     if g:
-        pg.st["grid_last"] = g
+        pg.st["grid_last"] = "auto" if pg.grid_is_auto() else g
         pg.set_grid(0)
         pg.app.status("格點關掉了（G 再打開）", "info")
     else:
-        pg.set_grid(float(pg.st.get("grid_last") or 1.0))
-        pg.app.status(f"格點 {pg.grid():g} µm（G 關掉）", "info")
+        last = pg.st.get("grid_last") or 1.0
+        pg.set_grid("auto" if last == "auto" else float(last))
+        pg.app.status(("格點自動（跟著縮放）" if pg.grid_is_auto() else f"格點 {pg.grid():g} µm") + "（G 關掉）", "info")
     return pg.grid()
 
 

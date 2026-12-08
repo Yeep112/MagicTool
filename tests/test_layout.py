@@ -132,6 +132,13 @@ def test_box_corners():
     assert not coords.is_box([(0, 0), (1, 0), (1, 1)]) and not coords.is_box([])
 
 
+def test_nice_step_auto_grid():
+    """v0.58：格點「自動」的間距 = 1、2、5 × 10ⁿ 裡 ≥ 要求的最小那個（最小 1 nm）。"""
+    from magic.layout.coords import nice_step
+    assert [nice_step(v) for v in (0.0001, 0.003, 0.02, 0.07, 0.5, 1, 1.3, 4, 6, 30)] == \
+        [0.001, 0.005, 0.02, 0.1, 0.5, 1.0, 2.0, 5.0, 10.0, 50.0]
+
+
 def test_stage_table():
     rows = stage.parse_table("chip corner\t12000.5\t3400.25\nsample: 14521.734, 5893.001\n")
     assert rows[0][0] == "chip corner" and rows[1][1] == 14521.734
@@ -292,3 +299,42 @@ def test_project_export(tmp_path):
     d2 = project.load(p)
     assert d2["arrays"][0]["n"] == 2 and d2["template"]["pos"] == [6000.0, 4000.0]
     assert project.read_engauge_csv(res["csv"][0]) is not None
+
+
+def test_export_keeps_empty_layers(tmp_path):
+    """v0.58：匯出的 GDS 要有圖層表的每一層（沒形狀的層 = 不曝光的文字標籤）、一起寫 .lyp。"""
+    from magic.layout.layers import LayerTable
+    d = project.new_design()
+    lt = LayerTable([{"layer": 0, "datatype": 0, "name": "0"}, {"layer": 1, "datatype": 1, "name": "marker"},
+                     {"layer": 3, "datatype": 0, "name": "hBN"}, {"layer": 4, "datatype": 0, "name": "石墨烯"},
+                     {"layer": 10, "datatype": 10, "name": "lc"}])
+    d["layers"] = lt.to_list()
+    d["free"].append({"id": "e1", "layer": [10, 10, "lc"], "kind": "rect",
+                      "pts": [[0, 0], [10, 0], [10, 5], [0, 5]]})
+    res = project.export(d, str(tmp_path), "t", None, csv_out=False, layers=lt)
+    rd = gds.read_cells(res["gds"])
+    top = rd["cells"][rd["top"]]
+    have = {(s.layer, s.datatype) for s in top["shapes"]} | {(t[0], t[1]) for t in top["texts"]}
+    for k in ((0, 0), (1, 1), (3, 0), (4, 0), (10, 10)):
+        assert k in have, (k, have)
+    labels = {(t[0], t[1]): t[2] for t in top["texts"]}
+    assert labels[(3, 0)] == "3/0 hBN" and labels[(4, 0)] == "4/0"          # 中文名稱只寫編號（GDS 字串 ASCII）
+    assert (10, 10) not in labels                                          # 有形狀的層不加標籤
+    assert os.path.isfile(res["lyp"]) and "hBN 3/0" in open(res["lyp"], encoding="utf-8").read()
+    # 有圖層對應：空的層也照換過的編號
+    res2 = project.export(d, str(tmp_path / "m"), "t", None, csv_out=False, layers=lt, opts={"layer_map": {"3/0": "7/0"}})
+    top2 = gds.read_cells(res2["gds"])
+    t2 = top2["cells"][top2["top"]]["texts"]
+    assert any(t[:2] == (7, 0) for t in t2) and not any(t[:2] == (3, 0) for t in t2)
+
+
+def test_cad_command_loads_lyp(tmp_path):
+    """v0.58：用 KLayout 開 GDS、旁邊有同名 .lyp → 一起載入（-l … -lx）。"""
+    from magic.fab import cad
+    g = tmp_path / "a.gds"
+    g.write_bytes(b"")
+    assert cad.command("/x/klayout_app.exe", str(g))[-1] == str(g)
+    (tmp_path / "a.lyp").write_text("<layer-properties/>", encoding="utf-8")
+    cmd = cad.command("/x/klayout_app.exe", str(g))
+    assert cmd[-3:] == ["-l", str(tmp_path / "a.lyp"), "-lx"] or cmd[-4:] == ["--args", "-l", str(tmp_path / "a.lyp"), "-lx"]
+    assert "-l" not in cad.command("/x/acad.exe", str(g))

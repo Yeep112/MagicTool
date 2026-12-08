@@ -1690,7 +1690,7 @@ def cursor_xy(pg):
         u, v = px - cv.cv.winfo_rootx(), py - cv.cv.winfo_rooty()
         if 0 <= u <= cv.cv.winfo_width() and 0 <= v <= cv.cv.winfo_height():
             x, y = cv.s2w(u, v)
-            return (pg.grid_xy(x, y) if pg.grid() else (float(x), float(y)))
+            return (pg.grid_xy(x, y) if pg.grid(snap=True) else (float(x), float(y)))
     except tk.TclError:
         pass
     x0, y0, x1, y1 = cv.view_box()

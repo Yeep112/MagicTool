@@ -429,7 +429,7 @@ class GroupSelect:
         if not dr["moved"] and hasattr(pg, "begin_fast_drag"):    # v0.44：拖曳中只重畫會動的
             pg.begin_fast_drag(list(self.items))
         dr["moved"] = True
-        if getattr(pg, "grid", None) and pg.grid():               # v0.37：格點：拖的距離是格點的倍數
+        if getattr(pg, "grid", None) and pg.grid(snap=True):      # v0.37：格點：拖的距離是格點的倍數（v0.57：Alt = 不對齊）
             dx, dy = pg.grid_xy(dx, dy)
         elif (not getattr(pg, "_no_snap", False) and pg.st.get("guides", True)
               and not any(k == "photo" for k, _ in self.items)):
@@ -1060,7 +1060,7 @@ class GroupSelect:
         pg = self.pg
         self.mark = None
         if getattr(pg, "_no_snap", False):
-            if getattr(pg, "grid", None) and pg.grid():
+            if getattr(pg, "grid", None) and pg.grid(snap=True):
                 gx, gy = pg.grid_xy(x, y)
                 self.mark = (gx, gy, "grid")
                 return gx, gy, True
@@ -1085,7 +1085,7 @@ class GroupSelect:
         if hit is not None:
             self.mark = hit
             return hit[0], hit[1], True
-        if getattr(pg, "grid", None) and pg.grid():      # v0.37：沒有吸到東西 → 對齊格點
+        if getattr(pg, "grid", None) and pg.grid(snap=True):     # v0.37：沒有吸到東西 → 對齊格點
             gx, gy = pg.grid_xy(x, y)
             self.mark = (gx, gy, "grid")
             return gx, gy, True

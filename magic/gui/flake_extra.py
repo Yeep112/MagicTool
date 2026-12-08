@@ -832,7 +832,7 @@ def make_cell(pg, name=None, items=None):
     skipped = len(items) - len(use)
     b = gs.bbox(use)
     ox, oy = round((b[0] + b[2]) / 2, 3), round((b[1] + b[3]) / 2, 3)
-    if pg.grid():
+    if pg.grid(snap=True):
         ox, oy = pg.grid_xy(ox, oy)
     inst = {"x": ox, "y": oy, "angle": 0.0, "mirror": False}
     f = _inv_xform(inst)
