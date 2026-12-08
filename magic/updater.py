@@ -851,10 +851,17 @@ def wait_others_closed(log=print, notify=None, sleep=None, clock=None, timeout=4
 def summarize_failure(lines):
     """從收更新的輸出找出「哪一項沒過」，給完成時的提醒用（找不到 → ""）。"""
     import re as _re
-    for ln in reversed(lines):
+    for i in range(len(lines) - 1, -1, -1):
+        ln = lines[i]
         m = _re.search(r"✗\s*\d+\s*/\s*\d+\s*項沒有通過：(.+)", ln)
         if m:
-            return "本機測試沒過：" + m.group(1).strip()
+            extra = ""                                     # v0.59：流暢度沒過 → 接著寫最慢的是哪一頁
+            for nx in lines[i + 1:i + 4]:
+                t_ = nx.strip()
+                if t_.startswith("→ 最慢的是") or t_.startswith("→ 背景計算") or t_.startswith("→ 蝕刻動畫"):
+                    extra = "（" + t_.lstrip("→ ").strip() + "）"
+                    break
+            return "本機測試沒過：" + m.group(1).strip() + extra
         m = _re.search(r"上次沒過的還是沒過：([^。]+)", ln)
         if m:
             return "本機測試沒過：" + m.group(1).strip()

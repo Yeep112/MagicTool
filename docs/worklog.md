@@ -253,3 +253,13 @@
     其中建立物件 88 ms）。沒有放寬門檻，改成真的變快：`etch_schematic.Schematic.redraw` 不再 `delete("all")`，
     文字物件（Mac 上建立最慢）照「內容和設定」留著重複用（`create_text` 覆寫：池子裡有一樣的就 `coords` + `tag_raise`，
     照呼叫順序疊，畫面和整個重建一樣），其他圖形照舊重畫；這一格沒用到的字刪掉。selftest 檢查重畫後文字物件 id 不變。
+- 第三批（v0.59.0 續，接在 pending 5f3745a 後面）：使用者收更新沒過「切換機台最慢 180 ms（> 150）」（上一版 127）。
+  雲端 Windows（1028×749）切到 Flake 第二、三輪只要 50 ms，使用者是大螢幕（畫布約 1900×1100）。
+  - 推測主因：Flake 畫布上「整個畫布大小」的 RGBA 圖（電極填色是半透明 → Tk 的 COMPLEX_ALPHA：每次顯示都 XGetImage +
+    逐 pixel 混色 + XPutImage；範本圖 tplimg 也是整個畫布大小）。切回 Flake = 畫布重新顯示 = 每次都混一次整個畫布。
+    修：`flake_page.crop_box`（alpha > 0 的範圍；整張透明 → 不建圖；超過 9 成 → 整張）→ 填色圖、範本圖只建有東西的那一塊，
+    `create_image` 放在裁切的左上角。快取 `_fill_tk = (img, tk, x0, y0)`、`_tpl_img = (key, tk, x0, y0)`。
+    雲端畫面小看不太出差別；要等使用者收更新的數字確認。如果還是慢，下一步是把照片 + 範本 + 填色合成一張不透明的圖。
+  - 收更新摘要：`selftest._perf_hint`：流暢度沒過時在「✗ … 項沒有通過」下面接「→ 最慢的是切到 X（從 Y 切過去）N ms；
+    那一頁最花時間的一欄：…」、Flake 細分（左欄 / 中間 / 右欄）、背景計算 / 蝕刻動畫超過多少。`stats["switch_moves"]` 記每次從哪切到哪。
+    `updater.summarize_failure` 把「→ 最慢的是…」接在完成提醒後面。pytest `test_perf_hint_summary_v059`。

@@ -1213,6 +1213,7 @@ def run_gui(rep, timeout=90):
                 moves.append((prev, key))
                 prev = key
         switch_total = time.perf_counter() - t0
+        stats["switch_moves"] = moves                    # v0.59：哪一次是從哪一頁切到哪一頁（摘要寫最慢的）
         # 偶發變慢（Windows 背景程式、防毒、記憶體回收剛好遇到）：比門檻的 8 成慢的那幾次，同樣的切換再量兩次取最快的。
         # 真的變慢（每次都慢）重量也一樣慢，照樣不會通過；原始數字會印在報告裡
         lim_sw = 150 * perf_factor()
@@ -1470,6 +1471,9 @@ def run_gui(rep, timeout=90):
     k = perf_factor()
     lim_sw, lim_bg, lim_anim = 150 * k, 600 * k, 100 * k
 
+    def moves_ms():
+        return list(zip(stats.get("switch_moves") or [], stats["switch_ms"]))
+
     def perf():
         rep.perf = {"switch_med": sw[len(sw) // 2], "switch_max": sw[-1], "bg_gap": max_gap * 1000,
                     "draw_max": worst_draw * 1000, "anim_max": stats.get("anim_gap", 0) * 1000}
@@ -1497,6 +1501,7 @@ def run_gui(rep, timeout=90):
                 rep.log(f"      {ln}")
         if k != 1:
             rep.log(f"    （雲端測試機：門檻放寬 {k:g} 倍；真正的流暢度門檻在你電腦上的 publish / 收更新 檢查）")
+        rep.perf_hint = _perf_hint(stats, moves_ms(), lim_sw, max_gap * 1000, lim_bg, lim_anim)   # v0.59：摘要直接寫
         if sw[-1] > lim_sw:
             raise AssertionError(f"切換機台最慢 {sw[-1]:.0f} ms（> {lim_sw:.0f} ms）")
         if max_gap * 1000 > lim_bg:
@@ -8908,6 +8913,23 @@ def _gui_v0570(app, root, pump, pg):
         pg.undo()
         from .gui.guide import TIPS as TIPS_
         assert "◎ 在範本上點中心…" in TIPS_["Flake"]
+    # ---- v0.59：填色、範本的半透明圖只留有東西的範圍（Tk 顯示時要混色的 pixel 少，切回 Flake 比較快）
+    from .gui.flake_page import crop_box
+    from PIL import Image as _Im
+    im_ = _Im.new("RGBA", (400, 300), (0, 0, 0, 0))
+    assert crop_box(im_) == ()
+    im_.paste((255, 0, 0, 90), (50, 60, 120, 100))
+    assert crop_box(im_) == (50, 60, 120, 100)
+    assert crop_box(_Im.new("RGBA", (40, 30), (1, 2, 3, 50))) is None
+    pg.show["fill"] = True
+    pg.canvas.redraw()
+    _upd(root)
+    ft = getattr(pg, "_fill_tk", None)
+    if ft is not None and ft[1] is not None:
+        w_, h_ = pg.canvas.size()
+        assert ft[1].width() * ft[1].height() <= w_ * h_, "填色的圖不能比畫布大"
+        it_ = pg.canvas.cv.find_withtag("fills")
+        assert it_ and tuple(round(v) for v in pg.canvas.cv.coords(it_[0])) == (ft[2], ft[3])
     # ---- 平台座標表：顯微鏡整張表（No. / Objective / X / Y / Lens Z / Stage Z）
     if pg.tpl is not None:
         dlg = FD.StageDialog(pg)
@@ -12694,6 +12716,37 @@ def _profile_print(title, fn, root, top=12):
     return out
 
 
+PANE_NAMES = ("左", "中", "右")
+
+
+def _perf_hint(stats, moves_ms, lim_sw, bg_ms, lim_bg, lim_anim):
+    """v0.59：流暢度沒過時摘要寫的幾行：最慢的是切到哪一頁（從哪一頁）、那一頁哪一欄最花時間（Flake 再細分）、
+    背景計算 / 蝕刻動畫超過多少。給收更新的最後幾行用（不用往上捲找）。"""
+    out = []
+    mv = [(a, b, v) for (a, b), v in moves_ms if a is not None]
+    if mv:
+        a, b, v = max(mv, key=lambda t: t[2])
+        if v > lim_sw:
+            line = f"最慢的是切到 {b}（從 {a} 切過去）{v:.0f} ms（門檻 {lim_sw:.0f}）"
+            cells = (stats.get("panes") or {}).get(b) or []
+            if cells:
+                i = max(range(len(cells)), key=lambda j: cells[j][0])
+                nm = PANE_NAMES[i] if len(cells) > 1 else "整頁"
+                line += f"；那一頁最花時間的一欄：{nm} {cells[i][0]:.0f} ms / {cells[i][1]} 個元件"
+            out.append(line)
+            if b == "Flake":
+                parts = [ln for ln in stats.get("flake_parts") or []
+                         if ln.startswith(("左欄", "中間", "右欄"))]
+                if parts:
+                    out.append("Flake 細分：" + "、".join(parts))
+    if bg_ms > lim_bg:
+        out.append(f"背景計算時畫面最多卡住 {bg_ms:.0f} ms（門檻 {lim_bg:.0f}）")
+    ag = stats.get("anim_gap", 0) * 1000
+    if ag > lim_anim:
+        out.append(f"蝕刻動畫最多卡住 {ag:.0f} ms（門檻 {lim_anim:.0f}）：{stats.get('anim_why', '')}")
+    return out
+
+
 def _switch_profile(app, root, moves, switch_ms, n_pages=3, top=8):
     """切換最慢的幾頁：每頁從上一頁切進去三次，用 cProfile 找出最花時間的函式（magic 裡的、Tk 的 update）。
     回傳 [(頁, [一行說明…])]。給收更新沒過時看是哪裡慢。"""
@@ -13904,6 +13957,9 @@ def main(gui=True, log=print, require_gui=False):
     if rep.failed:
         _report_shots(log)
         log(f"\n✗ {len(rep.failed)} / {rep.n} 項沒有通過：{'、'.join(rep.failed)}")
+        if "介面流暢度" in rep.failed:                           # v0.59：不用往上捲：最慢的是哪一頁、哪一欄
+            for ln in getattr(rep, "perf_hint", None) or []:
+                log("  → " + ln)
         return False
     log(f"\n✓ 全部 {rep.n} 項通過")
     return True

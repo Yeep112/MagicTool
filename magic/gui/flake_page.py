@@ -71,6 +71,21 @@ class _NoFigure:
         pass
 
 
+def crop_box(img):
+    """v0.59：RGBA 圖裡不透明（alpha > 0）的範圍 → (x0, y0, x1, y1)；整張都透明 → ()；
+    幾乎整張都有東西（裁了也省不多）或算不出來 → None（用整張）。"""
+    try:
+        bb = img.getchannel("A").getbbox()
+    except Exception:
+        return None
+    if not bb:
+        return ()
+    w, h = img.size
+    if (bb[2] - bb[0]) * (bb[3] - bb[1]) > 0.9 * w * h:
+        return None
+    return bb
+
+
 def _num(s, d=None):
     try:
         return float(str(s).replace(",", "").strip())
@@ -1624,9 +1639,15 @@ class FlakePage:
                         dr.line(xy + xy[:2], fill=oc, width=int(sty[2]))
                 else:
                     dr.line(xy, fill=oc, width=max(1, int(sty[2] or 1)))
-            got = self._tpl_img = (key, ImageTk.PhotoImage(img))
-        cv._tk_imgs.append(got[1])
-        cv.cv.create_image(0, 0, image=got[1], anchor="nw", tags=("tplimg",))
+            bb = crop_box(img)                         # v0.59：只留有畫東西的範圍（顯示時要處理的 pixel 少）
+            if bb == ():
+                got = self._tpl_img = (key, None, 0, 0)
+            else:
+                got = self._tpl_img = (key, ImageTk.PhotoImage(img.crop(bb) if bb else img),
+                                       bb[0] if bb else 0, bb[1] if bb else 0)
+        if got[1] is not None:
+            cv._tk_imgs.append(got[1])
+            cv.cv.create_image(got[2], got[3], image=got[1], anchor="nw", tags=("tplimg",))
         return True
 
     def draw_dynamic(self, cv):
@@ -5035,12 +5056,17 @@ class FlakePage:
                     from PIL import ImageTk
                     last = getattr(self, "_fill_tk", None)       # v0.44：填色的圖沒變（選取、游標）→ 不用再轉一次給 Tk
                     if last is not None and last[0] is img:
-                        tkimg = last[1]
+                        tkimg, fx0, fy0 = last[1], last[2], last[3]
                     else:
-                        tkimg = ImageTk.PhotoImage(img)
-                        self._fill_tk = (img, tkimg)
-                    cv._tk_imgs.append(tkimg)
-                    cv.cv.create_image(0, 0, image=tkimg, anchor="nw", tags=("fills",))
+                        # v0.59：只留有顏色的那一塊。半透明的圖 Tk 每次顯示（切回 Flake、蓋住再露出）都要和底下的畫面
+                        # 一個一個 pixel 混色，整個畫布大小的圖在大螢幕上很慢；裁到有東西的範圍，要混的 pixel 少很多
+                        bb = crop_box(img)
+                        fx0, fy0 = (bb[0], bb[1]) if bb else (0, 0)
+                        tkimg = ImageTk.PhotoImage(img.crop(bb) if bb else img) if bb != () else None
+                        self._fill_tk = (img, tkimg, fx0, fy0)
+                    if tkimg is not None:
+                        cv._tk_imgs.append(tkimg)
+                        cv.cv.create_image(fx0, fy0, image=tkimg, anchor="nw", tags=("fills",))
             ocol = {}                                          # v0.44：外框顏色每種算一次（以前每個形狀算一次）
             ztag = {}                                          # v0.47：縮放中（填色的圖不能跟著縮放）暫時用的實心淡色
             for pts, col, (lw, dash), k_ in outlines:

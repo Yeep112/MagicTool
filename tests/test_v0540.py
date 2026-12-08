@@ -182,3 +182,22 @@ def test_release_notes_v054():
     txt = " ".join(rel["notes"])
     assert "研究日誌" in txt and "marker" in txt and "工作表1" in txt and "常用頁" in txt
     assert any(h.get("version") == "0.53.0" for h in r0["history"])
+
+
+def test_perf_hint_summary_v059():
+    """v0.59：流暢度沒過 → 摘要直接寫最慢的是切到哪一頁、哪一欄（不用往上捲）。"""
+    from magic import selftest as S
+    from magic import updater as U
+    stats = {"panes": {"Flake": [(45.0, 201)], "Raman": [(10, 59), (25, 82), (13, 52)]},
+             "flake_parts": ["整頁 43 ms / 201 個", "左欄 15 ms / 89 個", "中間（工具列＋畫布） 19 ms / 85 個",
+                             "右欄 7 ms / 25 個"], "anim_gap": 0.01}
+    mv = [((None, "Samples"), 0.0), (("Samples", "Flake"), 180.0), (("Flake", "Raman"), 60.0)]
+    h = S._perf_hint(stats, mv, 150, 305, 600, 100)
+    assert h[0].startswith("最慢的是切到 Flake（從 Samples 切過去）180 ms") and "整頁 45 ms / 201 個元件" in h[0], h
+    assert h[1].startswith("Flake 細分：左欄 15 ms") and "右欄 7 ms" in h[1] and len(h) == 2
+    mv2 = [(("Samples", "Raman"), 170.0)]
+    h2 = S._perf_hint(stats, mv2, 150, 700, 600, 100)
+    assert "中 25 ms / 82 個元件" in h2[0] and h2[1].startswith("背景計算時畫面最多卡住 700 ms")
+    assert S._perf_hint(stats, mv, 200, 100, 600, 100) == []
+    out = ["…", "✗ 1 / 15 項沒有通過：介面流暢度", "  → " + h[0], "  → " + h[1]]
+    assert U.summarize_failure(out) == "本機測試沒過：介面流暢度（" + h[0] + "）"
