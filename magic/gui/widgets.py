@@ -508,7 +508,13 @@ class WrapRow(tk.Frame):
         except tk.TclError:
             return
         if short and self._plan is not None:              # 有元件比要的矮：高度用現在每個元件要的高度重算
+            before = getattr(self, "_req", None)
             self._request_size([list(r) for r in self._plan[0]])
+            if getattr(self, "_req", None) == before and getattr(self, "_short_fix", 0) < 3:
+                self._short_fix = getattr(self, "_short_fix", 0) + 1     # 高度沒變還是被切掉：整排重新排（最多 3 次）
+                self._plan = None
+                self._relayout()
+                return
         if deficit > 1 and getattr(self, "_slack", 0) < 120:
             self._slack = getattr(self, "_slack", 0) + deficit + 2
             self._plan = None

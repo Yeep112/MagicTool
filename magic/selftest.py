@@ -8918,6 +8918,9 @@ def _gui_v0570(app, root, pump, pg):
         pg.undo()
         from .gui.guide import TIPS as TIPS_
         assert "◎ 在範本上點中心…" in TIPS_["Flake"]
+    # ---- v0.60：工具列的分頁名稱（檢視、畫圖…）拿到的高度夠（雲端 125% 偶爾被切掉一半）
+    _upd(root)
+    assert pg.ribbon.check_height() is False, "Flake 工具列的分頁名稱被切掉"
     # ---- v0.59：填色、範本的半透明圖只留有東西的範圍（Tk 顯示時要混色的 pixel 少，切回 Flake 比較快）
     from .gui.flake_page import crop_box
     from PIL import Image as _Im

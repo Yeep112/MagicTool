@@ -276,6 +276,9 @@ class FlakePage:
     def on_show(self):
         if not self.canvas._fitted:
             self.after(60, self.zoom_all)
+        rb = getattr(self, "ribbon", None)
+        if rb is not None:                                   # v0.60：分頁名稱沒被切掉（排好之後對一次，不擋切換）
+            self.after(120, rb.check_height)
 
     def after(self, ms, fn):
         return self.app.root.after(ms, fn)

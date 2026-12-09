@@ -26,6 +26,7 @@
   - `CLAUDE.md`、`AGENTS.md` 加規則（含 Claude 在雲端或使用者電腦上測試留下的東西也要刪）；`docs/core-modules.md` 加一列。
   - LowTempAnalysis 同時記在它的 v2.47.0 worklog。
 - **收更新報告另存純文字**（另一個對話，接在上面這筆後面；使用者 12-10 01:22 要求）：`updater.make_report` + `receive()`：收完（沒過或有發佈）把 receive.log 的重點寫到 `logs/收更新報告.txt`（utf-8-sig，記事本不亂碼）：結果 / 原因、每個 ✗ 那行和下面最多 14 行（錯誤訊息、traceback）、「→」「⚠」「‼」行、「和上一次比」「切換時間（ms）」「每一欄重新顯示」「Flake 細分」「切到 …」「最近一次開軟體」區塊、沒過的截圖、完整紀錄路徑。完成提醒改成「把 logs 資料夾的『收更新報告.txt』整份貼給 Claude」。pytest `test_receive_report_v060`。（這個對話也做了一份暫存清理，看到上面已經做好就不重複，只留報告這部分。）
+- 雲端「Linux 125%」一次沒過（分支 claude/v0600-c）：Flake 工具列的分頁名稱「檢視 / 畫圖 / 編輯 / 量測 / 匯出」高 16 < 需要 24。前一次一模一樣的程式有過 → 時間差：分頁名稱那一塊（`Ribbon.strip`）裡面還有一層 pack，剛建好時 Tk 還沒算出它要多高，常用按鈕那一排（WrapRow）用了舊的高度，要等寬度改變才會重排。修：`Ribbon.check_height`（建好後 0.3 / 1.5 秒、每次切到 Flake 0.12 秒後檢查，被切掉就重排）；`WrapRow._verify` 發現被切掉、重算高度也沒變時整排重排（最多 3 次）。selftest `_gui_v0570` 檢查 `check_height()` 是 False。沒有放寬排版檢查。
 
 ## v0.54.0（已發佈到 main：58d7171）
 

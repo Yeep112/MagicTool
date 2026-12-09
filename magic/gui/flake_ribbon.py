@@ -71,6 +71,24 @@ class Ribbon(tk.Frame):
         """常用按鈕都 add 到 self.top 之後再呼叫：把分頁名稱接在後面、顯示上次的那一頁。"""
         self.top.add(self.strip)
         self.select(self._initial, notify=False)
+        # v0.60：分頁名稱那一塊（strip）裡面還有一層 pack：剛建好時 Tk 還沒算出它要多高，常用按鈕那一排可能用到舊的高度
+        # （125% 時「檢視」「畫圖」…被切掉一半，要等下一次寬度改變才會好）。排好之後再對一次高度
+        for ms in (300, 1500):
+            self.after(ms, self.check_height)
+
+    def check_height(self):
+        """分頁名稱有被切掉（拿到的高度比要的小）→ 常用按鈕那一排重新排。→ 有沒有重排。"""
+        try:
+            if not self.top.winfo_ismapped():
+                return False
+            short = any(c.winfo_height() + 1 < c.winfo_reqheight() for c, _l, _b in self.tabs.values()) or \
+                self.strip.winfo_height() + 1 < self.strip.winfo_reqheight()
+        except tk.TclError:
+            return False
+        if short:
+            self.top._plan = None
+            self.top._relayout()
+        return short
 
     def page(self, key):
         return self.pages[key]
