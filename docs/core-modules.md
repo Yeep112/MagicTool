@@ -20,6 +20,7 @@
 | `release.py` | 發佈前檢查：git noreply email、CLAUDE.md / docs、.db / token / IP / Google Sheet 網址 | 新的 | 在哪裡呼叫（`updater.publish`，publish.bat 和收更新都會跑） |
 | `journal.py` | v0.54 研究日誌：一筆一列、只新增（修改 / 刪除 = 新增一筆取代）、規則檢查（contact 之前要有 marker）、時間軸、和試算表的一列互轉、本機快取 + 待送清單（沒網路也能記） | 新的 | 樣品紀錄 ↔ 日誌（`magic/fab/journal_link.py`）、日誌視窗（`gui/journal_window.py`） |
 | `numbering.py` | v0.54 樣品編號規則：從範例學系列（P038 → 字首 P、三位數）、展開簡寫（P038,39,35,36）、從 db / 照片檔名找編號、從 `D:\data\<使用者>\` 找使用者 | 新的 | 之後的「編號規則」分頁、LowTempAnalysis 連到樣品（兩邊共用：改了要照 `docs/shared-code.md` 兩個 repo 都記一筆） |
+| `tmpfiles.py` | v0.60 暫存資料用完就刪：`mkdtemp(prefix)` 記下來、`remove`、結束時 `cleanup`（atexit）、`sweep_old("magic_")` 清掉超過兩天的殘留 | 新的 | 自我測試、匯出 PPT、更新；LowTempAnalysis 有一模一樣的 `lta/core/tmpfiles.py`（見 `docs/shared-code.md`） |
 | `updater_base.py` | 版本號比較、release.json、更新說明、GitHub 網址、下載 | `magic/updater.py` | 收更新 / 發佈的流程、「沒通過雲端測試不能發佈」那道關卡（`magic/updater.py`；這是發佈的安全關卡，要搬要另外確認） |
 
 ## 之後抽出去的步驟

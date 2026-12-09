@@ -23,6 +23,7 @@ from . import steps as K
 from . import visual as V
 from .pptx_writer import Deck
 from . import html_deck as HD
+from ..yeep_core import tmpfiles as TMP
 
 SECTIONS = [("cover", "封面", "Cover"), ("summary", "樣品總覽", "Overview"), ("flow", "製程流程", "Process flow"),
             ("steps", "步驟頁（插圖、照片、參數）", "Step pages"), ("afm", "AFM 厚度", "AFM thickness"),
@@ -934,7 +935,7 @@ def export(items, path, lang="zh", sections=None, deck_title="", deck_sub="", lo
     """items = [{"rec", "dir", "outlines"}]。fmt = "pptx" 或 "html"（網頁簡報，theme = 風格）。回傳 (路徑, 幾頁)。"""
     sections, deck_title, deck_sub, reporter = _prepare(items, lang, sections, deck_title, deck_sub)
     b = Builder(lang, deck_title, html=(fmt == "html"))
-    b.tmp = tempfile.mkdtemp(prefix="magic_ppt_")
+    b.tmp = TMP.mkdtemp(prefix="magic_ppt_")
     try:
         _build(b, items, sections, deck_title, deck_sub, reporter, log)
         if fmt == "html":
@@ -953,7 +954,7 @@ def preview_styles(items, path, choices, lang="zh", sections=None, deck_title=""
     sections, deck_title, deck_sub, reporter = _prepare(items, lang, sections, deck_title, deck_sub)
     sections = set(sections) | {"cover"}
     b = Builder(lang, deck_title, html=True)
-    b.tmp = tempfile.mkdtemp(prefix="magic_ppt_")
+    b.tmp = TMP.mkdtemp(prefix="magic_ppt_")
     try:
         _build(b, items, sections, deck_title, deck_sub, reporter, first_only=True)
         HD.preview_page(b.deck, choices, path, only=(0, 1))

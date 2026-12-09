@@ -33,3 +33,4 @@ include = ["magic*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+tmp_path_retention_policy = "failed"       # 測試的暫存資料：通過的用完就刪，只留沒過的方便查

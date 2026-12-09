@@ -18,6 +18,7 @@ import sys
 import tempfile
 import time
 import traceback
+from .yeep_core import tmpfiles as TMP
 
 TOL = {"Tc": 0.03, "peak": 1.0, "fwhm": 1.5, "Hc": 6.0}
 
@@ -326,7 +327,7 @@ def _check_v0180(paths):
     r0 = res.summary["rows"][0]
     assert abs(r0["A1g_pos"] - 229.0) < 0.5 and abs(r0["E2g_pos"] - 240.0) < 1.0, r0
     # ---- 強度比 → 厚度（校正檔用暫存的，不碰使用者的）
-    tmp = tempfile.mkdtemp(prefix="magic_cal_")
+    tmp = TMP.mkdtemp(prefix="magic_cal_")
     old = M.cal_path
     M.cal_path = lambda: os.path.join(tmp, M.CAL_FILE)
     try:
@@ -2023,7 +2024,7 @@ def _gui_layout(app, root, pump):
     tw.destroy()
     old_geo = root.geometry()
     pg = app.page("Samples")
-    p = write_samples(tempfile.mkdtemp(prefix="magic_layout_"))
+    p = write_samples(TMP.mkdtemp(prefix="magic_layout_"))
     pg.save_cfg(root=p["root"], sheet=p["sheet"], user="layout")
     assert pump(lambda: not pg.scanning and pg.lib is not None and pg.lib.root == p["root"], 20)
     rows = SPM.SH.parse_table(SPM.SH.read_file(p["sheet"]))
@@ -2478,7 +2479,7 @@ def _gui_dialog_tours(app, root, pump):
     s = _sample_with_steps(pg, pump)
     pg.refresh_list(select=s["key"])
     pump(lambda: pg.sample is s, 5)
-    tmp = tempfile.mkdtemp(prefix="magic_tour_")
+    tmp = TMP.mkdtemp(prefix="magic_tour_")
     # ---- 匯出 PPT 視窗裡的導覽
     dlg = pg.open_export()
     pump(lambda: False, 0.6)
@@ -2587,7 +2588,7 @@ def _gui_hidpi(app, root, pump):
     ap = app.pages.get("AFM")
     if ap is not None and ap.z is None:                     # 單獨重跑時：先開一個 AFM 範例檔（合成資料）
         from .testdata import afm_flake
-        p = afm_flake(os.path.join(tempfile.mkdtemp(prefix="magic_hidpi_"), "afm"))
+        p = afm_flake(os.path.join(TMP.mkdtemp(prefix="magic_hidpi_"), "afm"))
         app.segment.select("AFM")
         _upd(root)
         ap.set_folder(os.path.dirname(p), select=p)
@@ -2806,6 +2807,10 @@ while True:
             say(idle_summary(lines))
         except Exception as e:
             say(f"（sample 跑不起來：{e}）")
+        try:
+            os.remove(out)                                         # 看完就刪（暫存資料用完就刪）
+        except OSError:
+            pass
     try:
         if os.name == "nt":            # Windows 沒有 SIGABRT 可以讓 faulthandler 印堆疊：直接結束（判定沒通過）
             os.kill(pid, signal.SIGTERM)
@@ -3137,7 +3142,7 @@ def _gui_fail_shot(app, root, pump):
     saved_dir, saved_shots = _SHOT_DIR, _SHOTS[:]
     del _SHOTS[:]                                  # 前面已經截滿 6 張（別的項目沒過）時也要能測
     n0 = 0
-    folder = tempfile.mkdtemp(prefix="magic_shot_")
+    folder = TMP.mkdtemp(prefix="magic_shot_")
     _SHOT_DIR = folder
     win = tk.Toplevel(root)
     try:
@@ -3796,7 +3801,7 @@ def _gui_v0170(app, root, pump):
     from .gui import page as PG
     from .layout import om_thickness as OM
     from .testdata import afm_flake, flake_scene
-    tmp = tempfile.mkdtemp(prefix="magic_v0170_")
+    tmp = TMP.mkdtemp(prefix="magic_v0170_")
 
     def plot_with(page, name, want):
         page.features.select(name)
@@ -3976,7 +3981,7 @@ def _gui_v0170(app, root, pump):
     _upd(root)
     if sp.lib is None or not sp.lib.samples:
         from .testdata import write_samples
-        ps = write_samples(tempfile.mkdtemp(prefix="magic_fab_"))
+        ps = write_samples(TMP.mkdtemp(prefix="magic_fab_"))
         sp.save_cfg(root=ps["root"], sheet="", user="tester")
         assert pump(lambda: not sp.scanning and sp.lib is not None, 20)
     sp.state_var.set("全部")
@@ -4034,7 +4039,7 @@ def _gui_v0180(app, root, pump):
     from .layout import om_thickness as OM
     from .raman import materials as M
     from .testdata import flake_scene
-    tmp = tempfile.mkdtemp(prefix="magic_v0180_")
+    tmp = TMP.mkdtemp(prefix="magic_v0180_")
 
     def plot_with(page, name, want, params=None):
         page.features.select(name)
@@ -4294,7 +4299,7 @@ def _gui_v0190(app, root, pump):
     from .layout import raman_overlay as RO
     from .raman import mapping as MP
     from .testdata import flake_scene
-    tmp = tempfile.mkdtemp(prefix="magic_v0190_")
+    tmp = TMP.mkdtemp(prefix="magic_v0190_")
     app.segment.select("Raman")
     _upd(root)
     rp = app.pages["Raman"]
@@ -4497,7 +4502,7 @@ def _gui_v0250(app, root, pump):
 
     import numpy as np
     from .testdata import afm_flake, flake_multiscale
-    tmp = tempfile.mkdtemp(prefix="magic_v0250_")
+    tmp = TMP.mkdtemp(prefix="magic_v0250_")
     # ---- PPMS：自訂公式擬合
     page = app.pages["PPMS"]
     app.segment.select("PPMS")
@@ -4862,7 +4867,7 @@ def _gui_v0270(app, root, pump):
     import numpy as np
     from .afm import render3d as R
     from .testdata import afm_flake
-    tmp = tempfile.mkdtemp(prefix="magic_v0270_")
+    tmp = TMP.mkdtemp(prefix="magic_v0270_")
     p = afm_flake(os.path.join(tmp, "afm"), h=20.0, n=128, seed=71)
     ap = app.pages["AFM"]
     app.segment.select("AFM")
@@ -4940,7 +4945,7 @@ def _gui_v0290(app, root, pump):
     from .core import rawview as RV
     from .gui.save_fig import AfmSaveDialog
     from .testdata import afm_flake
-    tmp = tempfile.mkdtemp(prefix="magic_v0290_")
+    tmp = TMP.mkdtemp(prefix="magic_v0290_")
     p = afm_flake(os.path.join(tmp, "afm"), h=20.0, n=128, seed=72)
     ap = app.pages["AFM"]
     app.segment.select("AFM")
@@ -5064,7 +5069,7 @@ def _gui_v0300(app, root, pump):
     from .core import rawview as RV
     from .gui.afm_page import WriteSampleDialog
     from .testdata import afm_flake
-    tmp = tempfile.mkdtemp(prefix="magic_v0300_")
+    tmp = TMP.mkdtemp(prefix="magic_v0300_")
     p = afm_flake(os.path.join(tmp, "afm"), h=20.0, n=128, seed=73)
     ap = app.pages["AFM"]
     app.segment.select("AFM")
@@ -5226,7 +5231,7 @@ def _gui_v0310(app, root, pump):
     from .core import rawview as RV
     from .gui.save_fig import AfmSaveDialog
     from .testdata import afm_flake
-    tmp = tempfile.mkdtemp(prefix="magic_v0310_")
+    tmp = TMP.mkdtemp(prefix="magic_v0310_")
     p = afm_flake(os.path.join(tmp, "afm"), h=20.0, n=128, sample="931", seed=74)
     p2 = afm_flake(os.path.join(tmp, "afm2"), h=12.0, n=96, sample="932", seed=75)
     ap = app.pages["AFM"]
@@ -5383,7 +5388,7 @@ def _gui_v0320(app, root, pump):
     from .core import rawview as RV
     from .gui.save_fig import SAMPLE_SIZES, AfmSaveDialog, PreviewSaveDialog, _px
     from .testdata import afm_flake
-    tmp = tempfile.mkdtemp(prefix="magic_v0320_")
+    tmp = TMP.mkdtemp(prefix="magic_v0320_")
     folder = os.path.join(tmp, "afm")
     p1 = afm_flake(folder, h=20.0, n=128, sample="941", seed=81)
     afm_flake(folder, h=12.0, n=96, sample="942", seed=82)
@@ -5495,7 +5500,7 @@ def _gui_v0330(app, root, pump):
     from .gui.afm_3d_save import View3DProvider
     from .gui.save_fig import SAMPLE_SIZES, AfmSaveDialog, PreviewSaveDialog, SaveFigDialog, _px
     from .testdata import afm_flake
-    tmp = tempfile.mkdtemp(prefix="magic_v0330_")
+    tmp = TMP.mkdtemp(prefix="magic_v0330_")
     app.state["save_preview"] = True
     app.state.pop("save_dlg", None)
     app.state["batch_overview"] = {"sheet": True, "deck": True, "trend": "none"}
@@ -5631,7 +5636,7 @@ def _gui_v0340(app, root, pump):
     from .gui.afm_3d_save import SET3, View3DProvider
     from .gui.save_fig import SAMPLE_SIZES, AfmSaveDialog, PreviewSaveDialog, _px
     from .testdata import afm_flake
-    tmp = tempfile.mkdtemp(prefix="magic_v0340_")
+    tmp = TMP.mkdtemp(prefix="magic_v0340_")
     app.state["save_preview"] = True
     app.state.pop("save_dlg", None)
     app.state["batch_overview"] = {"sheet": False, "deck": True, "csv": True, "sort": "up", "group": "sample",
@@ -5748,7 +5753,7 @@ def _gui_v0350_attach(app, root, pump, dlg, n_ppt):
 
     from PIL import Image
     from .core import overview as OV
-    tmp = tempfile.mkdtemp(prefix="magic_v0350a_")
+    tmp = TMP.mkdtemp(prefix="magic_v0350a_")
     ents = []
     for k in range(2):
         b = io.BytesIO()
@@ -5794,7 +5799,7 @@ def _gui_v0350(app, root, pump):
     from .gui.afm_3d_save import LAYOUTS, View3DProvider, slot_file
     from .gui.save_fig import SAMPLE_SIZES, AfmSaveDialog, PreviewSaveDialog, _px
     from .testdata import afm_flake
-    tmp = tempfile.mkdtemp(prefix="magic_v0350_")
+    tmp = TMP.mkdtemp(prefix="magic_v0350_")
     app.state["save_preview"] = True
     for k in ("save_dlg", "batch_filters", "batch_decks"):
         app.state.pop(k, None)
@@ -5926,7 +5931,7 @@ def _gui_v0290_samples(app, root, pump, pg):
     import numpy as np
     from PIL import Image
     from .gui.save_fig import SampleSaveDialog
-    tmp = tempfile.mkdtemp(prefix="magic_v0290s_")
+    tmp = TMP.mkdtemp(prefix="magic_v0290s_")
     app.state["save_preview"] = True
     app.state.pop("save_dlg", None)
     st0 = pg.st.get("save_size")
@@ -5968,7 +5973,7 @@ def _gui_v0280(app, root, pump):
     from PIL import Image
     from .core import rawview as RV
     from .gui.save_fig import SaveFigDialog
-    tmp = tempfile.mkdtemp(prefix="magic_v0280_")
+    tmp = TMP.mkdtemp(prefix="magic_v0280_")
     rp = app.pages["Raman"]
     app.segment.select("Raman")
     _upd(root)
@@ -6421,7 +6426,7 @@ def _gui_rawview(app, root, pump):
     from PIL import Image
     from .core import rawview as RV
     from .gui import page as PG
-    tmp = tempfile.mkdtemp(prefix="magic_raw_")
+    tmp = TMP.mkdtemp(prefix="magic_raw_")
     app.segment.select("Raman")
     _upd(root)
     rp = app.pages["Raman"]
@@ -6644,7 +6649,7 @@ def _gui_startup_trace(app, root, pump):
     import tkinter
     from .gui import startup_trace as ST
     orig = tkinter.CallWrapper.__call__
-    fp = os.path.join(tempfile.mkdtemp(prefix="magic_startup_"), "startup.log")
+    fp = os.path.join(TMP.mkdtemp(prefix="magic_startup_"), "startup.log")
     tr = ST.StartupTrace(root, fp, seconds=30)
     t = time.perf_counter()
     time.sleep(0.01)
@@ -6849,7 +6854,7 @@ def _gui_v0140(app, root, pump):
         _upd(root)
 
     # ---- 即時更新：選的檔案變大（量測中）→ 自動重畫
-    tmp = tempfile.mkdtemp(prefix="magic_live_")
+    tmp = TMP.mkdtemp(prefix="magic_live_")
     src = next(f["path"] for f in pp.data.files if f["path"].lower().endswith(".dat"))
     dst = os.path.join(tmp, os.path.basename(src))
     shutil.copyfile(src, dst)
@@ -6963,7 +6968,7 @@ def _gui_recent(app, root, pump):
     pp = app.pages["PPMS"]
     old = pp.data.folder
     saved = list(recent.items(app, "PPMS"))
-    a, b = tempfile.mkdtemp(prefix="magic_recent_a_"), tempfile.mkdtemp(prefix="magic_recent_b_")
+    a, b = TMP.mkdtemp(prefix="magic_recent_a_"), TMP.mkdtemp(prefix="magic_recent_b_")
     try:
         pp.data.set_folder(a)
         pp.data.set_folder(b)
@@ -6978,7 +6983,7 @@ def _gui_recent(app, root, pump):
         m.invoke(1)                                            # 第二個 = a
         pump(lambda: False, 0.3)
         assert pp.data.folder == os.path.normpath(a) and recent.items(app, "PPMS")[0] == os.path.normpath(a)
-        gone = tempfile.mkdtemp(prefix="magic_recent_gone_")
+        gone = TMP.mkdtemp(prefix="magic_recent_gone_")
         os.rmdir(gone)
         recent.add(app, "PPMS", gone)
         assert btn._pick_recent(gone) is False and os.path.normpath(gone) not in recent.items(app, "PPMS"), \
@@ -7087,7 +7092,7 @@ def _gui_flake_align_tour(app, root, pump):
     app.segment.select("Flake")
     pump(lambda: False, 0.3)
     pg = app.pages["Flake"]
-    sc = flake_scene(tempfile.mkdtemp(prefix="magic_align_"))
+    sc = flake_scene(TMP.mkdtemp(prefix="magic_align_"))
     n0, i0 = len(pg.d["photos"]), pg.photo_i
     pg.show_step(3)
     ph = pg.add_photo(sc["photo"])
@@ -7183,7 +7188,7 @@ def _gui_flake(app, root, pump):
     from .layout import geom
     from .layout import project as P
     from .testdata import flake_scene
-    tmp = tempfile.mkdtemp(prefix="magic_flake_")
+    tmp = TMP.mkdtemp(prefix="magic_flake_")
     sc = flake_scene(os.path.join(tmp, "scene"))
     app.segment.select("Flake")
     _upd(root)
@@ -11729,7 +11734,7 @@ def _gui_afm(app, root, pump):
     from .afm import io as AIO
     from .gui import afm_page as AP
     from .testdata import TRUTH, afm_flake
-    tmp = tempfile.mkdtemp(prefix="magic_afm_")
+    tmp = TMP.mkdtemp(prefix="magic_afm_")
     p = afm_flake(os.path.join(tmp, "afm"))
     app.segment.select("AFM")
     _upd(root)
@@ -12172,7 +12177,7 @@ def _gui_sheet_setup(app, root, pump, dlg, code):
             app.state["etch_sheet_prompt"] = st
         assert app.prompts is False and app._maybe_sheet_prompt() is None, "自我測試時不應該跳出提示"
         # 團隊設定檔（team_sheet_secret.txt）：工具資料夾裡有這個檔 → 還沒設定寫入的電腦打開就自動接上
-        troot = tempfile.mkdtemp(prefix="magic_team_")
+        troot = TMP.mkdtemp(prefix="magic_team_")
         assert gsync.read_team_file(troot) is None
         tp = gsync.write_team_file({"etching": {"gsheet_key": "https://docs.google.com/spreadsheets/d/TEST/edit#gid=0",
                                                 "gsheet_worksheet": "etching rate", "gsheet_token": "teamfile",
@@ -12208,7 +12213,7 @@ def _gui_samples(app, root, pump):
     from .fab import records as FR
     from .gui import samples_page as SP
     from .testdata import write_samples
-    p = write_samples(tempfile.mkdtemp(prefix="magic_fab_"))
+    p = write_samples(TMP.mkdtemp(prefix="magic_fab_"))
     pg = app.page("Samples")
     app.segment.select("Samples")
     _upd(root)
@@ -12400,7 +12405,7 @@ def _gui_samples_ppt(app, root, pump, pg, p):
     _upd(root)
     dlg.lists["problems"].insert("1.0", "08 Lift-off 有殘膠\n")
     dlg.lists["next"].insert("1.0", "改 RIE 時間 18 s")
-    out = os.path.join(tempfile.mkdtemp(), "901.pptx")
+    out = os.path.join(TMP.mkdtemp(prefix="magic_t_"), "901.pptx")
     dlg.export(out)
     assert pump(lambda: "已匯出" in dlg.info.cget("text") or "失敗" in dlg.info.cget("text"), 60), dlg.info.cget("text")
     assert "已匯出" in dlg.info.cget("text"), dlg.info.cget("text")
@@ -12433,7 +12438,7 @@ def _gui_samples_ppt(app, root, pump, pg, p):
     dlg._pick_row(0)
     assert dlg.style.get() == keys[0] and "A · " in dlg.go_html2.cget("text")
     _audit_window(dlg, "匯出 PPT（◐ 網頁簡報）", root)
-    out_html = os.path.join(tempfile.mkdtemp(), "901.html")
+    out_html = os.path.join(TMP.mkdtemp(prefix="magic_t_"), "901.html")
     dlg.info.configure(text="")
     dlg.export_html(out_html)
     assert pump(lambda: "網頁簡報" in dlg.info.cget("text") and "中…" not in dlg.info.cget("text")
@@ -12457,7 +12462,7 @@ def _gui_samples_ppt(app, root, pump, pg, p):
         dlg.slist.selection_set(dlg.samples.index(pg.find(lab)))
     dlg._load_tpl()
     dlg.lang.set("both")
-    out2 = os.path.join(tempfile.mkdtemp(), "cmp.pptx")
+    out2 = os.path.join(TMP.mkdtemp(prefix="magic_t_"), "cmp.pptx")
     dlg.info.configure(text="")
     dlg.export(out2)
     assert pump(lambda: "已匯出" in dlg.info.cget("text") or "失敗" in dlg.info.cget("text"), 60), dlg.info.cget("text")
@@ -12509,7 +12514,7 @@ def _gui_samples_visual(app, root, pump, pg, p):
     pg.toggle_play()
     assert pump(lambda: pg.vis_step >= 2, 6), "播放動畫沒有前進"
     pg.stop_play()
-    out = pg.save_visual(os.path.join(tempfile.mkdtemp(), "vis.png"))
+    out = pg.save_visual(os.path.join(TMP.mkdtemp(prefix="magic_t_"), "vis.png"))
     assert os.path.getsize(out) > 5000
     _gui_v0290_samples(app, root, pump, pg)
     # v0.9.1：剖面照切線畫（digitalize 輪廓）；在俯視圖上點兩下設定切線、↺ 恢復自動
@@ -12800,7 +12805,7 @@ def _gui_v0540(app, root, pump):
     _upd(root)
     if sp.lib is None or not sp.lib.samples:
         from .testdata import write_samples
-        ps = write_samples(tempfile.mkdtemp(prefix="magic_v054_"))
+        ps = write_samples(TMP.mkdtemp(prefix="magic_v054_"))
         sp.save_cfg(root=ps["root"], sheet="", user="tester")
         assert pump(lambda: not sp.scanning and sp.lib is not None, 20)
     ws = FakeWorksheet([], title=J.SHEET_NAME)
@@ -12919,7 +12924,7 @@ def _gui_v0540(app, root, pump):
         inside = os.path.join(root_, "v054_note_fig.png")
         with open(inside, "wb") as f_:
             f_.write(b"\x89PNG\r\n\x1a\n")
-        outside = os.path.join(tempfile.mkdtemp(prefix="magic_v054_out_"), "elsewhere.pdf")
+        outside = os.path.join(TMP.mkdtemp(prefix="magic_v054_out_"), "elsewhere.pdf")
         with open(outside, "wb") as f_:
             f_.write(b"%PDF-1.4")
         try:
@@ -13444,7 +13449,7 @@ def _gui_03(app, root, pump, ep):
         assert pump(lambda: wz.result is not None, 5), "修改視窗沒有算出結果"
         wz.vars["cross_check"].set(True)
         wz._method_changed()
-        d = tempfile.mkdtemp()
+        d = TMP.mkdtemp(prefix="magic_t_")
         afm = wz.import_afm("sio2_step")
         afm._no_ask = True
         afm.add_files([afm_profile(os.path.join(d, "afm.txt"), h=2.9, n_profiles=3, noise=0.05)])
@@ -13877,7 +13882,7 @@ def main(gui=True, log=print, require_gui=False):
     global _SHOT_DIR
     from .core.settings import TOOL_ROOT
     from .testdata import write_all
-    tmp = tempfile.mkdtemp(prefix="magic_selftest_")
+    tmp = TMP.mkdtemp(prefix="magic_selftest_")
     from .core.settings import data_dir, log_dir
     real_data = data_dir()                                          # 流暢度紀錄存在真正的設定資料夾
     cloud = bool(os.environ.get("GITHUB_ACTIONS"))
@@ -13939,6 +13944,7 @@ def main(gui=True, log=print, require_gui=False):
                 save_last(real_data, rep)
             log(f"\n✗ 上次沒過的還是沒過：{'、'.join(rep.failed)}。這次先停在這裡（不用等完整測試）。")
     if quick_fail is not None:
+        TMP.cleanup()
         return False
     if require_gui and rep.perf and perf_factor() == 1:
         _record_perf(rep.perf, real_data, log, getattr(rep, "perf_why", None))   # 沒通過也記下來（才知道差多少）
@@ -13954,6 +13960,15 @@ def main(gui=True, log=print, require_gui=False):
                 log("  " + ln)
     if require_gui and gui and not cloud:
         save_last(real_data, rep)                                   # 沒過的記下來：下次收更新先重跑
+
+    def temp_gone():                                               # 暫存資料用完就刪（yeep_core/tmpfiles）
+        late = len(TMP.tracked())
+        left = TMP.cleanup()
+        assert not left, f"測試的暫存資料刪不掉（檔案還開著？）：{left}"
+        old_n = TMP.sweep_old("magic_")                            # 以前的測試 / 當掉留下、超過兩天的也一起清
+        return ("這次測試建的暫存資料夾都刪掉了，沒有留在電腦上" + (f"（{late} 個由最後的清理刪掉）" if late else "")
+                + (f"；另外清掉 {old_n} 個以前留下的殘留" if old_n else ""))
+    rep.check("測試的暫存資料用完都刪掉", temp_gone)
     if rep.failed:
         _report_shots(log)
         log(f"\n✗ {len(rep.failed)} / {rep.n} 項沒有通過：{'、'.join(rep.failed)}")

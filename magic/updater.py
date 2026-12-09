@@ -26,6 +26,7 @@ import zipfile
 
 from .core.settings import TOOL_ROOT as _ROOT
 from .yeep_core import updater_base as UB   # v0.52：版本號、release.json、說明、網址、下載（通用）
+from .yeep_core import tmpfiles as TMP     # 暫存資料用完就刪
 
 TOOL_ROOT = str(_ROOT)
 
@@ -197,7 +198,7 @@ def apply_update(info=None, log=print, zip_source=None, root=TOOL_ROOT):
         if not local.get("repo"):
             raise RuntimeError("尚未設定 GitHub 儲存庫")
         zip_source = zip_url(local["repo"], local.get("branch", "main"))
-    tmp = tempfile.mkdtemp(prefix="magic_update_")
+    tmp = TMP.mkdtemp(prefix="magic_update_")
     try:
         log("下載新版本…")
         zpath = os.path.join(tmp, "update.zip")

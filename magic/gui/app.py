@@ -311,6 +311,7 @@ class App:
             root.after(4500, self.check_pending)
             root.after(self.UPDATE_INTERVAL_MS, self._periodic_update)
         root.after(900, self._maybe_recover)
+        root.after(6000, self._sweep_temp)               # 清掉以前當掉 / 測試中斷留下、超過兩天的暫存（magic_*）
         root.after(2000, self._heartbeat)                # v0.54：讓收更新知道還有 Magic Tool 開著（量流暢度前請你先關掉）
         if self.prompts:
             root.after(9000, self._maybe_old_pc)
@@ -997,6 +998,12 @@ class App:
             gc.freeze()
 
     # ================================================================== 背景工作
+    def _sweep_temp(self):
+        if self.dead:
+            return
+        from ..yeep_core import tmpfiles as TMP
+        self.submit(lambda: TMP.sweep_old("magic_"))
+
     def submit(self, fn):
         def wrapped():
             try:

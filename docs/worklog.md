@@ -7,6 +7,25 @@
 
 ---
 
+## v0.60.0（推到 pending，等使用者收更新）
+
+接在 main 的 94d0c75（v0.59.0，已發佈）後面；`claude/*` 分支是之前各版的工作分支，內容都已經在 main。
+
+- **暫存資料用完就刪**（2026-12-10 使用者要求，寫進 repo）：
+  - 新增 `magic/yeep_core/tmpfiles.py`（正本；LowTempAnalysis 有一模一樣的 `lta/core/tmpfiles.py`，記在 `docs/shared-code.md`，
+    `tests/test_shared_code.py` 比對指紋）：`mkdtemp(prefix)` 記下來、`remove()`、atexit `cleanup()`、
+    `sweep_old("magic_")` 清掉超過兩天沒動過的殘留（只動 `magic_` 開頭的）。
+  - 以前自我測試每跑一次留下約 30 個 `magic_*` 暫存資料夾（`magic_cal_`、`magic_layout_`、`magic_v0170_`… 只有少數有 rmtree），
+    還有幾個沒有 prefix 的 `tmpXXXX`。全部改成 `TMP.mkdtemp(...)`（沒 prefix 的改成 `magic_t_`）；Mac 卡住時的 `magic_hang_<pid>.txt` 看完就刪。
+  - `magic/selftest.py` `main()` 最後一項「測試的暫存資料用完都刪掉」：cleanup 刪不掉就失敗，並 `sweep_old("magic_")`；
+    「上次沒過的還是沒過」提早結束時也 cleanup。
+  - `magic/updater.py`、`magic/fab/report_ppt.py` 的暫存也改用 `TMP.mkdtemp`（本來就會刪，統一做法）。
+  - `magic/gui/app.py`：啟動 6 秒後背景 `sweep_old("magic_")`。
+  - `pyproject.toml`：`tmp_path_retention_policy = "failed"`（pytest 的 tmp_path 通過的就刪）。
+  - `tests/test_tmpfiles.py`：建立 / 刪除 / prefix 一定要給 / 清兩天前殘留只動自己的開頭 / `magic/` 裡不能自己 `tempfile.mkdtemp`、`mkstemp`。
+  - `CLAUDE.md`、`AGENTS.md` 加規則（含 Claude 在雲端或使用者電腦上測試留下的東西也要刪）；`docs/core-modules.md` 加一列。
+  - LowTempAnalysis 同時記在它的 v2.47.0 worklog。
+
 ## v0.54.0（已發佈到 main：58d7171）
 
 ### 共用程式碼紀錄（2026-12-07，另一個對話接著做，一起放在 v0.54.0）
