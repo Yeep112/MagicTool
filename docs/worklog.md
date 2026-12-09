@@ -25,6 +25,7 @@
   - `tests/test_tmpfiles.py`：建立 / 刪除 / prefix 一定要給 / 清兩天前殘留只動自己的開頭 / `magic/` 裡不能自己 `tempfile.mkdtemp`、`mkstemp`。
   - `CLAUDE.md`、`AGENTS.md` 加規則（含 Claude 在雲端或使用者電腦上測試留下的東西也要刪）；`docs/core-modules.md` 加一列。
   - LowTempAnalysis 同時記在它的 v2.47.0 worklog。
+- **收更新報告另存純文字**（另一個對話，接在上面這筆後面；使用者 12-10 01:22 要求）：`updater.make_report` + `receive()`：收完（沒過或有發佈）把 receive.log 的重點寫到 `logs/收更新報告.txt`（utf-8-sig，記事本不亂碼）：結果 / 原因、每個 ✗ 那行和下面最多 14 行（錯誤訊息、traceback）、「→」「⚠」「‼」行、「和上一次比」「切換時間（ms）」「每一欄重新顯示」「Flake 細分」「切到 …」「最近一次開軟體」區塊、沒過的截圖、完整紀錄路徑。完成提醒改成「把 logs 資料夾的『收更新報告.txt』整份貼給 Claude」。pytest `test_receive_report_v060`。（這個對話也做了一份暫存清理，看到上面已經做好就不重複，只留報告這部分。）
 
 ## v0.54.0（已發佈到 main：58d7171）
 
