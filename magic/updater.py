@@ -950,12 +950,25 @@ def receive(log=print, ask=input, root=None, test=True, ci=ci_status, do_publish
         ok = _receive(log=log, ask=ask, root=root, test=test, ci=ci, do_publish=do_publish,
                       pr_lookup=pending_pr if pr_lookup is None else pr_lookup, sleep=sleep, clock=clock,
                       notify=notify, wait=wait, progress=progress, state=state)
+        shots = []
         if not ok:
             shots = fail_shots(since=t0)
             if shots:
                 log("（沒過時的畫面也存起來了，紅框 = 被切掉的地方：" + "、".join(shots) + "）")
             if lp:
                 log(f"（完整的紀錄存在 {lp}）")
+        if lp and (state.get("applied") or not ok or state.get("tested")):
+            rp = os.path.join(os.path.dirname(lp), REPORT_NAME)  # v0.60：重點另外存一份純文字（整份貼給 Claude）
+            try:
+                fp[0].flush()
+                with open(lp, encoding="utf-8", errors="replace") as f_:
+                    all_lines = f_.read().splitlines()
+                with open(rp, "w", encoding="utf-8-sig") as f_:   # 有 BOM：記事本打開不會亂碼
+                    f_.write(make_report(all_lines, ok, disk_version(root), full_log=lp, shots=shots))
+                log(f"（重點另外存成純文字：{rp}　整份複製貼給 Claude 就好）")
+                state["report"] = rp
+            except (OSError, ValueError, AttributeError):
+                pass
     finally:
         if fp[0] is not None:
             try:
@@ -979,12 +992,72 @@ def receive(log=print, ask=input, root=None, test=True, ci=ci_status, do_publish
             why = summarize_failure(seen)
             title = "收更新沒有完成"
             text = ("這次沒有發佈（同事那邊沒有影響）。" + (f"\n{why[:160]}" if why else "看命令列視窗裡 ✗ 的訊息") +
-                    "\n把命令列視窗的訊息貼給 Claude。")
+                    (f"\n把 logs 資料夾的「{REPORT_NAME}」整份貼給 Claude。" if state.get("report")
+                     else "\n把命令列視窗的訊息貼給 Claude。"))
         try:
             (notify or _notify)(title, text, ok=ok, popup=True)
         except Exception:
             pass
     return ok
+
+
+REPORT_NAME = "收更新報告.txt"
+_REPORT_BLOCKS = ("和上一次比", "切換時間（ms）", "每一欄重新顯示", "Flake 細分", "切到 ", "最近一次開軟體")
+
+
+def make_report(lines, ok, version="", when=None, full_log=None, shots=()):
+    """v0.60：收更新的重點 → 純文字（給使用者整份貼給 Claude）。
+    放：結果、沒過的項目（✗ 那一行和下面的錯誤訊息）、「→」提示、⚠ 提醒、流暢度數字和上一版比較；完整紀錄在 receive.log。"""
+    when = when or time.strftime("%Y-%m-%d %H:%M:%S")
+    lines = [str(x).rstrip() for x in lines]
+    out = [f"Magic Tool 收更新報告　{when}",
+           f"結果：{'✓ 通過' if ok else '✗ 沒有完成'}" + (f"　版本 v{version}" if version else "")]
+    why = summarize_success(lines) if ok else summarize_failure(lines)
+    if why:
+        out.append(("重點：" if ok else "原因：") + why)
+    keep = []                                     # (起點, 終點) 要抄下來的行
+
+    def block(i, n_max, stop_blank=True):
+        j = i + 1
+        base = len(lines[i]) - len(lines[i].lstrip())
+        while j < len(lines) and j - i <= n_max:
+            t = lines[j]
+            if stop_blank and not t.strip():
+                break
+            if t.strip() and (len(t) - len(t.lstrip())) <= base and not t.lstrip().startswith(("→", "└", "Traceback",
+                                                                                                  "File", "raise")):
+                if not lines[i].lstrip().startswith("✗"):
+                    break
+                if t.lstrip().startswith(("✓", "✗", "⚠")):
+                    break
+            j += 1
+        keep.append((i, j))
+    for i, t in enumerate(lines):
+        st = t.strip()
+        if st.startswith("✗"):
+            block(i, 14)
+        elif st.startswith(("→", "⚠", "‼")):
+            keep.append((i, i + 1))
+        elif any(st.startswith(k) for k in _REPORT_BLOCKS):
+            block(i, 24)
+    if keep:
+        out.append("")
+        last = -1
+        for a_, b_ in sorted(keep):
+            a_ = max(a_, last)
+            if a_ >= b_:
+                continue
+            if last >= 0 and a_ > last:
+                out.append("  …")
+            out.extend(lines[a_:b_])
+            last = b_
+    if shots:
+        out.append("")
+        out.append("沒過時的畫面（紅框 = 被切掉的地方）：" + "、".join(shots))
+    if full_log:
+        out.append("")
+        out.append(f"完整紀錄：{full_log}")
+    return "\n".join(out) + "\n"
 
 
 def fail_shots(since=0.0):

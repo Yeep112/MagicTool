@@ -201,3 +201,47 @@ def test_perf_hint_summary_v059():
     assert S._perf_hint(stats, mv, 200, 100, 600, 100) == []
     out = ["…", "✗ 1 / 15 項沒有通過：介面流暢度", "  → " + h[0], "  → " + h[1]]
     assert U.summarize_failure(out) == "本機測試沒過：介面流暢度（" + h[0] + "）"
+
+
+def test_receive_report_v060():
+    """v0.60：收更新的重點另外存成純文字：沒過的項目 + 錯誤訊息、→ 提示、流暢度和上一版比；中間的細節不抄。"""
+    from magic import updater as U
+    lines = ["收更新 2026-12-08 21:40:00", "下載…", "  ✓ 程式載入", "  切到 Raman 最花時間的地方（三次合計）：",
+             "      10 ms（自己 0 ms, 3 次）magic/gui/widgets.py:834 select",
+             "  ✗ 介面流暢度：AssertionError: 切換機台最慢 180 ms（> 150 ms）",
+             "    Traceback (most recent call last):", '      File "D:\\\\MagicTool\\\\magic\\\\selftest.py", line 73, in check',
+             "        extra = fn()", "    AssertionError: 切換機台最慢 180 ms（> 150 ms）", "",
+             "  和上一次比（v0.58.0, 2026-12-08 19:34）：", "      切換機台最慢：127 → 180 ms　⚠明顯變慢",
+             "      背景計算時畫面停頓：244 → 305 ms", "",
+             "  ✓ 說明卡片", "很多不相關的行", "",
+             "✗ 1 / 15 項沒有通過：介面流暢度",
+             "  → 最慢的是切到 Flake（從 Samples 切過去）180 ms（門檻 150）",
+             "  → Flake 細分：左欄 15 ms / 89 個", "",
+             "自我測試沒有通過，所以沒有上傳（避免把壞掉的版本推給同事）。"]
+    r = U.make_report(lines, False, "0.59.0", when="T", full_log="C:\\\\x\\\\receive.log")
+    assert r.startswith("Magic Tool 收更新報告　T\n結果：✗ 沒有完成　版本 v0.59.0\n原因：本機測試沒過：介面流暢度（最慢的是切到 Flake")
+    for must in ("切換機台最慢 180 ms（> 150 ms）", "extra = fn()", "127 → 180 ms", "244 → 305 ms",
+                 "→ Flake 細分：左欄 15 ms", "完整紀錄：C:\\\\x\\\\receive.log"):
+        assert must in r, must
+    assert "很多不相關的行" not in r and "說明卡片" not in r and "widgets.py:834" in r   # 切到哪一頁最花時間：要抄
+    ok = U.make_report(["✓ 全部 15 項通過", "已發佈 v0.60.0"], True, "0.60.0", when="T")
+    assert "結果：✓ 通過" in ok
+
+
+def test_sweep_old_tmp_v060(tmp_path):
+    """v0.60：系統暫存裡以前測試留下的 magic_… （超過 6 小時）會被清掉；收更新正在用的、新的、別人的不碰。"""
+    import os
+    import time as _t
+    from magic import selftest as S
+    old = _t.time() - 7 * 3600
+    for nm in ("magic_selftest_abc", "magic_v0350_x", "magic_flake_q", "magic_update_z", "other_dir", "magic_cal_new"):
+        d = tmp_path / nm
+        d.mkdir()
+        (d / "f.txt").write_text("x" * 100, encoding="utf-8")
+        if nm != "magic_cal_new":
+            os.utime(d, (old, old))
+    (tmp_path / "magic_hang_12.txt").write_text("y", encoding="utf-8")
+    os.utime(tmp_path / "magic_hang_12.txt", (old, old))
+    n, size = S.sweep_old_tmp(str(tmp_path))
+    left = sorted(p.name for p in tmp_path.iterdir())
+    assert n == 4 and size >= 300 and left == ["magic_cal_new", "magic_update_z", "other_dir"], (n, left)

@@ -15,6 +15,7 @@ import compileall
 import os
 import shutil
 import sys
+import re
 import tempfile
 import time
 import traceback
@@ -8913,6 +8914,8 @@ def _gui_v0570(app, root, pump, pg):
         pg.undo()
         from .gui.guide import TIPS as TIPS_
         assert "◎ 在範本上點中心…" in TIPS_["Flake"]
+    # ---- v0.60：測試的暫存都在這次測試自己的資料夾（結束整個刪）
+    assert "magic_selftest_" in tempfile.gettempdir(), tempfile.gettempdir()
     # ---- v0.59：填色、範本的半透明圖只留有東西的範圍（Tk 顯示時要混色的 pixel 少，切回 Flake 比較快）
     from .gui.flake_page import crop_box
     from PIL import Image as _Im
@@ -13871,13 +13874,61 @@ def _quick_rerun(rec, log, tmp, qdir):
     return True, failed
 
 
+# v0.60：測試的暫存資料用完要刪掉。以前很多檢查各自 mkdtemp() 沒有刪，系統暫存資料夾會越積越多。
+# 現在整個自我測試期間 tempfile 的暫存位置換成這次測試自己的資料夾，最後整個刪掉；開始時也清掉以前留下的。
+OLD_TMP_RE = re.compile(r"^magic_(selftest|v\d+[a-z]?|cal|layout|tour|hidpi|shot|fab|raw|startup|live|recent|align|"
+                        r"flake|afm|team|ppt|hang|selftest_hb)(_|$)")
+OLD_TMP_AGE = 6 * 3600                                     # 6 小時以上才算「以前留下的」（不碰正在跑的）
+
+
+def sweep_old_tmp(base=None, now=None, age=OLD_TMP_AGE):
+    """系統暫存資料夾裡以前測試留下的 magic_… 資料夾 / 檔案（超過 6 小時）→ 刪掉。回傳 (個數, bytes)。
+    只刪名字是測試用前綴的（magic_update_ 是收更新正在用的，不在清單裡）。"""
+    base = base or tempfile.gettempdir()
+    now = time.time() if now is None else now
+    n = size = 0
+    try:
+        names = os.listdir(base)
+    except OSError:
+        return 0, 0
+    for nm in names:
+        if not OLD_TMP_RE.match(nm):
+            continue
+        p = os.path.join(base, nm)
+        try:
+            if now - os.path.getmtime(p) < age:
+                continue
+            if os.path.isdir(p) and not os.path.islink(p):
+                for r_, _ds, fs in os.walk(p):
+                    for f_ in fs:
+                        try:
+                            size += os.path.getsize(os.path.join(r_, f_))
+                        except OSError:
+                            pass
+                shutil.rmtree(p, ignore_errors=True)
+            else:
+                size += os.path.getsize(p)
+                os.remove(p)
+            n += 0 if os.path.exists(p) else 1
+        except OSError:
+            continue
+    return n, size
+
+
 def main(gui=True, log=print, require_gui=False):
     """require_gui：發佈前用。一定要實際開視窗、量流暢度（切換、背景計算、動畫）才算通過。
     發佈前檢查（不是雲端）：上次沒過的項目先重跑，還是沒過就先停（不用等完整測試）；沒過時把當時的畫面截圖存在 logs。"""
     global _SHOT_DIR
     from .core.settings import TOOL_ROOT
     from .testdata import write_all
+    try:
+        n_old, b_old = sweep_old_tmp()                             # v0.60：以前測試留下的暫存資料
+    except Exception:
+        n_old, b_old = 0, 0
     tmp = tempfile.mkdtemp(prefix="magic_selftest_")
+    old_tempdir = tempfile.tempdir
+    os.makedirs(os.path.join(tmp, "t"), exist_ok=True)
+    tempfile.tempdir = os.path.join(tmp, "t")                       # 這次測試的暫存都放這裡，最後整個刪掉
     from .core.settings import data_dir, log_dir
     real_data = data_dir()                                          # 流暢度紀錄存在真正的設定資料夾
     cloud = bool(os.environ.get("GITHUB_ACTIONS"))
@@ -13906,6 +13957,8 @@ def main(gui=True, log=print, require_gui=False):
             _start_supervisor(log)                                  # 卡在一個 Tk 呼叫裡面：2 分半就印出卡在哪裡
     rep.perf = None
     log(f"Magic Tool 自我測試（{TOOL_ROOT}）" + ("　［發佈前檢查：含實際開視窗與流暢度］" if require_gui else ""))
+    if n_old:
+        log(f"清掉以前測試留下的暫存資料：{n_old} 個（{b_old / 1e6:.1f} MB）")
     quick_fail = None
     try:
         from . import __version__
@@ -13931,7 +13984,13 @@ def main(gui=True, log=print, require_gui=False):
             os.environ.pop("MAGIC_DATA", None)
         else:
             os.environ["MAGIC_DATA"] = old_env
+        tempfile.tempdir = old_tempdir
         shutil.rmtree(tmp, ignore_errors=True)
+        if os.path.exists(tmp):                                    # 還有檔案被占住（Windows）：等一下再刪一次
+            time.sleep(0.5)
+            shutil.rmtree(tmp, ignore_errors=True)
+        if os.path.exists(tmp):
+            log(f"（暫存資料夾有檔案還被占住，沒刪乾淨：{tmp}；下次測試會再清）")
         if quick_fail is not None:
             _report_shots(log)
             rep.failed, rep.fail_info = [i["check"] for i in quick_fail], quick_fail

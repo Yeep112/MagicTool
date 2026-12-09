@@ -263,3 +263,14 @@
   - 收更新摘要：`selftest._perf_hint`：流暢度沒過時在「✗ … 項沒有通過」下面接「→ 最慢的是切到 X（從 Y 切過去）N ms；
     那一頁最花時間的一欄：…」、Flake 細分（左欄 / 中間 / 右欄）、背景計算 / 蝕刻動畫超過多少。`stats["switch_moves"]` 記每次從哪切到哪。
     `updater.summarize_failure` 把「→ 最慢的是…」接在完成提醒後面。pytest `test_perf_hint_summary_v059`。
+
+## v0.60.0（分支 claude/v0600，接在 main 94d0c75 = v0.59.0 後面）
+使用者 12-10 01:22：收更新的報告另外存純文字方便貼；以前測試的暫存資料用完要刪（01:23：可以寫進 repo）。
+- `updater.make_report` + `receive()`：收完（沒過或有發佈）把 receive.log 的重點寫到 `logs/收更新報告.txt`（utf-8-sig，記事本不亂碼）：
+  結果 / 原因（`summarize_failure` / `summarize_success`）、每個 ✗ 那行和下面最多 14 行（錯誤訊息、traceback）、「→」「⚠」「‼」行、
+  「和上一次比」「切換時間（ms）」「每一欄重新顯示」「Flake 細分」「切到 …」「最近一次開軟體」區塊、沒過的截圖、完整紀錄路徑。
+  完成提醒改成「把 logs 資料夾的『收更新報告.txt』整份貼給 Claude」。pytest `test_receive_report_v060`。
+- 暫存資料：selftest 有 39 個 `mkdtemp`，只有 6 個有刪。`selftest.main` 改成整段測試期間 `tempfile.tempdir` = 這次測試的
+  `magic_selftest_xxx/t`，finally 整個 `rmtree`（Windows 被占住等 0.5 秒再刪一次，還是刪不掉就印出來）。
+  開始時 `sweep_old_tmp`：系統暫存裡測試前綴的 `magic_…`（不含收更新用的 `magic_update_`）、超過 6 小時的刪掉，印出個數和 MB。
+  規則寫進 CLAUDE.md / AGENTS.md（共用規則）。pytest `test_sweep_old_tmp_v060`；selftest 檢查 `gettempdir()` 在測試資料夾裡。

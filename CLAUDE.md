@@ -13,6 +13,7 @@
 - 版本號以 repo 目前的狀態為準（main 上最新的；已經發佈就往下一個號碼做），不照舊文件寫的目標版本。
 - 發佈走 pending 流程（下面「發佈流程」）：Claude 只推 pending，雲端測試沒通過不算完成。不要直接推 main、不要在 GitHub 按 Merge。
 - 真實量測資料不進 repo；自我測試只用合成資料。
+- **測試的暫存資料用完要刪**：自我測試期間 `tempfile` 的暫存位置換成這次測試自己的資料夾（`magic/selftest.py` 的 `main`），結束時整個刪掉；開始時 `sweep_old_tmp` 清掉以前留下的 `magic_…`（超過 6 小時）。新的測試寫檔一律寫到暫存（pytest 用 `tmp_path`），不要寫到使用者的資料夾或程式資料夾；自己另外開的暫存（`mkdtemp`、背景程式）用完自己刪。
 - 設定檔、token、密碼存在 %LOCALAPPDATA%（Mac：~/Library/Application Support），不放程式資料夾，也不寫進程式碼；
   表格網址、冷凍機 IP 等也不寫死。
 - 使用者名字：所有軟體共用 `%LOCALAPPDATA%\Yeep\identity.json`（`{"name": "顯示名稱"}`）。
