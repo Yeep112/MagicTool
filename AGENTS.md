@@ -63,4 +63,5 @@
 
 Claude 推到 `pending` 分支 → 雲端測試（`.github/workflows/test.yml`）→ 開 pending → main 的 PR（AI 審查在這裡）→
 使用者在自己電腦雙擊 `收更新.bat`（再跑一次實際開視窗的測試、量流暢度）→ 發佈到 main。
-不要在 GitHub 上直接按 Merge：那樣會跳過使用者電腦上的最後一關。詳見 `發佈與更新.md`。
+不要在 GitHub 上直接按 Merge：那樣會跳過使用者電腦上的最後一關。
+**同一個 commit 雲端只跑一次**（使用者 2026-12-11）：本機 pytest 過了就直接推 pending，不要先推 `claude/*` 分支跑一次再推 pending 又跑一次；做到一半又加新功能就在 pending 後面再推一個 commit（workflow 會自動取消同一個分支舊的那次，新的那次全部重測），不要自己用 API 取消。測試本身不跳過：雲端和收更新都跑完整的（GUI 自我測試會抓到別頁變慢、別的縮放被切掉這種連帶影響）。詳見 `發佈與更新.md`。

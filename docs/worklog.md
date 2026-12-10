@@ -323,3 +323,14 @@
 
 ## v0.61.0（分支 claude/v0610，接在 main 4fe9c27 = v0.60.0 後面）
 - v0.60.0 發佈時沒有包含上面最後一筆「AI 連線的自我測試挑有電阻欄的檔」（1892f44），所以這筆改成 v0.61.0 送出。只改自我測試。
+
+## v0.62.0（接在 main e72d010 = v0.61.0 後面）
+使用者 12-11 01:33：自我測試結束列最慢的 5 項；收更新顯示預計還要幾分鐘。（01:29 也說：已經跑過的不用每次重跑 →
+同一個 commit 雲端只跑一次，寫進 CLAUDE.md / AGENTS.md 的發佈流程。）
+- `magic/selftest.py`：`_ETA`（計時堆疊）、`_timed_gui`（所有 `_gui_xxx(app, …)` 在檔案最後由 `_wrap_gui_tests` 包上計時，
+  巢狀的外層扣掉裡面的時間）、`Report.check` 也計時（`rep.timed`；先重跑上次沒過的那個 Report 不算）。
+  `slowest(rec, 5)` → 主程式最後印「最花時間的 5 項（不含裡面其他測試的時間）」；測試全過、不是雲端時 `save_times` 存
+  `selftest_times.json`（真正的設定資料夾），下次 `load_times` → 開始時寫上次幾分鐘、跑的時候最多每 45 秒印一行
+  「…測試進行中（剛做完：…）預計還要約 N 分鐘」（`eta_minutes`：上次總時間扣掉這次做完的那些項目上次花的時間 × 這次的速度，0.5 ～ 2 倍）。
+- `updater._REPORT_BLOCKS` 加「最花時間的 5 項」（收更新報告會抄）。
+- pytest `tests/test_selftest_times.py`。

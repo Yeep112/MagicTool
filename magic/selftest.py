@@ -57,6 +57,121 @@ def _has_tk(python):
         return False
 
 
+# ---------------------------------------------------------------------------------------------- 花多久、還要多久（v0.62）
+TIMES_FILE = "selftest_times.json"          # 上次通過的完整測試每一項花多久（在你電腦上：算「預計還要幾分鐘」）
+ETA_EVERY_S = 45                            # 最多每 45 秒印一次「預計還要約 N 分鐘」
+_ETA = {"on": False, "log": None, "t0": 0.0, "hist": {}, "total": 0.0, "done": 0.0, "last": 0.0,
+        "stack": [], "rec": [], "docs": {}}
+
+
+def eta_reset(log=None, hist=None):
+    hist = dict(hist or {})
+    _ETA.update(on=True, log=log, t0=time.perf_counter(), hist=hist, total=float(sum(hist.values())), done=0.0,
+                last=time.perf_counter(), stack=[], rec=[])
+
+
+def eta_minutes(total_hist, done_hist, elapsed):
+    """還要幾分鐘：上次各項的時間扣掉這次已經做完的那些項目上次花的時間，再乘這次比上次快或慢多少（0.5 ～ 2 倍）。
+    沒有上次的紀錄 → None。"""
+    if total_hist <= 0:
+        return None
+    left = max(0.0, total_hist - done_hist)
+    speed = (elapsed / done_hist) if done_hist > 30 else 1.0
+    speed = max(0.5, min(2.0, speed))
+    return left * speed / 60.0
+
+
+def eta_text(minutes):
+    if minutes is None:
+        return ""
+    if minutes < 1:
+        return "不到 1 分鐘"
+    return f"約 {minutes:.0f} 分鐘"
+
+
+def _eta_begin():
+    _ETA["stack"].append(0.0)
+    return time.perf_counter()
+
+
+def _eta_end(key, t0, label=None):
+    """一項做完：記下花了多久（不含裡面其他測試的時間），需要時印「預計還要約 N 分鐘」。"""
+    if not _ETA["on"] or not _ETA["stack"]:
+        return
+    dt = time.perf_counter() - t0
+    child = _ETA["stack"].pop()
+    if _ETA["stack"]:
+        _ETA["stack"][-1] += dt
+    own = max(0.0, dt - child)
+    _ETA["rec"].append((key, dt, own, label or key))
+    _ETA["done"] += _ETA["hist"].get(key, 0.0)
+    now = time.perf_counter()
+    if _ETA["log"] and _ETA["total"] > 0 and now - _ETA["last"] >= ETA_EVERY_S:
+        _ETA["last"] = now
+        m = eta_minutes(_ETA["total"], _ETA["done"], now - _ETA["t0"])
+        if m is not None:
+            _ETA["log"](f"    …測試進行中（剛做完：{(label or key)[:30]}）預計還要{eta_text(m)}")
+
+
+def _gui_label(fn):
+    d = (fn.__doc__ or "").strip().splitlines()
+    first = d[0].strip() if d else ""
+    for cut in ("：", "。", "（"):
+        if 6 < first.find(cut) < 40:
+            first = first[:first.find(cut)]
+            break
+    return (first[:40] or fn.__name__) + f"（{fn.__name__}）"
+
+
+def _timed_gui(fn):
+    """GUI 測試函式包一層：記下每一段花多久（給「最花時間的 5 項」和「預計還要幾分鐘」）。"""
+    import functools
+
+    @functools.wraps(fn)
+    def w(*a, **k):
+        t0 = _eta_begin() if _ETA["on"] else None
+        try:
+            return fn(*a, **k)
+        finally:
+            if t0 is not None:
+                _eta_end("gui:" + fn.__name__, t0, _gui_label(fn))
+    return w
+
+
+def slowest(rec, n=5):
+    """→ [(花多久 秒, 說明)]：最花時間的 n 項（用「自己花的時間」，不含裡面其他測試；同名的加起來）。"""
+    agg = {}
+    for key, _dt, own, label in rec:
+        a = agg.setdefault(key, [0.0, label])
+        a[0] += own
+    return sorted(((v[0], v[1]) for v in agg.values()), key=lambda t: -t[0])[:n]
+
+
+def load_times(folder):
+    import json
+    try:
+        with open(os.path.join(folder, TIMES_FILE), encoding="utf-8") as f:
+            d = json.load(f)
+        items = d.get("items") or {}
+        return {str(k): float(v) for k, v in items.items() if isinstance(v, (int, float))}
+    except (OSError, ValueError, AttributeError):
+        return {}
+
+
+def save_times(folder, rec):
+    import json
+    items = {}
+    for key, _dt, own, _label in rec:
+        items[key] = round(items.get(key, 0.0) + own, 2)
+    try:
+        from . import __version__
+        with open(os.path.join(folder, TIMES_FILE), "w", encoding="utf-8") as f:
+            json.dump({"time": time.strftime("%Y-%m-%d %H:%M:%S"), "version": __version__,
+                       "total": round(sum(items.values()), 1), "items": items}, f, ensure_ascii=False, indent=0)
+    except OSError:
+        pass
+
+
 class Report:
     def __init__(self, log):
         self.log = log
@@ -69,12 +184,17 @@ class Report:
     def check(self, name, fn):
         self.n += 1
         t0 = time.perf_counter()
+        te = _eta_begin() if _ETA["on"] and getattr(self, "timed", False) else None
         _beat()
         try:
             extra = fn()
             self.log(f"  ✓ {name}" + (f"　{extra}" if extra else "") + f"（{time.perf_counter() - t0:.2f} 秒）")
+            if te is not None:
+                _eta_end("check:" + name, te, name)
             return True
         except Exception as e:
+            if te is not None:
+                _eta_end("check:" + name, te, name)
             self.failed.append(name)
             self.fail_info.append({"check": name, "gui": _gui_in_traceback(e.__traceback__)})
             self.log(f"  ✗ {name}：{type(e).__name__}: {e}")
@@ -13991,6 +14111,11 @@ def main(gui=True, log=print, require_gui=False):
                 quick_fail = still
                 return False
         paths = {}
+        hist = load_times(real_data) if gui and not cloud else {}
+        eta_reset(log, hist)                                        # v0.62：每一項花多久、預計還要幾分鐘
+        rep.timed = True
+        if hist:
+            log(f"（上次完整測試大約 {sum(hist.values()) / 60:.0f} 分鐘；跑的時候會寫預計還要多久）")
         rep.check("程式載入", check_imports)
         rep.check("產生合成資料", lambda: paths.update(write_all(os.path.join(tmp, "data"))) or f"{len(paths)} 個檔案")
         for name, fn in _nongui_checks(paths, tmp):
@@ -14038,6 +14163,16 @@ def main(gui=True, log=print, require_gui=False):
         return ("這次測試建的暫存資料夾都刪掉了，沒有留在電腦上" + (f"（{late} 個由最後的清理刪掉）" if late else "")
                 + (f"；另外清掉 {old_n} 個以前留下的殘留" if old_n else ""))
     rep.check("測試的暫存資料用完都刪掉", temp_gone)
+    top = slowest(_ETA["rec"], 5) if _ETA["on"] else []
+    if top:                                                        # v0.62：看哪幾項最值得加快
+        log("\n最花時間的 5 項（不含裡面其他測試的時間）：")
+        for i, (sec, label) in enumerate(top, 1):
+            log(f"  {i}. {sec:6.1f} 秒　{label}")
+        tot = sum(o for _k, _d, o, _l in _ETA["rec"])
+        log(f"  （全部 {tot / 60:.1f} 分鐘）")
+    if _ETA["on"] and gui and not cloud and not rep.failed and _ETA["rec"]:
+        save_times(real_data, _ETA["rec"])                        # 下次收更新算「預計還要幾分鐘」
+    _ETA["on"] = False
     if rep.failed:
         _report_shots(log)
         log(f"\n✗ {len(rep.failed)} / {rep.n} 項沒有通過：{'、'.join(rep.failed)}")
@@ -14091,6 +14226,24 @@ def _report_shots(log):
             for k in range(0, len(b), 2000):
                 print(b[k:k + 2000])
             print("==END==", flush=True)
+
+
+def _wrap_gui_tests():
+    """所有 _gui_xxx(app, …) 測試包上計時（巢狀的也算：外層扣掉裡面的時間）。"""
+    import inspect
+    g = globals()
+    for k, v in list(g.items()):
+        if not (k.startswith("_gui_") and inspect.isfunction(v)) or getattr(v, "__wrapped__", None):
+            continue
+        try:
+            ps = list(inspect.signature(v).parameters)
+        except (TypeError, ValueError):
+            continue
+        if ps and ps[0] == "app":
+            g[k] = _timed_gui(v)
+
+
+_wrap_gui_tests()
 
 
 if __name__ == "__main__":
