@@ -13931,6 +13931,45 @@ def _nongui_checks(paths, tmp):
     return out
 
 
+def run_only(keywords, log=print):
+    """開發途中只跑名字含這些字的項目（不開視窗的檢查 + 單獨跑得起來的 _gui_ 測試）；程式載入、合成資料一定會跑。
+    發佈前一定要整套跑（python -m magic selftest --release / 收更新）。回傳 True/False。"""
+    from .testdata import write_all
+    keys = [k.strip().lower() for k in (keywords or []) if k.strip()]
+    tmp = TMP.mkdtemp(prefix="magic_only_")
+    old = os.environ.get("MAGIC_DATA")
+    os.environ["MAGIC_DATA"] = os.path.join(tmp, "appdata")
+    os.environ.setdefault("MPLBACKEND", "Agg")
+    t0 = time.perf_counter()
+    rep = Report(log)
+    try:
+        log(f"只跑名字含「{'、'.join(keys)}」的項目（開發途中用；發佈前一定整套跑）")
+        rep.check("程式載入", check_imports)
+        paths = {}
+        rep.check("產生合成資料", lambda: paths.update(write_all(os.path.join(tmp, "data"))) or f"{len(paths)} 個檔案")
+        hit = lambda s: bool(keys) and any(k in s.lower() for k in keys)   # noqa: E731
+        ng = [(n, f) for n, f in _nongui_checks(paths, tmp) if hit(n)]
+        for n, f in ng:
+            rep.check(n, f)
+        gf = sorted(n for n in _rerunnable() if hit(n) or hit(_gui_title(n)))
+        if gf and _quick_gui(gf, rep) is None:
+            log("  （這台電腦開不了視窗，介面的部分沒跑）")
+        if not ng and not gf:
+            log("  （沒有名字含這些字的項目：可以用 _gui_ 函式名，例如 v0600、settings）")
+    finally:
+        if old is None:
+            os.environ.pop("MAGIC_DATA", None)
+        else:
+            os.environ["MAGIC_DATA"] = old
+        TMP.remove(tmp)
+    log(f"（只跑了 {rep.n} 項、{time.perf_counter() - t0:.0f} 秒；發佈前一定要整套跑）")
+    if rep.failed:
+        log(f"\n✗ {len(rep.failed)} / {rep.n} 項沒有通過：{'、'.join(rep.failed)}")
+        return False
+    log(f"\n✓ 這 {rep.n} 項都通過")
+    return True
+
+
 def _gui_title(name):
     f = globals().get(name)
     doc = (getattr(f, "__doc__", "") or name).strip().splitlines()[0]

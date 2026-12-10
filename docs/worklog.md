@@ -334,3 +334,9 @@
   「…測試進行中（剛做完：…）預計還要約 N 分鐘」（`eta_minutes`：上次總時間扣掉這次做完的那些項目上次花的時間 × 這次的速度，0.5 ～ 2 倍）。
 - `updater._REPORT_BLOCKS` 加「最花時間的 5 項」（收更新報告會抄）。
 - pytest `tests/test_selftest_times.py`。
+- 另一個對話（LowTempAnalysis 那邊）同一時間收到同樣的要求，也寫了一份計時；發現這裡已經做好（efd48ae）就丟掉自己那份，
+  只補上這邊沒有的：
+  - `selftest.run_only(keywords)` / `python -m magic selftest --only 蝕刻,v0600`：開發途中只跑名字含關鍵字的 `_nongui_checks`
+    和 `_rerunnable()` 裡函式名或說明含關鍵字的 `_gui_` 測試（`_quick_gui` 開一次軟體只跑那幾個）；程式載入、合成資料一定跑。
+  - CLAUDE.md / AGENTS.md「開發途中的測試」：先跑相關的、一批做完再推、最後一版一定整套跑（和「同一個 commit 雲端只跑一次」一起看）。
+  - pytest `tests/test_selftest_only.py`。

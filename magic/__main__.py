@@ -5,6 +5,7 @@
   python -m magic install / uninstall  建立 / 移除 開始功能表與桌面捷徑
   python -m magic selftest [--no-gui]  自我測試（合成資料，不會碰到真實資料）
   python -m magic selftest --release   發佈前檢查：一定要實際開視窗、量切換 / 計算 / 動畫的流暢度
+  python -m magic selftest --only 字,字  開發途中只跑名字含這些字的項目（發佈前一定整套跑）
   python -m magic publish              開發者：一鍵發佈到 GitHub
   python -m magic receive              開發者：收 Claude 推到 pending 的更新 → 測試 → 發佈
   python -m magic try-pending          開發者：把 pending 那一版放到另一個資料夾打開來試（不改資料夾、不發佈）
@@ -47,6 +48,10 @@ def main(argv=None):
         from .ai.mcp import main as mcp
         return mcp()
     if cmd == "selftest":
+        if "--only" in rest:                          # 開發途中只跑相關的項目（發佈前一定整套跑）
+            from .selftest import run_only
+            i = rest.index("--only")
+            return 0 if run_only((rest[i + 1] if i + 1 < len(rest) else "").split(",")) else 1
         from .selftest import main as st
         return 0 if st(gui="--no-gui" not in rest, require_gui="--release" in rest) else 1
     if cmd == "publish":
