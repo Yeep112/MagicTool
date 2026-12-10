@@ -296,7 +296,7 @@
   - 收更新摘要：`selftest._perf_hint`：流暢度沒過時在「✗ … 項沒有通過」下面接「→ 最慢的是切到 X（從 Y 切過去）N ms；
     那一頁最花時間的一欄：…」、Flake 細分（左欄 / 中間 / 右欄）、背景計算 / 蝕刻動畫超過多少。`stats["switch_moves"]` 記每次從哪切到哪。
     `updater.summarize_failure` 把「→ 最慢的是…」接在完成提醒後面。pytest `test_perf_hint_summary_v059`。
-- 第四批（v0.60.0 續，分支 claude/v0600-e，接在 pending 206f96c 後面）：使用者 12-10 10:05 要的三件事。
+- 第四批（v0.60.0 續，分支 claude/v0600-e，rebase 到 pending 267472a 後面）：使用者 12-10 10:05 要的三件事。另一個對話同時做了「⌫ 清理暫存」（一按就清系統暫存），兩個都留：「⌫ 清理暫存」= 快速；「⌧ 看大小再清…」= 下面這個列表（暫存的部分用同一套 `tmpfiles.find_old` 規則：magic_ 開頭、1 小時沒動過、空的 tmpXXXXXXXX）。
   - **⌧ 清理暫存**：`magic/core/cleanup.py`（純 Python，不碰 Tk）：`scan(data_dir, log_dir, tmp_base, in_use)` 三種
     （系統暫存的 `magic_…`：10 分鐘內有動過的、這次執行 `tmpfiles.tracked()` 的不碰；logs 的 .log / .png / .txt / .zip / .jsonl；
     `demo`、`demo_samples`：各機台正在看的資料夾不碰）→ `delete(items)`（.log 只清空內容、留檔，因為軟體可能開著它）。
