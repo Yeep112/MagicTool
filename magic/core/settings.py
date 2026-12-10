@@ -30,6 +30,7 @@ DEFAULTS = {
     "output_root": "",
     "fig_format": "png",
     "dpi": 200,
+    "update_backups": 3,             # v0.60：收更新前留幾份舊版本（D:\MagicTool\_backup；1 ～ 10）
     "etching": {
         "csv_path": "",              # 空白 = %LOCALAPPDATA%\MagicTool\etching\etch_rate_log.csv
         "xlsx_mirror": False,        # True = 每次寫入也更新同名 .xlsx

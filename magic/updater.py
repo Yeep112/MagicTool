@@ -254,7 +254,20 @@ def apply_update(info=None, log=print, zip_source=None, root=TOOL_ROOT):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
-def _prune_backups(folder, keep=KEEP_BACKUPS):
+def backups_to_keep(settings=None):
+    """v0.60：收更新前留幾份舊版本（⚙ 設定 → 更新；settings.toml 的 update_backups，1 ～ 10，預設 3）。"""
+    try:
+        if settings is None:
+            from .core.settings import load_settings
+            settings = load_settings()
+        v = int(float(settings.get("update_backups", KEEP_BACKUPS)))
+    except Exception:
+        v = KEEP_BACKUPS
+    return max(1, min(10, v))
+
+
+def _prune_backups(folder, keep=None):
+    keep = backups_to_keep() if keep is None else max(1, int(keep))
     try:
         items = sorted((os.path.join(folder, d) for d in os.listdir(folder)), key=os.path.getmtime)
     except OSError:

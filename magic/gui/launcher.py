@@ -71,6 +71,11 @@ def setup_environment():
     """1) pythonw 沒有 stdout/stderr → 導到 log 檔；
     2) 沒有先「啟用」conda 環境時，補上 DLL 搜尋路徑（numpy、scipy、Tk 需要）；
     3) Windows：高 DPI 不模糊、工作列使用本軟體的圖示。"""
+    try:                                                   # v0.60：紀錄檔只留最近（30 天、每個最多 5 MB）
+        from ..core.cleanup import trim_logs
+        trim_logs(log_dir())
+    except Exception:
+        pass
     if sys.stdout is None or sys.stderr is None or os.path.basename(sys.executable).lower() == "pythonw.exe":
         try:
             f = open(os.path.join(log_dir(), "app.log"), "a", encoding="utf-8", buffering=1)
