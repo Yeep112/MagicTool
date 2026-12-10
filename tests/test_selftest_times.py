@@ -34,3 +34,23 @@ def test_gui_tests_are_timed():
     assert keys == ["gui:_gui_inner", "gui:_gui_x"] and S._ETA["done"] == 3.0
     assert S._ETA["rec"][1][2] <= S._ETA["rec"][1][1]                  # 外層「自己花的」扣掉裡面的
     S._ETA["on"] = False
+
+
+def test_already_tested_and_receive_eta(tmp_path):
+    """v0.62：同一個 commit 在這台電腦完整測過 → 收更新不用重跑；整個收更新還要幾分鐘。"""
+    import json
+    import time
+    from magic import updater as U
+    p = str(tmp_path / "selftest_passed.json")
+    assert U.already_tested("abc", path=p) is None
+    U.mark_tested("abc", "0.62.0", path=p)
+    rec = U.already_tested("abc", path=p)
+    assert rec and rec["version"] == "0.62.0"
+    assert U.already_tested("def", path=p) is None and U.already_tested("", path=p) is None
+    assert U.already_tested("abc", path=p, now=time.time() + 15 * 86400) is None     # 太久以前的不算
+    (tmp_path / "selftest_times.json").write_text(json.dumps({"total": 480, "items": {}}), encoding="utf-8")
+    assert abs(U.local_test_minutes(str(tmp_path)) - 8.5) < 1e-9
+    assert U.local_test_minutes(str(tmp_path / "no")) is None
+    assert U.cloud_minutes_in("還剩 Windows、Mac（約 3 分鐘）") == 3.0
+    assert U.cloud_minutes_in("還剩 Mac（不到 1 分鐘）") == 1.0 and U.cloud_minutes_in("快好了") == 0.25
+    assert U.cloud_minutes_in("全部通過") is None

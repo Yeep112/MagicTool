@@ -397,6 +397,51 @@ def run_selftest(root, log=print, python=None):
     return proc.wait() == 0
 
 
+TESTED_FILE = "selftest_passed.json"       # v0.62：這台電腦完整測過、通過的 commit（同一版再收一次不用重跑）
+TESTED_KEEP_DAYS = 14
+
+
+def _tested_path():
+    from .core.settings import data_dir
+    return os.path.join(str(data_dir()), TESTED_FILE)
+
+
+def already_tested(sha, path=None, now=None):
+    """這個 commit 在這台電腦已經完整測過、通過（14 天內）→ 紀錄 dict；沒有 → None。"""
+    if not sha:
+        return None
+    try:
+        with open(path or _tested_path(), encoding="utf-8") as f:
+            rec = json.load(f)
+    except (OSError, ValueError):
+        return None
+    if not isinstance(rec, dict) or rec.get("sha") != sha:
+        return None
+    if (now or time.time()) - float(rec.get("ts", 0)) > TESTED_KEEP_DAYS * 86400:
+        return None
+    return rec
+
+
+def mark_tested(sha, version="", path=None):
+    try:
+        with open(path or _tested_path(), "w", encoding="utf-8") as f:
+            json.dump({"sha": sha, "version": version, "ts": time.time(),
+                       "time": time.strftime("%Y-%m-%d %H:%M")}, f, ensure_ascii=False)
+    except OSError:
+        pass
+
+
+def local_test_minutes(data=None):
+    """v0.62：在你電腦上的測試大約要幾分鐘（上次通過的完整自我測試花的時間 + 發佈約半分鐘）；沒有紀錄 → None。"""
+    try:
+        from .core.settings import data_dir
+        with open(os.path.join(str(data or data_dir()), "selftest_times.json"), encoding="utf-8") as f:
+            tot = float(json.load(f).get("total") or 0)
+    except (OSError, ValueError, TypeError, AttributeError):
+        return None
+    return tot / 60.0 + 0.5 if tot > 0 else None
+
+
 def publish(log=print, ask=input, root=None, test=True, ci=None, cloud=True, sleep=None):
     """把工具資料夾發佈到 GitHub：不用開 GitHub Desktop、不用打版本號。
 
@@ -500,11 +545,21 @@ def publish(log=print, ask=input, root=None, test=True, ci=None, cloud=True, sle
         return False
 
     if test:
-        log("\n--- 上傳前自我測試：會實際開視窗操作每個功能、量切換與動畫的流暢度（約 40–70 秒，期間請不要點視窗）---")
-        if not run_selftest(root, log):
-            log("\n自我測試沒有通過，所以沒有上傳（避免把壞掉的版本推給同事）。")
-            log("把上面 ✗ 的錯誤訊息貼給 Claude 就可以修正。")
-            return False
+        head = run("rev-parse", "HEAD", check=False, quiet=True).stdout.strip()
+        clean = not [l for l in run("status", "--porcelain", quiet=True).stdout.splitlines() if l.strip()]
+        rec = already_tested(head) if clean else None
+        if rec:                                          # v0.62：同一版（同一個 commit、沒有改過）已經在這台電腦測過
+            log(f"\n--- 這一版（commit {head[:7]}）{rec.get('time', '')} 已經在這台電腦完整測過、通過 → 不用再跑自我測試 ---")
+        else:
+            lm = local_test_minutes()
+            log("\n--- 上傳前自我測試：會實際開視窗操作每個功能、量切換與動畫的流暢度"
+                + (f"（上次大約 {lm:.0f} 分鐘）" if lm else "") + "，期間請不要點視窗 ---")
+            if not run_selftest(root, log):
+                log("\n自我測試沒有通過，所以沒有上傳（避免把壞掉的版本推給同事）。")
+                log("把上面 ✗ 的錯誤訊息貼給 Claude 就可以修正。")
+                return False
+            if clean and head:
+                mark_tested(head, str(rel.get("version", "")))
         log("")
 
     for f in PERSONAL_FILES:
@@ -728,6 +783,20 @@ def eta_minutes(runs, waiting, now=None):
             left = typ + 0.5
         rem = left if rem is None else max(rem, left)
     return 0.0 if rem is None else rem
+
+
+def cloud_minutes_in(text):
+    """「還剩 Windows（約 3 分鐘）」→ 3；「不到 1 分鐘」→ 1；「快好了」→ 0.25；看不出來 → None。"""
+    import re as _re
+    t = str(text or "")
+    m = _re.search(r"約\s*(\d+(?:\.\d+)?)\s*分鐘", t)
+    if m:
+        return float(m.group(1))
+    if "不到 1 分鐘" in t:
+        return 1.0
+    if "快好了" in t:
+        return 0.25
+    return None
 
 
 def eta_text(minutes):
@@ -1163,6 +1232,19 @@ def _receive(log=print, ask=input, root=None, test=True, ci=ci_status, do_publis
     # ---- 雲端測試（真的 Windows + Mac）要先通過；還在跑就等（每 30 秒查一次，最多 15 分鐘）----
     cstate, msg = ci(repo, pend)
     log(f"雲端測試（Windows + Mac + Linux）：{msg}")
+    lm = (0.5 if already_tested(pend) else local_test_minutes()) if test else 0.5   # v0.62：整個收更新還要多久
+    cm = cloud_minutes_in(msg) if cstate == "running" else (0.0 if cstate == "success" else None)
+    if lm is not None and cm is not None:
+        log(f"預計整個收更新還要{eta_text(cm + lm)}" + (f"（雲端還要{eta_text(cm)}，你電腦上的測試約 {lm:.0f} 分鐘）"
+                                                    if cm else f"（你電腦上的測試約 {lm:.0f} 分鐘）"))
+    if lm is not None:
+        base_progress = progress
+
+        def progress(text, changed=True):
+            m_ = cloud_minutes_in(text) if text else None
+            if m_ is not None:
+                text = f"{text}　整個收更新還要{eta_text(m_ + lm)}"
+            return base_progress(text, changed)
     pr = pr_lookup(repo) if pr_lookup else None
     if pr and pr.get("url"):
         log(f"AI 審查意見和測試結果：{pr['url']}")
@@ -1187,7 +1269,8 @@ def _receive(log=print, ask=input, root=None, test=True, ci=ci_status, do_publis
             log(f"雲端測試：{msg}")
         if cstate == "success":
             try:                                                  # 等完了：響一聲、把視窗叫回前面（不跳提醒，馬上要開視窗測試）
-                (notify or _notify)("雲端測試通過", "接著在你的電腦上開視窗測試（約 3 分鐘）", ok=True, popup=False)
+                (notify or _notify)("雲端測試通過", "接著在你的電腦上開視窗測試" +
+                                    (f"（約 {lm:.0f} 分鐘）" if lm else ""), ok=True, popup=False)
             except Exception:
                 pass
         elif cstate == "timeout":

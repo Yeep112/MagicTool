@@ -1877,10 +1877,24 @@ def _sweep_buttons(app, root, pump, name, find, after=None, skip=(), wait=None, 
     from .gui import tips
     errs, pressed, cur = [], [], [None]
     labels = []
+    known = {}                                           # v0.62：文字 → 按鈕（還在、字沒變就直接用，不用每按一下都重找整頁）
     for w in find():
         lab = tips.label_of(w).strip()
         if lab and lab not in labels:
             labels.append(lab)
+            known[lab] = w
+
+    def find_one(lab):
+        w0 = known.get(lab)
+        try:
+            if w0 is not None and w0.winfo_exists() and w0.winfo_ismapped() and tips.label_of(w0).strip() == lab:
+                return w0
+        except tk.TclError:
+            pass
+        w1 = next((b for b in find() if tips.label_of(b).strip() == lab), None)
+        if w1 is not None:
+            known[lab] = w1
+        return w1
     futs = []
     patches = [
         (filedialog, "askopenfilename", lambda *a, **k: ""), (filedialog, "askopenfilenames", lambda *a, **k: ()),
@@ -1930,7 +1944,7 @@ def _sweep_buttons(app, root, pump, name, find, after=None, skip=(), wait=None, 
         ms = (time.perf_counter() - t0) * 1000
         _SWEEP_TIMES.append((where, lab, ms))
         pump(idle, limit)
-        pump(lambda: False, 0.03)
+        _upd(root)                                       # v0.62：原本固定等 30 ms（按 300 多下 = 10 秒）；畫面好了就往下
         try:
             if w.winfo_exists() and "Checkbutton" in w.winfo_class():
                 w.invoke()
@@ -1992,7 +2006,7 @@ def _sweep_buttons(app, root, pump, name, find, after=None, skip=(), wait=None, 
         for lab in labels:
             if any(k in lab for k in skip):
                 continue
-            w = next((b for b in find() if tips.label_of(b).strip() == lab), None)
+            w = find_one(lab)
             if w is None:
                 continue
             try:
@@ -11562,7 +11576,8 @@ def _gui_v0430(app, root, pump, pg, tmp):
     _upd(root)
     w3.destroy()
     v2 = FM.open_second_view(pg)
-    pump(lambda: False, 0.4)
+    pump(lambda: v2.winfo_ismapped(), 2.0)                  # v0.62：畫面好了就往下（原本固定等 0.4 秒）
+    _upd(root)
     v2.destroy()
     if pg.photo() is not None:
         pg._set_bc(1.4, 1.3)

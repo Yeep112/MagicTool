@@ -340,3 +340,13 @@
     和 `_rerunnable()` 裡函式名或說明含關鍵字的 `_gui_` 測試（`_quick_gui` 開一次軟體只跑那幾個）；程式載入、合成資料一定跑。
   - CLAUDE.md / AGENTS.md「開發途中的測試」：先跑相關的、一批做完再推、最後一版一定整套跑（和「同一個 commit 雲端只跑一次」一起看）。
   - pytest `tests/test_selftest_only.py`。
+- 第二批（v0.62.0 續，接在 pending 57c9fd0 後面；使用者 12-11 01:59）：
+  - 自我測試加快：`_sweep_buttons` 每按一下原本 `pump(lambda: False, 0.03)` 固定等 30 ms（Flake 按 335 下 ≈ 10 秒）→ 改 `_upd(root)`；
+    按鈕用 `find_one`：第一次找到的按鈕還在、看得到、字沒變就直接用，不然才重找整頁（原本每按一下都 `find()` 走整頁）。
+    `_gui_v0430` 第二個視窗的固定 0.4 秒改成等它出現。v0.43（54 秒）大部分是真的在算（即時規則檢查、3D、剖面），沒有亂改。
+  - 整個收更新還要多久：`updater.local_test_minutes`（`selftest_times.json` 的 total + 0.5 分鐘發佈）、`cloud_minutes_in`（從
+    「還剩 …（約 N 分鐘）」取數字）；`_receive` 查完雲端先寫「預計整個收更新還要約 N 分鐘」，等雲端的每一行加「整個收更新還要…」，
+    雲端通過的提醒寫你電腦上的測試約幾分鐘（原本寫死約 3 分鐘）。
+  - 同一版不用重測：`publish` 自我測試通過、資料夾乾淨 → `mark_tested(HEAD)` 存 `selftest_passed.json`；下次 `publish` 時
+    HEAD 一樣、資料夾乾淨、14 天內 → 跳過自我測試（印出哪一版、哪時候測過）。只認同一個 commit 在同一台電腦測過，沒有放寬「沒測過不能發佈」。
+  - pytest：`tests/test_selftest_times.py` 加 `test_already_tested_and_receive_eta`。
