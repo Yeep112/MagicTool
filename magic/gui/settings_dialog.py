@@ -332,9 +332,16 @@ class SettingsDialog(tk.Toplevel):
                  bg=T.CARD, fg=T.MUTED, font=T.font(8), justify="left", anchor="w").grid(row=11, column=1, sticky="w")
         self.cache_lab = tk.Label(body, text="", bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w", justify="left")
         self.cache_lab.grid(row=12, column=1, sticky="ew", pady=(8, 0))
-        ttk.Button(body, text="清除快取", style="Neutral.Small.TButton", command=self.clear_cache).grid(
-            row=13, column=1, sticky="w", pady=(4, 0))
+        cr = tk.Frame(body, bg=T.CARD)
+        cr.grid(row=13, column=1, sticky="w", pady=(4, 0))
+        ttk.Button(cr, text="清除快取", style="Neutral.Small.TButton", command=self.clear_cache).pack(side="left")
+        ttk.Button(cr, text="⌧ 清理暫存…", style="Neutral.Small.TButton",                     # v0.60
+                   command=self.open_cleanup).pack(side="left", padx=(6, 0))
         self._show_cache()
+
+    def open_cleanup(self):
+        from .cleanup_dialog import open_dialog
+        return open_dialog(self.app)
 
     def _show_cache(self):
         from .. import readers
@@ -385,6 +392,13 @@ class SettingsDialog(tk.Toplevel):
         row.grid(row=2, column=0, columnspan=3, sticky="w", pady=8)
         ttk.Button(row, text="檢查更新", style="Neutral.Small.TButton", command=self.app.check_update_manual).pack(side="left")
         ttk.Button(row, text="還原上一版", style="Neutral.Small.TButton", command=self.rollback).pack(side="left", padx=6)
+        tk.Label(row, text="收更新前留幾份舊版本", bg=T.CARD, fg=T.TEXT, font=T.font(9)).pack(side="left", padx=(12, 4))
+        kv = tk.StringVar(value=str(updater.backups_to_keep(self.cfg)))         # v0.60：本來固定 3 份
+        ttk.Spinbox(row, from_=1, to=10, textvariable=kv, width=4).pack(side="left")
+        self.vars["update_backups"] = kv
+        n_b = len(updater.list_backups())
+        tk.Label(row, text=f"（現在有 {n_b} 份，在 _backup 資料夾）", bg=T.CARD, fg=T.MUTED, font=T.font(8)).pack(
+            side="left", padx=(4, 0))
         rep = tk.Frame(body, bg=T.WARN_BG, padx=10, pady=8)
         rep.grid(row=4, column=0, columnspan=3, sticky="ew", pady=(10, 0))
         tk.Label(rep, text="出問題了嗎？", bg=T.WARN_BG, fg=T.WARN_FG, font=T.font(10, "bold")).pack(anchor="w")
@@ -424,6 +438,8 @@ class SettingsDialog(tk.Toplevel):
             cfg["dpi"] = int(float(cfg.get("dpi", 200)))
         except ValueError:
             cfg["dpi"] = 200
+        from .. import updater
+        cfg["update_backups"] = updater.backups_to_keep(cfg)              # v0.60：1 ～ 10 份
         return cfg
 
     def save(self):

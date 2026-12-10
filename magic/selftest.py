@@ -1330,7 +1330,26 @@ def run_gui(rep, timeout=90):
         from .gui.settings_dialog import SettingsDialog
         dlg = SettingsDialog(app)
         pump(lambda: False, 0.3)
+        assert dlg.vars["update_backups"].get() in ("3", 3) or str(dlg.vars["update_backups"].get()).isdigit()
+        dlg.vars["update_backups"].set("4")                            # v0.60：收更新前留幾份舊版本
+        cdl = dlg.open_cleanup()                                       # v0.60：⌧ 清理暫存
+        pump(lambda: bool(getattr(cdl, "groups", None)), 5.0)
+        assert [g_["key"] for g_ in cdl.groups] == ["tmp", "logs", "demo"], cdl.groups
+        _audit_window(cdl, "清理暫存", root)
+        from .yeep_core import tmpfiles as _tf                          # 清的動作：只清自己做的合成檔（不碰真的暫存）
+        _d = _tf.mkdtemp("magic_cleantest_")
+        with open(os.path.join(_d, "x.bin"), "wb") as _f:
+            _f.write(b"x" * 2048)
+        cdl.groups = [{"key": "tmp", "title": "t", "why": "", "items": [_d], "bytes": 2048, "n": 1}]
+        import tkinter as _tk
+        cdl.vars = {"tmp": _tk.BooleanVar(value=True)}
+        assert cdl.clean() == 1 and not os.path.exists(_d)
+        _tf.remove(_d)
+        pump(lambda: False, 0.3)
+        cdl.destroy()
         dlg.save()
+        from .core import settings as _S
+        assert int(_S.load_settings().get("update_backups")) == 4
         # 新增蝕刻紀錄（精靈）：填值 → 預覽 → 動畫不卡 → 寫入暫存的 CSV
         ep = app.pages["Etching"]
         app.segment.select("Etching")

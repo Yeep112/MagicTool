@@ -284,3 +284,15 @@
   - 收更新摘要：`selftest._perf_hint`：流暢度沒過時在「✗ … 項沒有通過」下面接「→ 最慢的是切到 X（從 Y 切過去）N ms；
     那一頁最花時間的一欄：…」、Flake 細分（左欄 / 中間 / 右欄）、背景計算 / 蝕刻動畫超過多少。`stats["switch_moves"]` 記每次從哪切到哪。
     `updater.summarize_failure` 把「→ 最慢的是…」接在完成提醒後面。pytest `test_perf_hint_summary_v059`。
+- 第四批（v0.60.0 續，分支 claude/v0600-e，接在 pending 206f96c 後面）：使用者 12-10 10:05 要的三件事。
+  - **⌧ 清理暫存**：`magic/core/cleanup.py`（純 Python，不碰 Tk）：`scan(data_dir, log_dir, tmp_base, in_use)` 三種
+    （系統暫存的 `magic_…`：10 分鐘內有動過的、這次執行 `tmpfiles.tracked()` 的不碰；logs 的 .log / .png / .txt / .zip / .jsonl；
+    `demo`、`demo_samples`：各機台正在看的資料夾不碰）→ `delete(items)`（.log 只清空內容、留檔，因為軟體可能開著它）。
+    `magic/gui/cleanup_dialog.py`：⚙ 設定 → 外觀「⌧ 清理暫存…」，背景算大小（`app.submit` → `app.post(("call", …))`），
+    勾選 → 「⌧ 清掉勾的」，「▢ 打開 logs 資料夾」。TIPS 放 `CleanupDialog`、`SettingsDialog`；功能搜尋加「清理暫存」。
+  - **紀錄檔只留最近**：`cleanup.trim_logs`（30 天以上的 png / zip / txt 刪掉；超過 5 MB 的 .log / .jsonl 只留最後 1 MB、
+    從一整行開始、.log 前面加一行說明）。`launcher.setup_environment` 一開始（還沒打開 app.log 之前）跑。
+  - **收更新前留幾份舊版本**：settings.toml `update_backups`（預設 3，1 ～ 10）；`updater.backups_to_keep()`，
+    `_prune_backups(keep=None)` 照設定。⚙ 設定 → 更新加 Spinbox 和「現在有 N 份」。
+  - 測試：pytest `tests/test_cleanup.py`（scan / delete 不碰設定、蝕刻紀錄、autosave、別的軟體的暫存；trim_logs；backups_to_keep / prune）；
+    selftest（run_gui 的設定視窗）：開清理視窗、排版和提示檢查、只用自己做的合成暫存試「清掉」、留幾份存進設定。
