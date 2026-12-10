@@ -33,7 +33,10 @@ jobs:
       - run: python -m pip install numpy scipy pandas matplotlib openpyxl pillow
       - name: Linux 顯示環境
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y xvfb python3-tk tk fonts-noto-cjk
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb fonts-noto-cjk
+          sudo apt-get install -y tk || sudo apt-get install -y libtk8.6 || sudo apt-get install -y tk8.6
       - name: 效能分析
         if: runner.os != 'Linux' && !startsWith(github.ref_name, 'claude/perf-shots')
         run: python tools/perf_probe.py

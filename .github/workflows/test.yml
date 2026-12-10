@@ -89,7 +89,13 @@ jobs:
 
       - name: Linux 顯示環境
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y xvfb python3-tk tk
+        # v0.62：雲端的 ubuntu-latest 換成 26.04 時沒有 python3-tk（那是系統內建 Python 用的；我們用 setup-python 的 Python，
+        # 只需要 Tk 的函式庫）。xvfb 一定要有；Tk 函式庫換不同名字試，最後確認 tkinter 真的能開視窗用
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb
+          sudo apt-get install -y tk || sudo apt-get install -y libtk8.6 || sudo apt-get install -y tk8.6
+          xvfb-run -a python -c "import tkinter; r = tkinter.Tk(); r.update(); r.destroy(); print('tkinter OK', tkinter.TkVersion)"
 
       - name: pytest
         if: matrix.dpi != 120 && matrix.dpi != 144 && !matrix.cp950 && !matrix.slow   # 縮放、舊電腦那幾台只看開視窗的測試

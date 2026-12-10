@@ -358,3 +358,6 @@
   - LowTempAnalysis 複製成 `lta/core/testtiming.py`（一模一樣）；記在 `docs/shared-code.md`，`tests/test_shared_code.py` 比對指紋。
   - `selftest.list_items()` / `python -m magic selftest --list`：列出 `_nongui_checks` 的名稱和 `_rerunnable()` 的 `_gui_` 測試（附說明、上次花多久）。
   - `docs/core-modules.md` 加一列。pytest `tests/test_selftest_only.py::test_list_items_names`。
+  - pending 73429b1 的雲端「Linux」沒過在「Linux 顯示環境」：那一台拿到 Ubuntu 26.04，`apt-get install python3-tk` 找不到套件（其他 Linux 台還是舊映像所以過）。
+    `.github/workflows/test.yml`：不裝 python3-tk（系統 Python 用的，我們用 setup-python 的 Python），`tk` → `libtk8.6` → `tk8.6` 依序試，
+    最後用 xvfb 實際開一個 Tk 視窗確認。沒有放寬任何測試。
