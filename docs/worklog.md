@@ -350,3 +350,11 @@
   - 同一版不用重測：`publish` 自我測試通過、資料夾乾淨 → `mark_tested(HEAD)` 存 `selftest_passed.json`；下次 `publish` 時
     HEAD 一樣、資料夾乾淨、14 天內 → 跳過自我測試（印出哪一版、哪時候測過）。只認同一個 commit 在同一台電腦測過，沒有放寬「沒測過不能發佈」。
   - pytest：`tests/test_selftest_times.py` 加 `test_already_tested_and_receive_eta`。
+- **計時抽成共用的 `yeep_core/testtiming.py`、`--list`**（2026-12-11 02:00 使用者要求，接在 57c9fd0 後面）：
+  - efd48ae 寫在 `magic/selftest.py` 裡的計時（`_ETA`、`eta_minutes`、`eta_text`、`slowest`、`load_times` / `save_times`、`_timed_gui`）
+    搬到 `magic/yeep_core/testtiming.py`（`new_state` / `reset` / `begin` / `end` / `timed` / `lap` / `summary_lines`…），
+    selftest 裡的名字保留成呼叫它的薄包裝（`tests/test_selftest_times.py` 不用改）。結束時的「最花時間的 5 項」改用 `summary_lines`
+    （多「佔幾 %」；第一行還是「最花時間的 5 項」開頭，收更新報告照樣抄得到）。
+  - LowTempAnalysis 複製成 `lta/core/testtiming.py`（一模一樣）；記在 `docs/shared-code.md`，`tests/test_shared_code.py` 比對指紋。
+  - `selftest.list_items()` / `python -m magic selftest --list`：列出 `_nongui_checks` 的名稱和 `_rerunnable()` 的 `_gui_` 測試（附說明、上次花多久）。
+  - `docs/core-modules.md` 加一列。pytest `tests/test_selftest_only.py::test_list_items_names`。

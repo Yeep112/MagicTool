@@ -27,3 +27,11 @@ def test_run_only_reports_failure(monkeypatch):
     import magic.testdata as TD
     monkeypatch.setattr(TD, "write_all", lambda d: {})
     assert S.run_only(["讀檔"], log=lambda m: None) is False
+
+
+def test_list_items_names():
+    lines = []
+    ng, gf = S.list_items(log=lines.append)
+    assert "蝕刻速率" in ng and "讀檔" in ng and len(gf) > 20
+    out = "\n".join(lines)
+    assert "--only" in out and gf[0] in out

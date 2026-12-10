@@ -58,59 +58,28 @@ def _has_tk(python):
 
 
 # ---------------------------------------------------------------------------------------------- 花多久、還要多久（v0.62）
+# 計時本身在 yeep_core/testtiming.py（和 LowTempAnalysis 共用）；這裡只是 Magic Tool 用的名字。
+from .yeep_core import testtiming as TT                # noqa: E402
+
 TIMES_FILE = "selftest_times.json"          # 上次通過的完整測試每一項花多久（在你電腦上：算「預計還要幾分鐘」）
-ETA_EVERY_S = 45                            # 最多每 45 秒印一次「預計還要約 N 分鐘」
-_ETA = {"on": False, "log": None, "t0": 0.0, "hist": {}, "total": 0.0, "done": 0.0, "last": 0.0,
-        "stack": [], "rec": [], "docs": {}}
+ETA_EVERY_S = TT.ETA_EVERY_S                # 最多每 45 秒印一次「預計還要約 N 分鐘」
+_ETA = TT.new_state()
+eta_minutes = TT.eta_minutes
+eta_text = TT.eta_text
+slowest = TT.slowest
 
 
 def eta_reset(log=None, hist=None):
-    hist = dict(hist or {})
-    _ETA.update(on=True, log=log, t0=time.perf_counter(), hist=hist, total=float(sum(hist.values())), done=0.0,
-                last=time.perf_counter(), stack=[], rec=[])
-
-
-def eta_minutes(total_hist, done_hist, elapsed):
-    """還要幾分鐘：上次各項的時間扣掉這次已經做完的那些項目上次花的時間，再乘這次比上次快或慢多少（0.5 ～ 2 倍）。
-    沒有上次的紀錄 → None。"""
-    if total_hist <= 0:
-        return None
-    left = max(0.0, total_hist - done_hist)
-    speed = (elapsed / done_hist) if done_hist > 30 else 1.0
-    speed = max(0.5, min(2.0, speed))
-    return left * speed / 60.0
-
-
-def eta_text(minutes):
-    if minutes is None:
-        return ""
-    if minutes < 1:
-        return "不到 1 分鐘"
-    return f"約 {minutes:.0f} 分鐘"
+    TT.reset(_ETA, log, hist, ETA_EVERY_S)
 
 
 def _eta_begin():
-    _ETA["stack"].append(0.0)
-    return time.perf_counter()
+    return TT.begin(_ETA)
 
 
 def _eta_end(key, t0, label=None):
     """一項做完：記下花了多久（不含裡面其他測試的時間），需要時印「預計還要約 N 分鐘」。"""
-    if not _ETA["on"] or not _ETA["stack"]:
-        return
-    dt = time.perf_counter() - t0
-    child = _ETA["stack"].pop()
-    if _ETA["stack"]:
-        _ETA["stack"][-1] += dt
-    own = max(0.0, dt - child)
-    _ETA["rec"].append((key, dt, own, label or key))
-    _ETA["done"] += _ETA["hist"].get(key, 0.0)
-    now = time.perf_counter()
-    if _ETA["log"] and _ETA["total"] > 0 and now - _ETA["last"] >= ETA_EVERY_S:
-        _ETA["last"] = now
-        m = eta_minutes(_ETA["total"], _ETA["done"], now - _ETA["t0"])
-        if m is not None:
-            _ETA["log"](f"    …測試進行中（剛做完：{(label or key)[:30]}）預計還要{eta_text(m)}")
+    TT.end(_ETA, key, t0, label)
 
 
 def _gui_label(fn):
@@ -125,51 +94,16 @@ def _gui_label(fn):
 
 def _timed_gui(fn):
     """GUI 測試函式包一層：記下每一段花多久（給「最花時間的 5 項」和「預計還要幾分鐘」）。"""
-    import functools
-
-    @functools.wraps(fn)
-    def w(*a, **k):
-        t0 = _eta_begin() if _ETA["on"] else None
-        try:
-            return fn(*a, **k)
-        finally:
-            if t0 is not None:
-                _eta_end("gui:" + fn.__name__, t0, _gui_label(fn))
-    return w
-
-
-def slowest(rec, n=5):
-    """→ [(花多久 秒, 說明)]：最花時間的 n 項（用「自己花的時間」，不含裡面其他測試；同名的加起來）。"""
-    agg = {}
-    for key, _dt, own, label in rec:
-        a = agg.setdefault(key, [0.0, label])
-        a[0] += own
-    return sorted(((v[0], v[1]) for v in agg.values()), key=lambda t: -t[0])[:n]
+    return TT.timed(_ETA, fn, "gui:" + fn.__name__, _gui_label(fn))
 
 
 def load_times(folder):
-    import json
-    try:
-        with open(os.path.join(folder, TIMES_FILE), encoding="utf-8") as f:
-            d = json.load(f)
-        items = d.get("items") or {}
-        return {str(k): float(v) for k, v in items.items() if isinstance(v, (int, float))}
-    except (OSError, ValueError, AttributeError):
-        return {}
+    return TT.load_times(os.path.join(folder, TIMES_FILE))
 
 
 def save_times(folder, rec):
-    import json
-    items = {}
-    for key, _dt, own, _label in rec:
-        items[key] = round(items.get(key, 0.0) + own, 2)
-    try:
-        from . import __version__
-        with open(os.path.join(folder, TIMES_FILE), "w", encoding="utf-8") as f:
-            json.dump({"time": time.strftime("%Y-%m-%d %H:%M:%S"), "version": __version__,
-                       "total": round(sum(items.values()), 1), "items": items}, f, ensure_ascii=False, indent=0)
-    except OSError:
-        pass
+    from . import __version__
+    TT.save_times(os.path.join(folder, TIMES_FILE), rec, __version__)
 
 
 class Report:
@@ -13946,6 +13880,26 @@ def _nongui_checks(paths, tmp):
     return out
 
 
+def list_items(log=print):
+    """python -m magic selftest --list：列出所有可以用 --only 挑的項目名稱（上次整套跑過的話附上花多久），方便挑關鍵字。"""
+    try:
+        from .core.settings import data_dir
+        hist = load_times(str(data_dir()))
+    except Exception:
+        hist = {}
+    ng = [n for n, _f in _nongui_checks({"_": "_"}, "")]
+    gf = sorted(_rerunnable())
+    took = lambda k: f"　上次 {TT.fmt_dur(hist[k])}" if k in hist else ""    # noqa: E731
+    log("不開視窗的檢查（--only 用名稱裡的字）：")
+    for n in ng:
+        log(f"  · {n}{took('check:' + n)}")
+    log(f"\n開視窗的測試（{len(gf)} 個；--only 用函式名或說明裡的字，例如 v0600、settings、flake）：")
+    for n in gf:
+        log(f"  · {n}　{_gui_title(n)}{took('gui:' + n)}")
+    log("\n例：python -m magic selftest --only 蝕刻,v0600（程式載入、合成資料一定會跑；發佈前一定整套跑）")
+    return ng, gf
+
+
 def run_only(keywords, log=print):
     """開發途中只跑名字含這些字的項目（不開視窗的檢查 + 單獨跑得起來的 _gui_ 測試）；程式載入、合成資料一定會跑。
     發佈前一定要整套跑（python -m magic selftest --release / 收更新）。回傳 True/False。"""
@@ -14217,13 +14171,11 @@ def main(gui=True, log=print, require_gui=False):
         return ("這次測試建的暫存資料夾都刪掉了，沒有留在電腦上" + (f"（{late} 個由最後的清理刪掉）" if late else "")
                 + (f"；另外清掉 {old_n} 個以前留下的殘留" if old_n else ""))
     rep.check("測試的暫存資料用完都刪掉", temp_gone)
-    top = slowest(_ETA["rec"], 5) if _ETA["on"] else []
-    if top:                                                        # v0.62：看哪幾項最值得加快
-        log("\n最花時間的 5 項（不含裡面其他測試的時間）：")
-        for i, (sec, label) in enumerate(top, 1):
-            log(f"  {i}. {sec:6.1f} 秒　{label}")
-        tot = sum(o for _k, _d, o, _l in _ETA["rec"])
-        log(f"  （全部 {tot / 60:.1f} 分鐘）")
+    lines_ = TT.summary_lines(_ETA["rec"], 5) if _ETA["on"] else []
+    if lines_:                                                     # v0.62：看哪幾項最值得加快（收更新報告也抄這段）
+        log("")
+        for ln in lines_:
+            log(ln)
     if _ETA["on"] and gui and not cloud and not rep.failed and _ETA["rec"]:
         save_times(real_data, _ETA["rec"])                        # 下次收更新算「預計還要幾分鐘」
     _ETA["on"] = False

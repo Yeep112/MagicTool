@@ -7,7 +7,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DOC = os.path.join(ROOT, "docs", "shared-code.md")
 
 # 表格裡「正本在 Magic Tool」的模組 → 檔案位置
-CANONICAL = {"numbering.py": "magic/yeep_core/numbering.py", "tmpfiles.py": "magic/yeep_core/tmpfiles.py"}
+CANONICAL = {"numbering.py": "magic/yeep_core/numbering.py", "tmpfiles.py": "magic/yeep_core/tmpfiles.py",
+             "testtiming.py": "magic/yeep_core/testtiming.py"}
 
 
 def fingerprint(path):
