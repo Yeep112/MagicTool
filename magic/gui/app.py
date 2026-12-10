@@ -1002,7 +1002,7 @@ class App:
         if self.dead:
             return
         from ..yeep_core import tmpfiles as TMP
-        self.submit(lambda: TMP.sweep_old("magic_"))
+        self.submit(lambda: TMP.sweep_old("magic_", empty_tmp=True))   # 也清舊版留下的空 tmpXXXXXXXX
 
     def submit(self, fn):
         def wrapped():

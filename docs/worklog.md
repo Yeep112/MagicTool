@@ -27,6 +27,16 @@
   - LowTempAnalysis 同時記在它的 v2.47.0 worklog。
 - **收更新報告另存純文字**（另一個對話，接在上面這筆後面；使用者 12-10 01:22 要求）：`updater.make_report` + `receive()`：收完（沒過或有發佈）把 receive.log 的重點寫到 `logs/收更新報告.txt`（utf-8-sig，記事本不亂碼）：結果 / 原因、每個 ✗ 那行和下面最多 14 行（錯誤訊息、traceback）、「→」「⚠」「‼」行、「和上一次比」「切換時間（ms）」「每一欄重新顯示」「Flake 細分」「切到 …」「最近一次開軟體」區塊、沒過的截圖、完整紀錄路徑。完成提醒改成「把 logs 資料夾的『收更新報告.txt』整份貼給 Claude」。pytest `test_receive_report_v060`。（這個對話也做了一份暫存清理，看到上面已經做好就不重複，只留報告這部分。）
 - 雲端「Linux 125%」一次沒過（分支 claude/v0600-c）：Flake 工具列的分頁名稱「檢視 / 畫圖 / 編輯 / 量測 / 匯出」高 16 < 需要 24。前一次一模一樣的程式有過 → 時間差：分頁名稱那一塊（`Ribbon.strip`）裡面還有一層 pack，剛建好時 Tk 還沒算出它要多高，常用按鈕那一排（WrapRow）用了舊的高度，要等寬度改變才會重排。修：`Ribbon.check_height`（建好後 0.3 / 1.5 秒、每次切到 Flake 0.12 秒後檢查，被切掉就重排）；`WrapRow._verify` 發現被切掉、重算高度也沒變時整排重排（最多 3 次）。selftest `_gui_v0570` 檢查 `check_height()` 是 False。沒有放寬排版檢查。
+- **⌫ 清理暫存按鈕、空的 tmp、pytest 暫存**（2026-12-10 使用者要求，接在上面兩筆後面）：
+  - `magic/yeep_core/tmpfiles.py`（和 LowTempAnalysis 共用，指紋已更新）：`find_old` / `clean`（回傳 found / deleted / failed / bytes）/
+    `describe`；`empty_tmp=True` 時也清「空的、名字是 Python 預設 `tmpXXXXXXXX`」的資料夾（舊版 selftest 用 `tempfile.mkdtemp()` 沒給 prefix 留下的；
+    用 `os.rmdir`，裡面有東西一定刪不掉，所以不會誤刪別的程式的）。`MANUAL_AGE_S` = 1 小時（按鈕用），自動清理還是兩天。
+  - `magic/gui/settings_dialog.py`「外觀」分頁：「⌫ 清理暫存」（快取下面），背景 `app.submit` → `app.post(("call", ...))` 顯示結果，狀態列也寫。
+    `guide.py`：TIPS、EXTRA_SEARCH（Ctrl+K 搜「暫存」）、NEW 0.60.0。不能用彩色 emoji（test_v0400），所以用 ⌫。
+  - `app._sweep_temp`、selftest 最後的清理都加 `empty_tmp=True`。
+  - `tests/conftest.py`：pytest 的 basetemp = `TMP.mkdtemp("magic_pytest_")`（跑完 atexit 刪；不再留 `pytest-of-<使用者>`）。
+  - 測試：`tests/test_tmpfiles.py` 加 clean / describe / 空 tmp / 剛建的不動 / pytest 暫存在 magic_pytest_；
+    GUI 自我測試：設定 → 外觀按清理（假的暫存資料夾），刪 2 個、有東西的 tmp 和別的程式的留著、排版檢查。
 
 ## v0.54.0（已發佈到 main：58d7171）
 

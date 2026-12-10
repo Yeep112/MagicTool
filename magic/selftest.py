@@ -4178,6 +4178,33 @@ def _gui_v0180(app, root, pump):
     sd.nb.select(sd._tabs["外觀"])
     _audit_window(sd, "設定（外觀：配色、快取）", root)
     assert "快取" in sd.cache_lab.cget("text")
+    # ⌫ 清理暫存：在背景找、刪，顯示找到幾個、刪了幾個（用假的暫存資料夾，不動電腦真的暫存）
+    fake_tmp = TMP.mkdtemp(prefix="magic_fakeroot_")
+    for n_ in ("magic_old_1", "tmp_3uqqey1", "tmpab12cd34", "keep_other_app"):
+        os.makedirs(os.path.join(fake_tmp, n_))
+    with open(os.path.join(fake_tmp, "magic_old_1", "a.bin"), "wb") as f_:
+        f_.write(b"x" * 4096)
+    with open(os.path.join(fake_tmp, "tmpab12cd34", "keep.txt"), "w", encoding="utf-8") as f_:
+        f_.write("別的程式的")
+    old_t = time.time() - 2 * 3600
+    for n_ in ("magic_old_1", "tmp_3uqqey1", "tmpab12cd34", "keep_other_app"):
+        os.utime(os.path.join(fake_tmp, n_), (old_t, old_t))
+    real_clean = TMP.clean
+    TMP.clean = lambda prefix, age, root=None, now=None, empty_tmp=False: real_clean(prefix, age, fake_tmp, now, empty_tmp)
+    try:
+        sd.clean_temp()
+        for _ in range(200):
+            _upd(root)
+            if getattr(sd, "last_clean", None):
+                break
+            time.sleep(0.02)
+    finally:
+        TMP.clean = real_clean
+    assert sd.last_clean and sd.last_clean["deleted"] == 2, sd.last_clean
+    assert "刪了 2 個" in sd.tmp_lab.cget("text"), sd.tmp_lab.cget("text")
+    assert sorted(os.listdir(fake_tmp)) == ["keep_other_app", "tmpab12cd34"], "有東西的、別的程式的不能刪"
+    TMP.remove(fake_tmp)
+    _audit_window(sd, "設定（外觀：清理暫存的結果）", root)
     sd.vars["_palette"].set("鮮豔（舊版）")
     sd.save()
     _upd(root)
@@ -13968,7 +13995,7 @@ def main(gui=True, log=print, require_gui=False):
         late = len(TMP.tracked())
         left = TMP.cleanup()
         assert not left, f"測試的暫存資料刪不掉（檔案還開著？）：{left}"
-        old_n = TMP.sweep_old("magic_")                            # 以前的測試 / 當掉留下、超過兩天的也一起清
+        old_n = TMP.sweep_old("magic_", empty_tmp=True)                            # 以前的測試 / 當掉留下、超過兩天的也一起清
         return ("這次測試建的暫存資料夾都刪掉了，沒有留在電腦上" + (f"（{late} 個由最後的清理刪掉）" if late else "")
                 + (f"；另外清掉 {old_n} 個以前留下的殘留" if old_n else ""))
     rep.check("測試的暫存資料用完都刪掉", temp_gone)

@@ -54,3 +54,42 @@ def test_no_raw_mkdtemp_in_magic():
                 if pat in src:
                     bad.append(f"{os.path.relpath(p, ROOT)}：{pat}")
     assert not bad, "請改用 magic.yeep_core.tmpfiles.mkdtemp()（用完會刪）：" + "、".join(bad)
+
+
+def test_clean_reports_and_empty_python_tmp(tmp_path):
+    """「清理暫存」：找到幾個、刪了幾個、空出多少；空的 tmpXXXXXXXX 才清，有東西的、名字不像的不碰。"""
+    ours = tmp_path / "magic_fab_abc"
+    (ours / "sub").mkdir(parents=True)
+    (ours / "sub" / "a.bin").write_bytes(b"x" * 2048)
+    empty_py, full_py, odd = tmp_path / "tmp_3uqqey1", tmp_path / "tmpab12cd34", tmp_path / "tmpdir_of_other_app"
+    for p in (empty_py, full_py, odd):
+        p.mkdir()
+    (full_py / "keep.txt").write_text("別的程式的", encoding="utf-8")
+    past = time.time() - 2 * 3600
+    for p in (ours, empty_py, full_py, odd):
+        os.utime(p, (past, past))
+    # 沒開 empty_tmp：只動 magic_
+    assert TMP.find_old("magic_", TMP.MANUAL_AGE_S, root=str(tmp_path)) == [str(ours)]
+    r = TMP.clean("magic_", TMP.MANUAL_AGE_S, root=str(tmp_path), empty_tmp=True)
+    assert r["found"] == 2 and r["deleted"] == 2 and not r["failed"] and r["bytes"] == 2048
+    assert not ours.exists() and not empty_py.exists() and full_py.exists() and odd.exists()
+    assert "找到 2 個" in TMP.describe(r) and "刪了 2 個" in TMP.describe(r)
+    assert "乾淨" in TMP.describe({"found": 0, "deleted": 0, "failed": [], "bytes": 0})
+    assert "正在用" in TMP.describe({"found": 3, "deleted": 2, "failed": ["x"], "bytes": 3 * 1024 * 1024})
+
+
+def test_recent_not_touched(tmp_path):
+    """剛建的（可能正在用）不清：按鈕用 1 小時、自動清理用兩天。"""
+    fresh = tmp_path / "magic_live_x"
+    fresh.mkdir()
+    (tmp_path / "tmpfresh123").mkdir()
+    assert TMP.clean("magic_", TMP.MANUAL_AGE_S, root=str(tmp_path), empty_tmp=True)["found"] == 0
+    assert fresh.exists()
+
+
+
+def test_pytest_temp_is_ours(tmp_path):
+    """pytest 的暫存放在 magic_pytest_ 開頭的資料夾（tests/conftest.py），不再出現 pytest-of-<使用者>；
+    跑完會刪（tmpfiles 有記下來），當掉留下的也會被 sweep_old("magic_") 清掉。"""
+    parts = os.path.normpath(str(tmp_path)).split(os.sep)
+    assert any(p.startswith("magic_pytest_") for p in parts), tmp_path

@@ -335,6 +335,12 @@ class SettingsDialog(tk.Toplevel):
         ttk.Button(body, text="清除快取", style="Neutral.Small.TButton", command=self.clear_cache).grid(
             row=13, column=1, sticky="w", pady=(4, 0))
         self._show_cache()
+        ttk.Button(body, text="⌫ 清理暫存", style="Neutral.Small.TButton", command=self.clean_temp).grid(
+            row=14, column=1, sticky="w", pady=(12, 0))
+        self.tmp_lab = tk.Label(body, text="刪掉電腦暫存資料夾裡沒在用的 Magic Tool 殘留（magic_ 開頭、超過 1 小時沒動過）"
+                                           "和舊版留下的空 tmp 資料夾；正在用的、別的程式的都不會動。",
+                                bg=T.CARD, fg=T.MUTED, font=T.font(8), wraplength=T.px(520), justify="left", anchor="w")
+        self.tmp_lab.grid(row=15, column=1, sticky="ew")
 
     def _show_cache(self):
         from .. import readers
@@ -347,6 +353,27 @@ class SettingsDialog(tk.Toplevel):
         readers.clear_cache()
         self._show_cache()
         self.app.status("已清除讀過的檔案快取（下次會重讀檔案）", "ok")
+
+    def clean_temp(self):
+        """⌫ 清理暫存：在背景找、刪，完成後顯示找到幾個、刪了幾個（yeep_core/tmpfiles.clean）。"""
+        from ..yeep_core import tmpfiles as TMP
+        self.tmp_lab.configure(text="清理中…", fg=T.MUTED)
+        app = self.app
+
+        def work():
+            res = TMP.clean("magic_", TMP.MANUAL_AGE_S, empty_tmp=True)
+            app.post(("call", lambda: self._temp_cleaned(res)))
+        app.submit(work)
+
+    def _temp_cleaned(self, res):
+        from ..yeep_core import tmpfiles as TMP
+        msg = TMP.describe(res)
+        self.last_clean = res
+        try:
+            self.tmp_lab.configure(text="⌫ " + msg, fg=T.WARN_FG if res["failed"] else T.MUTED)
+        except tk.TclError:                                   # 設定視窗已經關了
+            pass
+        self.app.status("⌫ " + msg, "warn" if res["failed"] else "ok")
 
     def _keys_tab(self, nb):
         """v0.47：自己幫常用的按鈕加快捷鍵（每一頁分開設）。"""
