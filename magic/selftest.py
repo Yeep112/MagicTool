@@ -3591,6 +3591,15 @@ def _gui_ai_link(app, root, pump):
         st = ok("get_state")
         names = [f["name"] for f in st["files"] if f["kind"] in ("PPMS", "")]
         assert names, st["files"][:5]
+
+        def _has_r(name):                                   # 要選有電阻欄的檔（資料夾排序在不同電腦上不一定一樣；v0.60）
+            p_ = next((f_["path"] for f_ in pp.data.files if f_.get("name") == name), None)
+            try:
+                with open(p_, encoding="utf-8", errors="ignore") as f_:
+                    return "Bridge 1 Resistance" in f_.read(20000)
+            except (OSError, TypeError):
+                return False
+        names = sorted(names, key=lambda n_: not _has_r(n_))
         assert ok("select_files", {"names": names[:1]})["selected"] == names[:1]
         t0 = pp.panel().vars["T_range"].get()
         tx = "2, 11.5" if t0 != "2, 11.5" else "2, 11"

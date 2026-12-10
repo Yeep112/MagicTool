@@ -318,3 +318,5 @@
     `_prune_backups(keep=None)` 照設定。⚙ 設定 → 更新加 Spinbox 和「現在有 N 份」。
   - 測試：pytest `tests/test_cleanup.py`（scan / delete 不碰設定、蝕刻紀錄、autosave、別的軟體的暫存；trim_logs；backups_to_keep / prune）；
     selftest（run_gui 的設定視窗）：開清理視窗、排版和提示檢查、只用自己做的合成暫存試「清掉」、留幾份存進設定。
+  - pending 的雲端「Linux 150%」一次沒過：AI 連線的自我測試（`_gui_ai_link`）選「第一個 PPMS 檔」去跑 R–T，那台資料夾排序不同時
+    第一個是 I–V 檔（沒有電阻欄）。和另一個對話修的即時更新測試同一種問題：改成先選有「Bridge 1 Resistance」欄的檔。
