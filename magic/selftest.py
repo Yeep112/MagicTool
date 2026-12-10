@@ -1334,7 +1334,8 @@ def run_gui(rep, timeout=90):
         dlg.vars["update_backups"].set("4")                            # v0.60：收更新前留幾份舊版本
         cdl = dlg.open_cleanup()                                       # v0.60：⌧ 清理暫存
         pump(lambda: bool(getattr(cdl, "groups", None)), 5.0)
-        assert [g_["key"] for g_ in cdl.groups] == ["tmp", "logs", "demo"], cdl.groups
+        assert [g_["key"] for g_ in cdl.groups] == ["tmp", "logs", "demo", "old_logs", "backups"], cdl.groups
+        assert not cdl.vars["old_logs"].get() and not cdl.vars["backups"].get(), "舊紀錄、舊備份要使用者自己勾"
         _audit_window(cdl, "清理暫存", root)
         from .yeep_core import tmpfiles as _tf                          # 清的動作：只清自己做的合成檔（不碰真的暫存）
         _d = _tf.mkdtemp("magic_cleantest_")
@@ -4197,6 +4198,12 @@ def _gui_v0180(app, root, pump):
     sd.nb.select(sd._tabs["外觀"])
     _audit_window(sd, "設定（外觀：配色、快取）", root)
     assert "快取" in sd.cache_lab.cget("text")
+    for _ in range(200):                                    # 按鈕旁邊先顯示「目前有 N 個可以清」（背景算）
+        _upd(root)
+        if getattr(sd, "temp_count_n", None) is not None:
+            break
+        time.sleep(0.02)
+    assert sd.temp_count_n is not None and "可以清" in sd.tmp_count.cget("text") or "沒有要清" in sd.tmp_count.cget("text")
     # ⌫ 清理暫存：在背景找、刪，顯示找到幾個、刪了幾個（用假的暫存資料夾，不動電腦真的暫存）
     fake_tmp = TMP.mkdtemp(prefix="magic_fakeroot_")
     for n_ in ("magic_old_1", "tmp_3uqqey1", "tmpab12cd34", "keep_other_app"):

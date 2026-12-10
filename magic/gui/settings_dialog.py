@@ -340,6 +340,8 @@ class SettingsDialog(tk.Toplevel):
         cr.add(ttk.Button(cr, text="⌫ 清理暫存", style="Neutral.Small.TButton", command=self.clean_temp))
         cr.add(ttk.Button(cr, text="⌧ 看大小再清…", style="Neutral.Small.TButton",          # v0.60：暫存、紀錄檔、範例資料
                           command=self.open_cleanup))
+        self.tmp_count = cr.add(tk.Label(cr, text="（算有幾個可以清…）", bg=T.CARD, fg=T.MUTED, font=T.font(9)))
+        self._count_temp()
         self.tmp_lab = tk.Label(body, text="「⌫ 清理暫存」：一按就刪暫存資料夾裡沒在用的 Magic Tool 殘留（magic_ 開頭、超過 1 小時沒動過）"
                                            "和舊版留下的空 tmp 資料夾；正在用的、別的程式的都不會動。"
                                            "「⌧ 看大小再清…」：先列出暫存、紀錄檔和截圖、範例資料各多大，勾了再清。",
@@ -362,6 +364,24 @@ class SettingsDialog(tk.Toplevel):
         self._show_cache()
         self.app.status("已清除讀過的檔案快取（下次會重讀檔案）", "ok")
 
+    def _count_temp(self):
+        """按鈕旁邊先顯示「目前有 N 個可以清」（背景算：暫存資料夾可能很多檔案）。"""
+        from ..yeep_core import tmpfiles as TMP
+        app = self.app
+
+        def work():
+            n = len(TMP.find_old("magic_", TMP.MANUAL_AGE_S, empty_tmp=True))
+            app.post(("call", lambda: self._show_count(n)))
+        app.submit(work)
+
+    def _show_count(self, n):
+        self.temp_count_n = n
+        try:
+            self.tmp_count.configure(text=f"目前有 {n} 個可以清" if n else "目前沒有要清的",
+                                     fg=T.WARN_FG if n else T.MUTED)
+        except tk.TclError:                                   # 設定視窗已經關了
+            pass
+
     def clean_temp(self):
         """⌫ 清理暫存：在背景找、刪，完成後顯示找到幾個、刪了幾個（yeep_core/tmpfiles.clean）。"""
         from ..yeep_core import tmpfiles as TMP
@@ -382,6 +402,7 @@ class SettingsDialog(tk.Toplevel):
         except tk.TclError:                                   # 設定視窗已經關了
             pass
         self.app.status("⌫ " + msg, "warn" if res["failed"] else "ok")
+        self._count_temp()
 
     def _keys_tab(self, nb):
         """v0.47：自己幫常用的按鈕加快捷鍵（每一頁分開設）。"""

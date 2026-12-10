@@ -79,3 +79,29 @@ def test_backups_to_keep(tmp_path):
         os.utime(d, (t, t))
     U._prune_backups(str(b), keep=2)
     assert sorted(p.name for p in b.iterdir()) == ["v0.4", "v0.5"]
+
+
+
+def test_old_logs_and_backups_listed_for_confirmation(tmp_path):
+    """超過 90 天的錯誤紀錄段落、超過 90 天的舊版本備份：列出來（預設不勾），清的時候只刪舊段落、最新備份留著。"""
+    from magic.yeep_core import tmpfiles as TMP
+    data, logs, bk, tmpb = tmp_path / "data", tmp_path / "data" / "logs", tmp_path / "_backup", tmp_path / "tmp"
+    tmpb.mkdir()
+    old = time.strftime("%Y-%m-%d", time.localtime(time.time() - 200 * 86400))
+    new = time.strftime("%Y-%m-%d")
+    logs.mkdir(parents=True)
+    (logs / "error.log").write_text(f"\n===== {old} 10:00:00\nTraceback 舊的\n\n===== {new} 09:00:00\n新的\n",
+                                    encoding="utf-8")
+    (logs / "crash.log").write_text(f"===== {new} 08:00:00 啟動\n", encoding="utf-8")
+    for name, age in (("v0.50.0_a", 300), ("v0.51.0_b", 200), ("v0.59.0_c", 150)):
+        _mk(bk / name / "x.py", 100, age=age * 86400)
+    g = {x["key"]: x for x in CL.scan(data, logs, tmp_base=str(tmpb), backup_dir=str(bk))}
+    assert g["old_logs"]["default"] is False and g["backups"]["default"] is False
+    assert [os.path.basename(p) for p in g["old_logs"]["items"]] == ["error.log"] and "1 段" in g["old_logs"]["names"][0]
+    assert sorted(os.path.basename(p) for p in g["backups"]["items"]) == ["v0.50.0_a", "v0.51.0_b"], "最新一份要留著"
+    n, freed, failed = CL.delete_groups([g["old_logs"], g["backups"]])
+    assert n == 3 and freed > 0 and not failed
+    text = (logs / "error.log").read_text(encoding="utf-8")
+    assert "新的" in text and "舊的" not in text, "只刪舊段落、最近的留著"
+    assert sorted(os.listdir(bk)) == ["v0.59.0_c"]
+    assert TMP.old_log_blocks(str(logs / "error.log")) == (0, 0)

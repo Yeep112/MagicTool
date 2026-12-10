@@ -59,6 +59,7 @@ class CleanupDialog(tk.Toplevel):
         br.add(ttk.Button(br, text="關閉", style="Neutral.Ghost.TButton", command=self.destroy))
         self.go_btn.state(["disabled"])
         fit_label(tk.Label(self, text="這些都可以放心刪：刪了軟體會重新產生，或本來就只是除錯用。"
+                                      "超過 90 天的錯誤紀錄、舊版本備份預設不勾，看過清單再自己勾。"
                                       "設定、金鑰、蝕刻紀錄、筆記、還沒存檔的工作、紀錄檔旁的 _backup 不在這裡，不會被刪。",
                            bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w", justify="left"), 6).pack(fill="x")
         from .widgets import ScrollFrame
@@ -74,14 +75,17 @@ class CleanupDialog(tk.Toplevel):
         self.go_btn.state(["disabled"])
         in_use = in_use_paths(self.app)
         data, logs = S.data_dir(), S.log_dir()
+        import os as _os
+        from .. import updater
+        bk = getattr(self.app, "_backup_dir_override", None) or _os.path.join(updater.TOOL_ROOT, "_backup")
 
         def work():
-            res = CL.scan(data, logs, in_use=in_use)
+            res = CL.scan(data, logs, in_use=in_use, backup_dir=bk)
             self.app.post(("call", lambda: self.show(res)))
         if hasattr(self.app, "submit"):
             self.app.submit(work)
         else:
-            self.show(CL.scan(data, logs, in_use=in_use))
+            self.show(CL.scan(data, logs, in_use=in_use, backup_dir=bk))
 
     def show(self, groups):
         try:
@@ -96,7 +100,8 @@ class CleanupDialog(tk.Toplevel):
         total = 0
         for g in groups:
             old = self.vars.get(g["key"])
-            v = tk.BooleanVar(value=bool(g["n"]) if old is None else (old.get() and bool(g["n"])))
+            dflt = bool(g["n"]) and g.get("default", True)       # 舊紀錄、舊備份：預設不勾，看過清單自己勾
+            v = tk.BooleanVar(value=dflt if old is None else (old.get() and bool(g["n"])))
             self.vars[g["key"]] = v
             row = tk.Frame(self.body, bg=T.CARD)
             row.pack(fill="x", pady=(0, 6))
@@ -107,6 +112,12 @@ class CleanupDialog(tk.Toplevel):
                 cb.state(["disabled"])
             fit_label(tk.Label(row, text=g["why"], bg=T.CARD, fg=T.FAINT, font=T.font(8), anchor="w",
                                justify="left"), 24).pack(fill="x", padx=(T.px(22), 0))
+            names = g.get("names") or []
+            if names:                                         # 要自己確認的：列出會刪哪些
+                more = f"\n…還有 {len(names) - 8} 個" if len(names) > 8 else ""
+                fit_label(tk.Label(row, text="會刪：\n" + "\n".join("‧ " + x for x in names[:8]) + more, bg=T.CARD,
+                                   fg=T.MUTED, font=T.font(8), anchor="w", justify="left"), 24).pack(
+                    fill="x", padx=(T.px(22), 0))
             total += g["bytes"]
         self._update_msg()
 
@@ -125,10 +136,10 @@ class CleanupDialog(tk.Toplevel):
 
     # ------------------------------------------------------------------ 清
     def clean(self):
-        items = [p for g in self._picked() for p in g["items"]]
-        if not items:
+        picked = self._picked()
+        if not any(g["items"] for g in picked):
             return 0
-        n, freed, failed = CL.delete(items)
+        n, freed, failed = CL.delete_groups(picked)
         txt = f"清掉 {n} 個，空出 {CL.human(freed)}"
         if failed:
             txt += f"；{len(failed)} 個正在使用，先留著（關掉其他 Magic Tool 視窗再試一次）"

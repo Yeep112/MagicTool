@@ -7,7 +7,9 @@
         沒過時的截圖（selftest_fail_*.png）、收更新報告、打包的 zip。
   demo  範例資料（demo、demo_samples；合成資料，按「範例資料」會重新產生）。正在看的不刪。
 
-  scan(...)          → [{"key", "title", "why", "items": [路徑], "bytes", "n"}]
+  scan(...)          → [{"key", "title", "why", "items": [路徑], "bytes", "n", "default", "names"}]
+                       另外列「超過 90 天的錯誤紀錄（段落）」「超過 90 天的舊版本備份（最新一份留著）」：預設不勾，列出檔名讓使用者確認
+  delete_groups(群)  照種類刪（舊紀錄只刪舊段落）
   delete(items)      → (刪掉幾個, 清出多少 bytes, [刪不掉的路徑])
   trim_logs(...)     紀錄檔只留最近：超過 30 天的截圖 / 報告刪掉；超過 5 MB 的 .log 只留最後 1 MB（開軟體時在背景跑）
 
@@ -28,6 +30,7 @@ LOG_KEEP_DAYS = 30
 LOG_MAX_BYTES = 5_000_000
 LOG_KEEP_BYTES = 1_000_000
 LOG_FILE_EXT = (".log", ".png", ".txt", ".zip", ".jsonl")
+OLD_DAYS = TMP.OLD_LOG_DAYS      # 舊紀錄段落、舊版本備份：超過 90 天才列出來（要使用者自己勾）
 DEMO_DIRS = ("demo", "demo_samples")
 
 
@@ -62,8 +65,9 @@ def _inside(path, roots):
     return False
 
 
-def scan(data_dir, log_dir, tmp_base=None, in_use=(), now=None, busy_s=BUSY_S):
-    """三種可以放心刪的東西各有哪些、多大。in_use = 正在用的路徑（這次執行的暫存、正在看的範例資料夾）。"""
+def scan(data_dir, log_dir, tmp_base=None, in_use=(), now=None, busy_s=BUSY_S, backup_dir=None, old_days=OLD_DAYS):
+    """可以清的東西各有哪些、多大。in_use = 正在用的路徑（這次執行的暫存、正在看的範例資料夾）。
+    另外兩種要使用者自己勾（default False，列出檔名確認）：紀錄檔裡超過 old_days 天的段落、超過 old_days 天的舊版本備份。"""
     now = time.time() if now is None else now
     tmp_base = tmp_base or tempfile.gettempdir()
     out = []
@@ -107,7 +111,51 @@ def scan(data_dir, log_dir, tmp_base=None, in_use=(), now=None, busy_s=BUSY_S):
             size += _tree(p)[0]
     out.append({"key": "demo", "title": "範例資料", "why": "程式產生的合成資料；按「範例資料」會重新產生",
                 "items": items, "bytes": size, "n": len(items)})
+    # 4) 紀錄檔裡超過 old_days 天的段落（只刪舊的段落、最近的留著；要自己勾）
+    items, size, names_ = [], 0, []
+    for nm in names:
+        p = os.path.join(str(log_dir), nm)
+        if not os.path.isfile(p) or not nm.lower().endswith(".log"):
+            continue
+        n_b, b = TMP.old_log_blocks(p, old_days, now)
+        if n_b:
+            items.append(p)
+            size += b
+            names_.append(f"{nm}：{n_b} 段（{human(b)}）")
+    out.append({"key": "old_logs", "title": f"超過 {old_days} 天的錯誤紀錄", "default": False, "names": names_,
+                "why": f"紀錄檔（error.log、crash.log…）裡 {old_days} 天以前的段落；最近的留著，檔案也留著",
+                "items": items, "bytes": size, "n": len(items)})
+    # 5) 超過 old_days 天的舊版本備份（收更新前留的 _backup；最新一份一定留著；要自己勾）
+    items, size, names_ = [], 0, []
+    if backup_dir:
+        for p in TMP.old_backups(str(backup_dir), old_days, now, keep_newest=1):
+            b = _tree(p)[0]
+            items.append(p)
+            size += b
+            names_.append(f"{os.path.basename(p)}（{human(b)}）")
+    out.append({"key": "backups", "title": f"超過 {old_days} 天的舊版本備份", "default": False, "names": names_,
+                "why": "收更新前留的 _backup；最新的一份不管多舊都留著（還原上一版用）",
+                "items": items, "bytes": size, "n": len(items)})
     return out
+
+
+def delete_groups(groups):
+    """→ (刪掉幾個, 清出多少 bytes, [刪不掉的路徑])。old_logs 只刪舊段落；其他照 delete()。"""
+    n, freed, failed = 0, 0, []
+    rest = []
+    for g in groups:
+        if g.get("key") == "old_logs":
+            for p in g["items"]:
+                b = TMP.trim_log_blocks(p)
+                if b:
+                    n += 1
+                    freed += b
+        else:
+            rest += list(g["items"])
+    if rest:
+        n2, f2, bad = delete(rest)
+        n, freed, failed = n + n2, freed + f2, failed + bad
+    return n, freed, failed
 
 
 def _truncate(path):

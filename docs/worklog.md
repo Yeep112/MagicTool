@@ -39,6 +39,16 @@
     GUI 自我測試：設定 → 外觀按清理（假的暫存資料夾），刪 2 個、有東西的 tmp 和別的程式的留著、排版檢查。
   - 雲端「Linux 舊電腦」一次沒過（d357a44）：即時更新的測試拿「資料夾裡第一個 .dat」，慢電腦上排序不一樣時拿到沒有
     `Bridge 1 Resistance` 欄的 I-V 檔 → ColumnNotFound。改成挑有電阻欄的 .dat（和這次的修改無關，是測試本身不穩）。
+- **清理暫存：先顯示有幾個可以清、超過 90 天的舊紀錄 / 舊備份**（2026-12-10 11:00 使用者要求，接在 b425480 後面）：
+  - `yeep_core/tmpfiles.py`（共用，指紋更新）：`old_log_blocks` / `trim_log_blocks`（紀錄檔每段開頭是「===== YYYY-MM-DD」或
+    「YYYY-MM-DD」「[YYYY-MM-DD」；只刪日期在 90 天前的段落，第一個有日期的行之前的內容留著；原地 r+b 改寫，軟體開著也可以）、
+    `old_backups(folder, days, keep_newest=1)`。
+  - `core/cleanup.py`：`scan(..., backup_dir=, old_days=90)` 多兩組 `old_logs`、`backups`（`default: False`、`names` 列出檔名）；
+    `delete_groups()` 照種類刪（old_logs 只刪舊段落）。`gui/cleanup_dialog.py`：預設不勾的組、列出「會刪：」清單（最多 8 個）、用 `delete_groups`；
+    備份資料夾 = `updater.TOOL_ROOT/_backup`（測試可用 `app._backup_dir_override`）。
+  - `gui/settings_dialog.py`：按鈕列多一個「目前有 N 個可以清」（`_count_temp` 背景算 `find_old`），清完再算一次。
+  - 測試：`tests/test_cleanup.py::test_old_logs_and_backups_listed_for_confirmation`；GUI 自我測試檢查 5 組、舊紀錄 / 舊備份預設不勾、數量標籤。
+  - LowTempAnalysis 同時做了一樣的（v2.47.0）。
 
 ## v0.54.0（已發佈到 main：58d7171）
 
