@@ -37,6 +37,8 @@
   - `tests/conftest.py`：pytest 的 basetemp = `TMP.mkdtemp("magic_pytest_")`（跑完 atexit 刪；不再留 `pytest-of-<使用者>`）。
   - 測試：`tests/test_tmpfiles.py` 加 clean / describe / 空 tmp / 剛建的不動 / pytest 暫存在 magic_pytest_；
     GUI 自我測試：設定 → 外觀按清理（假的暫存資料夾），刪 2 個、有東西的 tmp 和別的程式的留著、排版檢查。
+  - 雲端「Linux 舊電腦」一次沒過（d357a44）：即時更新的測試拿「資料夾裡第一個 .dat」，慢電腦上排序不一樣時拿到沒有
+    `Bridge 1 Resistance` 欄的 I-V 檔 → ColumnNotFound。改成挑有電阻欄的 .dat（和這次的修改無關，是測試本身不穩）。
 
 ## v0.54.0（已發佈到 main：58d7171）
 

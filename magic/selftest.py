@@ -6882,7 +6882,11 @@ def _gui_v0140(app, root, pump):
 
     # ---- 即時更新：選的檔案變大（量測中）→ 自動重畫
     tmp = TMP.mkdtemp(prefix="magic_live_")
-    src = next(f["path"] for f in pp.data.files if f["path"].lower().endswith(".dat"))
+    def _has_r(path):                                        # 要選有電阻欄的檔（資料夾排序在慢電腦上不一定一樣）
+        with open(path, encoding="utf-8", errors="ignore") as f_:
+            return "Bridge 1 Resistance" in f_.read(20000)
+    dats = [f["path"] for f in pp.data.files if f["path"].lower().endswith(".dat")]
+    src = next((p_ for p_ in dats if _has_r(p_)), dats[0])
     dst = os.path.join(tmp, os.path.basename(src))
     shutil.copyfile(src, dst)
     old_folder = pp.data.folder
