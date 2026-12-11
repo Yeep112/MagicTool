@@ -12959,9 +12959,15 @@ def _gui_v0630(app, root, pump):
         assert [j["payload"]["rec"]["Sample"] for j in off.outbox.pending()] == ["SynthB2"], off.outbox.all()
         _upd(root)
 
-        def shows(word):                       # 窄視窗 / 125%、150% 時上方工具列縮起來，☁ 只寫數字：完整的字另外看
-            return off.badge.winfo_ismapped() and off.badge.cget("text") == off.badge_text() and \
-                word in off.badge_text(compact=False)
+        def shows(word):
+            """右上角 ☁ 寫著 word；窄視窗 / 125%、150% 上方工具列縮起來時放不下 → 不顯示，改看狀態列右下角常駐的 ☁。"""
+            full = off.badge_text(compact=False)
+            if word not in full:
+                return False
+            if app._head_compact:
+                lab = getattr(app, "net_lab", None)
+                return not off.badge.winfo_ismapped() and (lab is None or lab.cget("text") == off.status_text())
+            return off.badge.winfo_ismapped() and off.badge.cget("text") == full
         assert shows("待送"), (off.badge.cget("text"), off.badge_text(compact=False))
         # 沒網路：留著，標「離線」
         off.tick()
@@ -12986,7 +12992,7 @@ def _gui_v0630(app, root, pump):
         assert pump(lambda: len(off.outbox) == 0 and not off._busy, 8), off.outbox.all()
         assert sent == ["syn2"] and off.net is True, sent
         _upd(root)
-        assert bool(off.badge.winfo_manager()) == bool(off.badge_text())
+        assert bool(off.badge.winfo_manager()) == bool(off.badge_text()), off.badge_text(compact=False)
         # 不是網路的錯：標成送不出去（不自動再送），可以從清單移除
         def bad(p):
             raise ValueError("Google Sheet 裡找不到對應的那一列")

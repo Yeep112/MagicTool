@@ -40,6 +40,7 @@ class OfflineSync:
         self._busy = False
         self._timer = None
         self.dialog = None
+        self._want = False                      # 右上角「應該要有」☁（縮起來時不顯示，但寬度要算）
         OF.set_forced(self.mode())
         self.badge = ttk.Button(app.header, text="", style="Header.TButton", command=self.open_dialog)
         self.badge._tip_label = "☁ 待送"         # 字會變（幾筆）：說明、搜尋照這個名字找
@@ -89,15 +90,14 @@ class OfflineSync:
         return c["etch"] + c["samples"] + c["journal"]
 
     def badge_text(self, c=None, compact=None):
-        """右上角的字（空字串 = 不顯示）。compact：視窗窄、上方工具列縮起來時只寫 ☁ N（None = 照目前的狀態）。"""
+        """右上角的字（空字串 = 不顯示）。compact：視窗窄 / 介面縮放、上方工具列縮起來時（None = 照目前的狀態）
+        右上角放不下（硬塞會被擠掉）→ 不顯示，改看狀態列右下角常駐的 ☁（一樣可以按）。"""
         c = c or self.counts()
         n, bad = self.waiting(c), c["etch_failed"]
         if compact is None:
             compact = getattr(self.app, "_head_compact", False)
         if compact:
-            if self.mode():
-                return f"☁ 離線 {n}" if n else "☁ 離線"
-            return f"☁ {n + bad}" if n + bad else ""
+            return ""
         parts = []
         if n:
             parts.append(f"{n} 筆待送")
@@ -120,6 +120,7 @@ class OfflineSync:
                 pass
         try:
             text = self.badge_text()
+            want = bool(self.badge_text(compact=False))      # 不管放不放得下，「應該要有」☁ 嗎
             shown = bool(self.badge.winfo_manager())
             changed = text != (str(self.badge.cget("text")) if shown else "")
             if text:
@@ -128,8 +129,10 @@ class OfflineSync:
                     self.badge.pack(side="right", padx=(0, 6), after=self.app.note_btn)
             elif shown:
                 self.badge.pack_forget()
-            if changed:
-                self._relayout(bool(text) - shown)
+            delta = int(want) - int(self._want)
+            self._want = want
+            if changed or delta:
+                self._relayout(delta)
         except tk.TclError:
             return
         if self.dialog is not None:
@@ -143,7 +146,7 @@ class OfflineSync:
         """☁ 出現 / 消失 / 字變長：上方工具列重新看一次放不放得下（窄視窗時切換列只留標題、按鈕只留圖示）。"""
         app = self.app
         if delta and getattr(app, "_head_compact", False) and hasattr(app, "_full_need"):
-            app._full_need += delta * T.px(160)            # 縮起來時記的「完整寬度」也要算進 ☁
+            app._full_need += delta * T.px(160)            # 縮起來時才多 / 少了 ☁：記的「完整寬度」跟著改（不然會一直縮放切換）
         if hasattr(app, "_fit_header"):
             app.root.after_idle(app._fit_header)
 

@@ -398,3 +398,4 @@
   - selftest `main` / `run_only`、`tests/conftest.py` 把 `YEEP_NETWORK` 指到暫存（不動使用者電腦上的開關）；`_gui_v0630` 加共用開關、
     `net_lab` 的檢查；pytest `tests/test_netstate_shared.py`、`tests/test_shared_code.py`（加 netstate）。
   - LowTempAnalysis 同時做了（v2.49.0）：離線模式、狀態列常駐網路狀態、Telegram 先存本機、收更新先看網路。
+- 接在另一個對話的 34937c5（共用離線開關、狀態列常駐 ☁）後面：雲端 Linux 150% 沒過——上方工具列縮起來時已經滿了，右上角 ☁ 被 pack 擠掉（沒顯示）。改成：上方工具列縮起來時不放右上角 ☁（`badge_text` 回空字串），改看狀態列右下角常駐、可以按的 ☁；`_want` 記「應該要有 ☁」，縮起來時才多 / 少 ☁ 就調整 `_full_need`（不會一直縮放切換）。自我測試 `shows()`：縮起來時看狀態列那一句。
