@@ -1675,7 +1675,8 @@ class SamplePage:
         self.refresh_list()
         self._update_review_btn()
         self._update_sync_btn()
-        if self.cfg.get("sheet_sync") and self.can_sync():
+        from ..core import offline as OF
+        if self.cfg.get("sheet_sync") and self.can_sync() and not OF.forced():    # v0.63 離線模式：留著「待寫入」，之後一起送
             self.sync_many([s])
         return True
 
@@ -1747,6 +1748,11 @@ class SamplePage:
             if done:
                 done("還沒有設定試算表的寫入方式：日誌先存在這台電腦（⚙ 樣品設定 → 自動更新試算表）")
             return False
+        from ..core import offline as OF
+        if OF.forced():                                       # v0.63 離線模式：日誌留在這台電腦，關掉離線模式時送
+            if done:
+                done("離線模式：日誌先存在這台電腦，關掉離線模式時一起送")
+            return False
         jr = self.journal
 
         def work():
@@ -1817,6 +1823,9 @@ class SamplePage:
     def _update_sync_btn(self):
         n = len(self.pending_sync())
         self.sync_btn.configure(text=f"☁ 試算表（{n}）" if n else "☁ 試算表")
+        off = getattr(self.app, "offline", None)              # v0.63：右上角「☁ N 筆待送」跟著更新
+        if off is not None:
+            off.refresh()
 
     def sync_many(self, samples, done=None, force=False):
         """背景把幾個樣品寫進試算表（一次讀整張表，再一個一個寫）。

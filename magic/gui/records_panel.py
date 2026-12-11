@@ -481,18 +481,30 @@ class RecordsPanel(tk.Frame):
                 pass
         if gone and et.get("gsheet_enabled"):
             settings = self.app.settings
-
-            def work():
-                bad = 0
+            off = getattr(self.app, "offline", None)
+            from ..core import offline as OF
+            if off is not None and OF.forced():                   # v0.63 離線模式：先排隊
                 for old in gone:
-                    try:
-                        gsync.delete(old.get("Record ID", ""), old, settings)
-                    except Exception:
-                        bad += 1
-                self.app.post(("status", ("Google Sheet 也已刪除" if not bad else
-                                          f"Google Sheet 有 {bad} 筆找不到，請手動刪除（本機 CSV 已刪除）",
-                                          "ok" if not bad else "warn")))
-            self.app.submit(work)
+                    off.queue_etch("etch_delete", rid=old.get("Record ID", ""), old=dict(old))
+            else:
+                def work():
+                    bad, queued = 0, []
+                    for old in gone:
+                        try:
+                            gsync.delete(old.get("Record ID", ""), old, settings)
+                        except Exception as e:
+                            if off is not None and OF.is_network_error(e):
+                                queued.append(dict(old))
+                            else:
+                                bad += 1
+                    if queued:
+                        self.app.post(("call", lambda: [off.queue_etch("etch_delete", rid=o.get("Record ID", ""), old=o,
+                                                                       error="沒有網路") for o in queued]))
+                    msg = "Google Sheet 也已刪除" if not bad else f"Google Sheet 有 {bad} 筆找不到，請手動刪除（本機 CSV 已刪除）"
+                    if queued:
+                        msg = f"沒有網路：Google Sheet 的 {len(queued)} 筆刪除排進待送清單" + ("" if not bad else f"；{msg}")
+                    self.app.post(("status", (msg, "ok" if not (bad or queued) else "warn")))
+                self.app.submit(work)
         self.app.status(f"已刪除 {len(gone)} 筆（可以在「◷ 修改歷史」還原）", "ok")
         self.reload()
         return len(gone)
@@ -555,7 +567,7 @@ class RecordsPanel(tk.Frame):
         def compare(done=""):
             def work():
                 try:
-                    sheet_df, how = gsync.read(settings)
+                    sheet_df, how = gsync.read(settings, allow_cache=False)
                     local = store.read_log(path)
                     only_sheet, only_local = gsync.diff(local, sheet_df)
                     res = dict(how=how, n_sheet=len(sheet_df), n_local=len(local), only_sheet=only_sheet,

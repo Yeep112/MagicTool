@@ -1192,6 +1192,7 @@ def run_gui(rep, timeout=90):
     def go():
         prepare(root)
         app = App(root, check_updates=False)
+        app.offline.probe = lambda: False          # v0.63：自我測試不真的連網（待送清單的自動補送只會看到「連不上」）
         _CUR["app"] = app
         app.state["export_ask"] = False                  # v0.49：匯出不問存到哪裡（測試會開檔案視窗卡住）；v0.49 的測試自己打開
         root.deiconify()
@@ -1504,6 +1505,7 @@ def run_gui(rep, timeout=90):
         _gui_cjk_wrap(app, root, pump)
         _gui_stuck_diag(app, root, pump)
         _gui_v0540(app, root, pump)
+        _gui_v0630(app, root, pump)
         _gui_fail_shot(app, root, pump)
         stats.update(results=results, switch_ms=switch_ms, switch_total=switch_total, bg_gaps=bg_gaps,
                      timings=list(app.timings), fixed_ok=fixed_ok)
@@ -12929,6 +12931,93 @@ def _switch_profile(app, root, moves, switch_ms, n_pages=3, top=8):
     return out
 
 
+def _gui_v0630(app, root, pump):
+    """v0.63：離線優先（待送清單、右上角 ☁、離線模式、連上網路自動補送、送不出去的可以移除）。
+    不連網：網路檢查、送出都換成假的；待送清單放暫存資料夾。"""
+    from .core import offline as OF
+    off = app.offline
+    old = (off.probe, off.handlers, off.outbox, bool(app.state.get("offline_mode")))
+    off.outbox = OF.Outbox(os.path.join(TMP.mkdtemp(prefix="magic_v063_"), "ob.json"))
+    sent, net = [], {"ok": False}
+    off.handlers = {"etch_append": lambda p: sent.append(p["rec"]["Record ID"]),
+                    "etch_update": lambda p: sent.append("u:" + p["rid"]),
+                    "etch_delete": lambda p: sent.append("d:" + p["rid"])}
+    off.probe = lambda: net["ok"]
+
+    def quiet():
+        return pump(lambda: not off._busy, 8)
+    dlg = None
+    try:
+        off.set_mode(False)
+        quiet()
+        _upd(root)
+        assert bool(off.badge.winfo_manager()) == bool(off.badge_text()), "☁ 有沒有顯示要和待送的數量一致"
+        off.queue_etch("etch_append", rec={"Record ID": "syn1", "Sample": "SynthA", "Date": "2026-01-01"})
+        off.queue_etch("etch_append", rec={"Record ID": "syn2", "Sample": "SynthB"})
+        off.queue_etch("etch_update", rec={"Record ID": "syn2", "Sample": "SynthB2"}, rid="syn2")     # 還沒送的：直接改
+        off.queue_etch("etch_delete", rid="syn1", old={"Record ID": "syn1"})                        # 還沒送的：直接拿掉
+        assert [j["payload"]["rec"]["Sample"] for j in off.outbox.pending()] == ["SynthB2"], off.outbox.all()
+        _upd(root)
+        assert off.badge.winfo_ismapped() and "待送" in off.badge.cget("text"), off.badge.cget("text")
+        # 沒網路：留著，標「離線」
+        off.tick()
+        assert quiet()
+        assert off.net is False and len(off.outbox) == 1 and "離線" in off.badge.cget("text"), off.badge.cget("text")
+        dlg = off.open_dialog()
+        _upd(root)
+        assert "SynthB2" in dlg.text.get("1.0", "end") and "連不上" in dlg.head.cget("text")
+        _audit_window(dlg, "待送清單", root)
+        # 離線模式：不檢查網路、不送
+        dlg.mode_var.set(True)
+        off.set_mode(True)
+        net["ok"] = True
+        off.tick()
+        _upd(root)
+        assert OF.forced() and not off._busy and len(off.outbox) == 1 and "離線模式" in off.badge.cget("text")
+        # 關掉離線模式 → 馬上送
+        off.set_mode(False)
+        assert pump(lambda: len(off.outbox) == 0 and not off._busy, 8), off.outbox.all()
+        assert sent == ["syn2"] and off.net is True, sent
+        _upd(root)
+        assert bool(off.badge.winfo_manager()) == bool(off.badge_text())
+        # 不是網路的錯：標成送不出去（不自動再送），可以從清單移除
+        def bad(p):
+            raise ValueError("Google Sheet 裡找不到對應的那一列")
+        off.handlers["etch_append"] = bad
+        off.queue_etch("etch_append", rec={"Record ID": "syn3", "Sample": "SynthC"})
+        assert off.send_now()
+        assert pump(lambda: not off._busy and bool(off.outbox.failed()), 8)
+        _upd(root)
+        assert "送不出去" in off.badge.cget("text"), off.badge.cget("text")
+        dlg.fill()
+        assert "送不出去" in dlg.text.get("1.0", "end") and dlg.rm_btn.instate(["!disabled"])
+        _audit_window(dlg, "待送清單（有送不出去的）", root)
+        dlg.remove_failed()
+        assert len(off.outbox) == 0
+        dlg.destroy()
+        dlg = None
+        # ⚙ 設定 → 外觀的「離線模式」
+        from .gui.settings_dialog import SettingsDialog
+        sd = SettingsDialog(app)
+        _upd(root)
+        assert sd.vars["_offline"].get() is False
+        sd.vars["_offline"].set(True)
+        sd.save()
+        assert app.state.get("offline_mode") is True and OF.forced()
+        off.set_mode(False)
+        assert not OF.forced()
+    finally:
+        if dlg is not None:
+            try:
+                dlg.destroy()
+            except Exception:
+                pass
+        quiet()
+        off.probe, off.handlers, off.outbox = old[:3]
+        off.set_mode(old[3])
+        off.refresh()
+
+
 def _gui_v0540(app, root, pump):
     """v0.54：研究日誌（匯入舊資料、記一筆 → 自動寫進「日誌」分頁、時間軸、雙擊跳到那一步）、contact 之前一定要有 marker、
     常用頁（右鍵 ★）、Ctrl+Tab 回到上一頁。全部用假的試算表（不連網路）。"""
@@ -13962,6 +14051,7 @@ def _quick_gui(funcs, qrep):
     try:
         prepare(root)
         app = App(root, check_updates=False)
+        app.offline.probe = lambda: False          # v0.63：自我測試不真的連網（待送清單的自動補送只會看到「連不上」）
         _CUR["app"] = app
         app.state["export_ask"] = False                  # v0.49：匯出不問存到哪裡（測試會開檔案視窗卡住）；v0.49 的測試自己打開
         root.deiconify()

@@ -261,6 +261,8 @@ class App:
         root.minsize(*min_window(sw, sh))           # 介面縮放（125%、150%）時最小視窗跟著放大，版面比例不變
         root.configure(bg=T.BG)
         self._build()
+        from .offline_sync import OfflineSync          # v0.63：待送清單、離線模式（右上角「☁ 3 筆待送」）
+        self.offline = OfflineSync(self)
         self._last_input = time.monotonic()
         root.bind_all("<KeyPress>", self._note_input, add="+")       # 使用者正在用時不要暖身頁面
         root.bind_all("<ButtonPress>", self._note_input, add="+")
@@ -306,7 +308,7 @@ class App:
         if open_path:
             root.after(300, lambda: self.open_path(open_path))
         if check_updates:
-            if self.state.get("auto_update_check", True):
+            if self.state.get("auto_update_check", True) and not self.state.get("offline_mode"):   # 離線模式：不連網
                 root.after(3000, self.check_update)
             root.after(4500, self.check_pending)
             root.after(self.UPDATE_INTERVAL_MS, self._periodic_update)
@@ -816,12 +818,16 @@ class App:
             self.set_btn.configure(text="⚙")
             self.out_btn.configure(text="⇱")
             self.note_btn.configure(text="✎")
+            if getattr(self, "offline", None) is not None:
+                self.offline.refresh()
         elif self._head_compact and w >= getattr(self, "_full_need", 10 ** 6):
             self._head_compact = False
             self.segment.compact(False)
             self.set_btn.configure(text="⚙ 設定")
             self.out_btn.configure(text="⇱ 輸出資料夾")
             self.note_btn.configure(text="✎ 筆記")
+            if getattr(self, "offline", None) is not None:
+                self.offline.refresh()
 
     def _show_full(self, on):
         """整頁寬的頁面：蓋在三欄上面（三欄不收起來：切回來時不用重新排整個三欄，比較快；
@@ -1292,9 +1298,10 @@ class App:
     def _periodic_update(self):
         if self.dead:
             return
-        if self.state.get("auto_update_check", True):
-            self.check_update()
-        self.check_pending()
+        if not self.state.get("offline_mode"):              # v0.63 離線模式：不自動連網
+            if self.state.get("auto_update_check", True):
+                self.check_update()
+            self.check_pending()
         self.root.after(self.UPDATE_INTERVAL_MS, self._periodic_update)
 
     def _on_update_info(self, info, manual):
@@ -1359,7 +1366,7 @@ class App:
     def check_pending(self):
         """開發資料夾（有 .git）才檢查：GitHub 上 pending 比 main 新 → 上方顯示提示與「收更新」按鈕。"""
         from .. import updater
-        if self.dead or not updater.is_dev_folder():
+        if self.dead or not updater.is_dev_folder() or self.state.get("offline_mode"):
             return
 
         def work():

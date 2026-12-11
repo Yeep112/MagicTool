@@ -361,3 +361,26 @@
   - pending 73429b1 的雲端「Linux」沒過在「Linux 顯示環境」：那一台拿到 Ubuntu 26.04，`apt-get install python3-tk` 找不到套件（其他 Linux 台還是舊映像所以過）。
     `.github/workflows/test.yml`：不裝 python3-tk（系統 Python 用的，我們用 setup-python 的 Python），`tk` → `libtk8.6` → `tk8.6` 依序試，
     最後用 xvfb 實際開一個 Tk 視窗確認。沒有放寬任何測試。
+
+## v0.63.0（接在 pending 522d7a8 = v0.62.0 後面）
+使用者 12-11 12:42：照建議做「待送清單＋自動補送＋離線時用本機副本」、沒網路跳過檢查更新、⚙ 設定加「離線模式」
+（原因：常在外面網路不穩；軟體分析本來就在本機，會連網的只有檢查更新、Google Sheet / 試算表同步、團隊設定）。
+- `magic/core/offline.py`（新，只用標準函式庫）：`online()`（連 Google 443 埠試一下）、`is_network_error(e)`（順著例外原因找：
+  URLError、逾時、連線錯誤、5xx / 429、「連不到」這類字）、`set_forced` / `forced`（離線模式，整個軟體共用）、
+  `Outbox`（JSON 待送清單，寫到一半當機不會壞）、`flush`（照順序送；網路的錯 → 停下來留著；其他錯 → 標「送不出去」不自動再送）、`Backoff`（1 → 2 → 5 → 10 分鐘）。
+- `magic/gui/offline_sync.py`（新）：`OfflineSync`（app.offline）右上角「☁ N 筆待送」（`_tip_label = "☁ 待送"`；窄視窗只顯示 ☁ N）、
+  有待送才在背景檢查網路 → 送蝕刻紀錄的待送清單（`%LOCALAPPDATA%\MagicTool\outbox\etch_sheet.json`）→ 樣品頁 `sync_many`（pending / error，衝突的不動）、`sync_journal`；
+  `queue_etch`：還沒送的新增之後又修改 → 直接改那一筆，又刪除 → 直接拿掉；`OutboxDialog`（清單、⇪ 現在送出、✕ 移除送不出去的、離線模式勾選）。
+- `magic/etching/gsync.py`：`read()` 讀到就存副本（`data_dir()/cache/etch_sheet.json`，同一張表才用）、讀不到或離線模式 → 用副本，
+  「從哪裡讀的」寫「離線副本 12/10 15:30」；`read(allow_cache=False)` 給 ☁ 同步比對用（不拿舊副本比對、避免重複上傳）；
+  `append_if_missing`：補送前先看 Record ID 在不在（上次其實送到、只是沒收到回應就不重送）。
+- 寫 Google Sheet 的三個地方（`etch_wizard` 新增 / 修改、`records_panel` 刪除）：離線模式 → 直接排隊；網路的錯 → 排隊＋狀態列寫「沒有網路：…排進待送清單」；其他錯照舊。
+- `samples_page`：離線模式時存檔不馬上寫試算表（留「待寫入」）、日誌不送；`_update_sync_btn` 順便更新右上角 ☁。
+- `app.py`：離線模式時不自動檢查更新、不查 pending（手動按檢查更新 / 收更新照樣可以）；`_fit_header` 縮放時 ☁ 跟著換短字。
+- `settings_dialog`「外觀」多「離線模式」勾選（和自動檢查更新放同一格）。`guide.py`：TIPS（App「☁ 待送」、OutboxDialog）、NEW 0.63.0、
+  功能搜尋「離線模式、待送清單」、DIALOG_OPEN；`help_cards` Etching 加「沒網路的時候（離線）」；README 一段。
+- 測試：pytest `tests/test_offline.py`（待送清單、網路錯誤判斷、補送順序、Backoff、離線副本、append_if_missing，全部不連網）；
+  GUI 自我測試 `_gui_v0630`（假的網路檢查和送出：排隊合併、沒網路標離線、離線模式不送、關掉馬上送、送不出去可移除、待送清單排版、設定勾選）。
+  自我測試開的 App 一律 `app.offline.probe = lambda: False`（不真的連網）。
+- 這個雲端環境沒有 tkinter：GUI 測試只在雲端 CI 跑。
+- 還沒做：樣品頁沒打開過時不會補送樣品紀錄 / 日誌（要等樣品頁開過）；Sample Tracking 試算表的「從試算表匯入」沒有離線副本。

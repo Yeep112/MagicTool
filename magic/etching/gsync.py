@@ -21,7 +21,9 @@ from __future__ import annotations
 import base64
 import json
 import math
+import os
 import re
+import time
 from pathlib import Path
 
 from ..yeep_core import gsync as YG
@@ -388,9 +390,60 @@ def rows_to_df(values):
     return normalize(df)
 
 
-def read(settings):
-    """讀整張 Google Sheet → (DataFrame, 從哪裡讀的)。"""
-    values, how = read_values(settings)
+def _cache_path():
+    from ..core import settings as S
+    return S.data_dir() / "cache" / "etch_sheet.json"
+
+
+def _cache_id(settings):
+    et = _et(settings)
+    return f"{parse_sheet_key(et.get('gsheet_key', ''))}#{_gid(et)}"
+
+
+def save_cache(settings, values):
+    """v0.63：讀到的整張表存一份在這台電腦（沒網路時用）。只存在 %LOCALAPPDATA%，不會上傳。"""
+    p = _cache_path()
+    try:
+        p.parent.mkdir(parents=True, exist_ok=True)
+        tmp = str(p) + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump({"id": _cache_id(settings), "time": time.strftime("%m/%d %H:%M"), "values": values}, f,
+                      ensure_ascii=False)
+        os.replace(tmp, p)
+    except OSError:
+        pass
+
+
+def load_cache(settings):
+    """上次讀到的副本（同一張表才算）→ {"time", "values"} 或 None。"""
+    try:
+        with open(_cache_path(), encoding="utf-8") as f:
+            c = json.load(f)
+    except (OSError, ValueError):
+        return None
+    if not isinstance(c, dict) or c.get("id") != _cache_id(settings) or not isinstance(c.get("values"), list):
+        return None
+    return c
+
+
+def read(settings, allow_cache=True):
+    """讀整張 Google Sheet → (DataFrame, 從哪裡讀的)。
+    v0.63：讀到就順便存一份副本；讀不到（沒網路）或開著離線模式 → 用上次的副本，「從哪裡讀的」寫「離線副本 12/10 15:30」。
+    allow_cache=False（☁ 同步比對時）：一定要讀到最新的，讀不到就報錯（拿舊副本比對可能重複上傳）。"""
+    from ..core import offline as OF
+    if OF.forced():
+        c = load_cache(settings) if allow_cache else None
+        if c is None:
+            raise SheetError("離線模式開著：沒有連網讀 Google Sheet（這台電腦還沒有存過副本；⚙ 設定 → 外觀 可以關掉離線模式）")
+        return rows_to_df(c["values"]), f"離線副本 {c['time']}，離線模式"
+    try:
+        values, how = read_values(settings)
+    except SheetError:
+        c = load_cache(settings) if allow_cache else None
+        if c is None:
+            raise
+        return rows_to_df(c["values"]), f"離線副本 {c['time']}，讀不到最新的"
+    save_cache(settings, values)
     return rows_to_df(values), how
 
 
@@ -425,6 +478,20 @@ def delete_record(sheet, rid, old=None):
 
 def append(rec, settings):
     return append_records(writer(settings), [rec])
+
+
+def append_if_missing(rec, settings):
+    """v0.63 補送用：Google Sheet 已經有這一筆（上次其實送到了、只是沒收到回應）就不再加，回傳 False。"""
+    sheet = writer(settings)
+    values = sheet.values()
+    rid = str(rec.get("Record ID", "") or "")
+    if rid and values:
+        m, _, _ = plan(values[0])
+        j = m.get("Record ID")
+        if j is not None and any(j < len(r) and _rid(r[j]) == _rid(rid) for r in values[1:]):
+            return False
+    append_records(sheet, [rec], values=values)
+    return True
 
 
 def update(rid, new, old, settings):

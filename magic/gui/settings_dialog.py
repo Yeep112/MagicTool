@@ -283,9 +283,15 @@ class SettingsDialog(tk.Toplevel):
         self.vars["_ui_scale"] = sv
         tk.Label(body, text="重新開啟軟體後套用。", bg=T.CARD, fg=T.MUTED, font=T.font(9)).grid(row=3, column=1, sticky="w")
         av = tk.BooleanVar(value=self.app.state.get("auto_update_check", True))
-        ttk.Checkbutton(body, text="開啟時與每 30 分鐘自動檢查更新", variable=av, style="Neutral.TCheckbutton").grid(
-            row=4, column=1, sticky="w", pady=(12, 0))
+        uf = tk.Frame(body, bg=T.CARD)
+        uf.grid(row=4, column=1, sticky="ew", pady=(12, 0))
+        ttk.Checkbutton(uf, text="開啟時與每 30 分鐘自動檢查更新", variable=av, style="Neutral.TCheckbutton").pack(anchor="w")
         self.vars["_auto_update"] = av
+        ov = tk.BooleanVar(value=bool(self.app.state.get("offline_mode")))     # v0.63
+        ttk.Checkbutton(uf, text="離線模式", variable=ov, style="Neutral.TCheckbutton").pack(anchor="w", pady=(6, 0))
+        tk.Label(uf, text="不連網（也不檢查更新）；要上傳到 Google Sheet / 試算表的先排隊，關掉時一次送", bg=T.CARD,
+                 fg=T.MUTED, font=T.font(8), justify="left", anchor="w").pack(anchor="w", fill="x", padx=(T.px(22), 0))
+        self.vars["_offline"] = ov
         gv = tk.BooleanVar(value=self.app.state.get("guide_bar", True))
         gf = tk.Frame(body, bg=T.CARD)                       # 勾選框的字不會換行：說明另外放一行（小視窗才不會被切掉）
         gf.grid(row=5, column=1, sticky="ew", pady=(8, 0))
@@ -503,6 +509,11 @@ class SettingsDialog(tk.Toplevel):
             restart_needed = True
         st["theme"] = new_theme
         st["auto_update_check"] = bool(self.vars["_auto_update"].get())
+        off = getattr(self.app, "offline", None)
+        if off is not None:
+            off.set_mode(bool(self.vars["_offline"].get()))           # v0.63：馬上生效（關掉時馬上送待送的）
+        else:
+            st["offline_mode"] = bool(self.vars["_offline"].get())
         low = bool(self.vars["_low_power"].get())
         if low != bool(st.get("low_power")):
             restart_needed = True

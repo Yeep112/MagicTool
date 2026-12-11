@@ -911,17 +911,28 @@ class EtchWizard(EtchFormMixin, DraftMixin, tk.Toplevel):
                 notes.append(f"Excel 更新失敗：{e}")
         if et.get("gsheet_enabled"):
             settings = self.app.settings
-
-            def work():
-                try:
-                    from ..etching import gsync
-                    gsync.append(rec, settings)
-                    self.app.post(("status", ("Google Sheet 也已寫入", "ok")))
-                except Exception as e:
-                    self.app.post(("status", (f"Google Sheet 寫入失敗（本機 CSV 已存好；之後可以按 ☁ 同步 補上）：{e}",
-                                              "error")))
-            self.app.submit(work)
-            notes.append("Google Sheet 寫入中…")
+            off = getattr(self.app, "offline", None)
+            from ..core import offline as OF
+            if off is not None and OF.forced():                   # v0.63 離線模式：先排隊，關掉離線模式時送
+                off.queue_etch("etch_append", rec=dict(rec))
+                notes.append("離線模式：Google Sheet 排進待送清單")
+            else:
+                def work():
+                    try:
+                        from ..etching import gsync
+                        gsync.append(rec, settings)
+                        self.app.post(("status", ("Google Sheet 也已寫入", "ok")))
+                    except Exception as e:
+                        if off is not None and OF.is_network_error(e):
+                            err = str(e)
+                            self.app.post(("call", lambda: off.queue_etch("etch_append", rec=dict(rec), error=err)))
+                            self.app.post(("status", ("沒有網路：Google Sheet 先排進待送清單，連上網路會自動補送（本機 CSV 已存好）",
+                                                      "warn")))
+                        else:
+                            self.app.post(("status", (f"Google Sheet 寫入失敗（本機 CSV 已存好；之後可以按 ☁ 同步 補上）：{e}",
+                                                      "error")))
+                self.app.submit(work)
+                notes.append("Google Sheet 寫入中…")
         keep = {k: self.vars[k].get() for k in KEEP_FIELDS if k in self.vars}
         keep["gases"] = [(g.get(), f.get()) for g, f in self.gas_vars]
         self.app.state["etch_last2"] = keep
@@ -990,16 +1001,27 @@ class EtchWizard(EtchFormMixin, DraftMixin, tk.Toplevel):
                 notes.append(f"Excel 更新失敗：{e}")
         if et.get("gsheet_enabled"):
             settings = self.app.settings
-
-            def work():
-                try:
-                    from ..etching import gsync
-                    gsync.update(rid, new, old, settings)
-                    self.app.post(("status", ("Google Sheet 也已修改", "ok")))
-                except Exception as e:
-                    self.app.post(("status", (f"Google Sheet 修改失敗（本機 CSV 已改好）：{e}", "error")))
-            self.app.submit(work)
-            notes.append("Google Sheet 修改中…")
+            off = getattr(self.app, "offline", None)
+            from ..core import offline as OF
+            if off is not None and OF.forced():                   # v0.63 離線模式：先排隊
+                off.queue_etch("etch_update", rec=dict(new), rid=rid, old=dict(old) if old else None)
+                notes.append("離線模式：Google Sheet 排進待送清單")
+            else:
+                def work():
+                    try:
+                        from ..etching import gsync
+                        gsync.update(rid, new, old, settings)
+                        self.app.post(("status", ("Google Sheet 也已修改", "ok")))
+                    except Exception as e:
+                        if off is not None and OF.is_network_error(e):
+                            err = str(e)
+                            self.app.post(("call", lambda: off.queue_etch(
+                                "etch_update", rec=dict(new), rid=rid, old=dict(old) if old else None, error=err)))
+                            self.app.post(("status", ("沒有網路：Google Sheet 的修改先排進待送清單，連上網路會自動補送", "warn")))
+                        else:
+                            self.app.post(("status", (f"Google Sheet 修改失敗（本機 CSV 已改好）：{e}", "error")))
+                self.app.submit(work)
+                notes.append("Google Sheet 修改中…")
         self.app.status("；".join(notes), "ok")
         self.panel.reload(select_id=rid)
         self.clear_draft()
