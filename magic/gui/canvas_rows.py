@@ -166,3 +166,57 @@ class TabStrip(_CanvasRow):
             if on:
                 self.create_rectangle(x, self.h - 2, x + w, self.h, fill=self.accent, outline="")
             x += w
+
+
+class ChipFlow(_CanvasRow):
+    """Raman「處理流程」的格子：標題 ＋ 每一步一格（① 去宇宙射線：開 → ② …），放不下自動換到下一行。
+    原本標題和每一格各是一個 Label（6 個元件）→ 1 個。set_items([(字, 開著嗎, 名稱)])；點一格 → on_click(名稱)。"""
+
+    def __init__(self, parent, head, accent, on_click):
+        super().__init__(parent, bg=T.CARD)
+        self.head = head
+        self.on_bg = T.mix_color(accent, "#ffffff", 0.82)
+        self.on_click = on_click
+        self.items = []
+        self.boxes = []
+        self.padx, self.pady, self.gap = T.px(6), 2, T.px(4)
+        self.ch = self._font(9).metrics("linespace") + 2 * self.pady + 2
+        self.configure(height=self.ch, width=self._font(9, "bold").measure(head) + T.px(60))
+        self.bind("<Button-1>", self._click)
+
+    def set_items(self, items):
+        self.items = list(items)
+        self.redraw()
+
+    def _click(self, e):
+        for (x0, y0, x1, y1), name in self.boxes:
+            if x0 <= e.x <= x1 and y0 <= e.y <= y1:
+                self.on_click(name)
+                return
+
+    def redraw(self):
+        self.delete("all")
+        self.boxes = []
+        if not self.items:
+            return
+        w = max(self.winfo_width(), 1)
+        if w <= 1:
+            w = int(self.cget("width"))
+        f, fh = self._font(9), self._font(9, "bold")
+        x = y = 0
+        hw = fh.measure(self.head)
+        self.create_text(0, y + self.ch / 2, text=self.head, anchor="w", font=fh, fill=T.TEXT)
+        x = hw + self.gap
+        for text, on, name in self.items:
+            t = _fit(f, text, w - 2 * self.padx - 2)
+            cw = f.measure(t) + 2 * self.padx + 2
+            if x > 0 and x + cw > w:
+                x, y = 0, y + self.ch + self.gap
+            self.create_rectangle(x, y, x + cw - 1, y + self.ch - 1, fill=self.on_bg if on else T.CARD,
+                                  outline=T.BORDER)
+            self.create_text(x + cw / 2, y + self.ch / 2, text=t, font=f, fill=T.TEXT if on else T.FAINT)
+            self.boxes.append(((x, y, x + cw, y + self.ch), name))
+            x += cw + self.gap
+        h = y + self.ch
+        if int(self.cget("height")) != h:
+            self.configure(height=h)                # 換行變高 / 變矮：外面跟著重排（寬度沒變就不會再畫一次）

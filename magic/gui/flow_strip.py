@@ -33,17 +33,11 @@ class FlowStrip(WrapRow):
         self.page = page
         key = page.key
         self.acc = T.accent(key)["main"]
-        self.head = tk.Label(self, text="處理流程", bg=T.CARD, fg=T.TEXT, font=T.font(9, "bold"))
-        self.add(self.head)
-        self.chips = []
+        from .canvas_rows import ChipFlow                     # v0.63：標題和每一步畫在同一張畫布（原本 6 個 Label，切到 Raman 比較快）
+        self.head = ChipFlow(self, "處理流程", self.acc, self.jump)
+        self.head._tip_text = "點一格跳到那一步的設定"
+        self.add(self.head, expand=True)
         self._keys = {}
-        for i, (name, _, _) in enumerate(FL.STEPS):
-            lab = tk.Label(self, text=name, bg=T.CARD, fg=T.TEXT, font=T.font(9), padx=6, pady=2, cursor="hand2",
-                           highlightthickness=1, highlightbackground=T.BORDER)
-            lab.bind("<Button-1>", lambda e, n=name: self.jump(n))
-            lab._tip_text = "點一下跳到這一步的設定"
-            self.add(lab)
-            self.chips.append((name, lab))
         self.load_b = FH.attach(ttk.Button(self, text="⇱ 讀流程…", style=f"{key}.Small.TButton",
                                            command=page.load_flow), "flow")
         self.save_b = ttk.Button(self, text="⇩ 存流程…", style=f"{key}.Small.TButton", command=page.save_flow)
@@ -61,20 +55,13 @@ class FlowStrip(WrapRow):
         except Exception:
             texts = {}
         st = FL.steps([q.key for q in a.params], texts)
-        by = {n: (i, how, k) for i, n, how, k in st}
         self._keys = {n: k for _, n, _, k in st}
-        first = True
-        on_bg = T.mix_color(self.acc, "#ffffff", 0.82)
-        for name, lab in self.chips:
-            if name not in by:
-                self.set_visible(lab, False)
-                continue
-            i, how, _ = by[name]
-            lab.configure(text=("" if first else "→ ") + f"{MARKS[i - 1]} {name}：{short(how)}",
-                          bg=on_bg if how else T.CARD, fg=T.TEXT if how else T.FAINT)
-            lab._tip_text = f"{name}：{how or '關'}。點一下跳到這一步的設定"
-            self.set_visible(lab, True)
+        items, first = [], True
+        for i, name, how, _k in st:
+            items.append((("" if first else "→ ") + f"{MARKS[i - 1]} {name}：{short(how)}", bool(how), name))
             first = False
+        self.head.set_items(items)
+        self.head._tip_text = "\n".join(f"{name}：{how or '關'}" for _i, name, how, _k in st) + "\n點一格跳到那一步的設定"
         self.set_visible(self.head, bool(st))
         self.text = FL.steps_text(st) if st else ""
         return st

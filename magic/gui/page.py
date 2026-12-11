@@ -132,9 +132,8 @@ class Page:
         bf.add(ttk.Checkbutton(bf, text="自動重畫", variable=self.auto_var, style=f"{key}.TCheckbutton",
                                command=lambda: self.remember(auto=bool(self.auto_var.get()))), side="right")
         if key == "Raman":
-            tf = WrapRow(bottom, bg=T.CARD, padx=6)
-            tf.pack(side="bottom", fill="x", pady=(6, 0), before=ph)
-            self._p_tf = tf
+            # v0.63：光譜工具和上面的按鈕排在同一列（原本自己一列：少一個外框和換行用的列，切到 Raman 比較快）
+            tf = bf
             tf.add_head("光譜工具", store=fold)
             tf.add(ttk.Button(tf, text="✎ 編修光譜（橡皮擦 / 手動背景）", style=f"{key}.Ghost.TButton",
                               command=self.open_raman_editor))

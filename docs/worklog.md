@@ -406,4 +406,12 @@
   - `flake_ribbon.Ribbon`：`self.strip = TabStrip`、`self.tabs` 變成 {key: 名稱}；`check_height` 只看 strip。
   - `flake_page`：`step_list.paint()` 取代 `step_btns`；檢視頁 6 個顯示勾選 → 「◉ 顯示 ▾」（`vis_menu`，同一組 `vis_vars`；選單列「顯示」本來就有）。
   - 合計少約 44 個元件（約 25 ms）。TIPS / NEW 加「◉ 顯示 ▾」。這裡沒有 tkinter，實際毫秒數要看雲端和收更新。
+- 使用者 12-12 01:15 收更新又沒過「介面流暢度」：這次 Flake 不是最慢了（上一個修正有效），換成 SQUID → Raman 161 ms，中欄 70 ms / 82 個元件。
+  雲端剖析切到 Raman 時 Python 只花約 10 ms（三次合計），其他都是 Tk 自己排版、重畫 → 一樣靠少排元件（使用者 01:20 同意）：
+  - `params_panel.ParamPanel._row`：bool 參數只建一個 `ttk.Checkbutton(text=名稱)`（跨兩欄），`labels[k]` 就是勾選框本身（`_show_adv` 用 set 去重）。
+    Raman 每個分析 3–6 個 bool → 少 3–6 個；PPMS / SQUID 也受惠。
+  - `page.py`：Raman「光譜工具」4 個按鈕排進同一個 `bf` WrapRow（新小標題「光譜工具」，一樣可以收起來），不再自己一個 WrapRow（少外框和列）；`_p_tf` 不再設定。
+  - `flow_strip.FlowStrip`：「處理流程」標題＋5 格 → `canvas_rows.ChipFlow`（一張畫布，放不下自動換行、點一格跳到設定，滑鼠提示列出每一步）；`refresh_steps` / `jump` / `text` / `save_b` / `load_b` 不變。
+  - 註：原本提的「參數表每列少一層外框」不用做——ParamPanel 本來就是標籤和輸入框直接排在同一張表格。
+  - 預估 Raman 中欄少約 12–15 個元件（約 10–13 ms）；實際數字看雲端和收更新。
 

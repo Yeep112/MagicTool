@@ -62,16 +62,26 @@ class ParamPanel(tk.Frame):
 
     def _row(self, q, r, prefix, saved):
         self.defs[q.key] = q
+        raw = saved.get(q.key, q.to_text(q.default))
+        if q.kind == "bool":
+            # v0.63：開 / 關的參數只用一個勾選框（名稱寫在勾選框上），不另外放一個標籤：少一個元件，切頁比較快
+            var = tk.BooleanVar(value=bool(raw) if not isinstance(raw, str) else raw.lower() in ("1", "true"))
+            w = ttk.Checkbutton(self, text=q.label + (" ⓘ" if q.tip else ""), variable=var,
+                                style=f"{prefix}TCheckbutton")
+            w.grid(row=r, column=0, columnspan=2, sticky="w", pady=3)
+            if q.tip:
+                Tooltip(w, q.tip)
+            var.trace_add("write", lambda *a, k=q.key: self._changed(k))
+            self.vars[q.key] = var
+            self.widgets[q.key] = w
+            self.labels[q.key] = w
+            return
         lab = tk.Label(self, text=q.label, bg=T.CARD, fg=T.TEXT, font=T.font(9), anchor="w")
         lab.grid(row=r, column=0, sticky="w", padx=(0, 8), pady=3)
         if q.tip:
             lab.configure(text=q.label + " ⓘ")
             Tooltip(lab, q.tip)
-        raw = saved.get(q.key, q.to_text(q.default))
-        if q.kind == "bool":
-            var = tk.BooleanVar(value=bool(raw) if not isinstance(raw, str) else raw.lower() in ("1", "true"))
-            w = ttk.Checkbutton(self, variable=var, style=f"{prefix}TCheckbutton")
-        elif q.kind == "choice":
+        if q.kind == "choice":
             var = tk.StringVar(value=raw if raw in q.choices else q.to_text(q.default))
             w = ttk.Combobox(self, textvariable=var, values=q.choices, state="readonly", width=22)
             w.bind("<MouseWheel>", _wheel_not_value)           # 捲動參數面板時不要誤改選項（改成捲面板）
@@ -99,7 +109,7 @@ class ParamPanel(tk.Frame):
         if not self.adv_keys:
             return
         for k in self.adv_keys:
-            for w in (self.labels[k], self.widgets[k]):
+            for w in {self.labels[k], self.widgets[k]}:              # 開 / 關的參數：標籤就是勾選框本身
                 if self.adv_open:
                     w.grid()
                 else:
