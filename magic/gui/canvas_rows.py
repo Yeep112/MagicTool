@@ -1,0 +1,168 @@
+"""用一個 Canvas 畫一整排 / 一整列小東西（v0.63）：切到 Flake 頁時少排、少畫很多元件。
+
+Windows 上每個 Tk 元件切頁時都要各自顯示、重畫一次（Flake 頁大約每個 0.6 ms）。
+  StepList   左欄的 5 個步驟（原本每一步一個 Frame + 4 個 Label = 25 個元件 → 1 個）
+  TabStrip   工具列的分頁名稱「檢視｜畫圖｜編輯…」（原本每個分頁 3 個元件 = 15 個 → 1 個）
+外觀、點一下的行為和原本一樣；字放不下時副標題自動縮短（…），不會被切掉。
+"""
+from __future__ import annotations
+
+import tkinter as tk
+from tkinter import font as tkfont
+
+from . import theme as T
+
+
+class _CanvasRow(tk.Canvas):
+    def __init__(self, parent, bg, **kw):
+        super().__init__(parent, bg=bg, highlightthickness=0, bd=0, cursor="hand2", **kw)
+        self._fonts = {}
+        self._w = 0
+        self.bind("<Configure>", self._on_conf, add="+")
+
+    def font(self, size, weight="normal"):
+        k = (size, weight)
+        f = self._fonts.get(k)
+        if f is None:
+            f = self._fonts[k] = tkfont.Font(root=self, font=T.font(size, weight))
+        return f
+
+    def _on_conf(self, e):
+        if e.width != self._w:
+            self._w = e.width
+            self.redraw()
+
+    def redraw(self):
+        raise NotImplementedError
+
+
+def _fit(font, text, width):
+    """text 縮短到 width 像素以內（結尾加 …）；一個字都放不下 → ""。"""
+    if width <= 0:
+        return ""
+    if font.measure(text) <= width:
+        return text
+    for n in range(len(text) - 1, 0, -1):
+        t = text[:n].rstrip() + "…"
+        if font.measure(t) <= width:
+            return t
+    return ""
+
+
+class StepList(_CanvasRow):
+    """左欄的步驟清單。steps：[(key, 標題, 副標題)]；on_pick(i)。paint(目前第幾步, [做完了沒], 顏色)。"""
+
+    def __init__(self, parent, steps, on_pick):
+        super().__init__(parent, bg=T.CARD)
+        self.steps = list(steps)
+        self.on_pick = on_pick
+        self.cur, self.done, self.a = 0, [False] * len(self.steps), None
+        f_t, f_s = self.font(10, "bold"), self.font(8)
+        self.pady, self.padx, self.gap = T.px(4), T.px(8), 2
+        self.row_h = max(f_t.metrics("linespace"), self.font(9, "bold").metrics("linespace")) + 2 * self.pady
+        self.num_w = self.font(9, "bold").measure("00") + T.px(4)
+        need = self.padx * 2 + self.num_w + T.px(8) + max((f_t.measure(t) for _, t, _s in self.steps), default=0) + \
+            T.px(26)
+        self.configure(height=len(self.steps) * (self.row_h + self.gap), width=need)
+        self.bind("<Button-1>", self._click)
+
+    def row_at(self, y):
+        i = int(y // (self.row_h + self.gap))
+        return i if 0 <= i < len(self.steps) else None
+
+    def _click(self, e):
+        i = self.row_at(e.y)
+        if i is not None:
+            self.on_pick(i)
+
+    def paint(self, cur, done, a):
+        self.cur, self.done, self.a = cur, list(done), a
+        self.redraw()
+
+    def redraw(self):
+        a = self.a or {"soft": T.SUBTLE, "main": T.BORDER, "text": T.TEXT}
+        w = max(self.winfo_width(), int(self.cget("width")))
+        self.delete("all")
+        f_t, f_s, f_n, f_ok = self.font(10, "bold"), self.font(8), self.font(9, "bold"), self.font(9, "bold")
+        ok_w = f_ok.measure("✓") + T.px(4)
+        for i, (_k, title, sub) in enumerate(self.steps):
+            on, dn = i == self.cur, bool(self.done[i]) if i < len(self.done) else False
+            y0 = i * (self.row_h + self.gap) + self.gap // 2
+            y1, ym = y0 + self.row_h, y0 + self.row_h / 2
+            bg = a["soft"] if on else T.SUBTLE
+            self.create_rectangle(0, y0, w, y1, fill=bg, outline="")
+            x = self.padx
+            nh = f_n.metrics("linespace")
+            self.create_rectangle(x, ym - nh / 2, x + self.num_w, ym + nh / 2, outline="",
+                                  fill=a["main"] if on else (T.SUCCESS if dn else T.BORDER))
+            self.create_text(x + self.num_w / 2, ym, text=str(i + 1), font=f_n,
+                             fill="white" if (on or dn) else T.TEXT)
+            x += self.num_w + T.px(8)
+            right = w - self.padx - ok_w
+            t = _fit(f_t, title, right - x)
+            self.create_text(x, ym, text=t, anchor="w", font=f_t, fill=a["text"] if on else T.TEXT)
+            x += f_t.measure(t) + T.px(6)
+            s = _fit(f_s, sub, right - x)
+            if s:
+                self.create_text(x, ym, text=s, anchor="w", font=f_s, fill=T.FAINT)
+            if dn:
+                self.create_text(w - self.padx, ym, text="✓", anchor="e", font=f_ok, fill=T.SUCCESS)
+
+
+class TabStrip(_CanvasRow):
+    """工具列的分頁名稱。tabs：[(key, 名稱, 說明)]；on_select(key)。set_active(key)。"""
+
+    def __init__(self, parent, tabs, accent, on_select, bg=None):
+        self.bg = bg or T.SUBTLE
+        super().__init__(parent, bg=self.bg)
+        self.tabs = list(tabs)
+        self.accent = accent
+        self.on_select = on_select
+        self.active = None
+        self.hover = None
+        f = self.font(10, "bold")
+        self.padx, self.pady = T.px(8), 1
+        self.widths = [f.measure(t) + 2 * self.padx for _k, t, _tip in self.tabs]
+        self.h = f.metrics("linespace") + 2 * self.pady + 2
+        self.configure(width=sum(self.widths), height=self.h)
+        self._tip_text = "\n".join(f"{t}：{tip}" for _k, t, tip in self.tabs if tip)     # 滑鼠停上去：每一頁有什麼
+        self.bind("<Button-1>", self._click)
+        self.bind("<Motion>", self._motion, add="+")
+        self.bind("<Leave>", lambda e: self._set_hover(None), add="+")
+
+    def key_at(self, x):
+        acc = 0
+        for (k, _t, _tip), w in zip(self.tabs, self.widths):
+            if acc <= x < acc + w:
+                return k
+            acc += w
+        return None
+
+    def _click(self, e):
+        k = self.key_at(e.x)
+        if k is not None:
+            self.on_select(k)
+
+    def _motion(self, e):
+        self._set_hover(self.key_at(e.x))
+
+    def _set_hover(self, k):
+        if k != self.hover:
+            self.hover = k
+            self.redraw()
+
+    def set_active(self, key):
+        self.active = key
+        self.redraw()
+
+    def redraw(self):
+        self.delete("all")
+        f = self.font(10, "bold")
+        x = 0
+        for (k, t, _tip), w in zip(self.tabs, self.widths):
+            on = k == self.active
+            fg = self.accent if on else (T.TEXT if k == self.hover else T.MUTED)
+            self.create_text(x + w / 2, self.pady + f.metrics("linespace") / 2, text=t, font=f, fill=fg)
+            if on:
+                self.create_rectangle(x, self.h - 2, x + w, self.h, fill=self.accent, outline="")
+            x += w

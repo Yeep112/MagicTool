@@ -17,7 +17,7 @@ from tkinter import ttk
 from . import theme as T
 from .widgets import WrapRow
 
-TABS = (("view", "檢視", "看全部、看樣品、上一個 / 下一個視角、書籤；照片 / 範本 / flake / 電極 / 填色 顯示或隱藏"),
+TABS = (("view", "檢視", "看全部、看樣品、上一個 / 下一個視角、書籤；「◉ 顯示 ▾」照片 / 範本 / flake / 電極 / 填色 / 髒東西 顯示或隱藏"),
         ("draw", "畫圖", "矩形、多邊形、路徑、文字、打座標加形狀、區塊；新增到哪一層、格點、路徑寬"),
         ("edit", "編輯", "拖邊 / 點、移到座標、旋轉、複製成陣列、整層 Boolean、復原步驟"),
         ("measure", "量測", "量距離（直線 / 角度 / 折線 / 量間距）、清掉尺規"),
@@ -34,8 +34,9 @@ class Ribbon(tk.Frame):
         self.on_change = on_change
         self.top = WrapRow(self, bg=T.SUBTLE, padx=3)          # 常用（一直都在）＋ 分頁名稱
         self.top.pack(fill="x")
-        self.strip = tk.Frame(self.top, bg=T.SUBTLE)
-        self.tabs = {}
+        from .canvas_rows import TabStrip                     # v0.63：分頁名稱用一個 Canvas 畫（原本 15 個元件，切到 Flake 比較快）
+        self.strip = TabStrip(self.top, TABS, accent, self.select)
+        self.tabs = {key: title for key, title, _tip in TABS}
         self.pages = {}
         self.body = tk.Frame(self, bg=T.SUBTLE)
         self.body.pack(fill="x", pady=(3, 0))
@@ -48,19 +49,6 @@ class Ribbon(tk.Frame):
         self._body_w = 0
         self.body.bind("<Configure>", self._on_body_conf, add="+")
         for key, title, tip in TABS:
-            cell = tk.Frame(self.strip, bg=T.SUBTLE, cursor="hand2")
-            lab = tk.Label(cell, text=title, bg=T.SUBTLE, fg=T.MUTED, font=T.font(10, "bold"), padx=8, pady=1,
-                           cursor="hand2")
-            lab.pack()
-            bar = tk.Frame(cell, bg=T.SUBTLE, height=2)
-            bar.pack(fill="x")
-            cell.pack(side="left")
-            lab._tip_text = tip
-            for w in (cell, lab):
-                w.bind("<Button-1>", lambda e, k=key: self.select(k))
-            lab.bind("<Enter>", lambda e, k=key: self._hover(k, True), add="+")
-            lab.bind("<Leave>", lambda e, k=key: self._hover(k, False), add="+")
-            self.tabs[key] = (cell, lab, bar)
             pg = WrapRow(self.body, bg=T.SUBTLE, padx=3)
             pg._ribbon_show = (lambda k=key: self.select(k))      # tips.reveal：要指的按鈕在這一頁 → 切過來
             self.pages[key] = pg
@@ -81,8 +69,7 @@ class Ribbon(tk.Frame):
         try:
             if not self.top.winfo_ismapped():
                 return False
-            short = any(c.winfo_height() + 1 < c.winfo_reqheight() for c, _l, _b in self.tabs.values()) or \
-                self.strip.winfo_height() + 1 < self.strip.winfo_reqheight()
+            short = self.strip.winfo_height() + 1 < self.strip.winfo_reqheight()
         except tk.TclError:
             return False
         if short:
@@ -93,14 +80,6 @@ class Ribbon(tk.Frame):
     def page(self, key):
         return self.pages[key]
 
-    def _hover(self, key, on):
-        if key == self.active:
-            return
-        try:
-            self.tabs[key][1].configure(fg=T.TEXT if on else T.MUTED)
-        except tk.TclError:
-            pass
-
     def select(self, key, notify=True):
         if key not in self.pages:
             return False
@@ -108,10 +87,7 @@ class Ribbon(tk.Frame):
             return True
         old = self.active
         self.active = key
-        for k, (cell, lab, bar) in self.tabs.items():
-            on = k == key
-            lab.configure(fg=self.accent if on else T.MUTED)
-            bar.configure(bg=self.accent if on else T.SUBTLE)
+        self.strip.set_active(key)
         if old is not None:
             self.pages[old].grid_remove()
         self.pages[key].grid(row=0, column=0, sticky="new")

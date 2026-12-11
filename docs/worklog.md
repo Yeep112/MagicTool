@@ -399,3 +399,11 @@
     `net_lab` 的檢查；pytest `tests/test_netstate_shared.py`、`tests/test_shared_code.py`（加 netstate）。
   - LowTempAnalysis 同時做了（v2.49.0）：離線模式、狀態列常駐網路狀態、Telegram 先存本機、收更新先看網路。
 - 接在另一個對話的 34937c5（共用離線開關、狀態列常駐 ☁）後面：雲端 Linux 150% 沒過——上方工具列縮起來時已經滿了，右上角 ☁ 被 pack 擠掉（沒顯示）。改成：上方工具列縮起來時不放右上角 ☁（`badge_text` 回空字串），改看狀態列右下角常駐、可以按的 ☁；`_want` 記「應該要有 ☁」，縮起來時才多 / 少 ☁ 就調整 `_full_need`（不會一直縮放切換）。自我測試 `shows()`：縮起來時看狀態列那一句。
+- 使用者 12-11 13:52 收更新沒過「介面流暢度」：Samples → Flake 173 ms（門檻 150；重量 4 次取最快還是 173；v0.61 是 135）。
+  切換路徑上的程式從 v0.61 以來沒改，是 Flake 頁本來就在邊緣（整頁 131 ms / 199 個元件，每個約 0.6 ms）。沒有放寬門檻，改成少排元件：
+  - `magic/gui/canvas_rows.py`（新）：`StepList`（左欄 5 個步驟，原本 Frame + 4 Label × 5 = 25 個元件 → 1 個 Canvas；字放不下副標題自動縮短 …）、
+    `TabStrip`（工具列分頁名稱，原本 Frame + Label + 底線 × 5 + 外框 = 16 個 → 1 個；滑鼠停上去說明每一頁有什麼）。
+  - `flake_ribbon.Ribbon`：`self.strip = TabStrip`、`self.tabs` 變成 {key: 名稱}；`check_height` 只看 strip。
+  - `flake_page`：`step_list.paint()` 取代 `step_btns`；檢視頁 6 個顯示勾選 → 「◉ 顯示 ▾」（`vis_menu`，同一組 `vis_vars`；選單列「顯示」本來就有）。
+  - 合計少約 44 個元件（約 25 ms）。TIPS / NEW 加「◉ 顯示 ▾」。這裡沒有 tkinter，實際毫秒數要看雲端和收更新。
+

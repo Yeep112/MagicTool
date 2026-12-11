@@ -362,23 +362,9 @@ class FlakePage:
         self.recent_btn = fr.add(RecentButton(fr, self.app, "Flake", self.open_recent, style=f"{KEY}.Small.TButton",
                                               what="設計檔", exists=os.path.isfile))
         # 步驟
-        sb = tk.Frame(p, bg=T.CARD)
-        sb.pack(fill="x", pady=(8, 6))
-        self.step_btns = []
-        for i, (k, t, sub) in enumerate(STEPS):
-            b = tk.Frame(sb, bg=T.SUBTLE, cursor="hand2", padx=8, pady=4)
-            b.pack(fill="x", pady=1)
-            n = tk.Label(b, text=str(i + 1), bg=T.BORDER, fg=T.TEXT, font=T.font(9, "bold"), width=2, cursor="hand2")
-            n.pack(side="left")
-            tt = tk.Label(b, text=t, bg=T.SUBTLE, fg=T.TEXT, font=T.font(10, "bold"), cursor="hand2")
-            tt.pack(side="left", padx=(8, 0))
-            ss = tk.Label(b, text=sub, bg=T.SUBTLE, fg=T.FAINT, font=T.font(8), cursor="hand2")
-            ss.pack(side="left", padx=(6, 0))
-            ok = tk.Label(b, text="", bg=T.SUBTLE, fg=T.SUCCESS, font=T.font(9, "bold"))
-            ok.pack(side="right")
-            for w in (b, n, tt, ss, ok):
-                w.bind("<Button-1>", lambda e, i=i: self.show_step(i))
-            self.step_btns.append((b, n, tt, ss, ok))
+        from .canvas_rows import StepList                     # v0.63：5 個步驟用一個 Canvas 畫（原本 25 個元件，切到 Flake 比較快）
+        self.step_list = StepList(p, STEPS, self.show_step)
+        self.step_list.pack(fill="x", pady=(8, 6))
         from .flake_markers import MarkerErrors
         self.mk = MarkerErrors(self)                          # v0.26：每個 marker 的誤差箭頭（可以編輯）
         from .flake_avoid import AvoidPanel
@@ -910,13 +896,16 @@ class FlakePage:
         self.field_var = mv.combo("寫場", FM.FIELDS, str(int(float(self.st.get("write_field") or 0))), self._field_picked)
         self.grid_kind_var = mv.combo("格點種類", FM.GRID_KINDS, self.st.get("grid_kind") or "square",
                                       self._grid_kind_picked)
+        # v0.63：照片 / 範本 / flake / 電極 / 填色 / 髒東西 的顯示勾選收進「◉ 顯示 ▾」（原本 6 個勾選框；選單列「顯示」也有）
         self.vis_vars = {}
+        self.vis_menu = tk.Menu(self.frame, tearoff=0)
         for k, t in (("photo", "照片"), ("template", "範本"), ("flake", "flake"), ("electrode", "電極"), ("fill", "填色"),
                      ("dirt", "髒東西")):
             v = tk.BooleanVar(value=self.show[k])
             self.vis_vars[k] = v
-            tv.add(ttk.Checkbutton(tv, text=t, variable=v, style=f"{KEY}.TCheckbutton", command=self._vis_changed),
-                   side="right")
+            self.vis_menu.add_checkbutton(label=t, variable=v, command=self._vis_changed)
+        self.vis_btn = tv.add(ttk.Button(tv, text="◉ 顯示 ▾", style=f"{KEY}.Small.TButton", command=self._post_vis),
+                              side="right", compact="◉")
         # ---- 畫圖
         td = rb.page("draw")
         # v0.37：畫矩形 / 多邊形、打座標加形狀；新增到哪一層（沒選 = 新增完再問）
@@ -1360,15 +1349,7 @@ class FlakePage:
 
     def _paint_steps(self):
         a = self.a
-        done = self._done_steps()
-        for k, (b, n, tt, ss, ok) in enumerate(self.step_btns):
-            on = k == self.step
-            bg = a["soft"] if on else T.SUBTLE
-            for w in (b, tt, ss, ok):
-                w.configure(bg=bg)
-            n.configure(bg=a["main"] if on else (T.SUCCESS if done[k] else T.BORDER), fg="white" if (on or done[k]) else T.TEXT)
-            tt.configure(fg=a["text"] if on else T.TEXT)
-            ok.configure(text="✓" if done[k] else "")
+        self.step_list.paint(self.step, self._done_steps(), a)
 
     def _done_steps(self):
         d = self.d
@@ -4436,6 +4417,17 @@ class FlakePage:
         self.fill_props()
         self.app.status(f"{len(shapes)} 個形狀倒角 {c:g} µm（Ctrl+Z 復原）", "ok")
         return len(shapes)
+
+    def _post_vis(self):
+        """「◉ 顯示 ▾」：照片、範本、flake、電極、填色、髒東西要不要畫（勾選選單）。"""
+        b = self.vis_btn
+        try:
+            self.vis_menu.tk_popup(b.winfo_rootx(), b.winfo_rooty() + b.winfo_height())
+        finally:
+            try:
+                self.vis_menu.grab_release()
+            except tk.TclError:
+                pass
 
     def _more(self, row):
         """工具列一頁的「⋯ 更多 ▾」：很少用的按鈕放這裡（v0.55）。按鈕還在、只是不排出來：
