@@ -17,10 +17,10 @@ class _CanvasRow(tk.Canvas):
     def __init__(self, parent, bg, **kw):
         super().__init__(parent, bg=bg, highlightthickness=0, bd=0, cursor="hand2", **kw)
         self._fonts = {}
-        self._w = 0
+        self._last_w = 0
         self.bind("<Configure>", self._on_conf, add="+")
 
-    def font(self, size, weight="normal"):
+    def _font(self, size, weight="normal"):
         k = (size, weight)
         f = self._fonts.get(k)
         if f is None:
@@ -28,8 +28,8 @@ class _CanvasRow(tk.Canvas):
         return f
 
     def _on_conf(self, e):
-        if e.width != self._w:
-            self._w = e.width
+        if e.width != self._last_w:
+            self._last_w = e.width
             self.redraw()
 
     def redraw(self):
@@ -57,10 +57,10 @@ class StepList(_CanvasRow):
         self.steps = list(steps)
         self.on_pick = on_pick
         self.cur, self.done, self.a = 0, [False] * len(self.steps), None
-        f_t, f_s = self.font(10, "bold"), self.font(8)
+        f_t, f_s = self._font(10, "bold"), self._font(8)
         self.pady, self.padx, self.gap = T.px(4), T.px(8), 2
-        self.row_h = max(f_t.metrics("linespace"), self.font(9, "bold").metrics("linespace")) + 2 * self.pady
-        self.num_w = self.font(9, "bold").measure("00") + T.px(4)
+        self.row_h = max(f_t.metrics("linespace"), self._font(9, "bold").metrics("linespace")) + 2 * self.pady
+        self.num_w = self._font(9, "bold").measure("00") + T.px(4)
         need = self.padx * 2 + self.num_w + T.px(8) + max((f_t.measure(t) for _, t, _s in self.steps), default=0) + \
             T.px(26)
         self.configure(height=len(self.steps) * (self.row_h + self.gap), width=need)
@@ -83,7 +83,7 @@ class StepList(_CanvasRow):
         a = self.a or {"soft": T.SUBTLE, "main": T.BORDER, "text": T.TEXT}
         w = max(self.winfo_width(), int(self.cget("width")))
         self.delete("all")
-        f_t, f_s, f_n, f_ok = self.font(10, "bold"), self.font(8), self.font(9, "bold"), self.font(9, "bold")
+        f_t, f_s, f_n, f_ok = self._font(10, "bold"), self._font(8), self._font(9, "bold"), self._font(9, "bold")
         ok_w = f_ok.measure("✓") + T.px(4)
         for i, (_k, title, sub) in enumerate(self.steps):
             on, dn = i == self.cur, bool(self.done[i]) if i < len(self.done) else False
@@ -120,7 +120,7 @@ class TabStrip(_CanvasRow):
         self.on_select = on_select
         self.active = None
         self.hover = None
-        f = self.font(10, "bold")
+        f = self._font(10, "bold")
         self.padx, self.pady = T.px(8), 1
         self.widths = [f.measure(t) + 2 * self.padx for _k, t, _tip in self.tabs]
         self.h = f.metrics("linespace") + 2 * self.pady + 2
@@ -157,7 +157,7 @@ class TabStrip(_CanvasRow):
 
     def redraw(self):
         self.delete("all")
-        f = self.font(10, "bold")
+        f = self._font(10, "bold")
         x = 0
         for (k, t, _tip), w in zip(self.tabs, self.widths):
             on = k == self.active
