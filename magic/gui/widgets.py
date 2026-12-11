@@ -657,12 +657,12 @@ class WrapRow(tk.Frame):
             for n, i in enumerate(lefts):
                 w, _, exp, px = self._items[i]
                 w.pack(in_=fr, side="left", padx=(0 if n == 0 else px, 0), fill="x" if exp else None, expand=exp)
-                w.lift(fr)
+                tk.Misc.tkraise(w, fr)                  # 不用 w.lift：Canvas 的 lift 是「把畫布上的圖往上排」
             for n, i in enumerate(reversed(rights)):
                 w, _, exp, px = self._items[i]
                 w.pack(in_=fr, side="right", padx=(px, 0) if n < len(rights) - 1 or lefts else (0, 0),
                        fill="x" if exp else None, expand=exp)
-                w.lift(fr)
+                tk.Misc.tkraise(w, fr)                  # 不用 w.lift：Canvas 的 lift 是「把畫布上的圖往上排」
         if self._width > 1 and getattr(self, "_vjob", None) is None:
             try:
                 self._vjob = self.after(30, self._verify)
