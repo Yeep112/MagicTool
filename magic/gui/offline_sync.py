@@ -43,10 +43,22 @@ class OfflineSync:
         OF.set_forced(self.mode())
         self.badge = ttk.Button(app.header, text="", style="Header.TButton", command=self.open_dialog)
         self.badge._tip_label = "☁ 待送"         # 字會變（幾筆）：說明、搜尋照這個名字找
+        self._adopt_shared_mode()
         self.refresh()
         self.schedule(self.FIRST_MS)
 
     # ------------------------------------------------------------------ 狀態
+    def _adopt_shared_mode(self):
+        """離線模式是同一台電腦的 Yeep 軟體共用的開關（yeep_core/netstate.py，%LOCALAPPDATA%\\Yeep\\network.json）：
+        在 LowTempAnalysis 打開 / 關掉，這邊也跟著（開軟體時、每次 tick 看一次，只讀一個小檔）。"""
+        try:
+            from ..yeep_core import netstate as NS
+            sh = NS.offline_mode()
+        except Exception:
+            return
+        if sh != self.mode():
+            self.set_mode(sh, share=False)
+
     def mode(self):
         return bool(self.app.state.get("offline_mode"))
 
@@ -98,6 +110,14 @@ class OfflineSync:
         return ("☁ 離線：" if self.net is False and n else "☁ ") + "、".join(parts)
 
     def refresh(self):
+        lab = getattr(self.app, "net_lab", None)          # 狀態列右下角（常駐）
+        if lab is not None:
+            try:
+                c = self.counts()
+                lab.configure(text=self.status_text(c), fg=T.WARNING if (self.mode() or self.net is False or
+                                                                         self.waiting(c)) else T.MUTED)
+            except tk.TclError:
+                pass
         try:
             text = self.badge_text()
             shown = bool(self.badge.winfo_manager())
@@ -175,12 +195,15 @@ class OfflineSync:
         self._timer = None
         if getattr(self.app, "dead", False):
             return
+        self._adopt_shared_mode()
         self.refresh()
         c = self.counts()
         todo = self.waiting(c) + (c["etch_failed"] if manual else 0)
         if self._busy:
             return
         if self.mode() or not todo:
+            if self.net is None and not self.mode() and not getattr(self, "_probed_once", False):
+                self._probe_once()                        # 狀態列常駐的「已連線 / 離線」：開軟體後看一次就好
             self.schedule(self.IDLE_MS)
             return
         self._busy = True
@@ -197,6 +220,28 @@ class OfflineSync:
                 ok, res = False, {"sent": 0, "failed": 0, "offline": True, "error": str(e)}
             self.app.post(("call", lambda: self._done(ok, res, manual)))
         self.app.submit(work)
+
+    def _probe_once(self):
+        self._probed_once = True
+        probe = self.probe
+
+        def work():
+            try:
+                ok = bool(probe())
+            except Exception:                            # noqa: BLE001
+                ok = False
+            self.app.post(("call", lambda: self._set_net(ok)))
+        self.app.submit(work)
+
+    def _set_net(self, ok):
+        self.net = bool(ok)
+        self.refresh()
+
+    def status_text(self, c=None):
+        """狀態列右下角常駐的那一句：「☁ 已連線」「☁ 離線・2 筆待同步」「☁ 離線模式」（yeep_core/netstate.state_text）。"""
+        from ..yeep_core import netstate as NS
+        c = c or self.counts()
+        return "☁ " + NS.state_text(None if self.mode() else self.net, self.mode(), self.waiting(c))
 
     def _done(self, ok, res, manual):
         self._busy = False
@@ -250,11 +295,17 @@ class OfflineSync:
         self.tick(manual=True)
         return True
 
-    def set_mode(self, on):
+    def set_mode(self, on, share=True):
         on = bool(on)
         was = self.mode()
         self.app.state["offline_mode"] = on
         OF.set_forced(on)
+        if share:                                        # 同一台電腦的 LowTempAnalysis 也一起切換
+            try:
+                from ..yeep_core import netstate as NS
+                NS.set_offline_mode(on)
+            except Exception:
+                pass
         self.app.save_state_soon()
         self.refresh()
         if was and not on:

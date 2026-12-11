@@ -385,3 +385,16 @@
 - 這個雲端環境沒有 tkinter：GUI 測試只在雲端 CI 跑。
 - 還沒做：樣品頁沒打開過時不會補送樣品紀錄 / 日誌（要等樣品頁開過）；Sample Tracking 試算表的「從試算表匯入」沒有離線副本。
 - 第一次推 pending（c2ea3a0）雲端沒過：① 每張說明卡片都要有「帶我走一次」→ `card_tours.py` 加「沒網路的時候（離線）」三步（☁ 沒顯示時改指 ⚙ 設定）；② 125% / 150% 上方工具列縮起來，☁ 只寫「☁ 1」→ `badge_text(compact=False)` 拿完整的字，自我測試改看完整的字。
+- **和 LowTempAnalysis 共用離線模式開關、狀態列常駐網路狀態、檢查更新離線說明、收更新先看網路**（另一個對話，使用者 12-11 12:46
+  同一個要求；接在 c2ea3a0 後面，沒有重做待送清單）：
+  - 共用 `yeep_core/netstate.py`（正本；LowTempAnalysis 的 `lta/core/netstate.py` 一模一樣）：`is_offline_error`、`probe`、
+    `offline_mode` / `set_offline_mode`（`%LOCALAPPDATA%\Yeep\network.json`，只改 offline；`YEEP_NETWORK` 測試用）、`state_text`。
+  - `gui/offline_sync.py`：`set_mode(on, share=True)` 也寫共用的開關；開軟體、每次 `tick` 先 `_adopt_shared_mode()`（LowTempAnalysis 改了就跟著）。
+    `status_text()` / `refresh()` 更新狀態列右下角常駐的 `app.net_lab`（「☁ 已連線 / 離線 / 離線模式・N 筆待同步」，點一下開待送清單）；
+    沒待送時開軟體後 `_probe_once()` 看一次網路（之後不連網，只數數）；檢查更新的結果也會更新 `net`。
+  - `app.py`：檢查更新沒網路（`info["offline"]`）→ 狀態列「☁ 離線中，連上網路再自動檢查（檢查更新）」，每分鐘 `_retry_update_when_online`
+    （離線模式就不試），回來了自動再檢查；手動按時說「不用再按」。
+  - `updater._receive`：origin 在 github.com 上時先 `net_ok`，沒網路 → 「現在離線，連上網路再收」，什麼都不動。
+  - selftest `main` / `run_only`、`tests/conftest.py` 把 `YEEP_NETWORK` 指到暫存（不動使用者電腦上的開關）；`_gui_v0630` 加共用開關、
+    `net_lab` 的檢查；pytest `tests/test_netstate_shared.py`、`tests/test_shared_code.py`（加 netstate）。
+  - LowTempAnalysis 同時做了（v2.49.0）：離線模式、狀態列常駐網路狀態、Telegram 先存本機、收更新先看網路。

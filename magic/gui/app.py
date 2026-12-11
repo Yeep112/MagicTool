@@ -697,6 +697,9 @@ class App:
         self.status_dot.pack(side="left")
         self.status_var = tk.StringVar(value="準備好了")
         self.status_lab = tk.Label(sb, textvariable=self.status_var, bg=T.BG, fg=T.MUTED, font=T.font(9), anchor="w")
+        self.net_lab = tk.Label(sb, text="☁", bg=T.BG, fg=T.MUTED, font=T.font(9), cursor="hand2")   # 常駐：已連線 / 離線 / 待同步
+        self.net_lab.pack(side="right", padx=(6, 0))
+        self.net_lab.bind("<Button-1>", lambda e: getattr(self, "offline", None) and self.offline.open_dialog())
         self.status_lab.pack(side="left", fill="x", expand=True, padx=(4, 0))
         self.open_btn = ttk.Button(sb, text="開啟資料夾", style="Neutral.Small.TButton")
         self.busy_lab = tk.Label(sb, text="", bg=T.BG, fg=T.MUTED, font=T.font(9))
@@ -1287,7 +1290,8 @@ class App:
             try:
                 info = updater.check()
             except Exception as e:
-                info = {"error": str(e), "newer": False}
+                from ..yeep_core import netstate as NS
+                info = {"error": str(e), "newer": False, "offline": NS.is_offline_error(e)}
             self.post(("update", (info, manual)))
         threading.Thread(target=work, daemon=True).start()
 
@@ -1306,8 +1310,19 @@ class App:
 
     def _on_update_info(self, info, manual):
         from .. import updater
+        if getattr(self, "offline", None) is not None:
+            self.offline._set_net(not info.get("offline"))   # 狀態列右下角的「已連線 / 離線」
         if info.get("error"):
-            if manual:
+            if info.get("offline"):                          # 沒網路不是壞掉：說清楚，網路回來自動再檢查
+                from ..yeep_core import netstate as NS
+                self.status(f"☁ {NS.OFFLINE_MSG}（檢查更新）", "warn")
+                if not getattr(self, "_update_retry", False):
+                    self._update_retry = True
+                    self.root.after(60000, self._retry_update_when_online)
+                if manual:
+                    messagebox.showinfo("檢查更新", f"目前沒有網路（連不到 GitHub）。\n\n{NS.OFFLINE_MSG}："
+                                        "網路回來後軟體會自己再檢查一次，不用再按。", parent=self.root)
+            elif manual:
                 messagebox.showwarning("檢查更新", f"沒辦法檢查更新：{info['error']}", parent=self.root)
             return
         if not info.get("newer"):
@@ -1362,6 +1377,32 @@ class App:
 
     # ================================================================== 待發佈（開發者）
     PENDING_RECHECK_MS = 2 * 60 * 1000              # 雲端測試還在跑時，每 2 分鐘再看一次
+
+    def _retry_update_when_online(self):
+        """沒網路時：每分鐘在背景看一次網路，回來了就再檢查一次更新（離線模式開著就不連）。"""
+        if self.dead:
+            return
+        if self.state.get("offline_mode"):
+            self._update_retry = False
+            return
+
+        def work():
+            from ..yeep_core import netstate as NS
+            ok = NS.probe()
+            self.post(("call", lambda: self._update_retry_result(ok)))
+        threading.Thread(target=work, daemon=True).start()
+
+    def _update_retry_result(self, ok):
+        if self.dead:
+            return
+        if getattr(self, "offline", None) is not None:
+            self.offline._set_net(ok)
+        if ok:
+            self._update_retry = False
+            self.status("☁ 已連上網路：重新檢查更新…", "ok")
+            self.check_update()
+        else:
+            self.root.after(60000, self._retry_update_when_online)
 
     def check_pending(self):
         """開發資料夾（有 .git）才檢查：GitHub 上 pending 比 main 新 → 上方顯示提示與「收更新」按鈕。"""

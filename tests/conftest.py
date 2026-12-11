@@ -13,3 +13,5 @@ from magic.yeep_core import tmpfiles as _TMP  # noqa: E402
 def pytest_configure(config):
     if not getattr(config.option, "basetemp", None) and not hasattr(config, "workerinput"):
         config.option.basetemp = _TMP.mkdtemp(prefix="magic_pytest_")
+    if not os.environ.get("YEEP_NETWORK"):                 # 共用的離線模式開關：測試不碰你電腦上的
+        os.environ["YEEP_NETWORK"] = os.path.join(str(config.option.basetemp), "network.json")

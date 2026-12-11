@@ -1191,6 +1191,9 @@ def _receive(log=print, ask=input, root=None, test=True, ci=ci_status, do_publis
     repo, branch = rel.get("repo", ""), rel.get("branch", "main")
     pend_ref = f"origin/{PENDING_BRANCH}"
     log(f"工具資料夾：{root}")
+    if not net_ok(run("remote", "get-url", "origin", check=False).stdout, state.get("net")):
+        log("\n現在離線（連不到 GitHub），連上網路再收。這次什麼都沒改，你的資料夾也沒動。")
+        return False
     log("向 GitHub 查詢待發佈的更新…")
     out = run("fetch", "origin", branch, PENDING_BRANCH, check=False)
     if out.returncode != 0:
@@ -1361,6 +1364,14 @@ def pending_info(repo=None, branch=None, timeout=10, get_json=None, ci=None):
     info["ci"] = (ci or ci_status)(repo, sha) if sha else ("none", "")
     info["pr"] = pending_pr(repo, get_json=get_json)
     return info
+
+
+def net_ok(origin_url, probe=None):
+    """收更新開始前先看網路：origin 在 GitHub 上才需要（測試用的本機 repo 不用）；沒網路就直接停，不用跑到一半才失敗。"""
+    if "github.com" not in (origin_url or ""):
+        return True
+    from .yeep_core import netstate as NS
+    return bool((probe or NS.probe)(timeout=6))
 
 
 def receive_launcher(root=None):

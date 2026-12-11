@@ -12978,6 +12978,9 @@ def _gui_v0630(app, root, pump):
         off.tick()
         _upd(root)
         assert OF.forced() and not off._busy and len(off.outbox) == 1 and shows("離線模式"), off.badge_text(compact=False)
+        from .yeep_core import netstate as _NS                 # 同一台電腦共用的開關（LowTempAnalysis 也一起），狀態列右下角常駐
+        assert _NS.offline_mode() and "離線模式" in app.net_lab.cget("text") and "1 筆待同步" in app.net_lab.cget("text"), \
+            app.net_lab.cget("text")
         # 關掉離線模式 → 馬上送
         off.set_mode(False)
         assert pump(lambda: len(off.outbox) == 0 and not off._busy, 8), off.outbox.all()
@@ -14001,6 +14004,8 @@ def run_only(keywords, log=print):
     tmp = TMP.mkdtemp(prefix="magic_only_")
     old = os.environ.get("MAGIC_DATA")
     os.environ["MAGIC_DATA"] = os.path.join(tmp, "appdata")
+    old_net = os.environ.get("YEEP_NETWORK")
+    os.environ["YEEP_NETWORK"] = os.path.join(tmp, "network.json")
     os.environ.setdefault("MPLBACKEND", "Agg")
     t0 = time.perf_counter()
     rep = Report(log)
@@ -14023,6 +14028,10 @@ def run_only(keywords, log=print):
             os.environ.pop("MAGIC_DATA", None)
         else:
             os.environ["MAGIC_DATA"] = old
+        if old_net is None:
+            os.environ.pop("YEEP_NETWORK", None)
+        else:
+            os.environ["YEEP_NETWORK"] = old_net
         TMP.remove(tmp)
     log(f"（只跑了 {rep.n} 項、{time.perf_counter() - t0:.0f} 秒；發佈前一定要整套跑）")
     if rep.failed:
@@ -14174,6 +14183,8 @@ def main(gui=True, log=print, require_gui=False):
     from .core.settings import TOOL_ROOT
     from .testdata import write_all
     tmp = TMP.mkdtemp(prefix="magic_selftest_")
+    old_net = os.environ.get("YEEP_NETWORK")
+    os.environ["YEEP_NETWORK"] = os.path.join(tmp, "network.json")   # 共用的離線模式開關也用假的（不動你電腦上的）
     from .core.settings import data_dir, log_dir
     real_data = data_dir()                                          # 流暢度紀錄存在真正的設定資料夾
     cloud = bool(os.environ.get("GITHUB_ACTIONS"))
@@ -14232,6 +14243,10 @@ def main(gui=True, log=print, require_gui=False):
             os.environ.pop("MAGIC_DATA", None)
         else:
             os.environ["MAGIC_DATA"] = old_env
+        if old_net is None:
+            os.environ.pop("YEEP_NETWORK", None)
+        else:
+            os.environ["YEEP_NETWORK"] = old_net
         shutil.rmtree(tmp, ignore_errors=True)
         if quick_fail is not None:
             _report_shots(log)
