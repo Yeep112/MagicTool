@@ -384,3 +384,4 @@
   自我測試開的 App 一律 `app.offline.probe = lambda: False`（不真的連網）。
 - 這個雲端環境沒有 tkinter：GUI 測試只在雲端 CI 跑。
 - 還沒做：樣品頁沒打開過時不會補送樣品紀錄 / 日誌（要等樣品頁開過）；Sample Tracking 試算表的「從試算表匯入」沒有離線副本。
+- 第一次推 pending（c2ea3a0）雲端沒過：① 每張說明卡片都要有「帶我走一次」→ `card_tours.py` 加「沒網路的時候（離線）」三步（☁ 沒顯示時改指 ⚙ 設定）；② 125% / 150% 上方工具列縮起來，☁ 只寫「☁ 1」→ `badge_text(compact=False)` 拿完整的字，自我測試改看完整的字。

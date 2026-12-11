@@ -76,10 +76,12 @@ class OfflineSync:
         c = c or self.counts()
         return c["etch"] + c["samples"] + c["journal"]
 
-    def badge_text(self, c=None):
+    def badge_text(self, c=None, compact=None):
+        """右上角的字（空字串 = 不顯示）。compact：視窗窄、上方工具列縮起來時只寫 ☁ N（None = 照目前的狀態）。"""
         c = c or self.counts()
         n, bad = self.waiting(c), c["etch_failed"]
-        compact = getattr(self.app, "_head_compact", False)
+        if compact is None:
+            compact = getattr(self.app, "_head_compact", False)
         if compact:
             if self.mode():
                 return f"☁ 離線 {n}" if n else "☁ 離線"

@@ -12958,11 +12958,15 @@ def _gui_v0630(app, root, pump):
         off.queue_etch("etch_delete", rid="syn1", old={"Record ID": "syn1"})                        # 還沒送的：直接拿掉
         assert [j["payload"]["rec"]["Sample"] for j in off.outbox.pending()] == ["SynthB2"], off.outbox.all()
         _upd(root)
-        assert off.badge.winfo_ismapped() and "待送" in off.badge.cget("text"), off.badge.cget("text")
+
+        def shows(word):                       # 窄視窗 / 125%、150% 時上方工具列縮起來，☁ 只寫數字：完整的字另外看
+            return off.badge.winfo_ismapped() and off.badge.cget("text") == off.badge_text() and \
+                word in off.badge_text(compact=False)
+        assert shows("待送"), (off.badge.cget("text"), off.badge_text(compact=False))
         # 沒網路：留著，標「離線」
         off.tick()
         assert quiet()
-        assert off.net is False and len(off.outbox) == 1 and "離線" in off.badge.cget("text"), off.badge.cget("text")
+        assert off.net is False and len(off.outbox) == 1 and shows("離線："), off.badge_text(compact=False)
         dlg = off.open_dialog()
         _upd(root)
         assert "SynthB2" in dlg.text.get("1.0", "end") and "連不上" in dlg.head.cget("text")
@@ -12973,7 +12977,7 @@ def _gui_v0630(app, root, pump):
         net["ok"] = True
         off.tick()
         _upd(root)
-        assert OF.forced() and not off._busy and len(off.outbox) == 1 and "離線模式" in off.badge.cget("text")
+        assert OF.forced() and not off._busy and len(off.outbox) == 1 and shows("離線模式"), off.badge_text(compact=False)
         # 關掉離線模式 → 馬上送
         off.set_mode(False)
         assert pump(lambda: len(off.outbox) == 0 and not off._busy, 8), off.outbox.all()
@@ -12988,7 +12992,7 @@ def _gui_v0630(app, root, pump):
         assert off.send_now()
         assert pump(lambda: not off._busy and bool(off.outbox.failed()), 8)
         _upd(root)
-        assert "送不出去" in off.badge.cget("text"), off.badge.cget("text")
+        assert shows("送不出去"), off.badge_text(compact=False)
         dlg.fill()
         assert "送不出去" in dlg.text.get("1.0", "end") and dlg.rm_btn.instate(["!disabled"])
         _audit_window(dlg, "待送清單（有送不出去的）", root)
