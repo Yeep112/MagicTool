@@ -460,3 +460,15 @@
   - 測試：pytest `tests/test_sharedqueue.py`、`test_shared_code.py`（加 sharedqueue、helprefs）；`_gui_v0630` 加：摘要、7 天提醒只一次、
     清單看得到 LowTempAnalysis、離線模式下按現在送出會送且還是離線模式、恢復提示。
   - LowTempAnalysis 同時做了（v2.50.0）：📋 待同步清單、Telegram 最多 200 則（多的合併）、恢復提示、7 天提醒、說明對照介面。
+- 使用者 12-12 14:15：研究日誌貼上蝕刻結果、速率總表每一筆的估計、樣品頁左欄矮時收進「⋯」。
+  - `fab/journal_link.etch_entry`：kind `etch_result`（KIND_EXTRA「蝕刻結果」；只在 Magic Tool，yeep_core 的日誌格式沒改）：
+    raw = 一行摘要、note = `model.result_text` 整段、result = 主要數字、params = 紀錄編號 / Record ID / 日期 / 配方。
+  - `gui/journal_window`：「⇣ 貼上蝕刻結果…」→ `PickEtchDialog`（樣品下拉、蝕刻紀錄最新在上、⚠ / ≥）→ `add_etch`（`store.record_result` 重算；
+    舊格式說原因）→ `save_note`；`etch_records(app)`：蝕刻頁的 df，沒讀過就讀本機 CSV；雙擊 etch_result → `EtchResultView`（全文、⧉ 複製）；
+    種類篩選「狀態 / 結果」含蝕刻結果。TIPS / PARENT / DIALOG_OPEN / NEW。
+  - `etching/rates.bound_cell`：`ests`（每一筆的估計，算不出 = None）、`spread`（(最大 − 最小) / 中位數）；`cell_detail` 列每一筆、20% 判斷穩不穩、寫出假設；
+    `gui/etch_rates.show_cell` 歷史清單最後一欄寫「≥ 下限；估約 …」。`estimate_true_rate` 改用既有的 `store.record_result`（算不出來回 (None, 原因)）。
+  - `gui/samples_page`：`more_btn`「⋯」（標題列）、`_fit_left` / `_left_need`（含藏起來的圖例，避免來回切換）/ `set_left_compact` / `more_menu`
+    （選資料夾、最近開過的、重新掃描、樣品設定）。自我測試 `_gui_samples_left_fit` 檢查收起來、選單、放回來；`_gui_v0540` 測貼上蝕刻結果。
+  - pytest：`tests/test_etch_through.py` 多每一筆估計、日誌那一筆。
+

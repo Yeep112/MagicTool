@@ -176,7 +176,13 @@ class RatesWindow(tk.Toplevel):
         self.head.configure(text=f"{mat}｜{recipe}")
         self.detail.configure(text=RT.cell_detail(cell))
         from ..etching.control import RULES
-        for num, d, v, f in zip(cell["ids"], cell["dates"], cell["y"], cell["flags"]):
+        ests = cell.get("ests") if cell.get("status") == "bound" else None
+        for k, (num, d, v, f) in enumerate(zip(cell["ids"], cell["dates"], cell["y"], cell["flags"])):
+            if ests is not None:                       # 只有下限：最後一欄寫這一筆自己的估計（看得出穩不穩）
+                e = ests[k] if k < len(ests) else None
+                note = f"≥ 下限；估約 {e:.3g}" if e else "≥ 下限；算不出估計"
+                self.hist.insert("", 0, values=(num, d or "", f"≥ {v:.4g}", note))
+                continue
             self.hist.insert("", 0, values=(num, d or "", f"{v:.4g}", "、".join(RULES[r] for r in f) or "✓"))
         y = cell["y"]
         x = np.arange(1, y.size + 1)

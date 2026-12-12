@@ -24,7 +24,7 @@ from . import steps as K
 
 SOURCE = "MagicTool"
 KIND_EXTRA = {"status": "狀態", "result": "結果", "new_sample": "新樣品", "import": "舊資料匯入",
-              **J.FREE_KINDS}
+              "etch_result": "蝕刻結果", **J.FREE_KINDS}
 
 
 NOTE_KINDS = list(J.FREE_KINDS)                   # idea / meeting / literature（介面的順序）
@@ -195,6 +195,32 @@ def result_entry(rec, user="", author=""):
     res = {k: v for k, v in (rec.get("results") or {}).items() if v not in (None, "")}
     return J.new("result", [rec.get("label", "")], user=user or rec.get("user", ""), author=author, source=SOURCE,
                  raw=SS.status_text(rec), result=res, note=str(res.get("source") or ""))
+
+
+def etch_entry(sample, row, res, material="", user="", author=""):
+    """v0.63「貼上蝕刻結果」：蝕刻紀錄表的一筆 → 研究日誌的一筆（kind = etch_result）。
+    raw = 一行摘要（蝕刻率、有沒有蝕穿）；note = 結果卡 ＋ 計算方法與過程（整段）；result = 主要數字；
+    params = 紀錄編號、Record ID、日期、配方（之後找得回那一筆）。"""
+    from ..etching.model import result_text, summary_tiles
+    mat = material or str(row.get("Material", "") or "") or "材料"
+    tiles = {k: (v, sub) for k, _n, v, sub, _t in summary_tiles(res, mat)}
+    short = tiles["rate"][0] + "；" + tiles["through"][0]
+    first_sub = str(tiles["through"][1] or "").splitlines()
+    if first_sub:
+        short += f"（{first_sub[0]}）"
+    num = row.get("#", "")
+    try:
+        num = int(num)
+    except (TypeError, ValueError):
+        num = str(num or "")
+    rec = {"record_no": num, "record_id": str(row.get("Record ID", "") or ""), "date": str(row.get("DateTime", "") or ""),
+           "recipe": " ".join(str(row.get(k, "") or "") for k in ("Method", "Gas", "Power", "Pressure")).strip()}
+    result = {"material": mat, "r_mat": res.r_mat, "sr_mat": res.sr_mat, "lower_bound": bool(res.lower_bound),
+              "through": bool(res.through), "r_sio2": res.r_sio2, "selectivity": res.selectivity,
+              "overetch_nm": res.overetch, "r_mat_est": res.r_mat_est}
+    return J.new("etch_result", [str(sample)], user=user, author=author, source=SOURCE, raw=short,
+                 note=result_text(res, mat, f"蝕刻紀錄 #{num}" if num != "" else ""),
+                 params=rec, result={k: v for k, v in result.items() if v is not None})
 
 
 def new_sample_entry(rec, user="", author=""):

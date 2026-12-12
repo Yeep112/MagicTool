@@ -99,6 +99,8 @@ class JournalWindow(tk.Toplevel):
         bf2.pack(side="bottom", fill="x", pady=(6, 0))
         self.b_import = ttk.Button(bf2, text="⇩ 匯入舊資料…", style=f"{KEY}.Small.TButton", command=self.import_old)
         self.b_import.pack(side="right", anchor="n")
+        self.b_etch = ttk.Button(bf2, text="⇣ 貼上蝕刻結果…", style=f"{KEY}.Small.TButton", command=self.paste_etch)
+        self.b_etch.pack(side="right", anchor="n", padx=(0, 6))
         self.info = fit_label(tk.Label(bf2, text="", bg=T.BG, fg=T.MUTED, font=T.font(9), anchor="w", justify="left"))
         self.info.pack(side="left", fill="x", expand=True, padx=(0, 8))
         # ---- 中：時間軸
@@ -200,7 +202,7 @@ class JournalWindow(tk.Toplevel):
         if kind == "step":
             es = [e for e in es if e.get("kind") not in JL.KIND_EXTRA]
         elif kind == "status":
-            es = [e for e in es if e.get("kind") in ("status", "result", "new_sample")]
+            es = [e for e in es if e.get("kind") in ("status", "result", "new_sample", "etch_result")]
         elif kind == "free":
             es = [e for e in es if e.get("kind") in J.FREE_KINDS]
         elif kind == "import":
@@ -300,6 +302,8 @@ class JournalWindow(tk.Toplevel):
         e = self.items.get(sel[0]) if sel else None
         if e and e.get("kind") in J.FREE_KINDS:            # 自由筆記：打開來改
             return NoteDialog(self, e)
+        if e and e.get("kind") == "etch_result":           # v0.63 蝕刻結果：看整段（結果卡 ＋ 計算過程），可以複製
+            return EtchResultView(self, e)
         if not e or not e.get("samples"):
             return None
         p = self.page
@@ -354,6 +358,32 @@ class JournalWindow(tk.Toplevel):
         p.sync_journal(done=lambda m: self.winfo_exists() and self.fill(m))
         return ""
 
+    def paste_etch(self):
+        """⇣ 貼上蝕刻結果：從蝕刻紀錄表選一筆，結果卡（蝕刻率、有沒有蝕穿）＋計算過程附到那顆樣品的日誌。"""
+        p = self.page
+        if not p.lib or not p.lib.samples:
+            self.fill("樣品頁還沒有樣品：先選樣品資料夾或從試算表匯入")
+            return None
+        df = etch_records(self.app)
+        if df is None or not len(df):
+            self.fill("還沒有蝕刻紀錄：先到蝕刻頁新增一筆（或打開紀錄檔）")
+            return None
+        return PickEtchDialog(self, df)
+
+    def add_etch(self, sample, row):
+        """把蝕刻紀錄表的一筆（row）記進 sample 的日誌。回傳 (日誌那一筆, 錯誤訊息)。"""
+        from ..etching import store
+        p = self.page
+        inp, res = store.record_result(row)
+        if inp is None:
+            return None, f"這一筆算不出來（{res}）：舊格式的紀錄沒有存原始輸入"
+        e = JL.etch_entry(sample, row, res, inp.material, user=p.cfg.get("user") or "", author=p.author())
+        err = self.save_note(e)
+        if err:
+            return None, err
+        self.fill(f"已把蝕刻紀錄 #{e['params'].get('record_no', '')} 的結果附到 {sample} 的日誌")
+        return e, ""
+
     def import_old(self, answer=None):
         """每顆樣品記一筆舊紀錄（已經匯入過的不重複）。answer：自我測試用（不跳視窗）。"""
         p = self.page
@@ -377,6 +407,147 @@ class JournalWindow(tk.Toplevel):
         self.fill(f"已加入 {len(new)} 筆舊紀錄")
         p.sync_journal(done=lambda m: self.winfo_exists() and self.fill(m))
         return len(new)
+
+
+def etch_records(app):
+    """蝕刻頁目前的紀錄表（DataFrame）；蝕刻頁還沒讀過 → 讀本機 CSV。沒有 → None。"""
+    import os
+    from ..etching import store
+    try:
+        pg = app.page("Etching")
+    except Exception:                                    # noqa: BLE001
+        pg = None
+    data = getattr(pg, "data", None)
+    df = getattr(data, "df", None)
+    if df is None and data is not None:
+        try:
+            path = data.csv_path()
+            if path and os.path.exists(path):
+                df = store.read_log(path)
+        except Exception:                                # noqa: BLE001
+            df = None
+    return df
+
+
+class PickEtchDialog(tk.Toplevel):
+    """⇣ 貼上蝕刻結果：選樣品、選一筆蝕刻紀錄（最新的在上面）→ 附到日誌。"""
+
+    def __init__(self, win, df):
+        super().__init__(win)
+        from ..etching.store import through_state
+        from .widgets import fit_window
+        self.win, self.page, self.df = win, win.page, df
+        self.title("貼上蝕刻結果")
+        self.configure(bg=T.CARD, padx=14, pady=12)
+        self.transient(win)
+        fit_window(self, T.px(720), T.px(460), T.px_min(480), T.px_min(340))
+        labels = [x["label"] for x in self.page.lib.samples]
+        cur = win.sample_var.get().strip()
+        if cur not in labels:
+            cur = self.page.sample["label"] if self.page.sample else (labels[-1] if labels else "")
+        bf = tk.Frame(self, bg=T.CARD)                      # 按鈕先排（視窗矮時不會被擠掉）
+        bf.pack(side="bottom", fill="x", pady=(8, 0))
+        ttk.Button(bf, text="取消", style=f"{KEY}.Ghost.TButton", command=self.destroy).pack(side="right")
+        self.ok_btn = ttk.Button(bf, text="附到日誌", style=f"{KEY}.Accent.TButton", command=self.ok)
+        self.ok_btn.pack(side="right", padx=(0, 6))
+        self.err = fit_label(tk.Label(bf, text="", bg=T.CARD, fg=T.ERROR, font=T.font(9), anchor="w", justify="left"))
+        self.err.pack(side="left", fill="x", expand=True)
+        top = tk.Frame(self, bg=T.CARD)
+        top.pack(fill="x")
+        tk.Label(top, text="附到哪一顆樣品", bg=T.CARD, fg=T.TEXT, font=T.font(10, "bold")).pack(side="left")
+        self.sample_var = tk.StringVar(value=cur)
+        self.cb = ttk.Combobox(top, textvariable=self.sample_var, values=labels, width=14)
+        self.cb.pack(side="left", padx=(6, 0))
+        fit_label(tk.Label(self, text="選一筆蝕刻紀錄（最新的在上面；⚠ = 已蝕穿）：會附上結果卡（蝕刻率、有沒有蝕穿 / 吃穿多少、選擇比）"
+                                      "和整段計算過程。", bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w",
+                           justify="left")).pack(fill="x", pady=(6, 4))
+        tf = tk.Frame(self, bg=T.CARD)
+        tf.pack(fill="both", expand=True)
+        tf.rowconfigure(0, weight=1)
+        tf.columnconfigure(0, weight=1)
+        cols = (("no", "#", 44), ("st", "蝕穿", 40), ("date", "日期", 130), ("mat", "材料", 60), ("r", "蝕刻率 (nm/s)", 100),
+                ("recipe", "配方", 220))
+        self.tree = ttk.Treeview(tf, columns=[c for c, _, _ in cols], show="headings", selectmode="browse", height=6)
+        for c, t, w in cols:
+            self.tree.heading(c, text=t)
+            self.tree.column(c, width=T.px(w), anchor="w", stretch=c == "recipe")
+        ys = ttk.Scrollbar(tf, orient="vertical", command=self.tree.yview)
+        self.tree.configure(yscrollcommand=ys.set)
+        self.tree.grid(row=0, column=0, sticky="nsew")
+        ys.grid(row=0, column=1, sticky="ns")
+        self.rows = {}
+        rows = list(df.iterrows())
+        for _i, r in reversed(rows):
+            try:
+                iid = str(int(r.get("#")))
+            except (TypeError, ValueError):
+                continue
+            st = through_state(r)
+            v = r.get("R_hBN(nm/sec)")
+            try:
+                rv = f"{'≥ ' if st == 'through' else ''}{float(v):.4g}"
+            except (TypeError, ValueError):
+                rv = ""
+            self.tree.insert("", "end", iid=iid, values=(
+                iid, {"through": "⚠", "ok": "✓"}.get(st, ""), str(r.get("DateTime", "") or ""),
+                str(r.get("Material", "") or ""), rv,
+                " ".join(str(r.get(k, "") or "") for k in ("Method", "Gas", "Power", "Pressure")).strip()))
+            self.rows[iid] = r
+        kids = self.tree.get_children()
+        if kids:
+            self.tree.selection_set(kids[0])
+            self.tree.see(kids[0])
+        self.tree.bind("<Double-1>", lambda e: self.ok())
+        self.bind("<Escape>", lambda e: self.destroy())
+
+    def ok(self, iid=None):
+        sel = [iid] if iid else list(self.tree.selection())
+        sample = self.sample_var.get().strip()
+        if not sample:
+            self.err.configure(text="先選要附到哪一顆樣品")
+            return None
+        if not sel or sel[0] not in self.rows:
+            self.err.configure(text="先選一筆蝕刻紀錄")
+            return None
+        e, err = self.win.add_etch(sample, self.rows[sel[0]])
+        if err:
+            self.err.configure(text=err)
+            return None
+        self.destroy()
+        return e
+
+
+class EtchResultView(tk.Toplevel):
+    """日誌裡的「蝕刻結果」：整段文字（結果卡 ＋ 計算方法與過程），可以複製。"""
+
+    def __init__(self, win, e):
+        super().__init__(win)
+        from .widgets import fit_window
+        self.title("蝕刻結果　" + "、".join(e.get("samples") or []))
+        self.configure(bg=T.CARD, padx=12, pady=10)
+        self.transient(win)
+        fit_window(self, T.px(620), T.px(520), T.px_min(420), T.px_min(320))
+        self.text_ = str(e.get("note") or e.get("raw") or "")
+        bf = tk.Frame(self, bg=T.CARD)
+        bf.pack(side="bottom", fill="x", pady=(8, 0))
+        ttk.Button(bf, text="關閉", style=f"{KEY}.Ghost.TButton", command=self.destroy).pack(side="right")
+        ttk.Button(bf, text="⧉ 複製", style=f"{KEY}.Small.TButton", command=self.copy).pack(side="right", padx=(0, 6))
+        tf = tk.Frame(self, bg=T.CARD)
+        tf.pack(fill="both", expand=True)
+        ys = ttk.Scrollbar(tf, orient="vertical")
+        ys.pack(side="right", fill="y")
+        self.text = tk.Text(tf, wrap="word", font=T.font(9), bg=T.TEXT_BG, fg=T.TEXT, bd=0, padx=8, pady=6,
+                            highlightthickness=1, highlightbackground=T.BORDER, yscrollcommand=ys.set)
+        self.text.pack(side="left", fill="both", expand=True)
+        ys.configure(command=self.text.yview)
+        self.text.insert("1.0", self.text_)
+        self.text.configure(state="disabled")
+        self.bind("<Escape>", lambda ev: self.destroy())
+
+    def copy(self):
+        self.clipboard_clear()
+        self.clipboard_append(self.text_)
+        return self.text_
 
 
 class PickSample(tk.Toplevel):

@@ -162,6 +162,9 @@ class SamplePage:
         row.pack(side="left")
         self.count = Chip(head, "")
         self.count.pack(side="right")
+        # v0.63：左欄矮的時候，下面「選資料夾 / 最近 / ↻ / 設定」那一列收進這個「⋯」（放在標題這一列，不佔高度）
+        self.more_btn = ttk.Button(head, text="⋯", width=3, style=f"{KEY}.Small.TButton", command=self.post_more)
+        self._left_compact = False
         self.root_lab = fit_label(tk.Label(self.left, text="", bg=T.CHIP, fg=T.MUTED, font=T.font(9), anchor="w",
                                            justify="left", padx=8, pady=4, wraplength=T.px(240)), 18)
         self.root_lab.pack(fill="x", pady=(8, 4))
@@ -169,6 +172,7 @@ class SamplePage:
         self.root_lab.bind("<Configure>", lambda e: self._fit_root(), add="+")   # v0.63：路徑太長只留最後幾層（固定兩行）
         br = WrapRow(self.left, bg=T.CARD)
         br.pack(fill="x")
+        self.br = br
         br.add(FH.attach(ttk.Button(br, text="選資料夾", style=f"{KEY}.Small.TButton", command=self.pick_root),
                          "samples_root", folder=True))
         from .recent import RecentButton                      # 最近開過的樣品根目錄：點一下就換過去
@@ -222,6 +226,7 @@ class SamplePage:
         self._legend, self._legend_lf = legend, lf
         legend.bind("<Configure>", lambda e: self._fit_legend(), add="+")   # v0.44：放不下就先藏起來（不要被切一半）
         lf.bind("<Configure>", lambda e: self._fit_legend(), add="+")
+        self.left.bind("<Configure>", lambda e: self._fit_left_soon(), add="+")
         # v0.41：照功能分組（新增｜試算表｜檢視），每組前面一個小標題
         b0 = WrapRow(bf, bg=T.CARD, padx=6)
         b0.pack(fill="x", pady=(0, 4))
@@ -361,6 +366,103 @@ class SamplePage:
         self.vis_step = None
         self._show_empty()
         self.set_view(self.view_mode, redraw=False)
+
+    # ---------------- v0.63：左欄矮的時候，上面那一列收進「⋯」
+    def _fit_left_soon(self):
+        if getattr(self, "_left_job", None) is None:
+            try:
+                self._left_job = self.left.after_idle(self._fit_left)
+            except tk.TclError:
+                self._left_job = None
+
+    @staticmethod
+    def _pady(w):
+        try:
+            v = w.pack_info().get("pady", 0)
+            parts = [int(float(x)) for x in str(v).split()] or [0]
+        except (tk.TclError, ValueError):
+            return 0
+        return sum(parts) if len(parts) > 1 else 2 * parts[0]
+
+    def _left_need(self):
+        """左欄全部放得下要多高（清單只算它最少的高度；上面那一列不管有沒有收起來都算進去）。"""
+        n = 0
+        for w in self.left.pack_slaves():
+            if w is self.br:
+                continue
+            n += w.winfo_reqheight() + self._pady(w)
+        lg = getattr(self, "_legend", None)
+        if lg is not None and not lg.winfo_manager():       # 圖例放不下時自己會藏起來：一樣算進去（不然兩邊會一直切換）
+            n += lg.winfo_reqheight() + 2
+        return n + self.br.winfo_reqheight() + T.px(4)
+
+    def _fit_left(self):
+        """左欄放不下（視窗矮、字比較高）：「選資料夾 / 最近 / ↻ / 設定」那一列收進標題旁邊的「⋯」，高度讓給樣品清單；
+        放得下了再放回來（差一點點不會一直切換）。"""
+        self._left_job = None
+        try:
+            have = self.left.winfo_height()
+            if have <= 1:
+                return
+            need = self._left_need()
+        except tk.TclError:
+            return
+        if not self._left_compact and have < need:
+            self.set_left_compact(True)
+        elif self._left_compact and have >= need + T.px(12):
+            self.set_left_compact(False)
+
+    def set_left_compact(self, on):
+        on = bool(on)
+        self._left_compact = on
+        try:
+            if on:
+                if self.br.winfo_manager():
+                    self.br.pack_forget()
+                if not self.more_btn.winfo_manager():
+                    self.more_btn.pack(side="right", padx=(0, 6), before=self.count)
+            else:
+                if self.more_btn.winfo_manager():
+                    self.more_btn.pack_forget()
+                if not self.br.winfo_manager():
+                    self.br.pack(fill="x", after=self.root_lab)
+        except tk.TclError:
+            pass
+        return on
+
+    def more_menu(self):
+        """「⋯」的選單：選資料夾、最近開過的根目錄、重新掃描、樣品設定、說明。"""
+        from . import recent as RC
+        m = tk.Menu(self.left, tearoff=0)
+        m.add_command(label="選資料夾…", command=self.pick_root)
+        rec = tk.Menu(m, tearoff=0)
+        paths = RC.items(self.app, "Samples")
+        for path in paths:
+            rec.add_command(label=RC.label(path), command=lambda p=path: self._pick_recent(p))
+        m.add_cascade(label="最近開過的", menu=rec, state="normal" if paths else "disabled")
+        m.add_command(label="↻ 重新掃描", command=self.rescan)
+        m.add_command(label="⚙ 樣品設定…", command=self.open_settings)
+        return m
+
+    def _pick_recent(self, path):
+        from . import recent as RC
+        if not os.path.isdir(path):
+            RC.remove(self.app, "Samples", path)
+            self.app.status(f"找不到資料夾：{path}（已從「最近」拿掉）", "warn")
+            return
+        self.save_cfg(root=os.path.normpath(path))
+
+    def post_more(self):
+        m = self.more_menu()
+        b = self.more_btn
+        try:
+            m.tk_popup(b.winfo_rootx(), b.winfo_rooty() + b.winfo_height())
+        finally:
+            try:
+                m.grab_release()
+            except tk.TclError:
+                pass
+        return m
 
     def _fit_root(self):
         """左欄上面那一格：使用者 ＋ 樣品根目錄。路徑太長就從前面拿掉幾層（「…\\01 Yeep\\00 Samples」），

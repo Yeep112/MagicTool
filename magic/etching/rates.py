@@ -58,14 +58,8 @@ def _through(df):
 def estimate_true_rate(row):
     """v0.63：蝕穿的那一筆，用原始輸入重算一次 → 估計真正的蝕刻率（蝕穿後往下吃的 SiO2 推回第幾秒穿）。算不出來 → None。"""
     from . import store
-    from .model import EtchInput, EtchInputError, compute
-    try:
-        d = store.record_to_inputs(row)
-        fields_ = set(EtchInput.__dataclass_fields__)
-        res = compute(EtchInput(**{k: v for k, v in d.items() if k in fields_}))
-    except (EtchInputError, TypeError, ValueError, KeyError):
-        return None
-    return float(res.r_mat_est) if res.r_mat_est else None
+    inp, res = store.record_result(row)                  # 算不出來：(None, 原因文字)
+    return float(res.r_mat_est) if inp is not None and res.r_mat_est else None
 
 
 def bound_cell(sub, col):
@@ -77,7 +71,9 @@ def bound_cell(sub, col):
     sub, y = sub[ok], y[ok]
     if not len(sub):
         return None
-    ests = [e for e in (estimate_true_rate(r) for _, r in sub.iterrows()) if e and np.isfinite(e)]
+    each = [estimate_true_rate(r) for _, r in sub.iterrows()]               # 每一筆各自的估計（算不出來 = None）
+    each = [e if e and np.isfinite(e) else None for e in each]
+    ests = [e for e in each if e is not None]
     dates = sub["DateTime_parsed"] if "DateTime_parsed" in sub else pd.Series([pd.NaT] * len(sub))
     last_date = dates.iloc[-1] if len(dates) else pd.NaT
     ids = [int(v) for v in sub["#"]] if "#" in sub else list(range(1, len(sub) + 1))
@@ -85,7 +81,8 @@ def bound_cell(sub, col):
             "last_date": None if pd.isna(last_date) else pd.Timestamp(last_date).strftime("%Y-%m-%d"),
             "status": "bound", "flags": [[] for _ in y], "ids": ids, "y": y, "center": np.nan, "sigma": np.nan,
             "widths": [], "sig": np.full(y.size, np.nan), "est": float(np.median(ests)) if ests else None,
-            "n_est": len(ests),
+            "n_est": len(ests), "ests": each,
+            "spread": (max(ests) - min(ests)) / float(np.median(ests)) if len(ests) > 1 else None,
             "dates": [None if pd.isna(d) else pd.Timestamp(d).strftime("%Y-%m-%d") for d in dates]}
 
 
@@ -145,6 +142,14 @@ def cell_detail(c):
         if c.get("est"):
             lines.append(f"用蝕穿後往下吃的 SiO2 推回第幾秒穿，估計真正的約 {c['est']:.4g} nm/s"
                          f"（{c['n_est']} 筆算得出來，取中位數；只是估計）")
+            lines.append("每一筆各自的估計：" + "、".join(
+                f"#{i} {e:.3g}" if e else f"#{i} 算不出來" for i, e in zip(c["ids"], c.get("ests") or [])))
+            sp = c.get("spread")
+            if sp is not None:
+                lines.append(f"估計穩不穩：最大和最小差 {sp * 100:.0f}%"
+                             + ("（差不多，估計可以參考）" if sp <= 0.2 else
+                                "（差很多：底下 SiO2 吃的速度可能和量到的不一樣，或量的位置不同；估計只能當參考）"))
+            lines.append("假設：材料底下的 SiO2 吃得和量到的 r_SiO2 一樣快")
         else:
             lines.append("算不出估計值（要有 SiO2 蝕刻率、而且量到的深度比材料厚）")
         lines.append("建議：縮短時間再做一筆沒蝕穿的量測，才有真正的蝕刻率"

@@ -247,6 +247,10 @@ TIPS = {
         "≣ 日誌": "研究日誌：依日期排的時間軸（跨所有樣品）。每一步、狀態、結果都自動記一筆，存在 Sample Tracking 的「日誌」分頁",
         "＋ 記一筆": "選樣品 → 打開「新增步驟」，存了就自動記進日誌（contact / top gate 之前一定要有 marker）",
         "↻ 同步": "把還沒送出的日誌送到試算表，並讀回別人記的",
+        "⋯": "左欄放不下時，「選資料夾 / 最近 / ↻ 重新掃描 / ⚙ 樣品設定」收在這裡（視窗拉高就會放回去）",
+        "⇣ 貼上蝕刻結果…": "從蝕刻紀錄表選一筆，把結果卡（蝕刻率、有沒有蝕穿 / 吃穿多少、選擇比）和計算過程附到那顆樣品的日誌",
+        "附到日誌": "把選的那筆蝕刻結果記進這顆樣品的研究日誌（先存在這台電腦，再送到試算表）",
+        "⧉ 複製": "把這筆蝕刻結果的整段文字複製起來（貼進報告或筆記）",
         "⇩ 匯入舊資料…": "每顆樣品記一筆舊紀錄（以前每一步沒有日期，只用開始日期）；只寫「日誌」分頁，不動工作表1；匯入過的不重複",
         "下一步：新增步驟": "選好樣品，打開「新增步驟」",
         "✎ 寫筆記…": "自由筆記：想法、組會、文獻（可以不屬於任何樣品，也可以掛好幾顆）；沒網路也能記，連上再送",
@@ -857,7 +861,8 @@ PARENT = {"PPMS": "_meas", "SQUID": "_meas", "Raman": "_meas", "Etching": "_meas
           "EtchWizard": "Etching", "AfmImportDialog": "Etching", "PeakLabelDialog": "Raman", "RamanEditor": "Raman",
           "ExportDialog": "Samples", "SampleSettings": "Samples", "ImportDialog": "Samples", "ReviewDialog": "Samples",
           "StepEditor": "Samples", "StateDialog": "Samples", "ResultDialog": "Samples", "NewSampleDialog": "Samples",
-          "SyncDialog": "Samples", "JournalWindow": "Samples", "PickSample": "Samples", "NoteDialog": "Samples", "StageDialog": "Flake", "LayerDialog": "Flake", "RoutePreview": "Flake",
+          "SyncDialog": "Samples", "JournalWindow": "Samples", "PickSample": "Samples", "PickEtchDialog": "Samples",
+          "EtchResultView": "Samples", "NoteDialog": "Samples", "StageDialog": "Flake", "LayerDialog": "Flake", "RoutePreview": "Flake",
           "TemplateDialog": "Flake", "AskText": "Flake", "WriteSampleDialog": "AFM", "SendEtchDialog": "AFM",
           "BatchDialog": "_meas", "TextDialog": "Flake", "CellDialog": "Flake", "SizeDialog": "Flake",
           "RoundDialog": "Flake", "ScaleDialog": "Flake", "BooleanDialog": "Flake", "ShortcutDialog": "Flake",
@@ -1241,6 +1246,7 @@ NEW = {
     "0.63.0": [
         ("App", "☁ 待送", "沒網路時要上傳的先存在這台電腦，右上角顯示「☁ 3 筆待送」，連上網路自動補送；按一下看清單"),
         ("EtchWizard", "▸ 計算方法與過程", "下面多了結果卡：蝕刻率、有沒有蝕穿（還剩多少 / 吃穿後又吃了多深、大約第幾秒穿）、選擇比；旁邊可以打開計算方法與過程"),
+        ("Samples", "≣ 日誌", "研究日誌多了「⇣ 貼上蝕刻結果…」：從蝕刻紀錄表選一筆，結果卡和計算過程直接附到那顆樣品的日誌"),
         ("EtchWizard", "⧉ 複製結果", "結果卡和計算過程可以整段複製，貼進研究日誌或報告"),
         ("Flake", "◉ 顯示 ▾", "檢視工具列的照片 / 範本 / flake / 電極 / 填色 / 髒東西勾選收進「◉ 顯示 ▾」（切到 Flake 快一點）"),
         ("OutboxDialog", "⇪ 現在送出", "待送清單：現在就送出（離線模式開著也會送一次）、看哪幾筆送不出去、LowTempAnalysis 排隊的也看得到；也可以在這裡開關離線模式"),
@@ -1619,7 +1625,8 @@ DIALOG_OPEN = {"ExportDialog": ("Samples", "⇑ 做簡報"), "SampleSettings": (
                "ReferenceViewer": ("Flake", "◩ 參考圖…"), "TouchWarnDialog": ("Flake", "⇢ 換圖層…"),
                "ToolbarDialog": ("Flake", "⚙ 自訂工具列…"), "ParamDiffDialog": ("PPMS", "↻ 重現…"),
                "MoveByDialog": ("Flake", "↦ 移動距離…"), "ShapePropsDialog": ("Flake", "↖ 選取"),
-               "OutboxDialog": ("App", "☁ 待送")}
+               "OutboxDialog": ("App", "☁ 待送"), "PickEtchDialog": ("Samples", "≣ 日誌"),
+               "EtchResultView": ("Samples", "≣ 日誌")}
 MEAS = ("PPMS", "SQUID", "Raman", "Etching")
 
 

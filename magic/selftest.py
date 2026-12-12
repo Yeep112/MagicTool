@@ -3380,6 +3380,14 @@ def _gui_samples_left_fit(app, root, pump):
         pg.tree.configure(height=40)
         pump(lambda: False, 0.4)
         _upd(root)
+        # v0.63：左欄放不下 →「選資料夾 / 最近 / ↻ / 設定」那一列收進標題旁的「⋯」（高度讓給清單），選單裡都找得到
+        assert pump(lambda: pg._left_compact, 3), "左欄很擠時上面那一列要收進「⋯」"
+        _upd(root)
+        assert pg.more_btn.winfo_ismapped() and not pg.br.winfo_ismapped()
+        m_ = pg.more_menu()
+        labels_ = [m_.entrycget(i, "label") for i in range(m_.index("end") + 1) if m_.type(i) != "separator"]
+        assert labels_ == ["選資料夾…", "最近開過的", "↻ 重新掃描", "⚙ 樣品設定…"], labels_
+        m_.destroy()
         bottom = pg.left.winfo_rooty() + pg.left.winfo_height()
         for b in [pg.review_btn, pg.demo_btn] + [w for w in _walk_all(pg.left) if getattr(w, "_file_hint", None)
                                                   and w.winfo_class() == "TButton" and w.winfo_ismapped()]:
@@ -3393,6 +3401,13 @@ def _gui_samples_left_fit(app, root, pump):
         root.minsize(*old_min)
         root.geometry(geo)
         _upd(root)
+    from .gui import theme as T_
+    pump(lambda: False, 0.3)
+    _upd(root)
+    if pg.left.winfo_height() >= pg._left_need() + T_.px(12):          # 視窗回到原本大小、放得下 → 那一列放回來
+        assert pump(lambda: not pg._left_compact, 3), "左欄放得下了，上面那一列要放回來"
+        _upd(root)
+        assert pg.br.winfo_ismapped() and not pg.more_btn.winfo_ismapped()
 
 
 def _walk_all(w):
@@ -13194,6 +13209,41 @@ def _gui_v0540(app, root, pump):
         vals = ws.get_all_values()
         assert vals[0][:len(J.COLUMNS)] == J.COLUMNS and len(vals) - 1 >= n, vals[:2]
         assert jw.import_old(answer=True) == 0, "舊資料匯入第二次不能重複"
+        # ---- v0.63 ⇣ 貼上蝕刻結果：從蝕刻紀錄表選一筆 → 結果卡 ＋ 計算過程附到那顆樣品的日誌（合成的紀錄）
+        import json as _json
+        import pandas as _pd
+        from .gui.journal_window import EtchResultView, PickEtchDialog
+
+        def raw_(step):
+            return _json.dumps({"material": "hBN", "steps": "30", "sio2_method": "afm_step", "sio2_step": "20",
+                                "mat_method": "inside", "mat_before": "30", "mat_step": step, "sample_kind": "test"})
+        base_ = {"Material": "hBN", "Method": "ICP-RIE", "Gas": "SF6", "Power": "30W", "Pressure": "10 mTorr"}
+        edf = _pd.DataFrame([dict(base_, **{"#": 1, "DateTime": "2026-12-01 10:00", "R_hBN(nm/sec)": 1.0,
+                                            "Etched through": True, "Raw inputs": raw_("35"), "Record ID": "syn-e1"}),
+                             dict(base_, **{"#": 2, "DateTime": "2026-12-02 10:00", "R_hBN(nm/sec)": 0.4,
+                                            "Etched through": False, "Raw inputs": raw_("12"), "Record ID": "syn-e2"})])
+        lab0 = sp.lib.samples[0]["label"]
+        pk = PickEtchDialog(jw, edf)
+        _upd(root)
+        _audit_window(pk, "貼上蝕刻結果", root)
+        assert pk.tree.get_children()[0] == "2", "最新的蝕刻紀錄要在最上面"
+        assert pk.tree.set("1", "st") == "⚠" and pk.tree.set("1", "r").startswith("≥") and pk.tree.set("2", "st") == "✓"
+        pk.sample_var.set(lab0)
+        e_ = pk.ok("1")
+        assert e_ and e_["kind"] == "etch_result" and "已蝕穿" in e_["raw"] and e_["samples"] == [lab0], e_
+        assert any(x.get("id") == e_["id"] for x in sp.journal.all())
+        jw.fill()
+        _upd(root)
+        iid_ = next(i for i, x in jw.items.items() if x.get("id") == e_["id"])
+        jw.tree.selection_set(iid_)
+        v_ = jw.jump()
+        assert isinstance(v_, EtchResultView) and "計算方法與過程" in v_.text.get("1.0", "end")
+        _audit_window(v_, "日誌裡的蝕刻結果", root)
+        assert v_.copy() == root.clipboard_get()
+        v_.destroy()
+        e2_, err_ = jw.add_etch(lab0, {"#": 3, "Raw inputs": ""})      # 舊格式：說原因，不會當掉
+        assert e2_ is None and "算不出來" in err_, err_
+        assert pump(lambda: not sp.journal.pending(), 20), f"日誌沒有送出：{sp.journal.last_error}"
         # ---- 新樣品（沒有任何步驟）：先記 contact 要擋下來；marker 之後才可以
         s960 = sp.create_sample("960", "Tri-TaS2", "2026-12-07", None)
         _upd(root)

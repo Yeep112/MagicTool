@@ -71,3 +71,31 @@ def test_result_text_for_copy():
     assert first == "蝕刻結果：hBN　Yeep"
     assert "蝕刻率：r_hBN = ≥ 1" in txt and "有沒有蝕穿：⚠ 已蝕穿" in txt and "又往下吃了 5.0 nm" in txt
     assert "計算方法與過程" in txt and "① 用的量法" in txt and "④ 有沒有蝕穿" in txt
+
+
+def test_rates_bound_lists_each_estimate_and_spread():
+    t = RT.table(_df())
+    c = next(v for v in t["cells"].values() if v["status"] == "bound")
+    assert len(c["ests"]) == 3 and all(e for e in c["ests"])
+    # 35 → 30/22.5、38 → 30/18、33 → 30/25.5：最大和最小差 (1.667 − 1.176) / 1.333 ≈ 37%
+    assert abs(c["spread"] - (30 / 18 - 30 / 25.5) / (30 / 22.5)) < 1e-6
+    det = RT.cell_detail(c)
+    assert "每一筆各自的估計：#1 1.33、#2 1.67、#3 1.18" in det and "差很多" in det and "假設" in det
+
+
+def test_journal_etch_entry():
+    from magic.fab import journal_link as JL
+    res = compute(EtchInput(material="hBN", steps="30", sio2_method="afm_step", sio2_step="20",
+                            mat_method="inside", mat_before="30", mat_step="12", sample_kind="test"))
+    row = {"#": 7, "Material": "hBN", "Method": "ICP-RIE", "Gas": "SF6", "Power": "30W", "Pressure": "10 mTorr",
+           "Record ID": "rid7", "DateTime": "2026-12-01 10:00"}
+    e = JL.etch_entry("P038", row, res, "hBN", user="Yeep", author="Yeep")
+    assert e["kind"] == "etch_result" and e["samples"] == ["P038"]
+    assert e["params"] == {"record_no": 7, "record_id": "rid7", "date": "2026-12-01 10:00",
+                           "recipe": "ICP-RIE SF6 30W 10 mTorr"}
+    assert e["result"]["through"] is False and abs(e["result"]["r_mat"] - 12 / 30) < 1e-9
+    _t, sample, what, who = JL.line(e)
+    assert sample == "P038" and who == "Yeep"
+    assert what.startswith("蝕刻結果：r_hBN = 0.4") and "✓ 沒蝕穿（還剩 18.0 nm" in what
+    assert e["note"].startswith("蝕刻結果：hBN　蝕刻紀錄 #7") and "計算方法與過程" in e["note"]
+    assert JL.kind_label("etch_result") == "蝕刻結果"
