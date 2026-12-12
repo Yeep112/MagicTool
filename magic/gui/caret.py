@@ -19,7 +19,7 @@ ENTRY_CLASSES = ("Entry", "TEntry", "TCombobox", "TSpinbox", "Spinbox")
 TEXT_CLASSES = ("Text",)
 WINDOW_S = 0.5                       # 按下滑鼠和拿到焦點相隔這麼久以內，才算「這一下點進來的」
 
-_installed = set()
+FLAG = "::magic_caret_installed"     # 記在 Tcl 直譯器裡（每個 tk.Tk() 的路徑都是 "."，不能用名字分）
 
 
 def _editable(w):
@@ -102,18 +102,24 @@ def _before_press(root, path):
 
 
 def install(root):
-    """套到全部的輸入框（只需要一次；重複呼叫不會重複綁）。
+    """套到全部的輸入框（只需要一次；同一個 Tk 重複呼叫不會重複綁；新開的 tk.Tk() 要再套一次）。
     放在各類別原本的 <ButtonPress-1> 前面（Tk 的 bind_class add="+" 只能接在後面，那時焦點已經換了，看不出是不是點進來的）。"""
-    key = str(root)
-    if key in _installed:
+    if installed(root):
         return False
     cmd = root.register(lambda path: _before_press(root, path))
     for cls in ENTRY_CLASSES + TEXT_CLASSES:
         old = root.bind_class(cls, "<ButtonPress-1>") or ""
         root.tk.call("bind", cls, "<ButtonPress-1>", f"{cmd} %W\n{old}")
-    _installed.add(key)
+    root.tk.call("set", FLAG, cmd)
     return True
 
 
 def installed(root):
-    return str(root) in _installed
+    """這個 Tk 有沒有套用，而且類別的綁定還在（被別的程式整個換掉的話回傳 False）。"""
+    try:
+        if not int(root.tk.call("info", "exists", FLAG)):
+            return False
+        cmd = str(root.tk.call("set", FLAG))
+        return cmd in str(root.bind_class("TEntry", "<ButtonPress-1>"))
+    except tk.TclError:
+        return False

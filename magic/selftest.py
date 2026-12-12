@@ -13059,7 +13059,13 @@ def _gui_v0640(app, root, pump):
             w.event_generate("<ButtonPress-1>", x=cx, y=cy)
             w.event_generate("<ButtonRelease-1>", x=cx, y=cy)
             pump(lambda: False, 0.15)                          # 不等 FocusIn（視窗管理員慢的時候會晚到或不來）
-            assert w.index("insert") == n, f"點進輸入框游標要在最後（{w.winfo_class()}：{w.index('insert')} / {n}）"
+            if w.index("insert") != n:                         # 沒過：把為什麼印出來（雲端才會發生的時候看得到）
+                raise AssertionError(
+                    f"點進輸入框游標要在最後（{w.winfo_class()}：{w.index('insert')} / {n}）；"
+                    f"點進來={getattr(w, '_caret_click_in', None)}、按下時間差="
+                    f"{__import__('time').monotonic() - getattr(w, '_caret_press_t', 0.0):.2f}s、焦點={root.tk.call('focus')}、"
+                    f"已套用={caret.installed(root)}、綁定={root.bind_class(w.winfo_class(), '<ButtonPress-1>')!r}、"
+                    f"bindtags={w.bindtags()}")
             assert not w.selection_present(), "點進去不要全選"
         ent.focus_force()                                     # 已經在打字：再點一下照點的位置（不會又跳到最後）
         win.update()
