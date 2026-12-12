@@ -186,10 +186,10 @@ class SamplePage:
         tk.Label(fr, text="⌕", bg=T.CARD, fg=T.MUTED, font=T.font(11)).pack(side="left", padx=(0, 4))
         self.filter_var = tk.StringVar()
         self.filter_entry = ttk.Entry(fr, textvariable=self.filter_var, width=10)
-        self.filter_entry.pack(side="left", fill="x", expand=True)
         self.state_var = tk.StringVar(value=STATE_FILTERS[0][0])
         cb = ttk.Combobox(fr, textvariable=self.state_var, values=[x[0] for x in STATE_FILTERS], state="readonly", width=6)
-        cb.pack(side="left", padx=(4, 0))
+        cb.pack(side="right", padx=(4, 0))
+        self.filter_entry.pack(side="left", fill="x", expand=True)       # 最後排：窄的時候縮的是搜尋框
         # v0.63：左欄矮的時候，上面「選資料夾 / 最近 / ↻ / 設定」那一列收進這個「⋯」（放在搜尋這一列：不佔高度，
         # 擠的是可以伸縮的搜尋框，不會擠到標題旁邊的樣品數）
         self.more_btn = ttk.Button(fr, text="⋯", width=3, style=f"{KEY}.Small.TButton", command=self.post_more)
@@ -421,7 +421,7 @@ class SamplePage:
                 if self.br.winfo_manager():
                     self.br.pack_forget()
                 if not self.more_btn.winfo_manager():
-                    self.more_btn.pack(side="left", padx=(4, 0))
+                    self.more_btn.pack(side="right", padx=(4, 0), before=self.filter_entry)   # 比搜尋框先分到寬度
             else:
                 if self.more_btn.winfo_manager():
                     self.more_btn.pack_forget()
