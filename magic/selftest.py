@@ -3380,7 +3380,7 @@ def _gui_samples_left_fit(app, root, pump):
         pg.tree.configure(height=40)
         pump(lambda: False, 0.4)
         _upd(root)
-        # v0.63：左欄放不下 →「選資料夾 / 最近 / ↻ / 設定」那一列收進標題旁的「⋯」（高度讓給清單），選單裡都找得到
+        # v0.63：左欄放不下 →「選資料夾 / 最近 / ↻ / 設定」那一列收進搜尋框旁的「⋯」（高度讓給清單），選單裡都找得到
         assert pump(lambda: pg._left_compact, 3), "左欄很擠時上面那一列要收進「⋯」"
         _upd(root)
         assert pg.more_btn.winfo_ismapped() and not pg.br.winfo_ismapped()

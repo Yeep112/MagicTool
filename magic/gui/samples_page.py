@@ -162,8 +162,6 @@ class SamplePage:
         row.pack(side="left")
         self.count = Chip(head, "")
         self.count.pack(side="right")
-        # v0.63：左欄矮的時候，下面「選資料夾 / 最近 / ↻ / 設定」那一列收進這個「⋯」（放在標題這一列，不佔高度）
-        self.more_btn = ttk.Button(head, text="⋯", width=3, style=f"{KEY}.Small.TButton", command=self.post_more)
         self._left_compact = False
         self.root_lab = fit_label(tk.Label(self.left, text="", bg=T.CHIP, fg=T.MUTED, font=T.font(9), anchor="w",
                                            justify="left", padx=8, pady=4, wraplength=T.px(240)), 18)
@@ -192,6 +190,9 @@ class SamplePage:
         self.state_var = tk.StringVar(value=STATE_FILTERS[0][0])
         cb = ttk.Combobox(fr, textvariable=self.state_var, values=[x[0] for x in STATE_FILTERS], state="readonly", width=6)
         cb.pack(side="left", padx=(4, 0))
+        # v0.63：左欄矮的時候，上面「選資料夾 / 最近 / ↻ / 設定」那一列收進這個「⋯」（放在搜尋這一列：不佔高度，
+        # 擠的是可以伸縮的搜尋框，不會擠到標題旁邊的樣品數）
+        self.more_btn = ttk.Button(fr, text="⋯", width=3, style=f"{KEY}.Small.TButton", command=self.post_more)
         self.filter_var.trace_add("write", lambda *x: self.refresh_list())
         from ..fab.query import HELP as QHELP
         from .params_panel import Tooltip
@@ -420,7 +421,7 @@ class SamplePage:
                 if self.br.winfo_manager():
                     self.br.pack_forget()
                 if not self.more_btn.winfo_manager():
-                    self.more_btn.pack(side="right", padx=(0, 6), before=self.count)
+                    self.more_btn.pack(side="left", padx=(4, 0))
             else:
                 if self.more_btn.winfo_manager():
                     self.more_btn.pack_forget()

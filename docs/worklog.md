@@ -471,4 +471,4 @@
   - `gui/samples_page`：`more_btn`「⋯」（標題列）、`_fit_left` / `_left_need`（含藏起來的圖例，避免來回切換）/ `set_left_compact` / `more_menu`
     （選資料夾、最近開過的、重新掃描、樣品設定）。自我測試 `_gui_samples_left_fit` 檢查收起來、選單、放回來；`_gui_v0540` 測貼上蝕刻結果。
   - pytest：`tests/test_etch_through.py` 多每一筆估計、日誌那一筆。
-
+  - 雲端 Windows / Mac 第一次沒過：「⋯」放在標題列會擠到樣品數「9 / 9 個（6 有資料夾）」→ 改放在搜尋那一列（擠的是可以伸縮的搜尋框）。
