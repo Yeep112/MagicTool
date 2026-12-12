@@ -2,7 +2,7 @@
 
 左邊：①～⑦製程步驟（點一下看那一步的剖面與說明）、示意圖、▶ 播放蝕刻、▶▶ 播放全流程
 右邊：樣品 → 蝕刻製程 → SiO2 蝕刻深度 → 材料蝕刻深度（只顯示選到的量法需要的欄位）
-下面：蝕刻率 ± 誤差、選擇比、檢查（蝕穿、marker…）、代入數字的算式；「寫入紀錄」才存檔
+下面：結果卡（蝕刻率、有沒有蝕穿 / 吃穿多少、選擇比）、檢查、可以打開的「計算方法與過程」；「寫入紀錄」才存檔
 游標放在欄位上，示意圖對應的箭頭會亮；點示意圖上的箭頭，會跳到對應的欄位。
 """
 from __future__ import annotations
@@ -675,34 +675,46 @@ class EtchWizard(EtchFormMixin, DraftMixin, tk.Toplevel):
 
     # ================================================================== 下：結果
     def _build_bottom(self):
+        """下面：結果卡（v0.63：一眼看到蝕刻率、有沒有蝕穿 / 吃穿多少、選擇比）＋「▸ 計算方法與過程」（可以收起來）＋按鈕。"""
         bf = tk.Frame(self, bg=T.CARD, padx=12, pady=8, highlightthickness=1, highlightbackground=T.BORDER)
         bf.pack(side="bottom", fill="x")
-        # 先放右邊的按鈕（視窗變窄時最後才被擠到）、再放左邊的結果，中間的算式最先縮
+        # 先放右邊的按鈕（視窗變窄時最後才被擠到）、再放左邊的結果
         right = tk.Frame(bf, bg=T.CARD)
-        right.pack(side="right", fill="y")
+        right.pack(side="right", fill="y", padx=(8, 0))
         left = tk.Frame(bf, bg=T.CARD)
-        left.pack(side="left", fill="y")
-        self.big = tk.Label(left, text="—", bg=T.CARD, fg=self.acc["text"] if hasattr(self, "acc") else T.TEXT,
-                            font=T.font(16, "bold"), anchor="w")
-        self.big.pack(anchor="w")
-        self.small = tk.Label(left, text="", bg=T.CARD, fg=T.TEXT, font=T.font(10), anchor="w", justify="left",
-                              wraplength=T.px(360))
-        self.small.pack(anchor="w")
-        self.checks = tk.Label(left, text="", bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w", justify="left",
-                               wraplength=T.px(360))
-        self.checks.pack(anchor="w", pady=(4, 0))
-        mid = tk.Frame(bf, bg=T.CARD)
-        mid.pack(side="left", fill="both", expand=True, padx=(16, 8))
-        mh = tk.Frame(mid, bg=T.CARD)
-        mh.pack(fill="x")
+        left.pack(side="left", fill="both", expand=True)
+        acc = self.acc["text"] if hasattr(self, "acc") else T.TEXT
+        from .etch_result_card import ResultCard
+        self.card = ResultCard(left, acc)                 # v0.63：一眼看到蝕刻率、有沒有蝕穿、選擇比
+        self.card.pack(fill="x")
+        self.tiles = self.card.tiles
+        self.big = self.tiles["rate"][2]                 # 舊名字（自我測試、導覽用）
+        self.small = tk.Label(left, text="", bg=T.CARD, fg=T.TEXT, font=T.font(10), anchor="w", justify="left")
+        self.small.pack(anchor="w", fill="x", pady=(4, 0))
+        fit_label(self.small, 4)
+        self.checks = tk.Label(left, text="", bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w", justify="left")
+        self.checks.pack(anchor="w", fill="x", pady=(2, 0))
+        fit_label(self.checks, 6)
+        # ▸ 計算方法與過程（預設收起來；記住上次開還是關）
+        mh = tk.Frame(left, bg=T.CARD)
+        mh.pack(fill="x", pady=(4, 0))
+        self.proc_btn = ttk.Button(mh, text="▸ 計算方法與過程", style=f"{self.key}.Ghost.TButton",
+                                   command=self.toggle_process)
+        self.proc_btn.pack(side="left")
         self.methods_btn = ttk.Button(mh, text="∑ 計算過程", style=f"{self.key}.Small.TButton", command=self.open_methods)
         self.methods_btn.pack(side="right")
-        tk.Label(mh, text="算式（代入你的數字）", bg=T.CARD, fg=T.FAINT, font=T.font(8, "bold"), anchor="w").pack(
-            side="left", fill="x", expand=True)
-        self.explain = tk.Text(mid, height=5, width=24, font=(T.MONO_FAMILY, 9), bg=T.TEXT_BG, fg=T.TEXT, bd=0,
-                               wrap="word", highlightthickness=1, highlightbackground=T.BORDER, padx=6, pady=4)
-        self.explain.pack(fill="both", expand=True)
+        self.proc = tk.Frame(bf, bg=T.CARD)                 # 打開時放在結果卡右邊（不佔上面填表的高度）
+        tk.Label(self.proc, text="計算方法與過程（代入你的數字）", bg=T.CARD, fg=T.FAINT, font=T.font(8, "bold"),
+                 anchor="w").pack(side="top", fill="x")
+        sb = ttk.Scrollbar(self.proc, orient="vertical")
+        sb.pack(side="right", fill="y")
+        self.explain = tk.Text(self.proc, height=7, width=24, font=(T.MONO_FAMILY, 9), bg=T.TEXT_BG, fg=T.TEXT, bd=0,
+                               wrap="word", highlightthickness=1, highlightbackground=T.BORDER, padx=6, pady=4,
+                               yscrollcommand=sb.set)
+        self.explain.pack(side="left", fill="both", expand=True)
+        sb.configure(command=self.explain.yview)
         self.explain.tag_configure("warn", foreground=T.WARNING)
+        self.explain.tag_configure("h", font=T.font(9, "bold"), foreground=acc, spacing1=4)
         self.ok_btn = ttk.Button(right, text="寫入紀錄", style=f"{self.key}.Accent.TButton", command=self.save)
         self.ok_btn.pack(fill="x")
         ttk.Button(right, text="取消", style=f"{self.key}.Ghost.TButton", command=self.cancel).pack(fill="x", pady=4)
@@ -710,6 +722,30 @@ class EtchWizard(EtchFormMixin, DraftMixin, tk.Toplevel):
         self.keep_box = ttk.Checkbutton(right, text="寫入後繼續新增", variable=self.keep_var,
                                         style=f"{self.key}.TCheckbutton")
         self.keep_box.pack(anchor="w")
+        self.set_process(bool(self.app.state.get("etch_process_open", False)), remember=False)
+
+    def set_process(self, on, remember=True):
+        """打開 / 收起「計算方法與過程」。"""
+        self._proc_open = bool(on)
+        self.proc_btn.configure(text=("▾ " if on else "▸ ") + "計算方法與過程")
+        self.proc_btn._tip_label = "▸ 計算方法與過程"
+        if on and not self.proc.winfo_manager():
+            self.proc.pack(side="left", fill="both", expand=True, padx=(12, 0))
+        elif not on and self.proc.winfo_manager():
+            self.proc.pack_forget()
+        if remember:
+            self.app.state["etch_process_open"] = self._proc_open
+            self.app.save_state_soon()
+
+    def toggle_process(self):
+        self.set_process(not getattr(self, "_proc_open", False))
+        return self._proc_open
+
+    def _show_card(self, res, inp):
+        self.card.show(res, inp.material or "材料")
+
+    def _blank_card(self, msg):
+        self.card.blank()
 
     def schedule(self):
         if self._job:
@@ -767,24 +803,20 @@ class EtchWizard(EtchFormMixin, DraftMixin, tk.Toplevel):
             if res.d_resist is not None and rb is not None and rb.mean > 0:
                 vals["resist_frac"] = max(0.0, min(res.d_resist / rb.mean, 1.0))   # 動畫裡光阻跟著變薄
             mat = inp.material or "材料"
-            bound = "≥ " if res.lower_bound else ""
-            self.big.configure(text=f"r_{mat} = {bound}{res.r_mat:.4g} ± {res.sr_mat:.2g} nm/s",
-                               fg=T.WARNING if res.lower_bound else self.acc["text"])
+            self._show_card(res, inp)
             sio2 = "SiO2：沒有量" if res.r_sio2 is None else f"r_SiO2 = {res.r_sio2:.4g} ± {res.sr_sio2:.2g} nm/s"
-            sel = "" if res.selectivity is None else f"　選擇比 {res.selectivity:.3g}"
             resist = ""
             if res.r_resist is not None:
-                resist = (f"\nr_光阻 = {'≥ ' if res.resist_through else ''}{res.r_resist:.4g} nm/s"
-                          + (f"　材料 / 光阻 = {res.sel_resist:.3g}" if res.sel_resist else "")
-                          + (f"　光阻約撐 {res.resist_life:.0f} s" if res.resist_life else ""))
-            self.small.configure(text=f"{sio2}{sel}　｜　t = {res.t_total:g} s{resist}", fg=T.TEXT, font=T.font(10))
+                resist = (f"　｜　r_光阻 = {'≥ ' if res.resist_through else ''}{res.r_resist:.4g} nm/s"
+                          + (f"　{mat} / 光阻 = {res.sel_resist:.3g}" if res.sel_resist else ""))
+            self.small.configure(text=f"{sio2}　｜　t = {res.t_total:g} s{resist}", fg=T.MUTED, font=T.font(9))
             order = sorted(res.checks, key=lambda c: c[0])                # 有問題的排前面
-            self.checks.configure(text="\n".join(("✓ " if ok else "⚠ ") + txt for ok, txt in order[:5]),
+            self.checks.configure(text="\n".join(("✓ " if ok else "⚠ ") + txt for ok, txt in order[:4]),
                                   fg=T.WARNING if res.warnings else T.MUTED)
+            from ..etching.model import process_lines
             self.explain.delete("1.0", "end")
-            self.explain.insert("end", "\n".join(res.explain))
-            for w in res.warnings:
-                self.explain.insert("end", "\n⚠ " + w, "warn")
+            for i, (line, tag) in enumerate(process_lines(res, mat)):
+                self.explain.insert("end", ("\n" if i else "") + line, tag)
             self.ok_btn.state(["!disabled"])
             self.set_ready(not any(not self.vars[k].get().strip() for k in getattr(self, "_spec", {}).get("req", [])))
         except EtchInputError as e:
@@ -795,7 +827,7 @@ class EtchWizard(EtchFormMixin, DraftMixin, tk.Toplevel):
             except EtchInputError:
                 vals["t"] = 30.0
             vals["_demo"] = True
-            self.big.configure(text="還不能算", fg=T.MUTED)
+            self._blank_card("")
             kind = "stack" if self.is_stack() else "test"
             miss = [k for k in getattr(self, "_spec", {}).get("req", []) if not self.vars[k].get().strip()]
             from ..etching import plans as _PL

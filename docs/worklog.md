@@ -414,4 +414,17 @@
   - `flow_strip.FlowStrip`：「處理流程」標題＋5 格 → `canvas_rows.ChipFlow`（一張畫布，放不下自動換行、點一格跳到設定，滑鼠提示列出每一步）；`refresh_steps` / `jump` / `text` / `save_b` / `load_b` 不變。
   - 註：原本提的「參數表每列少一層外框」不用做——ParamPanel 本來就是標籤和輸入框直接排在同一張表格。
   - 預估 Raman 中欄少約 12–15 個元件（約 10–13 ms）；實際數字看雲端和收更新。
+- 使用者 12-12 12:09–12:11：蝕刻計算要一眼看到答案（蝕刻率、有沒有蝕穿、吃穿多少），旁邊可以摺疊的計算方法與過程；
+  加上上一輪提的三項（每頁元件數清單、別頁超標照同樣方法修、蝕刻動畫重量）；學 Tallomi「不打斷已經在跑的測試」。
+  - `etching/model.py`：EtchResult 多 `through_tol`、`overetch`（蝕穿後往下吃的 nm = 量到的深度 − T）、`t_through_est`、`r_mat_est`
+    （有 r_SiO2 才估：多吃的時間 = overetch / r_SiO2 → t* = t − 那段時間 → r ≈ T / t*；只顯示，紀錄還是寫下限）、`is_stack`；
+    `_overetch()`、`summary_tiles(res, 材料)`（結果卡三格的字和顏色）、`process_lines(res, 材料)`（①量法 ②數字 ③代入 ④蝕穿 ⑤注意）。
+  - `gui/etch_result_card.py`（新）`ResultCard`：精靈下面、`MethodsView`（∑ 計算過程）最上面「答案」都用它；複製全部也多了過程文字。
+  - `gui/etch_wizard._build_bottom`：結果卡 ＋ 小字 ＋ 檢查 ＋「▸ 計算方法與過程」（`set_process` / `toggle_process`，
+    記在 state `etch_process_open`，打開時放在結果卡右邊不佔填表高度）；`self.big` 指向卡的蝕刻率那格（舊測試、導覽沿用）。
+  - TIPS / NEW：EtchWizard「▸ 計算方法與過程」。pytest `tests/test_etch_summary.py`；GUI 自我測試在精靈那段加卡片、打開過程、蝕穿三種排版檢查。
+  - `selftest.widget_rank` / `WIDGET_WARN = 150`：報告多「元件最多的 5 頁」（只提醒）；`updater._REPORT_BLOCKS` 收進報告。pytest `tests/test_widget_rank.py`。
+  - 蝕刻動畫：第一次最長一格超過 100 ms × 倍數 → 自動重量一次，取比較好的那次（兩次都超過才算沒過，門檻不變；使用者同意）。
+  - `test.yml`：`cancel-in-progress: false`（正在跑的不取消，新的排隊）；CLAUDE.md / AGENTS.md 加「不打斷已經在跑的測試」一節。
+    收更新先重跑上次沒過的本來就有（v0.46 `quick_rerun`）。
 

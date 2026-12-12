@@ -1085,7 +1085,8 @@ def receive(log=print, ask=input, root=None, test=True, ci=ci_status, do_publish
 
 
 REPORT_NAME = "收更新報告.txt"
-_REPORT_BLOCKS = ("和上一次比", "切換時間（ms）", "每一欄重新顯示", "Flake 細分", "切到 ", "最近一次開軟體", "最花時間的 5 項")
+_REPORT_BLOCKS = ("和上一次比", "切換時間（ms）", "元件最多的", "每一欄重新顯示", "Flake 細分", "切到 ", "最近一次開軟體",
+                  "最花時間的 5 項", "（蝕刻動畫第一次")
 
 
 def make_report(lines, ok, version="", when=None, full_log=None, shots=()):

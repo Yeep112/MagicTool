@@ -673,6 +673,15 @@ class MethodsView(tk.Frame):
         mr = getattr(inp, "marker_resist", "half") if kind == "stack" else "none"
         self.full_text = (f"{mat}　t = {res.t_total:g} s　主要：{st.primary.title if st.primary else '—'}\n"
                           + st.text(mat, expanded=True, params=True))
+        # ---- v0.63 結果卡：先看答案（蝕刻率、有沒有蝕穿 / 吃穿多少、選擇比），再往下看怎麼算的
+        if getattr(res, "r_mat", None) is not None:
+            from .etch_result_card import ResultCard
+            self._title("答案")
+            self.card = ResultCard(body, T.accent(KEY)["text"])
+            self.card.pack(fill="x", pady=(0, 4))
+            self.card.show(res, mat)
+            from ..etching.model import process_lines
+            self.full_text = "\n".join(ln for ln, _t in process_lines(res, mat)) + "\n\n" + self.full_text
         # ---- 變數總表（圖 + 表）
         self._title("① 變數：每個量是從哪裡量到哪裡")
         d = StackDiagram(body, kind, height=T.px(230))

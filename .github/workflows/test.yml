@@ -12,7 +12,9 @@ on:
 
 concurrency:
   group: test-${{ github.workflow }}-${{ github.ref }}   # 每週測試呼叫時是另一組，不會互相取消
-  cancel-in-progress: true
+  # v0.63（使用者 2026-12-12，學 Tallomi）：正在跑的測試不打斷。跑到一半又推新的 commit → 新的排隊、等這次跑完才開始
+  # （排隊的只留最新的一個）。跑完的那次結果還是看得到，沒過的話修正和新功能一起推。
+  cancel-in-progress: false
 
 jobs:
   test:

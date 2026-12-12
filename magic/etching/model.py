@@ -286,6 +286,11 @@ class EtchResult:
     sel_resist: float | None = None
     resist_through: bool = False
     resist_life: float | None = None                # 光阻最多撐幾秒（h_光阻 / r_光阻）
+    through_tol: float | None = None                # 蝕穿的判斷值：剩下 ≤ 這個就算蝕穿（max(0.5 nm, 2σ)）
+    overetch: float | None = None                   # v0.63 蝕穿後再往下吃了多深（nm；量到的深度 − T）
+    t_through_est: float | None = None              # 估計第幾秒蝕穿（有 SiO2 蝕刻率才估得出來）
+    r_mat_est: float | None = None                  # 用蝕穿時間估計的真正蝕刻率 T / t*（只是估計，不寫進紀錄）
+    is_stack: bool = False                          # 實際樣品（疊層）：每個算法各算一次
     stack: object = None                            # methods.StackResult：每個算法的區塊（測試片也有一份）
 
 
@@ -361,6 +366,122 @@ def cross_text(items, short):
     """寫進 CSV 的交叉檢查文字。"""
     return "；".join(f"{short.get(k, k)} {d:.3g}±{s or 0:.2g} (Δ{diff:+.3g}{'' if ok else ' ⚠'})"
                      for k, d, s, diff, tol, ok in items)
+
+
+def _overetch(res, mat, T, t, over, tol):
+    """v0.63「吃穿多少」：量到的深度比 T 多出來的 = 蝕穿後再往下（底下的 SiO2）吃了多深。
+    有 SiO2 蝕刻率 → 多吃的時間 = 多吃的深度 / r_SiO2 → 估計第幾秒蝕穿 t* = t − 多吃的時間 → 真正的蝕刻率約 T / t*。
+    假設：材料底下就是 SiO2，而且吃的速度和量到的 r_SiO2 一樣（只是估計，紀錄裡還是寫下限）。"""
+    if over is None or over <= tol:
+        res.overetch = max(over or 0.0, 0.0)
+        res.explain.append(f"蝕穿：量到的深度和 T 差不多（多 {max(over or 0.0, 0.0):.2f} nm ≤ {tol:.2f} nm），"
+                           f"剛好吃穿或吃穿後沒往下吃多少")
+        return
+    res.overetch = over
+    res.explain.append(f"吃穿多少：量到的深度比 T 多 {over:.2f} nm → 蝕穿後又往下（SiO2）吃了 {over:.2f} nm")
+    if res.r_sio2 and res.r_sio2 > 0:
+        t_over = over / res.r_sio2
+        if 0 < t_over < t:
+            res.t_through_est = t - t_over
+            res.r_mat_est = T / res.t_through_est
+            res.explain.append(f"　多吃的時間 ≈ {over:.2f} / r_SiO2 {res.r_sio2:.4g} = {t_over:.1f} s → 大約第 "
+                               f"{res.t_through_est:.1f} s 蝕穿 → r_{mat} ≈ T / t* = {T:.2f} / {res.t_through_est:.1f}"
+                               f" = {res.r_mat_est:.4g} nm/s（估計：假設底下 SiO2 吃得和量到的一樣快）")
+        elif t_over >= t:
+            res.explain.append(f"　多吃的時間 ≈ {t_over:.1f} s ≥ 蝕刻時間 {t:g} s：數字對不起來，"
+                               f"請確認 SiO2 的量法或 T 有沒有填錯")
+
+
+def summary_tiles(res, material="材料"):
+    """v0.63 結果卡的三格：[(key, 標題, 大字, 小字, 顏色)]；顏色 = accent / warn / ok / muted / text。
+    蝕刻率（蝕穿 → 下限）、有沒有蝕穿（還剩多少 / 吃穿後又吃了多深、大約第幾秒穿）、SiO2 和選擇比。"""
+    mat = material or "材料"
+    out = []
+    bound = "≥ " if res.lower_bound else ""
+    sub = f"t = {res.t_total:g} s　d = {res.d_mat:.2f} nm" if res.d_mat is not None else f"t = {res.t_total:g} s"
+    if res.lower_bound:
+        sub = "蝕穿了：只是下限　" + sub
+        if res.r_mat_est:
+            sub += f"\n估計真正的約 {res.r_mat_est:.3g} nm/s（看「計算方法與過程」）"
+    out.append(("rate", "蝕刻率", f"r_{mat} = {bound}{res.r_mat:.4g} ± {res.sr_mat:.2g} nm/s",
+                sub, "warn" if res.lower_bound else "accent"))
+    st = res.stack if res.is_stack else None
+    if st is not None:
+        out.append(("through", "有沒有吃穿", "⚠ 已經吃穿" if res.through else "✓ 還沒吃穿",
+                    "\n".join(st.timing[:2]) if st.timing else "每個算法分別判斷（看計算過程）",
+                    "warn" if res.through else "ok"))
+    elif res.through:
+        bits = []
+        if res.overetch:
+            bits.append(f"吃穿後又往下吃了 {res.overetch:.1f} nm")
+        if res.t_through_est:
+            bits.append(f"大約第 {res.t_through_est:.0f} s 就穿了（多蝕刻約 {res.t_total - res.t_through_est:.0f} s）")
+        out.append(("through", "有沒有蝕穿", "⚠ 已蝕穿",
+                    "\n".join(bits) or "剛好吃穿；縮短時間再做一次才量得到真正的速率", "warn"))
+    elif res.remaining is not None:
+        left = f"還剩 {res.remaining:.1f} nm"
+        if res.r_mat and res.r_mat > 0:
+            left += f"，照這個速率再 {res.remaining / res.r_mat:.0f} s 會穿"
+        out.append(("through", "有沒有蝕穿", "✓ 沒蝕穿", left, "ok"))
+    else:
+        out.append(("through", "有沒有蝕穿", "不知道", f"沒有填 {mat} 蝕刻前厚度 T", "muted"))
+    if res.r_sio2 is None:
+        out.append(("sel", "SiO2・選擇比", "SiO2 沒有量", "", "muted"))
+    else:
+        bits = []
+        if res.selectivity is not None:
+            bits.append(f"選擇比 {mat} / SiO2 = {res.selectivity:.3g}" + ("（下限）" if res.lower_bound else ""))
+        if res.resist_life:
+            bits.append(f"光阻約撐 {res.resist_life:.0f} s")
+        out.append(("sel", "SiO2・選擇比", f"r_SiO2 = {res.r_sio2:.3g} nm/s", "\n".join(bits), "text"))
+    return out
+
+
+def process_lines(res, material="材料"):
+    """v0.63「▸ 計算方法與過程」的內容：[(文字, tag)]，tag = "h"（小標題）/"warn"/""。
+    ① 量法和時間 → ② 量到的數字（平均 ± 標準差）→ ③ 代入數字 → ④ 有沒有蝕穿、吃穿多少 → ⑤ 要注意。"""
+    mat = material or "材料"
+    out = [("① 用的量法", "h")]
+    st = res.stack if res.is_stack and res.stack is not None else None
+    out.append((f"　SiO2：{res.sio2_label or '沒有量'}", ""))
+    out.append((f"　{mat}：{res.mat_label or '—'}", ""))
+    steps = res.t_steps or []
+    out.append((f"　蝕刻時間 t = {' + '.join(f'{x:g}' for x in steps)} = {res.t_total:g} s" if len(steps) > 1
+                else f"　蝕刻時間 t = {res.t_total:g} s", ""))
+    if res.measures:
+        out.append(("② 量到的數字（量好幾點 → 平均 ± 標準差；誤差用標準差）", "h"))
+        for key, m in res.measures.items():
+            try:
+                txt = m.text()
+                txt = txt.replace("（", " nm（", 1) if "（" in txt else txt + " nm"
+                out.append((f"　{FIELD_NAMES.get(key, key)}：{txt}", ""))
+            except Exception:                                    # noqa: BLE001
+                continue
+    out.append(("③ 代入數字", "h"))
+    out.extend((f"　{e.strip()}", "") for e in res.explain)
+    out.append(("④ 有沒有蝕穿", "h"))
+    if st is not None:
+        out.append(("　疊層樣品：每個算法分別判斷（算出來被吃掉的深度 ≥ 那一層的厚度 = 那裡已經吃穿）", ""))
+        out.extend((f"　{x}", "") for x in (st.timing or []))
+        if not st.timing:
+            out.append(("　" + ("已經吃穿" if res.through else "還沒吃穿"), ""))
+    elif res.remaining is None and not res.through:
+        out.append((f"　沒有填 {mat} 蝕刻前厚度 T，無法判斷", ""))
+    else:
+        tol = res.through_tol if res.through_tol is not None else THROUGH_TOL_NM
+        out.append((f"　判斷方法：蝕刻後剩下的 T' ≤ max({THROUGH_TOL_NM:g} nm, 2σ) = {tol:.2f} nm 就算蝕穿", ""))
+        if res.through:
+            out.append((f"　結果：已蝕穿 → 蝕刻率只能寫下限 r ≥ T / t", "warn"))
+            if res.overetch:
+                out.append((f"　吃穿後又往下吃了 {res.overetch:.2f} nm", ""))
+            if res.r_mat_est:
+                out.append((f"　估計大約第 {res.t_through_est:.1f} s 蝕穿，真正的蝕刻率約 {res.r_mat_est:.4g} nm/s", ""))
+        else:
+            out.append((f"　結果：沒有蝕穿，還剩 {res.remaining:.2f} nm", ""))
+    if res.warnings:
+        out.append(("⑤ 要注意", "h"))
+        out.extend((f"　⚠ {w}", "warn") for w in res.warnings)
+    return out
 
 
 def compute(inp: EtchInput, clamp_negative_sio2=True) -> EtchResult:
@@ -456,11 +577,13 @@ def compute(inp: EtchInput, clamp_negative_sio2=True) -> EtchResult:
         res.warnings.append(f"{mat} 的蝕刻深度是負的（{d:.2f} nm）：請確認前後有沒有填反、或是否有殘膠")
     if res.remaining is not None:
         tol = max(THROUGH_TOL_NM, 2 * (s_rem or 0))
+        res.through_tol = tol
         if res.remaining <= tol:
             res.through = True
             res.lower_bound = True
             res.warnings.append(f"{mat} 已經蝕穿（剩下 {res.remaining:.2f} nm ≤ {tol:.2f} nm）：只能得到下限 r ≥ T / t；"
                                 f"縮短時間再做一次才能得到真正的速率")
+            _overetch(res, mat, T.mean, t, -res.remaining, tol)
             d, sd = T.mean, T.std
             res.remaining = 0.0
         res.checks.append((not res.through, f"{mat} 沒有蝕穿（剩下 {max(res.remaining, 0):.2f} nm）"
@@ -490,6 +613,7 @@ def _compute_stack(inp, res, t, step_txt):
     sig = _opt_float(inp.afm_sigma, "單點量測的誤差")
     st = MT.compute_stack(inp, t, parse_values, single_sigma=1.0 if sig is None else abs(sig))
     res.stack = st
+    res.is_stack = True
     mat = inp.material or "hBN"
     if st.primary is None:
         short = min((b for b in st.blocks), key=lambda b: len(b.missing))
