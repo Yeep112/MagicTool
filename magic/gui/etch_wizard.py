@@ -683,6 +683,7 @@ class EtchWizard(EtchFormMixin, DraftMixin, tk.Toplevel):
         right.pack(side="right", fill="y", padx=(8, 0))
         left = tk.Frame(bf, bg=T.CARD)
         left.pack(side="left", fill="both", expand=True)
+        self._bot_left = left
         acc = self.acc["text"] if hasattr(self, "acc") else T.TEXT
         from .etch_result_card import ResultCard
         self.card = ResultCard(left, acc)                 # v0.63：一眼看到蝕刻率、有沒有蝕穿、選擇比
@@ -704,8 +705,8 @@ class EtchWizard(EtchFormMixin, DraftMixin, tk.Toplevel):
         self.methods_btn = ttk.Button(mh, text="∑ 計算過程", style=f"{self.key}.Small.TButton", command=self.open_methods)
         self.methods_btn.pack(side="right")
         self.proc = tk.Frame(bf, bg=T.CARD)                 # 打開時放在結果卡右邊（不佔上面填表的高度）
-        tk.Label(self.proc, text="計算方法與過程（代入你的數字）", bg=T.CARD, fg=T.FAINT, font=T.font(8, "bold"),
-                 anchor="w").pack(side="top", fill="x")
+        fit_label(tk.Label(self.proc, text="計算方法與過程（代入你的數字）", bg=T.CARD, fg=T.FAINT, font=T.font(8, "bold"),
+                           anchor="w", justify="left"), 2).pack(side="top", fill="x")
         sb = ttk.Scrollbar(self.proc, orient="vertical")
         sb.pack(side="right", fill="y")
         self.explain = tk.Text(self.proc, height=7, width=24, font=(T.MONO_FAMILY, 9), bg=T.TEXT_BG, fg=T.TEXT, bd=0,
@@ -730,7 +731,8 @@ class EtchWizard(EtchFormMixin, DraftMixin, tk.Toplevel):
         self.proc_btn.configure(text=("▾ " if on else "▸ ") + "計算方法與過程")
         self.proc_btn._tip_label = "▸ 計算方法與過程"
         if on and not self.proc.winfo_manager():
-            self.proc.pack(side="left", fill="both", expand=True, padx=(12, 0))
+            # 比結果卡先排（before=左邊）：視窗縮到最小時先分到寬度，結果卡的字自己換行，不會擠到只剩一條
+            self.proc.pack(side="right", fill="both", expand=True, padx=(12, 0), before=self._bot_left)
         elif not on and self.proc.winfo_manager():
             self.proc.pack_forget()
         if remember:
