@@ -13053,42 +13053,35 @@ def _gui_v0640(app, root, pump):
         def has_focus(w):
             return str(root.tk.call("focus")) == str(w)
         for w, n in ((ent, len("abcdefghij")), (cb, len("combobox 文字"))):
-            other.focus_set()
+            other.focus_force()
             win.update()
             cx, cy = max(4, w.winfo_width() // 4), w.winfo_height() // 2     # 文字那一塊（不是下拉的箭頭）
             w.event_generate("<ButtonPress-1>", x=cx, y=cy)
             w.event_generate("<ButtonRelease-1>", x=cx, y=cy)
-            pump(lambda: False, 0.15)
-            if not has_focus(w):                               # 這台的視窗管理員沒有給焦點：直接模擬「這一下點進來」
-                w.focus_force()
-                w._caret_press_t = __import__("time").monotonic()
-                w.event_generate("<FocusIn>")
-                pump(lambda: False, 0.1)
+            pump(lambda: False, 0.15)                          # 不等 FocusIn（視窗管理員慢的時候會晚到或不來）
             assert w.index("insert") == n, f"點進輸入框游標要在最後（{w.winfo_class()}：{w.index('insert')} / {n}）"
             assert not w.selection_present(), "點進去不要全選"
         ent.focus_force()                                     # 已經在打字：再點一下照點的位置（不會又跳到最後）
         win.update()
         ent.icursor(2)
-        ent._caret_press_t = 0.0
-        pump(lambda: False, 0.6)
-        ent.event_generate("<ButtonPress-1>", x=3, y=ent.winfo_height() // 2)
-        ent.event_generate("<ButtonRelease-1>", x=3, y=ent.winfo_height() // 2)
-        pump(lambda: False, 0.15)
-        assert ent.index("insert") != len("abcdefghij") or not has_focus(ent), "已經在打字的框再點一下不能跳到最後"
-        other.focus_set()                                     # 程式自己 focus + 全選（改名小視窗那種）：不改
+        if has_focus(ent):                                    # 這台有給焦點才測得到「已經在打字」
+            tq = 9_000_000                                    # 事件時間隔很久：不要被當成雙擊（雙擊會選整個字、游標在字尾）
+            ent.event_generate("<ButtonPress-1>", x=3, y=ent.winfo_height() // 2, time=tq)
+            ent.event_generate("<ButtonRelease-1>", x=3, y=ent.winfo_height() // 2, time=tq + 10)
+            pump(lambda: False, 0.15)
+            assert ent.index("insert") != len("abcdefghij"), "已經在打字的框再點一下不能跳到最後"
+        other.focus_force()                                   # 程式自己 focus + 全選（改名小視窗那種）：不改
         win.update()
         ent.focus_set()
         ent.select_range(0, "end")
         pump(lambda: False, 0.2)
         assert ent.selection_present(), "程式自己全選的（例如改名）不能被清掉"
-        other.focus_set()
+        other.focus_force()                                   # 多行的框（看得到最後一行）點進來也放最後
         win.update()
-        txt.focus_force()
-        txt._caret_press_t = __import__("time").monotonic()
-        txt.event_generate("<FocusIn>")
-        pump(lambda: False, 0.1)
-        if has_focus(txt):
-            assert txt.compare("insert", "==", "end-1c"), f"多行的框（看得到最後一行）也放最後：{txt.index('insert')}"
+        txt.event_generate("<ButtonPress-1>", x=3, y=3)
+        txt.event_generate("<ButtonRelease-1>", x=3, y=3)
+        pump(lambda: False, 0.15)
+        assert txt.compare("insert", "==", "end-1c"), f"多行的框（看得到最後一行）也放最後：{txt.index('insert')}"
         ro = ttk.Combobox(win, values=["x"], state="readonly")
         assert caret.to_end(ro) is False, "唯讀的下拉選單不動"
     finally:

@@ -5,7 +5,7 @@
 
 ‧ App.__init__ 呼叫一次 install(root)：用 bind_class 套到全部的輸入框（Entry、ttk.Entry、可以打字的 Combobox、
   Spinbox、Text），不用每個框各自綁。
-‧ 只在「滑鼠點進來、這一下讓它拿到焦點」時才動：程式自己 focus_set + 全選的（例如改名小視窗一開就全選、
+‧ 只在「滑鼠點進來」（按下之前焦點不在這個框）時才動：程式自己 focus_set + 全選的（例如改名小視窗一開就全選、
   按 Tab 移進來時 Tk 自己的全選）不會被改掉。
 ‧ 多行的 Text：最後一行在畫面上才移（很長、要捲動的文字不會點一下就跳到最下面）。
 ‧ 唯讀的（Combobox readonly、state=disabled）不動；個別元件不要這樣時設 widget._keep_caret = True。
@@ -67,48 +67,50 @@ def to_end(w):
 
 
 def _check(w):
-    """按下滑鼠、拿到焦點兩件事都在 WINDOW_S 秒內發生 → 這一下是「點進來」：游標放最後。"""
-    now = time.monotonic()
-    p, f = getattr(w, "_caret_press_t", 0.0), getattr(w, "_caret_focus_t", 0.0)
-    if now - p > WINDOW_S or now - f > WINDOW_S:
+    """這一下滑鼠是「點進來」（按下之前焦點不在這個框）→ 游標放最後。在按下滑鼠的處理（Tk 自己放游標、給焦點）之後跑。"""
+    if not getattr(w, "_caret_click_in", False):
         return False
-    try:                                    # 用 Tcl 的名字比（focus_get 碰到下拉選單的 popdown 會 KeyError）
-        if str(w.tk.call("focus")) != str(w):
+    w._caret_click_in = False               # 這一下處理完了（後面再點照常放在點的位置）
+    if time.monotonic() - getattr(w, "_caret_press_t", 0.0) > WINDOW_S:
+        return False
+    try:                                    # 點到下拉箭頭、清單拿走焦點就不動（不看別的焦點：視窗管理員慢的時候 focus 還沒換過來）
+        if "popdown" in str(w.tk.call("focus")):
             return False
-    except (tk.TclError, KeyError, AttributeError):
+    except (tk.TclError, AttributeError):
         return False
     if _has_selection(w):                   # 拖曳選了一段字：照使用者選的
         return False
-    w._caret_press_t = 0.0                  # 這一下處理完了（後面再點照常放在點的位置）
     return to_end(w)
 
 
-def _press(e):
-    w = e.widget
+def _before_press(root, path):
+    """在 Tk 自己處理按下滑鼠「之前」跑：記下這個框原本有沒有焦點。
+    不靠 FocusIn：視窗管理員慢一點才給焦點（或這個視窗本來不是作用中的）時 FocusIn 會晚到或不來，
+    v0.64.0 第一次推上去的雲端測試（Linux 125%）就是這樣游標沒移過去。"""
     try:
+        w = root.nametowidget(path)
+    except (KeyError, tk.TclError, AttributeError):
+        return
+    try:
+        before = str(root.tk.call("focus"))
+        w._caret_click_in = before != str(path)
         w._caret_press_t = time.monotonic()
-        w.after_idle(lambda: _check(w))
+        if w._caret_click_in:
+            w.after_idle(lambda: _check(w))
     except (tk.TclError, AttributeError):
         pass
 
 
-def _focus(e):
-    w = e.widget
-    try:
-        w._caret_focus_t = time.monotonic()
-    except AttributeError:
-        return
-    _check(w)
-
-
 def install(root):
-    """套到全部的輸入框（只需要一次；重複呼叫不會重複綁）。"""
+    """套到全部的輸入框（只需要一次；重複呼叫不會重複綁）。
+    放在各類別原本的 <ButtonPress-1> 前面（Tk 的 bind_class add="+" 只能接在後面，那時焦點已經換了，看不出是不是點進來的）。"""
     key = str(root)
     if key in _installed:
         return False
+    cmd = root.register(lambda path: _before_press(root, path))
     for cls in ENTRY_CLASSES + TEXT_CLASSES:
-        root.bind_class(cls, "<ButtonPress-1>", _press, add="+")
-        root.bind_class(cls, "<FocusIn>", _focus, add="+")
+        old = root.bind_class(cls, "<ButtonPress-1>") or ""
+        root.tk.call("bind", cls, "<ButtonPress-1>", f"{cmd} %W\n{old}")
     _installed.add(key)
     return True
 
