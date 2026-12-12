@@ -1545,6 +1545,7 @@ def run_gui(rep, timeout=90):
         _gui_stuck_diag(app, root, pump)
         _gui_v0540(app, root, pump)
         _gui_v0630(app, root, pump)
+        _gui_v0640(app, root, pump)
         _gui_help_refs(app, root, pump)
         _gui_fail_shot(app, root, pump)
         stats.update(results=results, switch_ms=switch_ms, switch_total=switch_total, bg_gaps=bg_gaps,
@@ -11162,6 +11163,21 @@ def _gui_v0410(app, root, pump, pg, tmp):
     # ---- 群組：收在一起、點群組的「顯示」= 整組
     assert FLP.set_style(pg, ["10/10", "11/11"], group="電極") == 2
     assert t.exists("g:電極") and set(t.get_children("g:電極")) >= {"10/10", "11/11"}
+    # v0.64：群組點一下（整列的名稱那裡）就展開 / 收起，不用雙擊；雙擊的第二下不會又切回去
+    t.see("g:電極")
+    _upd(root)
+    _bb = t.bbox("g:電極", "name")
+    assert _bb, "群組那一列要看得到"
+
+    class _Ev:
+        x, y, state = _bb[0] + _bb[2] // 2, _bb[1] + _bb[3] // 2, 0
+    _open0 = bool(t.item("g:電極", "open"))
+    pg._layer_tree_press(_Ev)
+    assert bool(t.item("g:電極", "open")) is not _open0, "點一下群組要展開 / 收起"
+    pg._layer_tree_double(_Ev)
+    assert bool(t.item("g:電極", "open")) is not _open0, "雙擊的第二下不能又切回去"
+    pg._layer_tree_press(_Ev)
+    assert bool(t.item("g:電極", "open")) is _open0, "再點一下要切回來"
     assert FLP.toggle_group(pg, "g:電極") is False
     assert {(10, 10), (11, 11)} <= pg.hidden_layers() and t.set("g:電極", "vis") == "—"
     assert FLP.toggle_group(pg, "g:電極") is True and not pg.hidden_layers()
@@ -13011,12 +13027,132 @@ def _switch_profile(app, root, moves, switch_ms, n_pages=3, top=8):
     return out
 
 
+def _gui_v0640(app, root, pump):
+    """v0.64：輸入框點進去游標放最後（全部的輸入框）、展開 / 收起點整列、狀態列長訊息看全文 + 最近 30 則。"""
+    import tkinter as tk
+    from tkinter import ttk
+    from .gui import caret
+    assert caret.installed(root), "App.__init__ 要套用 caret.install（全部的輸入框）"
+    # ---- 1. 游標放最後：滑鼠點進來（這一下拿到焦點）→ 最後；已經在打字的框再點 → 照點的位置；程式自己全選的不動
+    win = tk.Toplevel(root)
+    try:
+        win.geometry("+40+40")
+        other = ttk.Entry(win, width=20)
+        other.pack()
+        ent = ttk.Entry(win, width=30)
+        ent.pack()
+        cb = ttk.Combobox(win, values=["a", "b"], width=20)
+        cb.pack()
+        txt = tk.Text(win, width=30, height=4)
+        txt.pack()
+        ent.insert(0, "abcdefghij")
+        cb.set("combobox 文字")
+        txt.insert("1.0", "第一行\n第二行")
+        win.update()
+        win.focus_force()
+        def has_focus(w):
+            return str(root.tk.call("focus")) == str(w)
+        for w, n in ((ent, len("abcdefghij")), (cb, len("combobox 文字"))):
+            other.focus_set()
+            win.update()
+            cx, cy = max(4, w.winfo_width() // 4), w.winfo_height() // 2     # 文字那一塊（不是下拉的箭頭）
+            w.event_generate("<ButtonPress-1>", x=cx, y=cy)
+            w.event_generate("<ButtonRelease-1>", x=cx, y=cy)
+            pump(lambda: False, 0.15)
+            if not has_focus(w):                               # 這台的視窗管理員沒有給焦點：直接模擬「這一下點進來」
+                w.focus_force()
+                w._caret_press_t = __import__("time").monotonic()
+                w.event_generate("<FocusIn>")
+                pump(lambda: False, 0.1)
+            assert w.index("insert") == n, f"點進輸入框游標要在最後（{w.winfo_class()}：{w.index('insert')} / {n}）"
+            assert not w.selection_present(), "點進去不要全選"
+        ent.focus_force()                                     # 已經在打字：再點一下照點的位置（不會又跳到最後）
+        win.update()
+        ent.icursor(2)
+        ent._caret_press_t = 0.0
+        pump(lambda: False, 0.6)
+        ent.event_generate("<ButtonPress-1>", x=3, y=ent.winfo_height() // 2)
+        ent.event_generate("<ButtonRelease-1>", x=3, y=ent.winfo_height() // 2)
+        pump(lambda: False, 0.15)
+        assert ent.index("insert") != len("abcdefghij") or not has_focus(ent), "已經在打字的框再點一下不能跳到最後"
+        other.focus_set()                                     # 程式自己 focus + 全選（改名小視窗那種）：不改
+        win.update()
+        ent.focus_set()
+        ent.select_range(0, "end")
+        pump(lambda: False, 0.2)
+        assert ent.selection_present(), "程式自己全選的（例如改名）不能被清掉"
+        other.focus_set()
+        win.update()
+        txt.focus_force()
+        txt._caret_press_t = __import__("time").monotonic()
+        txt.event_generate("<FocusIn>")
+        pump(lambda: False, 0.1)
+        if has_focus(txt):
+            assert txt.compare("insert", "==", "end-1c"), f"多行的框（看得到最後一行）也放最後：{txt.index('insert')}"
+        ro = ttk.Combobox(win, values=["x"], state="readonly")
+        assert caret.to_end(ro) is False, "唯讀的下拉選單不動"
+    finally:
+        win.destroy()
+    # ---- 2. 展開 / 收起點整列：參數的「進階設定」那一列空白處、圖上面那一列空白處
+    app.segment.select("PPMS")
+    pump(lambda: False, 0.3)
+    pp = app.pages["PPMS"]
+    pan = pp.panel()
+    if pan is None or pan.adv_btn is None:                   # 有「進階設定」的分析（R–T 與 Tc）
+        pp.features.select("R–T 與 Tc")
+        pump(lambda: False, 0.3)
+        pan = pp.panel()
+    assert pan is not None and pan.adv_btn is not None, "找不到有「進階設定」的參數面板"
+    was = pan.adv_open
+    _upd(root)
+    x0, y0, w0, h0 = pan.grid_bbox(0, pan._adv_row, 1, pan._adv_row)
+    bx = pan.adv_btn.winfo_x() + pan.adv_btn.winfo_width()
+    assert x0 + w0 - 3 > bx, "「▸ 進階設定」那一列右邊要有空白可以點"
+    pan.event_generate("<Button-1>", x=x0 + w0 - 3, y=y0 + h0 // 2)
+    _upd(root)
+    assert pan.adv_open is not was, "點「進階設定」那一列的空白處要展開 / 收起"
+    pan.event_generate("<Button-1>", x=x0 + w0 - 3, y=y0 + h0 // 2)
+    _upd(root)
+    assert pan.adv_open is was, "再點一下要回去"
+    fp = pp.right
+    assert fp.style_head.winfo_ismapped(), "圖上面那一列（圖標題與樣式）要看得到"
+    was = bool(app.view.get("style_open", False))
+    fp.style_head.event_generate("<Button-1>", x=fp.style_head.winfo_width() - 3, y=3)
+    _upd(root)
+    assert bool(app.view.get("style_open", False)) is not was and bool(fp.style_bar.winfo_ismapped()) is not was, \
+        "點圖上面那一列的空白處要打開 / 收起圖標題與樣式"
+    fp.toggle_style()
+    _upd(root)
+    assert bool(app.view.get("style_open", False)) is was
+    # ---- 3. 狀態列：長訊息滑鼠停上去看全文；點一下列出最近 30 則
+    long_msg = "自我測試：這是一則很長很長的狀態列訊息，" * 8 + "最後面的字"
+    for i in range(35):
+        app.status(f"自我測試訊息 {i}")
+    app.status(long_msg, "warn")
+    assert long_msg in app.status_lab._tip_text and "最近 30 則" in app.status_lab._tip_text
+    assert len(app.status_log) == 30, len(app.status_log)
+    app.status_lab.event_generate("<Button-1>")
+    _upd(root)
+    dlg = app._status_dlg
+    try:
+        assert dlg is not None and dlg.winfo_exists(), "點狀態列要打開最近的訊息"
+        body = dlg.text.get("1.0", "end")
+        assert "最後面的字" in body and body.index("最後面的字") < body.index("自我測試訊息 34"), "新的在上面、全文"
+        assert "自我測試訊息 4\n" not in body, "只留最近 30 則"
+        assert app.open_status_log() is dlg, "已經開著：拿到前面，不要再開一個"
+        _audit_window(dlg, "最近的訊息（狀態列）", root)
+        assert dlg.copy() and "最後面的字" in root.clipboard_get()
+    finally:
+        dlg.destroy()
+        app.status("")
+
+
 def _gui_v0630(app, root, pump):
     """v0.63：離線優先（待送清單、右上角 ☁、離線模式、連上網路自動補送、送不出去的可以移除）。
     不連網：網路檢查、送出都換成假的；待送清單放暫存資料夾。"""
     from .core import offline as OF
     off = app.offline
-    old = (off.probe, off.handlers, off.outbox, bool(app.state.get("offline_mode")))
+    old = (off.probe, off.handlers, off.outbox, bool(off.mode()))
     off.outbox = OF.Outbox(os.path.join(TMP.mkdtemp(prefix="magic_v063_"), "ob.json"))
     sent, net = [], {"ok": False}
     off.handlers = {"etch_append": lambda p: sent.append(p["rec"]["Record ID"]),
@@ -13126,7 +13262,8 @@ def _gui_v0630(app, root, pump):
         assert sd.vars["_offline"].get() is False
         sd.vars["_offline"].set(True)
         sd.save()
-        assert app.state.get("offline_mode") is True and OF.forced()
+        assert OF.mode(fresh=True) is True and OF.forced() and "offline_mode" not in app.state, \
+            "v0.64：離線模式只存在共用的 network.json（gui_state.json 不再存一份）"
         off.set_mode(False)
         assert not OF.forced()
     finally:

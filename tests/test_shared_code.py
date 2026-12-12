@@ -6,7 +6,7 @@ import re
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DOC = os.path.join(ROOT, "docs", "shared-code.md")
 
-# 表格裡「正本在 Magic Tool」的模組 → 檔案位置
+# 表格裡的共用模組 → 這個 repo 裡的位置（2026-12-12 起正本在 Yeep112/yeep-core，這裡是 vendor 複製的；見 tests/test_v0640.py）
 CANONICAL = {"numbering.py": "magic/yeep_core/numbering.py", "tmpfiles.py": "magic/yeep_core/tmpfiles.py",
              "testtiming.py": "magic/yeep_core/testtiming.py", "netstate.py": "magic/yeep_core/netstate.py",
              "sharedqueue.py": "magic/yeep_core/sharedqueue.py", "helprefs.py": "magic/yeep_core/helprefs.py"}

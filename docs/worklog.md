@@ -7,6 +7,13 @@
 
 ---
 
+## 進行中
+
+（多對話更新規則，見 CLAUDE.md「好幾個對話同時更新」：開工時在這裡寫一行「誰（哪個對話／主題）、佔哪個版本、改哪些檔案、開始時間」，推上 pending 後拿掉）
+
+- （目前沒有）
+
+
 ## v0.60.0（推到 pending，等使用者收更新）
 
 接在 main 的 94d0c75（v0.59.0，已發佈）後面；`claude/*` 分支是之前各版的工作分支，內容都已經在 main。
@@ -473,3 +480,50 @@
   - pytest：`tests/test_etch_through.py` 多每一筆估計、日誌那一筆。
   - 雲端 Windows / Mac 第一次沒過：「⋯」放在標題列會擠到樣品數「9 / 9 個（6 有資料夾）」→ 改放在搜尋那一列（擠的是可以伸縮的搜尋框）。
   - 第二次：「⋯」排在搜尋框後面，被擠到只剩 16 px → 搜尋列改成狀態下拉 side=right、搜尋框最後排（縮的是搜尋框），「⋯」用 before=搜尋框 先分到寬度。
+
+## v0.64.0（整合第 1、2 階段；接在 main 4f84278 = v0.63.0 後面，`claim/v0.64.0` 佔號）
+
+主對話的整合任務（使用者 2026-12-12「開始整合」）。LowTempAnalysis 同時由另一個對話做（v2.51.0），兩邊的 `docs/shared-code.md` 換成一模一樣的內容。
+
+- **yeep-core 1.0.0 複製進來（第 2 階段）**：共用程式的正本搬到獨立的 private repo `Yeep112/yeep-core`（從 v0.63.0 的 `magic/yeep_core/` 原封不動抽出）。
+  - `python <yeep-core>/tools/vendor.py magic/yeep_core`：整包複製，多了 `vendor.py`、`_yeep_core.json`（版本 1.0.0、每個檔案的指紋），
+    `__init__.py` 多 `__version__ = "1.0.0"`、`__all__` 多列了新模組、`README.md` 前面多一段。其他 17 個模組的指紋都沒變（`docs/shared-code.md` 的指紋照舊）。
+  - 檢查 `__all__` 變了有沒有影響：Magic Tool 沒有任何地方 `from magic.yeep_core import *` 或讀 `__all__`（grep 過）。
+  - 發佈沒有白名單（收更新 / 自動更新整包複製），`_yeep_core.json` 是 `.json`，`.gitignore` 沒擋，會跟著發佈。
+  - pytest `tests/test_v0640.py`：`vendor.verify(magic/yeep_core) == []`（訊息：不要直接改複製來的檔，先改 yeep-core 再 vendor）、
+    資料夾裡的檔案和 manifest 列的一樣、版本和 `__version__` 一樣。
+  - `docs/shared-code.md` 整份換成主對話給的版本（和 LowTempAnalysis 一模一樣，沒改字）；`docs/core-modules.md` 開頭寫正本在 yeep-core、怎麼 vendor；
+    `CLAUDE.md` / `AGENTS.md` 的「共用核心模組」那條改成「複製來的固定版本，要改先改 yeep-core 再 vendor 回來」。
+  - `tools/extract_yeep_core.py` 和 `tests/test_journal.py` 的試抽測試保留（還是能證明複製來的 yeep_core 不依賴 magic），說明改成已經抽出去。
+- **網路檢查統一、離線開關只存一處（第 2 階段第 5 項，判斷為低風險所以做了）**：
+  - `core/offline.online()` 平常改呼叫共用的 `yeep_core/netstate.probe`（HEAD api.github.com、會走 proxy；以前自己 socket 連 Google 443，在要 proxy 的網路會誤判離線）；
+    指定 `hosts=` 時照舊（相容）。`is_network_error` 先看 `netstate.is_offline_error`，再加原本的「伺服器忙 5xx / 408 / 429 → 之後再試」。
+  - 離線模式開關只讀寫共用的 `%LOCALAPPDATA%\Yeep\network.json`：`core/offline.mode()`（1 秒快取，狀態列一次重畫會問好幾次）/ `set_mode()` / `migrate_mode(state)`
+    （`App.__init__` 一開始呼叫：舊的 `gui_state.json` 的 `offline_mode` 拿掉；network.json 還沒有設定而舊的是開著 → 搬過去；network.json 有設定就以它為準）。
+    `app.py`（4 處）、`settings_dialog.py`、`offline_sync.py`（`mode()`、`set_mode()`、`_adopt_shared_mode` 用 `_mode_seen` 比對 LowTempAnalysis 有沒有切換）都改讀這個。
+  - 沒改 yeep_core 裡的檔。pytest：搬舊設定、以共用的為準、LowTempAnalysis 切換讀得到、`online()` 用 probe、離線模式不連網、錯誤分類；`_gui_v0630` 改成檢查 state 裡沒有 `offline_mode`。
+- **固定規則（第 1 階段）**：
+  - 輸入框游標放最後：新 `magic/gui/caret.py`，`App.__init__` 呼叫一次 `caret.install(root)`（`bind_class` 套到 Entry / TEntry / TCombobox / TSpinbox / Spinbox / Text）。
+    只有「滑鼠按下和拿到焦點都在 0.5 秒內」才動（= 這一下點進來的）：已經在打字的框再點照常放在點的位置；程式自己 `focus_set` + 全選的（改名小視窗、Tab）不動；
+    唯讀 / disabled 不動；Text 只有最後一行在畫面上才移（長文字不會一點就跳到最下面）。焦點用 Tcl 的名字比（`focus_get` 碰到 Combobox 的 popdown 會 KeyError）。
+  - 展開 / 收起點整列：`widgets.row_toggle(列, 指令)`（列本身和裡面的 Label / Frame 點一下 = 指令，按鈕照常）用在圖上面那一列（圖標題與樣式）、
+    蝕刻精靈「▸ 計算方法與過程」那一列、AFM「校正」標題列；參數面板的「▸ 進階設定」用 `grid_location` 判斷點在那一列（不多加元件，切頁速度不變），滑過去游標變手指。
+    Flake 圖層群組：點一下就展開 / 收起（`_layer_tree_press`；點小三角形照 Tk 自己的，不切兩次），雙擊的第二下不再切回去。
+    「▴ 收起原始圖」是圖上面那一列裡的一顆按鈕（那一列的空白處給「圖標題與樣式」），維持按鈕。
+  - 兩條規則寫進 `CLAUDE.md` / `AGENTS.md` 的共用固定規則；`/home/user/multichat_rules.md` 的「好幾個對話同時更新」整節加進兩份（共用固定規則後面）；這份最上面加「## 進行中」。
+- **⚡ 快速改善**：
+  - 狀態列：新 `magic/gui/status_history.py`（`History` 最近 30 則、連續一樣的合併成 ×N；`StatusLogDialog` 新的在上面、⚠ / ✗ 上色、⧉ 複製全部）。
+    `App.status()` 每次記一筆、把全文放進狀態列的滑鼠提示；點狀態列（或前面的小圓點）打開。TIPS / NEW 0.64.0 / 功能搜尋（「最近的訊息」，動作 `status_log`）。
+  - matplotlib：`plotstyle.apply()` 設 `path.simplify_threshold = 0.5`、`agg.path.chunksize = 10000`（只影響畫面；計算照用全部資料）。
+    存圖不受影響：`install_save_detail()` 包住 `Figure.savefig`，存的時候把圖上每條線的精細度改回 matplotlib 預設 1/9、存完改回來。
+    pytest 比對：加速後存的 PNG 和「預設設定」存的逐像素一樣。
+  - 自動更新記錯 commit（同事漏收）：`updater.pinned_zip`：先問 GitHub 分支最新的 commit，下載「那個 commit」的 zip（問不到 → 檢查更新時拿到的 commit → 都沒有才用分支 zip）；
+    `zip_commit`：GitHub 的 zip 註解就是 commit（實測 commit 和分支 zip 都有），`.installed_commit` 以 zip 本身寫的為準，都不知道就不記（寧可之後多收一次）。
+    以前是下載分支 zip 之後才去問最新 commit，中間又推一版就會記成新的 → 那一版永遠收不到。只動 `apply_update`（同事的自動更新），
+    收更新 / 發佈的關卡（雲端測試沒過不能發佈）完全沒動；離線時和以前一樣下載失敗、資料夾不動。pytest 4 項。
+- 測試：pytest 全部 724 過 5 略過、cp950 模擬（pytest 全部 + `selftest --no-gui` 12 項）、GUI 自我測試（96 / 120 / 144 dpi，`MAGIC_PERF_FACTOR=4`，含排版檢查）。
+  - 注意：Claude 的雲端環境沒有裝 `fonts-noto-cjk`（只有文泉驛）時，排版檢查在**沒改過的 v0.63.0** 也一樣不過（「復原」按鈕、「重現」對話框的表頭被切掉），跟這版無關；照 CI（perf.yml）裝 `fonts-noto-cjk` 後再跑。下次本機跑 GUI 自我測試前先確認有這個字型。
+  - `selftest --only flake,etch,afm` 這種部分組合裡 `_gui_v0170`（PPMS R–H 範例檔）會因為前面的測試順序失敗，單獨跑和整套跑都會過，v0.63.0 也一樣。
+  新的 `_gui_v0640`：游標（Entry、Combobox、Text、唯讀、已經在打字、程式全選）、進階設定那一列的空白處、圖上面那一列的空白處、狀態列（提示全文、30 則、視窗排版、複製）；
+  `_gui_v0410` 加 Flake 群組點一下展開 / 收起、雙擊不會切回去。
+- 還沒做：LowTempAnalysis 那邊的輸入框 / 整列可點由它的對話做；`magic/yeep_core` 以後要改一律先改 yeep-core。

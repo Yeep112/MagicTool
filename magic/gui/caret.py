@@ -1,0 +1,117 @@
+"""v0.64：點進輸入框時，游標放在文字最後（使用者 2026-12-11 的規則，所有 Yeep 的軟體都一樣）。
+
+點進去（滑鼠點一下、從別的地方移過來）通常是要「接著打」或「改最後面」，所以游標放最後、不全選；
+已經在打字的框裡再點一下，照常放在點的位置（要改中間的字還是可以點過去）。
+
+‧ App.__init__ 呼叫一次 install(root)：用 bind_class 套到全部的輸入框（Entry、ttk.Entry、可以打字的 Combobox、
+  Spinbox、Text），不用每個框各自綁。
+‧ 只在「滑鼠點進來、這一下讓它拿到焦點」時才動：程式自己 focus_set + 全選的（例如改名小視窗一開就全選、
+  按 Tab 移進來時 Tk 自己的全選）不會被改掉。
+‧ 多行的 Text：最後一行在畫面上才移（很長、要捲動的文字不會點一下就跳到最下面）。
+‧ 唯讀的（Combobox readonly、state=disabled）不動；個別元件不要這樣時設 widget._keep_caret = True。
+"""
+from __future__ import annotations
+
+import time
+import tkinter as tk
+
+ENTRY_CLASSES = ("Entry", "TEntry", "TCombobox", "TSpinbox", "Spinbox")
+TEXT_CLASSES = ("Text",)
+WINDOW_S = 0.5                       # 按下滑鼠和拿到焦點相隔這麼久以內，才算「這一下點進來的」
+
+_installed = set()
+
+
+def _editable(w):
+    try:
+        if getattr(w, "_keep_caret", False):
+            return False
+        st = str(w.cget("state"))
+    except (tk.TclError, AttributeError):
+        return False
+    if st in ("disabled", "readonly"):
+        return False
+    try:                                      # ttk 元件：state 也可能是 instate 的旗標
+        if hasattr(w, "instate") and (w.instate(["readonly"]) or w.instate(["disabled"])):
+            return False
+    except tk.TclError:
+        pass
+    return True
+
+
+def _has_selection(w):
+    try:
+        if w.winfo_class() in TEXT_CLASSES:
+            return bool(w.tag_ranges("sel"))
+        return bool(w.selection_present())
+    except (tk.TclError, AttributeError):
+        return False
+
+
+def to_end(w):
+    """把游標放到最後（看得到最後面）；回傳有沒有動。"""
+    try:
+        if not w.winfo_exists() or not _editable(w):
+            return False
+        if w.winfo_class() in TEXT_CLASSES:
+            # 多行的框：最後一行在畫面上才移過去（長的文字不要點一下就跳到最下面，看不到剛剛點的地方）
+            if w.dlineinfo("end-1c") is None:
+                return False
+            w.mark_set("insert", "end-1c")
+        else:
+            w.icursor("end")
+            w.xview_moveto(1.0)
+        return True
+    except (tk.TclError, AttributeError):
+        return False
+
+
+def _check(w):
+    """按下滑鼠、拿到焦點兩件事都在 WINDOW_S 秒內發生 → 這一下是「點進來」：游標放最後。"""
+    now = time.monotonic()
+    p, f = getattr(w, "_caret_press_t", 0.0), getattr(w, "_caret_focus_t", 0.0)
+    if now - p > WINDOW_S or now - f > WINDOW_S:
+        return False
+    try:                                    # 用 Tcl 的名字比（focus_get 碰到下拉選單的 popdown 會 KeyError）
+        if str(w.tk.call("focus")) != str(w):
+            return False
+    except (tk.TclError, KeyError, AttributeError):
+        return False
+    if _has_selection(w):                   # 拖曳選了一段字：照使用者選的
+        return False
+    w._caret_press_t = 0.0                  # 這一下處理完了（後面再點照常放在點的位置）
+    return to_end(w)
+
+
+def _press(e):
+    w = e.widget
+    try:
+        w._caret_press_t = time.monotonic()
+        w.after_idle(lambda: _check(w))
+    except (tk.TclError, AttributeError):
+        pass
+
+
+def _focus(e):
+    w = e.widget
+    try:
+        w._caret_focus_t = time.monotonic()
+    except AttributeError:
+        return
+    _check(w)
+
+
+def install(root):
+    """套到全部的輸入框（只需要一次；重複呼叫不會重複綁）。"""
+    key = str(root)
+    if key in _installed:
+        return False
+    for cls in ENTRY_CLASSES + TEXT_CLASSES:
+        root.bind_class(cls, "<ButtonPress-1>", _press, add="+")
+        root.bind_class(cls, "<FocusIn>", _focus, add="+")
+    _installed.add(key)
+    return True
+
+
+def installed(root):
+    return str(root) in _installed

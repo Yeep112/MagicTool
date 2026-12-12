@@ -99,7 +99,55 @@ def apply(force=False):
         "lines.linewidth": 1.4, "legend.frameon": False, "legend.fontsize": 8,
         "font.size": 10, "figure.dpi": 100, "savefig.facecolor": "white",
     })
+    # v0.64 大量資料畫得快一點：螢幕上偏差不到半個 pixel 的點合併著畫（計算照用全部資料）；很長的線分段畫。
+    # 存圖不受影響：存圖時這張圖的線改回 matplotlib 原本的精細度（install_save_detail）。
+    rc["path.simplify"] = True
+    rc["path.simplify_threshold"] = SCREEN_SIMPLIFY
+    rc["agg.path.chunksize"] = AGG_CHUNK
+    install_save_detail()
     _applied = True
+
+
+SCREEN_SIMPLIFY = 0.5           # 螢幕上：偏差 < 0.5 pixel 的點合併（看不出來）
+SAVE_SIMPLIFY = 1.0 / 9.0       # 存圖：matplotlib 原本的預設值（和以前存出來的一樣）
+AGG_CHUNK = 10000               # 很長的線分成一段一段畫（也避免幾十萬點時 Agg 的 OverflowError）
+
+
+def install_save_detail():
+    """存圖（Figure.savefig，所有存圖、匯出、批次都走這裡）時，圖上每條線的精細度改回 SAVE_SIMPLIFY，存完再改回來：
+    螢幕上為了快所做的合併不會進到存出來的 PNG / PDF / SVG。重複呼叫沒有影響。"""
+    from matplotlib.figure import Figure
+    if getattr(Figure.savefig, "_magic_full_detail", False):
+        return False
+    orig = Figure.savefig
+
+    def savefig(self, *args, **kwargs):
+        changed = []
+        try:
+            from matplotlib.lines import Line2D
+            for ln in self.findobj(Line2D):
+                try:
+                    p = ln.get_path()
+                    if p.simplify_threshold > SAVE_SIMPLIFY:
+                        changed.append((p, p.simplify_threshold))
+                        p.simplify_threshold = SAVE_SIMPLIFY
+                except Exception:                   # noqa: BLE001（個別的線改不了就照原樣存）
+                    pass
+        except Exception:                           # noqa: BLE001
+            changed = []
+        try:
+            return orig(self, *args, **kwargs)
+        finally:
+            for p, th in changed:
+                try:
+                    p.simplify_threshold = th
+                except Exception:                   # noqa: BLE001
+                    pass
+    savefig._magic_full_detail = True
+    savefig.__doc__ = orig.__doc__
+    savefig.__wrapped__ = orig
+    Figure.savefig = savefig
+    return True
 
 
 DEFAULT_STYLE = dict(grid=True, xlabel=12, ylabel=12, cbar=12, ticks=10, legend=8, title=11)

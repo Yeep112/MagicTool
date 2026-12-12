@@ -341,6 +341,8 @@ class FigurePanel(tk.Frame):
         self._reset_snap = None
         self._reset_job = None
         self.style_head = head
+        from .widgets import row_toggle                      # v0.64：這一列的空白處點一下 = 打開 / 收起圖標題與樣式
+        row_toggle(head, self.toggle_style)
         bar = tk.Frame(self, bg=T.SUBTLE, highlightthickness=1, highlightbackground=T.BORDER)
         self.style_bar = bar
         rows = []

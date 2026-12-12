@@ -25,16 +25,37 @@
 - 使用者名字：所有軟體共用 `%LOCALAPPDATA%\Yeep\identity.json`（`{"name": "顯示名稱"}`）。
 - 會在量測電腦跑的程式要能在 Python 3.9 執行（qcodes 0.38.1）；雲端有一台 Windows Python 3.9。
 - 要付費的東西先問使用者，以免費的做法為主。
-- 共用核心模組放在 `magic/yeep_core/`：只能 import 標準函式庫、第三方套件或 yeep_core 自己（pytest 會檢查），
-  說明在 `docs/core-modules.md`。
-- **和 LowTempAnalysis 共用的程式碼 / 檔案格式**（例如 `magic/yeep_core/numbering.py`）記在 `docs/shared-code.md`：
+- **共用核心模組 `magic/yeep_core/` 是從 `Yeep112/yeep-core` 複製來的固定版本**（2026-12-12 起，yeep-core 1.0.0；正本在 yeep-core）：
+  **不要直接改這個資料夾裡的檔**（旁邊的 `_yeep_core.json` 記版本和每個檔案的指紋，pytest `tests/test_v0640.py` 會擋）。
+  要改先到 yeep-core 改、發新版本號，再用 yeep-core 的 `python tools/vendor.py <這裡的 magic/yeep_core>` 重新複製（vendor）回來，
+  跑這邊的測試、在 worklog 記一筆。只能 import 標準函式庫、第三方套件或 yeep_core 自己（pytest 會檢查），說明在 `docs/core-modules.md`。
+- **和 LowTempAnalysis 共用的程式碼 / 檔案格式**（例如 `magic/yeep_core/numbering.py`）記在 `docs/shared-code.md`（兩個 repo 內容一模一樣）：
   改了要更新那份表格，並在**兩個 repo** 的 `docs/worklog.md` 都記一筆，才不會兩邊各改各的（pytest 會比對指紋）。
   雲端測試會跑 `tools/check_shared_remote.py`：讀另一個 repo main / pending 的 shared-code.md 比對指紋（2026-12-12）。
+- **輸入框：點進去時游標放在文字最後**（使用者 2026-12-11，所有軟體都一樣）：不全選、不放在開頭，方便接著打或改最後面。
+  Magic Tool 在 `App.__init__` 用 `magic/gui/caret.py` 的 `install(root)`（`bind_class`）一次套到全部的輸入框；新的輸入框不用另外做。
+- **「展開 / 收起」點整列都可以**（使用者 2026-12-11）：不要只有文字（按鈕）能點，那一整列的空白處、標題也算；展開後也能收起。
+  用 `magic/gui/widgets.py` 的 `row_toggle(列, 指令)`；Treeview 的群組點一下就展開 / 收起（不用雙擊）。
 - **暫存資料用完就刪**（使用者要求）：程式和測試要用暫存資料夾一律用 `magic/yeep_core/tmpfiles.py` 的 `mkdtemp("magic_xxx_")`
   （和 LowTempAnalysis 共用的同一份），用完 `remove()`；程式結束時會刪掉沒刪的，軟體開啟、自我測試結束時會清掉以前留下超過兩天的 `magic_*`。
   pytest 會檢查程式裡沒有自己 `tempfile.mkdtemp`；自我測試最後檢查暫存都刪掉了；pytest 的暫存放在 `magic_pytest_`（`tests/conftest.py`，跑完就刪）。
   使用者可以按 ⚙ 設定 →「外觀」的「⌫ 清理暫存」手動清（`tmpfiles.clean`）。
   Claude 在雲端或使用者電腦上測試時留下的東西（截圖、log、合成資料、測試用的結果檔或筆記）做完也要刪掉，不要留著。
+
+## 好幾個對話同時更新（2026-12-12 起，所有 Yeep 軟體都一樣）
+
+使用者常同時開好幾個對話改不同的軟體或同一個軟體的不同地方。為了不互相蓋掉：
+
+- **先佔版本號**：開工前從最新的 `main`（`pending` 上有還沒收的版本就從 `pending`）推一個 `claim/<版本>` 分支（例如 `claim/v0.64.0`，內容不用改），
+  別的對話看到這個分支就知道這個號碼有人在做，自己用下一個號碼或接在後面；推上 `pending` 之後把自己的 `claim/<版本>` 刪掉。
+- **`pending` 只往上疊，不覆蓋**：推之前一定先 `git fetch` 最新的 `pending`，接在它後面做；別人剛推了新的，就把自己的改動接上去、
+  版本號往上加（或併進同一版的更新說明）、重新跑受影響的測試再推。不要 `--force` 推 `pending`。
+- **`docs/worklog.md` 最上面的「進行中」**：開工時寫一行「誰（哪個對話／主題）、佔了哪個版本、正在改哪些檔案、開始時間」，
+  做完（推上 `pending`）就移掉。開工前先看這一節；要改的檔案別人正在改，就接在對方後面做或先問使用者。
+- **共用的程式只在 `Yeep112/yeep-core` 改**：各軟體裡複製來的 yeep_core 檔案（旁邊的 `_yeep_core.json` 有列）不能直接改，測試會擋；
+  要改先到 yeep-core 改、發新版本號，再用 yeep-core 的 `tools/vendor.py` 重新複製到每個有用到的軟體，各軟體的 worklog 都記一筆。
+- **收更新一次收一個軟體**：提醒使用者一次雙擊一個收更新（收完、`pending` 清空再收下一個）；有軟體的 `pending` 還沒收，
+  需要它最新 `main` 的工作（例如整合、共用程式）就先等。
 
 ## 審查意見
 

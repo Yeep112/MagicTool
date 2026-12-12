@@ -1,3 +1,12 @@
+# yeep_core 各模組（yeep-core 1.0.0）
+
+2026-12-12 從 Magic Tool 的 `magic/yeep_core/`（v0.63.0）抽成獨立 repo `Yeep112/yeep-core`；各軟體用 `tools/vendor.py` 複製固定版本。
+下面是當時 Magic Tool 寫的說明（「從哪裡搬來」「Magic Tool 專用、留在原地的」指的是 Magic Tool 裡的位置）。
+
+| 模組 | 做什麼 |
+|---|---|
+| `vendor.py` | 1.0.0 新增：把這個套件（或幾個模組）複製進某個軟體、寫 `_yeep_core.json`（版本、指紋）、`verify` 檢查複製來的檔沒有被直接改 |
+
 # 共用核心模組（yeep_core）
 
 之後要把幾個軟體都要用的東西抽成一個共用核心（yeep-core），LowTempAnalysis、launcher 等 Python 程式直接拿去用，

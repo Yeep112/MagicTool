@@ -705,6 +705,8 @@ class EtchWizard(EtchFormMixin, DraftMixin, tk.Toplevel):
         self.methods_btn.pack(side="right")
         self.copy_btn = ttk.Button(mh, text="⧉ 複製結果", style=f"{self.key}.Small.TButton", command=self.copy_result)
         self.copy_btn.pack(side="right", padx=(0, 6))
+        from .widgets import row_toggle                      # v0.64：整列都可以點（不只「▸ 計算方法與過程」那幾個字）
+        row_toggle(mh, self.toggle_process)
         self.proc = tk.Frame(bf, bg=T.CARD)                 # 打開時放在結果卡右邊（不佔上面填表的高度）
         fit_label(tk.Label(self.proc, text="計算方法與過程（代入你的數字）", bg=T.CARD, fg=T.FAINT, font=T.font(8, "bold"),
                            anchor="w", justify="left"), 2).pack(side="top", fill="x")

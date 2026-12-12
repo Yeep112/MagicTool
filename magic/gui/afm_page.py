@@ -218,6 +218,8 @@ class AfmPage:
         self.calib_btn = ttk.Button(row2, text="▸ 展開", style=f"{KEY}.Small.TButton", command=self.toggle_calib)
         self.calib_btn._tip_text = "校正的每一步（平面、逐行、遮罩、去刮痕、歸零）：平常收起來只看摘要，要改再展開"
         self.calib_btn.pack(side="right")
+        from .widgets import row_toggle                      # v0.64：點「校正」這一整列（標題、空白處）也能展開 / 收起
+        row_toggle(row2, self.toggle_calib)
         self.calib_body = tk.Frame(b, bg=T.CARD)
         b_main, b = b, self.calib_body
         self.vars = {}

@@ -8,8 +8,9 @@
   3. 開一個乾淨的 Python（-I：不看目前資料夾、不看使用者的套件設定），只把 <輸出> 加進 sys.path，
      一個一個 import yeep_core.<模組>；任何一個失敗就列出來
 
-這一版只是「試抽」：Magic Tool 繼續用 magic/yeep_core；LowTempAnalysis 等軟體要用時，把 <輸出>/yeep_core 複製過去，
-或 pip install <輸出>。真的搬成獨立 repo 前，pytest（tests/test_journal.py）每次都會跑一次這個檢查。
+2026-12-12 起 yeep_core 的正本已經搬到獨立 repo Yeep112/yeep-core（1.0.0），magic/yeep_core 是用 yeep-core 的
+tools/vendor.py 複製來的固定版本（見 docs/core-modules.md）。這個工具留著：pytest（tests/test_journal.py）每次用它確認
+複製進來的 yeep_core 不靠 Magic Tool 也能 import。要給別的軟體用，請用 yeep-core 的 tools/vendor.py，不要用這個。
 """
 from __future__ import annotations
 

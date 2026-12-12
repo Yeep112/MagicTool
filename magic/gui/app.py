@@ -187,6 +187,12 @@ def default_window(sw, sh):
     return min(T.px(1600), sw - 40), min(T.px(940), sh - 80)
 
 
+
+def _offline_mode():
+    """離線模式開著嗎（v0.64：同一台電腦的 Yeep 軟體共用的 network.json；core/offline.mode）。"""
+    from ..core import offline as OF
+    return OF.mode()
+
 class App:
     UPDATE_INTERVAL_MS = 30 * 60 * 1000
 
@@ -205,9 +211,13 @@ class App:
         self._sheet_prompted = False
         # 每個小視窗（精靈、編修、對話框）第一次出現時，裡面的長文字設成放不下就換行
         root.bind_class("Toplevel", "<Map>", self._wrap_toplevel, add="+")
+        from . import caret                           # v0.64：點進輸入框時游標放在最後（全部的輸入框一次套用）
+        caret.install(root)
         self.dead = False
         self.settings = S.load_settings()
         self.state = S.load_gui_state()
+        from ..core import offline as _OF                 # v0.64：離線模式只存在共用的 network.json（舊的設定搬過去）
+        _OF.migrate_mode(self.state)
         self._team_applied = self._apply_team_file() if self.prompts else False
         saved_view = dict(self.state.get("view", {}))
         if "xlabel" not in saved_view:              # 0.2 以前只有「字體 小 / 中 / 大」
@@ -308,7 +318,7 @@ class App:
         if open_path:
             root.after(300, lambda: self.open_path(open_path))
         if check_updates:
-            if self.state.get("auto_update_check", True) and not self.state.get("offline_mode"):   # 離線模式：不連網
+            if self.state.get("auto_update_check", True) and not _offline_mode():   # 離線模式：不連網
                 root.after(3000, self.check_update)
             root.after(4500, self.check_pending)
             root.after(self.UPDATE_INTERVAL_MS, self._periodic_update)
@@ -701,6 +711,15 @@ class App:
         self.net_lab.pack(side="right", padx=(6, 0))
         self.net_lab.bind("<Button-1>", lambda e: getattr(self, "offline", None) and self.offline.open_dialog())
         self.status_lab.pack(side="left", fill="x", expand=True, padx=(4, 0))
+        # v0.64：長訊息被切掉時，滑鼠停上去看全文；點一下列出最近 30 則訊息
+        from . import status_history as SH
+        from .tips import Tooltip
+        self.status_log = SH.History()
+        self.status_lab.configure(cursor="hand2")
+        Tooltip(self.status_lab, SH.tip_text(""))
+        self.status_lab.bind("<Button-1>", lambda e: self.open_status_log())
+        self.status_dot.bind("<Button-1>", lambda e: self.open_status_log())
+        self._status_dlg = None
         self.open_btn = ttk.Button(sb, text="開啟資料夾", style="Neutral.Small.TButton")
         self.busy_lab = tk.Label(sb, text="", bg=T.BG, fg=T.MUTED, font=T.font(9))
         self.busy_bar = ttk.Progressbar(sb, length=T.px(160), mode="determinate", maximum=1.0)
@@ -1102,6 +1121,11 @@ class App:
     # ================================================================== 狀態列
     def status(self, text, kind="info", open_path=None):
         self.status_var.set(text)
+        log = getattr(self, "status_log", None)
+        if log is not None:
+            from .status_history import tip_text
+            log.add(text, kind)
+            self.status_lab._tip_text = tip_text(text)
         col = {"ok": T.SUCCESS, "warn": T.WARNING, "error": T.ERROR}.get(kind, T.MUTED)
         self.status_dot.configure(fg=col, text="✓" if kind == "ok" else "●")
         self._status_motion(kind, col)
@@ -1110,6 +1134,20 @@ class App:
             self.open_btn.pack(side="right", padx=(6, 0))
         else:
             self.open_btn.pack_forget()
+
+    def open_status_log(self):
+        """v0.64：點狀態列 → 最近 30 則訊息（已經開著就拿到前面、重新列一次）。"""
+        from .status_history import StatusLogDialog
+        dlg = getattr(self, "_status_dlg", None)
+        try:
+            if dlg is not None and dlg.winfo_exists():
+                dlg.fill()
+                dlg.lift()
+                return dlg
+        except tk.TclError:
+            pass
+        self._status_dlg = StatusLogDialog(self, self.status_log)
+        return self._status_dlg
 
     def _status_motion(self, kind, col):
         """v0.40：新訊息淡入（從主色淡到一般的字色）；完成的動作亮一下綠色勾，幾秒後變回小圓點、字變淡。"""
@@ -1302,7 +1340,7 @@ class App:
     def _periodic_update(self):
         if self.dead:
             return
-        if not self.state.get("offline_mode"):              # v0.63 離線模式：不自動連網
+        if not _offline_mode():              # v0.63 離線模式：不自動連網
             if self.state.get("auto_update_check", True):
                 self.check_update()
             self.check_pending()
@@ -1382,7 +1420,7 @@ class App:
         """沒網路時：每分鐘在背景看一次網路，回來了就再檢查一次更新（離線模式開著就不連）。"""
         if self.dead:
             return
-        if self.state.get("offline_mode"):
+        if _offline_mode():
             self._update_retry = False
             return
 
@@ -1407,7 +1445,7 @@ class App:
     def check_pending(self):
         """開發資料夾（有 .git）才檢查：GitHub 上 pending 比 main 新 → 上方顯示提示與「收更新」按鈕。"""
         from .. import updater
-        if self.dead or not updater.is_dev_folder() or self.state.get("offline_mode"):
+        if self.dead or not updater.is_dev_folder() or _offline_mode():
             return
 
         def work():

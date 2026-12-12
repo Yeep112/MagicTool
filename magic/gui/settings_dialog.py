@@ -287,11 +287,8 @@ class SettingsDialog(tk.Toplevel):
         uf.grid(row=4, column=1, sticky="ew", pady=(12, 0))
         ttk.Checkbutton(uf, text="開啟時與每 30 分鐘自動檢查更新", variable=av, style="Neutral.TCheckbutton").pack(anchor="w")
         self.vars["_auto_update"] = av
-        try:                                                 # 和 LowTempAnalysis 共用的開關（那邊剛切換也看得到）
-            from ..yeep_core import netstate as _NS
-            off_now = _NS.offline_mode() or bool(self.app.state.get("offline_mode"))
-        except Exception:                                    # noqa: BLE001
-            off_now = bool(self.app.state.get("offline_mode"))
+        from ..core import offline as _OF                    # 和 LowTempAnalysis 共用的開關（那邊剛切換也看得到）
+        off_now = _OF.mode(fresh=True)
         ov = tk.BooleanVar(value=off_now)     # v0.63
         ttk.Checkbutton(uf, text="離線模式", variable=ov, style="Neutral.TCheckbutton").pack(anchor="w", pady=(6, 0))
         tk.Label(uf, text="不自動連網（也不檢查更新）；要上傳的先排隊，按 ☁ 現在送出或關掉時才送", bg=T.CARD,
@@ -518,7 +515,8 @@ class SettingsDialog(tk.Toplevel):
         if off is not None:
             off.set_mode(bool(self.vars["_offline"].get()))           # v0.63：馬上生效（關掉時馬上送待送的）
         else:
-            st["offline_mode"] = bool(self.vars["_offline"].get())
+            from ..core import offline as _OF
+            _OF.set_mode(bool(self.vars["_offline"].get()))
         low = bool(self.vars["_low_power"].get())
         if low != bool(st.get("low_power")):
             restart_needed = True

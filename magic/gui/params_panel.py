@@ -49,6 +49,10 @@ class ParamPanel(tk.Frame):
             self.adv_btn = ttk.Button(self, text="", style=f"{prefix}Small.TButton", command=self.toggle_adv)
             self.adv_btn._tip_text = "比較少改的參數（單位、平滑、擬合範圍…）；改過的項目數會寫在這裡"
             self.adv_btn.grid(row=r, column=0, columnspan=2, sticky="w", pady=(6, 2))
+            self._adv_row = r
+            # v0.64：「▸ 進階設定」那一整列都可以點（按鈕右邊的空白處也算），不多加元件（切頁的速度不變）
+            self.bind("<Button-1>", self._adv_row_click, add="+")
+            self.bind("<Motion>", self._adv_row_motion, add="+")
             r += 1
             for q in adv:
                 self._row(q, r, prefix, saved)
@@ -117,6 +121,26 @@ class ParamPanel(tk.Frame):
         n, ch = len(self.adv_keys), self._n_changed_adv()
         extra = f"，{ch} 項改過" if ch else ""
         self.adv_btn.configure(text=("▾ 進階設定" if self.adv_open else "▸ 進階設定") + f"（{n} 項{extra}）")
+
+    def _on_adv_row(self, e):
+        try:
+            return self.grid_location(e.x, e.y)[1] == self._adv_row
+        except (tk.TclError, AttributeError):
+            return False
+
+    def _adv_row_click(self, e):
+        if self.adv_btn is not None and self._on_adv_row(e):
+            self.toggle_adv()
+            return "break"
+        return None
+
+    def _adv_row_motion(self, e):
+        cur = "hand2" if self.adv_btn is not None and self._on_adv_row(e) else ""
+        try:
+            if str(self.cget("cursor")) != cur:
+                self.configure(cursor=cur)
+        except tk.TclError:
+            pass
 
     def toggle_adv(self, show=None):
         self.adv_open = (not self.adv_open) if show is None else bool(show)

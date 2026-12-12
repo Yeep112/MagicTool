@@ -1,5 +1,18 @@
 # 共用核心模組（yeep_core）
 
+**2026-12-12 起正本在獨立 repo `Yeep112/yeep-core`**（1.0.0，從 Magic Tool v0.63.0 的 `magic/yeep_core/` 原封不動抽出去）。
+這裡的 `magic/yeep_core/` 是**複製來的固定版本**（vendor）：
+
+- 旁邊的 `_yeep_core.json` 記 yeep-core 的版本、來源和每個檔案的指紋；pytest（`tests/test_v0640.py`）用 `vendor.verify` 比對，
+  有人直接改了複製來的檔就失敗。**不要直接改這個資料夾**。
+- 要改：先到 yeep-core 改、發新版本號（見那個 repo 的 `CLAUDE.md`），再在這裡執行
+  `python <yeep-core>/tools/vendor.py magic/yeep_core`（整包複製、重寫 `_yeep_core.json`），跑這邊的測試，worklog 記一筆
+  （和 LowTempAnalysis 共用的模組也照 `docs/shared-code.md` 兩個 repo 都記）。
+- 現在的版本：yeep-core 1.0.0（Magic Tool v0.64.0 複製進來）。比 v0.63.0 多了 `vendor.py`（複製 / 檢查）和 `__init__.py` 的 `__version__`。
+- Magic Tool 的程式照舊用 `from ..yeep_core import X`（相對 import，不用 pip install；離線也能用）。
+
+以下是原本（v0.52 ～ v0.63）在 Magic Tool 裡整理這些模組時的紀錄，模組的說明也在 yeep-core 的 `yeep_core/README.md`（這裡的 `magic/yeep_core/README.md` 是同一份）。
+
 之後要把幾個軟體都要用的東西抽成一個共用核心（yeep-core），LowTempAnalysis、launcher 等 Python 程式直接拿去用，
 不用每個軟體各寫一份、各自修 bug。這一輪（v0.52）先把它們集中到 `magic/yeep_core/`，把 Magic Tool 專用的部分切開。
 **功能不變**；舊的 import 路徑都還能用。要抽出去時，整個 `magic/yeep_core/` 搬走即可。
@@ -25,13 +38,15 @@
 | `netstate.py` | v0.63 網路狀態（`is_offline_error` 分辨沒網路和真的壞了、`probe`）、和 LowTempAnalysis 共用的離線模式開關（`Yeep\network.json`）、`state_text` | 新的 | `gui/offline_sync.py`（離線模式跟著共用開關）、`updater.net_ok`（收更新先看網路）、檢查更新的離線說明；LowTempAnalysis 有一模一樣的 `lta/core/netstate.py`（見 `docs/shared-code.md`） |
 | `sharedqueue.py` | v0.63 待同步摘要（和 LowTempAnalysis 共用）：`write` / `read_all`、`stale` / `remind_due`（排超過 7 天提醒一次）、`recovered_text` | 新的 | `gui/offline_sync.py`（寫自己的摘要、清單裡列出 LowTempAnalysis 排隊的、恢復提示、7 天提醒）；LowTempAnalysis 有一模一樣的 `lta/core/sharedqueue.py` |
 | `helprefs.py` | v0.63 說明對照介面：找出「⚙ 設定 → 分頁 →「選項」」、比對設定視窗真的有 | 新的 | `selftest._gui_help_refs`；LowTempAnalysis 的自我測試也用一模一樣的 `lta/core/helprefs.py` |
+| `vendor.py` | yeep-core 1.0.0：把 yeep_core 的固定版本複製進各軟體、寫 `_yeep_core.json`、`verify` 檢查有沒有人直接改複製來的檔 | yeep-core 新增 | `tests/test_v0640.py`（這裡的複製和 `_yeep_core.json` 一致） |
 | `updater_base.py` | 版本號比較、release.json、更新說明、GitHub 網址、下載 | `magic/updater.py` | 收更新 / 發佈的流程、「沒通過雲端測試不能發佈」那道關卡（`magic/updater.py`；這是發佈的安全關卡，要搬要另外確認） |
 
-## 之後抽出去的步驟
-0. **v0.54 試抽**：`python tools/extract_yeep_core.py [輸出資料夾]` 把 `magic/yeep_core/` 複製成獨立的 `yeep_core` 套件
+## 抽出去的步驟（2026-12-12 完成第 1 步：yeep-core 1.0.0）
+0. **v0.54 試抽**（工具留著：還是能證明 yeep_core 不依賴 Magic Tool；真的抽出去之後的正本在 yeep-core）：`python tools/extract_yeep_core.py [輸出資料夾]` 把 `magic/yeep_core/` 複製成獨立的 `yeep_core` 套件
    （含 pyproject.toml，版本 = Magic Tool 的版本），再開一個乾淨的 Python（`-I`）只看那個資料夾，每個模組 import 一次。
    pytest（`tests/test_journal.py`）每次都跑：任何模組偷偷依賴 Magic Tool 就會失敗。
    LowTempAnalysis 要先用研究日誌時，可以把輸出的 `yeep_core/` 整個複製過去（或 `pip install <輸出資料夾>`）。
-1. `magic/yeep_core/` 搬成獨立的 repo / 套件 `yeep_core`（還沒做）
-2. Magic Tool 的 `from ..yeep_core import X` 改成 `from yeep_core import X`
-3. LowTempAnalysis 等軟體開始用同一份
+1. ✓ `magic/yeep_core/` 搬成獨立的 repo `Yeep112/yeep-core`（2026-12-12，1.0.0）；各軟體用 `tools/vendor.py` 複製固定版本進來
+   （Magic Tool 整包放 `magic/yeep_core/`，LowTempAnalysis 挑 5 個放 `lta/core/`），不 pip install（離線也能裝、版本固定）。
+2. （不打算做）Magic Tool 的 `from ..yeep_core import X` 改成 `from yeep_core import X`：用複製的方式就不需要。
+3. LowTempAnalysis 等軟體開始用同一份：LowTempAnalysis v2.51.0 起 5 個共用模組也是 vendor 複製的。

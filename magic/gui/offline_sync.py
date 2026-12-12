@@ -52,7 +52,8 @@ class OfflineSync:
         self._flash = None                      # (字, 到什麼時候)：恢復連線、補送成功時狀態列右下角短暫顯示
         self._sq_sig = None                     # 上次寫的待同步摘要（沒變就不寫檔）
         self.stale_note = ""                    # 「有 N 筆排了超過 7 天還沒送出」（給清單、說明顯示）
-        OF.set_forced(self.mode())
+        self._mode_seen = OF.mode(fresh=True)    # v0.64：開關只存在共用的 network.json（OF.mode）
+        OF.set_forced(self._mode_seen)
         self.badge = ttk.Button(app.header, text="", style="Header.TButton", command=self.open_dialog)
         self.badge._tip_label = "☁ 待送"         # 字會變（幾筆）：說明、搜尋照這個名字找
         self._adopt_shared_mode()
@@ -64,15 +65,15 @@ class OfflineSync:
         """離線模式是同一台電腦的 Yeep 軟體共用的開關（yeep_core/netstate.py，%LOCALAPPDATA%\\Yeep\\network.json）：
         在 LowTempAnalysis 打開 / 關掉，這邊也跟著（開軟體時、每次 tick 看一次，只讀一個小檔）。"""
         try:
-            from ..yeep_core import netstate as NS
-            sh = NS.offline_mode()
+            sh = OF.mode(fresh=True)
         except Exception:
             return
-        if sh != self.mode():
+        if sh != self._mode_seen:
             self.set_mode(sh, share=False)
 
     def mode(self):
-        return bool(self.app.state.get("offline_mode"))
+        """v0.64：只看共用的 network.json（OF.mode；1 秒內用上次讀的）。"""
+        return OF.mode()
 
     def samples_page(self):
         try:
@@ -362,17 +363,15 @@ class OfflineSync:
         return True
 
     def set_mode(self, on, share=True):
+        """share=False：共用的開關已經是這個值了（LowTempAnalysis 剛切換），只更新這邊的狀態。"""
         on = bool(on)
-        was = self.mode()
-        self.app.state["offline_mode"] = on
-        OF.set_forced(on)
-        if share:                                        # 同一台電腦的 LowTempAnalysis 也一起切換
-            try:
-                from ..yeep_core import netstate as NS
-                NS.set_offline_mode(on)
-            except Exception:
-                pass
-        self.app.save_state_soon()
+        was = self._mode_seen
+        self._mode_seen = on
+        if share:                                        # 存進共用的 network.json：LowTempAnalysis 也一起切換
+            if not OF.set_mode(on):
+                self.app.status("離線模式的設定存不起來（%LOCALAPPDATA%\\Yeep 寫不進去）", "warn")
+        else:
+            OF.set_forced(on)
         self.refresh()
         if was and not on:
             self.app.status("離線模式關了：待送的東西現在送出", "ok")

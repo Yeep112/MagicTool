@@ -25,6 +25,45 @@ def section_title(parent, text, icon=None, color=None):
     return row, lab
 
 
+ROW_CLICK_CLASSES = ("Frame", "Label", "Canvas", "TFrame", "TLabel")   # 點了不會做別的事的元件（按鈕、輸入框照常）
+
+
+def row_toggle(row, command, cursor="hand2"):
+    """v0.64（使用者 2026-12-11 的規則）：「展開 / 收起」點整列都可以，不只文字（按鈕）能點。
+    row 本身的空白處、裡面的標籤（Label、Frame）點一下 = command()；按鈕、勾選框、輸入框照常做自己的事。
+    之後才加進 row 的標籤不會自動接上（要的話再呼叫一次）。回傳接上的元件數。"""
+    def click(e):
+        try:
+            command()
+        except tk.TclError:
+            pass
+        return "break"
+    n = 0
+    todo = [row]
+    while todo:
+        w = todo.pop()
+        try:
+            cls = w.winfo_class()
+        except tk.TclError:
+            continue
+        if w is not row and cls not in ROW_CLICK_CLASSES:
+            continue
+        if getattr(w, "_row_toggle", None) is None:
+            w.bind("<Button-1>", click, add="+")
+            w._row_toggle = command
+            if cursor:
+                try:
+                    w.configure(cursor=cursor)
+                except tk.TclError:
+                    pass
+            n += 1
+        try:
+            todo.extend(w.winfo_children())
+        except tk.TclError:
+            pass
+    return n
+
+
 def keep_figure_fit(canvas):
     """額外視窗裡的 matplotlib 圖：視窗出現後，把圖的大小對齊畫布的實際大小。
 

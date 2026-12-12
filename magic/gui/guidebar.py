@@ -257,6 +257,9 @@ def go(app, entry):
     if kind == "settings":
         app.open_settings(tab=arg)
         return desc
+    if kind == "status_log":                          # v0.64：狀態列的最近 30 則訊息
+        app.open_status_log()
+        return desc
     if scope in DIALOG_OPEN:
         page_key, opener = DIALOG_OPEN[scope]
         ok = _go_button(app, page_key, opener)

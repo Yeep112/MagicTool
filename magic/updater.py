@@ -189,15 +189,44 @@ def _remove(path):
         os.remove(path)
 
 
+def _is_sha(s):
+    s = str(s or "").strip().lower()
+    return len(s) == 40 and all(c in "0123456789abcdef" for c in s)
+
+
+def pinned_zip(repo, branch="main", info=None, timeout=8):
+    """v0.64：要下載哪一個 zip、它是哪一個 commit。先問 GitHub 這個分支現在最新的 commit，下載「那一個 commit」的 zip
+    （不是分支的 zip）：下載途中又推了一版，也不會「裝的是新的、記的是舊的」或反過來，同事才不會漏收某一版。
+    問不到（API 次數用完、沒網路）→ 用檢查更新時拿到的 commit；也沒有 → 分支的 zip（commit 之後從 zip 本身讀）。
+    回傳 (網址, commit 或 None)。"""
+    sha = remote_commit(repo, branch, timeout)[0]
+    if not _is_sha(sha):
+        sha = (info or {}).get("commit")
+    if _is_sha(sha):
+        return f"https://github.com/{repo}/archive/{sha}.zip", sha
+    return zip_url(repo, branch), None
+
+
+def zip_commit(z):
+    """GitHub 的 zip（git archive）在 zip 的註解裡寫著它是哪一個 commit；讀不到回傳 None。"""
+    try:
+        c = (z.comment or b"").decode("ascii", "ignore").strip()
+    except Exception:
+        return None
+    return c.lower() if _is_sha(c) else None
+
+
 def apply_update(info=None, log=print, zip_source=None, root=TOOL_ROOT):
-    """下載並安裝新版。回傳新版本號。zip_source 可以是網址或本機 zip 路徑（測試用）。"""
+    """下載並安裝新版。回傳新版本號。zip_source 可以是網址或本機 zip 路徑（測試用）。
+    v0.64：記下來的 commit（.installed_commit）一定是「實際裝的那一份」：下載固定 commit 的 zip，再以 zip 本身寫的 commit 為準。"""
     if is_dev_folder(root):
         raise RuntimeError("這是開發用資料夾（有 .git），請用 git pull 更新，不會自動覆蓋")
     local = read_release(os.path.join(root, "release.json"))
+    want_sha = None
     if zip_source is None:
         if not local.get("repo"):
             raise RuntimeError("尚未設定 GitHub 儲存庫")
-        zip_source = zip_url(local["repo"], local.get("branch", "main"))
+        zip_source, want_sha = pinned_zip(local["repo"], local.get("branch", "main"), info)
     tmp = TMP.mkdtemp(prefix="magic_update_")
     try:
         log("下載新版本…")
@@ -210,6 +239,7 @@ def apply_update(info=None, log=print, zip_source=None, root=TOOL_ROOT):
         log("解壓縮…")
         with zipfile.ZipFile(zpath) as z:
             z.extractall(os.path.join(tmp, "x"))
+            got_sha = zip_commit(z)
         new_root = _find_root(os.path.join(tmp, "x"))
         if not new_root:
             raise RuntimeError("下載的檔案裡找不到程式（magic\\__main__.py）")
@@ -244,9 +274,12 @@ def apply_update(info=None, log=print, zip_source=None, root=TOOL_ROOT):
             _copy_item(os.path.join(new_root, e), dst)
         write_release(new_rel, os.path.join(root, "release.json"))
         make_executable(root)
-        sha = (info or {}).get("commit") or remote_commit(local.get("repo", ""), local.get("branch", "main"))[0] \
-            if local.get("repo") else None
-        _write_installed(sha, root)
+        # 記「實際裝的那一份」：zip 自己寫的 commit → 下載前固定的 commit；都沒有就不記（寧可之後多收一次，也不要記錯而漏收）
+        sha = got_sha or want_sha
+        if sha:
+            _write_installed(sha, root)
+        else:
+            log("（讀不到這一份是哪一個 commit：下次檢查更新可能會再收一次同一版）")
         _prune_backups(os.path.join(root, "_backup"))
         log(f"完成：已更新到 v{new_ver}")
         return new_ver

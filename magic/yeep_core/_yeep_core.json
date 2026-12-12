@@ -1,0 +1,28 @@
+{
+  "package": "yeep-core",
+  "version": "1.0.0",
+  "source": "https://github.com/Yeep112/yeep-core",
+  "files": {
+    "README.md": "4641f0f894dd",
+    "__init__.py": "110c11a4dbac",
+    "autosave.py": "f6f177c88a9f",
+    "backup.py": "1e467b494b92",
+    "gsync.py": "854d4104bcc6",
+    "help.py": "38c8185c92e1",
+    "helprefs.py": "f90342463219",
+    "identity.py": "c9d49b5b1d39",
+    "journal.py": "f78c7f980a8b",
+    "layoutcheck.py": "d5f7d79210c8",
+    "netstate.py": "850db0a98372",
+    "numbering.py": "4754d2cde218",
+    "release.py": "1d6c3b74c6a5",
+    "result.py": "30d05ae14229",
+    "settings.py": "60d0e5841115",
+    "sharedqueue.py": "7aa1eca41645",
+    "testtiming.py": "e7e0027b8918",
+    "tmpfiles.py": "9bc65e8fd69c",
+    "updater_base.py": "ae9f90346662",
+    "vendor.py": "b1e5d778e834"
+  },
+  "note": "這個資料夾列在 files 的檔案是從 yeep-core 複製來的固定版本，不要直接改；要改先改 yeep-core、發新版本，再重新複製。"
+}

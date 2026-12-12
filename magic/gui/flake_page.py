@@ -2791,6 +2791,15 @@ class FlakePage:
             else:
                 self.toggle_layer(row)
             return "break"                                 # 點眼睛那一欄不要改到框選的圖層
+        if row and row.startswith("g:") and not (getattr(e, "state", 0) & 0x0005):
+            # v0.64：群組點一下（整列哪裡都可以）= 展開 / 收起（以前要雙擊）；點左邊的小三角形照 Tk 自己的（不要切兩次）
+            try:
+                el = str(t.identify_element(e.x, e.y))
+            except tk.TclError:
+                el = ""
+            if "indicator" not in el:
+                t.item(row, open=not t.item(row, "open"))
+            return None
         if row and not row.startswith("g:") and not (getattr(e, "state", 0) & 0x0005):
             self.app.root.after_idle(lambda r=row: self.layer_click_draw(r))   # v0.53：像 KLayout，點一層 = 之後畫在這一層
         return None
@@ -2820,8 +2829,7 @@ class FlakePage:
         row = t.identify_row(e.y)
         if not row or t.identify_column(e.x) == "#1":
             return "break"
-        if row.startswith("g:"):                           # 群組：雙擊 = 展開 / 收起
-            t.item(row, open=not t.item(row, "open"))
+        if row.startswith("g:"):                           # 群組：v0.64 起點一下就展開 / 收起（雙擊的第一下已經切過了）
             return "break"
         a, b = (int(v) for v in row.split("/"))
         self.set_new_layer([a, b])
