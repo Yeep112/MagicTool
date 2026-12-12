@@ -165,6 +165,8 @@ class SamplePage:
         self.root_lab = fit_label(tk.Label(self.left, text="", bg=T.CHIP, fg=T.MUTED, font=T.font(9), anchor="w",
                                            justify="left", padx=8, pady=4, wraplength=T.px(240)), 18)
         self.root_lab.pack(fill="x", pady=(8, 4))
+        self._root_full = ""
+        self.root_lab.bind("<Configure>", lambda e: self._fit_root(), add="+")   # v0.63：路徑太長只留最後幾層（固定兩行）
         br = WrapRow(self.left, bg=T.CARD)
         br.pack(fill="x")
         br.add(FH.attach(ttk.Button(br, text="選資料夾", style=f"{KEY}.Small.TButton", command=self.pick_root),
@@ -240,7 +242,8 @@ class SamplePage:
         b2.add_head("檢視")
         self.review_btn = b2.add(ttk.Button(b2, text="⚠ 待確認", style=f"{KEY}.Ghost.TButton", command=self.open_reviews),
                                  expand=True)
-        self.kanban_btn = b2.add(ttk.Button(b2, text="☰ 看板", style=f"{KEY}.Small.TButton", command=self.open_kanban))
+        self.kanban_btn = b2.add(ttk.Button(b2, text="☰ 看板", style=f"{KEY}.Small.TButton", command=self.open_kanban),
+                                 compact="☰")             # v0.63：左欄窄時只留圖示（不換到第二行被切掉）
 
         # ---------------- 中：樣品資訊 + 時間軸
         self.mid = tk.Frame(app.mid_host, bg=T.CARD)
@@ -359,6 +362,31 @@ class SamplePage:
         self._show_empty()
         self.set_view(self.view_mode, redraw=False)
 
+    def _fit_root(self):
+        """左欄上面那一格：使用者 ＋ 樣品根目錄。路徑太長就從前面拿掉幾層（「…\\01 Yeep\\00 Samples」），
+        完整路徑在滑鼠提示：固定兩行，視窗矮的時候不會把下面的「⚠ 待確認」「☰ 看板」擠掉。"""
+        import tkinter.font as tkfont
+        from ..core.pathtext import fit_path
+        lab = self.root_lab
+        root = getattr(self, "_root_full", "")
+        user = f"使用者：{(getattr(self, 'cfg', None) or {}).get('user') or '（未設定）'}"
+        if not root:
+            lab.configure(text=user + "\n還沒有選樣品根目錄（例如 …\\00 Users\\01 Yeep\\00 Samples）")
+            lab._tip_text = None
+            return
+        try:
+            f = tkfont.Font(root=lab, font=lab.cget("font"))
+            room = lab.winfo_width() - 2 * int(float(str(lab.cget("padx")))) - 6
+            if room < 40:
+                room = T.px(230)
+            shown = fit_path(root, lambda t: f.measure(t) <= room)
+        except (tk.TclError, ValueError):
+            shown = fit_path(root, lambda t: len(t) <= 32)
+        text = user + "\n" + shown
+        if str(lab.cget("text")) != text:
+            lab.configure(text=text)
+        lab._tip_text = f"樣品根目錄：{root}" if shown != root else None
+
     # ================================================================== 掃描
     def _make_lib(self):
         c = self.cfg
@@ -368,8 +396,8 @@ class SamplePage:
         """在背景找樣品資料夾、讀紀錄檔（雲端硬碟可能要幾秒），完成後更新清單。"""
         self.cfg = sample_settings(self.app.settings)
         root = self.cfg.get("root")
-        self.root_lab.configure(text=(f"使用者：{self.cfg.get('user') or '（未設定）'}\n" +
-                                      (root if root else "還沒有選樣品根目錄（例如 …\\00 Users\\01 Yeep\\00 Samples）")))
+        self._root_full = root or ""
+        self._fit_root()
         lib = self._make_lib()
         self._scan_gen += 1
         gen = self._scan_gen
