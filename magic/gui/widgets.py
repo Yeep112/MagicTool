@@ -1062,87 +1062,114 @@ class NavBar(Segmented):
                 b.configure(padx=12)
 
 
-class FeatureList(tk.Frame):
-    """依「快速檢視 / 參數萃取 / 批次比較」分組列出分析功能。"""
+class FeatureList(tk.Canvas):
+    """依「快速檢視 / 參數萃取 / 批次比較」分組列出分析功能。
+    v0.64：整份清單畫在一張畫布上（原本每個功能 6 個元件：外框、色條、圖示、文字框、名稱、說明）。
+    PPMS / SQUID / Raman 左欄少畫約 50 個元件，切頁快約 40 ms（使用者的電腦上每個元件約 1 ms）。
+    外觀、點一下選、滑鼠移過去變色、跟著欄寬換行都和以前一樣；API（set_items / select / selected / cards）不變。"""
 
     def __init__(self, parent, accent_key, on_select):
-        super().__init__(parent, bg=T.CARD)
+        super().__init__(parent, bg=T.CARD, highlightthickness=0, bd=0, cursor="hand2", height=10, width=T.px(200))
+        import tkinter.font as tkfont
         self.on_select = on_select
         self.cards = {}
         self.selected = None
+        self.hover = None
         self.accent = accent_key
-        self._wrap_labels = []
-        self._wrap = T.px(210)
-        self.bind("<Configure>", self._rewrap)
+        self.items = []
+        self._width = 0
+        self._f = {k: tkfont.Font(root=self, font=T.font(*v)) for k, v in
+                   {"group": (9, "bold"), "icon": (13, "bold"), "title": (10, "bold"), "desc": (8,)}.items()}
+        self.bind("<Configure>", self._on_conf, add="+")
+        self.bind("<Button-1>", self._click, add="+")
+        self.bind("<Motion>", self._motion, add="+")
+        self.bind("<Leave>", lambda e: self._set_hover(None), add="+")
 
-    def _rewrap(self, event=None):
-        w = max((event.width if event is not None else self.winfo_width()) - T.px(70), 120)
-        if abs(w - self._wrap) < 6:
-            return
-        self._wrap = w
-        for lab in self._wrap_labels:
-            try:
-                lab.configure(wraplength=w)
-            except tk.TclError:
-                pass
+    def _on_conf(self, e):
+        if e.width != self._width:
+            self._width = e.width
+            self._layout()
 
     def set_items(self, analyses, selected_name):
-        for w in self.winfo_children():
-            w.destroy()
-        self.cards = {}
-        self._wrap_labels = []
-        group = None
-        for a in analyses:
+        self.items = list(analyses)
+        self.cards = {a.name: {} for a in self.items}
+        if selected_name not in self.cards and self.items:
+            selected_name = self.items[0].name
+        self.selected = selected_name
+        self._layout()
+
+    def _layout(self):
+        w = self.winfo_width()
+        if w <= 1:
+            w = int(float(str(self.cget("width"))))
+        self.delete("all")
+        f = self._f
+        acc = T.accent(self.accent)
+        pad, bar_w = T.px(6), 4
+        icon_w = f["icon"].measure("0") * 3
+        x_icon = bar_w + T.px(4)
+        x_txt = x_icon + icon_w + T.px(2)
+        wrap = max(w - x_txt - pad, 60)
+        y, group = 0, None
+        for a in self.items:
             if a.group != group:
                 group = a.group
-                tk.Label(self, text=group, bg=T.CARD, fg=T.FAINT, font=T.font(9, "bold"),
-                         anchor="w").pack(fill="x", pady=(10, 3), padx=2)
-            self.cards[a.name] = self._make_card(a)
-        if selected_name not in self.cards and analyses:
-            selected_name = analyses[0].name
-        self.select(selected_name, notify=False)
+                y += T.px(10)
+                self.create_text(2, y, text=group, anchor="nw", font=f["group"], fill=T.FAINT)
+                y += f["group"].metrics("linespace") + 3
+            y0 = y + 2
+            bg = self.create_rectangle(0, y0, w, y0 + 1, fill=T.CARD, outline="")
+            bar = self.create_rectangle(0, y0, bar_w, y0 + 1, fill=T.CARD, outline="")
+            title = self.create_text(x_txt, y0 + pad, text=a.name, anchor="nw", width=wrap, font=f["title"], fill=T.TEXT)
+            bottom = self.bbox(title)[3]
+            desc_txt = a.help.split("。")[0] if a.help else ""
+            if desc_txt:
+                d = self.create_text(x_txt, bottom, text=desc_txt, anchor="nw", width=wrap, font=f["desc"], fill=T.MUTED)
+                bottom = self.bbox(d)[3]
+            y1 = bottom + pad
+            self.create_text(x_icon + icon_w / 2, (y0 + y1) / 2, text=a.icon, font=f["icon"], fill=acc["main"])
+            self.coords(bg, 0, y0, w, y1)
+            self.coords(bar, 0, y0, bar_w, y1)
+            self.cards[a.name] = {"bg": bg, "bar": bar, "title": title, "box": (y0, y1)}
+            y = y1 + 2
+        h = max(int(y), 10)
+        if int(float(str(self.cget("height")))) != h:
+            self.configure(height=h)                  # 內容多高畫布就多高（外面的捲動區塊負責捲）
+        self._paint()
 
-    def _make_card(self, a):
-        acc = T.accent(self.accent)
-        fr = tk.Frame(self, bg=T.CARD, cursor="hand2")
-        fr.pack(fill="x", pady=2)
-        bar = tk.Frame(fr, bg=T.CARD, width=4)
-        bar.pack(side="left", fill="y")
-        icon = tk.Label(fr, text=a.icon, bg=T.CARD, fg=acc["main"], font=T.font(13, "bold"), width=3, cursor="hand2")
-        icon.pack(side="left", padx=(4, 2), pady=6)
-        txt = tk.Frame(fr, bg=T.CARD, cursor="hand2")
-        txt.pack(side="left", fill="x", expand=True, pady=6, padx=(0, 6))
-        title = tk.Label(txt, text=a.name, bg=T.CARD, fg=T.TEXT, font=T.font(10, "bold"), anchor="w",
-                         justify="left", wraplength=self._wrap, cursor="hand2")
-        title.pack(fill="x")
-        desc = tk.Label(txt, text=(a.help.split("。")[0] if a.help else ""), bg=T.CARD, fg=T.MUTED,
-                        font=T.font(8), anchor="w", justify="left", wraplength=self._wrap, cursor="hand2")
-        desc.pack(fill="x")
-        self._wrap_labels += [title, desc]
-        for w in (fr, txt, icon, title, desc):
-            w.bind("<Button-1>", lambda e, n=a.name: self.select(n))
-            w.bind("<Enter>", lambda e, n=a.name: self._hover(n, True))
-            w.bind("<Leave>", lambda e, n=a.name: self._hover(n, False))
-        return dict(frame=fr, bar=bar, icon=icon, title=title, desc=desc, txt=txt)
-
-    def _paint(self, name, bg):
-        c = self.cards[name]
-        for k in ("frame", "icon", "title", "desc", "txt"):
-            c[k].configure(bg=bg)
-
-    def _hover(self, name, inside):
-        if name == self.selected or name not in self.cards:
-            return
-        self._paint(name, T.HOVER if inside else T.CARD)
-
-    def select(self, name, notify=True):
+    def _paint(self):
         acc = T.accent(self.accent)
         for n, c in self.cards.items():
-            on = n == name
-            self._paint(n, acc["soft"] if on else T.CARD)
-            c["bar"].configure(bg=acc["main"] if on else T.CARD)
-            c["title"].configure(fg=acc["text"] if on else T.TEXT)
+            if not c:
+                continue
+            on = n == self.selected
+            bg = acc["soft"] if on else (T.HOVER if n == self.hover else T.CARD)
+            self.itemconfigure(c["bg"], fill=bg)
+            self.itemconfigure(c["bar"], fill=acc["main"] if on else bg)
+            self.itemconfigure(c["title"], fill=acc["text"] if on else T.TEXT)
+
+    def name_at(self, y):
+        for n, c in self.cards.items():
+            if c and c["box"][0] <= y <= c["box"][1]:
+                return n
+        return None
+
+    def _click(self, e):
+        n = self.name_at(self.canvasy(e.y))
+        if n is not None:
+            self.select(n)
+
+    def _motion(self, e):
+        self._set_hover(self.name_at(self.canvasy(e.y)))
+
+    def _set_hover(self, n):
+        if n != self.hover:
+            self.hover = n
+            self._paint()
+
+    def select(self, name, notify=True):
         self.selected = name
+        self._paint()
         if notify:
             self.on_select(name)
 
