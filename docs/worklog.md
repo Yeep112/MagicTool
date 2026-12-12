@@ -442,4 +442,21 @@
     `cell_text`「≥ 1.33（3，只有下限，估約 …）」、`cell_detail` 建議縮短時間補量；`to_frame` 多「估計」欄；`gui/etch_rates` 說明和計數。
   - `model.result_text` ＋ 精靈「⧉ 複製結果」（TIPS / NEW）；∑ 計算過程的「複製全部」本來就會帶過程。
   - pytest `tests/test_etch_through.py`；GUI 自我測試：精靈複製（剪貼簿）、紀錄表 ✓。
-
+- **離線的後續 6 + 4 項**（另一個對話，使用者 12-12 13:11「可以更新了」；接在 8aa4954 後面，沒動別的功能）：
+  - 手動送出規則和 LowTempAnalysis 一樣：離線模式開著按「⇪ 現在送出」也送一次（`core/offline.allow_for(秒)`：這段時間 `forced()` 是 False，
+    `online()` 也看 `forced()`；`OfflineSync.send_now` → `allow_for(120)` → `tick(manual=True)`，送完還是離線模式）。以前是「先關掉離線模式才會送出」。
+  - ⚙ 設定 → 外觀的「離線模式」：其實 v0.63 一開始就有（上一輪回覆說沒有是看錯了）；這次只把說明改成新的規則、打開時先讀共用開關
+    （LowTempAnalysis 剛切換也對得上）。README、help_cards、card_tours、guide 的說法一起改。
+  - 共用的待同步摘要 `yeep_core/sharedqueue.py`（新，正本；LowTempAnalysis 一模一樣的 `lta/core/sharedqueue.py`）：每個軟體把還沒送出的寫成
+    `%LOCALAPPDATA%\Yeep\queues\<magic|lta>.json`（種類、時間、一句說明，不放內容），另一個軟體讀得到。
+    `OfflineSync.summary_items` / `_share`（refresh 時，內容變了才寫）；OutboxDialog 下面列出 LowTempAnalysis 排隊的（只能看）。
+  - 恢復連線提示：`_done` 發現上次是離線（或你按的）而且有送出 → `flash("已連線，補送 N 筆")`，狀態列右下角約 8 秒後回到常駐的字。
+  - 排太久提醒：蝕刻紀錄排超過 7 天 → 狀態列提醒一次（`sharedqueue.remind_due`，同一批只提醒一次，記在 `queues/magic.remind.json`）、
+    清單上面寫「⏰ 有 N 筆排了超過 7 天還沒送出」、右下角 ☁ 變黃。
+  - 說明對照介面 `yeep_core/helprefs.py`（新，共用）＋ GUI 自我測試 `_gui_help_refs`：掃 `magic/` 原始碼裡「⚙ 設定 → 分頁 →「選項」」，
+    打開設定視窗收集每個分頁的字，分頁不存在或選項找不到就失敗（`selftest.widget_texts`）。
+  - CI 互相比對共用指紋：`tools/check_shared_remote.py`（兩個 repo 一模一樣）讀對方 repo main / pending 的 `docs/shared-code.md`，
+    自己這份的指紋要和其中一個一樣；對方還沒有這個模組就略過；讀不到只提醒。`test.yml` Linux 那一台跑。
+  - 測試：pytest `tests/test_sharedqueue.py`、`test_shared_code.py`（加 sharedqueue、helprefs）；`_gui_v0630` 加：摘要、7 天提醒只一次、
+    清單看得到 LowTempAnalysis、離線模式下按現在送出會送且還是離線模式、恢復提示。
+  - LowTempAnalysis 同時做了（v2.50.0）：📋 待同步清單、Telegram 最多 200 則（多的合併）、恢復提示、7 天提醒、說明對照介面。

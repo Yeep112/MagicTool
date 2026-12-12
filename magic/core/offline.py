@@ -4,6 +4,7 @@
   online(timeout)              連得上網路嗎（試著連 Google 的 443 埠，最多等 timeout 秒；不送任何資料）
   is_network_error(e)          這個錯誤是不是網路造成的（沒網路、逾時、找不到主機、連線被切斷）
   set_forced(開/關) / forced()  離線模式（⚙ 設定 → 外觀）：開著時什麼都不連網，要上傳的先排進待送清單
+  allow_for(秒)                離線模式開著、你自己按「⇪ 現在送出」：接下來這幾秒照常連網送出（離線模式還是開著）
   Outbox(路徑)                 待送清單（JSON 檔，存在設定資料夾）：add / pending / failed / remove / mark_error / retry_failed
   flush(outbox, handlers)      依序送出：網路的錯 → 停下來、留著下次送；其他錯（例如找不到那一列）→ 標成「送不出去」，繼續送下一筆
   Backoff                      沒送成功時多久後再試（1 → 2 → 5 → 10 分鐘），送成功就回到 1 分鐘
@@ -25,21 +26,30 @@ import uuid
 
 PROBE_HOSTS = ("www.google.com", "script.google.com")
 _forced = False
+_allow_until = 0.0              # 離線模式開著、你按了「現在送出」：到這個時間以前照常連網
 
 
 def set_forced(on):
     """離線模式開 / 關（整個軟體共用；Google Sheet 讀寫、檢查更新都會看這個）。"""
-    global _forced
+    global _forced, _allow_until
     _forced = bool(on)
+    _allow_until = 0.0
+
+
+def allow_for(seconds):
+    """你自己按的送出（和 LowTempAnalysis 的「立刻同步」一樣）：離線模式開著也照常連網 seconds 秒，送完自動回到不連網。
+    0 = 馬上結束。"""
+    global _allow_until
+    _allow_until = time.time() + float(seconds) if seconds and seconds > 0 else 0.0
 
 
 def forced():
-    return _forced
+    return _forced and time.time() >= _allow_until
 
 
 def online(timeout=3.0, hosts=PROBE_HOSTS):
     """連得上網路嗎：能連上其中一台的 443 埠就算（只開連線、馬上關掉）。離線模式開著 → False（不連）。"""
-    if _forced:
+    if forced():
         return False
     for h in hosts:
         try:

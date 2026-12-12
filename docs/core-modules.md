@@ -23,6 +23,8 @@
 | `tmpfiles.py` | v0.60 暫存資料用完就刪：`mkdtemp(prefix)` 記下來、`remove`、結束時 `cleanup`（atexit）、`sweep_old("magic_")` 清掉超過兩天的殘留 | 新的 | 自我測試、匯出 PPT、更新；LowTempAnalysis 有一模一樣的 `lta/core/tmpfiles.py`（見 `docs/shared-code.md`） |
 | `testtiming.py` | v0.62 自我測試計時：每一段花多久（巢狀扣掉裡面的）、最花時間的 5 項、預計還要幾分鐘、`lap` 不用重新縮排就能分段 | 新的 | `magic/selftest.py`；LowTempAnalysis 有一模一樣的 `lta/core/testtiming.py`（見 `docs/shared-code.md`） |
 | `netstate.py` | v0.63 網路狀態（`is_offline_error` 分辨沒網路和真的壞了、`probe`）、和 LowTempAnalysis 共用的離線模式開關（`Yeep\network.json`）、`state_text` | 新的 | `gui/offline_sync.py`（離線模式跟著共用開關）、`updater.net_ok`（收更新先看網路）、檢查更新的離線說明；LowTempAnalysis 有一模一樣的 `lta/core/netstate.py`（見 `docs/shared-code.md`） |
+| `sharedqueue.py` | v0.63 待同步摘要（和 LowTempAnalysis 共用）：`write` / `read_all`、`stale` / `remind_due`（排超過 7 天提醒一次）、`recovered_text` | 新的 | `gui/offline_sync.py`（寫自己的摘要、清單裡列出 LowTempAnalysis 排隊的、恢復提示、7 天提醒）；LowTempAnalysis 有一模一樣的 `lta/core/sharedqueue.py` |
+| `helprefs.py` | v0.63 說明對照介面：找出「⚙ 設定 → 分頁 →「選項」」、比對設定視窗真的有 | 新的 | `selftest._gui_help_refs`；LowTempAnalysis 的自我測試也用一模一樣的 `lta/core/helprefs.py` |
 | `updater_base.py` | 版本號比較、release.json、更新說明、GitHub 網址、下載 | `magic/updater.py` | 收更新 / 發佈的流程、「沒通過雲端測試不能發佈」那道關卡（`magic/updater.py`；這是發佈的安全關卡，要搬要另外確認） |
 
 ## 之後抽出去的步驟

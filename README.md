@@ -33,7 +33,7 @@ MagicTool\
 
 需要：Anaconda（numpy、scipy、pandas、matplotlib、tkinter 都內建）。Google Sheet 團隊紀錄用 Apps Script（貼「團隊設定碼」）不需要另外裝套件；用服務帳號金鑰才需要 `pip install gspread google-auth`。
 
-沒網路也能用：分析、設計、紀錄都存在本機；要上傳到 Google Sheet / 試算表的沒送出去會排進待送清單（右上角「☁ N 筆待送」），連上網路自動補送。網路不穩時可以開「離線模式」（⚙ 設定 → 外觀）：什麼都不連網，關掉時一次送。
+沒網路也能用：分析、設計、紀錄都存在本機；要上傳到 Google Sheet / 試算表的沒送出去會排進待送清單（右上角「☁ N 筆待送」），連上網路自動補送。網路不穩時可以開「離線模式」（⚙ 設定 → 外觀）：不自動連網，要上傳的先排隊，按 ☁「現在送出」或關掉時才送（和 LowTempAnalysis 共用同一個開關；清單裡也看得到 LowTempAnalysis 排隊的通知）。
 Windows 和 macOS 都可以用（同一個資料夾、同一份程式）。
 
 ## 第一次使用（Windows）

@@ -29,6 +29,7 @@
   說明在 `docs/core-modules.md`。
 - **和 LowTempAnalysis 共用的程式碼 / 檔案格式**（例如 `magic/yeep_core/numbering.py`）記在 `docs/shared-code.md`：
   改了要更新那份表格，並在**兩個 repo** 的 `docs/worklog.md` 都記一筆，才不會兩邊各改各的（pytest 會比對指紋）。
+  雲端測試會跑 `tools/check_shared_remote.py`：讀另一個 repo main / pending 的 shared-code.md 比對指紋（2026-12-12）。
 - **暫存資料用完就刪**（使用者要求）：程式和測試要用暫存資料夾一律用 `magic/yeep_core/tmpfiles.py` 的 `mkdtemp("magic_xxx_")`
   （和 LowTempAnalysis 共用的同一份），用完 `remove()`；程式結束時會刪掉沒刪的，軟體開啟、自我測試結束時會清掉以前留下超過兩天的 `magic_*`。
   pytest 會檢查程式裡沒有自己 `tempfile.mkdtemp`；自我測試最後檢查暫存都刪掉了；pytest 的暫存放在 `magic_pytest_`（`tests/conftest.py`，跑完就刪）。

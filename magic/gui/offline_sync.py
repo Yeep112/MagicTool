@@ -4,6 +4,9 @@
 - 每隔一陣子（有待送的才做）在背景檢查連不連得上網路 → 依序送出蝕刻紀錄的待送清單 → 樣品頁補寫試算表、送日誌。
   沒送成功就照 core.offline.Backoff 慢慢拉長間隔（1 → 10 分鐘），不會一直連。
 - 離線模式（⚙ 設定 → 外觀，或在 OutboxDialog 勾）：什麼都不連網（也不自動檢查更新），要上傳的都先排隊；關掉時馬上送一次。
+  開著時按「⇪ 現在送出」：這次是你按的，照常連網送一次（offline.allow_for），送完還是離線模式（和 LowTempAnalysis 的「立刻同步」一樣）。
+- 待同步摘要（yeep_core/sharedqueue.py，和 LowTempAnalysis 共用）：自己的待送寫一份小摘要，清單裡也看得到 LowTempAnalysis 排隊的；
+  從離線恢復、補送成功時狀態列提示「已連線，補送 N 筆」（約 8 秒）；排超過 7 天還沒送出提醒一次。
 
 網路的事都在背景執行緒做，結果用 app.post(("call", …)) 回主執行緒才碰畫面。
 """
@@ -12,9 +15,12 @@ from __future__ import annotations
 import tkinter as tk
 from tkinter import ttk
 
+import time
+
 from . import theme as T
 from ..core import offline as OF
 from ..core import settings as S
+from ..yeep_core import sharedqueue as SQ
 
 KIND_TEXT = {"etch_append": "新增", "etch_update": "修改", "etch_delete": "刪除"}
 
@@ -28,6 +34,8 @@ def etch_label(rec):
 class OfflineSync:
     FIRST_MS = 8000                      # 開軟體 8 秒後第一次看有沒有待送的（不擋開啟）
     IDLE_MS = 60000                      # 沒有待送的：每分鐘看一次就好（不連網，只數數）
+    MANUAL_S = 120                       # 離線模式開著、你按「現在送出」：這幾秒照常連網
+    FLASH_MS = 8000                      # 「已連線，補送 N 筆」在狀態列右下角顯示多久
 
     def __init__(self, app):
         self.app = app
@@ -41,6 +49,9 @@ class OfflineSync:
         self._timer = None
         self.dialog = None
         self._want = False                      # 右上角「應該要有」☁（縮起來時不顯示，但寬度要算）
+        self._flash = None                      # (字, 到什麼時候)：恢復連線、補送成功時狀態列右下角短暫顯示
+        self._sq_sig = None                     # 上次寫的待同步摘要（沒變就不寫檔）
+        self.stale_note = ""                    # 「有 N 筆排了超過 7 天還沒送出」（給清單、說明顯示）
         OF.set_forced(self.mode())
         self.badge = ttk.Button(app.header, text="", style="Header.TButton", command=self.open_dialog)
         self.badge._tip_label = "☁ 待送"         # 字會變（幾筆）：說明、搜尋照這個名字找
@@ -110,12 +121,18 @@ class OfflineSync:
         return ("☁ 離線：" if self.net is False and n else "☁ ") + "、".join(parts)
 
     def refresh(self):
+        c = self.counts()
+        self._share(c)
         lab = getattr(self.app, "net_lab", None)          # 狀態列右下角（常駐）
         if lab is not None:
             try:
-                c = self.counts()
-                lab.configure(text=self.status_text(c), fg=T.WARNING if (self.mode() or self.net is False or
-                                                                         self.waiting(c)) else T.MUTED)
+                fl = self._flash
+                if fl is not None and time.time() < fl[1]:
+                    lab.configure(text="☁ " + fl[0], fg=T.SUCCESS)
+                else:
+                    self._flash = None
+                    lab.configure(text=self.status_text(c), fg=T.WARNING if (self.mode() or self.net is False or
+                                                                             self.waiting(c) or self.stale_note) else T.MUTED)
             except tk.TclError:
                 pass
         try:
@@ -141,6 +158,48 @@ class OfflineSync:
                     self.dialog.fill()
             except tk.TclError:
                 pass
+
+    # ------------------------------------------------------------------ 待同步摘要（和 LowTempAnalysis 共用）
+    def summary_items(self, c=None):
+        """自己還沒送出去的（給共用摘要、排太久提醒用）：蝕刻紀錄有時間；樣品紀錄、日誌只算筆數。"""
+        c = c or self.counts()
+        items = [{"kind": "蝕刻紀錄", "t": SQ.parse_time(j.get("time", "")) or 0,
+                  "label": f"{KIND_TEXT.get(j['kind'], j['kind'])}　{j.get('note', '')}"
+                  + ("（送不出去）" if j.get("error") else "")} for j in self.outbox.all()]
+        items += [{"kind": "樣品紀錄", "t": 0, "label": "待寫入試算表"}] * c["samples"]
+        items += [{"kind": "研究日誌", "t": 0, "label": "待送"}] * c["journal"]
+        return items
+
+    def _share(self, c=None):
+        """寫共用的待同步摘要（內容變了才寫）；排超過 7 天的提醒一次。"""
+        try:
+            items = self.summary_items(c)
+        except Exception:                                # noqa: BLE001
+            return
+        sig = tuple((x["kind"], x["t"], x["label"]) for x in items)
+        if sig != self._sq_sig:
+            self._sq_sig = sig
+            try:
+                SQ.write("magic", items)
+            except Exception:                            # noqa: BLE001
+                pass
+        n = SQ.stale(items)
+        self.stale_note = SQ.stale_text(n) if n else ""
+        if n:
+            try:
+                due = SQ.remind_due("magic", items)
+            except Exception:                            # noqa: BLE001
+                due = False
+            if due:
+                self.app.status(f"☁ {self.stale_note}：點狀態列右下角 ☁ 看清單、現在送出", "warn")
+
+    def flash(self, text):
+        """狀態列右下角短暫顯示（約 8 秒），之後回到常駐的「已連線 / 離線 / N 筆待同步」。"""
+        self._flash = (text, time.time() + self.FLASH_MS / 1000.0)
+        try:
+            self.app.root.after(self.FLASH_MS + 50, self.refresh)
+        except tk.TclError:
+            pass
 
     def _relayout(self, delta):
         """☁ 出現 / 消失 / 字變長：上方工具列重新看一次放不放得下（窄視窗時切換列只留標題、按鈕只留圖示）。"""
@@ -204,7 +263,7 @@ class OfflineSync:
         todo = self.waiting(c) + (c["etch_failed"] if manual else 0)
         if self._busy:
             return
-        if self.mode() or not todo:
+        if (self.mode() and not manual) or not todo:
             if self.net is None and not self.mode() and not getattr(self, "_probed_once", False):
                 self._probe_once()                        # 狀態列常駐的「已連線 / 離線」：開軟體後看一次就好
             self.schedule(self.IDLE_MS)
@@ -250,8 +309,11 @@ class OfflineSync:
         self._busy = False
         if getattr(self.app, "dead", False):
             return
+        was = self.net
         self.net = bool(ok) and not res.get("offline")
         others = self._send_others() if ok else 0
+        if self.net and (res.get("sent") or others) and (was is False or manual):
+            self.flash(SQ.recovered_text(res.get("sent", 0) + others, res.get("failed", 0)))   # 恢復連線：補送了幾筆
         sent = res.get("sent", 0)
         if not ok:
             self.last = "連不上網路，等一下會再試"
@@ -290,11 +352,12 @@ class OfflineSync:
         return n
 
     def send_now(self):
-        """⇪ 現在送出：不等計時器（「送不出去」的也再試一次）。"""
+        """⇪ 現在送出：不等計時器（「送不出去」的也再試一次）。
+        離線模式開著也送：這次是你按的，照常連網送一次（OF.allow_for），送完還是離線模式（和 LowTempAnalysis 的「立刻同步」一樣）。"""
         self.backoff.reset()
         if self.mode():
-            self.app.status("離線模式開著：先關掉離線模式才會送出", "warn")
-            return False
+            OF.allow_for(self.MANUAL_S)
+            self.app.status("離線模式開著：這次是你按的，照常連網送一次（送完還是離線模式）", "ok")
         self.tick(manual=True)
         return True
 
@@ -316,7 +379,7 @@ class OfflineSync:
             self.backoff.reset()
             self.schedule(300)
         elif on and not was:
-            self.app.status("離線模式：不連網，要上傳的先排隊（關掉時一次送）", "ok")
+            self.app.status("離線模式：不自動連網，要上傳的先排隊（按 ☁ 現在送出或關掉時才送）", "ok")
 
     def remove_failed(self):
         return self.outbox.remove([j["id"] for j in self.outbox.failed()])
@@ -355,7 +418,8 @@ class OutboxDialog(tk.Toplevel):
         mf.pack(side="top", fill="x", pady=(0, 6))
         ttk.Checkbutton(mf, text="離線模式", variable=self.mode_var, style="Neutral.TCheckbutton",
                         command=lambda: self.sync.set_mode(self.mode_var.get())).pack(anchor="w")
-        fit_label(tk.Label(mf, text="開著時不連網（也不自動檢查更新），要上傳的都先排隊；關掉時一次送出。網路不穩時用。",
+        fit_label(tk.Label(mf, text="開著時不自動連網（也不自動檢查更新），要上傳的都先排隊；按「⇪ 現在送出」或關掉時才送。"
+                                    "和 LowTempAnalysis 共用同一個開關。",
                            bg=T.CARD, fg=T.MUTED, font=T.font(8), justify="left", anchor="w"), 4).pack(
             fill="x", padx=(T.px(22), 0))
         br = WrapRow(bot, bg=T.CARD, padx=4)
@@ -386,6 +450,8 @@ class OutboxDialog(tk.Toplevel):
                  + (f"、送不出去 {c['etch_failed']} 筆" if c["etch_failed"] else "")]
         if s.last:
             lines.append(f"上一次：{s.last}")
+        if s.stale_note:
+            lines.append(f"⏰ {s.stale_note}")
         self.head.configure(text="\n".join(lines))
         self.mode_var.set(s.mode())
         body = []
@@ -402,6 +468,14 @@ class OutboxDialog(tk.Toplevel):
         else:
             body.append(f"\n樣品紀錄 → 試算表：{c['samples']} 筆待寫入（樣品頁的 ☁ 試算表 可以看細節）")
             body.append(f"研究日誌：{c['journal']} 筆待送")
+        others = SQ.read_all(exclude="magic")              # 同一台電腦別的軟體排隊的（只能看；要在那個軟體送）
+        for d in others.values():
+            body.append(f"\n{d['name']}：{d['count']} 筆待同步（要在 {d['name']} 送：點它狀態列右下角）")
+            for x in d["items"][:20]:
+                when = time.strftime("%m/%d %H:%M", time.localtime(x["t"])) if x.get("t") else ""
+                body.append(f"　{when}　{x['kind']}　{x['label']}")
+            if d["count"] > 20:
+                body.append(f"　…還有 {d['count'] - 20} 筆")
         body.append("\n所有東西都先存在這台電腦（本機 CSV、樣品紀錄檔、日誌），沒送出去也不會不見。")
         self.text.configure(state="normal")
         self.text.delete("1.0", "end")

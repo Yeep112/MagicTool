@@ -287,9 +287,14 @@ class SettingsDialog(tk.Toplevel):
         uf.grid(row=4, column=1, sticky="ew", pady=(12, 0))
         ttk.Checkbutton(uf, text="開啟時與每 30 分鐘自動檢查更新", variable=av, style="Neutral.TCheckbutton").pack(anchor="w")
         self.vars["_auto_update"] = av
-        ov = tk.BooleanVar(value=bool(self.app.state.get("offline_mode")))     # v0.63
+        try:                                                 # 和 LowTempAnalysis 共用的開關（那邊剛切換也看得到）
+            from ..yeep_core import netstate as _NS
+            off_now = _NS.offline_mode() or bool(self.app.state.get("offline_mode"))
+        except Exception:                                    # noqa: BLE001
+            off_now = bool(self.app.state.get("offline_mode"))
+        ov = tk.BooleanVar(value=off_now)     # v0.63
         ttk.Checkbutton(uf, text="離線模式", variable=ov, style="Neutral.TCheckbutton").pack(anchor="w", pady=(6, 0))
-        tk.Label(uf, text="不連網（也不檢查更新）；要上傳到 Google Sheet / 試算表的先排隊，關掉時一次送", bg=T.CARD,
+        tk.Label(uf, text="不自動連網（也不檢查更新）；要上傳的先排隊，按 ☁ 現在送出或關掉時才送", bg=T.CARD,
                  fg=T.MUTED, font=T.font(8), justify="left", anchor="w").pack(anchor="w", fill="x", padx=(T.px(22), 0))
         self.vars["_offline"] = ov
         gv = tk.BooleanVar(value=self.app.state.get("guide_bar", True))

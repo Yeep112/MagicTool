@@ -1545,6 +1545,7 @@ def run_gui(rep, timeout=90):
         _gui_stuck_diag(app, root, pump)
         _gui_v0540(app, root, pump)
         _gui_v0630(app, root, pump)
+        _gui_help_refs(app, root, pump)
         _gui_fail_shot(app, root, pump)
         stats.update(results=results, switch_ms=switch_ms, switch_total=switch_total, bg_gaps=bg_gaps,
                      timings=list(app.timings), fixed_ok=fixed_ok)
@@ -13030,7 +13031,8 @@ def _gui_v0630(app, root, pump):
                 return False
             if app._head_compact:
                 lab = getattr(app, "net_lab", None)
-                return not off.badge.winfo_ismapped() and (lab is None or lab.cget("text") == off.status_text())
+                return not off.badge.winfo_ismapped() and (lab is None or lab.cget("text") == off.status_text()
+                                                           or off._flash is not None)
             return off.badge.winfo_ismapped() and off.badge.cget("text") == full
         assert shows("待送"), (off.badge.cget("text"), off.badge_text(compact=False))
         # 沒網路：留著，標「離線」
@@ -13051,10 +13053,39 @@ def _gui_v0630(app, root, pump):
         from .yeep_core import netstate as _NS                 # 同一台電腦共用的開關（LowTempAnalysis 也一起），狀態列右下角常駐
         assert _NS.offline_mode() and "離線模式" in app.net_lab.cget("text") and "1 筆待同步" in app.net_lab.cget("text"), \
             app.net_lab.cget("text")
+        # 待同步摘要（和 LowTempAnalysis 共用）：自己的寫進 queues/magic.json；排超過 7 天的提醒一次；看得到 LowTempAnalysis 排隊的
+        import time as _time
+        from .yeep_core import sharedqueue as _SQ
+        _mine = _SQ.read("magic") or {"items": []}
+        assert any("SynthB2" in x["label"] for x in _mine["items"]), _mine
+        with off.outbox._lock:
+            off.outbox.jobs[0]["time"] = _time.strftime("%Y-%m-%d %H:%M", _time.localtime(_time.time() - 10 * 86400))
+        off._sq_sig = None
+        off.refresh()
+        assert "超過 7 天" in off.stale_note and "超過 7 天" in app.status_var.get(), (off.stale_note, app.status_var.get())
+        app.status("")
+        off.refresh()
+        assert app.status_var.get() == "", "同一批只提醒一次：" + app.status_var.get()
+        _SQ.write("lta", [{"kind": "Telegram 通知", "t": _time.time(), "label": "SynthRun 7 量完了"}])
+        dlg.fill()
+        body = dlg.text.get("1.0", "end")
+        assert "LowTempAnalysis" in body and "SynthRun 7" in body and "超過 7 天" in dlg.head.cget("text"), body
+        _audit_window(dlg, "待送清單（有 LowTempAnalysis 的）", root)
+        _SQ.write("lta", [])
+        # 離線模式開著、你按「⇪ 現在送出」：這次照常連網送出（和 LowTempAnalysis 的「立刻同步」一樣），送完還是離線模式
+        assert off.send_now()
+        assert pump(lambda: len(off.outbox) == 0 and not off._busy, 8), off.outbox.all()
+        assert sent == ["syn2"] and off.mode() and _NS.offline_mode(), sent
+        assert "已連線，補送" in app.net_lab.cget("text"), app.net_lab.cget("text")    # 從離線恢復：短暫提示
+        OF.allow_for(0)
+        assert OF.forced(), "按的那次送完要回到不連網"
+        off._flash = None
+        off.refresh()
+        assert not any("蝕刻" in x["kind"] for x in (_SQ.read("magic") or {"items": []})["items"]), "送完了：摘要裡不能還有"
         # 關掉離線模式 → 馬上送
         off.set_mode(False)
         assert pump(lambda: len(off.outbox) == 0 and not off._busy, 8), off.outbox.all()
-        assert sent == ["syn2"] and off.net is True, sent
+        assert sent == ["syn2"] and off.net is True, sent        # 剛剛按的那次已經送了：不會重送
         _upd(root)
         assert bool(off.badge.winfo_manager()) == bool(off.badge_text()), off.badge_text(compact=False)
         # 不是網路的錯：標成送不出去（不自動再送），可以從清單移除
@@ -13093,6 +13124,42 @@ def _gui_v0630(app, root, pump):
         off.probe, off.handlers, off.outbox = old[:3]
         off.set_mode(old[3])
         off.refresh()
+
+
+def widget_texts(w):
+    """這個元件和它裡面所有元件上的字（Label、按鈕、勾選框…）。"""
+    out = []
+    try:
+        t = w.cget("text")
+        if t:
+            out.append(str(t))
+    except Exception:
+        pass
+    try:
+        kids = w.winfo_children()
+    except Exception:
+        kids = []
+    for k in kids:
+        out += widget_texts(k)
+    return out
+
+
+def _gui_help_refs(app, root, pump):
+    """說明對照實際介面（v0.63，使用者要求）：說明卡片、導覽、搜尋、訊息裡寫的「⚙ 設定 →「分頁」勾「選項」」
+    要真的有那個分頁、那個選項。避免介面改了說明沒跟著改（yeep_core/helprefs.py，和 LowTempAnalysis 共用）。"""
+    from .gui.settings_dialog import SettingsDialog
+    from .yeep_core import helprefs as H
+    sd = SettingsDialog(app)
+    try:
+        _upd(root)
+        texts = {name: widget_texts(fr) for name, fr in sd._tabs.items()}
+    finally:
+        sd.destroy()
+    src = H.scan_sources(os.path.dirname(os.path.abspath(__file__)))
+    refs = sum(len(H.find_refs(t, list(texts))) for _, t in src)
+    bad = H.check(src, texts)
+    assert not bad, "說明和介面對不上（改介面時說明也要改）：\n" + "\n".join(f"{w}：{m}" for w, m in bad[:20])
+    assert refs >= 10, f"只找到 {refs} 個「⚙ 設定 →」：掃描的範圍不對？"
 
 
 def _gui_v0540(app, root, pump):
