@@ -1441,6 +1441,9 @@ def run_gui(rep, timeout=90):
         card = wz.card.text()
         assert "已蝕穿" in card and "≥" in card and "又往下吃了" in card, card
         _audit_window(wz, "Etching 精靈（蝕穿）", root)
+        txt = wz.copy_result()                             # ⧉ 複製結果：結果卡 ＋ 計算方法與過程
+        assert txt and "有沒有蝕穿：⚠ 已蝕穿" in txt and "④ 有沒有蝕穿" in txt, txt
+        assert root.clipboard_get() == txt
         wz.vars["mat_out"].set("45.2, 45.8, 45.0")
         assert pump(lambda: wz.result is not None and not wz.result.through, 5), wz.card.text()
         wz.set_process(was_open)
@@ -1495,6 +1498,9 @@ def run_gui(rep, timeout=90):
                     and ep.data.source_var.get() == "本機 CSV", 10), "新增的紀錄沒有出現在表格"
         last_row = ep.data.df.iloc[-1]
         assert last_row["Material"] == "hBN" and abs(last_row["Line width (nm)"] - 200) < 1e-9, last_row
+        iid = str(int(last_row["#"]))                       # v0.63：紀錄表每一筆前面 ✓ 沒穿 / ⚠ 已穿
+        assert pump(lambda: ep.data.tree.exists(iid), 5) and ep.data.tree.set(iid, "Etched through") == "✓", \
+            ep.data.tree.item(iid, "values")
         stats["anim_gap"] = max(frame)
         _gui_03(app, root, pump, ep)
         _gui_samples(app, root, pump)

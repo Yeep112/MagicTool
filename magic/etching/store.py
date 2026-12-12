@@ -477,6 +477,25 @@ def restore_history(path, entry):
     return back
 
 
+def through_state(row):
+    """v0.63 蝕刻紀錄表每一筆前面的小圖示：「through」= 蝕穿（速率只是下限）、「ok」= 沒穿（有填蝕刻前厚度才知道）、
+    「」= 不知道（沒填厚度）。"""
+    v = row.get("Etched through", "")
+    if v is True or str(v).strip().lower() in ("true", "1", "yes"):
+        return "through"
+    t = _num(row.get("H_hBN_before (nm)"))
+    if t is not None and t > 0:
+        return "ok"
+    raw = row.get("Raw inputs", "")
+    try:
+        d = json.loads(raw) if raw else {}
+    except (TypeError, ValueError):
+        d = {}
+    if isinstance(d, dict) and any(str(d.get(k, "") or "").strip() for k in ("mat_before", "bot_before", "top_before")):
+        return "ok"
+    return ""
+
+
 def record_to_inputs(row):
     """表格裡的一筆紀錄 → EtchInput 的欄位（修改紀錄用：條件和量測值都帶入）。"""
     raw = row.get("Raw inputs", "")

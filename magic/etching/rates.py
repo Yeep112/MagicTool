@@ -51,6 +51,44 @@ def cell_stats(sub, col, recent=5):
             "dates": [None if pd.isna(d) else pd.Timestamp(d).strftime("%Y-%m-%d") for d in dates]}
 
 
+def _through(df):
+    return df["Etched through"].to_numpy(bool) if "Etched through" in df else np.zeros(len(df), bool)
+
+
+def estimate_true_rate(row):
+    """v0.63：蝕穿的那一筆，用原始輸入重算一次 → 估計真正的蝕刻率（蝕穿後往下吃的 SiO2 推回第幾秒穿）。算不出來 → None。"""
+    from . import store
+    from .model import EtchInput, EtchInputError, compute
+    try:
+        d = store.record_to_inputs(row)
+        fields_ = set(EtchInput.__dataclass_fields__)
+        res = compute(EtchInput(**{k: v for k, v in d.items() if k in fields_}))
+    except (EtchInputError, TypeError, ValueError, KeyError):
+        return None
+    return float(res.r_mat_est) if res.r_mat_est else None
+
+
+def bound_cell(sub, col):
+    """v0.63「只有下限」的格子：這個配方、這種材料只有蝕穿的紀錄（速率只知道 ≥ T / t）。
+    value = 最大的下限；est = 用 SiO2 推回來的估計（中位數，有的才算）；提醒補一筆沒蝕穿的量測。"""
+    sub = sub.iloc[_order(sub)]
+    y = sub[col].to_numpy(float) if col in sub else np.full(len(sub), np.nan)
+    ok = np.isfinite(y)
+    sub, y = sub[ok], y[ok]
+    if not len(sub):
+        return None
+    ests = [e for e in (estimate_true_rate(r) for _, r in sub.iterrows()) if e and np.isfinite(e)]
+    dates = sub["DateTime_parsed"] if "DateTime_parsed" in sub else pd.Series([pd.NaT] * len(sub))
+    last_date = dates.iloc[-1] if len(dates) else pd.NaT
+    ids = [int(v) for v in sub["#"]] if "#" in sub else list(range(1, len(sub) + 1))
+    return {"value": float(np.max(y)), "sd": np.nan, "n": int(y.size), "n_avg": int(y.size), "last": float(y[-1]),
+            "last_date": None if pd.isna(last_date) else pd.Timestamp(last_date).strftime("%Y-%m-%d"),
+            "status": "bound", "flags": [[] for _ in y], "ids": ids, "y": y, "center": np.nan, "sigma": np.nan,
+            "widths": [], "sig": np.full(y.size, np.nan), "est": float(np.median(ests)) if ests else None,
+            "n_est": len(ests),
+            "dates": [None if pd.isna(d) else pd.Timestamp(d).strftime("%Y-%m-%d") for d in dates]}
+
+
 def table(df, recent=5):
     """→ dict(rows=[配方名稱], cols=[材料…, SiO2], cells={(配方, 材料): cell_stats})。"""
     out = {"rows": [], "cols": [], "cells": {}, "recent": recent}
@@ -68,10 +106,16 @@ def table(df, recent=5):
             k += 1
         any_cell = False
         for m in mats:
-            sub = _usable(g[g["Material"].astype(str).str.strip() == m], R_MAT) if "Material" in g else g.iloc[:0]
+            gm = g[g["Material"].astype(str).str.strip() == m] if "Material" in g else g.iloc[:0]
+            sub = _usable(gm, R_MAT)
             if len(sub):
                 out["cells"][(name, m)] = cell_stats(sub, R_MAT, recent)
                 any_cell = True
+            elif len(gm) and _through(gm).any():          # v0.63：只有蝕穿的紀錄 → 「≥ 下限（估計約…）」，提醒補量
+                bc = bound_cell(gm[_through(gm)], R_MAT)
+                if bc is not None:
+                    out["cells"][(name, m)] = bc
+                    any_cell = True
         if has_sio2:
             sub = _usable(g, R_SIO2)
             if len(sub):
@@ -85,6 +129,9 @@ def table(df, recent=5):
 def cell_text(c, digits=3):
     if not c:
         return ""
+    if c["status"] == "bound":                        # 只有蝕穿的紀錄：只知道下限
+        est = f"，估約 {c['est']:.{digits}g}" if c.get("est") else ""
+        return f"≥ {c['value']:.{digits}g}（{c['n']}，只有下限{est}）"
     mark = {"ok": "", "warn": " ⚠", "few": ""}[c["status"]]
     return f"{c['value']:.{digits}g}{mark}（{c['n']}）"
 
@@ -93,6 +140,16 @@ def cell_detail(c):
     """點格子時的說明（一段文字）。"""
     if not c:
         return ""
+    if c["status"] == "bound":
+        lines = [f"這個配方的 {c['n']} 筆都蝕穿了：蝕刻率只知道下限 ≥ {c['value']:.4g} nm/s（T / t）"]
+        if c.get("est"):
+            lines.append(f"用蝕穿後往下吃的 SiO2 推回第幾秒穿，估計真正的約 {c['est']:.4g} nm/s"
+                         f"（{c['n_est']} 筆算得出來，取中位數；只是估計）")
+        else:
+            lines.append("算不出估計值（要有 SiO2 蝕刻率、而且量到的深度比材料厚）")
+        lines.append("建議：縮短時間再做一筆沒蝕穿的量測，才有真正的蝕刻率"
+                     + (f"（照估計，{c['est']:.3g} nm/s 的話，要比 T / {c['est']:.3g} 秒短）" if c.get("est") else ""))
+        return "\n".join(lines)
     lines = [f"最近 {c['n_avg']} 筆平均 {c['value']:.4g} nm/s" + (f" ± {c['sd']:.2g}（標準差）" if np.isfinite(c["sd"]) else "")
              + f"；全部 {c['n']} 筆，最近一筆 {c['last']:.4g} nm/s" + (f"（{c['last_date']}）" if c["last_date"] else "")]
     if np.isfinite(c["center"]) and np.isfinite(c["sigma"]):
@@ -120,6 +177,9 @@ def to_frame(t):
             cell = t["cells"].get((r, c))
             rec[f"{c} (nm/s)"] = cell["value"] if cell else np.nan
             rec[f"{c} 筆數"] = cell["n"] if cell else 0
-            rec[f"{c} 狀態"] = {"ok": "正常", "warn": "要注意", "few": "筆數少"}[cell["status"]] if cell else ""
+            rec[f"{c} 狀態"] = {"ok": "正常", "warn": "要注意", "few": "筆數少",
+                               "bound": "只有下限"}[cell["status"]] if cell else ""
+            if cell and cell["status"] == "bound":
+                rec[f"{c} 估計 (nm/s)"] = cell.get("est") if cell.get("est") else np.nan
         rows.append(rec)
     return pd.DataFrame(rows)

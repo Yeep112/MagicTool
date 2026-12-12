@@ -435,4 +435,11 @@
   - `core/pathtext.fit_path`（新，pytest `tests/test_pathtext.py`）：放不下就從前面拿掉幾層 →「…\\01 Yeep\\00 Samples」；
     `samples_page._fit_root`：根目錄一律一行（跟著欄寬重算），完整路徑放滑鼠提示。
   - 「☰ 看板」加 compact="☰"：左欄窄時只留圖示，不換到第二行。
+- 使用者 12-12 13:06（雲端測樣品頁排版修正時，不打斷、同時做）：
+  - `etching/store.through_state(row)`：through / ok（有蝕刻前厚度）/ 不知道；`records_panel`「蝕穿」欄移到 # 後面，✓ / ⚠，
+    蝕穿那一筆 R_材料寫「≥ …」、整列橘色（tag through）。
+  - `etching/rates`：只有蝕穿紀錄的格子 → `bound_cell`（status "bound"：最大下限、`estimate_true_rate` 用 Raw inputs 重算 r_mat_est 取中位數）；
+    `cell_text`「≥ 1.33（3，只有下限，估約 …）」、`cell_detail` 建議縮短時間補量；`to_frame` 多「估計」欄；`gui/etch_rates` 說明和計數。
+  - `model.result_text` ＋ 精靈「⧉ 複製結果」（TIPS / NEW）；∑ 計算過程的「複製全部」本來就會帶過程。
+  - pytest `tests/test_etch_through.py`；GUI 自我測試：精靈複製（剪貼簿）、紀錄表 ✓。
 

@@ -437,6 +437,19 @@ def summary_tiles(res, material="材料"):
     return out
 
 
+def result_text(res, material="材料", title=""):
+    """v0.63「⧉ 複製結果」：結果卡（蝕刻率、有沒有蝕穿、選擇比）＋計算方法與過程，純文字（貼進研究日誌或報告）。"""
+    mat = material or "材料"
+    out = [f"蝕刻結果：{mat}" + (f"　{title}" if title else "")]
+    for _k, name, value, sub, _tone in summary_tiles(res, mat):
+        out.append(f"{name}：{value}")
+        out.extend(f"　{x}" for x in str(sub or "").splitlines() if x.strip())
+    out.append("")
+    out.append("計算方法與過程")
+    out.extend(line for line, _tag in process_lines(res, mat))
+    return "\n".join(out)
+
+
 def process_lines(res, material="材料"):
     """v0.63「▸ 計算方法與過程」的內容：[(文字, tag)]，tag = "h"（小標題）/"warn"/""。
     ① 量法和時間 → ② 量到的數字（平均 ± 標準差）→ ③ 代入數字 → ④ 有沒有蝕穿、吃穿多少 → ⑤ 要注意。"""

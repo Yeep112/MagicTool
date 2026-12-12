@@ -17,7 +17,7 @@ from . import theme as T
 from .widgets import Paned, WrapRow, fit_label, fit_window
 
 KEY = "Etching"
-STATUS = {"ok": "正常", "warn": "要注意", "few": "筆數少"}
+STATUS = {"ok": "正常", "warn": "要注意", "few": "筆數少", "bound": "只有下限"}
 
 
 class RatesWindow(tk.Toplevel):
@@ -34,7 +34,8 @@ class RatesWindow(tk.Toplevel):
         top.pack(fill="x")
         tk.Label(top, text="▮ 配方速率總表", bg=T.CARD, fg=T.TEXT, font=T.font(13, "bold")).pack(side="left")
         fit_label(tk.Label(self, text="每一列一個配方（機台、氣體、功率、壓力都一樣），每一欄一種材料；格子 = 最近幾筆的平均蝕刻率"
-                                      "（括號是全部筆數），⚠ = 最近一筆超出管制界線或連續偏一邊。點一格看歷史和管制圖。",
+                                      "（括號是全部筆數），⚠ = 最近一筆超出管制界線或連續偏一邊；≥ = 只有蝕穿的紀錄（只知道下限，"
+                                      "有 SiO2 的話會估計真正的速率），記得補一筆沒蝕穿的。點一格看歷史和管制圖。",
                            bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w", justify="left")).pack(fill="x", pady=(2, 6))
         bar = WrapRow(self, bg=T.CARD, padx=6)
         bar.pack(fill="x")
@@ -131,17 +132,19 @@ class RatesWindow(tk.Toplevel):
             self.tree.column(c, width=T.px(360 if c == "配方" else 130), minwidth=T.px(80), stretch=c == "配方",
                              anchor="w" if c == "配方" else "center")
         self.tree.delete(*self.tree.get_children())
-        n_warn = 0
+        n_warn = n_bound = 0
         for i, r in enumerate(t["rows"]):
             cells = [t["cells"].get((r, c)) for c in t["cols"]]
-            warn = any(c and c["status"] == "warn" for c in cells)
+            warn = any(c and c["status"] in ("warn", "bound") for c in cells)
             n_warn += sum(1 for c in cells if c and c["status"] == "warn")
+            n_bound += sum(1 for c in cells if c and c["status"] == "bound")
             self.tree.insert("", "end", iid=str(i), values=[r] + [RT.cell_text(c) for c in cells],
                              tags=("warn",) if warn else ())
         self.info.configure(text=(f"{len(t['rows'])} 個配方 × {len(t['cols'])} 種材料" +
-                                  (f"；{n_warn} 格最近一筆要注意（⚠）" if n_warn else "；最近一筆都在管制界線內")
+                                  (f"；{n_warn} 格最近一筆要注意（⚠）" if n_warn else "；最近一筆都在管制界線內") +
+                                  (f"；{n_bound} 格只有下限（≥，都蝕穿了：補一筆沒蝕穿的）" if n_bound else "")
                                   if t["rows"] else "還沒有紀錄（先新增蝕刻紀錄，或用範例資料）"),
-                            fg=T.WARNING if n_warn else T.MUTED)
+                            fg=T.WARNING if (n_warn or n_bound) else T.MUTED)
         if self.cur and self.cur in t["cells"]:
             self.show_cell(*self.cur)
         return t

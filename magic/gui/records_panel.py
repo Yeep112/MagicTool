@@ -14,11 +14,12 @@ from ..etching import gsync, store
 from . import theme as T
 from .widgets import Chip, WrapRow, fit_label, fit_window, section_title, tknum
 
-COLS = [("#", "#", 40, "e"), ("DateTime", "日期", 142, "w"), ("Material", "材料", 56, "w"),
+COLS = [("#", "#", 40, "e"), ("Etched through", "蝕穿", 40, "center"), ("DateTime", "日期", 142, "w"),
+        ("Material", "材料", 56, "w"),
         ("Method", "機台", 62, "w"), ("Gas", "氣體", 70, "w"), ("Power", "功率", 110, "w"),
         ("Pressure", "壓力", 62, "w"), ("Line width (nm)", "線寬", 52, "e"), ("Etch steps (s)", "時間 (s)", 66, "e"),
         ("R_hBN(nm/sec)", "R_材料", 64, "e"), ("σ R_material (nm/sec)", "±", 46, "e"),
-        ("R_SiO2(nm/sec)", "R_SiO2", 64, "e"), ("Etched through", "蝕穿", 40, "center"), ("OM after", "OM", 36, "center"),
+        ("R_SiO2(nm/sec)", "R_SiO2", 64, "e"), ("OM after", "OM", 36, "center"),
         ("Name", "操作者", 64, "w")]
 SOURCES = ["本機 CSV", "Google Sheet", "範例資料（唯讀）"]
 FILTER_HINT = "篩選：輸入 ICP、SF6、60W… 多個條件用空白分開；沒選任何列 = 畫篩選後的全部"
@@ -108,6 +109,7 @@ class RecordsPanel(tk.Frame):
         for c, title, w, anchor in COLS:
             self.tree.heading(c, text=title)
             self.tree.column(c, width=T.px(w), anchor=anchor, stretch=False)
+        self.tree.tag_configure("through", foreground=T.WARNING)      # v0.63：蝕穿的那幾筆（速率只是下限）
         sb = ttk.Scrollbar(tf, orient="vertical", command=self.tree.yview)
         hsb = ttk.Scrollbar(tf, orient="horizontal", command=self.tree.xview)
         self.tree.configure(yscrollcommand=sb.set, xscrollcommand=hsb.set)
@@ -274,18 +276,22 @@ class RecordsPanel(tk.Frame):
             self.count.set("沒有紀錄", fg=T.MUTED)
             self.page.on_selection()
             return
+        from ..etching.store import through_state
         for _, r in df.iterrows():
             vals = []
+            state = through_state(r)                     # v0.63：每一筆前面 ✓ 沒穿 / ⚠ 已穿（速率寫「≥」= 只是下限）
             for c, *_ in COLS:
                 v = r.get(c, "")
                 if c == "Etched through":
-                    v = "▲" if bool(v) else ""
+                    v = {"through": "⚠", "ok": "✓"}.get(state, "")
+                elif c == "R_hBN(nm/sec)" and state == "through" and isinstance(v, float) and v == v:
+                    v = f"≥ {v:.4g}"
                 elif c == "OM after":
                     v = "◙" if (str(r.get("OM before", "")).strip() or str(v).strip()) else ""
                 elif isinstance(v, float):
                     v = "" if v != v else (f"{v:.4g}" if ("R_" in c or "σ" in c) else f"{v:g}")
                 vals.append(v)
-            self.tree.insert("", "end", iid=str(int(r["#"])), values=vals)
+            self.tree.insert("", "end", iid=str(int(r["#"])), values=vals, tags=("through",) if state == "through" else ())
         sel = [i for i in keep if self.tree.exists(i)]
         self.count.set(f"{len(df)} 筆" + (f"（共 {len(self.df)}）" if len(df) != len(self.df) else ""), fg=T.MUTED)
         hint = getattr(self, "_list_hint", None)

@@ -703,6 +703,8 @@ class EtchWizard(EtchFormMixin, DraftMixin, tk.Toplevel):
         self.proc_btn.pack(side="left")
         self.methods_btn = ttk.Button(mh, text="∑ 計算過程", style=f"{self.key}.Small.TButton", command=self.open_methods)
         self.methods_btn.pack(side="right")
+        self.copy_btn = ttk.Button(mh, text="⧉ 複製結果", style=f"{self.key}.Small.TButton", command=self.copy_result)
+        self.copy_btn.pack(side="right", padx=(0, 6))
         self.proc = tk.Frame(bf, bg=T.CARD)                 # 打開時放在結果卡右邊（不佔上面填表的高度）
         fit_label(tk.Label(self.proc, text="計算方法與過程（代入你的數字）", bg=T.CARD, fg=T.FAINT, font=T.font(8, "bold"),
                            anchor="w", justify="left"), 2).pack(side="top", fill="x")
@@ -737,6 +739,22 @@ class EtchWizard(EtchFormMixin, DraftMixin, tk.Toplevel):
         if remember:
             self.app.state["etch_process_open"] = self._proc_open
             self.app.save_state_soon()
+
+    def copy_result(self):
+        """⧉ 複製結果：蝕刻率、有沒有蝕穿 / 吃穿多少、選擇比 ＋ 計算方法與過程，整段複製（貼進研究日誌或報告）。"""
+        if self.result is None:
+            self.app.status("還不能算：先把紅色的格子填好再複製", "warn")
+            return None
+        from ..etching.model import result_text
+        name = str(self.vars.get("name").get()).strip() if self.vars.get("name") is not None else ""
+        text = result_text(self.result, self.inputs().material or "材料", name)
+        try:
+            self.clipboard_clear()
+            self.clipboard_append(text)
+        except tk.TclError:
+            return None
+        self.app.status("已複製蝕刻結果和計算過程（可以貼進研究日誌或報告）", "ok")
+        return text
 
     def toggle_process(self):
         self.set_process(not getattr(self, "_proc_open", False))
