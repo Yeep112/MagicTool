@@ -400,9 +400,9 @@ def summary_tiles(res, material="材料"):
     bound = "≥ " if res.lower_bound else ""
     sub = f"t = {res.t_total:g} s　d = {res.d_mat:.2f} nm" if res.d_mat is not None else f"t = {res.t_total:g} s"
     if res.lower_bound:
-        sub = "蝕穿了：只是下限　" + sub
+        sub = "蝕穿：只是下限　" + sub
         if res.r_mat_est:
-            sub += f"\n估計真正的約 {res.r_mat_est:.3g} nm/s（看「計算方法與過程」）"
+            sub += f"\n估計真正的約 {res.r_mat_est:.3g} nm/s"
     out.append(("rate", "蝕刻率", f"r_{mat} = {bound}{res.r_mat:.4g} ± {res.sr_mat:.2g} nm/s",
                 sub, "warn" if res.lower_bound else "accent"))
     st = res.stack if res.is_stack else None
