@@ -691,8 +691,7 @@ class EtchWizard(EtchFormMixin, DraftMixin, tk.Toplevel):
         self.tiles = self.card.tiles
         self.big = self.tiles["rate"][2]                 # 舊名字（自我測試、導覽用）
         self.small = tk.Label(left, text="", bg=T.CARD, fg=T.TEXT, font=T.font(10), anchor="w", justify="left")
-        self.small.pack(anchor="w", fill="x", pady=(4, 0))
-        fit_label(self.small, 4)
+        fit_label(self.small, 4)                          # 有字時才放（_show_small）
         self.checks = tk.Label(left, text="", bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w", justify="left")
         self.checks.pack(anchor="w", fill="x", pady=(2, 0))
         fit_label(self.checks, 6)
@@ -745,6 +744,14 @@ class EtchWizard(EtchFormMixin, DraftMixin, tk.Toplevel):
 
     def _show_card(self, res, inp):
         self.card.show(res, inp.material or "材料")
+
+    def _show_small(self, text, **kw):
+        """結果卡下面那一行（還缺什麼、光阻）：沒有字就收起來，不佔高度。"""
+        self.small.configure(text=text, **kw)
+        if text and not self.small.winfo_manager():
+            self.small.pack(anchor="w", fill="x", pady=(4, 0), after=self.card)
+        elif not text and self.small.winfo_manager():
+            self.small.pack_forget()
 
     def _blank_card(self, msg):
         self.card.blank()
@@ -806,15 +813,18 @@ class EtchWizard(EtchFormMixin, DraftMixin, tk.Toplevel):
                 vals["resist_frac"] = max(0.0, min(res.d_resist / rb.mean, 1.0))   # 動畫裡光阻跟著變薄
             mat = inp.material or "材料"
             self._show_card(res, inp)
-            sio2 = "SiO2：沒有量" if res.r_sio2 is None else f"r_SiO2 = {res.r_sio2:.4g} ± {res.sr_sio2:.2g} nm/s"
             resist = ""
-            if res.r_resist is not None:
-                resist = (f"　｜　r_光阻 = {'≥ ' if res.resist_through else ''}{res.r_resist:.4g} nm/s"
+            if res.r_resist is not None:                 # 結果卡已經有蝕刻率、SiO2、時間：這一行只在有量光阻時出現
+                resist = (f"r_光阻 = {'≥ ' if res.resist_through else ''}{res.r_resist:.4g} nm/s"
                           + (f"　{mat} / 光阻 = {res.sel_resist:.3g}" if res.sel_resist else ""))
-            self.small.configure(text=f"{sio2}　｜　t = {res.t_total:g} s{resist}", fg=T.MUTED, font=T.font(9))
-            order = sorted(res.checks, key=lambda c: c[0])                # 有問題的排前面
-            self.checks.configure(text="\n".join(("✓ " if ok else "⚠ ") + txt for ok, txt in order[:4]),
-                                  fg=T.WARNING if res.warnings else T.MUTED)
+            self._show_small(resist, fg=T.MUTED, font=T.font(9))
+            bad = [txt for ok, txt in res.checks if not ok]              # 只列有問題的（底下不要太高，上面填表才放得下）
+            if bad:
+                txt = "\n".join("⚠ " + b for b in bad[:3]) + (f"\n…還有 {len(bad) - 3} 項（打開計算方法與過程看）"
+                                                               if len(bad) > 3 else "")
+            else:
+                txt = f"✓ {len(res.checks)} 項檢查都通過（打開計算方法與過程看細節）" if res.checks else ""
+            self.checks.configure(text=txt, fg=T.WARNING if (bad or res.warnings) else T.MUTED)
             from ..etching.model import process_lines
             self.explain.delete("1.0", "end")
             for i, (line, tag) in enumerate(process_lines(res, mat)):
@@ -834,7 +844,7 @@ class EtchWizard(EtchFormMixin, DraftMixin, tk.Toplevel):
             miss = [k for k in getattr(self, "_spec", {}).get("req", []) if not self.vars[k].get().strip()]
             from ..etching import plans as _PL
             msg = ("還缺：" + "、".join(_PL.symbol(k, kind) for k in miss) + "（右邊紅色的格子）") if miss else str(e)
-            self.small.configure(text=msg, fg=T.ERROR, font=T.font(10, "bold"))
+            self._show_small(msg, fg=T.ERROR, font=T.font(10, "bold"))
             self.checks.configure(text="")
             self.explain.delete("1.0", "end")
             self.explain.insert("end", "依照右邊選的量法填好欄位，這裡會顯示代入數字的算式。")
