@@ -9,8 +9,6 @@
 
 ## 進行中
 
-- 2026-12-14 12:50 Yeep Hub 那個對話：收更新接上 yeep-core receivemark（資料夾和 Yeep Hub 兩邊收更新互相提醒）＋寫進 CLAUDE.md；併進還沒收的這一版；會改收更新程式、CLAUDE.md、worklog。這段時間請先別改收更新的檔案。
-
 （多對話更新規則，見 CLAUDE.md「好幾個對話同時更新」：開工時在這裡寫一行「誰（哪個對話／主題）、佔哪個版本、改哪些檔案、開始時間」，推上 pending 後拿掉）
 
 - （目前沒有）
@@ -578,6 +576,12 @@
   - 還沒做：Flake 左欄（描 flake 146 個、電極 118 個；對位三點打開 154 個）是切到 Flake 停在那一步時最重的；AFM 量測方式 5 個選項改畫布。
 
 ## v0.64.0 追加（2026-12-14，Yeep Hub 對話）— yeep.json、Yeep Hub 卡片的即時數據、yeep-core 1.1.1
+
+- **收更新兩邊互相提醒**（使用者 12:29、12:35）：yeep-core 1.3.0 `receivemark` 重新 vendor；`updater.receive` 開始 `RM.start`（另一邊正在收 → 不開始）、
+  印「上次收更新」、結束 `finish`（`state["version"]` 從 pending 的 release.json 讀）／沒東西可收 `cancel`。`docs/shared-code.md` 加一列（和 LTA 一樣）。
+- **雲端檢查漏洞**：「測試」和「AI 程式審查」是兩個 workflow；審查先跑完、測試還在排隊（job 還沒建出來）時，check-runs 只看得到審查 → 會當成全部通過。
+  `ci_status` 在 check-runs 都跑完時再查 `actions/runs?head_sha=`，有 workflow 沒跑完就是 running。測試：`tests/test_receive_both_sides.py`。
+  CLAUDE.md／AGENTS.md 加「收更新兩種收法都要能用，而且互相提醒」。
 
 v0.64.0 還在 pending 沒收，照 CLAUDE.md「好幾批改動還沒收時包在一起」併進同一版（release.json 的 notes 加在後面）；沒有另外佔號。
 

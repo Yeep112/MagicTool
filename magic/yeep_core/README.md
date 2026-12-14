@@ -6,6 +6,7 @@
 | 模組 | 做什麼 |
 |---|---|
 | `ghauth.py` | 1.2.0 新增：查 api.github.com 時借用這台電腦已登入 GitHub 的帳號（`git credential fill`，不跳登入視窗、只放記憶體、只加在 api.github.com）；`rate_limited` 認得查詢次數用完 |
+| `receivemark.py` | 1.3.0 新增：收更新「正在收」「上次收」的紀錄（開發資料夾的 `.git/yeep-receive.json`）；資料夾雙擊的收更新和 Yeep Hub 的收更新互相知道，同時收會擋下來（`Busy`），收完留下誰收了哪一版、有沒有發佈 |
 | `hubstatus.py` | 1.1.0 新增：寫給 Yeep Hub 卡片的即時數據（`%LOCALAPPDATA%\Yeep\status\<id>.json`；`YEEPHUB_STATUS_DIR` 改位置），錯誤一律吞掉 |
 | `vendor.py` | 1.0.0 新增：把這個套件（或幾個模組）複製進某個軟體、寫 `_yeep_core.json`（版本、指紋）、`verify` 檢查複製來的檔沒有被直接改 |
 

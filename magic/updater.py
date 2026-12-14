@@ -797,6 +797,13 @@ def ci_status(repo, sha, timeout=10):
     try:
         raw = _api(f"https://api.github.com/repos/{repo}/commits/{sha}/check-runs?per_page=100", timeout)
         runs = json.loads(raw.decode("utf-8")).get("check_runs", [])
+        if runs and all(r.get("status") == "completed" for r in runs):
+            # 看起來都跑完了：再看有沒有整個 workflow 還在排隊（job 還沒建出來，check-runs 看不到）。
+            # 「測試」和「AI 程式審查」是兩個 workflow：審查先跑完、測試還在排隊時，不能當成全部通過（2026-12-14）
+            wf = json.loads(_api(f"https://api.github.com/repos/{repo}/actions/runs?head_sha={sha}&per_page=50",
+                                 timeout).decode("utf-8"))
+            runs = runs + [{"name": f"{w.get('name') or 'workflow'}（排隊中）", "status": w.get("status") or "queued"}
+                           for w in wf.get("workflow_runs", []) or [] if w.get("status") != "completed"]
     except Exception as e:
         from .yeep_core import ghauth
         reset = ghauth.rate_limited(e)
@@ -1036,6 +1043,18 @@ def receive(log=print, ask=input, root=None, test=True, ci=ci_status, do_publish
     讓開著的 Magic Tool 知道收完了（成功 → 提示重新開啟）；跑比較久時響一聲、跳提醒叫你回來。"""
     import sys as _sys
     root = root or TOOL_ROOT
+    # 兩邊收更新互相提醒（yeep-core receivemark）：資料夾雙擊收更新.bat 和 Yeep Hub（同一個 bat，多設 YEEP_RECEIVE_BY=yeephub）
+    # 用 .git/yeep-receive.json 知道對方：另一邊正在收就不開始；收完記下誰收了哪一版、有沒有發佈
+    from .yeep_core import receivemark as RM
+    rm_prev = None
+    if os.path.isdir(os.path.join(root, ".git")):
+        try:
+            rm_prev = RM.start(root)
+        except RM.Busy as e:
+            log(str(e))
+            return False
+        if rm_prev and rm_prev.get("state") == "done":
+            log(f"（上次收更新：{RM.describe(rm_prev)}）")
     clock = clock or time.time
     t0 = clock()
     ok = False
@@ -1113,6 +1132,11 @@ def receive(log=print, ask=input, root=None, test=True, ci=ci_status, do_publish
             except (OSError, ValueError, AttributeError):
                 pass
     finally:
+        if os.path.isdir(os.path.join(root, ".git")):
+            if state.get("version"):
+                RM.finish(root, "published" if ok and state.get("applied") else "not_published", state["version"])
+            else:
+                RM.cancel(root, rm_prev)              # 沒有東西可收：不蓋掉上一次的紀錄
         if fp[0] is not None:
             try:
                 fp[0].close()
@@ -1269,6 +1293,10 @@ def _receive(log=print, ask=input, root=None, test=True, ci=ci_status, do_publis
     if ok("merge-base", "--is-ancestor", pend_ref, f"origin/{branch}"):
         log(f"\n待發佈的更新已經發佈過了（GitHub 上是 v{rel.get('version')}），不需要再收。")
         return True
+    try:                                                          # 收更新的紀錄要寫是哪一版（receivemark）
+        state["version"] = json.loads(run("show", f"{pend_ref}:release.json").stdout).get("version") or "?"
+    except Exception:
+        state["version"] = "?"
 
     # ---- 你這台的資料夾要是乾淨的（沒有還沒發佈的修改），才不會把兩邊的東西混在一起 ----
     dirty = [l for l in run("status", "--porcelain").stdout.splitlines() if l.strip()]
@@ -1360,6 +1388,8 @@ def _receive(log=print, ask=input, root=None, test=True, ci=ci_status, do_publis
         new = json.loads(run("show", f"{pend}:release.json").stdout)
     except Exception:
         new = {}
+    if new.get("version"):
+        state["version"] = new["version"]                         # 等的時候換成更新的一版也記對
     log(f"\n待發佈：v{new.get('version', '?')}（目前 v{rel.get('version', '?')}）")
     for n in new.get("notes", [])[:12]:
         log(f"  · {n}")
