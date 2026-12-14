@@ -347,6 +347,13 @@ def find_button(root_widget, label, visible_only=False):
 def reveal(w):
     """讓元件看得到：在分頁裡就切過去、在可以捲動的區塊裡就捲過去。"""
     from .widgets import ScrollFrame
+    try:                                                         # v0.64：在藏起來的 Flake 定位視窗裡 → 先打開、拉到前面
+        top = w.winfo_toplevel()
+        show = getattr(top, "_show", None) if getattr(top, "_is_flake_win", False) else None
+        if show is not None and (str(top.state()) == "withdrawn" or not top.winfo_ismapped()):
+            show()
+    except (tk.TclError, AttributeError):
+        pass
     chain = []
     m = w
     while m is not None:

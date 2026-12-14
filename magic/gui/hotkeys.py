@@ -365,8 +365,15 @@ def install(app):
     app.root.bind_all("<KeyPress>", lambda e: dispatch(app, e), add="+")
 
 
+def _main_top(app, top):
+    """主視窗或 Flake 定位視窗（v0.64 起 Flake 在自己的視窗）。"""
+    f = getattr(app, "is_main_top", None)
+    return f(top) if callable(f) else top is app.root
+
+
 def dispatch(app, e):
-    page = getattr(app, "current", None)
+    pe = getattr(app, "page_of_event", None)              # v0.64：在哪個視窗按的就給那個視窗的頁面
+    page = pe(e) if callable(pe) else getattr(app, "current", None)
     if page is None:
         return None
     m = page_map(app, getattr(page, "key", None))
@@ -384,7 +391,7 @@ def dispatch(app, e):
         return None
     w = getattr(e, "widget", None)
     try:
-        if w is not None and w.winfo_toplevel() is not app.root:      # 小視窗開著：不搶它的鍵
+        if w is not None and not _main_top(app, w.winfo_toplevel()):   # 小視窗開著：不搶它的鍵
             return None
     except (tk.TclError, AttributeError):
         return None
@@ -435,7 +442,7 @@ def hint_of(w):
         if not s:
             return ""
         top = w.winfo_toplevel()
-        if top is not app.root:
+        if not _main_top(app, top):
             return ""
         return f"⌨ 快捷鍵 {s}"
     except (tk.TclError, AttributeError):

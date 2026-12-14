@@ -6,7 +6,8 @@ PAGES = ("Samples", "Flake", "Etching", "AFM", "PPMS", "SQUID", "Raman")
 
 def test_budget_file_covers_every_page():
     b = load_widget_budget()
-    assert set(PAGES) <= set(b), b
+    assert set(PAGES) - {"Flake"} <= set(b), b           # v0.64：Flake 定位在自己的視窗，不算主視窗切頁
+    assert "Flake" not in b, b
     assert all(10 <= v <= 200 for v in b.values()), b
 
 

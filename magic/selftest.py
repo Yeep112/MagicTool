@@ -1170,8 +1170,11 @@ def check_update(tmp):
 def _foreground_on(root):
     """v0.64：量切換時間的那一小段（約 10–20 秒）把測試視窗放到最前面、這個程式的優先順序調成「高於一般」：
     你實際用 Magic Tool 時它就是最前面的視窗，Windows 會優先分 CPU 給它；放在別的視窗後面量，數字會偏慢。
-    門檻不變（150 ms）。→ 原本的狀態（_foreground_off 用來還原）"""
+    門檻不變（150 ms）。→ 原本的狀態（_foreground_off 用來還原）
+    只在 Windows 做（使用者的電腦）：Mac 切「最上層」會讓之後開的小視窗拿不到鍵盤（雲端 Mac 的 Ctrl+Z 測試因此沒過）。"""
     st = {"ok": False}
+    if not sys.platform.startswith("win"):
+        return st
     try:
         st["topmost"] = bool(root.attributes("-topmost"))
         root.attributes("-topmost", True)
@@ -1204,6 +1207,8 @@ def _foreground_off(root, st):
             k32.SetPriorityClass(k32.GetCurrentProcess(), st["prio"])
         except Exception:
             pass
+    if not st.get("ok"):
+        return
     try:
         root.attributes("-topmost", bool(st.get("topmost", False)))
         if not os.environ.get("GITHUB_ACTIONS"):
@@ -1323,7 +1328,7 @@ def run_gui(rep, timeout=90):
         _CUR["app"] = app
         app.state["export_ask"] = False                  # v0.49：匯出不問存到哪裡（測試會開檔案視窗卡住）；v0.49 的測試自己打開
         root.deiconify()
-        root.geometry("1500x900+0+0")
+        _geo(root, "1500x900+0+0")
         if _bg():                                         # v0.53：放到你正在用的視窗後面（不搶畫面）
             try:
                 root.lower()
@@ -1688,6 +1693,7 @@ def run_gui(rep, timeout=90):
         _gui_v0540(app, root, pump)
         _gui_v0630(app, root, pump)
         _gui_v0640(app, root, pump)
+        _gui_v0640_flakewin(app, root, pump)
         _gui_help_refs(app, root, pump)
         _gui_fail_shot(app, root, pump)
         stats.update(results=results, switch_ms=switch_ms, switch_total=switch_total, bg_gaps=bg_gaps,
@@ -1890,6 +1896,36 @@ def _wait_idle(limit=0.35, max_wait=4.0):
         time.sleep(0.4)
         busy = _cpu_busy()
     return busy
+
+
+def _flake_win(root):
+    app = _CUR.get("app")
+    fw = getattr(app, "flake_win", None) if app is not None else None
+    try:
+        return fw if fw is not None and fw.winfo_exists() and fw.winfo_toplevel() is not root else None
+    except Exception:
+        return None
+
+
+def _geo(root, size):
+    """改主視窗大小；v0.64 起 Flake 定位在自己的視窗，一起改成一樣大（最小視窗、125%、150% 的版面檢查也包含 Flake）。"""
+    root.geometry(size)
+    fw = _flake_win(root)
+    if fw is not None:
+        try:
+            fw.geometry(size)
+        except Exception:
+            pass
+
+
+def _minsize(root, *wh):
+    root.minsize(*wh)
+    fw = _flake_win(root)
+    if fw is not None:
+        try:
+            fw.minsize(*wh)
+        except Exception:
+            pass
 
 
 def _shown_at(root, f):
@@ -2348,9 +2384,9 @@ def _gui_layout(app, root, pump):
         old_min = root.minsize()
         old_max = root.maxsize()
         root.maxsize(max(old_max[0], _T.px(2600)), max(old_max[1], _T.px(1400)))
-        root.minsize(mw_, mh_ - 16)
+        _minsize(root, mw_, mh_ - 16)
         for size in dict.fromkeys(sizes):
-            root.geometry(size)
+            _geo(root, size)
             pump(lambda: False, 0.4)
             for key in list(app.pages):
                 app.segment.select(key)
@@ -2438,11 +2474,11 @@ def _gui_layout(app, root, pump):
     finally:
         messagebox.askyesno = saved
         try:
-            root.minsize(*old_min)
+            _minsize(root, *old_min)
             root.maxsize(*old_max)
         except NameError:
             pass
-        root.geometry(old_geo)
+        _geo(root, old_geo)
         pg.save_cfg(root="", sheet="", user="")
         _upd(root)
     seen, out = set(), []
@@ -2547,7 +2583,7 @@ def _gui_guide(app, root, pump):
     # ---- 提示列在最小視窗：步驟收起來、按鈕只留圖示，字加「…」，不能被切掉
     from .gui.app import min_window
     geo = root.geometry()
-    root.geometry("%dx%d" % min_window(root.winfo_screenwidth(), root.winfo_screenheight()))
+    _geo(root, "%dx%d" % min_window(root.winfo_screenwidth(), root.winfo_screenheight()))
     pump(lambda: False, 0.4)
     gb._fit()
     _upd(root)
@@ -2564,7 +2600,7 @@ def _gui_guide(app, root, pump):
     assert gb.find_btn.cget("text") == "⌕" and not gb.dots.winfo_manager(), (gb.find_btn.cget("text"), gb.dots.winfo_manager())
     gb._compact = None
     gb._fit()
-    root.geometry(geo)
+    _geo(root, geo)
     pump(lambda: False, 0.4)
     # ---- ⌕ 我想要…
     fd = app.open_finder()
@@ -2906,7 +2942,7 @@ def _gui_hidpi(app, root, pump):
         assert pump(lambda: ap.z is not None, 20), "AFM 範例檔沒有打開"
     from .gui.app import default_window
     old_geo = root.geometry()
-    root.geometry("%dx%d" % default_window(root.winfo_screenwidth(), root.winfo_screenheight()))
+    _geo(root, "%dx%d" % default_window(root.winfo_screenwidth(), root.winfo_screenheight()))
     _upd(root)
     pump(lambda: False, 0.3)
     checked = []
@@ -2914,7 +2950,7 @@ def _gui_hidpi(app, root, pump):
     try:
         _hidpi_pages(app, root, pump, mpl_dpi, bad, checked, first)
     finally:
-        root.geometry(old_geo)
+        _geo(root, old_geo)
         _upd(root)
     assert "AFM" in checked, f"AFM 的圖沒有檢查到（{checked}）"
     _LAYOUT_EXTRA.extend(bad)
@@ -3517,9 +3553,9 @@ def _gui_samples_mid_fit(app, root, pump):
     geo, old_min = root.geometry(), root.minsize()
     mw_, mh_ = min_window(root.winfo_screenwidth(), root.winfo_screenheight())
     try:
-        root.minsize(400, 300)
+        _minsize(root, 400, 300)
         for hh in (mh_ - 16, mh_ - 80):
-            root.geometry("%dx%d" % (mw_, hh))
+            _geo(root, "%dx%d" % (mw_, hh))
             pump(lambda: False, 0.3)
             _upd(root)
             H = vp.winfo_height()
@@ -3534,8 +3570,8 @@ def _gui_samples_mid_fit(app, root, pump):
             bad = _layout_audit(pg.mid, f"{mw_}x{hh} 樣品頁中間（分隔線拉到最下面）")
             assert not bad, bad
     finally:
-        root.minsize(*old_min)
-        root.geometry(geo)
+        _minsize(root, *old_min)
+        _geo(root, geo)
         pump(lambda: False, 0.3)
         _upd(root)
 
@@ -3551,8 +3587,8 @@ def _gui_samples_left_fit(app, root, pump):
     mw_, mh_ = min_window(root.winfo_screenwidth(), root.winfo_screenheight())
     old_h = pg.tree.cget("height")
     try:
-        root.minsize(mw_, mh_ - 16)
-        root.geometry("%dx%d" % (mw_, mh_ - 16))
+        _minsize(root, mw_, mh_ - 16)
+        _geo(root, "%dx%d" % (mw_, mh_ - 16))
         pg.tree.configure(height=40)
         pump(lambda: False, 0.4)
         _upd(root)
@@ -3574,8 +3610,8 @@ def _gui_samples_left_fit(app, root, pump):
             assert b.winfo_rooty() + b.winfo_height() <= bottom + 1, f"樣品頁左欄很擠時「{t}」超出左欄"
     finally:
         pg.tree.configure(height=old_h)
-        root.minsize(*old_min)
-        root.geometry(geo)
+        _minsize(root, *old_min)
+        _geo(root, geo)
         _upd(root)
     from .gui import theme as T_
     pump(lambda: False, 0.3)
@@ -7019,7 +7055,9 @@ def _gui_warm(app, root, pump):
     others = [p for k, p in app.pages.items() if p is not cur]
     assert others, "要有別的頁面"
     full = next((p for p in others if getattr(p, "full", False)), None)
-    p = full or others[0]
+    # v0.64：Flake 在自己的視窗（藏著時排不了版）：暖身直接跳過、不會把視窗打開；這裡測主視窗的頁面
+    p = next((x for x in others if not getattr(x, "full", False)), others[0])
+    fl_shown0 = app.flake_shown()
     assert pump(lambda: all(getattr(x, "busy", None) is None for x in app.pages.values()), 20)
     p._warmed = False
     app._last_input = time.monotonic()                    # 剛按過鍵盤：晚一點再暖身
@@ -7062,8 +7100,14 @@ def _gui_warm(app, root, pump):
     _upd(root)
     assert all(not f.winfo_ismapped() for f in p.frames()), "暖身完的頁面要收起來（不能蓋住現在這一頁）"
     assert all(f.winfo_ismapped() for f in cur.frames()), "現在這一頁要一直看得到"
-    if full is not None and not getattr(cur, "full", False):
-        assert not app.full_host.winfo_ismapped(), "整頁寬的頁面暖身完要收起來"
+    if full is not None:
+        full._warmed, full._warm_i = False, 0
+        for _ in range(len(app.pages) + 2):
+            app._last_input = 0
+            app._warm_pages()
+            if full._warmed:
+                break
+        assert full._warmed and app.flake_shown() == fl_shown0, "暖身不能把 Flake 定位視窗打開 / 關掉"
 
 
 def _gui_startup_trace(app, root, pump):
@@ -7148,7 +7192,7 @@ def _gui_v0140(app, root, pump):
         _missing_tips(card, "開始卡片")
         mw, mh = min_window(root.winfo_screenwidth(), root.winfo_screenheight())
         for g in (f"{mw}x{mh}", geo):
-            root.geometry(g)
+            _geo(root, g)
             pump(lambda: False, 0.4)
             # 卡片等視窗停下來 0.06 秒才重新排（舊電腦重排比較久）：等它排好再量
             pump(lambda: card.winfo_width() <= card.host.winfo_width() + 2 and
@@ -7165,7 +7209,7 @@ def _gui_v0140(app, root, pump):
         pp.data.folder, pp.data.files = old
         if old_sel:
             pp.data.tree.selection_set(old_sel)
-        root.geometry(geo)
+        _geo(root, geo)
         _upd(root)
     assert pp.update_start() is False and not pp._start.shown, "選了資料夾，開始卡片要收起來"
     _upd(root)
@@ -7527,9 +7571,9 @@ def _gui_file_hints(app, root, pump):
     sw_, sh_ = root.winfo_screenwidth(), root.winfo_screenheight()
     mw_, mh_ = min_window(sw_, sh_)
     try:
-        root.minsize(mw_, mh_ - 16)
+        _minsize(root, mw_, mh_ - 16)
         for size in ("%dx%d" % (mw_, mh_ - 16), geo):
-            root.geometry(size)
+            _geo(root, size)
             fp.empty.grid()
             fp.empty.tkraise()
             pump(lambda: False, 0.3)
@@ -7542,8 +7586,8 @@ def _gui_file_hints(app, root, pump):
                         f"{size} PPMS 還沒有檔案時的提示被切掉（level {fp._empty_level}，高 {eh}）"
             assert "可以讀" in fp.empty_hint.cget("text") or fp._empty_level == 4
     finally:
-        root.minsize(*old_min)
-        root.geometry(geo)
+        _minsize(root, *old_min)
+        _geo(root, geo)
         if had:
             fp.empty.grid_remove()
         _upd(root)
@@ -7664,7 +7708,8 @@ def _gui_flake(app, root, pump):
     _upd(root)
     pg = app.pages["Flake"]
     assert app.current is pg and pg.frame.winfo_ismapped(), "切不到 Flake 定位頁"
-    assert app.full_host.winfo_ismapped() and _shown_at(root, pg.frame) is not None, "Flake 定位頁是整頁寬：要蓋在三欄上面"
+    assert app.flake_shown() and app.full_host.winfo_ismapped() and _shown_at(root, pg.frame) is not None, \
+        "Flake 定位要在自己的視窗打開、看得到"
     # v0.46：從空白的新設計開始（前面的測試、範例資料留下的設計不影響這裡；例如範本圖層有 0/0 時以前
     # 「自動找外面的 flake」會被整片晶片外框擋掉、找到 0 個）。設定在暫存資料夾，只用合成資料。
     pg.new_design(ask=False)
@@ -7957,7 +8002,7 @@ def _gui_flake(app, root, pump):
     # 每一步的面板、右邊的屬性欄都不能被切掉（小視窗）
     from .gui.app import min_window
     geo = root.geometry()
-    root.geometry("%dx%d" % min_window(root.winfo_screenwidth(), root.winfo_screenheight()))
+    _geo(root, "%dx%d" % min_window(root.winfo_screenwidth(), root.winfo_screenheight()))
     pump(lambda: False, 1.2)                       # 會換行的字的保險絲（一秒內重排太多次先不排）過了再看
     from .gui import tips as _tips
     fold_states = pg.set_all_folds(True)              # v0.64：收起來的幾段也要檢查（打開來看）
@@ -7984,7 +8029,7 @@ def _gui_flake(app, root, pump):
         _LAYOUT_EXTRA.extend(_layout_audit(pg.frame, f"Flake 屬性 {sel[0]}"))
     pg.sel = None
     pg.fill_props()
-    root.geometry(geo)
+    _geo(root, geo)
     pump(lambda: False, 0.3)
     _gui_flake_perf(app, root, pump, pg)                          # v0.44：大設計的流暢度（拖曳、平移、縮放、切換）
     _gui_flake_menu_sweep(app, root, pump, pg)                    # v0.44：右鍵選單每一項都按一次
@@ -7999,7 +8044,9 @@ def _gui_flake(app, root, pump):
     pg.show_step(0)
     app.segment.select("PPMS")
     _upd(root)
-    assert app.paned.winfo_ismapped() and not app.full_host.winfo_ismapped(), "切回機台頁時三欄沒有回來"
+    # v0.64：Flake 定位在自己的視窗（一直留著）；切回機台頁 = 主視窗那一頁、主視窗拉到前面
+    assert app.paned.winfo_ismapped() and app.main_page is app.pages["PPMS"] and app.current is app.pages["PPMS"], \
+        "切回機台頁時三欄沒有回來"
     assert str(_shown_at(root, app.pages["PPMS"].frames()[1])).startswith(str(app.pages["PPMS"].frames()[1])), \
         "切回機台頁時還被 Flake 定位頁蓋住"
     return f"{len(res['routes'])} 條路線"
@@ -8110,10 +8157,10 @@ def _gui_v0440(app, root, pump, pg):
     # 右欄太矮（你電腦上 1101x664「照片」標題被切一半）：清單少顯示幾列，標題、按鈕不會被切
     geo, old_min = root.geometry(), root.minsize()
     try:
-        root.minsize(400, 300)
+        _minsize(root, 400, 300)
         W_ = root.winfo_width()
         for hh in (560, 480):
-            root.geometry(f"{W_}x{hh}")
+            _geo(root, f"{W_}x{hh}")
             pump(lambda: False, 0.3)
             _upd(root)
             pump(lambda: False, 0.2)
@@ -8121,8 +8168,8 @@ def _gui_v0440(app, root, pump, pg):
             assert not bad, bad
         assert int(_tknum(pg.layer_tree.cget("height"))) < 6 or int(_tknum(pg.photo_tree.cget("height"))) < 4, "矮的時候清單要少幾列"
     finally:
-        root.minsize(*old_min)
-        root.geometry(geo)
+        _minsize(root, *old_min)
+        _geo(root, geo)
         pump(lambda: False, 0.3)
         _upd(root)
     pump(lambda: False, 0.2)
@@ -11377,7 +11424,7 @@ def _gui_v0410(app, root, pump, pg, tmp):
     rb = pg.ribbon
     assert set(rb.pages) == {"view", "draw", "edit", "measure", "export"}
     geo = root.geometry()
-    root.geometry("%dx%d" % min_window(root.winfo_screenwidth(), root.winfo_screenheight()))
+    _geo(root, "%dx%d" % min_window(root.winfo_screenwidth(), root.winfo_screenheight()))
     pump(lambda: False, 0.6)
     for key in rb.pages:
         rb.select(key)
@@ -11385,7 +11432,7 @@ def _gui_v0410(app, root, pump, pg, tmp):
         pump(lambda: False, 0.15)
         assert rb.pages[key].winfo_ismapped()
         _LAYOUT_EXTRA.extend(_layout_audit(rb, f"Flake 工具列（{key}，最小視窗）"))
-    root.geometry(geo)
+    _geo(root, geo)
     pump(lambda: False, 0.3)
     rb.select("view")
     pg.start_mode("rect")
@@ -13508,6 +13555,64 @@ def _switch_profile(app, root, moves, switch_ms, n_pages=3, top=8):
     return out
 
 
+def _gui_v0640_flakewin(app, root, pump):
+    """v0.64：Flake 定位在自己的視窗：按「Flake 定位」打開 / 拉到前面；✕ 只是藏起來（設計還在）；記住位置大小；
+    主視窗的頁面不受影響；快捷鍵、復原在 Flake 視窗也能用、給 Flake；導覽要指 Flake 裡的東西會先把視窗打開。"""
+    import tkinter as tk
+    from .gui import tips as _tips
+    app.segment.select("PPMS")
+    _upd(root)
+    pp = app.pages["PPMS"]
+    assert app.main_page is pp and app.current is pp
+    app.segment.select("Flake")
+    _upd(root)
+    pg = app.pages["Flake"]
+    fw = app.flake_win
+    assert app.flake_shown() and app.current is pg and app.main_page is pp, "Flake 視窗打開時主視窗還是原來那一頁"
+    assert all(f.winfo_ismapped() for f in pp.frames()), "打開 Flake 視窗不能把主視窗的頁面收起來"
+    assert fw.winfo_toplevel() is fw and fw is not root and app.is_main_top(fw) and app.is_main_top(root)
+    assert getattr(app, "last_raise_ms", None) is not None
+    # 快捷鍵：主視窗有的 Flake 視窗也要有；在哪個視窗按就給那個視窗的頁面
+    for seq in ("<Control-z>", "<Control-y>", "<F5>", "<Control-Tab>"):
+        if root.bind(seq):
+            assert fw.bind(seq), f"Flake 視窗沒有 {seq}"
+
+    class _E:
+        def __init__(self, w):
+            self.widget = w
+    assert app.page_of_event(_E(pg.frame)) is pg and app.page_of_event(_E(pp.frames()[0])) is pp
+    # 點主視窗的三欄 → 現在操作主視窗那一頁；點 Flake 視窗 → Flake
+    app._click_window(_E(pp.frames()[0]))
+    assert app.current is pp, "點主視窗：現在操作的頁面要換回主視窗那一頁"
+    app._click_window(_E(pg.frame))
+    assert app.current is pg, "點 Flake 視窗：現在操作的要是 Flake"
+    # ✕：藏起來、主視窗那一頁接手；再打開還在、位置大小照上次
+    fw.geometry("900x700+40+30")
+    _upd(root)
+    app._flake_geo_save()
+    geo0 = app.state.get("flake_geo")
+    assert geo0 and geo0.startswith("900x700"), geo0
+    app.hide_flake()
+    _upd(root)
+    assert not app.flake_shown() and app.current is pp, "Flake 視窗按 ✕ 要藏起來、換回主視窗那一頁"
+    _tips.reveal(pg.frame)                                     # 導覽 / 功能搜尋要指 Flake 裡的東西：先打開
+    _upd(root)
+    assert app.flake_shown() and app.current is pg, "要指 Flake 裡的東西時，Flake 視窗要自己打開"
+    assert fw.geometry().startswith("900x700"), fw.geometry()
+    # 主視窗切別頁：Flake 視窗留著，主視窗拉到前面
+    app.segment.select("Etching")
+    _upd(root)
+    assert app.flake_shown() and app.main_page is app.pages["Etching"] and app.current is app.pages["Etching"]
+    assert not any(f.winfo_ismapped() for f in pp.frames()), "主視窗換頁：舊的那一頁要收起來"
+    app.hide_flake()
+    _upd(root)
+    try:
+        assert isinstance(fw, tk.Toplevel)
+    finally:
+        app.state.pop("flake_geo", None)
+    return "Flake 獨立視窗"
+
+
 def _gui_v0640(app, root, pump):
     """v0.64：輸入框點進去游標放最後（全部的輸入框）、展開 / 收起點整列、狀態列長訊息看全文 + 最近 30 則。"""
     import tkinter as tk
@@ -14872,7 +14977,7 @@ def _quick_gui(funcs, qrep):
         _CUR["app"] = app
         app.state["export_ask"] = False                  # v0.49：匯出不問存到哪裡（測試會開檔案視窗卡住）；v0.49 的測試自己打開
         root.deiconify()
-        root.geometry("1500x900+0+0")
+        _geo(root, "1500x900+0+0")
 
         def pump(cond, limit=30.0):
             t0 = time.perf_counter()

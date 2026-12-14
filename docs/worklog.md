@@ -667,6 +667,19 @@ v0.64.0 還沒發佈，所以併進同一版（只加 CI，不改程式）。
     空白處 `on_blank` = 打開 / 收起樣式列（取代 row_toggle）。「≡ 文字結果｜☰ 複製方法｜複製」也是 ButtonFlow。
     文字結果的兩條捲軸只有內容超出時才排出來（`_auto_bar`）。樣式列（打開時約 55 個元件）沒動：平常收著。
     selftest：Raman 圖上面那一列改用 `is_visible` / `box_of`，加「點畫出來的按鈕會換字」；結果卡片用 `card_row.texts()`。
+  - **④ Flake 定位改成獨立視窗**（`magic/gui/app.py`、`hotkeys.py`、`tips.py`）：`App._build_flake_win` 開一個藏著的 Toplevel（`app.flake_win`），
+    `app.full_host` 放在裡面（FlakePage 照舊建在 full_host）。`switch("Flake")` = `_show_flake_win()`（第一次照 `state["flake_geo"]` 或主視窗大小、
+    deiconify、lift；量 `last_raise_ms`），主視窗的頁面不動；切主視窗的頁面只換 `app.main_page`（新的屬性：主視窗現在那一頁），Flake 視窗開著就 `root.lift()`。
+    ✕ = `hide_flake()`（withdraw、記位置、現在操作換回主視窗那一頁）。`app.current` = 現在操作的頁面：`_click_window`（bind_all ButtonPress）
+    點 Flake 視窗 → Flake、點主視窗三欄 → main_page；`page_of_event(e)` 讓 F5、Ctrl+S / E、Ctrl+Z / Y、自訂快捷鍵（hotkeys.dispatch）
+    給「按鍵所在視窗」的頁面；`_mirror_keys()` 把主視窗的按鍵綁定複製到 Flake 視窗；`is_main_top(top)` 取代 `top is root`
+    （Ctrl+Tab、hotkeys）。`tips.reveal` 遇到藏著的 Flake 視窗先打開（導覽、功能搜尋、快捷鍵說明都會先叫出來）。
+    啟動時上次停在 Flake：主視窗先放 `state["main_instrument"]`，再打開 Flake 視窗。暖身（_warm_pages）跳過整頁的頁面。
+    `perf_budget.json` 拿掉 Flake（不算主視窗切頁）。selftest：`_geo` / `_minsize` 改主視窗大小時 Flake 視窗一起改（最小視窗、縮放的版面檢查照樣包含 Flake）；
+    `_gui_warm` 改測主視窗的頁面＋Flake 暖身不開視窗；切回機台頁的檢查改成 `main_page`；新的 `_gui_v0640_flakewin`
+    （打開、主視窗不動、快捷鍵複製、page_of_event、點哪個視窗、✕ 藏起來、reveal 自動打開、記位置、主視窗換頁時 Flake 留著）。
+    已知：Flake 裡的開檔、另存視窗的 parent 還是主視窗（Windows 會把主視窗一起帶到前面），之後可以改成 flake_win。
+  - `_foreground_on` 只在 Windows 做：雲端 Mac 切「最上層」之後，分析筆記小視窗的 Ctrl+Z 收不到（c0692ff 的 Mac 沒過）。
 
 ## v0.64.0 追加（2026-12-14，Yeep Hub 對話）— yeep.json、Yeep Hub 卡片的即時數據、yeep-core 1.1.1
 

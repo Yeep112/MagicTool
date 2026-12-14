@@ -177,6 +177,24 @@ def drain_variable_trash():
     return len(items)
 
 
+def _onscreen_geo(geo, root):
+    """上次的視窗位置還在螢幕上嗎（拔掉第二個螢幕後會跑到看不到的地方）：在的話照用，不在 → None（重新放）。"""
+    import re
+    m = re.match(r"^(\d+)x(\d+)([+-]-?\d+)([+-]-?\d+)$", str(geo or ""))
+    if not m:
+        return None
+    w, x, y = int(m.group(1)), int(m.group(3).lstrip("+")), int(m.group(4).lstrip("+"))
+    try:
+        vx, vy = root.winfo_vrootx(), root.winfo_vrooty()
+        vw, vh = max(root.winfo_vrootwidth(), root.winfo_screenwidth()), max(root.winfo_vrootheight(),
+                                                                             root.winfo_screenheight())
+    except tk.TclError:
+        return geo
+    if x + w < vx + 80 or x > vx + vw - 80 or y < vy - 20 or y > vy + vh - 80:
+        return None
+    return geo
+
+
 def min_window(sw, sh):
     """主視窗最小大小：100% 時 1100×680，介面縮放（125%、150%）時跟著放大（不超過螢幕）。"""
     return min(T.px_min(1100), sw - 40), min(T.px_min(680), sh - 80)
@@ -241,6 +259,7 @@ class App:
         _ps.set_palette(self.state.get("palette"))                # 多條曲線的配色（預設色盲友善）
         self.pages = {}
         self.current = None
+        self.main_page = None                 # v0.64：主視窗現在顯示的那一頁（Flake 在自己的視窗，不算）
         self.timings = []
         self._save_job = None
         self._open_path = None
@@ -278,6 +297,7 @@ class App:
         root.bind_all("<ButtonPress>", self._note_input, add="+")
         root.bind_all("<B1-Motion>", self._note_input, add="+")      # v0.40：拖曳中也算「正在用」
         root.bind_all("<ButtonRelease>", self._note_input, add="+")
+        root.bind_all("<ButtonPress>", self._click_window, add="+")   # v0.64：點了 Flake 視窗 / 主視窗 → 現在操作那一頁
         from .ai_link import AILink                      # ✱ AI 連線（預設關閉；勾了「下次自動打開」才會打開）
         self.ai = AILink(self)
         root.after(1200, self.ai.restore)
@@ -285,6 +305,9 @@ class App:
         key = self.state.get("instrument") if self.state.get("instrument") in keys else next(iter(INSTRUMENTS))
         if self._light:
             key = SAMPLES
+        if key == FLAKE:                                   # v0.64：Flake 在自己的視窗：主視窗先放上次的機台頁
+            mk = self.state.get("main_instrument")
+            self.switch(mk if mk in keys and mk != FLAKE else next(iter(INSTRUMENTS)))
         self.switch(key)
         root.after(40, self._poll)
         if self._light:
@@ -292,11 +315,11 @@ class App:
         else:
             root.after(400, self._prebuild)
         root.protocol("WM_DELETE_WINDOW", self.close)
-        root.bind("<F5>", lambda e: self.current and self.current.plot())
+        root.bind("<F5>", lambda e: self._f5(e))
         mods = ("Control", "Command") if sys.platform == "darwin" else ("Control",)   # macOS 用 ⌘
         for mod in mods:
-            root.bind(f"<{mod}-s>", lambda e: self._shortcut("存圖"))
-            root.bind(f"<{mod}-e>", lambda e: self._shortcut("匯出結果"))
+            root.bind(f"<{mod}-s>", lambda e: self._shortcut("存圖", e))
+            root.bind(f"<{mod}-e>", lambda e: self._shortcut("匯出結果", e))
             root.bind(f"<{mod}-k>", lambda e: self.open_finder())
         root.bind("<F1>", lambda e: self.open_finder())
         from . import hotkeys as HK                        # v0.47：自己幫按鈕加的快捷鍵（⚙ 設定 → 快捷鍵）
@@ -313,6 +336,7 @@ class App:
             root.bind(f"<{mod}-Key-0>", lambda e: self.segment.select(SAMPLES))      # Ctrl+0 = 樣品
             root.bind(f"<{mod}-Key-{len(INSTRUMENTS) + 1}>", lambda e: self.segment.select(FLAKE))
             root.bind(f"<{mod}-Key-{len(INSTRUMENTS) + 2}>", lambda e: self.segment.select(AFM))
+        self._mirror_keys()                                 # v0.64：Flake 視窗也有同樣的快捷鍵
         if LOAD_ERRORS:
             root.after(800, self._show_load_errors)
         if open_path:
@@ -340,7 +364,7 @@ class App:
                 return None
         except (tk.TclError, KeyError):
             pass
-        page = self.current
+        page = self.page_of_event(e)                     # v0.64：在 Flake 視窗按 → Flake；在主視窗按 → 主視窗那一頁
         fn = getattr(page, "redo" if redo else "undo", None)
         if not callable(fn):
             self.status("這一頁沒有可以復原的", "warn")
@@ -481,9 +505,14 @@ class App:
         elif not on and self.guide_bar.winfo_manager():
             self.guide_bar.pack_forget()
 
-    def _shortcut(self, label):
+    def _f5(self, e=None):
+        page = self.page_of_event(e)
+        if page is not None:
+            page.plot()
+
+    def _shortcut(self, label, e=None):
         """Ctrl+S（存圖）、Ctrl+E（匯出結果）：跟按按鈕一樣，也記成用過。"""
-        page = self.current
+        page = self.page_of_event(e)
         if page is None:
             return
         (page.save_figure if label == "存圖" else page.export)()
@@ -685,11 +714,9 @@ class App:
         pw = Paned(body, orient="horizontal")
         pw.pack(fill="both", expand=True)
         self.paned = pw
-        # 整頁寬的頁面（Flake 定位）放這裡；切到那一頁時把三欄收起來
-        self.full_host = tk.Frame(body, bg=T.BG)
-        self.full_host.rowconfigure(0, weight=1)
-        self.full_host.columnconfigure(0, weight=1)
-        self._full_shown = False
+        # v0.64：整頁寬的頁面（Flake 定位）放在自己的視窗（flake_win）：主視窗切機台時完全不用碰 Flake 的 130 個元件，
+        # Flake 也不用每次重新排版（視窗一直留著；關掉只是藏起來）。可以放在旁邊或另一個螢幕，和主視窗並排看。
+        self._build_flake_win()
         hosts = []
         for size, minsize, stretch in ((T.px(290), T.px(230), False), (T.px(470), T.px(380), False),
                                        (None, T.px(420), True)):
@@ -793,7 +820,7 @@ class App:
         """Ctrl+Tab：回到上一頁。在小視窗裡的分頁（Notebook）上按的不算。"""
         w = getattr(event, "widget", None)
         try:
-            if w is not None and (w.winfo_class() == "TNotebook" or w.winfo_toplevel() is not self.root):
+            if w is not None and (w.winfo_class() == "TNotebook" or not self.is_main_top(w.winfo_toplevel())):
                 return None
         except (tk.TclError, AttributeError):
             pass
@@ -851,17 +878,147 @@ class App:
             if getattr(self, "offline", None) is not None:
                 self.offline.refresh()
 
-    def _show_full(self, on):
-        """整頁寬的頁面：蓋在三欄上面（三欄不收起來：切回來時不用重新排整個三欄，比較快；
-        蓋住的時候三欄裡面是空的，Windows 也不會多畫）。"""
-        if on == self._full_shown:
+    # ------------------------------------------------------------------ v0.64：Flake 定位的獨立視窗
+    def _build_flake_win(self):
+        fw = tk.Toplevel(self.root, bg=T.BG)
+        fw.withdraw()
+        fw._is_flake_win = True
+        fw._show = lambda: self.switch(FLAKE)               # 導覽、功能搜尋要指 Flake 裡的東西：先把視窗拉出來（tips.reveal）
+        fw.title(f"Flake 定位 — Magic Tool v{__version__}")
+        fw.protocol("WM_DELETE_WINDOW", self.hide_flake)
+        sw, sh = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
+        fw.minsize(*min_window(sw, sh))
+        self.flake_win = fw
+        self._flake_geo_job = None
+        self.full_host = tk.Frame(fw, bg=T.BG)
+        self.full_host.pack(fill="both", expand=True, padx=10, pady=(6, 4))
+        self.full_host.rowconfigure(0, weight=1)
+        self.full_host.columnconfigure(0, weight=1)
+        fw.bind("<Configure>", lambda e: self._flake_geo_soon() if e.widget is fw else None, add="+")
+
+    def is_main_top(self, top):
+        """主視窗或 Flake 定位視窗（快捷鍵、復原在這兩個視窗都要能用；其他小視窗不搶它的鍵）。"""
+        return top is self.root or top is getattr(self, "flake_win", None)
+
+    def page_of_event(self, e=None):
+        """按鍵 / 滑鼠是在哪個視窗：Flake 視窗 → Flake 頁；主視窗 → 主視窗現在那一頁（沒有事件 → 現在這一頁）。"""
+        w = getattr(e, "widget", None)
+        try:
+            top = w.winfo_toplevel() if w is not None and not isinstance(w, str) else None
+        except (tk.TclError, KeyError, AttributeError):
+            top = None
+        fl = self.pages.get(FLAKE) if isinstance(getattr(self, "pages", None), dict) else None
+        if top is not None and top is getattr(self, "flake_win", None) and fl is not None:
+            return fl
+        if top is self.root and getattr(self, "main_page", None) is not None:
+            return self.main_page
+        return self.current
+
+    def flake_shown(self):
+        fw = getattr(self, "flake_win", None)
+        try:
+            return fw is not None and str(fw.state()) != "withdrawn"
+        except tk.TclError:
+            return False
+
+    def _show_flake_win(self):
+        """打開 / 拉到最前面。第一次照上次的位置大小（沒有的話放在主視窗上面一點點的位置、一樣大）。"""
+        fw = self.flake_win
+        t0 = time.perf_counter()
+        try:
+            st = str(fw.state())
+        except tk.TclError:
+            st = "withdrawn"
+        if st == "iconic":                                         # 縮到工作列：還原
+            fw.deiconify()
+        elif st == "withdrawn":
+            geo = _onscreen_geo(self.state.get("flake_geo"), self.root)
+            if not geo:
+                try:
+                    geo = "%dx%d+%d+%d" % (self.root.winfo_width(), self.root.winfo_height(),
+                                           self.root.winfo_rootx() + 30, max(self.root.winfo_rooty() - 10, 0))
+                except tk.TclError:
+                    geo = None
+            if geo:
+                try:
+                    fw.geometry(geo)
+                except tk.TclError:
+                    pass
+            fw.deiconify()
+        try:
+            fw.lift()
+            fw.focus_set()
+        except tk.TclError:
+            pass
+        self.last_raise_ms = (time.perf_counter() - t0) * 1000
+
+    def _flake_geo_soon(self):
+        if self._flake_geo_job is None and not self.dead:
+            self._flake_geo_job = self.root.after(800, self._flake_geo_save)
+
+    def _flake_geo_save(self):
+        self._flake_geo_job = None
+        if self.flake_shown():
+            try:
+                self.state["flake_geo"] = self.flake_win.geometry()
+            except tk.TclError:
+                return
+            self.save_state_soon()
+
+    def hide_flake(self):
+        """Flake 視窗的 ✕：藏起來（設計、照片都還在；再按「Flake 定位」馬上回來）。"""
+        self._flake_geo_save()
+        try:
+            self.flake_win.withdraw()
+        except tk.TclError:
+            pass
+        fl = self.pages.get(FLAKE)
+        if fl is not None and self.current is fl:
+            mp = getattr(self, "main_page", None)
+            if mp is not None:
+                self._set_active(mp)
+
+    def _set_active(self, page):
+        """現在操作的是哪一頁（主視窗那一頁 / Flake 視窗）：切換列亮哪個、快捷鍵和復原給誰。"""
+        if page is None or page is self.current:
             return
-        self._full_shown = on
-        if on:
-            self.full_host.place(in_=self.paned, x=0, y=0, relwidth=1, relheight=1)
-            self.full_host.lift()
-        else:
-            self.full_host.place_forget()
+        self.current = page
+        key = getattr(page, "key", None)
+        try:
+            if key and self.segment.buttons[self.segment.active][0] != key:
+                self.segment.select(key, notify=False)
+        except (tk.TclError, AttributeError, IndexError, KeyError):
+            pass
+        self.show_busy(getattr(page, "busy", None))
+        self.root.after_idle(self._refresh_guide)
+
+    def _click_window(self, e):
+        """點了哪個視窗的內容：Flake 視窗 → 現在操作 Flake；主視窗的三欄 → 現在操作主視窗那一頁。"""
+        w = getattr(e, "widget", None)
+        if w is None or isinstance(w, str) or not self.flake_shown():
+            return
+        try:
+            top = w.winfo_toplevel()
+        except (tk.TclError, KeyError):
+            return
+        fl = self.pages.get(FLAKE)
+        if top is self.flake_win and fl is not None:
+            self._set_active(fl)
+        elif top is self.root and str(w).startswith(str(self.paned)) and getattr(self, "main_page", None) is not None:
+            self._set_active(self.main_page)
+
+    def _mirror_keys(self):
+        """主視窗的快捷鍵（F5、Ctrl+S、Ctrl+Z、Ctrl+數字…）Flake 視窗也要有（Tk 的按鍵綁定是一個視窗一個）。"""
+        fw = getattr(self, "flake_win", None)
+        if fw is None:
+            return
+        for seq in self.root.bind():
+            if any(x in seq for x in ("Destroy", "Configure", "Map", "Focus", "Button", "Motion", "Enter", "Leave")):
+                continue
+            try:
+                fw.bind(seq, self.root.bind(seq))
+            except tk.TclError:
+                pass
 
     def page(self, key):
         p = self.pages.get(key)
@@ -884,14 +1041,25 @@ class App:
         new = self.page(key)
         new._warmed = True                                         # 真的顯示過了，不用再暖身
         if new is self.current:
+            if getattr(new, "full", False):                        # Flake 視窗縮到工作列 / 被蓋住：再按一次拉回前面
+                self._show_flake_win()
             return
-        old = self.current
-        self._show_full(bool(getattr(new, "full", False)))
-        for f in new.frames():
-            f.grid()
-        if old is not None:
-            for f in old.frames():
-                f.grid_remove()
+        if getattr(new, "full", False):                            # v0.64：Flake 在自己的視窗：打開 / 拉到前面，主視窗不動
+            self._show_flake_win()
+        else:
+            old = getattr(self, "main_page", None)
+            if old is not new:
+                for f in new.frames():
+                    f.grid()
+                if old is not None:
+                    for f in old.frames():
+                        f.grid_remove()
+                self.main_page = new
+            if self.flake_shown():                                 # 切到主視窗的頁面：主視窗放到 Flake 視窗前面
+                try:
+                    self.root.lift()
+                except tk.TclError:
+                    pass
         self.current = new
         new.on_show()
         if self.segment.buttons[self.segment.active][0] != key:
@@ -901,6 +1069,8 @@ class App:
             new._restyle_pending = False
             new.root_after = self.root.after_idle(new.restyle)
         self.state["instrument"] = key
+        if not getattr(new, "full", False):
+            self.state["main_instrument"] = key
         self._note_recent(key)
         self.save_state_soon()
         if self._light and key != SAMPLES:                       # 研究日誌模式切到別頁：開始在空檔建立其他頁
@@ -976,17 +1146,15 @@ class App:
             self.root.after(1500, self._warm_pages)                # 使用者正在用：晚一點再說
             return
         p = todo[0]
+        if getattr(p, "full", False):                              # v0.64：Flake 在自己的視窗（藏著時排不了版）：打開時才排
+            p._warmed = True
+            self.root.after(WARM_STEP_MS, self._warm_pages)
+            return
         frames = list(p.frames())
         i = getattr(p, "_warm_i", 0)                                # 一次暖身一欄（左 / 中 / 右），每一次卡得短一點
         f = frames[i] if i < len(frames) else None
-        full = bool(getattr(p, "full", False))
-        placed = False
         t = time.perf_counter()
         try:
-            if full and not self._full_shown:
-                self.full_host.place(in_=self.paned, x=0, y=0, relwidth=1, relheight=1)
-                self.full_host.lower(self.paned)                    # 藏在三欄下面（看不到）
-                placed = True
             if f is not None:
                 f.grid()
                 f.lower()                                           # 藏在現在這一頁下面
@@ -999,8 +1167,6 @@ class App:
                     f.grid_remove()
                 except tk.TclError:
                     pass
-            if placed:
-                self.full_host.place_forget()
         p._warm_i = i + 1
         if p._warm_i >= len(frames):
             p._warmed = True
