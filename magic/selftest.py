@@ -7320,7 +7320,8 @@ def _gui_v0140(app, root, pump):
     b_ = pan.box_of(ks_[0])
     pan._click(_MouseEv((b_[0] + b_[2]) / 2, (b_[1] + b_[3]) / 2))
     _upd(root)
-    assert pan.editing is not None and pan.editing[0] == ks_[0] and pan.widgets[ks_[0]].winfo_ismapped()
+    assert pan.editing is not None and pan.editing[0] == ks_[0], ("點值那一格要放上輸入框", pan.editing, root.focus_get())
+    assert pump(lambda: pan.widgets[ks_[0]].winfo_ismapped(), 3), "放上去的輸入框要看得到"
     if len(ks_) > 1:
         assert pan._tab(ks_[0], 1) == "break"
         _upd(root)

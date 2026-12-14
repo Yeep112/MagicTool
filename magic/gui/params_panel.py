@@ -343,7 +343,9 @@ class ParamPanel(tk.Canvas):
                 f = self.focus_get()
             except (tk.TclError, KeyError):
                 f = None
-            if f is not None and str(f).startswith(str(self.widgets[key])):
+            if f is None:                   # 焦點離開整個軟體（切到別的程式）：輸入框留著，回來可以接著打
+                return
+            if str(f).startswith(str(self.widgets[key])):
                 return
             if self.editing is not None and self.editing[0] == key:
                 self.end_edit()

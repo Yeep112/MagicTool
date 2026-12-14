@@ -709,6 +709,8 @@ v0.64.0 還沒發佈，所以併進同一版（只加 CI，不改程式）。
     （Flake 獨立視窗）。改成：**Mac 的 Flake 還是蓋在主視窗三欄上面**（`App.flake_win = None`、`full_host` 在 body 裡、`_show_full` 放回來、
     暖身照舊），Windows / Linux 才是獨立視窗；`page_of_event` 認得 full_host 裡的元件；`_gui_v0640_flakewin` 在 Mac 只測切過去切回來。
     Mac 不暖身那一段拿掉（恢復原本行為）。
+  - f8abcce：Mac 不再停了；剩參數表測試（點值那一格）沒過：雲端 Mac 軟體不在前景，輸入框拿不到焦點 → 60 ms 後當成「離開欄位」收起來。
+    `ParamPanel._focus_out`：焦點離開整個軟體（`focus_get()` 是 None，例如切到別的程式）時輸入框留著；測試改成分開檢查、等輸入框排出來。
 
 ## v0.64.0 追加（2026-12-14，Yeep Hub 對話）— yeep.json、Yeep Hub 卡片的即時數據、yeep-core 1.1.1
 
