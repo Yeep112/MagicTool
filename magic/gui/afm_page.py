@@ -559,6 +559,10 @@ class AfmPage:
         from .afm_tools import CMAPS
         row5, _ = section_title(b, "顯示與其他工具", "◐", a["main"])
         row5.pack(fill="x", pady=(12, 0))
+        # v0.64：「顯示與其他工具」「量測紀錄」平常收起來（點標題那一列展開，會記住）：切到 AFM 少畫約 30 個元件
+        # （使用者的電腦上 Etching → AFM 154 ms，中欄 98 ms / 87 個元件）
+        b_tools_parent = b
+        b = self._fold_body("tools", row5, b, "顯示與其他工具：色盤、看原始、PSD / 自相關、3D、整批粗糙度、處理紀錄")
         tb = WrapRow(b, bg=T.CARD, padx=4)
         tb.pack(fill="x", pady=(4, 0))
         cr = tk.Frame(tb, bg=T.CARD)
@@ -581,8 +585,10 @@ class AfmPage:
         tb.add(ttk.Button(tb, text="▥ 整批粗糙度", style=f"{KEY}.Small.TButton", command=self.run_batch))
         tb.add(ttk.Button(tb, text="☰ 處理紀錄…", style=f"{KEY}.Small.TButton", command=self.open_recipe))
         # ---- 量測紀錄
+        b = b_tools_parent
         row4, _ = section_title(b, "量測紀錄", "▦", a["main"])
         row4.pack(fill="x", pady=(12, 0))
+        b = self._fold_body("hist", row4, b, "量測紀錄：存這次量測、還原、刪除、紀錄表")
         self._hint(b, "「存這次量測」把檔案、方法、線或框的位置、校正參數和結果存起來；選一筆按「還原」（或連點兩下）"
                       "就回到當時的線和框，可以比較。寫入樣品時也會自動存一筆。")
         nr = tk.Frame(b, bg=T.CARD)
@@ -620,6 +626,8 @@ class AfmPage:
         ttk.Checkbutton(b, text="重開同一個檔案時還原上次的線和框", variable=self.auto_restore,
                         style=f"{KEY}.TCheckbutton",
                         command=lambda: self.st.update(auto_restore=bool(self.auto_restore.get()))).pack(anchor="w")
+        for key in ("tools", "hist"):
+            self.toggle_fold(key, bool(self.st.get(f"fold_{key}", False)), save=False)
 
         # ---------------- 右：影像與 profile
         from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
@@ -1177,7 +1185,16 @@ class AfmPage:
         return lab
 
     def reveal_for(self, w):
-        """要指的按鈕在別的量法面板裡（例如自動框在「平台框選」）→ 先切到那個量法；在收起來的校正裡 → 先展開。"""
+        """要指的按鈕在別的量法面板裡（例如自動框在「平台框選」）→ 先切到那個量法；在收起來的校正裡 → 先展開；
+        在收起來的「顯示與其他工具」「量測紀錄」裡 → 先展開（v0.64）。"""
+        for key, part in getattr(self, "_fold_parts", {}).items():
+            m = w
+            while m is not None:
+                if m is part["body"]:
+                    if not part["open"]:
+                        self.toggle_fold(key, True)
+                    return True
+                m = getattr(m, "master", None)
         m = w
         while m is not None:
             if m is self.calib_body:
@@ -2039,6 +2056,64 @@ class AfmPage:
         self._res_open = not self._res_open
         self._set_detail(str(self.res_small.cget("text")).split("\n") if self.res_small.cget("text") else [])
 
+    def _fold_body(self, key, row, parent, tip):
+        """v0.64：一段可以收起來的內容：標題那一列右邊放「▸ 展開」，點整列都能展開 / 收起；收起來時旁邊寫摘要。→ 內容的框"""
+        if not hasattr(self, "_fold_parts"):
+            self._fold_parts = {}
+        btn = ttk.Button(row, text="▸ 展開", style=f"{KEY}.Small.TButton", command=lambda: self.toggle_fold(key))
+        btn._tip_text = tip + "（平常收起來，點這一列展開 / 收起，會記住）"
+        btn.pack(side="right")
+        lab = tk.Label(row, text="", bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="e")
+        lab.pack(side="right", padx=(0, 6))
+        from .widgets import row_toggle
+        row_toggle(row, lambda: self.toggle_fold(key))
+        body = tk.Frame(parent, bg=T.CARD)
+        self._fold_parts[key] = {"row": row, "btn": btn, "lab": lab, "body": body, "open": None}
+        return body
+
+    def toggle_fold(self, key, show=None, save=True):
+        """「顯示與其他工具」（tools）、「量測紀錄」（hist）展開 / 收起。→ 展開了嗎"""
+        part = getattr(self, "_fold_parts", {}).get(key)
+        if part is None:
+            return None
+        show = (not part["open"]) if show is None else bool(show)
+        try:
+            if show and not part["body"].winfo_manager():
+                part["body"].pack(fill="x", after=part["row"])
+            elif not show and part["body"].winfo_manager():
+                part["body"].pack_forget()
+            part["btn"].configure(text="▾ 收起" if show else "▸ 展開")
+        except tk.TclError:
+            return part["open"]
+        part["open"] = show
+        self.fold_summary(key)
+        if save:
+            self.st[f"fold_{key}"] = show
+            self.app.save_state_soon()
+        return show
+
+    def fold_summary(self, key):
+        """收起來時標題旁邊的小字：紀錄有幾筆、色盤是哪個。"""
+        part = getattr(self, "_fold_parts", {}).get(key)
+        if part is None:
+            return ""
+        text = ""
+        if not part["open"]:
+            try:
+                if key == "hist":
+                    n = len(self.htree.get_children())
+                    text = f"{n} 筆" if n else ""
+                elif key == "tools":
+                    text = f"色盤 {self.cmap_var.get()}" + ("；看原始" if self.raw_var.get() else "")
+            except (tk.TclError, AttributeError):
+                text = ""
+        try:
+            if str(part["lab"].cget("text")) != text:
+                part["lab"].configure(text=text)
+        except tk.TclError:
+            pass
+        return text
+
     def toggle_calib(self, show=None, save=True):
         """校正的設定：收起來只留摘要；展開才看到每一步。"""
         show = (not self.calib_body.winfo_ismapped()) if show is None else bool(show)
@@ -2524,6 +2599,7 @@ class AfmPage:
                      ("time", "how", "value", "note"))
         if self.img is None and not all_:
             self.hist_sum.configure(text="")
+            self.fold_summary("hist")
             return
         recs = self.hist().records(None if all_ else self.img.path, None if all_ else self.img.shape)
         for r in reversed(recs):                           # 新的在上面
@@ -2555,6 +2631,7 @@ class AfmPage:
         else:
             self.hist_sum.configure(text=f"這個檔案 {len(recs)} 筆")
         self.hist_sum.configure(text=self.hist_sum.cget("text") + legend)
+        self.fold_summary("hist")
 
     # ================================================================== 輸出
     def _base(self):
@@ -2573,6 +2650,7 @@ class AfmPage:
         return bool(rv is not None and rv.get())
 
     def _raw_changed(self):
+        self.fold_summary("tools")
         if self.z is not None:
             self.draw_image()
         self.app.status("影像：原始（還沒整平；量測仍用處理後的資料）" if self.showing_raw() else "影像：處理後", "info")
@@ -2691,6 +2769,7 @@ class AfmPage:
     # ---------------------------------------------------------------- v0.17 工具
     def _cmap_changed(self):
         self.st["cmap"] = self.cmap_var.get()
+        self.fold_summary("tools")
         self.app.save_state_soon()
         if self.z is not None:
             self.draw_image()

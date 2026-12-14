@@ -2214,8 +2214,11 @@ def _gui_layout(app, root, pump):
             if ap is not None and getattr(ap, "z", None) is not None:      # AFM 的每一種量測面板（含自動框的建議）
                 from .gui import afm_page as _AP
                 app.segment.select("AFM")
+                folds_ = {k_: ap._fold_parts[k_]["open"] for k_ in ap._fold_parts}
+                for k_ in folds_:                                   # v0.64：收起來的兩段也要檢查（打開來看）
+                    ap.toggle_fold(k_, True, save=False)
                 _upd(root)
-                for mode in ("boxes", "map", "rect", "rough"):
+                for mode in ("line", "boxes", "map", "rect", "rough"):
                     ap.meas_var.set(mode)
                     ap._meas_changed()
                     if mode == "boxes":
@@ -2227,6 +2230,8 @@ def _gui_layout(app, root, pump):
                 ap.dismiss_suggest()
                 ap.meas_var.set("line")
                 ap._meas_changed()
+                for k_, v_ in folds_.items():
+                    ap.toggle_fold(k_, v_, save=False)
             app.segment.select("Samples")
             s = pg.find("901")
             pg.refresh_list(select=s["key"])
@@ -12140,6 +12145,18 @@ def _gui_afm(app, root, pump):
     pg._meas_changed()
     _upd(root)
     assert fl_.box_of("line") is not None
+    # v0.64：「顯示與其他工具」「量測紀錄」平常收起來（標題旁寫摘要），點標題那一列展開；功能搜尋要指裡面的按鈕會先展開
+    for k_ in ("tools", "hist"):
+        pg.toggle_fold(k_, False, save=False)
+    _upd(root)
+    assert not pg.htree.winfo_ismapped() and not pg.cmap_cb.winfo_ismapped()
+    assert "色盤" in str(pg._fold_parts["tools"]["lab"].cget("text"))
+    pg._fold_parts["hist"]["row"].event_generate("<Button-1>", x=5, y=3)
+    _upd(root)
+    assert pg._fold_parts["hist"]["open"] and pg.htree.winfo_ismapped()
+    assert pg.reveal_for(pg.cmap_cb) and pg._fold_parts["tools"]["open"]
+    for k_ in ("tools", "hist"):
+        pg.toggle_fold(k_, False, save=False)
     # v0.64：座標、台階判斷平常收起來（切到 AFM 少畫約 20 個元件），收起來時摘要寫台階判斷；點整列也能展開
     was_open = pg._lineadv_open
     pg.toggle_lineadv(False, save=False)
@@ -13115,20 +13132,25 @@ def speed_bench(parent, root, n=100, reps=5):
         _upd(root)
 
 
-def user_pc_ratio(cloud_bench, baseline=None):
-    """雲端換算成你電腦的倍數：你電腦的速度基準（magic/perf_baseline.json，收更新報告裡的「速度基準」）÷ 雲端這台的；
-    沒有記錄或量不到 → 固定的 USER_PC_RATIO。倍數限制在 1.2–4。→ (倍數, 說明)"""
-    if baseline is None:
+def user_pc_ratio(cloud_bench, baseline=None, scale=None):
+    """雲端換算成你電腦的倍數 = scale × 你電腦的速度基準 ÷ 雲端這台的速度基準（magic/perf_baseline.json）。
+    速度基準只看「100 個元件顯示一次」，比真的切換頁面更吃電腦的差別，所以乘上 scale（用實際量到的校正過）。
+    沒有記錄或量不到 → 固定的 USER_PC_RATIO。倍數限制在 1.2–8。→ (倍數, 說明)"""
+    if baseline is None or scale is None:
         try:
             import json as _json
             p = os.path.join(os.path.dirname(os.path.abspath(__file__)), "perf_baseline.json")
             with open(p, encoding="utf-8") as fh_:
-                baseline = float(_json.load(fh_).get("user_bench_ms") or 0)
+                d_ = _json.load(fh_)
         except Exception:
-            baseline = 0
+            d_ = {}
+        if baseline is None:
+            baseline = float(d_.get("user_bench_ms") or 0)
+        if scale is None:
+            scale = float(d_.get("scale") or 1.0)
     if baseline and cloud_bench and cloud_bench > 0:
-        r = min(4.0, max(1.2, baseline / cloud_bench))
-        return r, f"你電腦的速度基準 {baseline:.1f} ms ÷ 這台雲端 {cloud_bench:.1f} ms"
+        r = min(8.0, max(1.2, scale * baseline / cloud_bench))
+        return r, f"{scale:g} × 你電腦的速度基準 {baseline:.1f} ms ÷ 這台雲端 {cloud_bench:.1f} ms"
     return USER_PC_RATIO, "固定倍數；兩邊逐欄比過約 1.7–2.5 倍"
 
 

@@ -591,6 +591,14 @@
     Etching 中欄 64 個元件和 PPMS / SQUID 一樣是共用的參數區 + 按鈕列，不是蝕刻精靈；雲端估的 154 ms 是還沒校正的固定倍數（使用者電腦上 Etching 有過）。
   - Yeep Hub 收更新：Hub 用每個軟體的 `yeep.json`（repo、版本檔）和 `run_magic.bat receive`（= 收更新.bat）收；推完後確認 pending 最新 commit 的雲端測試全綠、
     pending → main 的 PR 開著（`updater.ci_status` / `pending_pr` 看得到），收更新的前提才成立。
+- 第 6 批（使用者 20:07 收更新 d8be3ee 沒過：**Etching → AFM 154 ms**，AFM 中欄 98 ms / 87 個元件；速度基準 110.0 ms）：
+  - **AFM「顯示與其他工具」「量測紀錄」平常收起來**（`afm_page._fold_body` / `toggle_fold(key)` / `fold_summary`；key = tools / hist，
+    記在 `st["fold_tools"]`、`st["fold_hist"]`）：標題那一列右邊「▸ 展開」，`row_toggle` 點整列；收起來時標題旁小字寫「色盤 afmhot」「3 筆」。
+    `reveal_for` 會先展開。中欄約少 27 個元件。排版檢查（`_gui_layout` 的 AFM 迴圈，多檢查 line）先全部展開再檢查。
+  - **雲端換算成使用者電腦**：`magic/perf_baseline.json` 記使用者速度基準 110.0 ms、`scale` 0.45；
+    `user_pc_ratio` = scale × 110 ÷ 雲端這台的速度基準（限制 1.2–8）。校正：d8be3ee 雲端基準 13.8 ms（差 8 倍）、整次切換雲端中位數約 39 ms
+    vs 使用者大多 120–150 ms（約 3.5 倍）→ 0.45；只看 AFM 中欄是 5.2 倍（元件多的欄差得比較多）。之後每收一次可以再校正。
+  - 多對話：這批開工時 pending 最上面是另一個對話的 d8be3ee（推 pending 之前的檢查），「進行中」是空的；接在它後面做。
 
 ## v0.64.0 追加（2026-12-14，Yeep Hub 對話）— yeep.json、Yeep Hub 卡片的即時數據、yeep-core 1.1.1
 
