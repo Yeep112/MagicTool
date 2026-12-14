@@ -966,6 +966,8 @@ class EtchWizard(EtchFormMixin, DraftMixin, tk.Toplevel):
             messagebox.showerror("新增蝕刻紀錄", f"寫入 CSV 失敗（檔案是不是被 Excel 開著？）：\n{e}", parent=self)
             return
         notes.insert(0, f"已寫入 {os.path.basename(str(path))}")
+        from ..core import hubcard
+        self.app.submit(lambda: hubcard.update_etch(path))      # Yeep Hub 卡片：最近一次蝕刻速率（v0.64.0）
         et = self.app.settings.get("etching", {})
         if et.get("xlsx_mirror"):
             try:
@@ -1056,6 +1058,8 @@ class EtchWizard(EtchFormMixin, DraftMixin, tk.Toplevel):
             messagebox.showerror("修改紀錄", f"寫入 CSV 失敗（檔案是不是被 Excel 開著？）：\n{e}", parent=self)
             return
         notes = [f"第 {n} 筆已修改（修改前的值在「修改歷史」，可以還原）"] + extra
+        from ..core import hubcard
+        self.app.submit(lambda: hubcard.update_etch(path))      # 改的是最後一筆時卡片也要跟著變（v0.64.0）
         et = self.app.settings.get("etching", {})
         if et.get("xlsx_mirror"):
             try:

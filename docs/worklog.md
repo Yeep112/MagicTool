@@ -557,3 +557,21 @@
   - 還沒做：Flake 整頁 155 個元件（工具列 `flake_modes.ToolBar` 每個工具一個 ttk.Button，是下一個要瘦的）；
     Raman 中欄的按鈕列（光譜工具 4 個按鈕被導覽 / 搜尋用文字找，改選單要一起改 `card_tours`、`guide` 的 `DIALOG_OPEN`）。
 
+## v0.64.0 追加（2026-12-14，Yeep Hub 對話）— yeep.json、Yeep Hub 卡片的即時數據、yeep-core 1.1.1
+
+v0.64.0 還在 pending 沒收，照 CLAUDE.md「好幾批改動還沒收時包在一起」併進同一版（release.json 的 notes 加在後面）；沒有另外佔號。
+
+- 使用者 2026-12-14：每個 Yeep 軟體放一份 `yeep.json`，並寫即時數據給 Yeep Hub 的卡片（Magic Tool：樣品數、最近一次蝕刻速率），
+  Yeep Hub 外掛的按鈕帶入樣品編號（`{sample}`）。格式見 Yeep112/YeepHub 的 `docs/integration.md`。
+- `yeep.json`（新，repo 最上層）：YeepHub 的 `tools/make_yeep_json.py magictool` 產生。
+- **yeep-core 1.1.1**（1.1.0 新模組 `hubstatus.py`，1.1.1 只補說明的「依賴」：`tests/test_v0520.py` 要求）：`python <yeep-core>/tools/vendor.py magic/yeep_core` 整包重新複製（其他檔指紋沒變，README、`__init__` 跟著版本）。
+  `docs/shared-code.md` 加 hubstatus 一列和一筆紀錄，**和 LowTempAnalysis v2.52.0 那份一模一樣**（同一個對話一起改）。
+- `magic/core/hubcard.py`（新）：樣品頁和蝕刻精靈各知道一半，上次的值存在 Magic Tool 資料夾的 `hub_card.json`，每次只更新知道的那幾項再整份寫出去
+  （items：樣品 N 個、製作中 N 個、最近蝕刻速率（蝕穿的寫 ≥）；line：最近一次蝕刻的時間、現在選的樣品；context：`sample`）。
+  位置：`YEEPHUB_STATUS_DIR` > `MAGIC_DATA\Yeep\status`（測試，跟 identity.json 的做法一樣）> hubstatus 預設。錯誤一律吞掉。
+- 呼叫的地方：`App._sweep_temp`（開啟後的背景工作：讀蝕刻 CSV 最後一筆）、`samples_page.refresh_list`（`_hub_card`：數字有變才寫）、
+  `_on_pick_sample`（換樣品才寫）、`etch_wizard` 寫入新紀錄和修改紀錄之後（`app.submit` 背景讀 CSV）。
+- 測試：`tests/test_hubcard.py`（位置、三次分開更新會合併、蝕穿、從 CSV 讀最後一筆、錯誤不丟）。
+- 本機（Linux + xvfb + Python 3.12）：pytest 731 passed；`selftest --only flake` 6 項過；`--only 樣品,蝕刻` 12 項中 `_gui_flake` 在 1500x480 被抓「Flake 右欄被切掉」——
+  在沒改過的 pending（v0.64.0）用同樣的 `--only` 也一樣失敗，只跑 flake 就過，是只跑部分項目時前面的樣品頁測試留下的視窗狀態造成的，和這次的改動無關（雲端整套是過的）。之後可以讓 `_gui_flake` 開頭先把右欄高度還原。
+

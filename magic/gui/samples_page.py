@@ -586,6 +586,8 @@ class SamplePage:
         n_all = len(self.lib.samples) if self.lib else 0
         n_dir = sum(1 for s in self.lib.samples if s["has_folder"]) if self.lib else 0
         self.count.set(f"{len(items)} / {n_all} 個（{n_dir} 有資料夾）" if n_all else "0 個")
+        if self.lib:
+            self._hub_card(n_all)
         hint = getattr(self, "_list_hint", None)            # v0.40：空的時候給一句引導
         if hint is not None:
             if not self.lib:
@@ -620,6 +622,18 @@ class SamplePage:
         self.st["sample"] = s["key"]
         self.app.save_state_soon()
         self._show_sample(s, keep_step=same)
+        if not same:
+            from ..core import hubcard
+            hubcard.update(sample=s["label"])           # Yeep Hub 外掛的 {sample}（v0.64.0）
+
+    def _hub_card(self, n_all):
+        """Yeep Hub 卡片的樣品數、進行中（v0.64.0）：數字有變才寫（篩選、打字時不會一直寫檔）。"""
+        active = sum(1 for s in self.lib.samples if R.state_of(s) == "active")
+        if getattr(self, "_hub_last", None) == (n_all, active):
+            return
+        self._hub_last = (n_all, active)
+        from ..core import hubcard
+        hubcard.update(samples=n_all, active=active)
 
     def record(self, s=None):
         s = s or self.sample

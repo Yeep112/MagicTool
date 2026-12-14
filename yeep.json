@@ -1,0 +1,17 @@
+{
+  "yeep": 1,
+  "id": "magictool",
+  "name": "Magic Tool",
+  "tagline": "Raman、蝕刻率、PPMS、SQUID 分析與作圖，樣品紀錄和研究日誌",
+  "color": "#0ea5a4",
+  "group": "lab",
+  "repo": "Yeep112/MagicTool",
+  "launch": [
+    "run_magic.bat",
+    "run_magic.command"
+  ],
+  "version": {
+    "file": "release.json",
+    "json": "version"
+  }
+}

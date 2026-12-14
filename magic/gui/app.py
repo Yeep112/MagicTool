@@ -1031,6 +1031,9 @@ class App:
             return
         from ..yeep_core import tmpfiles as TMP
         self.submit(lambda: TMP.sweep_old("magic_", empty_tmp=True))   # 也清舊版留下的空 tmpXXXXXXXX
+        from ..core import hubcard, settings as _S
+        csv = _S.etching_csv(self.settings)
+        self.submit(lambda: hubcard.update_etch(csv))   # Yeep Hub 卡片：最近一次蝕刻速率（v0.64.0）
 
     def submit(self, fn):
         def wrapped():
