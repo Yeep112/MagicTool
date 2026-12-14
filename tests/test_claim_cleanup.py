@@ -20,7 +20,7 @@ class ClaimCleanupTest(unittest.TestCase):
         self.assertIsNone(v("修 Python 3.9 的語法"))
         self.assertIsNone(v("Merge branch 'pending'"))
         self.assertIsNone(v("LowTempAnalysis：換成 yeep-core 1.5.0"))       # 冒號後面才提到的版本不算
-        self.assertIsNone(v("YeepHub v0.15.0.1：奇怪的"))
+        self.assertIsNone(v("YeepHub v0.15.0.b：奇怪的"))
 
     def test_only_used_claims_go(self):
         subjects = ["YeepHub v0.15.0：b", "YeepHub v0.15.0：a", "YeepHub v0.14.0：x", "合併"]
