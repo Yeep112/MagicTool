@@ -595,4 +595,8 @@ v0.64.0 還在 pending 沒收，照 CLAUDE.md「好幾批改動還沒收時包�
 - 追加（使用者 11:14 的清單第 5 項）：`flake_page._fit_right` 都減到最少列還放不下時，每個清單再減到 1 列（可以捲）。
   原因：只跑部分自我測試時，問題清單（live_box）開著，1500x480 時清單最少列數加起來放不下，「照片」標題被擠到 12 px。
   在使用者電腦上視窗很矮、問題清單開著時一樣會發生，所以改程式不改測試。`--only 樣品,蝕刻` 12 項、`--only flake` 6 項、pytest 733 都過。
+- 追加（使用者 12:03 收 Yeep Hub 遇到「rate limit exceeded」、同意借用已登入的 GitHub 帳號；11:14 清單第 4 項）：yeep-core 1.2.0（新模組 ghauth）整包重新複製。
+  `updater._api`：api.github.com 借用登入（只放記憶體）、401 就不借用再試；`remote_commit`、`ci_status`、`_api_json` 都改用它。
+  `ci_status` 認得查詢次數用完 → `ratelimit`（`_RATE["reset"]`）；`wait_cloud` 遇到就等到恢復（超過 timeout + 45 分鐘才停），收更新說幾點再收；
+  一開始就 ratelimit 也進等待。`tests/conftest.py` 設 `YEEP_NO_GH_TOKEN=1`。新測試 `tests/test_receive_ratelimit.py`。`docs/shared-code.md` 和 LowTempAnalysis 一樣加 ghauth 一列。
 

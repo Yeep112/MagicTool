@@ -4,6 +4,8 @@
 當掉留下的，下次開 Magic Tool 時 sweep_old("magic_") 會清掉。
 """
 import os
+
+os.environ.setdefault("YEEP_NO_GH_TOKEN", "1")      # 測試不借用這台電腦的 GitHub 登入（v0.64.0）
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))

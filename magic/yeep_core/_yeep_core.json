@@ -1,12 +1,13 @@
 {
   "package": "yeep-core",
-  "version": "1.1.1",
+  "version": "1.2.0",
   "source": "https://github.com/Yeep112/yeep-core",
   "files": {
-    "README.md": "b7f767bcfcac",
-    "__init__.py": "8be8a366695f",
+    "README.md": "c25bf43bf3c6",
+    "__init__.py": "8e92da6af36f",
     "autosave.py": "f6f177c88a9f",
     "backup.py": "1e467b494b92",
+    "ghauth.py": "00d3fdc28c2b",
     "gsync.py": "854d4104bcc6",
     "help.py": "38c8185c92e1",
     "helprefs.py": "f90342463219",

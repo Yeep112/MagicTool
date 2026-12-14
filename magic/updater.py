@@ -79,17 +79,33 @@ def _get(url, timeout=10):
     return UB.http_get(url, timeout, user_agent="MagicTool-updater")
 
 
+_RATE = {"reset": 0}            # GitHub 每小時查詢次數用完時，幾點恢復（epoch 秒）
+
+
+def _api(url, timeout=10):
+    """api.github.com：借用這台電腦已登入 GitHub 的帳號（v0.64.0，使用者同意；yeep-core ghauth：只放記憶體、
+    只加在 api.github.com，一小時 5000 次）。登入過期（401）就不借用再試一次。回傳 bytes。"""
+    from .yeep_core import ghauth
+    base = {"User-Agent": "MagicTool-updater", "Accept": "application/vnd.github+json"}
+    hdr = ghauth.headers(url, base)
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers=hdr), timeout=timeout) as r:
+            return r.read()
+    except urllib.error.HTTPError as e:
+        if e.code != 401 or "Authorization" not in hdr:
+            raise
+        ghauth.forget()
+        with urllib.request.urlopen(urllib.request.Request(url, headers=base), timeout=timeout) as r:
+            return r.read()
+
+
 # ---------------------------------------------------------------------------
 # 檢查
 # ---------------------------------------------------------------------------
 def remote_commit(repo, branch="main", timeout=8):
     """GitHub 上最新的 commit → (sha, 第一行說明)；讀不到回傳 (None, "")。"""
     try:
-        req = urllib.request.Request(f"https://api.github.com/repos/{repo}/commits/{branch}",
-                                     headers={"User-Agent": "MagicTool-updater",
-                                              "Accept": "application/vnd.github+json"})
-        with urllib.request.urlopen(req, timeout=timeout) as r:
-            data = json.loads(r.read().decode("utf-8"))
+        data = json.loads(_api(f"https://api.github.com/repos/{repo}/commits/{branch}", timeout).decode("utf-8"))
         return data.get("sha"), (data.get("commit", {}).get("message", "") or "").strip()
     except Exception:
         return None, ""
@@ -686,6 +702,15 @@ def wait_cloud(repo, sha, log=print, ci=None, sleep=None, clock=None, progress=N
         while True:
             if state in ("success", "failure"):
                 return state, msg, sha
+            if state == "ratelimit":
+                # GitHub 查詢次數用完（v0.64.0）：等得到就等到恢復再查，不然停下來說幾點再收
+                left = max(5, _RATE["reset"] - clock() + 5)
+                if clock() - t0 + left > timeout + 45 * 60:
+                    return state, msg, sha
+                progress(f"  {time.strftime('%H:%M:%S')}　{msg}，先等到那時候（資料夾還沒改）", True)
+                sleep(left)
+                state, msg = ci(repo, sha)
+                continue
             errors = errors + 1 if state == "error" else 0
             if errors >= 4:                                  # 連續 2 分鐘讀不到：網路可能斷了
                 return state, msg, sha
@@ -767,15 +792,17 @@ def pending_pr(repo, get_json=None, timeout=10):
 
 def ci_status(repo, sha, timeout=10):
     """GitHub Actions 雲端測試（真的 Windows / Mac）對這個 commit 的結果。
-    回傳 (狀態, 說明)；狀態：success / running / failure / none（沒有測試紀錄）/ error（讀不到）。
-    一次只問 GitHub 一次（沒登入的 API 一小時只能問 60 次），還剩多久也從同一份資料算。"""
+    回傳 (狀態, 說明)；狀態：success / running / failure / none（沒有測試紀錄）/ ratelimit（GitHub 查詢次數用完）
+    / error（讀不到）。一次只問 GitHub 一次，還剩多久也從同一份資料算。"""
     try:
-        req = urllib.request.Request(
-            f"https://api.github.com/repos/{repo}/commits/{sha}/check-runs?per_page=100",
-            headers={"User-Agent": "MagicTool-updater", "Accept": "application/vnd.github+json"})
-        with urllib.request.urlopen(req, timeout=timeout) as r:
-            runs = json.loads(r.read().decode("utf-8")).get("check_runs", [])
+        raw = _api(f"https://api.github.com/repos/{repo}/commits/{sha}/check-runs?per_page=100", timeout)
+        runs = json.loads(raw.decode("utf-8")).get("check_runs", [])
     except Exception as e:
+        from .yeep_core import ghauth
+        reset = ghauth.rate_limited(e)
+        if reset:
+            _RATE["reset"] = reset
+            return "ratelimit", f"GitHub 每小時的查詢次數用完了，{ghauth.reset_text(reset)} 恢復"
         return "error", f"讀不到雲端測試結果（{e}）"
     return summarize_runs(runs)
 
@@ -1286,7 +1313,7 @@ def _receive(log=print, ask=input, root=None, test=True, ci=ci_status, do_publis
     if pr and pr.get("url"):
         log(f"AI 審查意見和測試結果：{pr['url']}")
     limit = RECEIVE_WAIT if wait is None else wait
-    if cstate in ("running", "none", "error"):
+    if cstate in ("running", "none", "error", "ratelimit"):
         state["waited"] = True
 
         def moved():
@@ -1320,6 +1347,9 @@ def _receive(log=print, ask=input, root=None, test=True, ci=ci_status, do_publis
     if cstate == "none":
         log(f"→ 這一版一直沒有雲端測試紀錄（GitHub 可能還在排隊），所以不會發佈。等幾分鐘再按一次 收更新。"
             f"進度：{actions_url(repo)}")
+        return False
+    if cstate == "ratelimit":
+        log(f"→ {msg}。這次先不發佈（資料夾沒有改變），那時候以後再按一次 收更新。")
         return False
     if cstate != "success":
         log("→ 讀不到雲端測試結果，沒辦法確認 Windows 和 Mac 都通過，所以這次不發佈（資料夾沒有改變）。"
@@ -1363,10 +1393,7 @@ def _only_old_pending(run, branch):
 
 
 def _api_json(url, timeout=10):
-    req = urllib.request.Request(url, headers={"User-Agent": "MagicTool-updater",
-                                               "Accept": "application/vnd.github+json"})
-    with urllib.request.urlopen(req, timeout=timeout) as r:
-        return json.loads(r.read().decode("utf-8"))
+    return json.loads(_api(url, timeout).decode("utf-8"))
 
 
 def pending_info(repo=None, branch=None, timeout=10, get_json=None, ci=None):
