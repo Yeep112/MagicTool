@@ -3312,12 +3312,17 @@ def _stuck_info(w, budget=1.5):
     """卡住的時候再看 budget 秒：一直被叫的 Python 函式（沒有 = 都在 Tk 內部：重畫或排版）、排隊中的工作。"""
     import _tkinter
     from collections import Counter
-    calls, jobs = Counter(), Counter()
+    calls, jobs, wids = Counter(), Counter(), Counter()
 
     def prof(frame, event, arg):
         if event == "call":
             co = frame.f_code
             calls[f"{os.path.basename(co.co_filename)}:{co.co_name}"] += 1
+            if not co.co_filename.endswith("__init__.py"):          # v0.64：一直被碰的是哪些元件（找出互相擠來擠去的那一塊）
+                loc = frame.f_locals
+                o = loc.get("self", loc.get("w"))
+                if o is not None and hasattr(o, "_w") and hasattr(o, "tk"):
+                    wids[f"{type(o).__name__} {str(o)[-70:]}"] += 1
     t0 = time.perf_counter()
     n = 0
     sys.setprofile(prof)
@@ -3339,6 +3344,8 @@ def _stuck_info(w, budget=1.5):
     top = [f"{k} ×{v}" for k, v in calls.most_common(8) if not k.startswith(("__init__.py:_", "threading.py"))]
     out.append("一直被叫的 Python 函式：" + ("、".join(top) if top else "沒有（都在 Tk 內部：重畫、排版或系統的視窗事件）"))
     out.append("排隊中的工作：" + ("、".join(f"{k} ×{v}" for k, v in jobs.most_common(6)) or "沒有"))
+    if wids:
+        out.append("一直被碰的元件：" + "、".join(f"{k} ×{v}" for k, v in wids.most_common(6)))
     return out
 
 

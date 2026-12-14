@@ -688,6 +688,8 @@ v0.64.0 還沒發佈，所以併進同一版（只加 CI，不改程式）。
   - 0453ad0 雲端：Mac 還是停不下來 → 藏著的時候 `full_host` 不 pack 進 Flake 視窗（和以前 place_forget 一樣完全不排版），`_show_flake_win` 才 pack、
     `hide_flake` 再 pack_forget。Windows 的原因找到了：Flake 自己的視窗沒有主視窗的切換列、狀態列，同樣 480 高右欄有 452 px、清單放得下
     → 測試多量一個 400 高。
+  - db13eda 雲端 Windows（三台）、Linux（四台）都過了：每頁元件數 Etching 97→76、PPMS / SQUID 93→69、Raman 112→74（雲端 Windows），
+    `perf_budget.json` 跟著降；Flake「切過去」= 拉到前面 2 ms。Mac 一開軟體還是停不下來（cjk_wrap），`_stuck_info` 多印「一直被碰的元件」找是哪一塊。
 
 ## v0.64.0 追加（2026-12-14，Yeep Hub 對話）— yeep.json、Yeep Hub 卡片的即時數據、yeep-core 1.1.1
 
