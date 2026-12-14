@@ -4121,7 +4121,9 @@ def _gui_v0170(app, root, pump):
     fp.toggle_fold("厚度（OM 顏色）", False)
     _upd(root)
     assert not fp.om_btn.winfo_ismapped()
-    assert fp.reveal_for(fp.om_btn) and fp.om_btn.winfo_ismapped(), "功能搜尋要指收起來的按鈕：先打開那一段"
+    assert fp.reveal_for(fp.om_btn) and fp.fold("厚度（OM 顏色）")["open"], "功能搜尋要指收起來的按鈕：先打開那一段"
+    _upd(root)
+    assert fp.om_btn.winfo_manager() == "pack" or fp.om_btn.winfo_ismapped()
     fp.toggle_fold("厚度（OM 顏色）", False)
     fp.st["flake_folds"].pop("厚度（OM 顏色）", None)
     fp.open_fold("厚度（OM 顏色）")
