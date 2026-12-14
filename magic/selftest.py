@@ -4392,9 +4392,11 @@ def _gui_v0170(app, root, pump):
     _upd(root)
     assert not fp.om_btn.winfo_ismapped()
     assert str(sec_["head"].cget("text")).startswith("▸ ")
+    # 雲端 Mac：_upd 不呼叫 update()，剛排好的小標題還沒 mapped 時送點擊會被丟掉 → 等它排出來再點
+    head_mapped_ = pump(lambda: sec_["head"].winfo_ismapped(), 3)
     sec_["head"].event_generate("<Button-1>", x=5, y=3)
     _upd(root)
-    assert sec_["open"], "點「厚度（OM 顏色）」小標題要打開那一段"
+    assert sec_["open"], ("點「厚度（OM 顏色）」小標題要打開那一段", head_mapped_)
     # 雲端 Mac：_upd 不呼叫 update()，剛排出來的按鈕要等一下才算「看得到」（偶爾沒過）
     assert pump(lambda: fp.om_btn.winfo_ismapped(), 3), "「◐ 估厚度」要在描 flake 那一步看得到（打開那一段）"
     assert fp.st["flake_folds"]["厚度（OM 顏色）"] is False
