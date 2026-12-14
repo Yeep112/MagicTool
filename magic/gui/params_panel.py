@@ -25,84 +25,350 @@ def _wheel_not_value(e):
     return "break"
 
 
-class ParamPanel(tk.Frame):
+class ParamPanel(tk.Canvas):
+    """v0.64：整張參數表畫在一個 Canvas 上（原本每個參數「名稱標籤＋輸入框 / 下拉 / 勾選」= 2 個元件，一個分析 10–30 個；
+    切到 PPMS / SQUID / Raman / Etching 都要重畫）。看起來一樣是一列一列的「名稱｜值」：
+    ‧ 點「值」那一格才把真的輸入框 / 下拉放上去（create_window），打完 Enter、離開欄位、選好就收起來；Tab 跳下一格。
+    ‧ 開 / 關的參數點一下就切換。
+    ‧ 真的元件都還在（self.widgets / self.vars / self.labels 照舊），只是平常不排出來：Ctrl+Z、範本、AI 連線、測試照用。
+    """
+
     def __init__(self, parent, analysis, prefix, on_change, saved=None, adv_open=False, on_adv=None):
-        super().__init__(parent, bg=T.CARD)
+        super().__init__(parent, bg=T.CARD, highlightthickness=0, bd=0, height=10, width=T.px(240))
         self.analysis = analysis
         self.on_change = on_change
         self.on_adv = on_adv
+        self.prefix = prefix
         self.vars, self.widgets, self.defs, self.labels = {}, {}, {}, {}
+        self.bad = set()                                   # 格式錯的（畫紅框）
+        self.order = []                                    # 畫的順序：參數 key 或 "_adv"（進階設定那一列）
+        self.boxes = []                                    # [((x0, y0, x1, y1), 種類 "row" / "adv", key)]
+        self.editing = None                                # (key, canvas window id)
+        self.hover = None
+        self._pending = False
+        self._width = 0
+        self._fonts = {}
         self._loading = True
-        self.columnconfigure(1, weight=1)
+        self.holder = tk.Frame(self, bg=T.CARD)            # 不排出來：名稱標籤、進階設定按鈕放這裡（找得到、測試用）
         saved = saved or {}
         qs = list(analysis.params)
         adv = [q for q in qs if getattr(q, "adv", False)]
         split = len(qs) >= MIN_SPLIT and len(adv) >= 2 and len(adv) < len(qs)
         self.adv_keys = [q.key for q in adv] if split else []
         common = [q for q in qs if q.key not in self.adv_keys]
-        r = 0
         for q in common:
-            self._row(q, r, prefix, saved)
-            r += 1
+            self._row(q, prefix, saved)
+            self.order.append(q.key)
         self.adv_btn = None
         if self.adv_keys:
-            self.adv_btn = ttk.Button(self, text="", style=f"{prefix}Small.TButton", command=self.toggle_adv)
+            self.adv_btn = ttk.Button(self.holder, text="", style=f"{prefix}Small.TButton", command=self.toggle_adv)
             self.adv_btn._tip_text = "比較少改的參數（單位、平滑、擬合範圍…）；改過的項目數會寫在這裡"
-            self.adv_btn.grid(row=r, column=0, columnspan=2, sticky="w", pady=(6, 2))
-            self._adv_row = r
-            # v0.64：「▸ 進階設定」那一整列都可以點（按鈕右邊的空白處也算），不多加元件（切頁的速度不變）
-            self.bind("<Button-1>", self._adv_row_click, add="+")
-            self.bind("<Motion>", self._adv_row_motion, add="+")
-            r += 1
+            self.adv_btn._flash_proxy = self
+            self.order.append("_adv")
             for q in adv:
-                self._row(q, r, prefix, saved)
-                r += 1
+                self._row(q, prefix, saved)
+                self.order.append(q.key)
         self._loading = False
         self._undo, self._redo = [], []
         self._snap = self._snapshot()
         self._last_key, self._last_t = None, 0.0
         self.adv_open = bool(adv_open)
+        self._tip_text = ""
+        self.bind("<Configure>", self._on_conf)
+        self.bind("<Button-1>", self._click)
+        self.bind("<Motion>", self._motion)
+        self.bind("<Leave>", lambda e: self._set_hover(None))
         self._show_adv()
 
-    def _row(self, q, r, prefix, saved):
+    def _row(self, q, prefix, saved):
         self.defs[q.key] = q
         raw = saved.get(q.key, q.to_text(q.default))
         if q.kind == "bool":
-            # v0.63：開 / 關的參數只用一個勾選框（名稱寫在勾選框上），不另外放一個標籤：少一個元件，切頁比較快
+            # 開 / 關：畫成「☑ 名稱」，點一下切換；真的勾選框放在 holder（不排出來）
             var = tk.BooleanVar(value=bool(raw) if not isinstance(raw, str) else raw.lower() in ("1", "true"))
-            w = ttk.Checkbutton(self, text=q.label + (" ⓘ" if q.tip else ""), variable=var,
+            w = ttk.Checkbutton(self.holder, text=q.label + (" ⓘ" if q.tip else ""), variable=var,
                                 style=f"{prefix}TCheckbutton")
-            w.grid(row=r, column=0, columnspan=2, sticky="w", pady=3)
             if q.tip:
                 Tooltip(w, q.tip)
+            w._flash_proxy = self
             var.trace_add("write", lambda *a, k=q.key: self._changed(k))
             self.vars[q.key] = var
             self.widgets[q.key] = w
             self.labels[q.key] = w
             return
-        lab = tk.Label(self, text=q.label, bg=T.CARD, fg=T.TEXT, font=T.font(9), anchor="w")
-        lab.grid(row=r, column=0, sticky="w", padx=(0, 8), pady=3)
-        if q.tip:
-            lab.configure(text=q.label + " ⓘ")
-            Tooltip(lab, q.tip)
+        lab = tk.Label(self.holder, text=q.label + (" ⓘ" if q.tip else ""), bg=T.CARD, fg=T.TEXT, font=T.font(9),
+                       anchor="w")
+        lab._flash_proxy = self
         if q.kind == "choice":
             var = tk.StringVar(value=raw if raw in q.choices else q.to_text(q.default))
             w = ttk.Combobox(self, textvariable=var, values=q.choices, state="readonly", width=22)
             w.bind("<MouseWheel>", _wheel_not_value)           # 捲動參數面板時不要誤改選項（改成捲面板）
+            w.bind("<<ComboboxSelected>>", lambda e: self.after_idle(self.end_edit), add="+")
         elif q.kind == "column":
             var = tk.StringVar(value=raw)
             w = ttk.Combobox(self, textvariable=var, values=[], width=22)
             w.bind("<MouseWheel>", _wheel_not_value)
+            w.bind("<<ComboboxSelected>>", lambda e: self.after_idle(self.end_edit), add="+")
         else:
             var = tk.StringVar(value=str(raw))
             w = ttk.Entry(self, textvariable=var, width=24)
-        w.grid(row=r, column=1, sticky="ew", pady=3)
         if q.tip:
             Tooltip(w, q.tip)
+        w._flash_proxy = self
+        w.bind("<Return>", lambda e: self.end_edit(), add="+")
+        w.bind("<Escape>", lambda e: self.end_edit(), add="+")
+        w.bind("<FocusOut>", lambda e, k=q.key: self._focus_out(k), add="+")
+        w.bind("<Tab>", lambda e, k=q.key: self._tab(k, 1), add="+")
+        w.bind("<Shift-Tab>", lambda e, k=q.key: self._tab(k, -1), add="+")
         var.trace_add("write", lambda *a, k=q.key: self._changed(k))
+        var.trace_add("write", lambda *a: self.redraw_soon())
         self.vars[q.key] = var
         self.widgets[q.key] = w
         self.labels[q.key] = lab
+
+    # ---------------------------------------------------------------- 畫
+    def _font(self, size=9, bold=False):
+        k = T.font(size, "bold") if bold else T.font(size)     # 字級設定改了 → 不同的 key，重新量
+        if k not in self._fonts:
+            from tkinter import font as tkfont
+            self._fonts[k] = tkfont.Font(root=self, font=k)
+        return self._fonts[k]
+
+    def visible_keys(self):
+        """現在畫出來的參數（進階設定收起來時不含進階的）。"""
+        return [k for k in self.order if k != "_adv" and (k not in self.adv_keys or self.adv_open)]
+
+    def shown(self, key):
+        """這個參數現在有沒有畫出來（測試、說明用；元件本身平常不排出來）。"""
+        return key in self.visible_keys()
+
+    def _on_conf(self, e):
+        if e.width != self._width:
+            self._width = e.width
+            self.redraw()
+
+    def redraw_soon(self):
+        if not self._pending:
+            self._pending = True
+            try:
+                self.after_idle(self._run_redraw)
+            except tk.TclError:
+                self._pending = False
+
+    def _run_redraw(self):
+        self._pending = False
+        self.redraw()
+
+    def _text_of(self, key):
+        try:
+            v = self.vars[key].get()
+        except tk.TclError:
+            return ""
+        return "" if v is None else str(v)
+
+    def redraw(self):
+        try:
+            w = self.winfo_width()
+        except tk.TclError:
+            return
+        if w <= 1:
+            w = int(float(self.cget("width")))
+        self.delete("d")                                   # 打字中的輸入框（window）不刪
+        self.boxes = []
+        f, fb = self._font(9), self._font(9, True)
+        lh = f.metrics("linespace")
+        rh = lh + T.px(10)
+        labw = 0
+        for k in self.visible_keys():
+            if self.defs[k].kind != "bool":
+                labw = max(labw, f.measure(self.defs[k].label + (" ⓘ" if self.defs[k].tip else "")))
+        labw = min(labw + T.px(10), max(T.px(60), int(w * 0.5)))
+        y = T.px(2)
+        hov = self.hover
+        for k in self.order:
+            if k == "_adv":
+                txt = str(self.adv_btn.cget("text"))
+                y += T.px(4)
+                bx = (0, y, w, y + rh)
+                if hov == ("adv", "_adv"):
+                    self.create_rectangle(*bx, fill=T.SUBTLE, outline="", tags=("d",))
+                self.create_text(T.px(2), y + rh / 2, text=txt, font=fb, fill=T.TEXT, anchor="w", tags=("d",))
+                self.boxes.append((bx, "adv", "_adv"))
+                y += rh
+                continue
+            if k in self.adv_keys and not self.adv_open:
+                continue
+            q = self.defs[k]
+            if q.kind == "bool":
+                on = bool(self.vars[k].get())
+                bx = (0, y, w, y + rh)
+                if hov == ("row", k):
+                    self.create_rectangle(*bx, fill=T.SUBTLE, outline="", tags=("d",))
+                self.create_text(T.px(2), y + rh / 2, text=("☑ " if on else "☐ ") + q.label + (" ⓘ" if q.tip else ""),
+                                 font=f, fill=T.TEXT, anchor="w", tags=("d",))
+                self.boxes.append((bx, "row", k))
+                y += rh
+                continue
+            self.create_text(T.px(2), y + rh / 2, text=q.label + (" ⓘ" if q.tip else ""), font=f, fill=T.TEXT,
+                             anchor="w", tags=("d",))
+            vx0, vx1 = labw, w - T.px(2)
+            bx = (vx0, y + T.px(2), vx1, y + rh - T.px(2))
+            bad = k in self.bad
+            fill = "#fdecec" if bad else (T.CARD if hov != ("row", k) else T.SUBTLE)
+            self.create_rectangle(*bx, fill=fill, outline=T.ERROR if bad else T.BORDER, tags=("d",))
+            txt = self._text_of(k)
+            room = vx1 - vx0 - T.px(8) - (T.px(14) if q.kind in ("choice", "column") else 0)
+            while txt and f.measure(txt) > room:
+                txt = txt[:-2] + "…" if len(txt) > 2 else ""
+            self.create_text(vx0 + T.px(4), y + rh / 2, text=txt, font=f, fill=T.TEXT, anchor="w", tags=("d",))
+            if q.kind in ("choice", "column"):
+                self.create_text(vx1 - T.px(4), y + rh / 2, text="▾", font=f, fill=T.MUTED, anchor="e", tags=("d",))
+            self.boxes.append((bx, "row", k))
+            y += rh
+        if self.editing is not None:                       # 正在打字：輸入框搬到同一格
+            b = self.box_of(self.editing[0])
+            if b is None:
+                self.end_edit()
+            else:
+                try:
+                    self.coords(self.editing[1], b[0], b[1])
+                    self.itemconfigure(self.editing[1], width=b[2] - b[0], height=b[3] - b[1])
+                except tk.TclError:
+                    pass
+        h = int(y + T.px(2))
+        try:
+            if int(float(self.cget("height"))) != h:
+                self.configure(height=h)
+        except tk.TclError:
+            pass
+
+    def box_of(self, key):
+        return next((b for b, kind, k in self.boxes if k == key), None)
+
+    def hit(self, x, y):
+        for (x0, y0, x1, y1), kind, k in self.boxes:
+            if x0 <= x <= x1 and y0 <= y <= y1:
+                return kind, k
+        return None
+
+    def flash_region(self, w):
+        """導覽 / 功能搜尋要指某個參數（或進階設定）：只閃那一格（tips.flash）。"""
+        for k, ww in list(self.widgets.items()) + list(self.labels.items()):
+            if ww is w:
+                self.reveal(k)
+                b = self.box_of(k)
+                return None if b is None else (b[0], b[1], b[2] - b[0], b[3] - b[1])
+        if w is self.adv_btn:
+            b = self.box_of("_adv")
+            return None if b is None else (b[0], b[1], b[2] - b[0], b[3] - b[1])
+        return None
+
+    # ---------------------------------------------------------------- 滑鼠
+    def _click(self, e):
+        h = self.hit(e.x, e.y)
+        if h is None:
+            self.end_edit()                                # 點表格的空白處：打完的那一格收起來
+            return None
+        kind, k = h
+        if kind == "adv":
+            self.toggle_adv()
+        elif self.defs[k].kind == "bool":
+            self.vars[k].set(not bool(self.vars[k].get()))
+            self.redraw_soon()
+        else:
+            self.edit(k)
+        return "break"
+
+    def _motion(self, e):
+        h = self.hit(e.x, e.y)
+        self._set_hover(h)
+
+    def _set_hover(self, h):
+        if h == self.hover:
+            return
+        self.hover = h
+        tip = ""
+        if h is not None and h[0] == "row":
+            q = self.defs[h[1]]
+            tip = q.tip or q.label
+        elif h is not None:
+            tip = self.adv_btn._tip_text if self.adv_btn is not None else ""
+        self._tip_text = tip
+        try:
+            self.configure(cursor="hand2" if h is not None else "")
+        except tk.TclError:
+            pass
+        self.redraw_soon()
+
+    # ---------------------------------------------------------------- 打字
+    def edit(self, key):
+        """把真的輸入框 / 下拉放到那一格（游標放最後；下拉直接打開選單）。→ 那個元件"""
+        if self.editing is not None and self.editing[0] != key:
+            self.end_edit()
+        if key in self.adv_keys and not self.adv_open:
+            self.toggle_adv(True)
+            self.redraw()
+        b = self.box_of(key)
+        if b is None:
+            self.redraw()
+            b = self.box_of(key)
+        if b is None:
+            return None
+        w = self.widgets[key]
+        if self.editing is None:
+            wid = self.create_window(b[0], b[1], window=w, anchor="nw", width=b[2] - b[0], height=b[3] - b[1])
+            self.editing = (key, wid)
+        try:
+            w.focus_set()
+            if self.defs[key].kind in ("choice", "column"):
+                w.after(30, lambda: self._open_list(w))
+            else:
+                w.icursor("end")
+        except tk.TclError:
+            pass
+        return w
+
+    @staticmethod
+    def _open_list(w):
+        try:
+            if w.winfo_ismapped():
+                w.event_generate("<Down>")
+        except tk.TclError:
+            pass
+
+    def _focus_out(self, key):
+        """離開欄位：焦點跑到下拉選單自己的清單（還在選）就不收；其他情況收起來。"""
+        def later():
+            try:
+                f = self.focus_get()
+            except (tk.TclError, KeyError):
+                f = None
+            if f is not None and str(f).startswith(str(self.widgets[key])):
+                return
+            if self.editing is not None and self.editing[0] == key:
+                self.end_edit()
+        self.after(60, later)
+
+    def _tab(self, key, step):
+        keys = [k for k in self.visible_keys() if self.defs[k].kind != "bool"]
+        if key not in keys:
+            return None
+        i = keys.index(key) + step
+        self.end_edit()
+        if 0 <= i < len(keys):
+            self.edit(keys[i])
+        return "break"
+
+    def end_edit(self):
+        if self.editing is None:
+            return
+        _k, wid = self.editing
+        self.editing = None
+        try:
+            self.delete(wid)
+        except tk.TclError:
+            pass
+        self.redraw_soon()
 
     # ---------------------------------------------------------------- 進階設定
     def _n_changed_adv(self):
@@ -110,37 +376,13 @@ class ParamPanel(tk.Frame):
         return sum(1 for k in self.adv_keys if k in ch)
 
     def _show_adv(self):
-        if not self.adv_keys:
-            return
-        for k in self.adv_keys:
-            for w in {self.labels[k], self.widgets[k]}:              # 開 / 關的參數：標籤就是勾選框本身
-                if self.adv_open:
-                    w.grid()
-                else:
-                    w.grid_remove()
-        n, ch = len(self.adv_keys), self._n_changed_adv()
-        extra = f"，{ch} 項改過" if ch else ""
-        self.adv_btn.configure(text=("▾ 進階設定" if self.adv_open else "▸ 進階設定") + f"（{n} 項{extra}）")
-
-    def _on_adv_row(self, e):
-        try:
-            return self.grid_location(e.x, e.y)[1] == self._adv_row
-        except (tk.TclError, AttributeError):
-            return False
-
-    def _adv_row_click(self, e):
-        if self.adv_btn is not None and self._on_adv_row(e):
-            self.toggle_adv()
-            return "break"
-        return None
-
-    def _adv_row_motion(self, e):
-        cur = "hand2" if self.adv_btn is not None and self._on_adv_row(e) else ""
-        try:
-            if str(self.cget("cursor")) != cur:
-                self.configure(cursor=cur)
-        except tk.TclError:
-            pass
+        if self.adv_keys:
+            n, ch = len(self.adv_keys), self._n_changed_adv()
+            extra = f"，{ch} 項改過" if ch else ""
+            self.adv_btn.configure(text=("▾ 進階設定" if self.adv_open else "▸ 進階設定") + f"（{n} 項{extra}）")
+            if not self.adv_open and self.editing is not None and self.editing[0] in self.adv_keys:
+                self.end_edit()
+        self.redraw_soon()
 
     def toggle_adv(self, show=None):
         self.adv_open = (not self.adv_open) if show is None else bool(show)
@@ -232,6 +474,8 @@ class ParamPanel(tk.Frame):
             self.reveal(key)                       # 格式錯的在收起來的地方：展開讓人看到紅框
         if key in self.adv_keys:
             self._show_adv()
+        if self.defs[key].kind == "bool":
+            self.redraw_soon()
         self.on_change(key, ok)
 
     def _validate(self, key):
@@ -242,9 +486,15 @@ class ParamPanel(tk.Frame):
         try:
             q.parse(self.vars[key].get())
             w.configure(style="TEntry")
+            if key in self.bad:
+                self.bad.discard(key)
+                self.redraw_soon()
             return True
         except ValueError:
             w.configure(style="Bad.TEntry")
+            if key not in self.bad:
+                self.bad.add(key)
+                self.redraw_soon()
             return False
 
     def set_columns(self, columns):
@@ -296,6 +546,7 @@ class ParamPanel(tk.Frame):
             self.vars[key].set(new[key])
             if q.kind not in ("bool", "choice", "column", "text"):
                 self.widgets[key].configure(style="TEntry")
+        self.bad.clear()
         self._loading = False
         self._snap = self._snapshot()
         self._show_adv()

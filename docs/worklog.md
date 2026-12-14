@@ -651,6 +651,14 @@ v0.64.0 還沒發佈，所以併進同一版（只加 CI，不改程式）。
     少了 10 個以上報告寫「可以把上限降到 N」→ 瘦下來就把上限改小（只准往下降）。`tests/test_widget_budget.py`。
   - **量切換時視窗放最前面**（使用者 01:32 同意，門檻不變 150 ms）：`_foreground_on(root)`（topmost + lift + focus_force；Windows 優先順序
     ABOVE_NORMAL）、`_foreground_off`（還原、放回後面）。只包住「量切換 + 每欄拆開量 + 速度基準」那一段（約 10–20 秒）。
+  - **② 參數區改成一張畫布**（`magic/gui/params_panel.py`）：`ParamPanel` 從 tk.Frame（每個參數「名稱標籤＋輸入框 / 下拉 / 勾選」2 個元件）
+    改成 tk.Canvas，整張「名稱｜值」表畫在畫布上（刪重畫只刪 tag "d"）。點值那一格 → `edit(key)` 用 `create_window` 放上真的 Entry / Combobox
+    （下拉直接打開選單，游標放最後），Enter / Esc / 離開欄位 / 選好就 `end_edit()` 收起來；Tab / Shift+Tab 跳下一格；開 / 關（bool）點一下切換。
+    真的元件都還在：`vars`、`widgets`（Entry / Combobox 是畫布的子元件、平常不排；Checkbutton、名稱 Label、`adv_btn` 放在不排的 `holder`）、
+    `labels`、`defs`、`adv_keys`、undo / redo、`set_texts`、`_validate`（照樣設 Bad.TEntry，另外記在 `self.bad` 畫紅框）都照舊。
+    新的：`visible_keys()`、`shown(key)`、`box_of(key)`（"_adv" = 進階設定那一列）、`hit`、`flash_region`（導覽只閃那一格）。
+    `flow_strip.jump` 改成 `panel.edit(key)`。selftest `_gui_v0140` 的進階設定檢查改用 `shown` / `box_of`，加一段畫布操作測試
+    （點值放輸入框、Tab、收起、bool 點一下切換）；整列點擊測試改用 `box_of("_adv")`；`tests/test_v0640.py` 的整列可點檢查跟著改。
 
 ## v0.64.0 追加（2026-12-14，Yeep Hub 對話）— yeep.json、Yeep Hub 卡片的即時數據、yeep-core 1.1.1
 

@@ -62,7 +62,7 @@ def test_collapse_rows_are_whole_row_clickable():
     need = {"figure_panel.py": "row_toggle(head, self.toggle_style)",
             "etch_wizard.py": "row_toggle(mh, self.toggle_process)",
             "afm_page.py": "row_toggle(row2, self.toggle_calib)",
-            "params_panel.py": "_adv_row_click"}
+            "params_panel.py": "if kind == \"adv\":"}   # v0.64：畫在 Canvas 上，「進階設定」整列是一格
     for fn, s in need.items():
         assert s in open(os.path.join(gui, fn), encoding="utf-8").read(), f"{fn}：展開 / 收起要整列都可以點"
     fp = open(os.path.join(gui, "flake_page.py"), encoding="utf-8").read()

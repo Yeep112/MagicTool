@@ -77,9 +77,14 @@ class FlowStrip(WrapRow):
         if w is None:
             return None
         from . import tips
-        try:
-            w.focus_set()
-        except tk.TclError:
-            pass
+        edit = getattr(panel, "edit", None)                # v0.64：參數表畫在 Canvas 上：點值那一格才放輸入框
+        if edit is not None and panel.defs[key].kind != "bool":
+            panel.update_idletasks()
+            edit(key)
+        else:
+            try:
+                w.focus_set()
+            except tk.TclError:
+                pass
         tips.flash(w)
         return w

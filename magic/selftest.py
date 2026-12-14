@@ -7184,17 +7184,40 @@ def _gui_v0140(app, root, pump):
     ap = app.pages["AFM"]
     assert ap.img is not None and ap.update_start() is False
 
-    # ---- 參數：「進階設定」收起來（記住）；格式錯的在收起來的地方會自己展開
+    # ---- v0.64：參數表是一個 Canvas：元件平常不排出來；點值那一格才放輸入框 / 下拉；開 / 關點一下切換；Tab 跳下一格
+    import tkinter as tk
     pan = pp.panel()
+    assert isinstance(pan, tk.Canvas) and not any(w_.winfo_ismapped() for w_ in pan.widgets.values())
+    ks_ = [k_ for k_ in pan.visible_keys() if pan.defs[k_].kind not in ("bool",)]
+    b_ = pan.box_of(ks_[0])
+    pan._click(_MouseEv((b_[0] + b_[2]) / 2, (b_[1] + b_[3]) / 2))
+    _upd(root)
+    assert pan.editing is not None and pan.editing[0] == ks_[0] and pan.widgets[ks_[0]].winfo_ismapped()
+    if len(ks_) > 1:
+        assert pan._tab(ks_[0], 1) == "break"
+        _upd(root)
+        assert pan.editing is not None and pan.editing[0] == ks_[1]
+    pan.end_edit()
+    _upd(root)
+    assert pan.editing is None and not any(w_.winfo_ismapped() for w_ in pan.widgets.values())
+    kb_ = next((k_ for k_ in pan.visible_keys() if pan.defs[k_].kind == "bool"), None)
+    if kb_ is not None:
+        v0_ = bool(pan.vars[kb_].get())
+        bb_ = pan.box_of(kb_)
+        pan._click(_MouseEv(bb_[0] + 5, (bb_[1] + bb_[3]) / 2))
+        _upd(root)
+        assert bool(pan.vars[kb_].get()) is (not v0_)
+        pan.vars[kb_].set(v0_)
+    # ---- 參數：「進階設定」收起來（記住）；格式錯的在收起來的地方會自己展開
     assert pan.adv_keys and pan.adv_btn is not None, "R–T 與 Tc 的參數應該分「常用」和「進階設定」"
     k_adv = pan.adv_keys[0]
     pan.toggle_adv(False)
     _upd(root)
-    assert not pan.widgets[k_adv].winfo_ismapped() and pan.adv_btn.cget("text").startswith("▸"), "進階設定沒有收起來"
+    assert not pan.shown(k_adv) and pan.adv_btn.cget("text").startswith("▸"), "進階設定沒有收起來"
     assert pp.st.get("adv_open") is False
     pan.toggle_adv(True)
     _upd(root)
-    assert pan.widgets[k_adv].winfo_ismapped() and pp.st.get("adv_open") is True, "進階設定沒有展開"
+    assert pan.shown(k_adv) and pan.box_of(k_adv) is not None and pp.st.get("adv_open") is True, "進階設定沒有展開"
     pan.toggle_adv(False)
     t0, m0 = pan.vars["T_range"].get(), pan.vars["method"].get()
     m1 = next(c for c in pan.defs["method"].choices if c != m0)
@@ -7203,7 +7226,7 @@ def _gui_v0140(app, root, pump):
             s0 = pan.vars["smooth"].get()
             pan.vars["smooth"].set("abc")
             _upd(root)
-            assert pan.adv_open and pan.widgets["smooth"].winfo_ismapped(), "格式錯的參數在「進階設定」裡：要自己展開"
+            assert pan.adv_open and pan.shown("smooth") and "smooth" in pan.bad, "格式錯的參數在「進階設定」裡：要自己展開"
             assert "項改過" in pan.adv_btn.cget("text"), pan.adv_btn.cget("text")
             assert pp.undo() and pan.vars["smooth"].get() == s0
             pan.toggle_adv(False)
@@ -13552,13 +13575,13 @@ def _gui_v0640(app, root, pump):
     assert pan is not None and pan.adv_btn is not None, "找不到有「進階設定」的參數面板"
     was = pan.adv_open
     _upd(root)
-    x0, y0, w0, h0 = pan.grid_bbox(0, pan._adv_row, 1, pan._adv_row)
-    bx = pan.adv_btn.winfo_x() + pan.adv_btn.winfo_width()
-    assert x0 + w0 - 3 > bx, "「▸ 進階設定」那一列右邊要有空白可以點"
-    pan.event_generate("<Button-1>", x=x0 + w0 - 3, y=y0 + h0 // 2)
+    ab_ = pan.box_of("_adv")                                  # v0.64：參數表是一個 Canvas，「▸ 進階設定」那一列整列都能點
+    assert ab_ is not None and ab_[2] - ab_[0] > 100, ab_
+    pan.event_generate("<Button-1>", x=int(ab_[2]) - 3, y=int((ab_[1] + ab_[3]) / 2))
     _upd(root)
     assert pan.adv_open is not was, "點「進階設定」那一列的空白處要展開 / 收起"
-    pan.event_generate("<Button-1>", x=x0 + w0 - 3, y=y0 + h0 // 2)
+    ab_ = pan.box_of("_adv")
+    pan.event_generate("<Button-1>", x=int(ab_[2]) - 3, y=int((ab_[1] + ab_[3]) / 2))
     _upd(root)
     assert pan.adv_open is was, "再點一下要回去"
     fp = pp.right
