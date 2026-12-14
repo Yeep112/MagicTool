@@ -327,7 +327,20 @@ class AfmPage:
         e.bind("<FocusOut>", lambda ev: self.measure())
         tk.Label(pl, text="µm", bg=T.CARD, fg=T.MUTED, font=T.font(9)).pack(side="left")
         self.spacing_lab = self._hint(lf, "")
-        ep = tk.Frame(lf, bg=T.CARD)
+        # v0.64：起點 / 終點座標、台階判斷、邊緣、平台高度平常收起來（拖線就好、大多用預設），只留一行摘要：
+        # 切到 AFM 少畫約 20 個元件（使用者的電腦上 AFM 中欄 110 個元件 109 ms，切換超過 150 ms）。展開過會記住。
+        fh = self.lineadv_row = tk.Frame(lf, bg=T.CARD)
+        fh.pack(fill="x", pady=(4, 0))
+        self.lineadv_btn = ttk.Button(fh, text="▸ 座標、台階判斷", style=f"{KEY}.Small.TButton", command=self.toggle_lineadv)
+        self.lineadv_btn._tip_label = "▸ 座標、台階判斷"
+        self.lineadv_btn._tip_text = "Line profile 的起點終點座標、台階判斷、邊緣不算、平台高度取：平常收起來，旁邊寫目前的設定；點這一列展開"
+        self.lineadv_btn.pack(side="left")
+        self.lineadv_lab = fit_label(tk.Label(fh, text="", bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w",
+                                              justify="left"), 4)
+        self.lineadv_lab.pack(side="left", fill="x", expand=True, padx=(6, 0))
+        self.lineadv = tk.Frame(lf, bg=T.CARD)
+        self._lineadv_open = False
+        ep = tk.Frame(self.lineadv, bg=T.CARD)
         ep.pack(fill="x", pady=(4, 0))
         self.end_vars = []
         for i, t in enumerate(("起點 x", "y", "終點 x", "y")):
@@ -345,7 +358,8 @@ class AfmPage:
         lb.add(ttk.Button(lb, text="↔ 水平", style=f"{KEY}.Small.TButton", command=lambda: self._snap_line("h")))
         lb.add(ttk.Button(lb, text="↕ 垂直", style=f"{KEY}.Small.TButton", command=lambda: self._snap_line("v")))
         lb.add(ttk.Button(lb, text="⇤ 延長到邊", style=f"{KEY}.Small.TButton", command=lambda: self._snap_line("extend")))
-        g = tk.Frame(lf, bg=T.CARD)
+        lb.pack_configure(before=self.lineadv_row)          # 水平 / 垂直 / 延長常用：放在收起來的那一列上面
+        g = tk.Frame(self.lineadv, bg=T.CARD)
         g.pack(fill="x", pady=(6, 0))
         tk.Label(g, text="台階判斷", bg=T.CARD, font=T.font(9)).grid(row=0, column=0, sticky="w", padx=(0, 6))
         self.step_method = tk.StringVar(value=dict(STEP_METHODS).get(self.st.get("step_method", "baseline"),
@@ -369,6 +383,9 @@ class AfmPage:
         cs = ttk.Combobox(g, textvariable=self.stat_var, values=["中位數", "平均"], state="readonly", width=8)
         cs.grid(row=2, column=1, sticky="w")
         cs.bind("<<ComboboxSelected>>", lambda e: self.measure())
+        from .widgets import row_toggle
+        row_toggle(fh, self.toggle_lineadv)                  # 點那一整列（摘要、空白處）也能展開 / 收起
+        self.toggle_lineadv(bool(self.st.get("lineadv_open", False)), save=False)
         self.manual_frame = tk.Frame(lf, bg=T.SUBTLE, padx=6, pady=4)
         mr2 = WrapRow(self.manual_frame, bg=T.SUBTLE, padx=4)
         mr2.pack(fill="x")
@@ -1172,6 +1189,40 @@ class AfmPage:
                 m = getattr(m, "master", None)
         return False
 
+    def toggle_lineadv(self, on=None, save=True):
+        """「▸ 座標、台階判斷」：展開 / 收起 Line profile 的起點終點座標、台階判斷、邊緣不算、平台高度取。"""
+        on = (not self._lineadv_open) if on is None else bool(on)
+        self._lineadv_open = on
+        try:
+            if on and not self.lineadv.winfo_manager():
+                self.lineadv.pack(fill="x", after=self.lineadv_row)
+            elif not on and self.lineadv.winfo_manager():
+                self.lineadv.pack_forget()
+            self.lineadv_btn.configure(text=("▾ " if on else "▸ ") + "座標、台階判斷")
+        except tk.TclError:
+            return on
+        self.lineadv_summary()
+        if save:
+            self.st["lineadv_open"] = on
+            self.app.save_state_soon()
+        return on
+
+    def lineadv_summary(self):
+        """收起來時那一行摘要：台階判斷、邊緣不算、平台高度取（展開時不用重複寫）。"""
+        if getattr(self, "lineadv_lab", None) is None:
+            return ""
+        if self._lineadv_open:
+            text = ""
+        else:
+            margin = self.margin_var.get().strip()
+            text = f"台階：{self.step_method.get()}；邊緣不算：{margin + ' µm' if margin else '自動'}；平台取{self.stat_var.get()}"
+        try:
+            if str(self.lineadv_lab.cget("text")) != text:
+                self.lineadv_lab.configure(text=text)
+        except tk.TclError:
+            pass
+        return text
+
     def _show_meas_frame(self):
         mode = self.meas_var.get()
         for k, f in (("line", self.line_frame), ("boxes", self.box_frame), ("map", self.map_frame),
@@ -1190,6 +1241,7 @@ class AfmPage:
 
     def _method_changed(self):
         self.st["step_method"] = self._method()
+        self.lineadv_summary()
         self._show_meas_frame()
         self.measure()
 
@@ -1641,6 +1693,7 @@ class AfmPage:
         return self.pair
 
     def measure(self):
+        self.lineadv_summary()                               # 邊緣、平台高度改了：收起來那一行摘要跟著改
         if self.z is None:
             return None
         self.st.update(width=int(self.width_var.get() or 1), flat=bool(self.flat_var.get()), stat=self._stat(),

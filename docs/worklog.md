@@ -536,4 +536,22 @@
     高度 = 內容高度給外面的 ScrollFrame 捲；`select` / `selected` / `cards` / `set_items` 不變；滑鼠移過去變色 `_motion`）。
     原本每個功能 6 個元件 → PPMS（左 53）/ SQUID（59）/ Raman（59）/ Etching 的左欄少約 45–50 個元件。
   - 導覽「@features.cards.<名稱>.frame」現在找不到單一卡片，會退回原本就有的「@features」（整份清單閃一下）。
+- 使用者 12-14 收更新 v0.64.0（含 FeatureList）還是沒過：最慢 Etching → AFM 161 ms，AFM 中欄 109 ms / 110 個元件；
+  另外兩個只是提醒（沒超門檻）：背景計算停頓 144 → 226 ms、蝕刻動畫最長一格 11 → 56 ms。這次（第 3 批，同一版 v0.64.0）：
+  - **AFM 中欄**（`afm_page.py`）：Line profile 的起點終點座標（4 個輸入框）、台階判斷、邊緣不算、平台高度取收進
+    「▸ 座標、台階判斷」（`lineadv_row` / `lineadv_btn` / `lineadv_lab` 摘要 / `lineadv`；`toggle_lineadv(on, save)` 記在
+    `st["lineadv_open"]`；`row_toggle` 點整列；`lineadv_summary()` 在 `measure()`、`_method_changed()` 時更新）。
+    ↔ 水平 / ↕ 垂直 / ⇤ 延長到邊照樣看得到（`pack_configure(before=lineadv_row)`）。中欄約少 16 個元件。
+    導覽「線寬、台階判斷」多指一個 `@lineadv_btn`；`_gui_afm` 測試收起 / 點整列展開。
+  - **圖的工具列**（`magic/gui/navbar.py` 新的 `CanvasToolbar(NavigationToolbar2, tk.Canvas)`，`figure_panel.FitToolbar` 改繼承它）：
+    matplotlib 的 NavigationToolbar2Tk 是 7 個按鈕 + 2 分隔 + 2 標籤 = 11 個小視窗，PPMS / SQUID / Raman / Etching 右欄各一條；
+    現在是一個 Canvas（圖示用 matplotlib 內建 png 改成主題文字色，讀不到就畫文字；Back / Forward 不能按時變淡；
+    Pan / Zoom 開著時底色是機台的淡色；右邊顯示座標，滑鼠停在圖示上改成說明）。框選虛線、子圖間距、存圖直接用 Tk 版的函式。
+    `click(name)` 給測試用。raman_editor、afm_tools 的小視窗還是原本的（不在切換機台的路上）。`_gui_v0140` 測試。
+  - **雲端用你電腦的速度估**（`selftest.user_pc_estimate`，`USER_PC_RATIO = 2.2`）：雲端 Windows 跑完流暢度後，
+    把每次切換 × 2.2 列出「估計在你電腦上」最慢的一頁，超過 150 ms 標 ⚠（只提醒，雲端門檻不變）。
+    2.2 的由來：v0.64.0 收更新（12-14）和雲端 049ef1e 逐欄比，AFM 中 109/43、Flake 153/67、Raman 中 76/46 → 1.7–2.5 倍
+    （使用者原本說「× 3」，量到的比例沒那麼大，用 3 會每次都喊）。`tests/test_user_pc_estimate.py`。
+  - 還沒做：Flake 整頁 155 個元件（工具列 `flake_modes.ToolBar` 每個工具一個 ttk.Button，是下一個要瘦的）；
+    Raman 中欄的按鈕列（光譜工具 4 個按鈕被導覽 / 搜尋用文字找，改選單要一起改 `card_tours`、`guide` 的 `DIALOG_OPEN`）。
 

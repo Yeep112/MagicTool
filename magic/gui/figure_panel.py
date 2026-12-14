@@ -4,11 +4,12 @@ from __future__ import annotations
 import tkinter as tk
 from tkinter import ttk
 
-from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg, NavigationToolbar2Tk
+from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
 from matplotlib.figure import Figure
 
 from . import theme as T
 from .hover import Hover
+from .navbar import CanvasToolbar
 from .widgets import Chip, Paned, focused
 
 SIZE_MODES = ["填滿視窗", "固定大小", "期刊單欄 89 mm", "期刊 1.5 欄", "期刊雙欄 183 mm"]
@@ -131,7 +132,8 @@ class SmoothCanvas(FigureCanvasTkAgg):
             pass
 
 
-class FitToolbar(NavigationToolbar2Tk):
+class FitToolbar(CanvasToolbar):
+    """v0.64：改成畫在一個 Canvas 上的工具列（原本 matplotlib 的是 11 個小視窗；切換機台時每頁少重畫 10 個元件）。"""
     def __init__(self, canvas, window, on_home, **kw):
         self._on_home = on_home
         super().__init__(canvas, window, **kw)
@@ -206,13 +208,7 @@ class FigurePanel(tk.Frame):
         w.bind("<Shift-MouseWheel>", lambda e: self._wheel(e, horizontal=True), add="+")
         w.bind("<Button-4>", lambda e: self._wheel(e, delta=120), add="+")
         w.bind("<Button-5>", lambda e: self._wheel(e, delta=-120), add="+")
-        self.toolbar = FitToolbar(self.canvas, figf, self.fit_view, pack_toolbar=False)
-        try:
-            self.toolbar.configure(background=T.CARD)
-            for c in self.toolbar.winfo_children():
-                c.configure(background=T.CARD)
-        except Exception:
-            pass
+        self.toolbar = FitToolbar(self.canvas, figf, self.fit_view, pack_toolbar=False, accent=a)
         self.toolbar.update()
         self.toolbar.pack(side="top", fill="x")
         host.pack(side="top", fill="both", expand=True)

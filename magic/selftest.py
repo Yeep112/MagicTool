@@ -1624,6 +1624,9 @@ def run_gui(rep, timeout=90):
                 rep.log(f"      {ln}")
         if k != 1:
             rep.log(f"    （雲端測試機：門檻放寬 {k:g} 倍；真正的流暢度門檻在你電腦上的 publish / 收更新 檢查）")
+            if sys.platform.startswith("win"):          # v0.64：雲端 Windows 的數字換算成你電腦的速度（只提醒）
+                for ln in user_pc_estimate(moves_ms(), stats.get("panes")):
+                    rep.log(ln)
         rep.perf_hint = _perf_hint(stats, moves_ms(), lim_sw, max_gap * 1000, lim_bg, lim_anim)   # v0.59：摘要直接寫
         if sw[-1] > lim_sw:
             raise AssertionError(f"切換機台最慢 {sw[-1]:.0f} ms（> {lim_sw:.0f} ms）")
@@ -6941,6 +6944,26 @@ def _gui_v0140(app, root, pump):
     _upd(root)
     assert not fp._empty and fp.toolbar.winfo_ismapped() and fp.style_head.winfo_ismapped() and \
         str(fp._txtf) in [str(x) for x in fp.vpaned.panes()], "有資料夾了：圖的工具列、圖標題與樣式、文字結果要再出現"
+    # v0.64：圖的工具列是一個 Canvas（原本 11 個小視窗）；放大 / 平移照樣能開關、Home 回到全部範圍、右邊顯示座標
+    tb = fp.toolbar
+    from .gui.navbar import CanvasToolbar
+    assert isinstance(tb, CanvasToolbar) and not tb.winfo_children(), "圖的工具列要是一個 Canvas"
+    assert [it["name"] for it in tb._items][:5] == ["Home", "Back", "Forward", "Pan", "Zoom"], tb._items
+    tb.click("Zoom")
+    assert str(tb.mode) == "zoom rect" and tb.itemcget(tb.item("Zoom")["bg"], "fill") != tb.cget("bg")
+    tb.click("Zoom")
+    assert str(tb.mode) == "", tb.mode
+    tb.click("Pan")
+    assert str(tb.mode) == "pan/zoom"
+    tb.click("Pan")
+    assert str(tb.mode) == ""
+    tb.set_message("x=1.00 y=2.00")
+    _upd(root)
+    assert "x=1.00" in tb.itemcget(tb._msg_id, "text") or tb.winfo_width() < 300, tb.itemcget(tb._msg_id, "text")
+    tb._set_hover(tb.item("Home"))
+    assert "回到全部範圍" in tb.itemcget(tb._msg_id, "text") or tb.winfo_width() < 300
+    tb._set_hover(None)
+    tb.set_message("")
     ap = app.pages["AFM"]
     assert ap.img is not None and ap.update_start() is False
 
@@ -12009,6 +12032,15 @@ def _gui_afm(app, root, pump):
     assert abs(pg.line[0][0] - (c0 + 3)) < 1e-6 and abs(pg.line[1][1] - (r1 - 2)) < 1e-6, pg.line
     pg.nudge(1, 0)
     assert abs(pg.line[0][0] - (c0 + 4)) < 1e-6
+    # v0.64：座標、台階判斷平常收起來（切到 AFM 少畫約 20 個元件），收起來時摘要寫台階判斷；點整列也能展開
+    was_open = pg._lineadv_open
+    pg.toggle_lineadv(False, save=False)
+    _upd(root)
+    assert not pg.lineadv.winfo_manager() and "台階" in pg.lineadv_lab.cget("text"), pg.lineadv_lab.cget("text")
+    pg.lineadv_row.event_generate("<Button-1>", x=5, y=3)
+    _upd(root)
+    assert pg._lineadv_open and pg.lineadv.winfo_manager() == "pack" and pg.lineadv_lab.cget("text") == ""
+    assert str(pg.lineadv_btn.cget("text")).startswith("▾")
     pg.end_vars[1].set(f"{6.0:.3f}")
     pg.end_vars[3].set(f"{6.0:.3f}")
     pg._read_ends()
@@ -12031,6 +12063,7 @@ def _gui_afm(app, root, pump):
     assert stm["ok"] and stm["manual"] and abs(abs(stm["h"]) - TRUTH["afm_h"]) < 1.0, stm.get("reason")
     pg.step_method.set(dict(STEP_METHODS)["baseline"])
     pg._method_changed()
+    pg.toggle_lineadv(was_open, save=False)
     # 平台框選（拖拉畫框）；還沒有框時先自動判讀、問要不要套用
     pg.boxes = []
     pg.meas_var.set("boxes")
@@ -12941,6 +12974,33 @@ PANE_NAMES = ("左", "中", "右")
 
 
 WIDGET_WARN = 150          # 一頁顯示中的元件超過這個數 → 報告標「偏多」（只提醒；每個元件切頁時約 0.6–0.9 ms）
+
+
+USER_PC_RATIO = 2.2      # v0.64：你的電腦切換機台約是雲端 Windows 的幾倍（v0.64.0 收更新和雲端逐欄比：1.7–2.5 倍）
+USER_PC_LIMIT = 150
+
+
+def user_pc_estimate(moves_ms, panes=None, ratio=USER_PC_RATIO, limit=USER_PC_LIMIT):
+    """v0.64：雲端 Windows 量到的切換時間 × ratio = 估計在你電腦上要多久；超過 limit 標「⚠」，
+    不用等收更新才發現哪一頁會超過。只提醒，不會讓雲端測試失敗（雲端照樣用放寬的門檻）。
+    moves_ms：[((從哪頁, 切到哪頁), ms)]；panes：每頁每欄（ms, 元件數），用來寫那頁的元件數。"""
+    mv = [(a, b, v * ratio) for (a, b), v in (moves_ms or []) if a is not None and b is not None]
+    if not mv:
+        return []
+    worst = {}
+    for a, b, est in mv:
+        if b not in worst or est > worst[b][1]:
+            worst[b] = (a, est)
+    rows = sorted(worst.items(), key=lambda kv: -kv[1][1])
+    b0, (a0, e0) = rows[0]
+    over = [(b, a, e) for b, (a, e) in rows if e > limit]
+    out = [f"    用你電腦的速度估（雲端 × {ratio:g}；兩邊逐欄比過約 1.7–2.5 倍）：最慢 切到 {b0}（從 {a0}）約 {e0:.0f} ms"
+           + (f"　⚠ 超過 {limit} ms，收更新可能會沒過" if over else f"　✓ 在 {limit} ms 內")]
+    for b, a, e in over[:5]:
+        cells = (panes or {}).get(b) or []
+        n = sum(int(c) for _t, c in cells)
+        out.append(f"      ⚠ 切到 {b}（從 {a}）約 {e:.0f} ms" + (f"；這頁 {n} 個元件" if n else ""))
+    return out
 
 
 def widget_rank(panes, top=5):
