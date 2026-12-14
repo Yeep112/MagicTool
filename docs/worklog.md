@@ -705,6 +705,10 @@ v0.64.0 還沒發佈，所以併進同一版（只加 CI，不改程式）。
     → `canvas_bars` 三個畫布、`ParamPanel` 在 `winfo_width() <= 1`（還沒排版）時不畫，等 <Configure> 再畫。
   - f5f4d91 Mac 還是一樣（一直在動的都是「正在暖身的那一頁」的元件、`update_idletasks` 來自 `_warm_pages`）→ Mac 不暖身
     （`App._warm_pages` 在 aqua 直接 return；`_gui_warm` 測試時用 `app.warm_on_mac = True` 打開測完再關）。暖身是為了 Windows 第一次切頁不用等，Windows / Linux 不變。
+  - 028702b Mac 不暖身之後還是停：這次幾乎沒有 Python 在跑、也沒有版面在變，1.5 秒 24000 個 Tk / 系統內部事件 → 是 Mac 上那個藏著的第二個視窗
+    （Flake 獨立視窗）。改成：**Mac 的 Flake 還是蓋在主視窗三欄上面**（`App.flake_win = None`、`full_host` 在 body 裡、`_show_full` 放回來、
+    暖身照舊），Windows / Linux 才是獨立視窗；`page_of_event` 認得 full_host 裡的元件；`_gui_v0640_flakewin` 在 Mac 只測切過去切回來。
+    Mac 不暖身那一段拿掉（恢復原本行為）。
 
 ## v0.64.0 追加（2026-12-14，Yeep Hub 對話）— yeep.json、Yeep Hub 卡片的即時數據、yeep-core 1.1.1
 

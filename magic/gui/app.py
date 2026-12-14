@@ -716,7 +716,16 @@ class App:
         self.paned = pw
         # v0.64：整頁寬的頁面（Flake 定位）放在自己的視窗（flake_win）：主視窗切機台時完全不用碰 Flake 的 130 個元件，
         # Flake 也不用每次重新排版（視窗一直留著；關掉只是藏起來）。可以放在旁邊或另一個螢幕，和主視窗並排看。
-        self._build_flake_win()
+        if self._winsys() == "aqua":
+            # Mac：Flake 還是蓋在主視窗的三欄上面（以前的做法）。Mac 上藏著的第二個視窗會讓 Tk 一直收到系統事件、
+            # 畫面一直沒空（雲端 Mac 一開軟體就判定停不下來），而且使用者用 Windows
+            self.flake_win = None
+            self._flake_geo_job = None
+            self.full_host = tk.Frame(body, bg=T.BG)
+            self.full_host.rowconfigure(0, weight=1)
+            self.full_host.columnconfigure(0, weight=1)
+        else:
+            self._build_flake_win()
         hosts = []
         for size, minsize, stretch in ((T.px(290), T.px(230), False), (T.px(470), T.px(380), False),
                                        (None, T.px(420), True)):
@@ -878,6 +887,17 @@ class App:
             if getattr(self, "offline", None) is not None:
                 self.offline.refresh()
 
+    def _show_full(self, on):
+        """Mac：整頁寬的頁面（Flake）蓋在三欄上面（三欄不收起來：切回來時不用重新排整個三欄）。"""
+        if on == getattr(self, "_full_shown", False):
+            return
+        self._full_shown = on
+        if on:
+            self.full_host.place(in_=self.paned, x=0, y=0, relwidth=1, relheight=1)
+            self.full_host.lift()
+        else:
+            self.full_host.place_forget()
+
     # ------------------------------------------------------------------ v0.64：Flake 定位的獨立視窗
     def _build_flake_win(self):
         fw = tk.Toplevel(self.root, bg=T.BG)
@@ -913,12 +933,16 @@ class App:
         fl = self.pages.get(FLAKE) if isinstance(getattr(self, "pages", None), dict) else None
         if top is not None and top is getattr(self, "flake_win", None) and fl is not None:
             return fl
+        if fl is not None and w is not None and str(w).startswith(str(self.full_host) + "."):   # Mac：Flake 在主視窗裡
+            return fl
         if top is self.root and getattr(self, "main_page", None) is not None:
             return self.main_page
         return self.current
 
     def flake_shown(self):
         fw = getattr(self, "flake_win", None)
+        if fw is None and hasattr(self, "full_host"):                 # Mac：蓋在主視窗上面的那一層
+            return bool(getattr(self, "_full_shown", False))
         try:
             return fw is not None and str(fw.state()) != "withdrawn"
         except tk.TclError:
@@ -928,6 +952,10 @@ class App:
         """打開 / 拉到最前面。第一次照上次的位置大小（沒有的話放在主視窗上面一點點的位置、一樣大）。"""
         fw = self.flake_win
         t0 = time.perf_counter()
+        if fw is None:                                             # Mac：蓋在三欄上面
+            self._show_full(True)
+            self.last_raise_ms = (time.perf_counter() - t0) * 1000
+            return
         try:
             st = str(fw.state())
         except tk.TclError:
@@ -963,7 +991,7 @@ class App:
 
     def _flake_geo_save(self):
         self._flake_geo_job = None
-        if self.flake_shown():
+        if self.flake_win is not None and self.flake_shown():
             try:
                 self.state["flake_geo"] = self.flake_win.geometry()
             except tk.TclError:
@@ -973,6 +1001,11 @@ class App:
     def hide_flake(self):
         """Flake 視窗的 ✕：藏起來（設計、照片都還在；再按「Flake 定位」馬上回來）。"""
         self._flake_geo_save()
+        if self.flake_win is None:
+            fl = self.pages.get(FLAKE)
+            if fl is not None and self.current is fl and getattr(self, "main_page", None) is not None:
+                self.switch(self.main_page.key)
+            return
         try:
             self.flake_win.withdraw()
             self.full_host.pack_forget()                    # 藏著的時候不排版（見 _build_flake_win）
@@ -1001,7 +1034,7 @@ class App:
     def _click_window(self, e):
         """點了哪個視窗的內容：Flake 視窗 → 現在操作 Flake；主視窗的三欄 → 現在操作主視窗那一頁。"""
         w = getattr(e, "widget", None)
-        if w is None or isinstance(w, str) or not self.flake_shown():
+        if w is None or isinstance(w, str) or self.flake_win is None or not self.flake_shown():
             return
         try:
             top = w.winfo_toplevel()
@@ -1052,7 +1085,12 @@ class App:
             return
         if getattr(new, "full", False):                            # v0.64：Flake 在自己的視窗：打開 / 拉到前面，主視窗不動
             self._show_flake_win()
+            if self.flake_win is None:                             # Mac：蓋在三欄上面
+                for f in new.frames():
+                    f.grid()
         else:
+            if self.flake_win is None:
+                self._show_full(False)
             old = getattr(self, "main_page", None)
             if old is not new:
                 for f in new.frames():
@@ -1061,7 +1099,7 @@ class App:
                     for f in old.frames():
                         f.grid_remove()
                 self.main_page = new
-            if self.flake_shown():                                 # 切到主視窗的頁面：主視窗放到 Flake 視窗前面
+            if self.flake_win is not None and self.flake_shown():  # 切到主視窗的頁面：主視窗放到 Flake 視窗前面
                 try:
                     self.root.lift()
                 except tk.TclError:
@@ -1150,10 +1188,6 @@ class App:
         第一次切過去不用等（以前第一次進 Flake、AFM 要 0.2 秒以上）。一次一頁，排完馬上收起來。"""
         if self.dead:
             return
-        if self._winsys() == "aqua" and not getattr(self, "warm_on_mac", False):
-            # v0.64：Mac 不暖身。暖身是為了 Windows 第一次切頁不用等；雲端 Mac 的視窗小、每一欄排一次要很久，
-            # 一欄接一欄排下去畫面一直沒空（自我測試判定停不下來）。Mac 第一次切到那一頁時才排。
-            return
         todo = [p for p in self.pages.values() if p is not self.current and not getattr(p, "_warmed", False)]
         if not todo:
             return
@@ -1162,7 +1196,7 @@ class App:
             self.root.after(1500, self._warm_pages)                # 使用者正在用：晚一點再說
             return
         p = todo[0]
-        if getattr(p, "full", False):                              # v0.64：Flake 在自己的視窗（藏著時排不了版）：打開時才排
+        if getattr(p, "full", False) and self.flake_win is not None:   # v0.64：Flake 在自己的視窗（藏著時排不了版）：打開時才排
             p._warmed = True
             self.root.after(WARM_STEP_MS, self._warm_pages)
             return
@@ -1170,7 +1204,12 @@ class App:
         i = getattr(p, "_warm_i", 0)                                # 一次暖身一欄（左 / 中 / 右），每一次卡得短一點
         f = frames[i] if i < len(frames) else None
         t = time.perf_counter()
+        placed = False
         try:
+            if getattr(p, "full", False) and not getattr(self, "_full_shown", False):   # Mac：Flake 那一層藏在三欄下面排
+                self.full_host.place(in_=self.paned, x=0, y=0, relwidth=1, relheight=1)
+                self.full_host.lower(self.paned)
+                placed = True
             if f is not None:
                 f.grid()
                 f.lower()                                           # 藏在現在這一頁下面
@@ -1183,6 +1222,8 @@ class App:
                     f.grid_remove()
                 except tk.TclError:
                     pass
+            if placed:
+                self.full_host.place_forget()
         p._warm_i = i + 1
         if p._warm_i >= len(frames):
             p._warmed = True

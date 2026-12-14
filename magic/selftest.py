@@ -7125,8 +7125,6 @@ def _gui_rawview(app, root, pump):
 
 def _gui_warm(app, root, pump):
     """v0.16.0：空檔先把還沒顯示過的頁面排版、建好（藏在現在這一頁下面）；使用者正在用時不做；做完不能露出來。"""
-    if app._winsys() == "aqua":                            # v0.64：Mac 不暖身（app._warm_pages）；這裡打開來測暖身本身
-        app.warm_on_mac = True
     cur = app.current
     others = [p for k, p in app.pages.items() if p is not cur]
     assert others, "要有別的頁面"
@@ -7184,7 +7182,6 @@ def _gui_warm(app, root, pump):
             if full._warmed:
                 break
         assert full._warmed and app.flake_shown() == fl_shown0, "暖身不能把 Flake 定位視窗打開 / 關掉"
-    app.warm_on_mac = False
 
 
 def _gui_startup_trace(app, root, pump):
@@ -13639,8 +13636,17 @@ def _switch_profile(app, root, moves, switch_ms, n_pages=3, top=8):
 
 def _gui_v0640_flakewin(app, root, pump):
     """v0.64：Flake 定位在自己的視窗：按「Flake 定位」打開 / 拉到前面；✕ 只是藏起來（設計還在）；記住位置大小；
-    主視窗的頁面不受影響；快捷鍵、復原在 Flake 視窗也能用、給 Flake；導覽要指 Flake 裡的東西會先把視窗打開。"""
+    主視窗的頁面不受影響；快捷鍵、復原在 Flake 視窗也能用、給 Flake；導覽要指 Flake 裡的東西會先把視窗打開。
+    Mac 還是蓋在主視窗上面（app.flake_win = None）：只測切過去、切回來。"""
     import tkinter as tk
+    if app.flake_win is None:
+        app.segment.select("Flake")
+        _upd(root)
+        assert app.flake_shown() and app.current is app.pages["Flake"]
+        app.segment.select("PPMS")
+        _upd(root)
+        assert not app.flake_shown() and app.current is app.pages["PPMS"] and app.main_page is app.pages["PPMS"]
+        return "Mac：Flake 蓋在主視窗上面"
     from .gui import tips as _tips
     app.segment.select("PPMS")
     _upd(root)
