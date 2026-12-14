@@ -4175,9 +4175,13 @@ def _gui_notes(app, root, pump):
         _upd(root)
         assert dlg.undo_btn.winfo_ismapped(), "刪掉之後要有「↶ 放回刪掉的」"
         _missing_tips(dlg, "分析筆記")
-        dlg.text.focus_set()
-        dlg.event_generate("<Control-z>")
-        assert pump(lambda: len(dlg.entries) == 2 and not dlg._busy, 10), "Ctrl+Z 沒有放回刪掉的那一筆"
+        # 雲端 Mac 軟體常常不在前景：focus_set 不一定生效，按鍵會送到別的視窗（偶爾沒過）→ focus_force 並等焦點真的到了再按
+        dlg.lift()
+        dlg.text.focus_force()
+        pump(lambda: dlg.focus_get() is dlg.text, 3)
+        dlg.text.event_generate("<Control-z>")
+        assert pump(lambda: len(dlg.entries) == 2 and not dlg._busy, 10), \
+            ("Ctrl+Z 沒有放回刪掉的那一筆", str(dlg.focus_get()))
     finally:
         _mb.askyesno = saved_ask
     # ---- 最小視窗也放得下（按鈕在下面不會被擠掉）
