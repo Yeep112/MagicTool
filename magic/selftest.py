@@ -3312,12 +3312,19 @@ def _stuck_info(w, budget=1.5):
     """卡住的時候再看 budget 秒：一直被叫的 Python 函式（沒有 = 都在 Tk 內部：重畫或排版）、排隊中的工作。"""
     import _tkinter
     from collections import Counter
-    calls, jobs, wids = Counter(), Counter(), Counter()
+    calls, jobs, wids, geo = Counter(), Counter(), Counter(), Counter()
+    geo_names = {"configure", "config", "pack_configure", "grid_configure", "place_configure", "pack_forget",
+                 "grid_remove", "grid_forget", "place_forget", "paneconfigure", "sash_place", "itemconfigure",
+                 "coords", "geometry", "wm_geometry", "update_idletasks", "lift", "tkraise"}
 
     def prof(frame, event, arg):
         if event == "call":
             co = frame.f_code
             calls[f"{os.path.basename(co.co_filename)}:{co.co_name}"] += 1
+            if co.co_name in geo_names and co.co_filename.endswith("__init__.py"):   # 誰在改版面（呼叫的那一行）
+                b = frame.f_back
+                if b is not None and not b.f_code.co_filename.endswith("__init__.py"):
+                    geo[f"{os.path.basename(b.f_code.co_filename)}:{b.f_lineno} {co.co_name}"] += 1
             if not co.co_filename.endswith("__init__.py"):          # v0.64：一直被碰的是哪些元件（找出互相擠來擠去的那一塊）
                 loc = frame.f_locals
                 o = loc.get("self", loc.get("w"))
@@ -3331,7 +3338,7 @@ def _stuck_info(w, budget=1.5):
         try:
             def cnt(e, sq=sq):
                 try:
-                    evs[f"{sq} {str(e.widget)[-60:]} {getattr(e, 'width', '')}x{getattr(e, 'height', '')}"] += 1
+                    evs[f"{sq} {e.widget} {getattr(e, 'width', '')}x{getattr(e, 'height', '')}"] += 1
                 except Exception:
                     pass
             bids.append((sq, w.bind_all(sq, cnt, add="+")))
@@ -3367,8 +3374,16 @@ def _stuck_info(w, budget=1.5):
     out.append("排隊中的工作：" + ("、".join(f"{k} ×{v}" for k, v in jobs.most_common(6)) or "沒有"))
     if wids:
         out.append("一直被碰的元件：" + "、".join(f"{k} ×{v}" for k, v in wids.most_common(12)))
+    if geo:
+        out.append("一直在改版面的地方：" + "、".join(f"{k} ×{v}" for k, v in geo.most_common(10)))
     if evs:
-        out.append("一直收到的視窗事件：" + "、".join(f"{k} ×{v}" for k, v in evs.most_common(24)))
+        top_ = Counter()
+        for k, v in evs.items():
+            sq, path = k.split(" ", 1)[0], k.split(" ")[1]
+            top_[f"{sq} {'.'.join(path.split('.')[:4])}"] += v
+        out.append("視窗事件（依上層分）：" + "、".join(f"{k} ×{v}" for k, v in top_.most_common(8)))
+        out.append("一直收到的視窗事件：" + "、".join(f"{k.split(' ')[0]} …{k.split(' ')[1][-50:]} {k.split(' ')[-1]} ×{v}"
+                                                   for k, v in evs.most_common(10)))
     return out
 
 
