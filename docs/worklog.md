@@ -699,6 +699,10 @@ v0.64.0 還沒發佈，所以併進同一版（只加 CI，不改程式）。
   - c013ace 的 Mac 還是停（其他 7 台都過）；`_stuck_info` 加「一直收到的視窗事件」：中欄 FilePanel 上面幾列每 80 ms 收到一次一樣大小的 <Configure>
     → 是中欄上下分割 `Paned.keep_first_fitting` 在 Mac 1024×680 時一直 `set_sash`（下面那格擋著、移不動），每設一次整欄重排又觸發 <Configure>。
     `magic/gui/widgets.py` `_fit_first` / `_fit_second`：同樣的（目前位置、目標、高度）設過一次就不再設。
+  - 之後幾次 Mac 診斷（`_stuck_info` 多了：呼叫鏈、一直收到的視窗事件、大小 / 位置一直在變的元件）：不是無限迴圈，
+    是開軟體後「暖身」還沒顯示過的頁面（每 600 ms 一欄）在雲端 Mac 每一步都排很久，事件一直沒停超過 8 秒。
+    其中右欄新的畫布在還沒排版時用猜的寬度（200）先畫一次（標題兩行、按鈕兩列），排好後又變一行，多了一輪整欄重排。
+    → `canvas_bars` 三個畫布、`ParamPanel` 在 `winfo_width() <= 1`（還沒排版）時不畫，等 <Configure> 再畫。
 
 ## v0.64.0 追加（2026-12-14，Yeep Hub 對話）— yeep.json、Yeep Hub 卡片的即時數據、yeep-core 1.1.1
 

@@ -165,8 +165,8 @@ class ButtonFlow(_CanvasRow):
             w = self.winfo_width()
         except tk.TclError:
             return
-        if w <= 1:
-            w = max(int(float(self.cget("width"))), 200)
+        if w <= 1:                  # 還沒排版（藏著的頁面、剛建好）：先不畫，排好收到 <Configure> 再畫（不先用猜的寬度畫一次、再換行一次）
+            return
         self.delete("all")
         self.boxes = []
         f = self._font(9)
@@ -246,8 +246,8 @@ class HeadCanvas(_CanvasRow):
             w = self.winfo_width()
         except tk.TclError:
             return
-        if w <= 1:
-            w = max(int(float(self.cget("width"))), 200)
+        if w <= 1:                  # 還沒排版（藏著的頁面、剛建好）：先不畫，排好收到 <Configure> 再畫（不先用猜的寬度畫一次、再換行一次）
+            return
         self.delete("all")
         right = 0
         if self.chip:
@@ -294,8 +294,8 @@ class CardFlow(_CanvasRow):
             w = self.winfo_width()
         except tk.TclError:
             return
-        if w <= 1:
-            w = max(int(float(self.cget("width"))), 200)
+        if w <= 1:                  # 還沒排版（藏著的頁面、剛建好）：先不畫，排好收到 <Configure> 再畫（不先用猜的寬度畫一次、再換行一次）
+            return
         self.delete("all")
         a = T.accent(self.key)
         fn, fv = self._font(8), self._font(11, "bold")

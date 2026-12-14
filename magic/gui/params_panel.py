@@ -171,8 +171,8 @@ class ParamPanel(tk.Canvas):
             w = self.winfo_width()
         except tk.TclError:
             return
-        if w <= 1:
-            w = int(float(self.cget("width")))
+        if w <= 1:                  # 還沒排版：排好收到 <Configure> 再畫（box_of 之前會是 None）
+            return
         self.delete("d")                                   # 打字中的輸入框（window）不刪
         self.boxes = []
         f, fb = self._font(9), self._font(9, True)
