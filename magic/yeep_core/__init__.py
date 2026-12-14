@@ -13,4 +13,4 @@ __version__ = "1.3.0"
 
 __all__ = ["settings", "identity", "autosave", "backup", "result", "layoutcheck", "help", "gsync", "release",
            "updater_base", "journal", "numbering", "tmpfiles", "testtiming", "netstate", "sharedqueue", "helprefs",
-           "vendor", "hubstatus", "ghauth", "receivemark"]
+           "vendor", "hubstatus", "ghauth", "receivemark", "prepush"]
