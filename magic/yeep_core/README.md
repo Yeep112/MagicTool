@@ -1,4 +1,4 @@
-# yeep_core 各模組（yeep-core 1.2.0）
+# yeep_core 各模組（yeep-core 1.5.0）
 
 2026-12-12 從 Magic Tool 的 `magic/yeep_core/`（v0.63.0）抽成獨立 repo `Yeep112/yeep-core`；各軟體用 `tools/vendor.py` 複製固定版本。
 下面是當時 Magic Tool 寫的說明（「從哪裡搬來」「Magic Tool 專用、留在原地的」指的是 Magic Tool 裡的位置）。
@@ -6,7 +6,8 @@
 | 模組 | 做什麼 |
 |---|---|
 | `ghauth.py` | 1.2.0 新增：查 api.github.com 時借用這台電腦已登入 GitHub 的帳號（`git credential fill`，不跳登入視窗、只放記憶體、只加在 api.github.com）；`rate_limited` 認得查詢次數用完 |
-| `receivemark.py` | 1.3.0 新增：收更新「正在收」「上次收」的紀錄（開發資料夾的 `.git/yeep-receive.json`）；資料夾雙擊的收更新和 Yeep Hub 的收更新互相知道，同時收會擋下來（`Busy`），收完留下誰收了哪一版、有沒有發佈 |
+| `mcpconfig.py` | 1.4.0 新增：把 MCP 伺服器加進 Claude Desktop 的設定（只動自己那一項、留 .bak、寫完再讀確認）；`claude_running` 看 Claude Desktop 是不是開著（開著時它會把設定存回去、蓋掉剛加的）；`has_server` 隨時檢查還在不在；Store 版的設定位置也找 |
+| `receivemark.py` | 1.3.0 新增：收更新「正在收」「上次收」的紀錄（開發資料夾的 `.git/yeep-receive.json`）；資料夾雙擊的收更新和 Yeep Hub 的收更新互相知道，同時收會擋下來（`Busy`），收完留下誰收了哪一版、有沒有發佈；1.5.0 起 `Capture`＋`finish(tail=)` 存收更新視窗最後幾行（沒發佈時 Yeep Hub 說得出原因） |
 | `prepush.py` | 1.3.0 新增：推 pending 之前的檢查（版本號要比 main 新＝收過的版號不再推、接在最新的 pending 和 main 後面；launcher 同版號可以但 tag 在就不行）；各軟體 `tools/prepush.py` 呼叫 |
 | `hubstatus.py` | 1.1.0 新增：寫給 Yeep Hub 卡片的即時數據（`%LOCALAPPDATA%\Yeep\status\<id>.json`；`YEEPHUB_STATUS_DIR` 改位置），錯誤一律吞掉 |
 | `vendor.py` | 1.0.0 新增：把這個套件（或幾個模組）複製進某個軟體、寫 `_yeep_core.json`（版本、指紋）、`verify` 檢查複製來的檔沒有被直接改 |

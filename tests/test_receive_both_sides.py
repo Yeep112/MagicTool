@@ -55,3 +55,20 @@ def test_nothing_received_keeps_last_record(tmp_path):
         assert U.receive(log=logs.append, root=root, notify=lambda *a, **k: None) is False
     assert any("上次收更新：" in x and "從Yeep Hub收了 v0.63.0（已發佈）" in x for x in logs), logs
     assert RM.read(root) == before                                  # 離線、什麼都沒收：不蓋掉上一次
+
+
+def test_receive_keeps_last_lines_for_yeep_hub(tmp_path):
+    """收完把印出來的最後幾行存進 .git/yeep-receive.json（yeep-core 1.5.0）：在資料夾雙擊收的那次沒發佈，Yeep Hub 卡片和 AI 也看得到原因。"""
+    (tmp_path / ".git").mkdir()
+    root = str(tmp_path)
+
+    def fake(log=print, state=None, **kw):
+        log("3/4 套用並測試…")
+        log("✗ 介面流暢度沒過：SQUID → Raman 192 ms")
+        state["version"] = "0.64.0"
+        return False
+    with mock.patch.object(U, "_receive", side_effect=fake):
+        assert U.receive(log=lambda *a, **k: None, root=root, notify=lambda *a, **k: None) is False
+    rec = RM.read(root)
+    assert rec["result"] == "not_published" and rec["version"] == "0.64.0", rec
+    assert "介面流暢度沒過" in "\n".join(rec.get("tail") or []), rec

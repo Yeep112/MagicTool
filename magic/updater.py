@@ -1134,7 +1134,9 @@ def receive(log=print, ask=input, root=None, test=True, ci=ci_status, do_publish
     finally:
         if os.path.isdir(os.path.join(root, ".git")):
             if state.get("version"):
-                RM.finish(root, "published" if ok and state.get("applied") else "not_published", state["version"])
+                # 印出來的最後幾行也存（yeep-core 1.5.0）：在資料夾雙擊收的那次沒發佈，Yeep Hub 卡片和 AI 也看得到原因
+                RM.finish(root, "published" if ok and state.get("applied") else "not_published", state["version"],
+                          tail=RM.clean_tail(seen))
             else:
                 RM.cancel(root, rm_prev)              # 沒有東西可收：不蓋掉上一次的紀錄
         if fp[0] is not None:

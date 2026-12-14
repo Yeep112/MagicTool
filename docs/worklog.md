@@ -14,6 +14,17 @@
 - （目前沒有）
 
 
+
+## v0.64.0 追加（2026-12-14，Yeep Hub 對話）— yeep-core 1.5.0：加進 Claude Desktop 前先檢查、收更新留下最後幾行｜狀態：已推 pending
+
+使用者 20:45 貼回 Yeep Hub 的改進清單第 3、4 項（這兩項在 Magic Tool 的部分）。v0.64.0 還沒發佈，所以併進同一版。
+
+- `magic/yeep_core/` 整包重新複製 yeep-core 1.5.0（多 `mcpconfig.py`，`receivemark.py` 多 `finish(tail=)`、`Capture`、`clean_tail`）；`docs/shared-code.md` 兩個 repo 一起改（指紋、mcpconfig 一列）。
+- `magic/ai/clients.py` `add_to_config`：寫完用 `mcpconfig.has_server` 再讀一次確認，沒有就回報沒加成（Claude Desktop 開著會把整份設定存回去）。
+- `magic/gui/ai_link.py` `_add_desktop`：先 `mcpconfig.claude_running()`，開著就請使用者先完全結束（`quit_hint`）。
+- `magic/updater.receive`：`RM.finish(..., tail=RM.clean_tail(seen))`——在資料夾雙擊收的那次沒發佈，Yeep Hub 卡片和 AI 也看得到原因（Yeep Hub v0.11.0 起讀）。
+- 測試：`tests/test_receive_both_sides.py::test_receive_keeps_last_lines_for_yeep_hub`、`tests/test_ai_link.py` 多一段「寫完確認」。
+
 ## v0.60.0（推到 pending，等使用者收更新）
 
 接在 main 的 94d0c75（v0.59.0，已發佈）後面；`claude/*` 分支是之前各版的工作分支，內容都已經在 main。

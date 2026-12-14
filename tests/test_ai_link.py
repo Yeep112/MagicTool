@@ -179,6 +179,13 @@ def test_add_to_claude_desktop_config(tmp_path):
     cfg.write_text("{ 壞掉的", encoding="utf-8")
     ok, msg = clients.add_to_config(cfg)
     assert not ok and cfg.read_text(encoding="utf-8") == "{ 壞掉的", "看不懂的設定檔不要動"
+    # 寫完再讀一次確認（v0.64.0）：被同時蓋掉（例如 Claude Desktop 開著把舊的存回去）→ 說沒加成
+    cfg.write_text("{}", encoding="utf-8")
+    from unittest import mock
+    from magic.yeep_core import mcpconfig as MC
+    with mock.patch.object(MC, "has_server", return_value=False):
+        ok, msg = clients.add_to_config(cfg)
+    assert not ok and "再讀一次" in msg
     assert "claude mcp add magic-tool" in clients.claude_code_command()
     assert json.loads(clients.desktop_snippet())["mcpServers"]["magic-tool"]["command"]
 

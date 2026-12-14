@@ -68,6 +68,10 @@ def add_to_config(path):
     tmp = path.with_name(path.name + ".tmp")
     tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     os.replace(tmp, path)
+    # 寫完再讀一次確認（v0.64.0，yeep-core 1.4.0 mcpconfig）：Claude Desktop 開著時會把整份設定存回去，可能同時蓋掉
+    from ..yeep_core import mcpconfig as MC
+    if not MC.has_server(SERVER_NAME, mcp_entry(), str(path)):
+        return False, f"{path}：寫進去之後再讀一次，裡面沒有 {SERVER_NAME}（可能被 Claude Desktop 同時蓋掉，請先結束它再加一次）"
     return True, str(path)
 
 

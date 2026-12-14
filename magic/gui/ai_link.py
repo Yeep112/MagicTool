@@ -1129,9 +1129,19 @@ def _open_log(app):
     app.open_path(str(p))
 
 
-def _add_desktop(dlg, ask=True):
+def _add_desktop(dlg, ask=True, running=None):
     paths = desktop_config_paths()
-    if ask and not messagebox.askyesno(
+    if ask:
+        # Claude Desktop 開著的時候會把整份設定存回去、蓋掉剛加的（2026-12-14 Yeep Hub 就是這樣）→ 先請你結束它
+        from ..yeep_core import mcpconfig as MC
+        running = MC.claude_running() if running is None else running
+        if running and not messagebox.askokcancel(
+                "加到 Claude Desktop",
+                "Claude Desktop 現在開著。它開著的時候會把設定存回去，剛加進去的會被蓋掉。\n\n請先完全結束 Claude Desktop：\n"
+                + MC.quit_hint() + "\n\n結束之後按「確定」；開著的其實是 Claude Code（終端機）的話，也可以直接按「確定」。",
+                parent=dlg):
+            return None
+    if ask and not running and not messagebox.askyesno(
             "加到 Claude Desktop",
             "會把 magic-tool 加進 Claude Desktop 的設定檔（原本的設定都留著，會先備份成 .magictool.bak）：\n\n" +
             "\n".join(str(p) for p in paths) + "\n\n要加嗎？", parent=dlg):
@@ -1139,7 +1149,8 @@ def _add_desktop(dlg, ask=True):
     ok, res = add_to_desktop(paths)
     msg = "\n".join(("✓ " if a else "✗ ") + b for a, b in res)
     if ok:
-        messagebox.showinfo("加到 Claude Desktop", f"{msg}\n\n把 Claude Desktop 完全關掉（工作列的圖示也結束）再打開就會出現。",
+        messagebox.showinfo("加到 Claude Desktop", f"{msg}\n\n寫完也再讀了一次確認在裡面。打開 Claude Desktop 就會出現"
+                            "（還開著的話先完全結束：工作列的圖示也結束）。",
                             parent=dlg)
     else:
         messagebox.showwarning("加到 Claude Desktop", msg, parent=dlg)
