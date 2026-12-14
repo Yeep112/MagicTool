@@ -1280,7 +1280,11 @@ class Paned(tk.PanedWindow):
                 pass
         if sash + 2 < need:
             target = min(need, max(H - second_min - T.px(8), sash))
-            if target > sash + 1:                             # 移不動（視窗太矮）就不要再設：每次設都會讓整欄重排、重畫
+            tried = (sash, target, H)
+            # 移不動（視窗太矮、下面那格的最小高度擋著）就不要再設：每次設都會讓整欄重排、重畫，
+            # 重排又收到 <Configure> 再來一次 → 一直停不下來（v0.64 雲端 Mac 1024×680 的中欄）
+            if target > sash + 1 and tried != getattr(self, "_fit_tried", None):
+                self._fit_tried = tried
                 self.set_sash(0, target)
 
     def keep_second_fitting(self, first, second, flex_min=24, first_flex=40):
@@ -1320,7 +1324,9 @@ class Paned(tk.PanedWindow):
             h2 = H - sash - sw
             if h2 + 2 < n2:
                 target = max(m1, H - n2 - sw)
-                if target < sash - 1:
+                tried = (sash, target, H)
+                if target < sash - 1 and tried != getattr(self, "_fit2_tried", None):   # 移不動就不要一直設（見 _fit_first）
+                    self._fit2_tried = tried
                     self.set_sash(0, target)
         except tk.TclError:
             pass

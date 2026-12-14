@@ -696,6 +696,9 @@ v0.64.0 還沒發佈，所以併進同一版（只加 CI，不改程式）。
   - 107b700 的 Mac 還是停不下來，這次被碰的是左欄、中欄、右欄開始卡片各一個會換行的字＋中欄的 Paned：三欄寬度互相擠。
     原因：③ 新的 Canvas（HeadCanvas、CardFlow、ButtonFlow）沒給寬度，Tk 預設要 10 cm 寬，把右欄要的寬度撐大；
     Mac 視窗只有 1024 寬（三欄最小加起來 1180）時，三欄寬度跟著換行一直重分。→ 三個 Canvas 都 `width=1`（靠 fill="x" 撐開）。
+  - c013ace 的 Mac 還是停（其他 7 台都過）；`_stuck_info` 加「一直收到的視窗事件」：中欄 FilePanel 上面幾列每 80 ms 收到一次一樣大小的 <Configure>
+    → 是中欄上下分割 `Paned.keep_first_fitting` 在 Mac 1024×680 時一直 `set_sash`（下面那格擋著、移不動），每設一次整欄重排又觸發 <Configure>。
+    `magic/gui/widgets.py` `_fit_first` / `_fit_second`：同樣的（目前位置、目標、高度）設過一次就不再設。
 
 ## v0.64.0 追加（2026-12-14，Yeep Hub 對話）— yeep.json、Yeep Hub 卡片的即時數據、yeep-core 1.1.1
 
