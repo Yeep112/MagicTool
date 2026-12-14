@@ -703,6 +703,8 @@ v0.64.0 還沒發佈，所以併進同一版（只加 CI，不改程式）。
     是開軟體後「暖身」還沒顯示過的頁面（每 600 ms 一欄）在雲端 Mac 每一步都排很久，事件一直沒停超過 8 秒。
     其中右欄新的畫布在還沒排版時用猜的寬度（200）先畫一次（標題兩行、按鈕兩列），排好後又變一行，多了一輪整欄重排。
     → `canvas_bars` 三個畫布、`ParamPanel` 在 `winfo_width() <= 1`（還沒排版）時不畫，等 <Configure> 再畫。
+  - f5f4d91 Mac 還是一樣（一直在動的都是「正在暖身的那一頁」的元件、`update_idletasks` 來自 `_warm_pages`）→ Mac 不暖身
+    （`App._warm_pages` 在 aqua 直接 return；`_gui_warm` 測試時用 `app.warm_on_mac = True` 打開測完再關）。暖身是為了 Windows 第一次切頁不用等，Windows / Linux 不變。
 
 ## v0.64.0 追加（2026-12-14，Yeep Hub 對話）— yeep.json、Yeep Hub 卡片的即時數據、yeep-core 1.1.1
 

@@ -1139,10 +1139,20 @@ class App:
     def _note_input(self, e=None):
         self._last_input = time.monotonic()
 
+    def _winsys(self):
+        try:
+            return str(self.root.tk.call("tk", "windowingsystem"))
+        except tk.TclError:
+            return ""
+
     def _warm_pages(self):
         """空檔（滑鼠、鍵盤停了一下）把還沒顯示過的頁面先排版、建立視窗、畫一次，藏在現在這一頁下面：
         第一次切過去不用等（以前第一次進 Flake、AFM 要 0.2 秒以上）。一次一頁，排完馬上收起來。"""
         if self.dead:
+            return
+        if self._winsys() == "aqua" and not getattr(self, "warm_on_mac", False):
+            # v0.64：Mac 不暖身。暖身是為了 Windows 第一次切頁不用等；雲端 Mac 的視窗小、每一欄排一次要很久，
+            # 一欄接一欄排下去畫面一直沒空（自我測試判定停不下來）。Mac 第一次切到那一頁時才排。
             return
         todo = [p for p in self.pages.values() if p is not self.current and not getattr(p, "_warmed", False)]
         if not todo:

@@ -7125,6 +7125,8 @@ def _gui_rawview(app, root, pump):
 
 def _gui_warm(app, root, pump):
     """v0.16.0：空檔先把還沒顯示過的頁面排版、建好（藏在現在這一頁下面）；使用者正在用時不做；做完不能露出來。"""
+    if app._winsys() == "aqua":                            # v0.64：Mac 不暖身（app._warm_pages）；這裡打開來測暖身本身
+        app.warm_on_mac = True
     cur = app.current
     others = [p for k, p in app.pages.items() if p is not cur]
     assert others, "要有別的頁面"
@@ -7182,6 +7184,7 @@ def _gui_warm(app, root, pump):
             if full._warmed:
                 break
         assert full._warmed and app.flake_shown() == fl_shown0, "暖身不能把 Flake 定位視窗打開 / 關掉"
+    app.warm_on_mac = False
 
 
 def _gui_startup_trace(app, root, pump):
