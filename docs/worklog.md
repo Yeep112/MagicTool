@@ -556,6 +556,24 @@
     （使用者原本說「× 3」，量到的比例沒那麼大，用 3 會每次都喊）。`tests/test_user_pc_estimate.py`。
   - 還沒做：Flake 整頁 155 個元件（工具列 `flake_modes.ToolBar` 每個工具一個 ttk.Button，是下一個要瘦的）；
     Raman 中欄的按鈕列（光譜工具 4 個按鈕被導覽 / 搜尋用文字找，改選單要一起改 `card_tours`、`guide` 的 `DIALOG_OPEN`）。
+- 使用者 12-14 11:11 收更新（含上面那批 + 另一個對話的 2e1a119）：**切到 Flake（從 Samples）165 ms** 沒過；整頁 181 ms / 155 個元件，
+  左 82 ms / 64、中（工具列＋畫布）61 ms / 63、右 27 ms / 25；左欄每一步：版圖 64、對位 77 / 154（三點打開）、描 flake 146、電極 118、匯出 62。
+  這次（第 4 批，同一版 v0.64.0）：
+  - **Flake 工具列**（`flake_modes.ToolBar`）：整排畫在一個 Canvas（`tb.cv`）上，原本 11 個工具 ttk.Button + 2 分隔線 + ▾ + ⚙ + WrapRow ≈ 17 個元件 → 2 個。
+    按鈕本身還在（`tb.btns`、`tb.gear`、`tb.ruler_btn`，放在不 pack 的 `tb.row` 裡）：`invoke()`、style（ToolOn = 選著的）照舊，
+    選單列、快捷鍵、功能搜尋、導覽、`_gui_flake_buttons` 都找得到；要指它時 `_flash_proxy` 閃整排。
+    畫法：`redraw()` 照寬度排（放得下圖示 + 字 → 只留圖示 → 換行；⚙ 在第一行最右邊）、高度跟著內容；`_decide(w)` 決定只留圖示（也改按鈕的 compound，
+    舊的測試照用）；`box_of(key)` / `popup_xy(key)` 給組合方式、尺的種類、換圖層的選單定位；`click(key)`；滑鼠停在一格上 `cv._tip_text` 換成那個按鈕的說明。
+  - **Flake 選單列**（`canvas_rows.MenuStrip`，`flake_menu.build`）：8 個 Menubutton + WrapRow → 1 個 Canvas；`pg.menus[名稱] = (那一排, menu)`；
+    點名稱 `post(name)` 從字下面跳出來；放不下換行；滑鼠停上去說明那個選單。
+  - **Raman「✎ 光譜工具 ▾」**（`page.py`）：小標題「光譜工具」+ 4 個按鈕 → 1 個按鈕 + 選單（`spec_menu`）；4 個按鈕在不排出來的 `spec_holder`
+    （`_flash_proxy = spec_btn`），導覽 / 功能搜尋照樣找得到。`guide.TIPS`、`NEW` 加了。
+  - **速度基準**（`selftest.speed_bench`）：每台電腦量「100 個 Label 顯示一次」的中位數，流暢度報告印「速度基準：X ms」（收更新報告也會留這行，
+    `updater._REPORT_BLOCKS` 加「速度基準」）。雲端 Windows 的換算倍數 = `magic/perf_baseline.json` 的 `user_bench_ms` ÷ 雲端這台的速度基準
+    （`user_pc_ratio`，限制 1.2–4；還沒記錄 → 固定 2.2）。**收到使用者下一份收更新報告後，把「速度基準」的數字寫進 perf_baseline.json**。
+  - 測試：`_gui_v0500` 工具列只顯示一個畫布、點畫布那一格切模式、說明；`_gui_v0480` 選單列點「檔案」跳出檔案選單；Raman 光譜工具選單 4 項；
+    `tests/test_user_pc_estimate.py` 加倍數換算。
+  - 還沒做：Flake 左欄（描 flake 146 個、電極 118 個；對位三點打開 154 個）是切到 Flake 停在那一步時最重的；AFM 量測方式 5 個選項改畫布。
 
 ## v0.64.0 追加（2026-12-14，Yeep Hub 對話）— yeep.json、Yeep Hub 卡片的即時數據、yeep-core 1.1.1
 

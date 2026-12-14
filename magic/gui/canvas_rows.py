@@ -220,3 +220,88 @@ class ChipFlow(_CanvasRow):
         h = y + self.ch
         if int(self.cget("height")) != h:
             self.configure(height=h)                # 換行變高 / 變矮：外面跟著重排（寬度沒變就不會再畫一次）
+
+
+class MenuStrip(_CanvasRow):
+    """Flake 的選單列「檔案 編輯 顯示 樣品 繪圖 電極 工具 說明」（v0.64）：原本每個選單一個 Menubutton
+    （8 個 + 外框 = 9 個元件）→ 1 個。items：[(名稱, 說明)]；menus[名稱] = tk.Menu（之後放進來）。
+    點名稱 → 選單從那個字下面跳出來；放不下自動換到下一行（不會被切掉）；滑鼠停上去說明那個選單有什麼。"""
+
+    def __init__(self, parent, items, bg=None):
+        self.bg = bg or T.SUBTLE
+        super().__init__(parent, bg=self.bg)
+        self.items = list(items)
+        self.menus = {}
+        self.boxes = []
+        self.hover = None
+        f = self._font(10)
+        self.padx, self.gap = T.px(8), 0
+        self.ch = f.metrics("linespace") + T.px(4)
+        self.widths = [f.measure(n) + 2 * self.padx for n, _t in self.items]
+        self.configure(width=sum(self.widths), height=self.ch)
+        self._tip_text = "選單列：" + "；".join(n for n, _t in self.items)
+        self.bind("<Button-1>", self._click)
+        self.bind("<Motion>", self._motion, add="+")
+        self.bind("<Leave>", lambda e: self._set_hover(None), add="+")
+
+    def name_at(self, x, y):
+        for (x0, y0, x1, y1), name in self.boxes:
+            if x0 <= x < x1 and y0 <= y < y1:
+                return name
+        return None
+
+    def box_of(self, name):
+        return next((b for b, n in self.boxes if n == name), None)
+
+    def _click(self, e):
+        name = self.name_at(e.x, e.y)
+        if name is not None:
+            self.post(name)
+
+    def post(self, name):
+        """打開那個選單（從名稱下面跳出來）。→ 選單（沒有 → None）。"""
+        m = self.menus.get(name)
+        if m is None:
+            return None
+        b = self.box_of(name) or (0, 0, 0, self.ch)
+        try:
+            m.tk_popup(self.winfo_rootx() + int(b[0]), self.winfo_rooty() + int(b[3]))
+        except tk.TclError:
+            pass
+        finally:
+            try:
+                m.grab_release()
+            except tk.TclError:
+                pass
+        return m
+
+    def _motion(self, e):
+        self._set_hover(self.name_at(e.x, e.y))
+
+    def _set_hover(self, name):
+        if name == self.hover:
+            return
+        self.hover = name
+        tip = next((t for n, t in self.items if n == name), "")
+        self._tip_text = f"{name}：{tip}" if name else "選單列：" + "；".join(n for n, _t in self.items)
+        self.redraw()
+
+    def redraw(self):
+        self.delete("all")
+        self.boxes = []
+        w = max(self.winfo_width(), 1)
+        if w <= 1:
+            w = int(self.cget("width"))
+        f = self._font(10)
+        x = y = 0
+        for (name, _tip), cw in zip(self.items, self.widths):
+            if x > 0 and x + cw > w:                         # 放不下：換到下一行
+                x, y = 0, y + self.ch + self.gap
+            if name == self.hover:
+                self.create_rectangle(x, y, x + cw - 1, y + self.ch - 1, fill=T.CARD, outline="")
+            self.create_text(x + cw / 2, y + self.ch / 2, text=name, font=f, fill=T.TEXT)
+            self.boxes.append(((x, y, x + cw, y + self.ch), name))
+            x += cw
+        h = y + self.ch
+        if int(float(self.cget("height"))) != h:
+            self.configure(height=h)

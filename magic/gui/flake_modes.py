@@ -95,6 +95,9 @@ def _command(pg, key, btn_ref):
         return pg.redo
     if key == "_layer":
         def f():
+            tb = btn_ref.get("tb")
+            if tb is not None:                                    # v0.64：工具列畫在 Canvas 上，從那一格下面跳出來
+                return change_layer_menu(pg, *tb.popup_xy("_layer"))
             b = btn_ref.get("b")
             return change_layer_menu(pg, b.winfo_rootx(), b.winfo_rooty() + b.winfo_height()) if b else None
         return f
@@ -127,17 +130,42 @@ def _direct(pg, key):
 
 class ToolBar(tk.Frame):
     """畫布上面的工具列（像 KLayout）：圖示在上、字在下；選著的模式有色框。
-    放不下時只留圖示（滑鼠停上去看名稱和說明）；再放不下就換行。右鍵 / 最右邊的「⚙ 自訂」= 自己決定放哪些、什麼順序。"""
+    放不下時只留圖示（滑鼠停上去看名稱和說明）；再放不下就換行。右鍵 / 最右邊的「⚙ 自訂」= 自己決定放哪些、什麼順序。
+
+    v0.64：整排畫在一個 Canvas 上（原本每個工具一個 ttk.Button + 分隔線 + ▾ + ⚙ ≈ 17 個元件，切到 Flake 每個都要重畫；
+    在使用者的電腦上切到 Flake 165 ms，超過 150 ms 的門檻）。按鈕本身還在（self.btns，放在不排出來的 holder 裡）：
+    選單列、快捷鍵、功能搜尋、導覽、自我測試照樣找得到、按得到（invoke），要指它時閃這一排（_flash_proxy）。"""
 
     def __init__(self, pg, parent):
         super().__init__(parent, bg=T.SUBTLE)
         self.pg = pg
-        self.row = None
+        self.row = None                                       # 不排出來的按鈕放這裡（名字沿用以前的 WrapRow）
         self.icons = {}
         self.btns = {}
+        self.gear = None
+        self.ruler_btn = None
         self._full = None
         self._icon_only = False
         self._short = None                                    # 視窗很矮：整列收起來（模式按鈕放回上面那排的小按鈕）
+        self._boxes = []                                      # [(種類, key, 按鈕, x0, y0, x1, y1)]
+        self._hover = None
+        self._down = None
+        self._last_w = 0
+        self._fonts = {}
+        self.cv = tk.Canvas(self, bg=T.SUBTLE, highlightthickness=0, bd=0, height=T.px(44), width=1, cursor="hand2")
+        self.cv.pack(fill="x", padx=1, pady=1)
+        self.cv._tip_text = "工具列：按右鍵（或最右邊的 ⚙ 自訂）決定放哪些、什麼順序"
+        self.cv.bind("<Configure>", self._on_conf, add="+")
+        self.cv.bind("<Motion>", self._motion, add="+")
+        self.cv.bind("<Leave>", lambda e: self._set_hover(None), add="+")
+        self.cv.bind("<ButtonPress-1>", self._press, add="+")
+        self.cv.bind("<ButtonRelease-1>", self._release, add="+")
+        self.cv.bind("<Button-3>", self._menu, add="+")
+        try:
+            if self.pg.app.root.tk.call("tk", "windowingsystem") == "aqua":
+                self.cv.bind("<Button-2>", self._menu, add="+")
+        except (tk.TclError, AttributeError):
+            pass
         self.build()
         self.bind("<Configure>", self._fit, add="+")
         try:
@@ -148,19 +176,19 @@ class ToolBar(tk.Frame):
 
     def build(self):
         """照設定（tool_keys）重排一次。"""
+        self._boxes, self._hover, self._down = [], None, None
+        self.gear = None
         if self.row is not None:
             self.row.destroy()
-        self.row = WrapRow(self, bg=T.SUBTLE, padx=1, pady=1)
-        self.row.pack(fill="x")
+        self.row = tk.Frame(self, bg=T.SUBTLE)                # 不 pack：裡面的按鈕不顯示，只是找得到、按得到
         self.btns = {}
         self.ruler_btn = None
         self._full = None
         self._icon_only = False
+        self.keys = tool_keys(self.pg)
         size = T.px(22)
-        for key in tool_keys(self.pg):
+        for key in self.keys:
             if key == "|":
-                sep = tk.Frame(self.row, bg=T.BORDER, width=max(1, T.px(1)), height=T.px(34))
-                self.row.add(sep, padx=T.px(5))
                 continue
             self.btns[key] = self._button(key, *BY_KEY[key][1:], size=size)
             if key == "measure":                              # v0.53：像 KLayout，尺的按鈕旁邊有 ▾ 選尺的種類
@@ -168,12 +196,10 @@ class ToolBar(tk.Frame):
         self.sync_combine()
         self.gear = self._button("_custom", "自訂", "⚙ 自訂工具列…", "gear", size=size, side="right",
                                  command=lambda: open_toolbar_dialog(self.pg))
-        for w in [self.row, self.gear] + list(self.btns.values()):
-            w.bind("<Button-3>", self._menu, add="+")
-            if self.pg.app.root.tk.call("tk", "windowingsystem") == "aqua":
-                w.bind("<Button-2>", self._menu, add="+")
         self.pg.mode_btns = {k: b for k, b in self.btns.items() if not k.startswith("_")}
         self.sync(getattr(self.pg, "mode", "select"))
+        self._decide(self._last_w)
+        self.redraw()                                         # 還沒排出來（寬度未知）時照「全部放一行」的寬度先畫好、高度先定
         self.after_idle(self._fit)
         return self.btns
 
@@ -184,14 +210,244 @@ class ToolBar(tk.Frame):
             except Exception:                                 # noqa: BLE001 - 沒有 Pillow：只顯示字
                 self.icons[key] = ""
         img = self.icons[key]
-        ref = {}
+        ref = {"tb": self, "key": key}
         b = ttk.Button(self.row, text=short, image=img, compound="top" if img else "none",
                        style=f"{KEY}.Tool.TButton", command=command or _command(self.pg, key, ref))
         ref["b"] = b
         b._tip_label = full                                   # 說明、選單、快捷鍵、導覽照完整名稱找
         b._tool_key = key
-        self.row.add(b, side=side)
+        b._flash_proxy = self.cv                              # 要指它時（導覽、功能搜尋）：閃工具列這一排
         return b
+
+    # ---- 畫
+    def _font(self, bold=False):
+        f = self._fonts.get(bold)
+        if f is None:
+            from tkinter import font as tkfont
+            f = self._fonts[bold] = tkfont.Font(root=self, font=T.font(9, "bold") if bold else T.font(9))
+        return f
+
+    def _items(self):
+        """要畫的東西（照順序）：("btn", key, 按鈕)、("sep", None, None)、("drop", "_ruler_kind", ▾ 按鈕)。"""
+        out = []
+        for key in self.keys:
+            if key == "|":
+                if out and out[-1][0] != "sep":
+                    out.append(("sep", None, None))
+                continue
+            b = self.btns.get(key)
+            if b is None:
+                continue
+            out.append(("btn", key, b))
+            if key == "measure" and self.ruler_btn is not None:
+                out.append(("drop", "_ruler_kind", self.ruler_btn))
+        return out
+
+    @staticmethod
+    def _img(b):
+        try:
+            img = b.cget("image")
+        except tk.TclError:
+            return ""
+        if isinstance(img, (tuple, list)):
+            img = img[0] if img else ""
+        return str(img or "")
+
+    def _size_of(self, kind, b, icon_only):
+        """一格的寬、高。"""
+        pad, isz = T.px(6), T.px(22)
+        lh = self._font(True).metrics("linespace")
+        if kind == "sep":
+            return T.px(11), isz + T.px(6)
+        if kind == "drop":
+            return self._font().measure("▾") + T.px(8), isz + T.px(6)
+        img = self._img(b)
+        text = str(b.cget("text"))
+        if img and icon_only:
+            return isz + 2 * pad, isz + T.px(6)
+        tw = self._font(True).measure(text)
+        if not img:
+            return tw + 2 * pad, lh + T.px(8)
+        return max(isz, tw) + 2 * pad, isz + lh + T.px(8)
+
+    def _need(self, icon_only):
+        items = self._items() + [("gear", "_custom", self.gear)]
+        return sum(self._size_of(k, b, icon_only)[0] + T.px(2) for k, _key, b in items) + T.px(4)
+
+    def redraw(self):
+        """照現在的寬度排：放得下就圖示 + 字；放不下只留圖示；再放不下就換行。⚙ 一直在第一行最右邊。"""
+        cv = self.cv
+        try:
+            w = max(cv.winfo_width(), 1)
+        except tk.TclError:
+            return
+        if w <= 1:
+            w = self._need(False)
+        cv.delete("all")
+        icon_only = self._icon_only
+        a = getattr(self.pg, "a", None) or {"soft": T.CHIP, "main": T.BORDER, "text": T.TEXT}
+        gap, x0 = T.px(2), T.px(2)
+        gw, gh = self._size_of("gear", self.gear, icon_only) if self.gear is not None else (0, 0)
+        boxes, x, y, row_h, limit = [], x0, T.px(1), 0, w - gw - 2 * gap
+        for kind, key, b in self._items():
+            iw, ih = self._size_of(kind, b, icon_only)
+            if x > x0 and x + iw > limit:                     # 放不下：換行（第二行以後不用留 ⚙ 的位置）
+                y += row_h + gap
+                x, row_h, limit = x0, 0, w - gap
+            boxes.append((kind, key, b, x, y, x + iw, y + ih))
+            x += iw + gap
+            row_h = max(row_h, ih)
+        if self.gear is not None:
+            boxes.append(("gear", "_custom", self.gear, w - gw - gap, T.px(1), w - gap, T.px(1) + gh))
+            row_h = max(row_h, gh) if y == T.px(1) else row_h
+        total = y + max(row_h, gh) + T.px(2)
+        # 同一行的高度對齊：短的（只有字、分隔線、▾）放在那一行的中間
+        rows = {}
+        for bx in boxes:
+            rows.setdefault(bx[4], []).append(bx)
+        self._boxes = []
+        for yy, items in rows.items():
+            hh = max(b_[6] - b_[4] for b_ in items)
+            for kind, key, b, bx0, by0, bx1, by1 in items:
+                self._boxes.append((kind, key, b, bx0, yy, bx1, yy + hh))
+        for i, (kind, key, b, bx0, by0, bx1, by1) in enumerate(self._boxes):
+            tag = f"it{i}"
+            if kind == "sep":
+                xm = (bx0 + bx1) // 2
+                cv.create_line(xm, by0 + T.px(4), xm, by1 - T.px(4), fill=T.BORDER, width=max(1, T.px(1)), tags=(tag,))
+                continue
+            cv.create_rectangle(bx0, by0, bx1, by1, fill=T.SUBTLE, outline=T.SUBTLE, width=1, tags=(tag, "bg" + tag))
+            if kind == "drop":
+                cv.create_text((bx0 + bx1) / 2, (by0 + by1) / 2, text="▾", font=self._font(), fill=T.TEXT,
+                               tags=(tag, "fg" + tag))
+                continue
+            img, text = self._img(b), str(b.cget("text"))
+            on = str(b.cget("style")).endswith("ToolOn.TButton")
+            f = self._font(on)
+            lh = f.metrics("linespace")
+            if img and not icon_only:
+                ih = T.px(22)
+                top = (by0 + by1 - ih - lh - T.px(2)) / 2
+                cv.create_image((bx0 + bx1) / 2, top + ih / 2, image=img, tags=(tag,))
+                cv.create_text((bx0 + bx1) / 2, top + ih + T.px(2) + lh / 2, text=text, font=f,
+                               fill=a["text"] if on else T.TEXT, tags=(tag, "fg" + tag))
+            elif img:
+                cv.create_image((bx0 + bx1) / 2, (by0 + by1) / 2, image=img, tags=(tag,))
+            else:
+                cv.create_text((bx0 + bx1) / 2, (by0 + by1) / 2, text=text, font=f,
+                               fill=a["text"] if on else T.TEXT, tags=(tag, "fg" + tag))
+        self._paint_all()
+        try:
+            if int(float(cv.cget("height"))) != int(total):
+                cv.configure(height=int(total))
+        except tk.TclError:
+            pass
+
+    def _paint(self, i):
+        """一格的底色、框：選著的模式 = 淡色底 + 色框；滑鼠在上面 = 白底；按下去 = 淡色底。"""
+        if not (0 <= i < len(self._boxes)):
+            return
+        kind, key, b = self._boxes[i][:3]
+        if kind == "sep":
+            return
+        a = getattr(self.pg, "a", None) or {"soft": T.CHIP, "main": T.BORDER, "text": T.TEXT}
+        on = kind == "btn" and str(b.cget("style")).endswith("ToolOn.TButton")
+        if on:
+            fill, line = a["soft"], a["main"]
+        elif self._down == i:
+            fill, line = a["soft"], T.BORDER
+        elif self._hover == i:
+            fill, line = T.CARD, T.BORDER
+        else:
+            fill = line = T.SUBTLE
+        try:
+            self.cv.itemconfigure("bg" + f"it{i}", fill=fill, outline=line)
+        except tk.TclError:
+            pass
+
+    def _paint_all(self):
+        for i in range(len(self._boxes)):
+            self._paint(i)
+
+    def _on_conf(self, e):
+        if e.width != self._last_w:
+            self._last_w = e.width
+            self._decide(e.width)
+            self.redraw()
+
+    # ---- 滑鼠
+    def index_at(self, x, y):
+        for i, (kind, _key, _b, x0, y0, x1, y1) in enumerate(self._boxes):
+            if kind != "sep" and x0 <= x <= x1 and y0 <= y <= y1:
+                return i
+        return None
+
+    def box_of(self, key):
+        """某一格（工具的 key、"_ruler_kind"、"_custom"）在螢幕上的位置 (x, y, 寬, 高)；看不到 → None。"""
+        for kind, k, _b, x0, y0, x1, y1 in self._boxes:
+            if k == key:
+                try:
+                    return self.cv.winfo_rootx() + int(x0), self.cv.winfo_rooty() + int(y0), int(x1 - x0), int(y1 - y0)
+                except tk.TclError:
+                    return None
+        return None
+
+    def popup_xy(self, key):
+        """選單要從哪裡跳出來（那一格的左下角；找不到 → 工具列的左上角）。"""
+        bx = self.box_of(key)
+        if bx is not None:
+            return bx[0], bx[1] + bx[3]
+        return self.winfo_rootx(), self.winfo_rooty() + self.winfo_height()
+
+    def _motion(self, e):
+        self._set_hover(self.index_at(e.x, e.y))
+
+    def _set_hover(self, i):
+        if i == self._hover:
+            return
+        old, self._hover = self._hover, i
+        for k in (old, i):
+            if k is not None:
+                self._paint(k)
+        if i is not None:
+            from . import tips
+            try:
+                self.cv._tip_text = tips.tip_of(self._boxes[i][2]) or tips.label_of(self._boxes[i][2])
+            except Exception:                                 # noqa: BLE001
+                self.cv._tip_text = tips.label_of(self._boxes[i][2])
+        else:
+            self.cv._tip_text = "工具列：按右鍵（或最右邊的 ⚙ 自訂）決定放哪些、什麼順序"
+
+    def _press(self, e):
+        self._down = self.index_at(e.x, e.y)
+        if self._down is not None:
+            self._paint(self._down)
+
+    def _release(self, e):
+        i, self._down = self._down, None
+        if i is None:
+            return
+        self._paint(i)
+        if self.index_at(e.x, e.y) != i:                      # 按下去以後拖出去才放開：不算
+            return
+        self.click(self._boxes[i][1])
+
+    def click(self, key):
+        """按某一格（工具的 key、"_ruler_kind" = ▾ 尺的種類、"_custom" = ⚙）。→ 有沒有這一格。"""
+        if key == "_ruler_kind":
+            if self.ruler_btn is None:
+                return False
+            self.ruler_menu()
+            return True
+        b = self.gear if key == "_custom" else self.btns.get(key)
+        if b is None:
+            return False
+        try:
+            self.pg.app._last_press = (b, __import__("time").monotonic())    # 開始背景工作時轉圈圈（和一般按鈕一樣）
+        except Exception:                                     # noqa: BLE001
+            pass
+        b.invoke()
+        return True
 
     def sync_combine(self):
         """組合方式的按鈕：圖示、名稱跟著現在的方式（加上 / 合併 / 擦掉 / 遮罩 / 互斥）。"""
@@ -220,6 +476,8 @@ class ToolBar(tk.Frame):
         except tk.TclError:
             pass
         self.icons["_combine"] = img
+        if self._boxes:
+            self.redraw()                                     # 名稱、圖示變了：這一排重畫（寬度可能變）
         return m
 
     def combine_menu(self, popup=True):
@@ -237,11 +495,8 @@ class ToolBar(tk.Frame):
         m.add_command(label="⊗ 交集選取的", command=lambda: FX.boolean_op(self.pg, "intersect"))
         self._last_combine_menu = m
         if popup:
-            b = self.btns.get("_combine")
             try:
-                x = b.winfo_rootx() if b is not None else self.winfo_rootx()
-                y = (b.winfo_rooty() + b.winfo_height()) if b is not None else self.winfo_rooty()
-                m.tk_popup(x, y)
+                m.tk_popup(*self.popup_xy("_combine"))
             except tk.TclError:
                 pass
             finally:
@@ -255,7 +510,7 @@ class ToolBar(tk.Frame):
         b = ttk.Button(self.row, text="▾", width=2, style=f"{KEY}.Tool.TButton", command=self.ruler_menu)
         b._tip_label = RULER_DROP
         b._tool_key = "_ruler_kind"
-        self.row.add(b, padx=0)
+        b._flash_proxy = self.cv
         return b
 
     def ruler_menu(self, popup=True):
@@ -269,11 +524,8 @@ class ToolBar(tk.Frame):
                               command=lambda k=k: self.pg.set_ruler_kind(k))
         self._last_ruler_menu = m
         if popup:
-            b = getattr(self, "ruler_btn", None)
             try:
-                x = b.winfo_rootx() if b is not None else self.winfo_rootx()
-                y = (b.winfo_rooty() + b.winfo_height()) if b is not None else self.winfo_rooty()
-                m.tk_popup(x, y)
+                m.tk_popup(*self.popup_xy("_ruler_kind"))
             except tk.TclError:
                 pass
             finally:
@@ -310,14 +562,25 @@ class ToolBar(tk.Frame):
         w = self.winfo_width()
         if w <= 1 or self._short or self.row is None:
             return
-        if self._full is None or not self._icon_only:
-            self._full = sum(it[0].winfo_reqwidth() + it[3] for it in self.row._items)
+        if self._decide(w - 2):
+            self.redraw()
+
+    def _decide(self, w):
+        """寬度 w 放不下「圖示 + 字」→ 只留圖示。→ 有沒有改。（按鈕本身的 compound 也跟著改：說明、測試看得到）"""
+        if w <= 1 or self.row is None:
+            return False
+        self._full = self._need(False)
         want = w < self._full - 2
-        if want != self._icon_only:
-            self._icon_only = want
-            for k, b in self._all_btns():
-                if self.icons.get(k):
+        if want == self._icon_only:
+            return False
+        self._icon_only = want
+        for k, b in self._all_btns():
+            if self.icons.get(k):
+                try:
                     b.configure(compound="image" if want else "top")
+                except tk.TclError:
+                    pass
+        return True
 
     def set_short(self, short):
         """視窗很矮（筆電 / 最小視窗）：工具列整列收起來，畫布多一點高度；選取、移動、局部、平移放回上面那排的小按鈕。"""
@@ -337,11 +600,17 @@ class ToolBar(tk.Frame):
                 rb.top.set_visible(b, bool(short))
 
     def sync(self, mode):
+        changed = False
         for k, b in self.btns.items():
+            want = f"{KEY}.ToolOn.TButton" if k == mode else f"{KEY}.Tool.TButton"
             try:
-                b.configure(style=f"{KEY}.ToolOn.TButton" if k == mode else f"{KEY}.Tool.TButton")
+                if str(b.cget("style")) != want:
+                    b.configure(style=want)
+                    changed = True
             except tk.TclError:
                 pass
+        if changed and self._boxes:
+            self.redraw()                                     # 選著的那個字變粗體、底色換：重畫這一排（很輕）
 
 
 def _photo(name, size, master):

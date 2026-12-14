@@ -23,3 +23,25 @@ def test_one_slow_outlier_is_not_flagged():
 
 def test_defaults():
     assert 1.5 <= USER_PC_RATIO <= 3 and USER_PC_LIMIT == 150
+
+
+def test_ratio_from_speed_baseline():
+    from magic.selftest import user_pc_ratio
+    r, why = user_pc_ratio(20.0, baseline=50.0)
+    assert abs(r - 2.5) < 1e-9 and "50.0" in why and "20.0" in why
+    assert user_pc_ratio(5.0, baseline=100.0)[0] == 4.0          # 限制在 1.2–4
+    assert user_pc_ratio(100.0, baseline=50.0)[0] == 1.2
+    assert user_pc_ratio(None, baseline=50.0)[0] == USER_PC_RATIO   # 雲端沒量到：固定倍數
+    assert user_pc_ratio(20.0, baseline=0)[0] == USER_PC_RATIO
+    lines = user_pc_estimate([(("A", "B"), 50)], ratio=2.5, why="你電腦的速度基準 50.0 ms ÷ 這台雲端 20.0 ms")
+    assert "× 2.5" in lines[0] and "速度基準" in lines[0]
+
+
+def test_baseline_file_is_valid():
+    import json
+    import os
+    import magic
+    p = os.path.join(os.path.dirname(magic.__file__), "perf_baseline.json")
+    with open(p, encoding="utf-8") as f:
+        d = json.load(f)
+    assert float(d["user_bench_ms"]) >= 0

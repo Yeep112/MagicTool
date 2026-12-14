@@ -1313,6 +1313,10 @@ def run_gui(rep, timeout=90):
                 cells.append((sorted(ts)[1], count(f)))
             panes[key] = cells
         stats["panes"] = panes
+        try:                                                 # v0.64：固定的小測試（100 個元件顯示一次）＝這台電腦的速度基準
+            stats["bench"] = speed_bench(app.right_host if hasattr(app, "right_host") else root, root)
+        except Exception:                                    # 只是換算用
+            stats["bench"] = None
         # v0.54：切換最慢的三頁，切進去時最花時間的是哪些函式（cProfile；只算 Python，Tk 自己排版的時間算在 update 裡）
         try:
             stats["flake_parts"] = _flake_breakdown(app, root)
@@ -1622,10 +1626,14 @@ def run_gui(rep, timeout=90):
             rep.log(f"    切到 {key_} 最花時間的地方（三次合計）：" if key_ else "    切換的分析：")
             for ln in lines_:
                 rep.log(f"      {ln}")
+        if stats.get("bench"):
+            rep.log(f"    速度基準：{stats['bench']:.1f} ms（固定的 100 個元件顯示一次；用來把雲端的數字換算成你電腦的速度）")
+            rep.perf["bench"] = stats["bench"]
         if k != 1:
             rep.log(f"    （雲端測試機：門檻放寬 {k:g} 倍；真正的流暢度門檻在你電腦上的 publish / 收更新 檢查）")
             if sys.platform.startswith("win"):          # v0.64：雲端 Windows 的數字換算成你電腦的速度（只提醒）
-                for ln in user_pc_estimate(moves_ms(), stats.get("panes")):
+                ratio, why = user_pc_ratio(stats.get("bench"))
+                for ln in user_pc_estimate(moves_ms(), stats.get("panes"), ratio=ratio, why=why):
                     rep.log(ln)
         rep.perf_hint = _perf_hint(stats, moves_ms(), lim_sw, max_gap * 1000, lim_bg, lim_anim)   # v0.59：摘要直接寫
         if sw[-1] > lim_sw:
@@ -4227,6 +4235,11 @@ def _gui_v0180(app, root, pump):
     rp = app.pages["Raman"]
     res = plot_with(rp, "材料峰分析（選材料）", lambda n: "tmd_mos2_1l" in n, {"material": "MoS₂"})
     assert ("層數參考", "1 層") in [c[:2] for c in res.card], res.card
+    # v0.64：光譜工具收進「✎ 光譜工具 ▾」：選單有 4 項、按鈕本身不排出來但找得到；要指它時閃「光譜工具 ▾」
+    sm = rp.spec_menu(popup=False)
+    assert sm.index("end") == 3 and "材料資料庫" in str(sm.entrycget(2, "label")), "光譜工具選單要有 4 項"
+    assert all(not b.winfo_ismapped() and b._flash_proxy is rp.spec_btn for b in rp.spec_btns)
+    sm.destroy()
     # ---- 材料資料庫：加一個材料 → 分析的選單更新；寫到一半閃退 → 復原；刪掉
     dlg = rp.open_material_db()
     _upd(root)
@@ -8125,6 +8138,7 @@ def _gui_v0480(app, root, pump, pg):
     """v0.48：選單列（每一項都找得到按鈕）、髒東西（自動找、點一下標、點掉、隱藏後還是避開）、沿長邊排 contact、
     末端圓角、曝光與製程規則。做完把設計放回去。"""
     import copy
+    import tkinter as tk
     import numpy as np
     from .gui import flake_fab as FF
     from .gui import flake_menu as FMN
@@ -8140,6 +8154,23 @@ def _gui_v0480(app, root, pump, pg):
     for name, (mb, m) in pg.menus.items():
         FMN._fill(pg, m, next(it for n, _t, it in FMN.MENUS if n == name))
         assert m.index("end") is not None, f"選單「{name}」是空的"
+    # v0.64：選單列畫在一個 Canvas 上（原本 8 個 Menubutton）：點「檔案」= 從那個字下面打開檔案選單
+    strip = pg.menu_row
+    assert all(c_.winfo_class() == "Menu" for c_ in strip.winfo_children()) and set(strip.menus) == set(pg.menus), \
+        "選單列要是一個畫布（裡面只有選單）"
+    posted_ = []
+    real_pop = tk.Menu.tk_popup
+    tk.Menu.tk_popup = lambda self, *a, **k: posted_.append((self, a))
+    try:
+        bx_ = strip.box_of("檔案")
+        assert bx_ is not None
+        strip._click(_MouseEv((bx_[0] + bx_[2]) / 2, (bx_[1] + bx_[3]) / 2))
+        assert posted_ and posted_[0][0] is pg.menus["檔案"][1], posted_
+        strip._motion(_MouseEv((bx_[0] + bx_[2]) / 2, (bx_[1] + bx_[3]) / 2))
+        assert str(strip._tip_text).startswith("檔案："), strip._tip_text
+        strip._set_hover(None)
+    finally:
+        tk.Menu.tk_popup = real_pop
     pg.show_step(0)
     t0 = time.perf_counter()
     FMN._fill(pg, pg.menus["樣品"][1], next(it for n, _t, it in FMN.MENUS if n == "樣品"))
@@ -8404,6 +8435,7 @@ def _gui_v0500(app, root, pump, pg):
     from .gui import flake_fab as FF
     from .gui import flake_layer_panel as LP
     from .gui import flake_modes as FMo
+    from .gui import tips
     from .layout import geom
     keys = ("free", "fab", "arrays", "texts")
     saved = copy.deepcopy({k: pg.d.get(k) for k in keys})
@@ -8426,6 +8458,24 @@ def _gui_v0500(app, root, pump, pg):
     assert pg.mode == "select"
     assert str(tb.btns["select"].cget("style")).endswith("ToolOn.TButton")
     assert str(tb.btns["move"].cget("style")).endswith(".Tool.TButton")
+    # v0.64：工具列畫在一個 Canvas 上（顯示中的元件只有外框 + 畫布）；點畫布上的那一格 = 按那個按鈕；按鈕本身不排出來
+    _upd(root)
+    if tb.winfo_ismapped():
+        shown = [w_ for w_ in tips.walk(tb) if w_ is not tb and w_.winfo_ismapped()]
+        assert shown == [tb.cv], f"工具列只要一個畫布：{shown}"
+        assert not tb.btns["move"].winfo_ismapped()
+        bx = tb.box_of("move")
+        assert bx is not None and bx[2] > 4 and bx[3] > 4, bx
+        x_, y_ = bx[0] - tb.cv.winfo_rootx() + bx[2] // 2, bx[1] - tb.cv.winfo_rooty() + bx[3] // 2
+        tb._press(_MouseEv(x_, y_))
+        tb._release(_MouseEv(x_, y_))
+        assert pg.mode == "move", "點畫布上的「移動」要切到移動模式"
+        tb._motion(_MouseEv(x_, y_))
+        assert "移動" in str(tb.cv._tip_text), tb.cv._tip_text
+        tb._set_hover(None)
+        assert tb.cv.winfo_height() >= tb.box_of("move")[3], "工具列的高度要放得下按鈕（不會被切掉）"
+    assert tb.click("select") and pg.mode == "select"
+    assert tips.find_button(pg.frame, "✣ 移動") is not None, "功能搜尋、導覽照樣找得到工具列的按鈕"
     # ---- 三個測試形狀（合成）：A（10/10）、B（12/12，碰到 A 右邊）、C（遠一點）
     for ly, nm in ((10, "lc"), (11, "LC"), (12, "lc2")):
         if pg.layers.find(ly, ly) is None:
@@ -12980,7 +13030,51 @@ USER_PC_RATIO = 2.2      # v0.64：你的電腦切換機台約是雲端 Windows 
 USER_PC_LIMIT = 150
 
 
-def user_pc_estimate(moves_ms, panes=None, ratio=USER_PC_RATIO, limit=USER_PC_LIMIT):
+def speed_bench(parent, root, n=100, reps=5):
+    """v0.64：這台電腦的速度基準：一個框裡 n 個 Label 顯示一次（grid → 畫好）要幾 ms（reps 次的中位數）。
+    雲端和你的電腦都量，比一比就知道你的電腦慢幾倍（雲端每台測試機快慢不一樣，固定倍數會不準）。"""
+    import tkinter as tk
+    f = tk.Frame(parent)
+    try:
+        for i in range(n):
+            tk.Label(f, text=f"基準 {i}", anchor="w").grid(row=i // 10, column=i % 10, sticky="w")
+        ts = []
+        for _ in range(reps):
+            f.place(x=0, y=0)
+            f.lower()                                        # 藏在現在這一頁下面（看不到）
+            _upd(root)
+            f.place_forget()
+            _upd(root)
+            t = time.perf_counter()
+            f.place(x=0, y=0)
+            f.lower()
+            _upd(root)
+            ts.append((time.perf_counter() - t) * 1000)
+            f.place_forget()
+        return sorted(ts)[len(ts) // 2]
+    finally:
+        f.destroy()
+        _upd(root)
+
+
+def user_pc_ratio(cloud_bench, baseline=None):
+    """雲端換算成你電腦的倍數：你電腦的速度基準（magic/perf_baseline.json，收更新報告裡的「速度基準」）÷ 雲端這台的；
+    沒有記錄或量不到 → 固定的 USER_PC_RATIO。倍數限制在 1.2–4。→ (倍數, 說明)"""
+    if baseline is None:
+        try:
+            import json as _json
+            p = os.path.join(os.path.dirname(os.path.abspath(__file__)), "perf_baseline.json")
+            with open(p, encoding="utf-8") as fh_:
+                baseline = float(_json.load(fh_).get("user_bench_ms") or 0)
+        except Exception:
+            baseline = 0
+    if baseline and cloud_bench and cloud_bench > 0:
+        r = min(4.0, max(1.2, baseline / cloud_bench))
+        return r, f"你電腦的速度基準 {baseline:.1f} ms ÷ 這台雲端 {cloud_bench:.1f} ms"
+    return USER_PC_RATIO, "固定倍數；兩邊逐欄比過約 1.7–2.5 倍"
+
+
+def user_pc_estimate(moves_ms, panes=None, ratio=USER_PC_RATIO, limit=USER_PC_LIMIT, why=None):
     """v0.64：雲端 Windows 量到的切換時間 × ratio = 估計在你電腦上要多久；超過 limit 標「⚠」，
     不用等收更新才發現哪一頁會超過。只提醒，不會讓雲端測試失敗（雲端照樣用放寬的門檻）。
     每一頁用「切到這頁的幾次」的中位數估（雲端測試機偶爾一次卡 100 ms 以上，用最慢的一次會每次都喊）。
@@ -12999,7 +13093,8 @@ def user_pc_estimate(moves_ms, panes=None, ratio=USER_PC_RATIO, limit=USER_PC_LI
     rows.sort(key=lambda r: (-r[0], r[1]))
     e0, b0, _n = rows[0]
     over = [r for r in rows if r[0] > limit]
-    out = [f"    用你電腦的速度估（雲端每頁切換的中位數 × {ratio:g}；兩邊逐欄比過約 1.7–2.5 倍）：最慢 切到 {b0} 約 {e0:.0f} ms"
+    why = why or "兩邊逐欄比過約 1.7–2.5 倍"
+    out = [f"    用你電腦的速度估（雲端每頁切換的中位數 × {ratio:.2g}；{why}）：最慢 切到 {b0} 約 {e0:.0f} ms"
            + (f"　⚠ 超過 {limit} ms，收更新可能會沒過" if over else f"　✓ 在 {limit} ms 內")]
     for e, b, n in over[:5]:
         cells = (panes or {}).get(b) or []

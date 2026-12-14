@@ -10,7 +10,6 @@ import tkinter as tk
 
 from . import guide
 from . import hotkeys as HK
-from . import theme as T
 
 KEY = "Flake"
 SEP = None
@@ -129,19 +128,16 @@ def _fill(pg, m, items, look=None):
 
 
 def build(pg, parent):
-    """選單列（放在工具列上面）。→ {名稱: (menubutton, menu)}"""
-    from .widgets import WrapRow
-    row = WrapRow(parent, bg=T.SUBTLE, padx=2)          # 窄的時候自動換行（不會被切掉）
+    """選單列（放在工具列上面）。→ 那一排。pg.menus = {名稱: (那一排, menu)}
+    v0.64：整排畫在一個 Canvas 上（canvas_rows.MenuStrip；原本 8 個 Menubutton + 外框 = 9 個元件，切到 Flake 都要重畫）。"""
+    from .canvas_rows import MenuStrip
+    row = MenuStrip(parent, [(name, tip) for name, tip, _items in MENUS])   # 窄的時候自動換行（不會被切掉）
     row.pack(fill="x", pady=(0, 3))
     pg.menus = {}
-    for name, tip, items in MENUS:
-        mb = tk.Menubutton(row, text=name, bg=T.SUBTLE, fg=T.TEXT, activebackground=T.CARD, activeforeground=T.TEXT,
-                           font=T.font(10), relief="flat", bd=0, padx=8, pady=1, cursor="hand2", takefocus=0)
-        m = tk.Menu(mb, tearoff=0, postcommand=lambda items=items, nm=name: _fill(pg, pg.menus[nm][1], items))
-        mb.configure(menu=m)
-        mb._tip_text = f"{name}：{tip}"
-        row.add(mb)
-        pg.menus[name] = (mb, m)
+    for name, _tip, items in MENUS:
+        m = tk.Menu(row, tearoff=0, postcommand=lambda items=items, nm=name: _fill(pg, pg.menus[nm][1], items))
+        row.menus[name] = m
+        pg.menus[name] = (row, m)
     return row
 
 

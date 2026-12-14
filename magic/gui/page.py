@@ -132,16 +132,17 @@ class Page:
         bf.add(ttk.Checkbutton(bf, text="自動重畫", variable=self.auto_var, style=f"{key}.TCheckbutton",
                                command=lambda: self.remember(auto=bool(self.auto_var.get()))), side="right")
         if key == "Raman":
-            # v0.63：光譜工具和上面的按鈕排在同一列（原本自己一列：少一個外框和換行用的列，切到 Raman 比較快）
-            tf = bf
-            tf.add_head("光譜工具", store=fold)
-            tf.add(ttk.Button(tf, text="✎ 編修光譜（橡皮擦 / 手動背景）", style=f"{key}.Ghost.TButton",
-                              command=self.open_raman_editor))
-            tf.add(ttk.Button(tf, text="＃ 峰標註", style=f"{key}.Ghost.TButton", command=self.open_peak_labels))
-            tf.add(ttk.Button(tf, text="▥ 材料資料庫", style=f"{key}.Ghost.TButton", command=self.open_material_db),
-                   compact="▥")
-            tf.add(ttk.Button(tf, text="⟷ 厚度校正", style=f"{key}.Ghost.TButton", command=self.open_thickness_cal),
-                   compact="⟷")
+            # v0.64：光譜工具的 4 個按鈕收進「✎ 光譜工具 ▾」一個按鈕（原本小標題 + 4 個按鈕 = 5 個元件，切到 Raman 都要重畫）。
+            # 按鈕本身還在（不排出來的 spec_holder 裡）：功能搜尋、導覽、快捷鍵照樣找得到、按得到；要指它時閃「光譜工具 ▾」
+            self.spec_btn = bf.add(ttk.Button(bf, text="✎ 光譜工具 ▾", style=f"{key}.Ghost.TButton",
+                                              command=self.spec_menu), compact="✎ ▾")
+            self.spec_holder = tk.Frame(bf, bg=T.CARD)
+            self.spec_btns = []
+            for text, cmd in (("✎ 編修光譜（橡皮擦 / 手動背景）", self.open_raman_editor), ("＃ 峰標註", self.open_peak_labels),
+                              ("▥ 材料資料庫", self.open_material_db), ("⟷ 厚度校正", self.open_thickness_cal)):
+                b = ttk.Button(self.spec_holder, text=text, style=f"{key}.Ghost.TButton", command=cmd)
+                b._flash_proxy = self.spec_btn
+                self.spec_btns.append(b)
         self.p_scroll = ScrollFrame(bottom)
         self.p_scroll.pack(fill="both", expand=True)
         self.p_host = self.p_scroll.body
@@ -221,6 +222,25 @@ class Page:
         return sp.open_results(self)
 
     # ================================================================== Raman 工具
+    def spec_menu(self, popup=True):
+        """Raman「✎ 光譜工具 ▾」：編修光譜、峰標註、材料資料庫、厚度校正（點一項 = 按那個按鈕）。→ 選單"""
+        m = tk.Menu(self.spec_btn, tearoff=0)
+        for b in self.spec_btns:
+            m.add_command(label=str(b.cget("text")), command=b.invoke)
+        self._last_spec_menu = m
+        if popup:
+            b = self.spec_btn
+            try:
+                m.tk_popup(b.winfo_rootx(), b.winfo_rooty() + b.winfo_height())
+            except tk.TclError:
+                pass
+            finally:
+                try:
+                    m.grab_release()
+                except tk.TclError:
+                    pass
+        return m
+
     def open_raman_editor(self):
         from .raman_editor import RamanEditor
         sel = self.data.selected_paths()
