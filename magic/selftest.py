@@ -1167,6 +1167,79 @@ def check_update(tmp):
 # ---------------------------------------------------------------------------
 # 介面
 # ---------------------------------------------------------------------------
+def _foreground_on(root):
+    """v0.64：量切換時間的那一小段（約 10–20 秒）把測試視窗放到最前面、這個程式的優先順序調成「高於一般」：
+    你實際用 Magic Tool 時它就是最前面的視窗，Windows 會優先分 CPU 給它；放在別的視窗後面量，數字會偏慢。
+    門檻不變（150 ms）。→ 原本的狀態（_foreground_off 用來還原）"""
+    st = {"ok": False}
+    try:
+        st["topmost"] = bool(root.attributes("-topmost"))
+        root.attributes("-topmost", True)
+        root.lift()
+        try:
+            root.focus_force()
+        except Exception:
+            pass
+        st["ok"] = True
+    except Exception:
+        pass
+    if sys.platform.startswith("win"):
+        try:
+            import ctypes
+            k32 = ctypes.windll.kernel32
+            h = k32.GetCurrentProcess()
+            st["prio"] = k32.GetPriorityClass(h)
+            k32.SetPriorityClass(h, 0x8000)                  # ABOVE_NORMAL_PRIORITY_CLASS
+        except Exception:
+            pass
+    return st
+
+
+def _foreground_off(root, st):
+    """量完：優先順序和「最上層」還原，視窗放回你正在用的視窗後面（不搶畫面）。"""
+    if sys.platform.startswith("win") and st.get("prio"):
+        try:
+            import ctypes
+            k32 = ctypes.windll.kernel32
+            k32.SetPriorityClass(k32.GetCurrentProcess(), st["prio"])
+        except Exception:
+            pass
+    try:
+        root.attributes("-topmost", bool(st.get("topmost", False)))
+        if not os.environ.get("GITHUB_ACTIONS"):
+            root.lower()
+    except Exception:
+        pass
+
+
+def load_widget_budget():
+    """v0.64：每頁切過去要畫的元件數上限（magic/perf_budget.json）。→ {頁: 上限}"""
+    try:
+        import json as _json
+        p = os.path.join(os.path.dirname(os.path.abspath(__file__)), "perf_budget.json")
+        with open(p, encoding="utf-8") as fh_:
+            d_ = _json.load(fh_)
+        return {k: int(v) for k, v in (d_.get("pages") or {}).items()}
+    except Exception:
+        return {}
+
+
+def widget_budget_check(panes, budget, slack=3):
+    """每頁切過去要畫的元件數（左＋中＋右）和上限比。→ (超過的 [(頁, 數, 上限)], 可以降上限的 [(頁, 數, 上限)])
+    上限只准往下降：瘦下來以後把 perf_budget.json 改小，之後任何改動讓那頁變重，雲端就擋下來（不用等收更新）。
+    slack：不同平台、縮放差幾個元件（例如換行多一列）不算。"""
+    over, lower = [], []
+    for key, cells in (panes or {}).items():
+        if key not in budget:
+            continue
+        n = sum(int(c) for _t, c in cells)
+        if n > budget[key] + slack:
+            over.append((key, n, budget[key]))
+        elif n < budget[key] - 10:
+            lower.append((key, n, budget[key]))
+    return over, lower
+
+
 def other_receives(here=None):
     """v0.64：同一台電腦上，別的 Yeep 軟體正在收更新嗎（收更新會跑自我測試、整台電腦很忙，量流暢度會偏慢好幾倍）。
     看開發資料夾旁邊（例如 D:\\ 底下）每個資料夾的 .git/yeep-receive.json（yeep-core receivemark）。→ [(資料夾名稱, 說明)]"""
@@ -1311,6 +1384,7 @@ def run_gui(rep, timeout=90):
         # 再切換一輪（頁面都建好了），量切換時間。先等最後一張圖畫完（剛畫完馬上切走的頁面，回來時才補畫一次）
         pump(lambda: False, 0.8)
         stats["other_recv"] = wait_other_receives(rep.log)   # v0.64：別的軟體正在收更新 → 先等它收完再量
+        fg_state = _foreground_on(root)                      # v0.64：量切換時視窗放最前面（和實際使用時一樣）
         try:                                                 # v0.64：速度基準在切換前、後各量一次取平均（測試機忽快忽慢）
             bench0 = speed_bench(app.right_host if hasattr(app, "right_host") else root, root)
         except Exception:
@@ -1379,6 +1453,8 @@ def run_gui(rep, timeout=90):
         bs_ = [b_ for b_ in (bench0, bench1) if b_]
         stats["bench"] = sum(bs_) / len(bs_) if bs_ else None
         stats["bench_parts"] = (bench0, bench1)
+        _foreground_off(root, fg_state)
+        stats["foreground"] = bool(fg_state.get("ok"))
         # v0.54：切換最慢的三頁，切進去時最花時間的是哪些函式（cProfile；只算 Python，Tk 自己排版的時間算在 update 裡）
         try:
             stats["flake_parts"] = _flake_breakdown(app, root)
@@ -1703,6 +1779,17 @@ def run_gui(rep, timeout=90):
                 for ln in user_pc_estimate(moves_ms(), stats.get("panes"), ratio=ratio, why=why):
                     rep.log(ln)
         rep.perf_hint = _perf_hint(stats, moves_ms(), lim_sw, max_gap * 1000, lim_bg, lim_anim)   # v0.59：摘要直接寫
+        budget = load_widget_budget()                        # v0.64：每頁元件數上限（雲端擋：任何改動讓某頁變重就不能推）
+        over, lower = widget_budget_check(stats.get("panes"), budget)
+        if budget:
+            rep.log("    元件數上限（magic/perf_budget.json）：" + "、".join(
+                f"{k_} {sum(int(c) for _t, c in (stats.get('panes') or {}).get(k_, []))}/{v_}" for k_, v_ in budget.items()))
+        for k_, n_, b_ in lower:
+            rep.log(f"    ↓ {k_} 現在 {n_} 個，上限 {b_}：可以把 perf_budget.json 的上限降到 {n_}")
+        if not stats.get("foreground", True):
+            rep.log("    （量切換時沒辦法把視窗放到最前面：數字可能偏慢）")
+        if over and os.environ.get("GITHUB_ACTIONS") and sys.platform.startswith("win"):   # 和你的電腦同一種（Windows）的數字
+            raise AssertionError("元件數超過上限（切頁會變慢）：" + "、".join(f"{k_} {n_} 個（上限 {b_}）" for k_, n_, b_ in over))
         others = stats.get("other_recv") or other_receives()
         if others:                                           # v0.64：量的時候別的軟體也在收更新（測試吃滿 CPU）
             rep.log("    ⚠ 量的時候 " + "、".join(n for n, _d in others) + " 也在收更新：數字會慢好幾倍，"

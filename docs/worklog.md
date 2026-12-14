@@ -644,6 +644,13 @@ v0.64.0 還沒發佈，所以併進同一版（只加 CI，不改程式）。
     別的軟體正在收更新就列出來；`wait_other_receives(log, max_wait=900, poll=10)`：先等它收完（最多 15 分鐘，雲端不等）。
     `run_gui` 一開始、量切換之前各等一次；量完還有人在收 → 報告寫「⚠ 量的時候 X 也在收更新…等它收完再收一次」，
     流暢度沒過的錯誤訊息後面也加這句。`tests/test_other_receives.py`。
+- 第 9 批（使用者 12-15 01:22 收更新又沒過：Flake → Etching 328 ms，這次沒有別人在收，但每個元件 2.3 ms（中午 1 ms）——電腦本身比較忙；
+  使用者問能不能根除 → 決定四件都做：① 雲端元件數上限 ② 參數區畫布 ③ 右欄 ④ Flake 獨立視窗，加「測切頁時視窗放最前面」）：
+  - **每頁元件數上限** `magic/perf_budget.json`（pages：Samples 101、Flake 130、Etching 97、AFM 104、PPMS 93、SQUID 93、Raman 112 = 12-15 的數字）；
+    `selftest.load_widget_budget` / `widget_budget_check(panes, budget, slack=3)`：**雲端 Windows** 超過就不通過（`元件數超過上限…`），
+    少了 10 個以上報告寫「可以把上限降到 N」→ 瘦下來就把上限改小（只准往下降）。`tests/test_widget_budget.py`。
+  - **量切換時視窗放最前面**（使用者 01:32 同意，門檻不變 150 ms）：`_foreground_on(root)`（topmost + lift + focus_force；Windows 優先順序
+    ABOVE_NORMAL）、`_foreground_off`（還原、放回後面）。只包住「量切換 + 每欄拆開量 + 速度基準」那一段（約 10–20 秒）。
 
 ## v0.64.0 追加（2026-12-14，Yeep Hub 對話）— yeep.json、Yeep Hub 卡片的即時數據、yeep-core 1.1.1
 
