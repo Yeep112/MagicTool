@@ -693,6 +693,9 @@ v0.64.0 還沒發佈，所以併進同一版（只加 CI，不改程式）。
   - 46ec681 的 Mac 診斷：一直被碰的是中欄「還沒有檔案」那一塊（FilePanel 的說明 Label ×4648、`_fit_empty` ×182）：試排各層時暫時換說明文字，
     按鈕列被挪動位置也收到 <Configure> → after_idle 再排 → 一直來回（以前就有的問題，這次 Mac 的中欄高度剛好落在會試到第 2 層的範圍）。
     `magic/gui/files_panel.py`：`_sized()` 只有大小真的變了才重排、`_fit_busy` 防重入。
+  - 107b700 的 Mac 還是停不下來，這次被碰的是左欄、中欄、右欄開始卡片各一個會換行的字＋中欄的 Paned：三欄寬度互相擠。
+    原因：③ 新的 Canvas（HeadCanvas、CardFlow、ButtonFlow）沒給寬度，Tk 預設要 10 cm 寬，把右欄要的寬度撐大；
+    Mac 視窗只有 1024 寬（三欄最小加起來 1180）時，三欄寬度跟著換行一直重分。→ 三個 Canvas 都 `width=1`（靠 fill="x" 撐開）。
 
 ## v0.64.0 追加（2026-12-14，Yeep Hub 對話）— yeep.json、Yeep Hub 卡片的即時數據、yeep-core 1.1.1
 

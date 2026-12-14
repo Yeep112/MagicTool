@@ -1,5 +1,8 @@
 """右欄（圖的上面、文字結果的上面）畫在 Canvas 上的按鈕列、標題、結果卡片（v0.64）。
 
+要的寬度一律 1（width=1）、靠 pack(fill="x") 撐開：Canvas 預設要 10 cm 寬，會把右欄撐寬，
+視窗很窄（Mac 1024 寬）時三欄互相擠、會換行的字一直重排停不下來。
+
 Windows 上每個 Tk 元件切頁時都要各自顯示、重畫一次；右欄原本約 28 個元件（標題 4 個 Label、按鈕列、
 結果卡片每張 3 個 Label、文字結果上面的標籤和按鈕…），每切一次機台都要重畫。改成：
   ButtonFlow  一排按鈕畫在一個 Canvas 上；真的 ttk.Button 還在（不排出來），點畫出來的按鈕 = invoke()。
@@ -37,7 +40,7 @@ class ButtonFlow(_CanvasRow):
 
     def __init__(self, parent, bg=None, label=None, on_blank=None, tip=""):
         self.bg = bg or T.CARD
-        super().__init__(parent, bg=self.bg, height=10)
+        super().__init__(parent, bg=self.bg, height=10, width=1)   # 要的寬度 1：不撐寬右欄（填滿 fill="x"）
         self.label = label
         self.on_blank = on_blank
         self.items = []                       # [(按鈕, side)]
@@ -221,7 +224,7 @@ class HeadCanvas(_CanvasRow):
 
     def __init__(self, parent, key, bg=None):
         self.bg = bg or T.CARD
-        super().__init__(parent, bg=self.bg, height=10)
+        super().__init__(parent, bg=self.bg, height=10, width=1)   # 要的寬度 1：不撐寬右欄（填滿 fill="x"）
         self.configure(cursor="")
         self.key = key
         self.title, self.sub, self.hint, self.chip = "尚未繪圖", "", "", ""
@@ -273,7 +276,7 @@ class CardFlow(_CanvasRow):
 
     def __init__(self, parent, key, bg=None):
         self.bg = bg or T.CARD
-        super().__init__(parent, bg=self.bg, height=10)
+        super().__init__(parent, bg=self.bg, height=10, width=1)   # 要的寬度 1：不撐寬右欄（填滿 fill="x"）
         self.configure(cursor="")
         self.key = key
         self.items = []
