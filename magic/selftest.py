@@ -1476,10 +1476,18 @@ def run_gui(rep, timeout=90):
             for key in ALL_KEYS:
                 app.segment.select(key)
                 _upd(root)
-                for f in app.pages[key].frames():
-                    w = _shown_at(root, f)
-                    assert w is not None and str(w).startswith(str(f)), \
-                        f"切換到 {key} 後，畫面上看到的是 {w}（應該在 {f} 裡）：頁面被蓋住了"
+                # v0.64：Flake 在自己的視窗：主視窗在最上層時，檢查 Flake 那一下把它的視窗放到最上層
+                fw_ = _flake_win(root) if getattr(app.pages[key], "full", False) else None
+                if fw_ is not None:
+                    _raise_for_check(fw_)
+                try:
+                    for f in app.pages[key].frames():
+                        w = _shown_at(root, f)
+                        assert w is not None and str(w).startswith(str(f)), \
+                            f"切換到 {key} 後，畫面上看到的是 {w}（應該在 {f} 裡）：頁面被蓋住了"
+                finally:
+                    if fw_ is not None:
+                        _raise_for_check(fw_, False)
         finally:
             _raise_for_check(root, False)
         # 背景計算時畫面不能卡住：選很多 Raman 檔一次算
@@ -13587,18 +13595,20 @@ def _gui_v0640_flakewin(app, root, pump):
     app._click_window(_E(pg.frame))
     assert app.current is pg, "點 Flake 視窗：現在操作的要是 Flake"
     # ✕：藏起來、主視窗那一頁接手；再打開還在、位置大小照上次
-    fw.geometry("900x700+40+30")
+    mw_, mh_ = fw.minsize()
+    fw.geometry("%dx%d+40+30" % (mw_ + 20, mh_ + 10))           # 比最小視窗大一點（小於最小視窗會被撐大）
     _upd(root)
     app._flake_geo_save()
     geo0 = app.state.get("flake_geo")
-    assert geo0 and geo0.startswith("900x700"), geo0
+    size0 = "%dx%d" % (mw_ + 20, mh_ + 10)
+    assert geo0 and geo0.startswith(size0), (geo0, size0)
     app.hide_flake()
     _upd(root)
     assert not app.flake_shown() and app.current is pp, "Flake 視窗按 ✕ 要藏起來、換回主視窗那一頁"
     _tips.reveal(pg.frame)                                     # 導覽 / 功能搜尋要指 Flake 裡的東西：先打開
     _upd(root)
     assert app.flake_shown() and app.current is pg, "要指 Flake 裡的東西時，Flake 視窗要自己打開"
-    assert fw.geometry().startswith("900x700"), fw.geometry()
+    assert fw.geometry().startswith(size0), (fw.geometry(), size0)
     # 主視窗切別頁：Flake 視窗留著，主視窗拉到前面
     app.segment.select("Etching")
     _upd(root)

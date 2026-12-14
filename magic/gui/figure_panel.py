@@ -132,23 +132,30 @@ class SmoothCanvas(FigureCanvasTkAgg):
             pass
 
 
-def _auto_bar(bar, **grid):
-    """捲軸只有需要時才排出來（內容全部看得到 → 收起來）。給 Text 的 xscrollcommand / yscrollcommand 用。"""
-    shown = [False]
+class _AutoBar:
+    """捲軸只有需要時才排出來。給 Text 的 xscrollcommand / yscrollcommand 用。
+    只會「排出來」，不會在捲動回呼裡自己收起來（兩條捲軸互相擠來擠去會一直來回，Mac 上整個畫面停不下來）；
+    換新內容時 reset() 先收起來，需要的話馬上又會排出來。"""
 
-    def set_(lo, hi):
-        need = not (float(lo) <= 0.0 and float(hi) >= 1.0)
-        if need != shown[0]:
-            shown[0] = need
+    def __init__(self, bar, **grid):
+        self.bar, self.grid, self.shown = bar, grid, False
+
+    def __call__(self, lo, hi):
+        if not self.shown and not (float(lo) <= 0.0 and float(hi) >= 1.0):
+            self.shown = True
             try:
-                if need:
-                    bar.grid(**grid)
-                else:
-                    bar.grid_remove()
+                self.bar.grid(**self.grid)
             except tk.TclError:
                 pass
-        bar.set(lo, hi)
-    return set_
+        self.bar.set(lo, hi)
+
+    def reset(self):
+        if self.shown:
+            self.shown = False
+            try:
+                self.bar.grid_remove()
+            except tk.TclError:
+                pass
 
 
 class FitToolbar(CanvasToolbar):
@@ -247,9 +254,8 @@ class FigurePanel(tk.Frame):
         tsb = ttk.Scrollbar(tf, orient="vertical", command=self.text.yview)
         thsb = ttk.Scrollbar(tf, orient="horizontal", command=self.text.xview)
         # v0.64：捲軸只有需要（內容超出）時才排出來（平常文字結果不長：切機台少重畫 2 個元件）
-        self.text.configure(yscrollcommand=_auto_bar(tsb, row=0, column=1, sticky="ns"),
-                            xscrollcommand=_auto_bar(thsb, row=1, column=0, sticky="ew"))
-        self.text_bars = (tsb, thsb)
+        self.text_bars = (_AutoBar(tsb, row=0, column=1, sticky="ns"), _AutoBar(thsb, row=1, column=0, sticky="ew"))
+        self.text.configure(yscrollcommand=self.text_bars[0], xscrollcommand=self.text_bars[1])
         self.text.grid(row=0, column=0, sticky="nsew")
         tf.rowconfigure(0, weight=1)
         tf.columnconfigure(0, weight=1)
@@ -870,6 +876,8 @@ class FigurePanel(tk.Frame):
     def set_text(self, text, warnings=(), error=None):
         self.text.configure(state="normal")
         self.text.delete("1.0", "end")
+        for b in self.text_bars:                     # 新內容：捲軸先收起來（超出的話馬上又排出來）
+            b.reset()
         if error:
             self.text.insert("end", error + "\n", "error")
         for w in warnings or []:

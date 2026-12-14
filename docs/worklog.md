@@ -680,6 +680,9 @@ v0.64.0 還沒發佈，所以併進同一版（只加 CI，不改程式）。
     （打開、主視窗不動、快捷鍵複製、page_of_event、點哪個視窗、✕ 藏起來、reveal 自動打開、記位置、主視窗換頁時 Flake 留著）。
     已知：Flake 裡的開檔、另存視窗的 parent 還是主視窗（Windows 會把主視窗一起帶到前面），之後可以改成 flake_win。
   - `_foreground_on` 只在 Windows 做：雲端 Mac 切「最上層」之後，分析筆記小視窗的 Ctrl+Z 收不到（c0692ff 的 Mac 沒過）。
+  - a4557a5 雲端沒過三件：① 文字結果的自動捲軸在捲動回呼裡收起來 / 排出來互相擠（Linux 150%、Mac 畫面停不下來，`set_` 一直被叫）→ 改成 `_AutoBar`：
+    回呼只會排出來，`set_text` 換新內容時 `reset()` 先收；② Windows「切換後畫面上看到的是這一頁」的檢查時主視窗是最上層、蓋住 Flake 視窗
+    → 檢查 Flake 那一下把 Flake 視窗放到最上層；③ `_gui_v0640_flakewin` 設的視窗比最小視窗小（被撐大）→ 用最小視窗 +20 / +10。
 
 ## v0.64.0 追加（2026-12-14，Yeep Hub 對話）— yeep.json、Yeep Hub 卡片的即時數據、yeep-core 1.1.1
 
