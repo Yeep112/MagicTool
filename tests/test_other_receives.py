@@ -32,7 +32,8 @@ def test_other_receives_finds_running_sibling(monkeypatch):
         tmpfiles.remove(root)
 
 
-def test_wait_other_receives_waits_then_reports():
+def test_wait_other_receives_waits_then_reports(monkeypatch):
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)       # 雲端不等；這裡測使用者電腦上的行為
     seq = [[("LowTempAnalysis", "x")], [("LowTempAnalysis", "x")], []]
     t = [0.0]
     logs = []
@@ -50,3 +51,8 @@ def test_wait_other_receives_waits_then_reports():
                                  sleep=sleep, clock=lambda: t[0])
     assert left and "偏慢" in logs[-1]
     assert S.wait_other_receives(None, check=lambda: []) == []
+
+
+def test_cloud_does_not_wait(monkeypatch):
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    assert S.wait_other_receives(None, check=lambda: [("X", "y")]) == []
