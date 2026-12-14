@@ -1171,6 +1171,16 @@ class FlakePage:
                     tv.configure(height=cur)
                     if need <= 0:
                         break
+                if need > 0:
+                    # 都減到最少還是不夠（很矮的視窗、問題清單也開著）：每個清單再減到 1 列（可以捲），
+                    # 標題和按鈕不會被切掉（v0.64.0：自我測試只跑部分項目時，問題清單開著 + 1500x480 抓到「照片」標題被切）
+                    for tv, _full, _mn in self._tree_rows:
+                        cur = int(tknum(tv.cget("height")))
+                        while need > 0 and cur > 1:
+                            cur -= 1
+                            need -= rowh
+                            changed = True
+                        tv.configure(height=cur)
             elif spare > rowh + T.px(8):                     # 夠：從後面的清單開始加回去（留一點餘量，不會一直跳）
                 room = spare - T.px(8)
                 for tv, full, mn in reversed(self._tree_rows):
