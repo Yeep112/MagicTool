@@ -888,6 +888,8 @@ class App:
         fw.protocol("WM_DELETE_WINDOW", self.hide_flake)
         sw, sh = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
         fw.minsize(*min_window(sw, sh))
+        # 先給固定的大小：沒給的話藏著的視窗會跟著內容要的大小變，會換行的字（cjk_wrap）跟著變窄、再變窄…一直重排停不下來（雲端 Mac）
+        fw.geometry("%dx%d" % default_window(sw, sh))
         self.flake_win = fw
         self._flake_geo_job = None
         self.full_host = tk.Frame(fw, bg=T.BG)

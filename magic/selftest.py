@@ -8174,7 +8174,11 @@ def _gui_v0440(app, root, pump, pg):
             pump(lambda: False, 0.2)
             bad = _layout_audit(pg._right_col, f"{W_}x{hh} Flake 右欄")
             assert not bad, bad
-        assert int(_tknum(pg.layer_tree.cget("height"))) < 6 or int(_tknum(pg.photo_tree.cget("height"))) < 4, "矮的時候清單要少幾列"
+        fw_ = _flake_win(root)
+        assert int(_tknum(pg.layer_tree.cget("height"))) < 6 or int(_tknum(pg.photo_tree.cget("height"))) < 4, \
+            ("矮的時候清單要少幾列", fw_ and (fw_.state(), fw_.geometry(), fw_.winfo_height(), str(fw_.minsize())),
+             pg._right_col.winfo_ismapped(), pg._right_col.winfo_height(), pg.layer_tree.cget("height"),
+             pg.photo_tree.cget("height"), pg.live_tree.cget("height"))
     finally:
         _minsize(root, *old_min)
         _geo(root, geo)
