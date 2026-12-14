@@ -11,10 +11,6 @@
 
 （多對話更新規則，見 CLAUDE.md「好幾個對話同時更新」：開工時在這裡寫一行「誰（哪個對話／主題）、佔哪個版本、改哪些檔案、開始時間」，推上 pending 後拿掉）
 
-- 「Magic Tool 切頁變快」對話（session_014UQsJd2gA1PqGXmMiApbd1）、v0.64.0（還沒收，接在 pending 上）、12-15 01:35 開始，分好幾批：
-  ① 雲端每頁元件數上限 + 測切頁時視窗放最前面（`magic/selftest.py`、`magic/perf_budget.json`）；
-  ② 量測頁參數區改畫布（`magic/gui/params_panel.py`、`magic/gui/page.py`）；③ 右欄（`magic/gui/figure_panel.py`）；
-  ④ Flake 獨立視窗（`magic/gui/app.py`、`magic/gui/flake_page.py`）
 
 
 
@@ -711,6 +707,7 @@ v0.64.0 還沒發佈，所以併進同一版（只加 CI，不改程式）。
     Mac 不暖身那一段拿掉（恢復原本行為）。
   - f8abcce：Mac 不再停了；剩參數表測試（點值那一格）沒過：雲端 Mac 軟體不在前景，輸入框拿不到焦點 → 60 ms 後當成「離開欄位」收起來。
     `ParamPanel._focus_out`：焦點離開整個軟體（`focus_get()` 是 None，例如切到別的程式）時輸入框留著；測試改成分開檢查、等輸入框排出來。
+  - 71f3df6 雲端 8 台全部通過（Mac 也過了）。②③④ 做完，拿掉最上面「進行中」那一行。
 
 ## v0.64.0 追加（2026-12-14，Yeep Hub 對話）— yeep.json、Yeep Hub 卡片的即時數據、yeep-core 1.1.1
 
