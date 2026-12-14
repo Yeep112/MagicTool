@@ -690,6 +690,9 @@ v0.64.0 還沒發佈，所以併進同一版（只加 CI，不改程式）。
     → 測試多量一個 400 高。
   - db13eda 雲端 Windows（三台）、Linux（四台）都過了：每頁元件數 Etching 97→76、PPMS / SQUID 93→69、Raman 112→74（雲端 Windows），
     `perf_budget.json` 跟著降；Flake「切過去」= 拉到前面 2 ms。Mac 一開軟體還是停不下來（cjk_wrap），`_stuck_info` 多印「一直被碰的元件」找是哪一塊。
+  - 46ec681 的 Mac 診斷：一直被碰的是中欄「還沒有檔案」那一塊（FilePanel 的說明 Label ×4648、`_fit_empty` ×182）：試排各層時暫時換說明文字，
+    按鈕列被挪動位置也收到 <Configure> → after_idle 再排 → 一直來回（以前就有的問題，這次 Mac 的中欄高度剛好落在會試到第 2 層的範圍）。
+    `magic/gui/files_panel.py`：`_sized()` 只有大小真的變了才重排、`_fit_busy` 防重入。
 
 ## v0.64.0 追加（2026-12-14，Yeep Hub 對話）— yeep.json、Yeep Hub 卡片的即時數據、yeep-core 1.1.1
 

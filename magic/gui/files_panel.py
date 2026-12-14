@@ -123,14 +123,35 @@ class FilePanel(tk.Frame):
         self.empty_btns.add(ttk.Button(self.empty_btns, text="先用範例資料試試看", style=f"{key}.Ghost.TButton",
                                        command=self.app.open_demo), side="left")
         self._empty_level = None
-        self.empty.bind("<Configure>", self._fit_empty, add="+")
-        self.empty_btns.bind("<Configure>", lambda e: self.after_idle(self._fit_empty), add="+")   # 按鈕換成兩行時
+        self._fit_busy = False
+        self._fit_sizes = {}
+        # 只有大小真的變了才重排（試排時暫時換說明文字，按鈕列會被挪動位置、也收到 <Configure>；以前會一直重排停不下來，雲端 Mac）
+        self.empty.bind("<Configure>", lambda e: self._sized("empty", e) and self._fit_empty(), add="+")
+        self.empty_btns.bind("<Configure>", lambda e: self._sized("btns", e) and self.after_idle(self._fit_empty),
+                             add="+")                                                   # 按鈕換成兩行時
         self.empty.grid(row=0, column=0, sticky="nsew")
         self._fit_empty()
+
+    def _sized(self, name, e):
+        """<Configure> 是大小變了（不是只有位置變）→ True。"""
+        wh = (int(e.width), int(e.height))
+        if self._fit_sizes.get(name) == wh:
+            return False
+        self._fit_sizes[name] = wh
+        return True
 
     def _fit_empty(self, e=None):
         """依空間決定顯示多少：0 全部；1 上面不留白；2 不顯示例子；3 不顯示按鈕（上面一排也有「選資料夾」）；
         4 只留標題。說明跟著寬度換行。"""
+        if self._fit_busy:
+            return
+        self._fit_busy = True
+        try:
+            self._fit_empty_now()
+        finally:
+            self._fit_busy = False
+
+    def _fit_empty_now(self):
         try:
             w, h = self.empty.winfo_width(), self.empty.winfo_height()
         except tk.TclError:
