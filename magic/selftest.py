@@ -4106,10 +4106,48 @@ def _gui_v0170(app, root, pump):
     f = fp.wand_at(*sc["flake_center"])
     assert f is not None
     _upd(root)
-    assert fp.om_btn.winfo_ismapped(), "「◐ 估厚度」要在描 flake 那一步看得到"
+    # v0.64：「厚度（OM 顏色）」預設收起來；點小標題打開後看得到
+    from .gui.flake_page import FOLD_DEFAULT
+    sec_ = fp.fold("厚度（OM 顏色）")
+    assert sec_ is not None and "厚度（OM 顏色）" in FOLD_DEFAULT, "厚度那一段預設收起來"
+    fp.toggle_fold(sec_, False, save=False)
+    _upd(root)
+    assert not fp.om_btn.winfo_ismapped()
+    assert str(sec_["head"].cget("text")).startswith("▸ ")
+    sec_["head"].event_generate("<Button-1>", x=5, y=3)
+    _upd(root)
+    assert fp.om_btn.winfo_ismapped(), "「◐ 估厚度」要在描 flake 那一步看得到（打開那一段）"
+    assert fp.st["flake_folds"]["厚度（OM 顏色）"] is False
+    fp.toggle_fold("厚度（OM 顏色）", False)
+    _upd(root)
+    assert not fp.om_btn.winfo_ismapped()
+    assert fp.reveal_for(fp.om_btn) and fp.om_btn.winfo_ismapped(), "功能搜尋要指收起來的按鈕：先打開那一段"
+    fp.toggle_fold("厚度（OM 顏色）", False)
+    fp.st["flake_folds"].pop("厚度（OM 顏色）", None)
+    fp.open_fold("厚度（OM 顏色）")
+    _upd(root)
     got = {}
     assert fp.om_estimate(done=lambda r: got.update(e0=r))
     assert pump(lambda: "e0" in got, 20) and got["e0"]["ok"], got
+    # v0.64：電極那一步：「▸ 新的 contact 陣列」的數字收起來（旁邊一行寫目前的數字），點那一列打開；「往外的引線」那一段可以收起來
+    fp.show_step(3)
+    fp.toggle_na(False, save=False)
+    _upd(root)
+    assert not fp.na_box.winfo_ismapped() and "條" in str(fp.na_sum.cget("text")), fp.na_sum.cget("text")
+    fp.na_head.event_generate("<Button-1>", x=200, y=3)
+    _upd(root)
+    assert fp._na_open and fp.na_box.winfo_ismapped() and str(fp.na_sum.cget("text")) == ""
+    fp.toggle_na(False, save=False)
+    sec_lead = fp.fold("往外的引線")
+    assert sec_lead is not None and sec_lead["step"] == "electrode"
+    was_ = fp.toggle_fold(sec_lead, True, save=False)
+    _upd(root)
+    assert was_ and all(m_.winfo_manager() == "pack" for m_, _i in sec_lead["members"])
+    fp.toggle_fold(sec_lead, False, save=False)
+    _upd(root)
+    assert not any(m_.winfo_ismapped() for m_, _i in sec_lead["members"])
+    fp.show_step(2)
+    _upd(root)
     assert not got["e0"]["est"]["ok"] and "不到 2 個" in fp.om_lab.cget("text"), fp.om_lab.cget("text")
     assert fp.om_add_point(t_nm=1.0, done=lambda r: got.update(a1=r))
     assert pump(lambda: "a1" in got, 20) and got["a1"]["ok"] and got["a1"]["n"] == 1, got.get("a1")
@@ -7705,6 +7743,9 @@ def _gui_flake(app, root, pump):
     root.geometry("%dx%d" % min_window(root.winfo_screenwidth(), root.winfo_screenheight()))
     pump(lambda: False, 1.2)                       # 會換行的字的保險絲（一秒內重排太多次先不排）過了再看
     from .gui import tips as _tips
+    fold_states = pg.set_all_folds(True)              # v0.64：收起來的幾段也要檢查（打開來看）
+    na_was = pg._na_open
+    pg.toggle_na(True, save=False)
     for i in range(5):
         pg.show_step(i)
         pump(lambda: False, 0.2)
@@ -7715,6 +7756,8 @@ def _gui_flake(app, root, pump):
                 fc()
         pump(lambda: False, 0.2)
         _LAYOUT_EXTRA.extend(_layout_audit(pg.frame, f"Flake 第 {i + 1} 步"))
+    pg.restore_folds(fold_states)
+    pg.toggle_na(na_was, save=False)
     extra_sel = [("text", pg.d["texts"][0]["id"])] if pg.d.get("texts") else []          # v0.38：文字、區塊的屬性欄
     extra_sel += [("inst", pg.d["insts"][0]["id"])] if pg.d.get("insts") else []
     for sel in [("array", a["id"]), ("flake", f["id"]), ("lead", key)] + extra_sel:
@@ -12082,6 +12125,19 @@ def _gui_afm(app, root, pump):
     assert abs(pg.line[0][0] - (c0 + 3)) < 1e-6 and abs(pg.line[1][1] - (r1 - 2)) < 1e-6, pg.line
     pg.nudge(1, 0)
     assert abs(pg.line[0][0] - (c0 + 4)) < 1e-6
+    # v0.64：量測方法畫在一個 Canvas 上：點「區域直方圖」那一格 = 選它；Radiobutton 本身不排出來但找得到
+    from .gui import tips as _tips_m
+    fl_ = pg.meas_flow
+    bx_ = fl_.box_of("rect")
+    assert bx_ is not None and not pg.meas_radios["rect"].winfo_ismapped()
+    fl_._click(_MouseEv((bx_[0] + bx_[2]) / 2, (bx_[1] + bx_[3]) / 2))
+    _upd(root)
+    assert pg.meas_var.get() == "rect", pg.meas_var.get()
+    assert _tips_m.find_button(pg.mid, "平台框選（高度差）") is not None, "導覽、功能搜尋要找得到量測方法"
+    pg.meas_var.set("line")
+    pg._meas_changed()
+    _upd(root)
+    assert fl_.box_of("line") is not None
     # v0.64：座標、台階判斷平常收起來（切到 AFM 少畫約 20 個元件），收起來時摘要寫台階判斷；點整列也能展開
     was_open = pg._lineadv_open
     pg.toggle_lineadv(False, save=False)

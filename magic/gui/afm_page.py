@@ -292,12 +292,20 @@ class AfmPage:
         row3.pack(fill="x", pady=(12, 0))
         self.meas_var = tk.StringVar(value=self.st.get("meas", "line")
                                      if self.st.get("meas") in ("line", "boxes", "rect", "map", "rough") else "line")
-        mr = WrapRow(b, bg=T.CARD, padx=4)
-        mr.pack(fill="x")
-        for k, t in (("line", "Line profile"), ("boxes", "平台框選（高度差）"), ("map", "厚度分布圖"),
-                     ("rect", "區域直方圖"), ("rough", "粗糙度、顆粒")):
-            mr.add(ttk.Radiobutton(mr, text=t, value=k, variable=self.meas_var, style=f"{KEY}.TRadiobutton",
-                                   command=self._meas_changed))
+        # v0.64：5 種量測方法畫在一個 Canvas 上（canvas_rows.RadioFlow；原本外框 + 5 個 Radiobutton），切到 AFM 少畫 5 個元件。
+        # 真的 Radiobutton 放在不排出來的 meas_holder：導覽（「選 Line profile」）、功能搜尋照樣找得到，要指它時閃這一排
+        from .canvas_rows import RadioFlow
+        opts = (("line", "Line profile"), ("boxes", "平台框選（高度差）"), ("map", "厚度分布圖"),
+                ("rect", "區域直方圖"), ("rough", "粗糙度、顆粒"))
+        self.meas_flow = RadioFlow(b, opts, self.meas_var, command=self._meas_changed, accent=a["text"])
+        self.meas_flow.pack(fill="x", pady=(2, 0))
+        self.meas_holder = tk.Frame(b, bg=T.CARD)
+        self.meas_radios = {}
+        for k, t in opts:
+            rb = ttk.Radiobutton(self.meas_holder, text=t, value=k, variable=self.meas_var, style=f"{KEY}.TRadiobutton",
+                                 command=self._meas_changed)
+            rb._flash_proxy = self.meas_flow
+            self.meas_radios[k] = rb
         self.meas_host = tk.Frame(b, bg=T.CARD)
         self.meas_host.pack(fill="x")
         # ---- Line profile 的選項

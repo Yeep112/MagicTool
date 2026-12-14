@@ -63,6 +63,11 @@ FLAKE_ROLES = {"target": "目標 flake（要接電極）", "stack": "上下層�
 MATERIALS = ["graphene", "hBN", "Bi", "graphite", "TaS2", "NbSe2", "WTe2", "MoS2", "WSe2"]
 
 
+FOLD_STEPS = ("trace", "electrode")                         # v0.64：這兩步的每一段可以收起來
+FOLD_DEFAULT = {"框選找 flake", "Raman mapping", "外面的 flake", "髒東西（氣泡、殘膠）", "厚度（OM 顏色）",
+                "往外的引線", "曝光與間距"}                      # 預設收起來的（打開過就記住）
+
+
 class _NoFigure:
     def sync_view(self):
         pass
@@ -373,10 +378,12 @@ class FlakePage:
         self.panel_host.pack(fill="both", expand=True)
         self.panels = []
         self.demos = []
+        self._folds = []
         from .step_demo import StepDemo
         for k, *_ in STEPS:
             f = tk.Frame(self.panel_host.body, bg=T.CARD)
             getattr(self, f"_panel_{k}")(f)
+            self._make_folds(f, k)                            # v0.64：描 flake、電極的每一段可以收起來（點小標題）
             demo = StepDemo(f, k, self)                       # v0.25：這一步在做什麼的小動畫（點一下重播）
             kids = f.pack_slaves()
             demo.pack(fill="x", pady=(0, 6), before=kids[0]) if kids else demo.pack(fill="x", pady=(0, 6))
@@ -384,8 +391,123 @@ class FlakePage:
             self.demos.append(demo)
 
     def _sec(self, parent, text, top=10):
-        tk.Label(parent, text=text, bg=T.CARD, fg=self.a["text"], font=T.font(10, "bold"), anchor="w").pack(
-            fill="x", pady=(top, 2))
+        lab = tk.Label(parent, text=text, bg=T.CARD, fg=self.a["text"], font=T.font(10, "bold"), anchor="w")
+        lab.pack(fill="x", pady=(top, 2))
+        lab._fold_title = text                                # v0.64：可以收起來的一段的小標題（_make_folds）
+        return lab
+
+    # ---- v0.64：一段一段收起來（像 AFM 的「▸ 座標、台階判斷」）
+    def _make_folds(self, f, step):
+        """描 flake、電極這兩步：每個小標題（_sec）到下一個小標題之間是一段，點小標題收起 / 打開（點整列都可以，會記住）。
+        不常用的幾段（FOLD_DEFAULT）預設收起來：在使用者的電腦上停在這兩步時切到 Flake 要畫 120–150 個元件，
+        收起來的不用畫。功能搜尋、導覽要指收起來的按鈕時會先打開那一段（reveal_for）。"""
+        if step not in FOLD_STEPS:
+            return
+        slaves = f.pack_slaves()
+        folded = self.st.setdefault("flake_folds", {})
+        for idx, head in enumerate(slaves):
+            title = getattr(head, "_fold_title", None)
+            if not title:
+                continue
+            members = []
+            for m in slaves[idx + 1:]:
+                if getattr(m, "_fold_title", None):
+                    break
+                info = {k: v for k, v in m.pack_info().items() if k != "in"}
+                members.append((m, info))
+            if not members:
+                continue
+            sec = {"title": title, "head": head, "members": members, "open": True, "step": step}
+            self._folds.append(sec)
+            head._fold = sec
+            head.configure(cursor="hand2")
+            head._tip_text = f"點一下收起 / 打開「{title}」這一段（會記住）"
+            head.bind("<Button-1>", lambda e, s_=sec: self.toggle_fold(s_), add="+")
+            self.toggle_fold(sec, not folded.get(title, title in FOLD_DEFAULT), save=False)
+
+    def toggle_na(self, on=None, save=True):
+        """電極：「▸ 新的 contact 陣列」的數字打開 / 收起（收起來時旁邊一行寫目前的數字）。→ 打開了嗎"""
+        on = (not self._na_open) if on is None else bool(on)
+        self._na_open = on
+        try:
+            if on and not self.na_box.winfo_manager():
+                self.na_box.pack(fill="x", after=self.na_head)
+            elif not on and self.na_box.winfo_manager():
+                self.na_box.pack_forget()
+            self.na_btn.configure(text=("▾ " if on else "▸ ") + "新的 contact 陣列")
+        except tk.TclError:
+            return on
+        self.na_summary()
+        if save:
+            self.st["na_open"] = on
+        return on
+
+    def na_summary(self):
+        """收起來時那一行：6 條、寬 1、間距 2、長 10 µm、0°、圓角 0.5（裁到 flake 邊緣）。"""
+        lab = getattr(self, "na_sum", None)
+        if lab is None:
+            return ""
+        text = ""
+        if not self._na_open:
+            v = {k: (self.na_vars[k].get() if k in self.na_vars else "") for k in ("n", "w", "s", "L", "angle", "r")}
+            text = f"{v['n']} 條、寬 {v['w']}、間距 {v['s']}、長 {v['L']} µm、{v['angle']}°、圓角 {v['r']}"
+            if "trim" in self.na_vars and self.na_vars["trim"].get():
+                text += "（裁到 flake 邊緣）"
+        try:
+            if str(lab.cget("text")) != text:
+                lab.configure(text=text)
+        except tk.TclError:
+            pass
+        return text
+
+    def fold(self, title):
+        return next((s_ for s_ in getattr(self, "_folds", []) if s_["title"] == title), None)
+
+    def toggle_fold(self, sec, on=None, save=True):
+        """收起 / 打開一段（sec 或小標題）。→ 打開了嗎"""
+        if isinstance(sec, str):
+            sec = self.fold(sec)
+        if sec is None:
+            return None
+        on = (not sec["open"]) if on is None else bool(on)
+        try:
+            if on:
+                prev = sec["head"]
+                for m, info in sec["members"]:
+                    if not m.winfo_exists():
+                        continue
+                    skip = getattr(m, "_fold_skip", None)        # 自己另外收起來的（例如 contact 陣列的數字）
+                    if skip is not None and skip():
+                        continue
+                    if not m.winfo_manager():
+                        m.pack(after=prev, **info)
+                    prev = m
+            else:
+                for m, _info in sec["members"]:
+                    if m.winfo_exists() and m.winfo_manager() == "pack":
+                        m.pack_forget()
+            sec["head"].configure(text=("▾ " if on else "▸ ") + sec["title"])
+        except tk.TclError:
+            return sec["open"]
+        sec["open"] = on
+        if save:
+            self.st.setdefault("flake_folds", {})[sec["title"]] = not on
+        return on
+
+    def open_fold(self, title, on=True):
+        return self.toggle_fold(title, on, save=False)
+
+    def set_all_folds(self, on):
+        """全部打開 / 收起（測試的排版檢查用）。→ 原本的狀態 {標題: 開著嗎}"""
+        old = {s_["title"]: s_["open"] for s_ in getattr(self, "_folds", [])}
+        for s_ in getattr(self, "_folds", []):
+            self.toggle_fold(s_, on, save=False)
+        return old
+
+    def restore_folds(self, states):
+        for s_ in getattr(self, "_folds", []):
+            if s_["title"] in states:
+                self.toggle_fold(s_, states[s_["title"]], save=False)
 
     def _hint(self, parent, text):
         lab = fit_label(tk.Label(parent, text=text, bg=T.CARD, fg=T.FAINT, font=T.font(8), anchor="w", justify="left"), 14)
@@ -691,7 +813,19 @@ class FlakePage:
         self._sec(f, "contact", 4)
         # v0.36：新的 contact 陣列先設定好再放（會記住）
         na = self.new_array_params()
-        tk.Label(f, text="新的 contact 陣列", bg=T.CARD, fg=T.TEXT, font=T.font(9, "bold"), anchor="w").pack(fill="x")
+        # v0.64：數量、寬、間距、長、角度、末端圓角平常收起來（24 個元件），旁邊一行寫目前的數字；點那一列打開（會記住）
+        nh = self.na_head = tk.Frame(f, bg=T.CARD, cursor="hand2")
+        nh.pack(fill="x")
+        self.na_btn = ttk.Button(nh, text="▸ 新的 contact 陣列", style=f"{KEY}.Small.TButton", command=self.toggle_na)
+        self.na_btn._tip_label = "▸ 新的 contact 陣列"
+        self.na_btn._tip_text = "新的 contact 陣列的數量、寬、間距、長、角度、末端圓角（放之前先設好，會記住）：點這一列打開 / 收起"
+        self.na_btn.pack(side="left")
+        self.na_sum = fit_label(tk.Label(nh, text="", bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w", justify="left"), 4)
+        self.na_sum.pack(side="left", fill="x", expand=True, padx=(6, 0))
+        self.na_box = tk.Frame(f, bg=T.CARD)
+        self.na_box._fold_skip = lambda: not self._na_open
+        self._na_open = False
+        f_outer, f = f, self.na_box
         nr = WrapRow(f, bg=T.CARD, padx=8)
         nr.pack(fill="x")
         self.na_vars = {}
@@ -711,6 +845,10 @@ class FlakePage:
         ttk.Checkbutton(f, text="放好裁到 flake 邊緣", variable=self.na_vars["trim"],
                         style=f"{KEY}.TCheckbutton", command=self._save_new_array).pack(anchor="w")
         self._hint(f, "勾著：長度 = 到 flake 邊緣 + 超出量；不勾 = 用上面的長。")
+        f = f_outer
+        from .widgets import row_toggle
+        row_toggle(nh, self.toggle_na)
+        self.toggle_na(bool(self.st.get("na_open", False)), save=False)
         r = WrapRow(f, bg=T.CARD, padx=4)
         r.pack(fill="x")
         r.add(ttk.Button(r, text="＋ contact 陣列", style=f"{KEY}.Ghost.TButton", command=lambda: self.add_array(ask=True)))
@@ -1272,7 +1410,16 @@ class FlakePage:
 
     # ================================================================== 步驟
     def reveal_for(self, w):
-        """功能搜尋、提示列「指給我看」：要指的按鈕在別一步的面板裡 → 先切到那一步；在收起來的三點對位裡 → 打開。"""
+        """功能搜尋、提示列「指給我看」：要指的按鈕在別一步的面板裡 → 先切到那一步；在收起來的三點對位裡 → 打開；
+        在收起來的一段（v0.64，描 flake / 電極）裡 → 打開那一段。"""
+        chain = []
+        m = w
+        while m is not None:
+            chain.append(m)
+            m = getattr(m, "master", None)
+        for sec in getattr(self, "_folds", []):
+            if not sec["open"] and any(mm in chain for mm, _info in sec["members"]):
+                self.toggle_fold(sec, True)
         body = getattr(self, "pts_body", None)
         m = w
         while body is not None and m is not None:
@@ -3023,6 +3170,7 @@ class FlakePage:
 
     def _save_new_array(self):
         self.st["new_array"] = self.new_array_params()
+        self.na_summary()
 
     def add_array(self, ask=False, **kw):
         cx, cy = self._flake_center()

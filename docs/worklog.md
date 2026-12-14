@@ -574,6 +574,23 @@
   - 測試：`_gui_v0500` 工具列只顯示一個畫布、點畫布那一格切模式、說明；`_gui_v0480` 選單列點「檔案」跳出檔案選單；Raman 光譜工具選單 4 項；
     `tests/test_user_pc_estimate.py` 加倍數換算。
   - 還沒做：Flake 左欄（描 flake 146 個、電極 118 個；對位三點打開 154 個）是切到 Flake 停在那一步時最重的；AFM 量測方式 5 個選項改畫布。
+- 第 5 批（使用者 12:53 貼上清單，同一版 v0.64.0；接在另一個對話的 68b9f8e 後面）：
+  - **Flake 描 flake / 電極的每一段可以收起來**（`flake_page._make_folds`）：`_sec()` 的小標題記 `_fold_title`；面板建好後
+    小標題到下一個小標題之間是一段（`self._folds`：title / head / members（pack_info）/ open / step），點小標題收起 / 打開，
+    記在 `st["flake_folds"][標題] = 收起來了嗎`。只套在 `FOLD_STEPS = ("trace", "electrode")`（對位那一步有 `pack(before=…)` 的東西，不動）。
+    預設收起來 `FOLD_DEFAULT`：框選找 flake、Raman mapping、外面的 flake（含要避開的東西分級）、髒東西、厚度（OM 顏色）、往外的引線、曝光與間距。
+    `toggle_fold(sec 或標題, on, save)`、`open_fold`、`set_all_folds(on)` / `restore_folds`（排版檢查打開全部再檢查）、
+    `reveal_for` 會先打開按鈕所在的那一段。打開時跳過 `_fold_skip()` 為真的（自己另外收起來的）。
+  - **電極「▸ 新的 contact 陣列」**：數量、寬、間距、長、角度、末端圓角（24 個元件）放進 `na_box`，`toggle_na` / `na_summary`
+    （收起來時旁邊寫「6 條、寬 1、間距…」；`_save_new_array` 時更新）；`st["na_open"]`；`row_toggle` 點整列。
+  - **AFM 量測方法**：`canvas_rows.RadioFlow`（◉ / ○，放不下換行，trace 變數重畫）；真的 Radiobutton 在不排出來的 `meas_holder`
+    （`meas_radios`，`_flash_proxy = meas_flow`），導覽「選 Line profile」照樣找得到。
+  - 測試：`_gui_flake` 厚度那一段收起 / 點小標題打開 / reveal_for；電極 contact 陣列收起摘要、點整列打開、往外的引線收起；
+    排版檢查前 `set_all_folds(True)`；`_gui_afm` 點畫布選量測方法。
+  - 沒做：對位三點的座標表改畫布（點一格才換成輸入框）：三點預設是收起來的，而且對位導覽要一個一個指 `pt_btns`，改起來要一起改導覽，下一批。
+    Etching 中欄 64 個元件和 PPMS / SQUID 一樣是共用的參數區 + 按鈕列，不是蝕刻精靈；雲端估的 154 ms 是還沒校正的固定倍數（使用者電腦上 Etching 有過）。
+  - Yeep Hub 收更新：Hub 用每個軟體的 `yeep.json`（repo、版本檔）和 `run_magic.bat receive`（= 收更新.bat）收；推完後確認 pending 最新 commit 的雲端測試全綠、
+    pending → main 的 PR 開著（`updater.ci_status` / `pending_pr` 看得到），收更新的前提才成立。
 
 ## v0.64.0 追加（2026-12-14，Yeep Hub 對話）— yeep.json、Yeep Hub 卡片的即時數據、yeep-core 1.1.1
 

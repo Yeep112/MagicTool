@@ -305,3 +305,92 @@ class MenuStrip(_CanvasRow):
         h = y + self.ch
         if int(float(self.cget("height"))) != h:
             self.configure(height=h)
+
+
+class RadioFlow(_CanvasRow):
+    """一排單選（◉ 選著的 ○ 沒選的），放不下自動換行（v0.64；AFM「量測」的 5 種方法）：
+    原本外框 + 5 個 Radiobutton = 6 個元件 → 1 個。options：[(值, 字)]；var：StringVar；點一個 → var.set、command()。
+    真的 Radiobutton 另外放在不排出來的框裡（功能搜尋、導覽照樣找得到），要指它時閃這一排（_flash_proxy）。"""
+
+    def __init__(self, parent, options, var, command=None, accent=None, bg=None):
+        self.bg = bg or T.CARD
+        super().__init__(parent, bg=self.bg)
+        self.options = list(options)
+        self.var = var
+        self.command = command
+        self.accent = accent or T.TEXT
+        self.boxes = []
+        self.hover = None
+        f = self._font(10)
+        self.padx, self.gap = T.px(4), T.px(8)
+        self.ch = f.metrics("linespace") + T.px(6)
+        self.widths = [f.measure("◉ " + t) + 2 * self.padx for _k, t in self.options]
+        self.configure(width=min(sum(self.widths) + self.gap * len(self.widths), T.px(360)), height=self.ch)
+        self._tip_text = "選一種：" + "、".join(t for _k, t in self.options)
+        self.bind("<Button-1>", self._click)
+        self.bind("<Motion>", self._motion, add="+")
+        self.bind("<Leave>", lambda e: self._set_hover(None), add="+")
+        self._trace = var.trace_add("write", lambda *a: self.redraw())
+        self.bind("<Destroy>", self._untrace, add="+")
+
+    def _untrace(self, e):
+        if e.widget is self:
+            try:
+                self.var.trace_remove("write", self._trace)
+            except (tk.TclError, ValueError):
+                pass
+
+    def key_at(self, x, y):
+        for (x0, y0, x1, y1), k in self.boxes:
+            if x0 <= x < x1 and y0 <= y < y1:
+                return k
+        return None
+
+    def box_of(self, key):
+        return next((b for b, k in self.boxes if k == key), None)
+
+    def pick(self, key):
+        """選一個（和點那個 Radiobutton 一樣）。"""
+        if key is None or key not in [k for k, _t in self.options]:
+            return
+        self.var.set(key)
+        if self.command is not None:
+            self.command()
+
+    def _click(self, e):
+        self.pick(self.key_at(e.x, e.y))
+
+    def _motion(self, e):
+        self._set_hover(self.key_at(e.x, e.y))
+
+    def _set_hover(self, k):
+        if k == self.hover:
+            return
+        self.hover = k
+        self.redraw()
+
+    def redraw(self):
+        try:
+            cur = self.var.get()
+        except tk.TclError:
+            return
+        self.delete("all")
+        self.boxes = []
+        w = max(self.winfo_width(), 1)
+        if w <= 1:
+            w = int(float(self.cget("width")))
+        f, fb = self._font(10), self._font(10, "bold")
+        x = y = 0
+        for (k, t), cw in zip(self.options, self.widths):
+            if x > 0 and x + cw > w:                         # 放不下：換到下一行
+                x, y = 0, y + self.ch
+            on = k == cur
+            if k == self.hover and not on:
+                self.create_rectangle(x, y + 1, x + cw, y + self.ch - 1, fill=T.SUBTLE, outline="")
+            self.create_text(x + self.padx, y + self.ch / 2, anchor="w", text=("◉ " if on else "○ ") + t,
+                             font=fb if on else f, fill=self.accent if on else T.TEXT)
+            self.boxes.append(((x, y, x + cw, y + self.ch), k))
+            x += cw + self.gap
+        h = y + self.ch
+        if int(float(self.cget("height"))) != h:
+            self.configure(height=h)
