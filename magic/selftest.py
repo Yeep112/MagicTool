@@ -3322,7 +3322,8 @@ def _stuck_info(w, budget=1.5):
                 loc = frame.f_locals
                 o = loc.get("self", loc.get("w"))
                 if o is not None and hasattr(o, "_w") and hasattr(o, "tk"):
-                    wids[f"{type(o).__name__} {str(o)[-70:]}"] += 1
+                    wids[f"{type(o).__name__}.{co.co_name}@{os.path.basename(co.co_filename)}:{co.co_firstlineno} "
+                         f"{str(o)[-70:]}"] += 1
     evs = Counter()                                         # v0.64：哪些元件一直收到 <Configure> / <Map>（誰在一直改大小）
     seqs = ("<Configure>", "<Map>", "<Unmap>", "<Visibility>", "<Expose>")
     bids = []
@@ -3365,9 +3366,9 @@ def _stuck_info(w, budget=1.5):
     out.append("一直被叫的 Python 函式：" + ("、".join(top) if top else "沒有（都在 Tk 內部：重畫、排版或系統的視窗事件）"))
     out.append("排隊中的工作：" + ("、".join(f"{k} ×{v}" for k, v in jobs.most_common(6)) or "沒有"))
     if wids:
-        out.append("一直被碰的元件：" + "、".join(f"{k} ×{v}" for k, v in wids.most_common(6)))
+        out.append("一直被碰的元件：" + "、".join(f"{k} ×{v}" for k, v in wids.most_common(12)))
     if evs:
-        out.append("一直收到的視窗事件：" + "、".join(f"{k} ×{v}" for k, v in evs.most_common(8)))
+        out.append("一直收到的視窗事件：" + "、".join(f"{k} ×{v}" for k, v in evs.most_common(24)))
     return out
 
 
