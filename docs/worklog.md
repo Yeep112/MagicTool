@@ -624,6 +624,13 @@
   - **`tips.flash(w, region=…)`**：被收起來的元件閃代理（`_flash_proxy`）時，代理有 `flash_region(w)` 就只閃那一格：
     PointTable（三點導覽一個一個指）、Flake 工具列（`cv.flash_region`）、`RadioFlow`（AFM 量測方法）。
   - Yeep Hub 的兩項（收更新卡片顯示「Claude 確認過可以收」、AI 連線預設打開）要改 Yeep Hub 的 repo，這個對話沒有權限（加 repo 被擋）。
+- 第 8 批（使用者 23:56 收更新 907e776 沒過：**Flake → Etching 490 ms**，Etching 中 289 ms / 60 個元件（平常約 1 ms / 個）；
+  蝕刻動畫卡 243 ms、單張圖 198 ms，整個收更新 22 分鐘（上次 11 分鐘）。Yeep Hub 的收更新紀錄：23:31–23:36 LowTempAnalysis 也在收、
+  Tallomi 22:23–23:08、23:37 也有 → **別的軟體同時在收更新（也在跑自我測試）**，整台電腦很忙，數字全部慢 2–5 倍，不是程式變慢）：
+  - `selftest.other_receives(here)`：看開發資料夾旁邊（D:\ 底下）每個資料夾的 `.git/yeep-receive.json`（yeep-core receivemark.busy），
+    別的軟體正在收更新就列出來；`wait_other_receives(log, max_wait=900, poll=10)`：先等它收完（最多 15 分鐘，雲端不等）。
+    `run_gui` 一開始、量切換之前各等一次；量完還有人在收 → 報告寫「⚠ 量的時候 X 也在收更新…等它收完再收一次」，
+    流暢度沒過的錯誤訊息後面也加這句。`tests/test_other_receives.py`。
 
 ## v0.64.0 追加（2026-12-14，Yeep Hub 對話）— yeep.json、Yeep Hub 卡片的即時數據、yeep-core 1.1.1
 

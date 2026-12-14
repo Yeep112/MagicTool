@@ -1167,7 +1167,61 @@ def check_update(tmp):
 # ---------------------------------------------------------------------------
 # 介面
 # ---------------------------------------------------------------------------
+def other_receives(here=None):
+    """v0.64：同一台電腦上，別的 Yeep 軟體正在收更新嗎（收更新會跑自我測試、整台電腦很忙，量流暢度會偏慢好幾倍）。
+    看開發資料夾旁邊（例如 D:\\ 底下）每個資料夾的 .git/yeep-receive.json（yeep-core receivemark）。→ [(資料夾名稱, 說明)]"""
+    try:
+        from .yeep_core import receivemark as RM
+    except Exception:
+        return []
+    here = here or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    parent = os.path.dirname(os.path.abspath(here))
+    try:
+        names = sorted(os.listdir(parent))
+    except OSError:
+        return []
+    out = []
+    for n in names:
+        d = os.path.join(parent, n)
+        if os.path.normcase(os.path.abspath(d)) == os.path.normcase(os.path.abspath(here)):
+            continue
+        try:
+            if not os.path.isfile(RM.path(d)):
+                continue
+            rec = RM.busy(d)
+        except Exception:
+            rec = None
+        if rec:
+            try:
+                out.append((n, RM.describe(rec)))
+            except Exception:
+                out.append((n, "正在收更新"))
+    return out
+
+
+def wait_other_receives(log=None, max_wait=900.0, poll=10.0, check=other_receives, sleep=time.sleep, clock=time.time):
+    """別的軟體正在收更新：先等它收完再量流暢度（最多 max_wait 秒，每 poll 秒看一次）。雲端不等。
+    → 等完還在收的 [(名稱, 說明)]（空 = 沒有別人在收）"""
+    if os.environ.get("GITHUB_ACTIONS"):
+        return []
+    busy = check()
+    if not busy:
+        return []
+    end = clock() + max_wait
+    if log is not None:
+        log("    ⏸ " + "、".join(f"{n}：{d}" for n, d in busy) +
+            f"——先等它收完再量流暢度（兩個一起跑，數字會慢好幾倍；最多等 {max_wait / 60:.0f} 分鐘）")
+    while busy and clock() < end:
+        sleep(poll)
+        busy = check()
+    if log is not None:
+        log("    ▶ 別的軟體收完了，開始量" if not busy else
+            "    ⚠ 等太久，照樣量（" + "、".join(n for n, _d in busy) + " 還在收更新，數字可能偏慢）")
+    return busy
+
+
 def run_gui(rep, timeout=90):
+    wait_other_receives(rep.log)                     # v0.64：別的軟體正在收更新（也在跑測試）→ 先等它收完，流暢度才準
     try:
         import tkinter as tk
         root = tk.Tk()
@@ -1256,6 +1310,7 @@ def run_gui(rep, timeout=90):
         app._settle_gc()                    # 和實際使用一樣：頁面建好後回收一次、凍結常駐物件
         # 再切換一輪（頁面都建好了），量切換時間。先等最後一張圖畫完（剛畫完馬上切走的頁面，回來時才補畫一次）
         pump(lambda: False, 0.8)
+        stats["other_recv"] = wait_other_receives(rep.log)   # v0.64：別的軟體正在收更新 → 先等它收完再量
         try:                                                 # v0.64：速度基準在切換前、後各量一次取平均（測試機忽快忽慢）
             bench0 = speed_bench(app.right_host if hasattr(app, "right_host") else root, root)
         except Exception:
@@ -1648,8 +1703,13 @@ def run_gui(rep, timeout=90):
                 for ln in user_pc_estimate(moves_ms(), stats.get("panes"), ratio=ratio, why=why):
                     rep.log(ln)
         rep.perf_hint = _perf_hint(stats, moves_ms(), lim_sw, max_gap * 1000, lim_bg, lim_anim)   # v0.59：摘要直接寫
+        others = stats.get("other_recv") or other_receives()
+        if others:                                           # v0.64：量的時候別的軟體也在收更新（測試吃滿 CPU）
+            rep.log("    ⚠ 量的時候 " + "、".join(n for n, _d in others) + " 也在收更新：數字會慢好幾倍，"
+                    "等它收完再收一次這個（一次收一個軟體）")
         if sw[-1] > lim_sw:
-            raise AssertionError(f"切換機台最慢 {sw[-1]:.0f} ms（> {lim_sw:.0f} ms）")
+            tail = ("；量的時候 " + "、".join(n for n, _d in others) + " 也在收更新，等它收完再收一次") if others else ""
+            raise AssertionError(f"切換機台最慢 {sw[-1]:.0f} ms（> {lim_sw:.0f} ms）{tail}")
         if max_gap * 1000 > lim_bg:
             raise AssertionError(f"背景計算時畫面最多卡住 {max_gap * 1000:.0f} ms（> {lim_bg:.0f} ms）")
         if stats.get("anim_gap", 0) * 1000 > lim_anim:
