@@ -685,6 +685,9 @@ v0.64.0 還沒發佈，所以併進同一版（只加 CI，不改程式）。
     → 檢查 Flake 那一下把 Flake 視窗放到最上層；③ `_gui_v0640_flakewin` 設的視窗比最小視窗小（被撐大）→ 用最小視窗 +20 / +10。
   - 588de69 雲端：Mac 一開軟體就停不下來（cjk_wrap 一直重排）：藏著、沒給大小的 Flake 視窗會跟著內容要的大小變 → 換行的字變窄 → 視窗再變窄…；
     `_build_flake_win` 一開始就給 `default_window` 的大小。Windows `_gui_v0440`「矮的時候清單要少幾列」沒過，先在訊息裡多印 Flake 視窗狀態、右欄大小找原因。
+  - 0453ad0 雲端：Mac 還是停不下來 → 藏著的時候 `full_host` 不 pack 進 Flake 視窗（和以前 place_forget 一樣完全不排版），`_show_flake_win` 才 pack、
+    `hide_flake` 再 pack_forget。Windows 的原因找到了：Flake 自己的視窗沒有主視窗的切換列、狀態列，同樣 480 高右欄有 452 px、清單放得下
+    → 測試多量一個 400 高。
 
 ## v0.64.0 追加（2026-12-14，Yeep Hub 對話）— yeep.json、Yeep Hub 卡片的即時數據、yeep-core 1.1.1
 

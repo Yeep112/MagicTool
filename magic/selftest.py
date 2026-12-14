@@ -8167,7 +8167,8 @@ def _gui_v0440(app, root, pump, pg):
     try:
         _minsize(root, 400, 300)
         W_ = root.winfo_width()
-        for hh in (560, 480):
+        # v0.64：Flake 在自己的視窗（上面沒有主視窗的切換列、狀態列），一樣的高度右欄多約 80 px → 多量一個 400
+        for hh in (560, 480, 400):
             _geo(root, f"{W_}x{hh}")
             pump(lambda: False, 0.3)
             _upd(root)

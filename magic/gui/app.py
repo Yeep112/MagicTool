@@ -892,8 +892,9 @@ class App:
         fw.geometry("%dx%d" % default_window(sw, sh))
         self.flake_win = fw
         self._flake_geo_job = None
+        # 藏著的時候 full_host 不排進視窗（和以前一樣完全不排版）：Mac 上藏著的視窗大小不固定，
+        # 會換行的字（cjk_wrap）跟著變、一直重排停不下來；打開時才 pack
         self.full_host = tk.Frame(fw, bg=T.BG)
-        self.full_host.pack(fill="both", expand=True, padx=10, pady=(6, 4))
         self.full_host.rowconfigure(0, weight=1)
         self.full_host.columnconfigure(0, weight=1)
         fw.bind("<Configure>", lambda e: self._flake_geo_soon() if e.widget is fw else None, add="+")
@@ -934,6 +935,8 @@ class App:
         if st == "iconic":                                         # 縮到工作列：還原
             fw.deiconify()
         elif st == "withdrawn":
+            if not self.full_host.winfo_manager():
+                self.full_host.pack(fill="both", expand=True, padx=10, pady=(6, 4))
             geo = _onscreen_geo(self.state.get("flake_geo"), self.root)
             if not geo:
                 try:
@@ -972,6 +975,7 @@ class App:
         self._flake_geo_save()
         try:
             self.flake_win.withdraw()
+            self.full_host.pack_forget()                    # 藏著的時候不排版（見 _build_flake_win）
         except tk.TclError:
             pass
         fl = self.pages.get(FLAKE)
