@@ -3313,7 +3313,8 @@ def _stuck_info(w, budget=1.5):
     import _tkinter
     from collections import Counter
     calls, jobs, wids, geo = Counter(), Counter(), Counter(), Counter()
-    seq = []
+    seq = Counter()
+    t0 = time.perf_counter()
     geo_names = {"configure", "config", "pack_configure", "grid_configure", "place_configure", "pack_forget",
                  "grid_remove", "grid_forget", "place_forget", "paneconfigure", "sash_place", "itemconfigure",
                  "coords", "geometry", "wm_geometry", "update_idletasks", "lift", "tkraise"}
@@ -3326,7 +3327,7 @@ def _stuck_info(w, budget=1.5):
                 b = frame.f_back
                 if b is not None and not b.f_code.co_filename.endswith("__init__.py"):
                     geo[f"{os.path.basename(b.f_code.co_filename)}:{b.f_lineno} {co.co_name}"] += 1
-                    if len(seq) < 60:                                  # 前幾次的完整呼叫鏈（看出是誰觸發誰）
+                    if time.perf_counter() - t0 > budget / 2:          # 後半段（穩定一直重複的那一圈）的完整呼叫鏈
                         chain, f_ = [], b
                         while f_ is not None and len(chain) < 6:
                             fn_ = os.path.basename(f_.f_code.co_filename)
@@ -3334,7 +3335,7 @@ def _stuck_info(w, budget=1.5):
                                 chain.append(f"{fn_}:{f_.f_lineno}")
                             f_ = f_.f_back
                         tgt = frame.f_locals.get("self")
-                        seq.append(f"{co.co_name} {str(tgt)[-45:] if tgt is not None else ''} ← {' ← '.join(chain)}")
+                        seq[f"{co.co_name} {str(tgt)[-45:] if tgt is not None else ''} ← {' ← '.join(chain)}"] += 1
             if not co.co_filename.endswith("__init__.py"):          # v0.64：一直被碰的是哪些元件（找出互相擠來擠去的那一塊）
                 loc = frame.f_locals
                 o = loc.get("self", loc.get("w"))
@@ -3387,11 +3388,7 @@ def _stuck_info(w, budget=1.5):
     if geo:
         out.append("一直在改版面的地方：" + "、".join(f"{k} ×{v}" for k, v in geo.most_common(10)))
     if seq:
-        seen_ = []
-        for x in seq:
-            if x not in seen_:
-                seen_.append(x)
-        out.append("改版面的順序（前幾次）：\n        " + "\n        ".join(seen_[:30]))
+        out.append("後半段一直在改版面的呼叫鏈：\n        " + "\n        ".join(f"×{v} {k}" for k, v in seq.most_common(20)))
     if evs:
         top_ = Counter()
         for k, v in evs.items():
