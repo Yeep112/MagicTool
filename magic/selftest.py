@@ -3323,6 +3323,19 @@ def _stuck_info(w, budget=1.5):
                 o = loc.get("self", loc.get("w"))
                 if o is not None and hasattr(o, "_w") and hasattr(o, "tk"):
                     wids[f"{type(o).__name__} {str(o)[-70:]}"] += 1
+    evs = Counter()                                         # v0.64：哪些元件一直收到 <Configure> / <Map>（誰在一直改大小）
+    seqs = ("<Configure>", "<Map>", "<Unmap>", "<Visibility>", "<Expose>")
+    bids = []
+    for sq in seqs:
+        try:
+            def cnt(e, sq=sq):
+                try:
+                    evs[f"{sq} {str(e.widget)[-60:]} {getattr(e, 'width', '')}x{getattr(e, 'height', '')}"] += 1
+                except Exception:
+                    pass
+            bids.append((sq, w.bind_all(sq, cnt, add="+")))
+        except Exception:
+            pass
     t0 = time.perf_counter()
     n = 0
     sys.setprofile(prof)
@@ -3340,12 +3353,21 @@ def _stuck_info(w, budget=1.5):
                 n += 1
     finally:
         sys.setprofile(None)
+        for sq, bid in bids:
+            try:
+                w.unbind_all(sq) if not bid else w.tk.call("bind", "all", sq,
+                                                           "\n".join(ln for ln in str(w.tk.call("bind", "all", sq)).split("\n")
+                                                                     if bid not in ln))
+            except Exception:
+                pass
     out = [f"再看 {budget:.1f} 秒又處理了 {n} 個事件"]
     top = [f"{k} ×{v}" for k, v in calls.most_common(8) if not k.startswith(("__init__.py:_", "threading.py"))]
     out.append("一直被叫的 Python 函式：" + ("、".join(top) if top else "沒有（都在 Tk 內部：重畫、排版或系統的視窗事件）"))
     out.append("排隊中的工作：" + ("、".join(f"{k} ×{v}" for k, v in jobs.most_common(6)) or "沒有"))
     if wids:
         out.append("一直被碰的元件：" + "、".join(f"{k} ×{v}" for k, v in wids.most_common(6)))
+    if evs:
+        out.append("一直收到的視窗事件：" + "、".join(f"{k} ×{v}" for k, v in evs.most_common(8)))
     return out
 
 
