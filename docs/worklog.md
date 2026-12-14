@@ -11,7 +11,10 @@
 
 （多對話更新規則，見 CLAUDE.md「好幾個對話同時更新」：開工時在這裡寫一行「誰（哪個對話／主題）、佔哪個版本、改哪些檔案、開始時間」，推上 pending 後拿掉）
 
-- （目前沒有）
+- 「Magic Tool 切頁變快」對話（session_014UQsJd2gA1PqGXmMiApbd1）、v0.64.0（還沒收，接在 pending 上）、12-15 01:35 開始，分好幾批：
+  ① 雲端每頁元件數上限 + 測切頁時視窗放最前面（`magic/selftest.py`、`magic/perf_budget.json`）；
+  ② 量測頁參數區改畫布（`magic/gui/params_panel.py`、`magic/gui/page.py`）；③ 右欄（`magic/gui/figure_panel.py`）；
+  ④ Flake 獨立視窗（`magic/gui/app.py`、`magic/gui/flake_page.py`）
 
 
 
