@@ -11,7 +11,9 @@
 
 （多對話更新規則，見 CLAUDE.md「好幾個對話同時更新」：開工時在這裡寫一行「誰（哪個對話／主題）、佔哪個版本、改哪些檔案、開始時間」，推上 pending 後拿掉）
 
-- （目前沒有）
+- 「Magic Tool 切頁變快」對話（session_014UQsJd2gA1PqGXmMiApbd1）、v0.64.0（還沒收，接在 pending 上）、12-14 20:35 開始：
+  `magic/selftest.py`（速度基準、各頁切換中位數）、`magic/updater.py`（收更新報告）、`magic/gui/page.py`（中欄結果 / 重做按鈕收成選單）、
+  `magic/gui/flake_page.py`（對位三點座標表）、`magic/perf_baseline.json`
 
 
 ## v0.60.0（推到 pending，等使用者收更新）
