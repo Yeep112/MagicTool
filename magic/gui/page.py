@@ -114,9 +114,11 @@ class Page:
         # （Ctrl+S 存圖、Ctrl+E 匯出結果）照樣找得到、按得到；要指它時閃那個選單按鈕
         self.grp_holder = tk.Frame(bf, bg=T.CARD)
         self.res_menu_btn = bf.add(ttk.Button(bf, text="⇩ 結果 ▾", style=f"{key}.Ghost.TButton",
-                                              command=lambda: self.group_menu("res")), compact="⇩ ▾")
+                                              command=lambda: self.group_menu("res")),
+                                   compact=None if key in NO_COMPACT else "⇩ ▾")
         self.redo_menu_btn = bf.add(ttk.Button(bf, text="↻ 重做 ▾", style=f"{key}.Ghost.TButton",
-                                               command=lambda: self.group_menu("redo")), compact="↻ ▾")
+                                               command=lambda: self.group_menu("redo")),
+                                    compact=None if key in NO_COMPACT else "↻ ▾")
         gh = self.grp_holder
 
         def hid(b, proxy):
