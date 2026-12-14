@@ -387,8 +387,9 @@ def clear_flash():
                 pass
 
 
-def flash(w, times=3, color=None):
-    """閃一下：在元件四周畫一圈粗框（不改元件本身），大約 1.5 秒。"""
+def flash(w, times=3, color=None, region=None):
+    """閃一下：在元件四周畫一圈粗框（不改元件本身），大約 1.5 秒。
+    region = (x, y, 寬, 高)（相對 w）：只框 w 裡的那一塊（v0.64：畫在 Canvas 上的按鈕，例如三點對位表、Flake 工具列）。"""
     try:
         if not w.winfo_exists():
             return False
@@ -399,7 +400,14 @@ def flash(w, times=3, color=None):
             proxy = getattr(w, "_flash_proxy", None)       # v0.55：收在「⋯ 更多 ▾」裡的按鈕 → 閃「更多」
             if proxy is None or proxy is w:
                 return False
-            return flash(proxy, times, color)
+            reg = None
+            fr = getattr(proxy, "flash_region", None)       # 畫布：只閃那一格
+            if callable(fr):
+                try:
+                    reg = fr(w)
+                except Exception:                           # noqa: BLE001 - 找不到那一格就閃整個
+                    reg = None
+            return flash(proxy, times, color, region=reg)
     except tk.TclError:
         return False
     color = color or "#f59e0b"
@@ -410,6 +418,9 @@ def flash(w, times=3, color=None):
     def geo():
         x = w.winfo_rootx() - top.winfo_rootx() - pad
         y = w.winfo_rooty() - top.winfo_rooty() - pad
+        if region:
+            rx, ry, rw, rh = region
+            return int(x + rx), int(y + ry), int(rw) + 2 * pad, int(rh) + 2 * pad
         return x, y, w.winfo_width() + 2 * pad, w.winfo_height() + 2 * pad
 
     def put():

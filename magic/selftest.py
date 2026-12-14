@@ -1256,6 +1256,10 @@ def run_gui(rep, timeout=90):
         app._settle_gc()                    # 和實際使用一樣：頁面建好後回收一次、凍結常駐物件
         # 再切換一輪（頁面都建好了），量切換時間。先等最後一張圖畫完（剛畫完馬上切走的頁面，回來時才補畫一次）
         pump(lambda: False, 0.8)
+        try:                                                 # v0.64：速度基準在切換前、後各量一次取平均（測試機忽快忽慢）
+            bench0 = speed_bench(app.right_host if hasattr(app, "right_host") else root, root)
+        except Exception:
+            bench0 = None
         gaps.clear()
         t0 = time.perf_counter()
         moves = []
@@ -1314,9 +1318,12 @@ def run_gui(rep, timeout=90):
             panes[key] = cells
         stats["panes"] = panes
         try:                                                 # v0.64：固定的小測試（100 個元件顯示一次）＝這台電腦的速度基準
-            stats["bench"] = speed_bench(app.right_host if hasattr(app, "right_host") else root, root)
+            bench1 = speed_bench(app.right_host if hasattr(app, "right_host") else root, root)
         except Exception:                                    # 只是換算用
-            stats["bench"] = None
+            bench1 = None
+        bs_ = [b_ for b_ in (bench0, bench1) if b_]
+        stats["bench"] = sum(bs_) / len(bs_) if bs_ else None
+        stats["bench_parts"] = (bench0, bench1)
         # v0.54：切換最慢的三頁，切進去時最花時間的是哪些函式（cProfile；只算 Python，Tk 自己排版的時間算在 update 裡）
         try:
             stats["flake_parts"] = _flake_breakdown(app, root)
@@ -1627,7 +1634,12 @@ def run_gui(rep, timeout=90):
             for ln in lines_:
                 rep.log(f"      {ln}")
         if stats.get("bench"):
-            rep.log(f"    速度基準：{stats['bench']:.1f} ms（固定的 100 個元件顯示一次；用來把雲端的數字換算成你電腦的速度）")
+            parts_ = " / ".join(f"{b_:.1f}" for b_ in (stats.get("bench_parts") or ()) if b_)
+            rep.log(f"    速度基準：{stats['bench']:.1f} ms（固定的 100 個元件顯示一次，切換前後各量一次：{parts_}；"
+                    f"用來把雲端的數字換算成你電腦的速度）")
+            meds_ = page_medians(moves_ms())
+            if meds_:                                        # v0.64：各頁切換的中位數（和雲端逐頁對照、校正換算倍數）
+                rep.log("    各頁切換中位數：" + "、".join(f"{k_} {v_:.0f}" for k_, v_ in meds_) + " ms")
             rep.perf["bench"] = stats["bench"]
         if k != 1:
             rep.log(f"    （雲端測試機：門檻放寬 {k:g} 倍；真正的流暢度門檻在你電腦上的 publish / 收更新 檢查）")
@@ -7521,6 +7533,24 @@ def _gui_flake(app, root, pump):
     assert not pg.pts_body.winfo_ismapped() and pg.st.get("pts_open") is False and "▸" in pg.pts_head.cget("text")
     assert pg.reveal_for(pg.pt_btns[0][0]) and pg.points_open(), "導覽要指三點裡的按鈕：先打開"
     _upd(root)
+    # v0.64：三點的表是一個 Canvas：按鈕、輸入框不排出來；點「從設計圖」那一格 = 按那個按鈕；點 x 那一格放輸入框
+    ptab = pg.pt_table
+    assert all(not w_.winfo_ismapped() for row_ in pg.pt_btns for w_ in row_), "三點的按鈕、輸入框平常不排出來"
+    assert ptab.winfo_ismapped() and ptab.winfo_height() > 40
+    bx_ = ptab.box_of("btn", 1, 1)
+    reg_ = ptab.flash_region(pg.pt_btns[1][1])
+    assert bx_ is not None and reg_ == (bx_[0], bx_[1], bx_[2] - bx_[0], bx_[3] - bx_[1])
+    ptab._click(_MouseEv((bx_[0] + bx_[2]) / 2, (bx_[1] + bx_[3]) / 2))
+    _upd(root)
+    assert pg.mode == "pick_um", pg.mode
+    pg.start_mode("select")
+    fx_ = ptab.box_of("field", 0, 0)
+    ptab._click(_MouseEv(fx_[0] + 5, (fx_[1] + fx_[3]) / 2))
+    _upd(root)
+    assert ptab.editing is not None and ptab.editing[:2] == (0, 0) and pg.pt_btns[0][2].winfo_ismapped()
+    ptab.end_edit()
+    _upd(root)
+    assert ptab.editing is None and not pg.pt_btns[0][2].winfo_ismapped()
     ph2 = pg.add_photo(sc["photo"])                   # 同一張照片再開一次（還沒對位）
     pg.pick_photo(pg.d["photos"].index(ph2))
     _upd(root)
@@ -11450,24 +11480,37 @@ def _gui_v0410(app, root, pump, pg, tmp):
             continue
         for fr_ in app.pages[k_].frames():
             heads |= {w._head_text for w in _tp.walk(fr_) if getattr(w, "_wrap_head", False)}
-    for h_ in ("結果", "重做", "輸出", "狀態", "送到", "匯出", "新增", "試算表", "檢視"):
+    for h_ in ("輸出", "狀態", "送到", "匯出", "新增", "試算表", "檢視"):
         assert h_ in heads, (h_, heads)
-    # 量測頁：點小標題收起整組（會記住），再點打開
+    # v0.64：量測頁的「結果」「重做」改成兩個選單按鈕（存圖 / 匯出結果 / 寫到樣品；重現 / 整批），按鈕本身不排出來但找得到
     mp = app.pages.get("PPMS")
     if mp is not None:
         app.segment.select("PPMS")
         _upd(root)
-        hd = next(w for fr_ in mp.frames() for w in _tp.walk(fr_) if getattr(w, "_head_text", "") == "結果")
+        m_ = mp.group_menu("res", popup=False)
+        assert [m_.entrycget(i, "label") for i in range(m_.index("end") + 1)] == ["存圖", "匯出結果", "⊤ 寫到樣品"]
+        m2_ = mp.group_menu("redo", popup=False)
+        assert m2_.entrycget(0, "label") == "↻ 重現…" and m2_.index("end") == 1
+        assert mp.res_menu_btn.winfo_ismapped() and not mp.save_btn.winfo_ismapped()
+        assert _tp.find_button(mp.mid, "匯出結果") is not None and mp.save_btn._flash_proxy is mp.res_menu_btn
+        m_.destroy()
+        m2_.destroy()
+    # 點小標題收起整組（會記住），再點打開（AFM 結果下面的「送到」）
+    ap_ = app.pages.get("AFM")
+    if ap_ is not None:
+        app.segment.select("AFM")
+        _upd(root)
+        hd = next(w for fr_ in ap_.frames() for w in _tp.walk(fr_) if getattr(w, "_head_text", "") == "送到")
         row_ = hd.master
         items_ = row_.group_items(hd)
         assert items_ and all(getattr(w, "winfo_class")() in ("TButton", "TCheckbutton") for w in items_)
-        assert row_.toggle_group(hd) is True
-        _upd(root)
-        assert all(not w.winfo_ismapped() for w in items_) and mp.st["fold"]["結果"] is True
-        assert "▸" in str(hd.cget("text"))
-        assert row_.toggle_group(hd) is False
-        _upd(root)
-        assert all(w.winfo_ismapped() for w in items_) and mp.st["fold"]["結果"] is False
+        was_ = bool(hd._fold[0].get(hd._fold[1])) if getattr(hd, "_fold", None) else None
+        if was_ is not None:
+            assert row_.toggle_group(hd) is (not was_)
+            _upd(root)
+            assert all(w.winfo_ismapped() == was_ for w in items_)
+            assert row_.toggle_group(hd) is was_
+            _upd(root)
         app.segment.select("Flake")
         _upd(root)
     return "v0.41：工具列分頁、常用、圖層面板、字型、參數化形狀、路徑端點"
@@ -13154,22 +13197,40 @@ def user_pc_ratio(cloud_bench, baseline=None, scale=None):
     return USER_PC_RATIO, "固定倍數；兩邊逐欄比過約 1.7–2.5 倍"
 
 
+def page_medians(moves_ms, outlier=3.0):
+    """每一頁「切到這頁的幾次」的中位數（ms），慢的在前。比全部切換中位數慢 outlier 倍以上的那幾次
+    （測試機偶發卡住、防毒、記憶體回收）不算；那一頁全部都很慢就照算。→ [(頁, ms)]"""
+    allv = sorted(float(v) for (a, b), v in (moves_ms or []) if a is not None and b is not None)
+    if not allv:
+        return []
+    mid = allv[len(allv) // 2]
+    to = {}
+    for (a, b), v in (moves_ms or []):
+        if a is not None and b is not None:
+            to.setdefault(b, []).append(float(v))
+    out = []
+    for b, vals in to.items():
+        keep = sorted(v for v in vals if not mid or v <= outlier * mid) or sorted(vals)
+        n = len(keep)
+        med = keep[n // 2] if n % 2 else (keep[n // 2 - 1] + keep[n // 2]) / 2
+        out.append((b, med))
+    out.sort(key=lambda r: (-r[1], r[0]))
+    return out
+
+
 def user_pc_estimate(moves_ms, panes=None, ratio=USER_PC_RATIO, limit=USER_PC_LIMIT, why=None):
     """v0.64：雲端 Windows 量到的切換時間 × ratio = 估計在你電腦上要多久；超過 limit 標「⚠」，
     不用等收更新才發現哪一頁會超過。只提醒，不會讓雲端測試失敗（雲端照樣用放寬的門檻）。
     每一頁用「切到這頁的幾次」的中位數估（雲端測試機偶爾一次卡 100 ms 以上，用最慢的一次會每次都喊）。
     moves_ms：[((從哪頁, 切到哪頁), ms)]；panes：每頁每欄（ms, 元件數），用來寫那頁的元件數。"""
-    to = {}
-    for (a, b), v in (moves_ms or []):
+    counts = {}
+    for (a, b), _v in (moves_ms or []):
         if a is not None and b is not None:
-            to.setdefault(b, []).append(float(v))
-    if not to:
+            counts[b] = counts.get(b, 0) + 1
+    meds = page_medians(moves_ms)                    # 偶發卡住（比全部的中位數慢 3 倍以上）的那幾次不算
+    if not meds:
         return []
-    rows = []
-    for b, vals in to.items():
-        vals.sort()
-        med = vals[len(vals) // 2] if len(vals) % 2 else (vals[len(vals) // 2 - 1] + vals[len(vals) // 2]) / 2
-        rows.append((med * ratio, b, len(vals)))
+    rows = [(med * ratio, b, counts.get(b, 0)) for b, med in meds]
     rows.sort(key=lambda r: (-r[0], r[1]))
     e0, b0, _n = rows[0]
     over = [r for r in rows if r[0] > limit]

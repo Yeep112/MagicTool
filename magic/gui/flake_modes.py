@@ -155,6 +155,7 @@ class ToolBar(tk.Frame):
         self.cv = tk.Canvas(self, bg=T.SUBTLE, highlightthickness=0, bd=0, height=T.px(44), width=1, cursor="hand2")
         self.cv.pack(fill="x", padx=1, pady=1)
         self.cv._tip_text = "工具列：按右鍵（或最右邊的 ⚙ 自訂）決定放哪些、什麼順序"
+        self.cv.flash_region = self._flash_region                # 導覽 / 功能搜尋要指某個工具：只閃那一格（tips.flash）
         self.cv.bind("<Configure>", self._on_conf, add="+")
         self.cv.bind("<Motion>", self._motion, add="+")
         self.cv.bind("<Leave>", lambda e: self._set_hover(None), add="+")
@@ -390,6 +391,12 @@ class ToolBar(tk.Frame):
                     return self.cv.winfo_rootx() + int(x0), self.cv.winfo_rooty() + int(y0), int(x1 - x0), int(y1 - y0)
                 except tk.TclError:
                     return None
+        return None
+
+    def _flash_region(self, w):
+        for _kind, _key, b, x0, y0, x1, y1 in self._boxes:
+            if b is w:
+                return x0, y0, x1 - x0, y1 - y0
         return None
 
     def popup_xy(self, key):

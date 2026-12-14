@@ -15,7 +15,7 @@ def test_estimate_uses_median_per_page_and_flags():
 def test_one_slow_outlier_is_not_flagged():
     moves = [(("A", "B"), 167), (("C", "B"), 50), (("D", "B"), 52)]
     ok = user_pc_estimate(moves, ratio=2.2)
-    assert len(ok) == 1 and "✓" in ok[0] and "114 ms" in ok[0], ok
+    assert len(ok) == 1 and "✓" in ok[0] and "112 ms" in ok[0], ok      # 167 比中位數慢 3 倍以上：不算 → (50+52)/2 × 2.2
     assert user_pc_estimate([]) == [] and user_pc_estimate([((None, "A"), 5)]) == []
     two = user_pc_estimate([(("A", "B"), 60), (("C", "B"), 80)], ratio=2.0)
     assert "140 ms" in two[0]
@@ -47,3 +47,13 @@ def test_baseline_file_is_valid():
     with open(p, encoding="utf-8") as f:
         d = json.load(f)
     assert float(d["user_bench_ms"]) >= 0 and 0.1 <= float(d.get("scale", 1)) <= 2
+
+
+def test_page_medians_skip_stalls():
+    from magic.selftest import page_medians
+    moves = [(("A", "B"), 40), (("C", "B"), 280), (("D", "B"), 44), (("B", "E"), 60), (("A", "E"), 62),
+             (("C", "E"), 58), ((None, "A"), 0)]
+    meds = dict(page_medians(moves))
+    assert meds == {"B": 42.0, "E": 60.0}, meds                  # 280 是偶發卡住（> 3 × 中位數）
+    slow = dict(page_medians([(("A", "B"), 300), (("C", "B"), 310)]))
+    assert slow == {"B": 305.0}                                  # 全部都慢就照算

@@ -11,9 +11,7 @@
 
 （多對話更新規則，見 CLAUDE.md「好幾個對話同時更新」：開工時在這裡寫一行「誰（哪個對話／主題）、佔哪個版本、改哪些檔案、開始時間」，推上 pending 後拿掉）
 
-- 「Magic Tool 切頁變快」對話（session_014UQsJd2gA1PqGXmMiApbd1）、v0.64.0（還沒收，接在 pending 上）、12-14 20:35 開始：
-  `magic/selftest.py`（速度基準、各頁切換中位數）、`magic/updater.py`（收更新報告）、`magic/gui/page.py`（中欄結果 / 重做按鈕收成選單）、
-  `magic/gui/flake_page.py`（對位三點座標表）、`magic/perf_baseline.json`
+- （目前沒有）
 
 
 ## v0.60.0（推到 pending，等使用者收更新）
@@ -601,6 +599,20 @@
     `user_pc_ratio` = scale × 110 ÷ 雲端這台的速度基準（限制 1.2–8）。校正：d8be3ee 雲端基準 13.8 ms（差 8 倍）、整次切換雲端中位數約 39 ms
     vs 使用者大多 120–150 ms（約 3.5 倍）→ 0.45；只看 AFM 中欄是 5.2 倍（元件多的欄差得比較多）。之後每收一次可以再校正。
   - 多對話：這批開工時 pending 最上面是另一個對話的 d8be3ee（推 pending 之前的檢查），「進行中」是空的；接在它後面做。
+- 第 7 批（使用者 20:31 貼上清單；開工時先在「進行中」寫一行推上 pending（bc14c75），推上這批時拿掉）：
+  - **速度基準切換前、後各量一次取平均**（`stats["bench_parts"]`）；`page_medians(moves, outlier=3)`：每頁切換的中位數，
+    比全部中位數慢 3 倍以上的那幾次（測試機偶發卡住）不算（整頁都慢就照算）；`user_pc_estimate` 改用它。
+    流暢度報告多一行「各頁切換中位數：AFM 98、…」，`updater._REPORT_BLOCKS` 加這行 → 收更新報告看得到，可以逐頁對照雲端校正 scale。
+  - **量測頁（PPMS / SQUID / Raman / Etching）中欄「結果」「重做」各收成一個選單按鈕**（`page.py`：「⇩ 結果 ▾」= 存圖 / 匯出結果 / ⊤ 寫到樣品，
+    「↻ 重做 ▾」= ↻ 重現… / ▥ 整批…；`group_menu("res" | "redo", popup)`）。真的按鈕在不排出來的 `grp_holder`（`save_btn` / `repro_btn` /
+    `batch_btn` / `res_btns` / `redo_btns` 照舊，`_flash_proxy` = 選單按鈕）；存圖的「修正後 / 原始 / 對比」選單從「⇩ 結果 ▾」下面跳出來。
+    原本小標題「結果」「重做」的收起（`st["fold"]`）拿掉了；`_gui_v0410` 改測選單內容。`guide.TIPS`、`NEW` 加了。
+  - **Flake 對位三點的表改畫布**（新的 `magic/gui/point_table.py` `PointTable`）：4 點 × 14 個元件 → 1 個 Canvas；點按鈕那一格 = invoke 那個按鈕，
+    點 x / y 那一格才 `create_window` 放原本的 ttk.Entry（Enter / 離開存座標照舊，再收起來；重畫時輸入框不刪、只搬位置，不會失去焦點）。
+    `pt_rows` / `pt_btns` / `pt_ref_btns` 照舊（按鈕、pixel 標籤在 `pt_table.holder`，輸入框是 pt_table 的子元件）；`_fill_points` 後 `redraw_soon`。
+  - **`tips.flash(w, region=…)`**：被收起來的元件閃代理（`_flash_proxy`）時，代理有 `flash_region(w)` 就只閃那一格：
+    PointTable（三點導覽一個一個指）、Flake 工具列（`cv.flash_region`）、`RadioFlow`（AFM 量測方法）。
+  - Yeep Hub 的兩項（收更新卡片顯示「Claude 確認過可以收」、AI 連線預設打開）要改 Yeep Hub 的 repo，這個對話沒有權限（加 repo 被擋）。
 
 ## v0.64.0 追加（2026-12-14，Yeep Hub 對話）— yeep.json、Yeep Hub 卡片的即時數據、yeep-core 1.1.1
 

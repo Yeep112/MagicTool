@@ -349,6 +349,14 @@ class RadioFlow(_CanvasRow):
     def box_of(self, key):
         return next((b for b, k in self.boxes if k == key), None)
 
+    def flash_region(self, w):
+        """導覽要指收起來的 Radiobutton：只閃那一個選項（tips.flash）。"""
+        try:
+            b = self.box_of(str(w.cget("value")))
+        except (tk.TclError, AttributeError):
+            return None
+        return None if b is None else (b[0], b[1], b[2] - b[0], b[3] - b[1])
+
     def pick(self, key):
         """選一個（和點那個 Radiobutton 一樣）。"""
         if key is None or key not in [k for k, _t in self.options]:

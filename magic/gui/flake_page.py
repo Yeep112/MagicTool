@@ -640,40 +640,23 @@ class FlakePage:
         self.pt_rows = []
         self.pt_btns = []                  # 每一點：(在照片上點選, 從設計圖, x 欄, y 欄)（導覽要一個一個指）
         self.pt_ref_btns = []              # v0.55：每一點的「從對好的照片」
+        # v0.64：4 點的表畫在一個 Canvas 上（point_table.PointTable；原本 4 × 14 = 56 個元件）：點按鈕那一格 = 按那個按鈕，
+        # 點 x / y 那一格才放輸入框。按鈕、pixel 標籤、輸入框都還在（pt_rows / pt_btns / pt_ref_btns 照舊，導覽一個一個指只閃那一格）
+        from .point_table import PointTable
+        self.pt_table = PointTable(f)
+        self.pt_table.pack(fill="x", pady=2)
+
+        def _binds(ent, i):
+            ent.bind("<FocusOut>", lambda ev, i=i: self.read_point_um(i))
+            ent.bind("<Return>", lambda ev, i=i: self.read_point_um(i))
         for i in range(4):
-            box = tk.Frame(f, bg=T.SUBTLE if i < 3 else T.CARD, padx=6, pady=4)
-            box.pack(fill="x", pady=2)
-            top = tk.Frame(box, bg=box.cget("bg"))
-            top.pack(fill="x")
-            tk.Label(top, text=("點 " + str(i + 1)) if i < 3 else "檢查點（選填）", bg=box.cget("bg"), fg=T.TEXT,
-                     font=T.font(9, "bold")).pack(side="left")
-            pxl = tk.Label(top, text="未點選", bg=box.cget("bg"), fg=T.FAINT, font=T.font(8))
-            pxl.pack(side="left", padx=6)
-            br = WrapRow(box, bg=box.cget("bg"), padx=4)
-            br.pack(fill="x", pady=(2, 0))
-            b_pt = ttk.Button(br, text="⊙ 在照片上點選", style=f"{KEY}.Small.TButton",
-                              command=lambda i=i: self.start_mode("pt", i))
-            br.add(b_pt)
-            b_um = ttk.Button(br, text="從設計圖", style=f"{KEY}.Small.TButton",
-                              command=lambda i=i: self.start_mode("pick_um", i))
-            br.add(b_um)
-            b_ref = ttk.Button(br, text="從對好的照片", style=f"{KEY}.Small.TButton",
-                               command=lambda i=i: self.start_mode("pick_ref", i))
-            br.add(b_ref)
-            self.pt_ref_btns.append(b_ref)
             vx, vy = tk.StringVar(), tk.StringVar()
-            r2 = tk.Frame(box, bg=box.cget("bg"))
-            r2.pack(fill="x", pady=(2, 0))
-            tk.Label(r2, text="x", bg=box.cget("bg"), fg=T.MUTED).pack(side="left")
-            ex = ttk.Entry(r2, textvariable=vx, width=10)
-            ex.pack(side="left", padx=(2, 4))
-            tk.Label(r2, text="y", bg=box.cget("bg"), fg=T.MUTED).pack(side="left")
-            ey = ttk.Entry(r2, textvariable=vy, width=10)
-            ey.pack(side="left", padx=2)
-            tk.Label(r2, text="µm", bg=box.cget("bg"), fg=T.MUTED).pack(side="left")
-            for ent in (ex, ey):
-                ent.bind("<FocusOut>", lambda ev, i=i: self.read_point_um(i))
-                ent.bind("<Return>", lambda ev, i=i: self.read_point_um(i))
+            pxl, (b_pt, b_um, b_ref), ex, ey = self.pt_table.add_row(
+                ("點 " + str(i + 1)) if i < 3 else "檢查點（選填）",
+                (lambda i=i: self.start_mode("pt", i), lambda i=i: self.start_mode("pick_um", i),
+                 lambda i=i: self.start_mode("pick_ref", i)),
+                vx, vy, f"{KEY}.Small.TButton", lambda ent, i=i: _binds(ent, i))
+            self.pt_ref_btns.append(b_ref)
             self.pt_rows.append((pxl, vx, vy))
             self.pt_btns.append((b_pt, b_um, ex, ey))
         self.snap_var = tk.BooleanVar(value=False)
@@ -2368,6 +2351,8 @@ class FlakePage:
                           fg=T.TEXT if pt.get("px") else T.FAINT)
             vx.set(_f3(pt["um"][0]) if pt.get("um") else "")
             vy.set(_f3(pt["um"][1]) if pt.get("um") else "")
+        if getattr(self, "pt_table", None) is not None:
+            self.pt_table.redraw_soon()                       # pixel 狀態改了：表重畫（v0.64）
         self._show_checks()
         if ph is not None:
             self.alpha_var.set(float(ph.get("alpha", 1.0)))

@@ -109,21 +109,35 @@ class Page:
         self._p_ph, self._p_bf, self._p_bottom = ph, bf, bottom
         # v0.41：照功能分組（畫圖｜結果｜重做），每組前面一個小標題
         bf.add(ttk.Button(bf, text="▶ 繪圖", style=f"{key}.Accent.TButton", command=self.plot))
-        fold = self.st.setdefault("fold", {})                    # 點小標題收起那一組（會記住）
-        bf.add_head("結果", store=fold)
-        self.save_btn = bf.add(ttk.Button(bf, text="存圖", style=f"{key}.Ghost.TButton", command=self.save_figure))
-        bf.add(ttk.Button(bf, text="匯出結果", style=f"{key}.Ghost.TButton", command=self.export))
+        # v0.64：「結果」（存圖、匯出結果、寫到樣品）和「重做」（重現、整批）各收成一個選單按鈕（原本小標題 + 按鈕 = 6–7 個元件，
+        # 切到 PPMS / SQUID / Etching / Raman 都要重畫）。按鈕本身還在（不排出來的 grp_holder）：功能搜尋、導覽、快捷鍵
+        # （Ctrl+S 存圖、Ctrl+E 匯出結果）照樣找得到、按得到；要指它時閃那個選單按鈕
+        self.grp_holder = tk.Frame(bf, bg=T.CARD)
+        self.res_menu_btn = bf.add(ttk.Button(bf, text="⇩ 結果 ▾", style=f"{key}.Ghost.TButton",
+                                              command=lambda: self.group_menu("res")), compact="⇩ ▾")
+        self.redo_menu_btn = bf.add(ttk.Button(bf, text="↻ 重做 ▾", style=f"{key}.Ghost.TButton",
+                                               command=lambda: self.group_menu("redo")), compact="↻ ▾")
+        gh = self.grp_holder
+
+        def hid(b, proxy):
+            b._flash_proxy = proxy
+            return b
+        self.save_btn = hid(ttk.Button(gh, text="存圖", style=f"{key}.Ghost.TButton", command=self.save_figure),
+                            self.res_menu_btn)
+        self.res_btns = [self.save_btn,
+                         hid(ttk.Button(gh, text="匯出結果", style=f"{key}.Ghost.TButton", command=self.export),
+                             self.res_menu_btn)]
         if key in ("PPMS", "SQUID"):
-            bf.add(ttk.Button(bf, text="⊤ 寫到樣品", style=f"{key}.Ghost.TButton", command=self.write_to_sample),
-                   compact="⊤")
-        bf.add_head("重做", store=fold)
-        self.repro_btn = bf.add(FH.attach(ttk.Button(bf, text="↻ 重現…", style=f"{key}.Ghost.TButton",
-                                                     command=self.reproduce), "result_json"),
-                                compact=None if key in NO_COMPACT else "↻")
+            self.res_btns.append(hid(ttk.Button(gh, text="⊤ 寫到樣品", style=f"{key}.Ghost.TButton",
+                                                command=self.write_to_sample), self.res_menu_btn))
+        self.repro_btn = hid(FH.attach(ttk.Button(gh, text="↻ 重現…", style=f"{key}.Ghost.TButton",
+                                                  command=self.reproduce), "result_json"), self.redo_menu_btn)
+        self.redo_btns = [self.repro_btn]
         if self.inst.source == "files":
-            bt = self.batch_btn = bf.add(ttk.Button(bf, text="▥ 整批…", style=f"{key}.Ghost.TButton",
-                                                    command=self.open_batch), compact="▥")
+            bt = self.batch_btn = hid(ttk.Button(gh, text="▥ 整批…", style=f"{key}.Ghost.TButton",
+                                                 command=self.open_batch), self.redo_menu_btn)
             bt._tip_text = "同一個分析＋參數套到資料夾裡每個檔案，結果接成一張摘要表（每個檔案一列）"
+            self.redo_btns.append(bt)
         self.live_var = tk.BooleanVar(value=bool(self.st.get("live", False)))
         if key in ("PPMS", "SQUID"):
             self.live_chk = bf.add(ttk.Checkbutton(bf, text="≈ 即時更新", variable=self.live_var,
@@ -222,6 +236,30 @@ class Page:
         return sp.open_results(self)
 
     # ================================================================== Raman 工具
+    def group_menu(self, which, popup=True):
+        """「⇩ 結果 ▾」（res：存圖、匯出結果、寫到樣品）/「↻ 重做 ▾」（redo：重現、整批）的選單。→ 選單"""
+        btns = self.res_btns if which == "res" else self.redo_btns
+        anchor = self.res_menu_btn if which == "res" else self.redo_menu_btn
+        m = tk.Menu(anchor, tearoff=0)
+        for b in btns:
+            try:
+                st = "disabled" if b.instate(["disabled"]) else "normal"
+            except tk.TclError:
+                st = "normal"
+            m.add_command(label=str(b.cget("text")), command=b.invoke, state=st)
+        self._last_group_menu = m
+        if popup:
+            try:
+                m.tk_popup(anchor.winfo_rootx(), anchor.winfo_rooty() + anchor.winfo_height())
+            except tk.TclError:
+                pass
+            finally:
+                try:
+                    m.grab_release()
+                except tk.TclError:
+                    pass
+        return m
+
     def spec_menu(self, popup=True):
         """Raman「✎ 光譜工具 ▾」：編修光譜、峰標註、材料資料庫、厚度校正（點一項 = 按那個按鈕）。→ 選單"""
         m = tk.Menu(self.spec_btn, tearoff=0)
@@ -880,6 +918,8 @@ class Page:
         if view is None and path is None and (RV.has(a) or len(panel_axes(self.right.fig)) >= 2):
             m = self._save_menu()
             b = getattr(self, "save_btn", None)
+            if b is not None and not b.winfo_ismapped():         # v0.64：存圖收在「⇩ 結果 ▾」裡：從那個按鈕下面跳出來
+                b = getattr(b, "_flash_proxy", None)
             try:
                 if b is not None:
                     m.tk_popup(b.winfo_rootx(), b.winfo_rooty() + b.winfo_height())
