@@ -59,7 +59,7 @@ def test_app_installs_caret_for_all_inputs():
 
 def test_collapse_rows_are_whole_row_clickable():
     gui = os.path.join(ROOT, "magic", "gui")
-    need = {"figure_panel.py": "row_toggle(head, self.toggle_style)",
+    need = {"figure_panel.py": "on_blank=self.toggle_style",   # v0.64：畫在 Canvas 上，空白處點一下
             "etch_wizard.py": "row_toggle(mh, self.toggle_process)",
             "afm_page.py": "row_toggle(row2, self.toggle_calib)",
             "params_panel.py": "if kind == \"adv\":"}   # v0.64：畫在 Canvas 上，「進階設定」整列是一格

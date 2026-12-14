@@ -10,7 +10,7 @@ from matplotlib.figure import Figure
 from . import theme as T
 from .hover import Hover
 from .navbar import CanvasToolbar
-from .widgets import Chip, Paned, focused
+from .widgets import Paned, focused
 
 SIZE_MODES = ["填滿視窗", "固定大小", "期刊單欄 89 mm", "期刊 1.5 欄", "期刊雙欄 183 mm"]
 # 期刊尺寸（Nature：單欄 89 mm、雙欄 183 mm，字 5–7 pt）：(寬, 高) mm；存圖就是這個大小，不用再縮放
@@ -132,6 +132,25 @@ class SmoothCanvas(FigureCanvasTkAgg):
             pass
 
 
+def _auto_bar(bar, **grid):
+    """捲軸只有需要時才排出來（內容全部看得到 → 收起來）。給 Text 的 xscrollcommand / yscrollcommand 用。"""
+    shown = [False]
+
+    def set_(lo, hi):
+        need = not (float(lo) <= 0.0 and float(hi) >= 1.0)
+        if need != shown[0]:
+            shown[0] = need
+            try:
+                if need:
+                    bar.grid(**grid)
+                else:
+                    bar.grid_remove()
+            except tk.TclError:
+                pass
+        bar.set(lo, hi)
+    return set_
+
+
 class FitToolbar(CanvasToolbar):
     """v0.64：改成畫在一個 Canvas 上的工具列（原本 matplotlib 的是 11 個小視窗；切換機台時每頁少重畫 10 個元件）。"""
     def __init__(self, canvas, window, on_home, **kw):
@@ -156,22 +175,14 @@ class FigurePanel(tk.Frame):
         self.view = view                      # 共用的圖設定 dict：size_mode、fig_w、fig_h、grid、font
         self.on_view_change = on_view_change
         a = T.accent(key)
-        head = tk.Frame(self, bg=T.CARD)
+        # v0.64：右欄改成畫在 Canvas 上（標題、按鈕列、結果卡片、文字結果上面那一列）：切機台時少重畫十幾個元件
+        from .canvas_bars import ButtonFlow, CardFlow, HeadCanvas
+        head = HeadCanvas(self, key)
         head.pack(fill="x")
-        tt = tk.Frame(head, bg=T.CARD)
-        tt.pack(side="left", fill="x", expand=True)
-        self.title = tk.Label(tt, text="尚未繪圖", bg=T.CARD, fg=T.TEXT, font=T.font(13, "bold"), anchor="w")
-        self.title.pack(fill="x")
-        self.sub = tk.Label(tt, text="", bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w")
-        self.sub.pack(fill="x")
-        self.hint = tk.Label(tt, text="", bg=T.CARD, fg=a["text"], font=T.font(9), anchor="w")
-        self.hint.pack(fill="x")
-        self.n_chip = Chip(head, "")
-        self.n_chip.pack(side="right")
+        self.head_cv = head
         self._head = head
         # 結果卡片：Tc、n、μ、ξ… 大字放在圖的上面（窄的時候自動換行）
-        from .widgets import Flow
-        self.card_row = Flow(self, bg=T.CARD, padx=4, pady=3)
+        self.card_row = CardFlow(self, key)
         self._card_items = []
 
         self._build_style_bar()
@@ -220,25 +231,26 @@ class FigurePanel(tk.Frame):
         self.redraw_request = self.restyle    # 頁面會換成「用上次的結果重畫」
         self._home = {}
 
-        th = tk.Frame(txtf, bg=T.CARD)
+        th = ButtonFlow(txtf, label="≡ 文字結果", tip="分析的文字結果（數值、擬合參數、警告）；可以複製")
         th.pack(fill="x", pady=(6, 2))
-        tk.Label(th, text="≡ 文字結果", bg=T.CARD, fg=T.MUTED, font=T.font(9, "bold")).pack(side="left")
-        ttk.Button(th, text="複製", style=f"{key}.Small.TButton", command=self.copy_text).pack(side="right")
+        self.text_head = th
         self.method_cb = None                 # 頁面給：複製這次的處理方法（可以貼進論文）
-        self.method_btn = ttk.Button(th, text="☰ 複製方法", style=f"{key}.Small.TButton",
-                                     command=lambda: self.method_cb and self.method_cb())
+        self.method_btn = th.add(ttk.Button(th, text="☰ 複製方法", style=f"{key}.Small.TButton",
+                                            command=lambda: self.method_cb and self.method_cb()), side="right")
         self.method_btn._tip_text = "複製這次分析的方法敘述（英文一段可以直接貼進論文，下面附參數、檔案、軟體版本）"
-        self.method_btn.pack(side="right", padx=(0, 4))
+        self.copy_btn = th.add(ttk.Button(th, text="複製", style=f"{key}.Small.TButton", command=self.copy_text),
+                               side="right")                # 靠右的照順序排：「複製」在最右邊
         tf = tk.Frame(txtf, bg=T.CARD)
         tf.pack(fill="both", expand=True)
         self.text = tk.Text(tf, height=6, font=(T.MONO_FAMILY, 10), wrap="none", bg=T.TEXT_BG, fg=T.TEXT, bd=0,
                             highlightthickness=1, highlightbackground=T.BORDER, padx=8, pady=6)
         tsb = ttk.Scrollbar(tf, orient="vertical", command=self.text.yview)
         thsb = ttk.Scrollbar(tf, orient="horizontal", command=self.text.xview)
-        self.text.configure(yscrollcommand=tsb.set, xscrollcommand=thsb.set)
+        # v0.64：捲軸只有需要（內容超出）時才排出來（平常文字結果不長：切機台少重畫 2 個元件）
+        self.text.configure(yscrollcommand=_auto_bar(tsb, row=0, column=1, sticky="ns"),
+                            xscrollcommand=_auto_bar(thsb, row=1, column=0, sticky="ew"))
+        self.text_bars = (tsb, thsb)
         self.text.grid(row=0, column=0, sticky="nsew")
-        tsb.grid(row=0, column=1, sticky="ns")
-        thsb.grid(row=1, column=0, sticky="ew")
         tf.rowconfigure(0, weight=1)
         tf.columnconfigure(0, weight=1)
         self.text.tag_configure("warn", foreground=T.WARNING)
@@ -252,18 +264,10 @@ class FigurePanel(tk.Frame):
             self._show_card()
             return
         self._card_items = items
-        self.card_row.clear()
+        self.card_row.set_items(items)                  # 一張卡片一行（名稱 數值 補充）：小視窗不會把圖擠得太矮
         if not items or self._empty:
-            self.card_row.pack_forget()
+            self.card_row.pack_forget()                 # 還沒有圖：先收著（有圖了 _show_card 再排出來）
             return
-        a = T.accent(self.key)
-        for name, value, note in items:                 # 一張卡片一行（名稱 數值 補充）：小視窗不會把圖擠得太矮
-            g = self.card_row.group()
-            g.configure(bg=a["soft"], padx=6, pady=1)
-            tk.Label(g, text=str(name), bg=a["soft"], fg=T.MUTED, font=T.font(8)).pack(side="left")
-            tk.Label(g, text=str(value), bg=a["soft"], fg=a["text"], font=T.font(11, "bold")).pack(side="left", padx=(4, 0))
-            if note:
-                tk.Label(g, text=str(note), bg=a["soft"], fg=T.FAINT, font=T.font(8)).pack(side="left", padx=(4, 0))
         self._show_card()
 
     def _show_card(self):
@@ -312,8 +316,9 @@ class FigurePanel(tk.Frame):
         from .widgets import Flow
         # 平常收起來：這三列約 55 個元件，佔右欄的六成；Windows 上每個元件都是一個小視窗，
         # 切換機台時要一個一個重畫。收起來時切換快很多，要改再按「◐ 圖標題與樣式」打開（所有機台一起）。
-        from .widgets import WrapRow
-        head = WrapRow(self, bg=T.CARD, padx=6)                # 窄的時候換行（不縮成圖示）
+        from .canvas_bars import ButtonFlow
+        # v0.64：這一列畫在一個 Canvas 上（真的按鈕還在、不排出來）；空白處點一下 = 打開 / 收起圖標題與樣式（整列可點）
+        head = ButtonFlow(self, on_blank=self.toggle_style, tip="點空白處打開 / 收起「圖標題與樣式」")
         head.pack(fill="x", pady=(6, 0))
         self.style_btn = head.add(ttk.Button(head, text="", style=f"{self.key}.Small.TButton", command=self.toggle_style))
         # ↺ 回到初始：拖曳過的圖例、峰標註、文字標註回到原位，隱藏的資料重新顯示，縮放回到全部範圍
@@ -337,8 +342,6 @@ class FigurePanel(tk.Frame):
         self._reset_snap = None
         self._reset_job = None
         self.style_head = head
-        from .widgets import row_toggle                      # v0.64：這一列的空白處點一下 = 打開 / 收起圖標題與樣式
-        row_toggle(head, self.toggle_style)
         bar = tk.Frame(self, bg=T.SUBTLE, highlightthickness=1, highlightbackground=T.BORDER)
         self.style_bar = bar
         rows = []
@@ -858,14 +861,11 @@ class FigurePanel(tk.Frame):
             pass
 
     def set_header(self, title, sub="", hint="", n=""):
-        self.title.configure(text=title)
-        self.sub.configure(text=sub)
-        self.hint.configure(text=hint)
-        if hint:
-            self.hint.pack(fill="x")
-        else:
-            self.hint.pack_forget()
-        self.n_chip.set(n)
+        self.head_cv.set(title, sub, hint, n)
+
+    def header_texts(self):
+        """標題、副標題、提示、小標籤（測試、AI 連線看畫面上寫什麼用）。"""
+        return self.head_cv.texts()
 
     def set_text(self, text, warnings=(), error=None):
         self.text.configure(state="normal")

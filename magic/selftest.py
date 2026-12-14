@@ -4161,7 +4161,7 @@ def _gui_v0170(app, root, pump):
     assert res.card and res.card[0][0] == "n", res.card
     assert pp.right._card_items and (pp.right.card_row.winfo_manager() or getattr(pp.right, "_card_squeezed", False)), \
         "結果卡片沒有出現（圖區夠高時要顯示）"
-    txt = "\n".join(_texts(pp.right.card_row))
+    txt = "\n".join(pp.right.card_row.texts())               # v0.64：結果卡片畫在 Canvas 上
     assert "5.00×10¹²" in txt, txt
     _LAYOUT_EXTRA.extend(_layout_audit(pp.right.card_row, "PPMS 結果卡片"))
     res = plot_with(pp, "R–T 與 Tc", lambda n: not any(k in n for k in ("xhall", "xhc2", "xbkt")))
@@ -6960,14 +6960,24 @@ def _gui_rawview(app, root, pump):
     replot()
     # 圖上面的「▴ 收起原始圖」「＃ 隱藏標題」
     rf = rp.right
-    assert rf.raw_btn.winfo_manager() and rf.raw_btn.cget("text") == "▴ 收起原始圖", rf.raw_btn.cget("text")
-    assert rf.title_btn.winfo_manager() and rf.title_btn.cget("text") == "＃ 隱藏標題"
+    sh_ = rf.style_head                                      # v0.64：這一列畫在 Canvas 上（真的按鈕不排出來）
+    assert sh_.is_visible(rf.raw_btn) and rf.raw_btn.cget("text") == "▴ 收起原始圖", rf.raw_btn.cget("text")
+    assert sh_.is_visible(rf.title_btn) and rf.title_btn.cget("text") == "＃ 隱藏標題"
+    _upd(root)
+    assert sh_.box_of(rf.raw_btn) is not None and sh_.box_of(rf.title_btn) is not None, "按鈕要畫出來"
+    bx_ = sh_.box_of(rf.title_btn)
+    assert bx_[2] <= sh_.winfo_width() + 1, (bx_, sh_.winfo_width())
     _LAYOUT_EXTRA.extend(_layout_audit(rf.style_head, "Raman 圖上面的按鈕列（收起原始圖、隱藏標題）"))
     g0 = rp.gen
     rf.raw_btn.invoke()
     assert pump(lambda: rp.gen > g0 and rp.busy is None and len(axes()) == 1, 20), "按「▴ 收起原始圖」要只剩分析完的圖"
     _upd(root)
     assert rf.raw_btn.cget("text") == "▾ 顯示原始圖" and axes()[0].get_title(), "收起原始圖後，標題要在分析完的圖上"
+    for want_ in ("＃ 顯示標題", "＃ 隱藏標題"):                 # 點畫出來的按鈕 = 按真的按鈕（換字後自動重畫）
+        bx_ = sh_.box_of(rf.title_btn)
+        sh_._click(_MouseEv((bx_[0] + bx_[2]) / 2, (bx_[1] + bx_[3]) / 2))
+        _upd(root)
+        assert rf.title_btn.cget("text") == want_, rf.title_btn.cget("text")
     rf.title_btn.invoke()
     _upd(root)
     assert not axes()[0].get_title() and rf.title_btn.cget("text") == "＃ 顯示標題", "按「＃ 隱藏標題」標題要不見"

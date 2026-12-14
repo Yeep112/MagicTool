@@ -659,6 +659,14 @@ v0.64.0 還沒發佈，所以併進同一版（只加 CI，不改程式）。
     新的：`visible_keys()`、`shown(key)`、`box_of(key)`（"_adv" = 進階設定那一列）、`hit`、`flash_region`（導覽只閃那一格）。
     `flow_strip.jump` 改成 `panel.edit(key)`。selftest `_gui_v0140` 的進階設定檢查改用 `shown` / `box_of`，加一段畫布操作測試
     （點值放輸入框、Tab、收起、bool 點一下切換）；整列點擊測試改用 `box_of("_adv")`；`tests/test_v0640.py` 的整列可點檢查跟著改。
+  - **③ 右欄改畫布**（新的 `magic/gui/canvas_bars.py`：`ButtonFlow`、`HeadCanvas`、`CardFlow`；`magic/gui/figure_panel.py`）：
+    圖的標題 / 副標題 / 提示 / 小標籤（原本 2 個 Frame＋3 個 Label＋Chip）→ `HeadCanvas`（太長自動換行；`set_header` 照舊，
+    `header_texts()` 給測試看）；結果卡片（每張 Frame＋2–3 個 Label）→ `CardFlow`（`card_row.texts()`）；
+    「◐ 圖標題與樣式 / ↺ 回到初始 / 收起原始圖 / 隱藏標題」那一列（WrapRow＋按鈕）→ `ButtonFlow`：真的 ttk.Button 還在（master 是那個 Canvas、不排出來），
+    點畫出來的按鈕 = `invoke()`，按鈕 `configure` / `state` 被包起來、換字或停用自動重畫；`set_visible` / `is_visible` / `box_of` / `flash_region`；
+    空白處 `on_blank` = 打開 / 收起樣式列（取代 row_toggle）。「≡ 文字結果｜☰ 複製方法｜複製」也是 ButtonFlow。
+    文字結果的兩條捲軸只有內容超出時才排出來（`_auto_bar`）。樣式列（打開時約 55 個元件）沒動：平常收著。
+    selftest：Raman 圖上面那一列改用 `is_visible` / `box_of`，加「點畫出來的按鈕會換字」；結果卡片用 `card_row.texts()`。
 
 ## v0.64.0 追加（2026-12-14，Yeep Hub 對話）— yeep.json、Yeep Hub 卡片的即時數據、yeep-core 1.1.1
 
