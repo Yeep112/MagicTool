@@ -12983,23 +12983,28 @@ USER_PC_LIMIT = 150
 def user_pc_estimate(moves_ms, panes=None, ratio=USER_PC_RATIO, limit=USER_PC_LIMIT):
     """v0.64：雲端 Windows 量到的切換時間 × ratio = 估計在你電腦上要多久；超過 limit 標「⚠」，
     不用等收更新才發現哪一頁會超過。只提醒，不會讓雲端測試失敗（雲端照樣用放寬的門檻）。
+    每一頁用「切到這頁的幾次」的中位數估（雲端測試機偶爾一次卡 100 ms 以上，用最慢的一次會每次都喊）。
     moves_ms：[((從哪頁, 切到哪頁), ms)]；panes：每頁每欄（ms, 元件數），用來寫那頁的元件數。"""
-    mv = [(a, b, v * ratio) for (a, b), v in (moves_ms or []) if a is not None and b is not None]
-    if not mv:
+    to = {}
+    for (a, b), v in (moves_ms or []):
+        if a is not None and b is not None:
+            to.setdefault(b, []).append(float(v))
+    if not to:
         return []
-    worst = {}
-    for a, b, est in mv:
-        if b not in worst or est > worst[b][1]:
-            worst[b] = (a, est)
-    rows = sorted(worst.items(), key=lambda kv: -kv[1][1])
-    b0, (a0, e0) = rows[0]
-    over = [(b, a, e) for b, (a, e) in rows if e > limit]
-    out = [f"    用你電腦的速度估（雲端 × {ratio:g}；兩邊逐欄比過約 1.7–2.5 倍）：最慢 切到 {b0}（從 {a0}）約 {e0:.0f} ms"
+    rows = []
+    for b, vals in to.items():
+        vals.sort()
+        med = vals[len(vals) // 2] if len(vals) % 2 else (vals[len(vals) // 2 - 1] + vals[len(vals) // 2]) / 2
+        rows.append((med * ratio, b, len(vals)))
+    rows.sort(key=lambda r: (-r[0], r[1]))
+    e0, b0, _n = rows[0]
+    over = [r for r in rows if r[0] > limit]
+    out = [f"    用你電腦的速度估（雲端每頁切換的中位數 × {ratio:g}；兩邊逐欄比過約 1.7–2.5 倍）：最慢 切到 {b0} 約 {e0:.0f} ms"
            + (f"　⚠ 超過 {limit} ms，收更新可能會沒過" if over else f"　✓ 在 {limit} ms 內")]
-    for b, a, e in over[:5]:
+    for e, b, n in over[:5]:
         cells = (panes or {}).get(b) or []
-        n = sum(int(c) for _t, c in cells)
-        out.append(f"      ⚠ 切到 {b}（從 {a}）約 {e:.0f} ms" + (f"；這頁 {n} 個元件" if n else ""))
+        tot = sum(int(c) for _t, c in cells)
+        out.append(f"      ⚠ 切到 {b} 約 {e:.0f} ms（{n} 次的中位數）" + (f"；這頁 {tot} 個元件" if tot else ""))
     return out
 
 
