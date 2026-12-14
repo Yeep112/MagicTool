@@ -3343,6 +3343,7 @@ def _stuck_info(w, budget=1.5):
                     wids[f"{type(o).__name__}.{co.co_name}@{os.path.basename(co.co_filename)}:{co.co_firstlineno} "
                          f"{str(o)[-70:]}"] += 1
     evs = Counter()                                         # v0.64：哪些元件一直收到 <Configure> / <Map>（誰在一直改大小）
+    geos = {}
     seqs = ("<Configure>", "<Map>", "<Unmap>", "<Visibility>", "<Expose>")
     bids = []
     for sq in seqs:
@@ -3350,6 +3351,9 @@ def _stuck_info(w, budget=1.5):
             def cnt(e, sq=sq):
                 try:
                     evs[f"{sq} {e.widget} {getattr(e, 'width', '')}x{getattr(e, 'height', '')}"] += 1
+                    if sq == "<Configure>":                            # 大小或位置一直在兩種以上之間跳的元件
+                        geos.setdefault(str(e.widget), set()).add(
+                            f"{e.width}x{e.height}+{getattr(e, 'x', '?')}+{getattr(e, 'y', '?')}")
                 except Exception:
                     pass
             bids.append((sq, w.bind_all(sq, cnt, add="+")))
@@ -3389,6 +3393,10 @@ def _stuck_info(w, budget=1.5):
         out.append("一直在改版面的地方：" + "、".join(f"{k} ×{v}" for k, v in geo.most_common(10)))
     if seq:
         out.append("後半段一直在改版面的呼叫鏈：\n        " + "\n        ".join(f"×{v} {k}" for k, v in seq.most_common(20)))
+    jump = sorted(((k, v) for k, v in geos.items() if len(v) > 1), key=lambda kv: (kv[0].count("."), kv[0]))
+    if jump:
+        out.append("大小 / 位置一直在變的元件（最外層的先列）：\n        " + "\n        ".join(
+            f"{k[-80:]}：{' / '.join(sorted(v)[:4])}" for k, v in jump[:12]))
     if evs:
         top_ = Counter()
         for k, v in evs.items():
