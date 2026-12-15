@@ -15,6 +15,19 @@
 
 
 
+## v0.65.0（2026-12-15，Yeep Hub 對話）— 收別的軟體傳來的訊息（帶樣品打開、新版發佈）、跟著 Yeep Hub 的外觀｜狀態：已推 pending
+
+使用者 10:49 貼回 Yeep Hub 對話的改進清單（第 1、3 項）。v0.64.0 已收；接在「切頁變快」對話的 v0.65.0（開發用）後面，版本號不變、說明合在一起。
+同一批：yeep-core 1.7.0、Yeep Hub v0.18.0、LowTempAnalysis v2.55.0。
+
+- `magic/yeep_core` 整包重新複製 yeep-core 1.7.0（第一次有 `yeepmsg.py`；其他檔指紋沒變）。`docs/shared-code.md` 加 yeepmsg 那一列（和 LowTempAnalysis 那份一字不差，`tools/check_shared_remote.py` 會比）。
+- 新的 `magic/core/yeeplink.py`：`msg_base`（測試：MAGIC_DATA 下的 Yeep\inbox，不碰真的收件匣）、`take`、`announce`、`shared_prefs`、`look_theme`、`sample_of`（只收安全的字）。
+- `gui/app.py`：`prepare` 照共用外觀選 A／B／C（深淺色不一樣才換）、字大小乘在介面大小上（存檔的設定不改；`LOOK["t"]` 記這次套用的）。
+  `App._check_inbox`（打開 1.5 秒後、root 的 `<FocusIn>`，2 秒最多一次）：`announce` 一次 → `take` → `_handle_message`：
+  open → `open_sample`（切到樣品頁、被篩選藏起來就清掉篩選、選那個樣品；清單還在讀就 1 秒後再試、最多 10 次；沒有這個編號就說）；
+  updated → 狀態列「關掉再打開就是新版」；note → 狀態列。共用外觀開著時改了 → 說一次「重開才換」（Magic Tool 的外觀要重開）。
+- 測試 `tests/test_yeeplink.py`（假的 App：帶樣品打開、被篩選藏起來、找不到、新版、一句話、2 秒最多一次、外觀改了只說一次、關掉的 App 不收）。
+
 ## v0.65.0（2026-12-15，「Magic Tool 切頁變快」對話）｜狀態：已推 pending
 
 - 使用者 10:07 收了 v0.64.0（main = d899389，含第 10 批全部）；pending 上多一個 987840b（`perf_budget.json` 降到雲端量到的數字、worklog 拿掉進行中）

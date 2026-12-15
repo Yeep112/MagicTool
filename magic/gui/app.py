@@ -354,6 +354,9 @@ class App:
         from .ai_link import AILink                      # ✱ AI 連線（預設關閉；勾了「下次自動打開」才會打開）
         self.ai = AILink(self)
         root.after(1200, self.ai.restore)
+        # v0.65.0：別的 Yeep 軟體傳來的訊息（帶樣品編號打開、新版發佈）：打開時、視窗回到前面時看一次收件匣（不輪詢）
+        root.after(1500, self._check_inbox)
+        root.bind("<FocusIn>", lambda e: e.widget is root and self._check_inbox(), add="+")
         keys = self.keys()
         key = self.state.get("instrument") if self.state.get("instrument") in keys else next(iter(INSTRUMENTS))
         if self._light:
@@ -1440,6 +1443,77 @@ class App:
         elif kind == "call":
             data()
 
+    # ================================================================== 軟體之間（v0.65.0，yeep-core yeepmsg）
+    INBOX_EVERY_S = 2.0
+
+    def _check_inbox(self, now=None):
+        """拿走收件匣裡給 Magic Tool 的訊息：open（樣品編號）→ 樣品頁選那個樣品；updated → 狀態列；note → 狀態列。
+        Yeep Hub 共用外觀開著時改了 → 狀態列說重開才換（Magic Tool 的外觀要重開）。回傳拿到的訊息。"""
+        from ..core import yeeplink
+        now = time.time() if now is None else now
+        if self.dead or now - getattr(self, "_inbox_t", 0) < self.INBOX_EVERY_S:
+            return []
+        self._inbox_t = now
+        if not getattr(self, "_announced", False):
+            from .. import __version__ as ver
+            self._announced = bool(yeeplink.announce(ver))
+        msgs = yeeplink.take()
+        for m in msgs:
+            try:
+                self._handle_message(m)
+            except Exception:  # noqa: BLE001 - 別的軟體的訊息不能讓 Magic Tool 出錯
+                pass
+        look_t = yeeplink.shared_prefs().get("t")
+        if look_t != LOOK["t"] and look_t != getattr(self, "_look_told", "-"):
+            self._look_told = look_t
+            self.status("Yeep Hub 的共用外觀改了：關掉再打開 Magic Tool 就會跟著換（你在「設定 → 外觀」選的不會被改掉）", "info")
+        return msgs
+
+    def _handle_message(self, m):
+        from ..core import yeeplink
+        kind = m.get("kind")
+        if kind == "open":
+            sample = yeeplink.sample_of(m)
+            if sample:
+                self.open_sample(sample, frm=m.get("from"))
+        elif kind == "updated":
+            ver = str((m.get("context") or {}).get("version") or "")[:20]
+            self.status(f"新版 v{ver} 已發佈：關掉再打開 Magic Tool 就是新版" if ver else "新版已發佈：關掉再打開 Magic Tool 就是新版", "ok")
+        elif kind == "note" and m.get("text"):
+            self.status(str(m["text"])[:120], "info")
+
+    def open_sample(self, label, frm=None, tries=10):
+        """切到樣品頁、選那個樣品編號（只在樣品資料夾裡找，大小寫不分）。樣品清單還在讀的話等一下再試。回傳找到的樣品或 None。"""
+        if self.dead:
+            return None
+        page = self.page(SAMPLES)
+        if page.lib is None:
+            if tries > 0:
+                self.root.after(1000, lambda: self.open_sample(label, frm, tries - 1))
+            return None
+        want = label.lower()
+        s = next((x for x in page.lib.samples if x["label"].lower() == want or x["key"].lower() == want), None)
+        who = {"yeephub": "Yeep Hub", "lowtempanalysis": "LowTempAnalysis"}.get(frm or "", frm or "別的軟體")
+        if s is None:
+            self.status(f"{who} 要打開樣品 {label}，但樣品資料夾裡沒有這個編號", "warn")
+            return None
+        self.segment.select(SAMPLES)
+        if s not in page._filtered():                      # 被篩選藏起來：清掉篩選才看得到
+            page.filter_var.set("")
+            from .samples_page import STATE_FILTERS
+            page.state_var.set(STATE_FILTERS[0][0])            # 「全部」
+            page.refresh_list(select=s["key"])
+        if page.tree.exists(s["key"]):
+            page.tree.selection_set(s["key"])
+            page.tree.see(s["key"])
+        try:
+            self.root.deiconify()
+            self.root.lift()
+        except tk.TclError:
+            pass
+        self.status(f"{who}：打開樣品 {s['label']}", "ok")
+        return s
+
     # ================================================================== 狀態列
     def status(self, text, kind="info", open_path=None):
         self.status_var.set(text)
@@ -1989,14 +2063,23 @@ class App:
         self.root.destroy()
 
 
+LOOK = {"t": None}     # 這次打開時套用的 Yeep Hub 共用外觀（prefs.json 的 t；沒有 = None）
+
+
 def prepare(root):
     """建立視窗前：字型、介面大小、matplotlib 樣式。"""
     from tkinter import font as tkfont
     from ..core import plotstyle
     gs_ = S.load_gui_state()
-    T.apply_theme(gs_.get("theme", "B"))                   # v0.40：外觀 A / B / C
+    from ..core import yeeplink
+    look = yeeplink.shared_prefs()                         # v0.65.0：Yeep Hub「其他軟體跟著 Yeep Hub 的外觀」
+    LOOK["t"] = look.get("t")
+    T.apply_theme(yeeplink.look_theme(gs_.get("theme", "B"), look, T.THEMES))   # v0.40：外觀 A / B / C
     T.pick_fonts(tkfont)
     T.apply_scaling(root, gs_.get("ui_scale", "auto"))
+    fs = look.get("font_scale")
+    if fs and abs(float(fs) - 1.0) > 1e-6:                 # 共用的字大小：乘在自己的介面大小上
+        T.apply_scaling(root, round(T.UI_FACTOR * float(fs), 3))
     try:                                                   # v0.40：輸入框的數字用等寬字（座標、µm 上下對齊）
         spec = "{%s} %d" % (T.MONO_FAMILY, T.level(9))   # 和原本的輸入框差不多大，版面不會被撐開
         root.option_add("*TEntry.font", spec)

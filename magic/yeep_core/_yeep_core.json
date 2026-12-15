@@ -1,10 +1,10 @@
 {
   "package": "yeep-core",
-  "version": "1.5.0",
+  "version": "1.7.0",
   "source": "https://github.com/Yeep112/yeep-core",
   "files": {
-    "README.md": "85c2b29170be",
-    "__init__.py": "62654ec9ed24",
+    "README.md": "8858829dd7d5",
+    "__init__.py": "fbaa858c47d8",
     "autosave.py": "f6f177c88a9f",
     "backup.py": "1e467b494b92",
     "ghauth.py": "00d3fdc28c2b",
@@ -27,7 +27,8 @@
     "testtiming.py": "e7e0027b8918",
     "tmpfiles.py": "9bc65e8fd69c",
     "updater_base.py": "ae9f90346662",
-    "vendor.py": "b1e5d778e834"
+    "vendor.py": "b1e5d778e834",
+    "yeepmsg.py": "cefc3a1e5e9a"
   },
   "note": "這個資料夾列在 files 的檔案是從 yeep-core 複製來的固定版本，不要直接改；要改先改 yeep-core、發新版本，再重新複製。"
 }
