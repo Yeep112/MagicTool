@@ -740,6 +740,8 @@ v0.64.0 還沒發佈，所以併進同一版（只加 CI，不改程式）。
     `folder_lab` / `_folder_tip` 拿掉、`_show_folder` 改成 `head.set_path`）和 AFM 左欄（`afm_page`：含 ◷ 最近）。
     `recent.py` 的彈出選單：按鈕沒排出來時從畫布上畫的位置彈出。selftest `_gui_v0640_filehead`。
     Samples 左欄（樣品清單、搜尋、狀態下拉，45 個）這次沒動：大多是真的要操作的清單和輸入框。
+  - 7716d40 雲端：Linux 四台其他都過，只有「介面流暢度」`NameError: app`（`perf()` 裡拿不到 app → 改用 `_CUR["app"]`）；
+    1ab37bf 的 Mac 又是模擬點擊被丟掉（Flake「▸ 新的 contact 陣列」那一列）→ 和小標題一樣：先等排出來；Mac 不在前景時照綁定做。
 
 ## v0.64.0 追加（2026-12-14，Yeep Hub 對話）— yeep.json、Yeep Hub 卡片的即時數據、yeep-core 1.1.1
 

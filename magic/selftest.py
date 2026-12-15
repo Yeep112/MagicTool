@@ -1785,7 +1785,7 @@ def run_gui(rep, timeout=90):
                     f"用來把雲端的數字換算成你電腦的速度）")
             rep.perf["bench"] = stats["bench"]
         meds_ = page_medians(moves_ms())
-        if getattr(app, "flake_win", None) is not None:      # v0.64：Flake 在自己的視窗：「拉到前面」另外寫，不算主視窗切頁
+        if getattr(_CUR.get("app"), "flake_win", None) is not None:   # v0.64：Flake 在自己的視窗：「拉到前面」另外寫
             fl_ = [v_ for (a_, b_), v_ in moves_ms() if b_ == "Flake"]
             meds_ = [(k_, v_) for k_, v_ in meds_ if k_ != "Flake"]
             if fl_:
@@ -4433,9 +4433,16 @@ def _gui_v0170(app, root, pump):
     fp.toggle_na(False, save=False)
     _upd(root)
     assert not fp.na_box.winfo_ismapped() and "條" in str(fp.na_sum.cget("text")), fp.na_sum.cget("text")
+    pump(lambda: fp.na_head.winfo_ismapped(), 3)
     fp.na_head.event_generate("<Button-1>", x=200, y=3)
     _upd(root)
-    assert fp._na_open and fp.na_box.winfo_ismapped() and str(fp.na_sum.cget("text")) == ""
+    if not fp._na_open and _winsys(root) == "aqua" and root.focus_get() is None:
+        # 雲端 Mac 軟體不在最前面時，Tk 會丟掉模擬的滑鼠點擊（Windows、Linux 照樣用真的點擊測）→ 照綁定做
+        assert fp.na_head.bind("<Button-1>") or fp.na_head.bind_class(fp.na_head.winfo_class(), "<Button-1>")
+        fp.toggle_na(True, save=False)
+        _upd(root)
+    assert fp._na_open and pump(lambda: fp.na_box.winfo_ismapped(), 3) and str(fp.na_sum.cget("text")) == "", \
+        ("點「▸ 新的 contact 陣列」那一列要打開", fp._na_open, str(fp.na_sum.cget("text")))
     fp.toggle_na(False, save=False)
     sec_lead = fp.fold("往外的引線")
     assert sec_lead is not None and sec_lead["step"] == "electrode"
