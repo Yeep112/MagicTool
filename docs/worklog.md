@@ -15,6 +15,12 @@
 
 
 
+## v0.65.0（2026-12-15，「Magic Tool 切頁變快」對話）｜狀態：已推 pending
+
+- 使用者 10:07 收了 v0.64.0（main = d899389，含第 10 批全部）；pending 上多一個 987840b（`perf_budget.json` 降到雲端量到的數字、worklog 拿掉進行中）
+  也寫 v0.64.0 → `tools/prepush.py` 擋（main 已經是 v0.64.0）。`tools/check_version.py --bump` 改成 v0.65.0（0.64.0 的說明搬到 history），
+  更新說明只寫「開發用：元件數上限再降低，功能沒有改」。可以等下一個有功能的改動一起收。
+
 ## v0.64.0 追加（2026-12-15，Yeep Hub 對話）— 用完的 claim 分支由 GitHub Actions 自動刪｜狀態：已推 pending
 
 使用者 00:10「除了 Tallomi 都加上去吧」：Claude 在雲端刪不了分支（代理擋，HTTP 403），`claim/` 分支一直留著要使用者手動刪。
