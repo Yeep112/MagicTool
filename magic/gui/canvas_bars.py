@@ -14,6 +14,7 @@ Windows 上每個 Tk 元件切頁時都要各自顯示、重畫一次；右欄�
 from __future__ import annotations
 
 import tkinter as tk
+from tkinter import font as tkfont
 
 from . import theme as T
 from .canvas_rows import _CanvasRow, _fit
@@ -320,5 +321,541 @@ class CardFlow(_CanvasRow):
                 tx += f.measure(t) + T.px(4)
             x += cw + gap
         h = int(y + ch + T.px(3))
+        if int(float(self.cget("height"))) != h:
+            self.configure(height=h)
+
+
+# ---------------------------------------------------------------------------------------------- 圖標題與樣式（v0.64）
+def _pads(v):
+    """pack_info 的 padx / pady（"4"、"4 0"、(4, 0)）→ (左, 右)。"""
+    if isinstance(v, (tuple, list)):
+        vals = [int(float(x)) for x in v]
+    else:
+        vals = [int(float(x)) for x in str(v).split()] or [0]
+    return (vals[0], vals[-1]) if vals else (0, 0)
+
+
+class _FormRow:
+    """FormFlow 的一列（和 widgets.Flow 一樣的用法：row.group() 建一組，裡面用 pack 排）。"""
+
+    def __init__(self, flow):
+        self.flow = flow
+        self.groups = []
+
+    def group(self):
+        g = tk.Frame(self.flow, bg=self.flow.bg)          # 不排出來：平常照它的樣子畫在畫布上
+        self.groups.append(g)
+        self.flow.redraw_soon()
+        return g
+
+    def schedule(self):
+        self.flow.redraw_soon()
+
+    relayout = schedule
+
+
+class FormFlow(tk.Canvas):
+    """「圖標題與樣式」那三列（約 55 個元件）畫在一張畫布上。
+
+    寫法和原本的 widgets.Flow 一樣（flow.row().group() 建一組，組裡面照樣建 Label / Entry / Combobox / Spinbox /
+    Checkbutton / Button 並 pack），只是每一組的 Frame 不排出來，畫布照它們的樣子畫（名稱、目前的值、勾選、按鈕）。
+    滑鼠移到哪一組，就把那一組真的 Frame 放到那個位置（create_window）：點下去就是真的輸入框 / 下拉 / 加減按鈕，
+    說明、快捷鍵、Return / 離開欄位都照原本的。滑鼠移開（而且沒在那一組打字、沒開著選單）就收回來、重畫成圖。
+    一次最多只有一組（3–6 個元件）真的排出來：打開樣式列、切機台都不用排 55 個元件。"""
+
+    def __init__(self, parent, bg):
+        self.bg = bg
+        super().__init__(parent, bg=bg, highlightthickness=1, highlightbackground=T.BORDER, bd=0, height=10, width=1)
+        self.rows = []
+        self.boxes = []                       # [((x0, y0, x1, y1), group)]
+        self.active = None                    # (group, window item)
+        self._pending = False
+        self._leave_job = None
+        self._traced = set()
+        self._fonts = {}
+        self._last_w = 0
+        self._tip_text = "圖標題、圖的大小、圖表樣式（滑鼠移過去就可以改）"
+        self.bind("<Configure>", self._on_conf, add="+")
+        self.bind("<Motion>", self._motion, add="+")
+        self.bind("<Leave>", lambda e: self._leave_soon(), add="+")
+
+    def row(self):
+        r = _FormRow(self)
+        self.rows.append(r)
+        return r
+
+    # ------------------------------------------------------------------ 量 / 畫
+    def _font_of(self, spec):
+        k = str(spec)
+        f = self._fonts.get(k)
+        if f is None:
+            try:
+                f = tkfont.Font(root=self, font=spec)
+            except tk.TclError:
+                f = tkfont.Font(root=self, font=T.font(9))
+            self._fonts[k] = f
+        return f
+
+    def _children(self, g):
+        try:
+            return g.pack_slaves()
+        except tk.TclError:
+            return []
+
+    def _size_of(self, g):
+        """一組要多大（照裡面每個元件要的大小和 pack 的間距）→ (寬, 高)。"""
+        w, h = 0, 0
+        for c in self._children(g):
+            try:
+                info = c.pack_info()
+                px, py = _pads(info.get("padx", 0)), _pads(info.get("pady", 0))
+                w += px[0] + c.winfo_reqwidth() + px[1]
+                h = max(h, py[0] + c.winfo_reqheight() + py[1])
+            except tk.TclError:
+                continue
+        return w, h
+
+    def _watch(self, c):
+        """值變了要重畫：追蹤元件的變數（textvariable / variable）。"""
+        for opt in ("textvariable", "variable"):
+            try:
+                name = str(c.cget(opt))
+            except tk.TclError:
+                continue
+            if name and name not in self._traced:
+                self._traced.add(name)
+                try:
+                    cmd = self.register(lambda *a: self.redraw_soon())
+                    self.tk.call("trace", "add", "variable", name, "write", cmd)
+                except tk.TclError:
+                    pass
+        if not hasattr(c, "_flash_proxy"):
+            c._flash_proxy = self
+
+    def redraw_soon(self):
+        if not self._pending:
+            self._pending = True
+            try:
+                self.after_idle(self._run)
+            except tk.TclError:
+                self._pending = False
+
+    def _run(self):
+        self._pending = False
+        self.redraw()
+
+    def _on_conf(self, e):
+        if e.width != self._last_w:
+            self._last_w = e.width
+            self.redraw()
+
+    def redraw(self):
+        try:
+            W = self.winfo_width()
+        except tk.TclError:
+            return
+        if W <= 1:
+            return
+        self.delete("d")
+        self.boxes = []
+        gap, pady = T.px(6), T.px(2)
+        y = T.px(2)
+        for r in self.rows:
+            x, line_h = T.px(4), 0
+            for g in r.groups:
+                gw, gh = self._size_of(g)
+                if gw <= 0:
+                    continue
+                if x > T.px(4) and x + gw > W - T.px(4):
+                    x, y = T.px(4), y + line_h + pady
+                    line_h = 0
+                self._draw_group(g, x, y, gh)
+                self.boxes.append(((x, y, x + gw, y + gh), g))
+                x += gw + gap
+                line_h = max(line_h, gh)
+            y += line_h + pady
+        if self.active is not None:                         # 正在用的那一組：搬到新的位置
+            b = self.box_of_group(self.active[0])
+            if b is None:
+                self._deactivate()
+            else:
+                try:
+                    self.coords(self.active[1], b[0], b[1])
+                    self.tag_raise(self.active[1])
+                except tk.TclError:
+                    pass
+        h = int(y + T.px(2))
+        try:
+            if int(float(self.cget("height"))) != h:
+                self.configure(height=h)
+        except tk.TclError:
+            pass
+
+    def _draw_group(self, g, x, y, gh):
+        for c in self._children(g):
+            self._watch(c)
+            try:
+                info = c.pack_info()
+                px = _pads(info.get("padx", 0))
+                cw, ch = c.winfo_reqwidth(), c.winfo_reqheight()
+            except tk.TclError:
+                continue
+            x += px[0]
+            cy = y + gh / 2
+            cls = c.winfo_class()
+            try:
+                dis = bool(c.instate(["disabled"])) if hasattr(c, "instate") else False
+            except tk.TclError:
+                dis = False
+            f = self._font_of(T.font(9))
+            if cls == "Label":
+                try:
+                    fl = self._font_of(c.cget("font"))
+                    col = c.cget("fg")
+                except tk.TclError:
+                    fl, col = f, T.MUTED
+                self.create_text(x, cy, text=str(c.cget("text")), font=fl, fill=col, anchor="w", tags=("d",))
+            elif cls in ("TEntry", "TCombobox", "TSpinbox"):
+                y0 = cy - ch / 2 + 1
+                self.create_rectangle(x, y0, x + cw - 1, y0 + ch - 2, fill=T.SUBTLE if dis else T.CARD,
+                                      outline=T.BORDER, tags=("d",))
+                try:
+                    val = str(c.get())
+                except tk.TclError:
+                    val = ""
+                room = cw - T.px(8) - (T.px(14) if cls != "TEntry" else 0)
+                self.create_text(x + T.px(4), cy, text=_fit(f, val, room), font=f, fill=T.FAINT if dis else T.TEXT,
+                                 anchor="w", tags=("d",))
+                if cls != "TEntry":
+                    self.create_text(x + cw - T.px(4), cy, text="▾" if cls == "TCombobox" else "⇅", font=f,
+                                     fill=T.MUTED, anchor="e", tags=("d",))
+            elif cls == "TCheckbutton":
+                try:
+                    on = bool(int(self.getvar(str(c.cget("variable")))))
+                except (tk.TclError, ValueError):
+                    try:
+                        on = str(self.getvar(str(c.cget("variable")))).lower() in ("1", "true")
+                    except tk.TclError:
+                        on = False
+                self.create_text(x, cy, text=("☑ " if on else "☐ ") + str(c.cget("text")), font=f,
+                                 fill=T.FAINT if dis else T.TEXT, anchor="w", tags=("d",))
+            elif cls == "TButton":
+                y0 = cy - ch / 2 + 1
+                self.create_rectangle(x, y0, x + cw - 1, y0 + ch - 2, fill=T.CARD, outline=T.BORDER, tags=("d",))
+                self.create_text(x + cw / 2, cy, text=_fit(f, str(c.cget("text")), cw - T.px(6)), font=f,
+                                 fill=T.FAINT if dis else T.TEXT, tags=("d",))
+            x += cw + px[1]
+
+    # ------------------------------------------------------------------ 換成真的元件
+    def box_of_group(self, g):
+        return next((b for b, gg in self.boxes if gg is g), None)
+
+    def group_of(self, w):
+        m = w
+        while m is not None:
+            for r in self.rows:
+                if m in r.groups:
+                    return m
+            m = getattr(m, "master", None)
+        return None
+
+    def group_at(self, x, y):
+        for (x0, y0, x1, y1), g in self.boxes:
+            if x0 <= x <= x1 and y0 <= y <= y1:
+                return g
+        return None
+
+    def activate(self, g):
+        """把這一組真的 Frame 放到畫的位置（之前那一組收回來）。→ 那一組有沒有放上去"""
+        if self.active is not None and self.active[0] is g:
+            return True
+        b = self.box_of_group(g)
+        if b is None:
+            self.redraw()
+            b = self.box_of_group(g)
+        if b is None:
+            return False
+        self._deactivate()
+        try:
+            item = self.create_window(b[0], b[1], window=g, anchor="nw")
+        except tk.TclError:
+            return False
+        if not getattr(g, "_form_leave", False):            # 滑鼠從這一組移到畫布外面：等一下收回來
+            g._form_leave = True
+            g.bind("<Leave>", lambda e: self._leave_soon(), add="+")
+        self.active = (g, item)
+        return True
+
+    def _deactivate(self):
+        if self.active is None:
+            return
+        _g, item = self.active
+        self.active = None
+        try:
+            self.delete(item)
+        except tk.TclError:
+            pass
+        self.redraw_soon()
+
+    def _busy_in(self, g):
+        """那一組正在用（焦點在裡面、開著選單 / 下拉）→ 不要收回來。"""
+        try:
+            f = self.focus_get()
+        except (tk.TclError, KeyError):
+            f = None
+        if f is not None and str(f).startswith(str(g) + "."):
+            return True
+        try:
+            if self.grab_current() is not None:
+                return True
+        except (tk.TclError, KeyError):
+            pass
+        return False
+
+    def _pointer_in(self, g):
+        try:
+            x, y = self.winfo_pointerxy()
+            w = self.winfo_containing(x, y)
+        except (tk.TclError, KeyError):
+            return False
+        return w is not None and (w is g or str(w).startswith(str(g) + "."))
+
+    def _motion(self, e):
+        g = self.group_at(e.x, e.y)
+        if g is not None:
+            if self.active is None or self.active[0] is not g:
+                if self.active is None or not self._busy_in(self.active[0]):
+                    self.activate(g)
+        elif self.active is not None:
+            self._leave_soon()
+
+    def _leave_soon(self):
+        if self._leave_job is not None:
+            return
+        try:
+            self._leave_job = self.after(400, self._leave_check)
+        except tk.TclError:
+            self._leave_job = None
+
+    def _leave_check(self):
+        self._leave_job = None
+        if self.active is None:
+            return
+        g = self.active[0]
+        if self._pointer_in(g) or self._busy_in(g):
+            self._leave_soon()                              # 還在用：等一下再看
+            return
+        self._deactivate()
+
+    def flash_region(self, w):
+        """導覽 / 功能搜尋要指某個元件：打開那一組（真的元件放上去），閃那一組。"""
+        g = self.group_of(w)
+        if g is None:
+            return None
+        self.activate(g)
+        b = self.box_of_group(g)
+        return None if b is None else (b[0], b[1], b[2] - b[0], b[3] - b[1])
+
+
+# ---------------------------------------------------------------------------------------------- 檔案列上面兩行（v0.64）
+class _ChipProxy:
+    """FileHead 右上角的小標籤（「3 個檔案」）：和 widgets.Chip 一樣的 set(text, fg)。"""
+
+    def __init__(self, cv):
+        self.cv, self.text, self.fg = cv, "", T.MUTED
+
+    def set(self, text, fg=None, bg=None):
+        self.text = str(text or "")
+        if fg:
+            self.fg = fg
+        self.cv.redraw_soon()
+
+    def configure(self, **kw):
+        if "text" in kw:
+            self.text = str(kw["text"] or "")
+        if kw.get("fg"):
+            self.fg = kw["fg"]
+        self.cv.redraw_soon()
+
+    config = configure
+
+    def cget(self, k):
+        return {"text": self.text, "fg": self.fg}.get(k, "")
+
+
+class FileHead(_CanvasRow):
+    """量測頁中欄最上面兩行：「☰ PPMS 資料　3 個檔案 ?」和「資料夾路徑｜選資料夾｜選檔案｜↻」。
+    原本約 11 個元件（標題兩個 Label、小標籤、四個按鈕、路徑 Label、三個 Frame），改成一張畫布：
+    真的按鈕還在（不排出來，點畫出來的按鈕 = invoke()），路徑依寬度從前面省略（滑鼠停上去看完整路徑）。"""
+
+    def __init__(self, parent, title, icon, color, bg=None):
+        self.bg = bg or T.CARD
+        super().__init__(parent, bg=self.bg, height=10, width=1)
+        self.title, self.icon, self.color = title, icon, color
+        self.chip = _ChipProxy(self)
+        self.path, self.path_fg = "（還沒有選資料夾）", T.MUTED
+        self.items = []                       # [(按鈕, 第幾行 1 / 2)]
+        self.boxes = []                       # [((x0, y0, x1, y1), 按鈕 或 "path")]
+        self.hover = None
+        self._pending = False
+        self._tip_text = ""
+        self.configure(cursor="")
+        self.bind("<Button-1>", self._click)
+        self.bind("<Motion>", self._motion, add="+")
+        self.bind("<Leave>", lambda e: self._set_hover(None), add="+")
+
+    def add(self, b, line=2):
+        """加一個按鈕（master 用這個畫布，不排出來）；line 1 = 標題那一行右邊，2 = 路徑那一行右邊。"""
+        self.items.append((b, line))
+        b._flash_proxy = self
+        for name in ("configure", "config"):
+            orig = getattr(b, name)
+
+            def wrapped(*a, _o=orig, **kw):
+                r = _o(*a, **kw)
+                if a or kw:
+                    self.redraw_soon()
+                return r
+            setattr(b, name, wrapped)
+        self.redraw_soon()
+        return b
+
+    def set_path(self, path, fg=None):
+        self.path = str(path or "")
+        if fg:
+            self.path_fg = fg
+        self.redraw_soon()
+
+    def path_text(self):
+        """畫面上路徑那一格現在寫的字（省略過的）。"""
+        return getattr(self, "_shown_path", self.path)
+
+    def box_of(self, w):
+        return next((bx for bx, x in self.boxes if x is w), None)
+
+    def flash_region(self, w):
+        b = self.box_of(w)
+        return None if b is None else (b[0], b[1], b[2] - b[0], b[3] - b[1])
+
+    def redraw_soon(self):
+        if not self._pending:
+            self._pending = True
+            try:
+                self.after_idle(self._run)
+            except tk.TclError:
+                self._pending = False
+
+    def _run(self):
+        self._pending = False
+        self.redraw()
+
+    def _hit(self, x, y):
+        for (x0, y0, x1, y1), b in self.boxes:
+            if x0 <= x < x1 and y0 <= y < y1:
+                return b
+        return None
+
+    def _click(self, e):
+        b = self._hit(e.x, e.y)
+        if b is None or b == "path":
+            return None
+        if not _btn_disabled(b):
+            try:
+                b.invoke()
+            except tk.TclError:
+                pass
+        return "break"
+
+    def _motion(self, e):
+        self._set_hover(self._hit(e.x, e.y))
+
+    def _set_hover(self, b):
+        if b is self.hover:
+            return
+        self.hover = b
+        if b == "path":
+            tip = self.path
+        elif b is not None:
+            try:
+                from .tips import tip_of
+                tip = tip_of(b)
+            except Exception:                                # noqa: BLE001
+                tip = ""
+            tip = tip or _btn_text(b)
+        else:
+            tip = ""
+        self._tip_text = tip
+        try:
+            self.configure(cursor="hand2" if (b is not None and b != "path") else "")
+        except tk.TclError:
+            pass
+        self.redraw_soon()
+
+    def _button(self, b, x1, y, bh, f):
+        """畫一個按鈕（右邊對齊 x1）→ 左邊的 x。"""
+        bw = f.measure(_btn_text(b)) + 2 * T.px(8)
+        x0 = x1 - bw
+        dis = _btn_disabled(b)
+        fill = T.SUBTLE if (b is self.hover and not dis) else T.CARD
+        self.create_rectangle(x0, y + 1, x1 - 1, y + bh - 1, fill=fill, outline=T.BORDER)
+        self.create_text((x0 + x1) / 2, y + bh / 2, text=_btn_text(b), font=f, fill=T.FAINT if dis else T.TEXT)
+        self.boxes.append(((x0, y, x1, y + bh), b))
+        return x0
+
+    def redraw(self):
+        try:
+            w = self.winfo_width()
+        except tk.TclError:
+            return
+        if w <= 1:
+            return
+        self.delete("all")
+        self.boxes = []
+        f = self._font(9)
+        bh = f.metrics("linespace") + T.px(8)
+        ft, fi, fc = self._font(11, "bold"), self._font(12, "bold"), self._font(9, "bold")
+        h1 = max(ft.metrics("linespace"), bh)
+        # 第一行：標題（左）、小標籤＋按鈕（右）
+        x = 0
+        if self.icon:
+            self.create_text(0, h1 / 2, text=self.icon, font=fi, fill=self.color, anchor="w")
+            x = fi.measure(self.icon) + T.px(6)
+        rx = w
+        for b, line in reversed(self.items):
+            if line == 1 and b.winfo_exists():
+                rx = self._button(b, rx, (h1 - bh) / 2, bh, f) - T.px(4)
+        if self.chip.text.strip():
+            cw = fc.measure(self.chip.text) + T.px(16)
+            cx0 = max(rx - cw, x + T.px(40))
+            self.create_rectangle(cx0, (h1 - bh) / 2 + 2, rx, (h1 + bh) / 2 - 2, fill=T.CHIP, outline="")
+            self.create_text((cx0 + rx) / 2, h1 / 2, text=_fit(fc, self.chip.text, rx - cx0 - T.px(8)), font=fc,
+                             fill=self.chip.fg)
+            rx = cx0 - T.px(6)
+        self.create_text(x, h1 / 2, text=_fit(ft, self.title, max(rx - x, 0)), font=ft, fill=T.TEXT, anchor="w")
+        # 第二行：路徑（左，依寬度從前面省略）、按鈕（右）
+        y2 = h1 + T.px(8)
+        rx = w
+        for b, line in reversed(self.items):
+            if line == 2 and b.winfo_exists():
+                rx = self._button(b, rx, y2, bh, f) - T.px(4)
+        px0, px1 = 0, max(rx, T.px(40))
+        self.create_rectangle(px0, y2, px1, y2 + bh, fill=T.CHIP, outline="")
+        room = px1 - px0 - 2 * T.px(8)
+        text = self.path
+        if room > 20 and f.measure(text) > room:
+            lo, hi = 1, len(text)                       # 二分搜尋：保留最多尾端字元
+            while lo < hi:
+                mid = (lo + hi + 1) // 2
+                if f.measure("…" + text[-mid:]) <= room:
+                    lo = mid
+                else:
+                    hi = mid - 1
+            text = "…" + text[-lo:]
+        elif room <= 20:
+            text = ""
+        self._shown_path = text
+        self.create_text(px0 + T.px(8), y2 + bh / 2, text=text, font=f, fill=self.path_fg, anchor="w")
+        self.boxes.append(((px0, y2, px1, y2 + bh), "path"))
+        h = int(y2 + bh + T.px(4))
         if int(float(self.cget("height"))) != h:
             self.configure(height=h)

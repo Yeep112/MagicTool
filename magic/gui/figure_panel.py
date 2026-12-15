@@ -319,7 +319,6 @@ class FigurePanel(tk.Frame):
 
     # ------------------------------------------------------------------ 樣式列
     def _build_style_bar(self):
-        from .widgets import Flow
         # 平常收起來：這三列約 55 個元件，佔右欄的六成；Windows 上每個元件都是一個小視窗，
         # 切換機台時要一個一個重畫。收起來時切換快很多，要改再按「◐ 圖標題與樣式」打開（所有機台一起）。
         from .canvas_bars import ButtonFlow
@@ -348,14 +347,11 @@ class FigurePanel(tk.Frame):
         self._reset_snap = None
         self._reset_job = None
         self.style_head = head
-        bar = tk.Frame(self, bg=T.SUBTLE, highlightthickness=1, highlightbackground=T.BORDER)
+        # v0.64：三列畫在一張畫布上（FormFlow）：滑鼠移到哪一組才把那一組真的元件放上去（一次 3–6 個，不是 55 個）
+        from .canvas_bars import FormFlow
+        bar = FormFlow(self, bg=T.SUBTLE)
         self.style_bar = bar
-        rows = []
-        for _ in range(3):                    # 三列：圖標題 / 圖的大小 / 圖表樣式；窄視窗時每列自動換行
-            r = Flow(bar, bg=T.SUBTLE)
-            r.pack(fill="x")
-            rows.append(r)
-        r0, r1, r2 = rows
+        r0, r1, r2 = (bar.row() for _ in range(3))     # 三列：圖標題 / 圖的大小 / 圖表樣式；窄視窗時每列自動換行
 
         def lab(parent, text, bold=False, padx=(0, 2)):
             tk.Label(parent, text=text, bg=T.SUBTLE, fg=T.MUTED, font=T.font(9, "bold" if bold else "normal")).pack(

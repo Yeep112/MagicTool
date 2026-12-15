@@ -730,6 +730,16 @@ v0.64.0 還沒發佈，所以併進同一版（只加 CI，不改程式）。
   - 參數表改過的值：名稱粗體＋「↺」（`ParamPanel._draw_reset`、`reset_one`、`is_changed`、`reset_box`；hit 的種類 "reset" 放在 boxes 最前面）。
   - 收更新報告：Windows / Linux 的「各頁切換中位數」不含 Flake，另外寫「Flake 拉到前面：N ms（最慢 …）」；`perfhist.LABELS` 加 `flake_raise`（和上一版比較）；
     `updater._REPORT_BLOCKS` 加「Flake 拉到前面」。
+  - 「圖標題與樣式」三列改畫布：`canvas_bars.FormFlow`（`figure_panel._build_style_bar`：`bar.row()` 代替原本的 `Flow`，其餘建元件的程式不動）。
+    每一組（group）是一個不排出來的 Frame，畫布照組裡元件的樣子畫（Label、Entry / Combobox / Spinbox 的值、勾選、按鈕；大小用 reqwidth、pack 的 padx）。
+    滑鼠移到哪一組 → `activate(g)` 把那一組 Frame 用 create_window 放上去（真的元件、說明、Return / 離開欄位都照舊）；移開、沒在打字、沒開選單
+    （`_busy_in`：焦點在組裡、有 grab）→ 收回來重畫。一次只有一組真的排出來。變數有 trace → 重畫；`flash_region` 會放上那一組（導覽指 `@right.size_cb`）。
+    selftest `_gui_03` 打開樣式列時檢查：每一組都畫出來、平常沒排真的元件、滑鼠移上去才放、一次一組、flash 會放上。
+  - 檔案列上面兩行改畫布：`canvas_bars.FileHead`（標題＋圖示、小標籤 `chip`（和 Chip 一樣 set / cget）、按鈕第 1 行 ?、第 2 行
+    選資料夾 / 選檔案 / ↻；路徑從前面省略、滑鼠停上去看完整路徑）。用在量測頁的 `FilePanel`（`self.head`、`self.count = head.chip`，
+    `folder_lab` / `_folder_tip` 拿掉、`_show_folder` 改成 `head.set_path`）和 AFM 左欄（`afm_page`：含 ◷ 最近）。
+    `recent.py` 的彈出選單：按鈕沒排出來時從畫布上畫的位置彈出。selftest `_gui_v0640_filehead`。
+    Samples 左欄（樣品清單、搜尋、狀態下拉，45 個）這次沒動：大多是真的要操作的清單和輸入框。
 
 ## v0.64.0 追加（2026-12-14，Yeep Hub 對話）— yeep.json、Yeep Hub 卡片的即時數據、yeep-core 1.1.1
 

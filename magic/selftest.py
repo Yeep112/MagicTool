@@ -1702,6 +1702,7 @@ def run_gui(rep, timeout=90):
         _gui_v0630(app, root, pump)
         _gui_v0640(app, root, pump)
         _gui_v0640_flakewin(app, root, pump)
+        _gui_v0640_filehead(app, root, pump)
         _gui_help_refs(app, root, pump)
         _gui_fail_shot(app, root, pump)
         stats.update(results=results, switch_ms=switch_ms, switch_total=switch_total, bg_gaps=bg_gaps,
@@ -13777,6 +13778,44 @@ def _gui_v0640_flakewin(app, root, pump):
     return "Flake 獨立視窗"
 
 
+def _gui_v0640_filehead(app, root, pump):
+    """v0.64：量測頁中欄、AFM 左欄上面兩行畫在一張畫布上（FileHead）：按鈕畫出來、點了 = 真的按鈕；路徑從前面省略。"""
+    from .gui.canvas_bars import FileHead
+    app.segment.select("PPMS")
+    _upd(root)
+    pp = app.pages["PPMS"]
+    head = pp.data.head
+    assert isinstance(head, FileHead) and pump(lambda: head.winfo_width() > 1, 3)
+    head.redraw()
+    labs_ = [str(b.cget("text")) for b, _l in head.items]
+    for want_ in ("選資料夾", "選檔案", "↻", "?"):
+        assert want_ in labs_, (want_, labs_)
+    btn_ = next(b for b, _l in head.items if str(b.cget("text")) == "選檔案")
+    assert head.box_of(btn_) is not None and not btn_.winfo_ismapped(), "按鈕畫在畫布上（真的不排出來）"
+    called_ = []
+    saved_ = pp.data.pick_files
+    pp.data.pick_files = lambda: called_.append(1)
+    try:
+        btn_.configure(command=lambda: pp.data.pick_files())
+        b_ = head.box_of(btn_)
+        head._click(_MouseEv((b_[0] + b_[2]) / 2, (b_[1] + b_[3]) / 2))
+        assert called_ == [1], "點畫出來的「選檔案」= 按真的按鈕"
+    finally:
+        pp.data.pick_files = saved_
+        btn_.configure(command=pp.data.pick_files)
+    long_ = "C:\\" + "\\".join(f"很長的資料夾名稱{i}" for i in range(12))
+    head.set_path(long_)
+    head.redraw()
+    t_ = head.path_text()
+    assert t_.startswith("…") and long_.endswith(t_[1:]), ("路徑太長要從前面省略", t_)
+    head.set_path(pp.data.folder or "（還沒有選資料夾）")
+    pp.data.count.set("3 個檔案")
+    assert pp.data.count.cget("text") == "3 個檔案"
+    af = app.pages["AFM"]
+    assert isinstance(af.head, FileHead) and any(b is af.recent_btn for b, _l in af.head.items)
+    return "檔案列畫布"
+
+
 def _gui_v0640(app, root, pump):
     """v0.64：輸入框點進去游標放最後（全部的輸入框）、展開 / 收起點整列、狀態列長訊息看全文 + 最近 30 則。"""
     import tkinter as tk
@@ -14914,6 +14953,27 @@ def _gui_03(app, root, pump, ep):
         cur.toggle_style()
         _upd(root)
         assert cur.style_bar.winfo_ismapped() and app.view["style_open"]
+        # v0.64：三列畫在一張畫布上（FormFlow）：平常真的元件都不排出來；滑鼠移到哪一組才放上那一組
+        bar_ = cur.style_bar
+        bar_.redraw()
+        assert len(bar_.boxes) >= 8, ("樣式列每一組都要畫出來", len(bar_.boxes))
+        mapped_ = [w_ for r_ in bar_.rows for g_ in r_.groups for w_ in g_.winfo_children() if w_.winfo_ismapped()]
+        assert not mapped_, ("樣式列平常不排真的元件", mapped_[:3])
+        g_ = bar_.group_of(cur.size_cb)
+        b_ = bar_.box_of_group(g_)
+        bar_._motion(_MouseEv((b_[0] + b_[2]) / 2, (b_[1] + b_[3]) / 2))
+        _upd(root)
+        assert bar_.active is not None and bar_.active[0] is g_ and pump(lambda: cur.size_cb.winfo_ismapped(), 3), \
+            "滑鼠移到「圖的大小」那一組，要放上真的下拉選單"
+        n_ = sum(1 for r_ in bar_.rows for gg_ in r_.groups for w_ in gg_.winfo_children() if w_.winfo_ismapped())
+        assert n_ <= 8, ("一次只放一組", n_)
+        bar_._deactivate()
+        _upd(root)
+        assert bar_.active is None and not cur.size_cb.winfo_ismapped()
+        reg_ = bar_.flash_region(cur.size_cb)                   # 導覽要指某個元件：放上那一組、閃那一組
+        assert reg_ is not None and bar_.active is not None and bar_.active[0] is g_
+        bar_._deactivate()
+        _upd(root)
         other = next(k for k in app.pages if hasattr(app.pages[k], "inst") and app.pages[k] is not app.current)
         app.segment.select(other)
         _upd(root)

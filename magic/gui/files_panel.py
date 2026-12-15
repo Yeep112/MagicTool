@@ -10,7 +10,7 @@ from tkinter import ttk
 
 from . import filehints as FH
 from . import theme as T
-from .widgets import Chip, WrapRow, section_title, tknum
+from .widgets import WrapRow, tknum
 
 KIND_NAMES = {"PPMS": "PPMS", "SQUID": "SQUID", "QD": "QD", "Raman": "光譜", "?": "?", "": "…"}
 
@@ -34,36 +34,19 @@ class FilePanel(tk.Frame):
         self._scan_gen = 0
         a = T.accent(key)
 
-        head = tk.Frame(self, bg=T.CARD)
-        head.pack(fill="x")
-        row, _ = section_title(head, f"{page.inst.title} 資料", "☰", a["main"])
-        row.pack(side="left")
+        # v0.64：上面兩行（標題、小標籤、?、路徑、選資料夾 / 選檔案 / ↻）畫在一張畫布上（原本約 11 個元件）；
+        # 真的按鈕還在（不排出來），路徑依寬度從前面省略（「…\資料夾\子資料夾」），滑鼠停上去看完整路徑
+        from .canvas_bars import FileHead
         from .help_cards import help_button
-        help_button(head, page.app, key).pack(side="right")
-        self.count = Chip(head, "")
-        self.count.pack(side="right", padx=(0, 4))
-
-        fr = tk.Frame(self, bg=T.CARD)
-        fr.pack(fill="x", pady=(8, 4))
-        # 按鈕先放（優先拿到寬度，不會被長路徑擠扁）；路徑跟著寬度換行
-        ttk.Button(fr, text="↻", width=3, style=f"{key}.Small.TButton", command=self.rescan).pack(side="right", padx=(4, 0))
-        FH.attach(ttk.Button(fr, text="選檔案", style=f"{key}.Small.TButton", command=self.pick_files),
-                  key).pack(side="right", padx=(4, 0))
-        FH.attach(ttk.Button(fr, text="選資料夾", style=f"{key}.Small.TButton", command=self.pick_folder),
-                  key, folder=True).pack(side="right", padx=(4, 0))
-
-        # 路徑通常沒有空白、沒辦法換行：改成依實際寬度從前面省略（「…\資料夾\子資料夾」），滑鼠停上去看完整路徑
-        self.folder_lab = tk.Label(fr, text="（還沒有選資料夾）", bg=T.CHIP, fg=T.MUTED, font=T.font(9), anchor="w",
-                                   justify="left", padx=8, pady=4, width=1)
-        self.folder_lab.pack(side="left", fill="x", expand=True)
-        self.folder_lab._fit_label = True
-        self.folder_lab.bind("<Configure>", lambda e: self._show_folder(), add="+")
-        self._folder_tip = None
-        try:
-            from .params_panel import Tooltip
-            self._folder_tip = Tooltip(self.folder_lab, "")
-        except Exception:
-            pass
+        head = FileHead(self, f"{page.inst.title} 資料", "☰", a["main"])
+        head.pack(fill="x", pady=(0, 4))
+        self.head = head
+        self.count = head.chip
+        head.add(help_button(head, page.app, key), line=1)
+        head.add(FH.attach(ttk.Button(head, text="選資料夾", style=f"{key}.Small.TButton", command=self.pick_folder),
+                           key, folder=True))
+        head.add(FH.attach(ttk.Button(head, text="選檔案", style=f"{key}.Small.TButton", command=self.pick_files), key))
+        head.add(ttk.Button(head, text="↻", width=3, style=f"{key}.Small.TButton", command=self.rescan))
 
         ff = tk.Frame(self, bg=T.CARD)
         ff.pack(fill="x", pady=(0, 4))
@@ -209,8 +192,7 @@ class FilePanel(tk.Frame):
         folder = os.path.normpath(folder)
         self.folder = folder
         recent.add(self.app, self.key, folder)
-        self.folder_lab.configure(fg=T.TEXT)
-        self._show_folder()
+        self.head.set_path(folder, fg=T.TEXT)
         self.page.remember(folder=folder)
         self.rescan(select=select)
 
@@ -219,32 +201,9 @@ class FilePanel(tk.Frame):
         return path if len(path) <= n else "…" + path[-(n - 1):]
 
     def _show_folder(self):
-        """路徑依目前寬度省略前面（放得下就顯示完整路徑）。"""
-        if not self.folder:
-            return
-        import tkinter.font as tkfont
-        lab = self.folder_lab
-        if self._folder_tip is not None:
-            self._folder_tip.text = self.folder
-        try:
-            f = tkfont.Font(root=lab, font=lab.cget("font"))
-            avail = lab.winfo_width() - 2 * int(float(str(lab.cget("padx")))) - 6
-        except (tk.TclError, ValueError):
-            return
-        text = self.folder
-        if avail > 20 and f.measure(text) > avail:
-            lo, hi = 1, len(text)                  # 二分搜尋：保留最多尾端字元
-            while lo < hi:
-                mid = (lo + hi + 1) // 2
-                if f.measure("…" + text[-mid:]) <= avail:
-                    lo = mid
-                else:
-                    hi = mid - 1
-            text = "…" + text[-lo:]
-        elif avail <= 20:
-            text = self._short(text)
-        if str(lab.cget("text")) != text:
-            lab.configure(text=text)
+        """路徑依目前寬度省略前面（v0.64：FileHead 畫的時候自己算）。"""
+        if self.folder:
+            self.head.set_path(self.folder)
 
     def rescan(self, select=None):
         if not self.folder:

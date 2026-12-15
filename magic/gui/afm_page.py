@@ -26,7 +26,7 @@ from ..core import settings as S
 from . import filehints as FH
 from . import theme as T
 from .help_cards import help_button
-from .widgets import Chip, ScrollFrame, WrapRow, fit_label, fit_window, section_title
+from .widgets import ScrollFrame, WrapRow, fit_label, fit_window, section_title
 
 KEY = "AFM"
 COLOR = "#b45309"
@@ -158,25 +158,21 @@ class AfmPage:
         self.a = a
         # ---------------- 左：檔案
         self.left = tk.Frame(app.left_host, bg=T.CARD)
-        head = tk.Frame(self.left, bg=T.CARD)
-        head.pack(fill="x")
-        row, _ = section_title(head, "AFM 影像", "☰", a["main"])
-        row.pack(side="left")
-        help_button(head, app, KEY).pack(side="right")
-        self.count = Chip(head, "")
-        self.count.pack(side="right", padx=(0, 4))
-        fr = WrapRow(self.left, bg=T.CARD, padx=4)
-        fr.pack(fill="x", pady=(8, 4))
-        fr.add(FH.attach(ttk.Button(fr, text="選資料夾", style=f"{KEY}.Small.TButton", command=self.pick_folder),
-                         "afm", folder=True))
-        fr.add(FH.attach(ttk.Button(fr, text="選檔案", style=f"{KEY}.Small.TButton", command=self.pick_files), "afm"))
+        # v0.64：上面兩行（標題、小標籤、?、路徑、選資料夾 / 選檔案 / ◷ / ↻）畫在一張畫布上（原本約 12 個元件）
+        from .canvas_bars import FileHead
+        head = FileHead(self.left, "AFM 影像", "☰", a["main"])
+        head.pack(fill="x", pady=(0, 4))
+        self.head = head
+        self.count = head.chip
+        head.add(help_button(head, app, KEY), line=1)
+        head.add(FH.attach(ttk.Button(head, text="選資料夾", style=f"{KEY}.Small.TButton", command=self.pick_folder),
+                           "afm", folder=True))
+        head.add(FH.attach(ttk.Button(head, text="選檔案", style=f"{KEY}.Small.TButton", command=self.pick_files), "afm"))
         from .recent import RecentButton                      # 最近開過的資料夾：點一下就開
-        self.recent_btn = fr.add(RecentButton(fr, app, "AFM", self.set_folder, style=f"{KEY}.Small.TButton"),
-                                 compact="◷")
-        fr.add(ttk.Button(fr, text="↻", width=3, style=f"{KEY}.Small.TButton", command=lambda: self.set_folder(self.folder)))
-        self.folder_lab = fit_label(tk.Label(self.left, text="（還沒有選資料夾）", bg=T.CHIP, fg=T.MUTED, font=T.font(9),
-                                             anchor="w", justify="left", padx=8, pady=4), 18)
-        self.folder_lab.pack(fill="x", pady=(0, 4))
+        self.recent_btn = head.add(RecentButton(head, app, "AFM", self.set_folder, style=f"{KEY}.Small.TButton"))
+        self.recent_btn.configure(text="◷")                    # 畫布上省空間：只留圖示（說明照舊）
+        head.add(ttk.Button(head, text="↻", width=3, style=f"{KEY}.Small.TButton",
+                            command=lambda: self.set_folder(self.folder)))
         self.only_h = tk.BooleanVar(value=self.st.get("only_height", True))
         ttk.Checkbutton(self.left, text="只顯示高度（Z Height）", variable=self.only_h, style=f"{KEY}.TCheckbutton",
                         command=self.refresh_list).pack(anchor="w")
@@ -862,7 +858,7 @@ class AfmPage:
         recent.add(self.app, "AFM", folder)
         self.folder = folder
         self.st["folder"] = folder
-        self.folder_lab.configure(text=folder)
+        self.head.set_path(folder, fg=T.TEXT)
         self.files = []
         for p in AIO.list_files(folder):
             n = AIO.parse_name(p)
