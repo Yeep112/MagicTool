@@ -353,6 +353,10 @@ class FlakePage:
         row, _ = section_title(head, "Flake 定位", "◎", a["main"])
         row.pack(side="left")
         help_button(head, self.app, KEY).pack(side="right")
+        # v0.64：Flake 在自己的視窗：和主視窗並排（Mac 的 Flake 在主視窗裡，按了只說明）
+        self.side_btn = ttk.Button(head, text="⇆ 並排", style=f"{KEY}.Small.TButton",
+                                   command=lambda: self.app.place_side_by_side())
+        self.side_btn.pack(side="right", padx=(0, 4))
         self.name_lab = fit_label(tk.Label(p, text="", bg=T.CHIP, fg=T.MUTED, font=T.font(9), anchor="w",
                                            justify="left", padx=8, pady=4), 18)
         self.name_lab.pack(fill="x", pady=(6, 4))

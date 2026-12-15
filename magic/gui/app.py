@@ -177,6 +177,59 @@ def drain_variable_trash():
     return len(items)
 
 
+def monitors(root):
+    """每個螢幕的工作區（扣掉工作列）[(x0, y0, x1, y1)]，主螢幕在前。Windows 用系統的；其他只回整個螢幕。"""
+    out = []
+    if sys.platform.startswith("win"):
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            class _MI(ctypes.Structure):
+                _fields_ = [("cbSize", wintypes.DWORD), ("rcMonitor", wintypes.RECT),
+                            ("rcWork", wintypes.RECT), ("dwFlags", wintypes.DWORD)]
+            u32 = ctypes.windll.user32
+            proto = ctypes.WINFUNCTYPE(ctypes.c_int, wintypes.HMONITOR, wintypes.HDC,
+                                       ctypes.POINTER(wintypes.RECT), wintypes.LPARAM)
+
+            def cb(hm, hdc, rc, lp):
+                mi = _MI()
+                mi.cbSize = ctypes.sizeof(_MI)
+                if u32.GetMonitorInfoW(hm, ctypes.byref(mi)):
+                    r = mi.rcWork
+                    item = (r.left, r.top, r.right, r.bottom)
+                    if mi.dwFlags & 1:                     # 主螢幕
+                        out.insert(0, item)
+                    else:
+                        out.append(item)
+                return 1
+            u32.EnumDisplayMonitors(None, None, proto(cb), 0)
+        except Exception:                                  # noqa: BLE001 - 拿不到就當一個螢幕
+            out = []
+    if not out:
+        try:
+            out = [(0, 0, root.winfo_screenwidth(), root.winfo_screenheight() - 40)]
+        except tk.TclError:
+            out = [(0, 0, 1280, 760)]
+    return out
+
+
+def _set_outer(win, x0, y0, x1, y1):
+    """把視窗（含標題列、邊框）放進 (x0, y0)–(x1, y1)。Tk 的 geometry 是內容的大小，要扣掉標題列和邊框。"""
+    try:
+        win.update_idletasks()
+        bx = max(win.winfo_rootx() - win.winfo_x(), 0)
+        by = max(win.winfo_rooty() - win.winfo_y(), 0)
+    except tk.TclError:
+        bx = by = 0
+    w = max(int(x1 - x0 - 2 * bx), 200)
+    h = max(int(y1 - y0 - by - bx), 200)
+    try:
+        win.geometry(f"{w}x{h}+{int(x0)}+{int(y0)}")
+    except tk.TclError:
+        pass
+
+
 def _onscreen_geo(geo, root):
     """上次的視窗位置還在螢幕上嗎（拔掉第二個螢幕後會跑到看不到的地方）：在的話照用，不在 → None（重新放）。"""
     import re
@@ -337,6 +390,8 @@ class App:
             root.bind(f"<{mod}-Key-{len(INSTRUMENTS) + 1}>", lambda e: self.segment.select(FLAKE))
             root.bind(f"<{mod}-Key-{len(INSTRUMENTS) + 2}>", lambda e: self.segment.select(AFM))
         self._mirror_keys()                                 # v0.64：Flake 視窗也有同樣的快捷鍵
+        from . import dialog_owner                          # v0.64：在 Flake 視窗開的小視窗掛在 Flake 視窗上
+        dialog_owner.install(self)
         if LOAD_ERRORS:
             root.after(800, self._show_load_errors)
         if open_path:
@@ -984,6 +1039,47 @@ class App:
         except tk.TclError:
             pass
         self.last_raise_ms = (time.perf_counter() - t0) * 1000
+
+    def place_side_by_side(self):
+        """⇆ 並排：有第二個螢幕 → Flake 視窗放到主視窗沒在的那個螢幕（填滿工作區）；
+        只有一個螢幕 → 主視窗左半、Flake 右半（太窄就各自用最小寬度，會疊一點）。→ 說明（狀態列也會寫）"""
+        fw = self.flake_win
+        if fw is None:
+            msg = "這台電腦的 Flake 在主視窗裡（不用並排）"
+            self.status(msg, "info")
+            return msg
+        if not self.flake_shown():
+            self._show_flake_win()
+        try:
+            for w in (self.root, fw):
+                if str(w.state()) == "zoomed":
+                    w.state("normal")
+            self.root.update_idletasks()
+        except tk.TclError:
+            pass
+        mons = monitors(self.root)
+        rx, ry = self.root.winfo_rootx() + self.root.winfo_width() // 2, self.root.winfo_rooty() + 20
+        home = next((m for m in mons if m[0] <= rx < m[2] and m[1] <= ry < m[3]), mons[0])
+        others = [m for m in mons if m is not home]
+        if others:
+            ox = min(others, key=lambda m: abs((m[0] + m[2]) / 2 - rx))
+            _set_outer(fw, *ox)
+            msg = "Flake 視窗放到另一個螢幕了"
+        else:
+            x0, y0, x1, y1 = home
+            mid = (x0 + x1) // 2
+            left_w = max(mid - x0, self.root.minsize()[0])          # 太窄：各自用最小寬度，Flake 疊在主視窗上面一點
+            right_w = max(x1 - mid, fw.minsize()[0])
+            _set_outer(self.root, x0, y0, x0 + left_w, y1)
+            _set_outer(fw, x1 - right_w, y0, x1, y1)
+            msg = "主視窗放左邊、Flake 放右邊" + ("（螢幕太窄，兩邊有疊一點）" if left_w + right_w > x1 - x0 else "")
+        try:
+            fw.lift()
+        except tk.TclError:
+            pass
+        self.root.after(300, self._flake_geo_save)
+        self.status(msg, "ok")
+        return msg
 
     def _flake_geo_soon(self):
         if self._flake_geo_job is None and not self.dead:

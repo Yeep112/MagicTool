@@ -14,7 +14,7 @@ import time
 FILE = "perf_history.csv"
 FIELDS = ["time", "version", "machine", "python", "switch_med", "switch_max", "bg_gap", "draw_max", "anim_max"]
 LABELS = {"switch_max": "切換機台最慢", "bg_gap": "背景計算時畫面停頓", "anim_max": "蝕刻動畫最長一格",
-          "draw_max": "單張圖最久繪製"}
+          "draw_max": "單張圖最久繪製", "flake_raise": "Flake 拉到前面"}     # v0.64：Flake 在自己的視窗
 SLOWER = 1.3          # 比上一版慢 30% 以上，而且多 15 ms 以上 → 提醒
 SLOWER_MS = 15.0
 

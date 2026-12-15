@@ -179,10 +179,12 @@ class ParamPanel(tk.Canvas):
         lh = f.metrics("linespace")
         rh = lh + T.px(10)
         labw = 0
+        changed = self.changed_texts()                     # v0.64：和預設不同的 → 名稱粗體＋「↺」（點了只還原那一格）
+        rw = fb.measure("↺") + T.px(8)
         for k in self.visible_keys():
             if self.defs[k].kind != "bool":
-                labw = max(labw, f.measure(self.defs[k].label + (" ⓘ" if self.defs[k].tip else "")))
-        labw = min(labw + T.px(10), max(T.px(60), int(w * 0.5)))
+                labw = max(labw, fb.measure(self.defs[k].label + (" ⓘ" if self.defs[k].tip else "")))
+        labw = min(labw + T.px(10) + rw, max(T.px(60), int(w * 0.5)))
         y = T.px(2)
         hov = self.hover
         for k in self.order:
@@ -205,12 +207,16 @@ class ParamPanel(tk.Canvas):
                 if hov == ("row", k):
                     self.create_rectangle(*bx, fill=T.SUBTLE, outline="", tags=("d",))
                 self.create_text(T.px(2), y + rh / 2, text=("☑ " if on else "☐ ") + q.label + (" ⓘ" if q.tip else ""),
-                                 font=f, fill=T.TEXT, anchor="w", tags=("d",))
+                                 font=fb if k in changed else f, fill=T.TEXT, anchor="w", tags=("d",))
+                if k in changed:
+                    self._draw_reset(k, w - T.px(2), y, rh, rw, fb)
                 self.boxes.append((bx, "row", k))
                 y += rh
                 continue
-            self.create_text(T.px(2), y + rh / 2, text=q.label + (" ⓘ" if q.tip else ""), font=f, fill=T.TEXT,
-                             anchor="w", tags=("d",))
+            self.create_text(T.px(2), y + rh / 2, text=q.label + (" ⓘ" if q.tip else ""),
+                             font=fb if k in changed else f, fill=T.TEXT, anchor="w", tags=("d",))
+            if k in changed:
+                self._draw_reset(k, labw - T.px(2), y, rh, rw, fb)
             vx0, vx1 = labw, w - T.px(2)
             bx = (vx0, y + T.px(2), vx1, y + rh - T.px(2))
             bad = k in self.bad
@@ -242,8 +248,39 @@ class ParamPanel(tk.Canvas):
         except tk.TclError:
             pass
 
+    def _draw_reset(self, key, x1, y, rh, rw, font):
+        """那一格的「↺」（右邊對齊 x1）：點了只把這一格還原成預設。"""
+        bx = (x1 - rw, y + T.px(2), x1, y + rh - T.px(2))
+        if self.hover == ("reset", key):
+            self.create_rectangle(*bx, fill=T.SUBTLE, outline="", tags=("d",))
+        try:
+            col = T.accent(self.prefix.rstrip("."))["text"]
+        except Exception:                                  # noqa: BLE001 - 沒有那一頁的顏色就用灰色
+            col = T.MUTED
+        self.create_text((bx[0] + bx[2]) / 2, y + rh / 2, text="↺", font=font, fill=col, tags=("d",))
+        self.boxes.insert(0, (bx, "reset", key))          # 放最前面：bool 那一列整列也是一格，先找到 ↺
+
+    def is_changed(self, key):
+        return key in self.changed_texts()
+
+    def reset_one(self, key):
+        """只把這一格還原成預設（Ctrl+Z 可以退回）。"""
+        q = self.defs.get(key)
+        if q is None:
+            return
+        if self.editing is not None and self.editing[0] == key:
+            self.end_edit()
+        v = q.to_text(q.default)
+        if q.kind == "bool":
+            v = (v.lower() in ("1", "true")) if isinstance(v, str) else bool(v)
+        self.vars[key].set(v)
+        self.redraw_soon()
+
     def box_of(self, key):
-        return next((b for b, kind, k in self.boxes if k == key), None)
+        return next((b for b, kind, k in self.boxes if k == key and kind != "reset"), None)
+
+    def reset_box(self, key):
+        return next((b for b, kind, k in self.boxes if k == key and kind == "reset"), None)
 
     def hit(self, x, y):
         for (x0, y0, x1, y1), kind, k in self.boxes:
@@ -270,7 +307,9 @@ class ParamPanel(tk.Canvas):
             self.end_edit()                                # 點表格的空白處：打完的那一格收起來
             return None
         kind, k = h
-        if kind == "adv":
+        if kind == "reset":
+            self.reset_one(k)
+        elif kind == "adv":
             self.toggle_adv()
         elif self.defs[k].kind == "bool":
             self.vars[k].set(not bool(self.vars[k].get()))
@@ -288,7 +327,10 @@ class ParamPanel(tk.Canvas):
             return
         self.hover = h
         tip = ""
-        if h is not None and h[0] == "row":
+        if h is not None and h[0] == "reset":
+            q = self.defs[h[1]]
+            tip = f"↺ 「{q.label}」還原成預設：{q.to_text(q.default)}"
+        elif h is not None and h[0] == "row":
             q = self.defs[h[1]]
             tip = q.tip or q.label
         elif h is not None:

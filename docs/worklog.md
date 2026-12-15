@@ -719,6 +719,17 @@ v0.64.0 還沒發佈，所以併進同一版（只加 CI，不改程式）。
     剛排出來的按鈕要等一下才 mapped → 先確認那一段打開了，再 `pump` 等按鈕排出來。
   - ef3e08d、f951da4：小標題已經 mapped，模擬的點擊還是沒效果（log：「焦點：沒有（軟體不在最前面）」）→ 雲端 Mac 軟體不在前景時 Tk 會丟掉模擬的滑鼠點擊；
     只有在 Mac、而且軟體不在前景時，確認小標題有綁點擊後直接照綁定做（Windows、Linux 照樣用模擬點擊測）。
+- **第 10 批（使用者 12/15 09:12 貼回「可改進的地方」整份：v0.64.0 還沒收，併進同一版）**
+  - Flake 的小視窗掛在 Flake 視窗上：新的 `magic/gui/dialog_owner.py`（App 建好後 `install(app)`）。不改幾十個呼叫的地方，
+    改 tkinter 的 `commondialog.Dialog.show`（messagebox / filedialog / colorchooser）、`simpledialog.Dialog.__init__`、`Wm.transient`：
+    parent / master 是主視窗（或沒給）而且焦點在 Flake 視窗（焦點不在軟體時看 `app.current` 是不是 Flake）→ 換成 `app.flake_win`；
+    其他情況照原本的。Mac（flake_win None）不做事。`tests/test_dialog_owner.py`、`_gui_v0640_flakewin` 測 transient。
+  - 「⇆ 並排」（Flake 左欄最上面，`App.place_side_by_side`）：`monitors(root)`（Windows 用 EnumDisplayMonitors / GetMonitorInfo 拿每個螢幕的工作區）；
+    有第二個螢幕 → Flake 放到離主視窗最近的另一個螢幕、填滿；一個螢幕 → 主視窗左半、Flake 右半（比最小寬度 1100 窄就各用最小寬度、疊一點）。
+    `_set_outer` 扣掉標題列和邊框。按鈕巡一遍（`_gui_buttons`）把它換成不做事（不然會搬主視窗）。Mac 按了只說明。
+  - 參數表改過的值：名稱粗體＋「↺」（`ParamPanel._draw_reset`、`reset_one`、`is_changed`、`reset_box`；hit 的種類 "reset" 放在 boxes 最前面）。
+  - 收更新報告：Windows / Linux 的「各頁切換中位數」不含 Flake，另外寫「Flake 拉到前面：N ms（最慢 …）」；`perfhist.LABELS` 加 `flake_raise`（和上一版比較）；
+    `updater._REPORT_BLOCKS` 加「Flake 拉到前面」。
 
 ## v0.64.0 追加（2026-12-14，Yeep Hub 對話）— yeep.json、Yeep Hub 卡片的即時數據、yeep-core 1.1.1
 

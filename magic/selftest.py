@@ -1782,10 +1782,18 @@ def run_gui(rep, timeout=90):
             parts_ = " / ".join(f"{b_:.1f}" for b_ in (stats.get("bench_parts") or ()) if b_)
             rep.log(f"    速度基準：{stats['bench']:.1f} ms（固定的 100 個元件顯示一次，切換前後各量一次：{parts_}；"
                     f"用來把雲端的數字換算成你電腦的速度）")
-            meds_ = page_medians(moves_ms())
-            if meds_:                                        # v0.64：各頁切換的中位數（和雲端逐頁對照、校正換算倍數）
-                rep.log("    各頁切換中位數：" + "、".join(f"{k_} {v_:.0f}" for k_, v_ in meds_) + " ms")
             rep.perf["bench"] = stats["bench"]
+        meds_ = page_medians(moves_ms())
+        if getattr(app, "flake_win", None) is not None:      # v0.64：Flake 在自己的視窗：「拉到前面」另外寫，不算主視窗切頁
+            fl_ = [v_ for (a_, b_), v_ in moves_ms() if b_ == "Flake"]
+            meds_ = [(k_, v_) for k_, v_ in meds_ if k_ != "Flake"]
+            if fl_:
+                fl_ = sorted(fl_)
+                rep.log(f"    Flake 拉到前面：{fl_[len(fl_) // 2]:.0f} ms（最慢 {fl_[-1]:.0f} ms；Flake 在自己的視窗，"
+                        f"不算主視窗切頁）")
+                rep.perf["flake_raise"] = fl_[len(fl_) // 2]
+        if meds_:                                            # v0.64：各頁切換的中位數（和雲端逐頁對照、校正換算倍數）
+            rep.log("    各頁切換中位數：" + "、".join(f"{k_} {v_:.0f}" for k_, v_ in meds_) + " ms")
         if k != 1:
             rep.log(f"    （雲端測試機：門檻放寬 {k:g} 倍；真正的流暢度門檻在你電腦上的 publish / 收更新 檢查）")
             if sys.platform.startswith("win"):          # v0.64：雲端 Windows 的數字換算成你電腦的速度（只提醒）
@@ -2105,6 +2113,7 @@ def _sweep_buttons(app, root, pump, name, find, after=None, skip=(), wait=None, 
         (simpledialog, "askinteger", lambda *a, **k: None), (colorchooser, "askcolor", lambda *a, **k: (None, None)),
         (webbrowser, "open", lambda *a, **k: True), (app, "open_folder", lambda *a, **k: None),
         (app, "open_path", lambda *a, **k: None),
+        (app, "place_side_by_side", lambda *a, **k: None),     # v0.64：⇆ 並排會搬主視窗，按鈕巡一遍時不要真的搬
         # 下拉選單（◷ 最近…）：Windows 的 tk_popup 會停住等人按 → 不彈出來
         (tk.Menu, "tk_popup", lambda self, *a, **k: None), (tk.Menu, "post", lambda self, *a, **k: None),
         # v0.44：小視窗裡的按鈕再開一個要等人回答的小視窗（wait_window）→ 不等（當成取消）
@@ -7342,6 +7351,20 @@ def _gui_v0140(app, root, pump):
     pan.end_edit()
     _upd(root)
     assert pan.editing is None and not any(w_.winfo_ismapped() for w_ in pan.widgets.values())
+    # 改過的值：名稱粗體＋「↺」；點 ↺ 只還原那一格（Ctrl+Z 可以退回）
+    ke_ = next((k_ for k_ in ks_ if pan.defs[k_].kind not in ("choice", "column")), None)
+    if ke_ is not None:
+        d_ = pan.defs[ke_].to_text(pan.defs[ke_].default)
+        pan.vars[ke_].set(str(d_) + "1" if str(d_) else "1")
+        pan.redraw()
+        assert pan.is_changed(ke_) and pan.reset_box(ke_) is not None, "改過的值要有「↺」"
+        rb_ = pan.reset_box(ke_)
+        assert pan.hit((rb_[0] + rb_[2]) / 2, (rb_[1] + rb_[3]) / 2) == ("reset", ke_)
+        pan._click(_MouseEv((rb_[0] + rb_[2]) / 2, (rb_[1] + rb_[3]) / 2))
+        _upd(root)
+        pan.redraw()
+        assert str(pan.vars[ke_].get()) == str(d_) and not pan.is_changed(ke_) and pan.reset_box(ke_) is None, \
+            ("點「↺」要只還原那一格", pan.vars[ke_].get(), d_)
     kb_ = next((k_ for k_ in pan.visible_keys() if pan.defs[k_].kind == "bool"), None)
     if kb_ is not None:
         v0_ = bool(pan.vars[kb_].get())
@@ -13674,6 +13697,43 @@ def _gui_v0640_flakewin(app, root, pump):
     assert all(f.winfo_ismapped() for f in pp.frames()), "打開 Flake 視窗不能把主視窗的頁面收起來"
     assert fw.winfo_toplevel() is fw and fw is not root and app.is_main_top(fw) and app.is_main_top(root)
     assert getattr(app, "last_raise_ms", None) is not None
+    # ⇆ 並排：Flake 放右邊（只有一個螢幕）或另一個螢幕；之後把兩個視窗放回原本的位置大小
+    from .gui.app import monitors as _mons
+    geo_r_, geo_f_ = root.geometry(), fw.geometry()
+    try:
+        msg_ = app.place_side_by_side()
+        _upd(root)
+        assert isinstance(msg_, str) and msg_, msg_
+        if len(_mons(root)) == 1:
+            assert fw.winfo_rootx() + fw.winfo_width() >= root.winfo_rootx() + root.winfo_width() - 2, \
+                ("並排：Flake 要在主視窗右邊", root.geometry(), fw.geometry())
+            assert fw.winfo_rootx() > root.winfo_rootx(), (root.geometry(), fw.geometry())
+    finally:
+        root.geometry(geo_r_)
+        fw.geometry(geo_f_)
+        _upd(root)
+    # 在 Flake 視窗開的小視窗（開檔、訊息、設定小視窗）掛在 Flake 視窗上；在主視窗開的不變
+    from .gui import dialog_owner as _do
+    assert _do.owner(app, focus=pg.frame) is fw and _do.owner(app, focus=pp.frames()[0]) is None
+    assert _do.owner(app, focus=None) is fw, "焦點不在軟體、現在操作 Flake → 掛 Flake 視窗"
+    saved_owner_ = _do.owner
+    t_ = tk.Toplevel(root)
+    t_.withdraw()
+    try:
+        _do.owner = lambda app=None, focus="auto": fw
+        t_.transient(root)
+        assert str(t_.wm_transient()) == str(fw), ("transient(主視窗) 要換成 Flake 視窗", t_.wm_transient())
+        t2_ = tk.Toplevel(root)
+        t2_.withdraw()
+        t2_.transient(t_)                                        # 給的不是主視窗：照原本的
+        assert str(t2_.wm_transient()) == str(t_)
+        t2_.destroy()
+        _do.owner = lambda app=None, focus="auto": None
+        t_.transient(root)
+        assert str(t_.wm_transient()) == str(root), "在主視窗操作：照原本掛主視窗"
+    finally:
+        _do.owner = saved_owner_
+        t_.destroy()
     # 快捷鍵：主視窗有的 Flake 視窗也要有；在哪個視窗按就給那個視窗的頁面
     for seq in ("<Control-z>", "<Control-y>", "<F5>", "<Control-Tab>"):
         if root.bind(seq):
