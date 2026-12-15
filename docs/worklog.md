@@ -11,6 +11,11 @@
 
 （多對話更新規則，見 CLAUDE.md「好幾個對話同時更新」：開工時在這裡寫一行「誰（哪個對話／主題）、佔哪個版本、改哪些檔案、開始時間」，推上 pending 後拿掉）
 
+- 「Magic Tool 切頁變快」對話（session_014UQsJd2gA1PqGXmMiApbd1）：v0.64.0（還沒收，併進同一版），2026-12-15 09:15 開始。
+  第一批：Flake 對話框掛在 Flake 視窗（新 `magic/gui/dialog_owner.py`、`app.py`）、⇆ 放到主視窗旁邊（`app.py`、`flake_page.py`）、
+  參數改過標粗體＋↺（`params_panel.py`）、收更新報告 Flake 拉到前面（`selftest.py`、`updater.py`）；
+  第二批：圖標題與樣式改畫布（`figure_panel.py`、`canvas_bars.py`）、檔案列 / 左欄改畫布（`files_panel.py`）
+
 
 
 
