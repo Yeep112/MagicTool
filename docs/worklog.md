@@ -11,10 +11,6 @@
 
 （多對話更新規則，見 CLAUDE.md「好幾個對話同時更新」：開工時在這裡寫一行「誰（哪個對話／主題）、佔哪個版本、改哪些檔案、開始時間」，推上 pending 後拿掉）
 
-- 「Magic Tool 切頁變快」對話（session_014UQsJd2gA1PqGXmMiApbd1）：v0.64.0（還沒收，併進同一版），2026-12-15 09:15 開始。
-  第一批：Flake 對話框掛在 Flake 視窗（新 `magic/gui/dialog_owner.py`、`app.py`）、⇆ 放到主視窗旁邊（`app.py`、`flake_page.py`）、
-  參數改過標粗體＋↺（`params_panel.py`）、收更新報告 Flake 拉到前面（`selftest.py`、`updater.py`）；
-  第二批：圖標題與樣式改畫布（`figure_panel.py`、`canvas_bars.py`）、檔案列 / 左欄改畫布（`files_panel.py`）
 
 
 
@@ -742,6 +738,8 @@ v0.64.0 還沒發佈，所以併進同一版（只加 CI，不改程式）。
     Samples 左欄（樣品清單、搜尋、狀態下拉，45 個）這次沒動：大多是真的要操作的清單和輸入框。
   - 7716d40 雲端：Linux 四台其他都過，只有「介面流暢度」`NameError: app`（`perf()` 裡拿不到 app → 改用 `_CUR["app"]`）；
     1ab37bf 的 Mac 又是模擬點擊被丟掉（Flake「▸ 新的 contact 陣列」那一列）→ 和小標題一樣：先等排出來；Mac 不在前景時照綁定做。
+  - d899389 雲端 8 台全部通過。雲端 Windows 每頁元件數：PPMS / SQUID 69 → 59、Raman 74 → 64、AFM 104 → 90（Etching 76、Samples 101 沒變），
+    `perf_budget.json` 跟著降；「Flake 拉到前面」2 ms（最慢 20 ms）。第 10 批做完，拿掉「進行中」那一行。
 
 ## v0.64.0 追加（2026-12-14，Yeep Hub 對話）— yeep.json、Yeep Hub 卡片的即時數據、yeep-core 1.1.1
 

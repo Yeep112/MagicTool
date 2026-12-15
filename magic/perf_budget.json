@@ -3,9 +3,9 @@
   "pages": {
     "Samples": 101,
     "Etching": 76,
-    "AFM": 104,
-    "PPMS": 69,
-    "SQUID": 69,
-    "Raman": 74
+    "AFM": 90,
+    "PPMS": 59,
+    "SQUID": 59,
+    "Raman": 64
   }
 }
