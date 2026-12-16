@@ -124,6 +124,7 @@ class ButtonFlow(_CanvasRow):
                 b.invoke()
             except tk.TclError:
                 pass
+            _note(b)
         return "break"
 
     def _motion(self, e):
@@ -764,6 +765,7 @@ class FileHead(_CanvasRow):
                 b.invoke()
             except tk.TclError:
                 pass
+            _note(b)
         return "break"
 
     def _motion(self, e):
@@ -859,3 +861,9 @@ class FileHead(_CanvasRow):
         h = int(y2 + bh + T.px(4))
         if int(float(self.cget("height"))) != h:
             self.configure(height=h)
+
+
+def _note(b):
+    """記成用過（功能地圖的使用次數）。"""
+    from . import tips
+    tips.note_click(b)

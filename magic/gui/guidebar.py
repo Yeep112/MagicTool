@@ -328,13 +328,17 @@ class Finder(tk.Toplevel):
         bf = tk.Frame(self, bg=T.CARD)
         bf.pack(side="bottom", fill="x", pady=(8, 0))
         ttk.Button(bf, text="關閉", style="Neutral.Ghost.TButton", command=self.destroy).pack(side="right")
+        self.csv_btn = ttk.Button(bf, text="⇩ 匯出清單", style="Neutral.Small.TButton", command=self.export)
+        self.csv_btn._tip_text = "全部功能和你每個用過幾次存成 CSV（放在輸出資料夾；整理介面、盤點用，次數只記在這台電腦）"
+        self.csv_btn.pack(side="right", padx=(0, 6))
         self.go_btn = ttk.Button(bf, text="帶我去", style="Neutral.Accent.TButton", command=self.go)
         self.go_btn._tip_text = "切到那一頁、閃一下那個按鈕（Enter 或雙擊也可以）"
         self.go_btn.pack(side="right", padx=(0, 6))
         self.help_btn = ttk.Button(bf, text="❏ 看說明", style="Neutral.Small.TButton", command=self.open_help)
         self.help_btn._tip_text = "打開講這個功能的那一張說明卡片（Ctrl+Enter）；沒有說明卡片的功能不能按"
         self.help_btn.pack(side="right", padx=(0, 6))
-        fit_label(tk.Label(bf, text="打幾個字（例如「厚度」「DXF」「大照片」「Tc」）；↑↓ 選、Enter 帶過去、Esc 關閉",
+        fit_label(tk.Label(bf, text="沒打字 = 功能地圖（點頁名展開 / 收起）；打幾個字（「厚度」「DXF」「Tc」）找功能；"
+                                    "↑↓ 選、Enter 帶過去、Esc 關閉",
                            bg=T.CARD, fg=T.MUTED, font=T.font(8), anchor="w", justify="left")).pack(
             side="left", fill="x", expand=True)
         self.var = tk.StringVar()
@@ -342,10 +346,14 @@ class Finder(tk.Toplevel):
         self.entry.pack(fill="x")
         box = tk.Frame(self, bg=T.CARD)
         box.pack(fill="both", expand=True, pady=(8, 0))
-        self.tree = ttk.Treeview(box, columns=("t", "w", "d"), show="headings", selectmode="browse")
-        for c, t, wd, st in (("t", "功能", 170, False), ("w", "在哪裡", 200, False), ("d", "做什麼", 340, True)):
+        # v0.66：#0 欄 = 功能地圖的頁面分組（打字搜尋時是一般清單）
+        self.tree = ttk.Treeview(box, columns=("w", "k", "n", "d"), show="tree headings", selectmode="browse")
+        self.tree.heading("#0", text="功能", anchor="w")
+        self.tree.column("#0", width=T.px(190), minwidth=T.px(80), stretch=False, anchor="w")
+        for c, t, wd, st in (("w", "在哪裡", 170, False), ("k", "快捷鍵", 80, False), ("n", "用過", 44, False),
+                             ("d", "做什麼", 300, True)):
             self.tree.heading(c, text=t, anchor="w")
-            self.tree.column(c, width=T.px(wd), minwidth=T.px(60), stretch=st, anchor="w")
+            self.tree.column(c, width=T.px(wd), minwidth=T.px(36), stretch=st, anchor="w")
         sb = ttk.Scrollbar(box, orient="vertical", command=self.tree.yview)
         self.tree.configure(yscrollcommand=sb.set)
         sb.pack(side="right", fill="y")
@@ -356,6 +364,7 @@ class Finder(tk.Toplevel):
         self.entry.bind("<Up>", lambda e: self._move(-1))
         self.entry.bind("<Return>", lambda e: self.go())
         self.tree.bind("<Double-1>", lambda e: self.go())
+        self.tree.bind("<Button-1>", self._click_group, add="+")
         self.tree.bind("<Return>", lambda e: self.go())
         self.tree.bind("<<TreeviewSelect>>", lambda e: self._update_help_btn())
         for w in (self.entry, self.tree):
@@ -366,26 +375,86 @@ class Finder(tk.Toplevel):
         self.entry.focus_set()
 
     def results(self):
+        from . import featuremap
         q = self.var.get().strip()
-        res = search(self.index, q)
+        res = featuremap.search(self.app, self.index, q)
         if self.only_new and not q:
             res = [e for e in self.index if e[0] in self.new_titles] or res
         new = [e for e in res if e[0] in self.new_titles]
         return new + [e for e in res if e[0] not in self.new_titles]
 
+    def map_mode(self):
+        """沒打字、不是「只看新功能」→ 功能地圖（照頁面分組）。"""
+        return not self.var.get().strip() and not (self.only_new and self.new_titles)
+
+    def _insert(self, parent, iid, e, n):
+        from . import featuremap
+        self.rows[iid] = e
+        k = featuremap.uses(self.app, e, n)
+        self.tree.insert(parent, "end", iid=iid, text=("✸ " if e[0] in self.new_titles else "") + e[0],
+                         values=(e[1], featuremap.keys_of(e), k or "", e[2].split("　")[0]))
+
     def fill(self):
+        from . import featuremap
         self.tree.delete(*self.tree.get_children())
         self.rows = {}
-        for i, e in enumerate(self.results()):
-            iid = str(i)
-            self.rows[iid] = e
-            self.tree.insert("", "end", iid=iid, values=(("✸ " if e[0] in self.new_titles else "") + e[0], e[1],
-                                                         e[2].split("　")[0]))
-        kids = self.tree.get_children()
-        if kids:
-            self.tree.selection_set(kids[0])
-            self.tree.see(kids[0])
+        self.groups = {}
+        n = featuremap.counts(self.app)
+        first = None
+        if self.map_mode():
+            cur = getattr(self.app.current, "key", None)
+            for gi, (name, es) in enumerate(featuremap.groups(self.app, self.index, cur)):
+                gid = f"g{gi}"
+                self.groups[gid] = name
+                self.tree.insert("", "end", iid=gid, text=f"{name}（{len(es)}）", open=gi == 0,
+                                 values=("", "", "", "點一下展開 / 收起"))
+                for i, e in enumerate(es):
+                    self._insert(gid, f"{gid}.{i}", e, n)
+            first = "g0" if self.groups else None
+        else:
+            for i, e in enumerate(self.results()):
+                self._insert("", str(i), e, n)
+            kids = self.tree.get_children()
+            first = kids[0] if kids else None
+        if first:
+            self.tree.selection_set(first)
+            self.tree.see(first)
         self._update_help_btn()
+
+    def toggle_group(self, gid):
+        """功能地圖：頁面那一列點一下展開 / 收起（整列都可以點，不用點小三角形）。"""
+        if gid not in self.groups:
+            return False
+        self.tree.item(gid, open=not self.tree.item(gid, "open"))
+        return True
+
+    def _click_group(self, e):
+        iid = self.tree.identify_row(e.y)
+        if iid and iid in self.groups:
+            self.tree.selection_set(iid)
+            self.toggle_group(iid)
+            return "break"
+        return None
+
+    def export(self):
+        """⇩ 匯出清單：全部功能＋使用次數 → 輸出資料夾的 CSV。"""
+        import os
+        import time as _t
+        from . import featuremap
+        from ..core import settings as S
+        try:
+            folder = str(S.output_root(getattr(self.app, "settings", None)))
+        except Exception:
+            folder = os.path.expanduser("~")
+        path = os.path.join(folder, f"MagicTool_功能清單_{_t.strftime('%Y%m%d_%H%M')}.csv")
+        try:
+            os.makedirs(folder, exist_ok=True)
+            k = featuremap.export_csv(self.app, self.index, path)
+        except OSError as ex:
+            self.app.status(f"功能清單存不了：{ex}", "error")
+            return None
+        self.app.status(f"功能清單存好了（{k} 項，含你每個用過幾次）：{path}", "ok")
+        return path
 
     def help_target(self):
         """選到的那一筆 → (頁面, 第幾張說明卡片)；沒有 → None。"""
@@ -413,8 +482,17 @@ class Finder(tk.Toplevel):
         tips.mark_used(self.app, scope="App", label="⌕ 我想要")
         return open_help(self.app, r[0], card=r[1])
 
+    def _visible(self):
+        """畫面上看得到的列（功能地圖：展開的組才算它裡面的功能）。"""
+        out = []
+        for k in self.tree.get_children():
+            out.append(k)
+            if self.tree.item(k, "open"):
+                out.extend(self.tree.get_children(k))
+        return out
+
     def _move(self, d):
-        kids = self.tree.get_children()
+        kids = self._visible()
         if not kids:
             return "break"
         sel = self.tree.selection()
@@ -427,6 +505,8 @@ class Finder(tk.Toplevel):
     def go(self):
         sel = self.tree.selection()
         if not sel:
+            return None
+        if self.toggle_group(sel[0]):
             return None
         e = self.rows.get(sel[0])
         self.destroy()

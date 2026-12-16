@@ -11,9 +11,26 @@
 
 （多對話更新規則，見 CLAUDE.md「好幾個對話同時更新」：開工時在這裡寫一行「誰（哪個對話／主題）、佔哪個版本、改哪些檔案、開始時間」，推上 pending 後拿掉）
 
+- 「Magic Tool 功能整理」對話：佔 v0.66.0（claim/v0.66.0），2026-12-17 00:10 開始。第 1 批（F1 功能地圖）已推 pending；接著做第 2 批（Flake / 樣品 / AFM 三層排列）、第 3 批（統一用詞、整理設定），會改 `magic/gui/flake_*.py`、`samples_page.py`、`afm_page.py`、`guide.py`、`settings_dialog`。
 
 
 
+
+
+## v0.66.0（2026-12-17，「Magic Tool 功能整理」對話）— 第 1 批：F1 功能地圖、使用次數、同義字｜狀態：已推 pending
+
+使用者 00:04 問功能太多怎麼整理；00:05 先做第 1 步「功能盤點表」（Claude Sheets 給使用者標常用 / 偶爾 / 很少 / 可以拿掉，repo 沒改）；
+00:09「建議的整理方式都做吧」→ 第 2～4 步：F1 加強和功能地圖 → Flake、樣品、AFM 三層排列 → 統一符號用詞、整理設定。使用者還沒標盤點表，先照 Claude 的判斷做，之後照他的標記調。
+
+- 新的 `magic/gui/featuremap.py`：`add_use` / `uses` / `counts`（`app.state["use_n"]`，最多 1500 個，超過丟用最少的；只存這台電腦）、
+  `keys_of`（從說明抓「Ctrl+S」「F1」）、`search`（同義字 `SYNONYMS`，用過的次數加分；取代 Finder 原本的 `YH.search`）、
+  `groups`（★ 你最常用的 12 個 → 目前這一頁 → 其他頁；每組裡用過的排前面）、`export_csv`（utf-8-sig）。
+- `tips.mark_used`：每按一次都記次數（原本只記「用過沒有」）；`tips.note_click`：canvas_bars 畫出來的按鈕（ButtonFlow、FileHead…）被點也記
+  （原本 invoke() 不會觸發 ButtonRelease，canvas 上的按鈕都沒記到「用過」）。
+- `guidebar.Finder`：Treeview 改 `show="tree headings"`，#0 = 功能（地圖模式是頁面分組），欄位：在哪裡／快捷鍵／用過／做什麼；
+  沒打字 = 功能地圖（`map_mode`），頁名那一列點一下展開 / 收起（`_click_group`；Enter / 雙擊在頁名上也是，不關視窗）、↑↓ 走看得到的列（`_visible`）；
+  「⇩ 匯出清單」存到輸出資料夾（`S.output_root`）。
+- 測試：`tests/test_featuremap.py`；selftest `_gui_guide` 加同義字、★ 最常用、展開收起、匯出 CSV（用完刪掉）；「✸」新功能改看 #0 的 text。
 
 ## v0.65.0（2026-12-15，Yeep Hub 對話）— 收別的軟體傳來的訊息（帶樣品打開、新版發佈）、跟著 Yeep Hub 的外觀｜狀態：已推 pending
 

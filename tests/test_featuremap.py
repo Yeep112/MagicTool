@@ -1,0 +1,62 @@
+"""v0.66 功能地圖：快捷鍵、同義字搜尋、使用次數、分組、匯出 CSV（不開視窗）。"""
+import csv
+
+from magic.gui import featuremap as FM
+from magic.yeep_core import tmpfiles
+
+
+class _App:
+    def __init__(self):
+        self.state = {}
+
+
+E1 = ("存圖", "PPMS", "把圖存成 PNG（Ctrl+S）", "PPMS", ("button", "存圖"))
+E2 = ("⇩ 匯出 PPT", "Flake 定位", "整份匯出成投影片", "Flake", ("button", "⇩ 匯出 PPT"))
+E3 = ("✕ 刪除", "Flake 定位 →「⋯ 更多 ▾」裡面", "刪除選到的形狀（Delete）", "Flake", ("button", "✕ 刪除"))
+E4 = ("R–T 與 Tc", "PPMS", "電阻對溫度", "PPMS", ("analysis", "R–T 與 Tc"))
+IDX = [E1, E2, E3, E4]
+
+
+def test_keys_of():
+    assert FM.keys_of(E1) == "Ctrl+S"
+    assert FM.keys_of(E2) == ""
+    assert FM.keys_of(("找", "x", "打字找（F1 或 Ctrl + K）", "App", ("button", "找"))) == "F1 / Ctrl+K"
+
+
+def test_synonym_search():
+    app = _App()
+    assert FM.search(app, IDX, "輸出")[0] is E2
+    assert E3 in FM.search(app, IDX, "刪掉")
+    assert FM.search(app, IDX, "沒有這個字") == []
+
+
+def test_use_counts_rank_and_groups():
+    app = _App()
+    FM.add_use(app, [FM.entry_key(E4)])
+    FM.add_use(app, [FM.entry_key(E4)])
+    assert FM.uses(app, E4) == 2 and FM.uses(app, E1) == 0
+    g = FM.groups(app, IDX, current="Flake")
+    assert g[0][0] == "★ 你最常用的" and g[0][1] == [E4]
+    assert g[1][0] == "Flake 定位" and len(g[1][1]) == 2          # 目前這一頁排在「最常用」後面；「更多」裡的也算這一頁
+    ppms = dict(g)["PPMS"]
+    assert ppms[0] is E4                                         # 用過的排前面
+
+
+def test_cap():
+    app = _App()
+    FM.add_use(app, [f"k{i}" for i in range(FM.MAX_COUNTS + 20)])
+    assert len(app.state["use_n"]) == FM.MAX_COUNTS
+
+
+def test_export_csv():
+    app = _App()
+    FM.add_use(app, [FM.entry_key(E1)])
+    d = tmpfiles.mkdtemp("magic_fm_")
+    try:
+        p = f"{d}/x.csv"
+        assert FM.export_csv(app, IDX, p) == 4
+        with open(p, encoding="utf-8-sig", newline="") as f:
+            rows = list(csv.reader(f))
+        assert rows[0][3] == "用過幾次" and rows[1][2] == "存圖" and rows[1][3] == "1" and rows[1][4] == "Ctrl+S"
+    finally:
+        tmpfiles.remove(d)

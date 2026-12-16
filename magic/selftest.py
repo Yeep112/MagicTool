@@ -2646,6 +2646,36 @@ def _gui_guide(app, root, pump):
     fd.var.set("Tc")
     _upd(root)
     assert any(fd.rows[i][4] == ("analysis", "R–T 與 Tc") for i in fd.tree.get_children())
+    # v0.66 功能地圖：沒打字 = 照頁面分組；點頁名那一列展開 / 收起；同義字；用過的次數
+    fd.var.set("輸出 ppt")
+    _upd(root)
+    assert any("匯出" in fd.rows[i][0] for i in fd.tree.get_children()), "打「輸出」要找得到「匯出」"
+    saved_n = dict(app.state.get("use_n") or {})
+    app.state["use_n"] = {}
+    ent = next(e for e in fd.index if e[0] == "自動框" and e[4][0] == "button")
+    tips.mark_used(app, scope=ent[3], label=ent[4][1])
+    tips.mark_used(app, scope=ent[3], label=ent[4][1])
+    fd.var.set("")
+    _upd(root)
+    gids = list(fd.groups)
+    assert len(gids) >= 6 and fd.groups[gids[0]] == "★ 你最常用的", list(fd.groups.values())[:4]
+    first = fd.rows[fd.tree.get_children(gids[0])[0]]
+    assert fd.tree.set(fd.tree.get_children(gids[0])[0], "n") in ("2", 2), first
+    g1 = gids[1]
+    was = bool(fd.tree.item(g1, "open"))
+    fd.tree.selection_set(g1)
+    fd.go()                                               # Enter / 雙擊在頁名上 = 展開 / 收起，不關視窗
+    assert fd.winfo_exists() and bool(fd.tree.item(g1, "open")) != was, "功能地圖：頁名那一列要能展開 / 收起"
+    path = fd.export()
+    try:
+        assert path and os.path.isfile(path), path
+        with open(path, encoding="utf-8-sig") as f:
+            head = f.readline()
+        assert "用過幾次" in head, head
+    finally:
+        if path and os.path.isfile(path):
+            os.remove(path)
+    app.state["use_n"] = saved_n
     fd.destroy()
     # ---- 新功能：更新後標「新」，用過就不標
     app.state["used"] = []
@@ -2657,7 +2687,7 @@ def _gui_guide(app, root, pump):
     assert gb.new_btn.winfo_manager() and gb.new_btn.cget("text").startswith("✸"), gb.new_btn.cget("text")
     fd = app.open_finder(new=True)
     _upd(root)
-    assert any(fd.tree.item(i, "values")[0].startswith("✸") for i in fd.tree.get_children())
+    assert any(fd.tree.item(i, "text").startswith("✸") for i in fd.tree.get_children())
     fd.var.set("我想要")
     _upd(root)
     fd.go()

@@ -253,6 +253,16 @@ def manager():
     return _MGR
 
 
+def note_click(w):
+    """畫在 Canvas 上的按鈕（canvas_bars）被點了：和真的按鈕一樣記成用過、多記一次。"""
+    if _MGR is None or _MGR.app is None:
+        return
+    try:
+        mark_used(_MGR.app, w)
+    except Exception:
+        pass
+
+
 # ---------------------------------------------------------------------------------------------- 用過的功能
 def used_key(scope, label):
     return guide.used_key(scope, label)
@@ -272,12 +282,14 @@ def mark_used(app, w=None, scope=None, label=None):
         if k not in u:
             u.append(k)
             changed = True
+    from . import featuremap                                # v0.66：每按一次記一次（功能地圖排序、匯出清單）
+    featuremap.add_use(app, keys)
+    try:
+        app.save_state_soon()
+    except Exception:
+        pass
     if changed:
         del u[:-MAX_USED]
-        try:
-            app.save_state_soon()
-        except Exception:
-            pass
         hook = getattr(app, "on_used", None)
         if callable(hook):
             hook()
