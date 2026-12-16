@@ -112,7 +112,7 @@ class DraftMixin:
             return False
 
     def clear_draft(self):
-        """儲存成功或確定放棄：刪掉暫存、停止自動暫存。"""
+        """儲存成功或確定放棄：刪除暫存、停止自動暫存。"""
         self._d_gen += 1
         if self._d_job is not None:
             try:

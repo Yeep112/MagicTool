@@ -39,7 +39,7 @@
 - **暫存資料用完就刪**（使用者要求）：程式和測試要用暫存資料夾一律用 `magic/yeep_core/tmpfiles.py` 的 `mkdtemp("magic_xxx_")`
   （和 LowTempAnalysis 共用的同一份），用完 `remove()`；程式結束時會刪掉沒刪的，軟體開啟、自我測試結束時會清掉以前留下超過兩天的 `magic_*`。
   pytest 會檢查程式裡沒有自己 `tempfile.mkdtemp`；自我測試最後檢查暫存都刪掉了；pytest 的暫存放在 `magic_pytest_`（`tests/conftest.py`，跑完就刪）。
-  使用者可以按 ⚙ 設定 →「外觀」的「⌫ 清理暫存」手動清（`tmpfiles.clean`）。
+  使用者可以按 ⚙ 設定 →「效能與清理」的「⌫ 清理暫存」手動清（`tmpfiles.clean`）。
   Claude 在雲端或使用者電腦上測試時留下的東西（截圖、log、合成資料、測試用的結果檔或筆記）做完也要刪掉，不要留著。
 
 - **收更新兩種收法都要能用，而且互相提醒**（使用者 2026-12-14）：以後可能從 Yeep Hub 收（卡片的「收更新」、「一個一個收」），也可能在這個資料夾雙擊收更新 bat。

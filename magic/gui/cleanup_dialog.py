@@ -52,9 +52,9 @@ class CleanupDialog(tk.Toplevel):
         self.msg.pack(side="top", fill="x", pady=(0, 6))
         br = WrapRow(bot, bg=T.CARD, padx=4)
         br.pack(side="right")
-        self.go_btn = br.add(ttk.Button(br, text="⌧ 清掉勾的", style="Neutral.Accent.TButton", command=self.clean))
+        self.go_btn = br.add(ttk.Button(br, text="⌧ 清除勾的", style="Neutral.Accent.TButton", command=self.clean))
         br.add(ttk.Button(br, text="↻ 重新算", style="Neutral.Ghost.TButton", command=self.rescan))
-        br.add(ttk.Button(br, text="▢ 打開 logs 資料夾", style="Neutral.Ghost.TButton",
+        br.add(ttk.Button(br, text="▢ 開啟 logs 資料夾", style="Neutral.Ghost.TButton",
                           command=lambda: app.open_folder(str(S.log_dir()))))
         br.add(ttk.Button(br, text="關閉", style="Neutral.Ghost.TButton", command=self.destroy))
         self.go_btn.state(["disabled"])
@@ -131,7 +131,7 @@ class CleanupDialog(tk.Toplevel):
         if not any(g["n"] for g in self.groups):
             self.msg.configure(text=pre + "沒有可以清的東西")
         else:
-            self.msg.configure(text=pre + (f"勾的這些一共 {CL.human(b)}；按「⌧ 清掉勾的」就刪掉。" if pk else "勾要清的項目"))
+            self.msg.configure(text=pre + (f"勾的這些一共 {CL.human(b)}；按「⌧ 清除勾的」就刪掉。" if pk else "勾要清的項目"))
         self.go_btn.state(["!disabled"] if pk else ["disabled"])
 
     # ------------------------------------------------------------------ 清

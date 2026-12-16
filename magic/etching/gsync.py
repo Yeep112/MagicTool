@@ -434,7 +434,7 @@ def read(settings, allow_cache=True):
     if OF.forced():
         c = load_cache(settings) if allow_cache else None
         if c is None:
-            raise SheetError("離線模式開著：沒有連網讀 Google Sheet（這台電腦還沒有存過副本；⚙ 設定 → 外觀 可以關掉離線模式）")
+            raise SheetError("離線模式開著：沒有連網讀 Google Sheet（這台電腦還沒有存過副本；⚙ 設定 → 連線與更新 可以關掉離線模式）")
         return rows_to_df(c["values"]), f"離線副本 {c['time']}，離線模式"
     try:
         values, how = read_values(settings)

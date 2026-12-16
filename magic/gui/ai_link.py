@@ -960,7 +960,7 @@ CONSENT_TEXT = [
 
 
 class AIConsentDialog(tk.Toplevel):
-    """第一次打開 AI 連線：說明會分享什麼、選權限、勾「我了解」才能打開。result = 選的權限（取消 → None）。"""
+    """第一次開啟 AI 連線：說明會分享什麼、選權限、勾「我了解」才能打開。result = 選的權限（取消 → None）。"""
 
     def __init__(self, app, level=spec.READ, parent=None):
         super().__init__(parent or app.root)
@@ -974,7 +974,7 @@ class AIConsentDialog(tk.Toplevel):
         fit_window(self, T.px(620), T.px(560), T.px_min(460), T.px_min(380))
         bf = tk.Frame(self, bg=T.CARD, padx=14, pady=10)
         bf.pack(side="bottom", fill="x")                    # 按鈕先排：視窗再矮也不會被擠掉
-        self.ok_btn = ttk.Button(bf, text="打開 AI 連線", style="Neutral.Accent.TButton", command=self.ok,
+        self.ok_btn = ttk.Button(bf, text="開啟 AI 連線", style="Neutral.Accent.TButton", command=self.ok,
                                  state="disabled")
         self.ok_btn.pack(side="right")
         ttk.Button(bf, text="取消", style="Neutral.Ghost.TButton", command=self.cancel).pack(side="right", padx=6)

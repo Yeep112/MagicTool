@@ -161,7 +161,7 @@ class AvoidPanel:
         r.pack(fill="x", pady=(2, 0))
         self.show_chk = r.add(ttk.Checkbutton(r, text="畫布上也畫不用避開的", variable=self.show_var,
                                               style=f"{KEY}.TCheckbutton", command=self._show_changed))
-        self.del_btn = r.add(ttk.Button(r, text="⌫ 刪掉不用避開的", style=f"{KEY}.Danger.TButton", command=self.delete_ignored))
+        self.del_btn = r.add(ttk.Button(r, text="⌫ 刪除不用避開的", style=f"{KEY}.Danger.TButton", command=self.delete_ignored))
         pg._hint(f, "距離 = 到目標 flake 的邊。紅 = 必須避開（建議路線保持安全距離）、橘 = 盡量避開（盡量不壓到）、"
                     "灰點線 = 不用避開（太小或太遠，路線不管它，走得比較直）。選一片可以在右邊手動改。")
         self.refresh()

@@ -420,7 +420,7 @@ class AfmPage:
                                                        style=f"{KEY}.TRadiobutton"))
         br2 = WrapRow(bf, bg=T.CARD, padx=4)
         br2.pack(fill="x", pady=(2, 0))
-        br2.add(ttk.Button(br2, text="刪掉選取的", style=f"{KEY}.Danger.TButton", command=self.delete_box))
+        br2.add(ttk.Button(br2, text="刪除選取的", style=f"{KEY}.Danger.TButton", command=self.delete_box))
         br2.add(ttk.Button(br2, text="選取的：基板 ↔ flake", style=f"{KEY}.Small.TButton", command=self.toggle_box))
         br2.add(ttk.Button(br2, text="刪最後一個", style=f"{KEY}.Small.TButton", command=self.undo_box))
         br2.add(ttk.Button(br2, text="全部清除", style=f"{KEY}.Small.TButton", command=self.clear_boxes))

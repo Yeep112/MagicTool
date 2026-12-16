@@ -11,11 +11,25 @@
 
 （多對話更新規則，見 CLAUDE.md「好幾個對話同時更新」：開工時在這裡寫一行「誰（哪個對話／主題）、佔哪個版本、改哪些檔案、開始時間」，推上 pending 後拿掉）
 
-- 「Magic Tool 功能整理」對話：佔 v0.66.0（claim/v0.66.0），2026-12-17 00:10 開始。第 1 批（F1 功能地圖）已推 pending；接著做第 2 批（Flake / 樣品 / AFM 三層排列）、第 3 批（統一用詞、整理設定），會改 `magic/gui/flake_*.py`、`samples_page.py`、`afm_page.py`、`guide.py`、`settings_dialog`。
+- 「Magic Tool 功能整理」對話：佔 v0.66.0（claim/v0.66.0），2026-12-17 00:10 開始。第 1、2 批已推 pending，等雲端測試。
 
 
 
 
+
+## v0.66.0（2026-12-17，「Magic Tool 功能整理」對話）— 第 2 批：設定重新分頁、Flake「★ 照我常用的補滿」、用詞統一｜狀態：已推 pending
+
+- 三層排列：看過現況，Flake（最前面的常用 8 個／分頁／⋯ 更多 ▾）、AFM（主按鈕／「顯示與其他工具」「量測紀錄」收起來）、
+  樣品（新增｜試算表｜檢視、開啟｜輸出｜狀態分組）其實已經是三層。這批只加「照使用次數放常用」，
+  其他按鈕先不搬：等使用者在盤點表標完，或第 1 批的使用次數累積一陣子再照資料搬（瞎搬反而更難找）。
+- `flake_ribbon.Pins`：`all_labels`（含收在 ⋯ 更多 裡的）、`most_used(counts)`、`pin_most_used(counts)`；右鍵選單多「★ 照我常用的補滿」
+  （沒用過的不放、已經放的不重複、最多 8 個）。selftest 在 v0.56「☆ 放到最前面」那段後面測。
+- `settings_dialog`：「外觀」只留外觀、介面大小、提示列、曲線配色；自動檢查更新、離線模式搬到「連線與更新」（原「更新」，row 3）；
+  效能（舊電腦模式、快取、清理暫存）搬到新的 `_perf_tab`「效能與清理」（最後一頁）。`TAB_ALIAS = {"更新": "連線與更新"}`：
+  舊名稱打得開。guide `EXTRA_SEARCH`、說明卡片、card_tours、app / updater / launcher / gsync / offline_sync 的「⚙ 設定 → …」字跟著改；
+  CLAUDE.md、AGENTS.md「清理暫存」那一句改成「效能與清理」。
+- 用詞：刪掉選取的 / 刪掉不用避開的 / 刪掉暫存 → 刪除…；打開試算表 / 結果資料夾 / logs 資料夾 / 快捷鍵設定 / AI 連線 → 開啟…；清掉勾的 → 清除勾的
+  （magic、tests、README、release.json 一起換，yeep_core 沒有這些字）。「放回刪掉的」是一般句子沒改。
 
 ## v0.66.0（2026-12-17，「Magic Tool 功能整理」對話）— 第 1 批：F1 功能地圖、使用次數、同義字｜狀態：已推 pending
 

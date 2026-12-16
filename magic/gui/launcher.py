@@ -401,7 +401,7 @@ def _report_callback(root):
             from tkinter import messagebox
             if messagebox.askyesno(APP_NAME, f"發生錯誤：{val}\n\n詳細記錄：{log}\n\n"
                                              "要把錯誤紀錄打包成 zip（放在桌面），方便傳給維護軟體的人嗎？"
-                                             "（也可以之後在 ⚙ 設定 → 更新 打包）", icon="error", parent=root):
+                                             "（也可以之後在 ⚙ 設定 → 連線與更新 打包）", icon="error", parent=root):
                 _offer_report(root)
         except Exception:
             pass

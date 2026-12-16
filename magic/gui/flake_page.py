@@ -4304,7 +4304,7 @@ class FlakePage:
         return bi + 1
 
     def delete_vertex(self):
-        """刪掉選取的 flake 頂點（至少留 3 個）。"""
+        """刪除選取的 flake 頂點（至少留 3 個）。"""
         sv = getattr(self, "sel_vertex", None)
         if not sv or not self.sel or self.sel[0] != "flake" or self.sel[1] != sv[0]:
             return False

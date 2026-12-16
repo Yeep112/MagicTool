@@ -58,7 +58,7 @@ class RecipeDialog(tk.Toplevel):
         bf = WrapRow(self, bg=T.CARD, padx=6)
         bf.pack(side="bottom", fill="x", pady=(8, 0))
         bf.add(ttk.Button(bf, text="關閉", style="Neutral.Ghost.TButton", command=self.destroy), side="right")
-        self.open_btn = bf.add(ttk.Button(bf, text="⇱ 打開結果資料夾", style=f"{KEY}.Small.TButton",
+        self.open_btn = bf.add(ttk.Button(bf, text="⇱ 開啟結果資料夾", style=f"{KEY}.Small.TButton",
                                           command=self.open_out), side="right")
         self.open_btn.state(["disabled"])
         self.info = fit_label(tk.Label(self, text="", bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w", justify="left"))

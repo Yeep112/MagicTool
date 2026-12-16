@@ -277,6 +277,51 @@ class Pins:
             except Exception:                           # noqa: BLE001
                 pass
 
+    def all_labels(self):
+        """分頁裡（含收在「⋯ 更多 ▾」裡）每個可以放到最前面的按鈕文字。"""
+        out = []
+        for page in self.rb.pages.values():
+            ws = [w for w, *_ in page._items]
+            for h in page.winfo_children():
+                if getattr(h, "_more_holder", False):
+                    ws.extend(h.winfo_children())
+            for w in ws:
+                lab = getattr(w, "_ribbon_label", None)
+                if lab and lab not in out:
+                    out.append(lab)
+        return out
+
+    def most_used(self, counts=None, scope="Flake"):
+        """還沒放到最前面、用過的按鈕，照用過幾次排（多的在前）。counts = featuremap.counts(app)。"""
+        from . import guide
+        if counts is None:
+            from . import featuremap, tips
+            mgr = tips.manager()
+            counts = featuremap.counts(mgr.app) if mgr is not None and mgr.app is not None else {}
+        scored = []
+        for i, lab in enumerate(self.all_labels()):
+            if lab in self.clones:
+                continue
+            try:
+                n = int(counts.get(guide.used_key(scope, lab), 0))
+            except (TypeError, ValueError):
+                n = 0
+            if n > 0:
+                scored.append((-n, i, lab))
+        return [lab for _n, _i, lab in sorted(scored)]
+
+    def pin_most_used(self, counts=None):
+        """v0.66「★ 照我常用的補滿」：最前面還有空位就放用過最多的。→ 放了幾個"""
+        k = 0
+        for lab in self.most_used(counts):
+            if len(self.clones) >= MAX_PINS:
+                break
+            if self.pin(lab, save=False):
+                k += 1
+        if k:
+            self._store()
+        return k
+
     def menu(self, e, src=None, label=None):
         m = tk.Menu(self.rb, tearoff=0)
         if src is not None:
@@ -289,6 +334,10 @@ class Pins:
                 m.add_command(label="☆ 放到最前面（常用）", command=lambda: self.pin(lab))
         else:
             m.add_command(label="從最前面拿掉", command=lambda: self.unpin(label))
+        free = MAX_PINS - len(self.clones)
+        m.add_separator()
+        m.add_command(label="★ 照我常用的補滿（用過最多的放最前面）", command=self.pin_most_used,
+                      state="normal" if free > 0 and self.most_used() else "disabled")
         self._menu = m
         try:
             m.tk_popup(e.x_root, e.y_root)

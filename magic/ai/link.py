@@ -173,7 +173,7 @@ class Server:
                 return
             tok = str(req.get("token") or "")
             if not hmac.compare_digest(tok.encode("utf-8"), self.token.encode("utf-8")):
-                self._reply(c, {"ok": False, "error": "token 不對（請重新打開 AI 連線，或重新啟動 AI 程式）"})
+                self._reply(c, {"ok": False, "error": "token 不對（請重新開啟 AI 連線，或重新啟動 AI 程式）"})
                 return
             if self._stop.is_set():
                 self._reply(c, {"ok": False, "error": "AI 連線已經關閉"})

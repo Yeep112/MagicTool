@@ -300,7 +300,7 @@ class App:
         from ..raman.edits import EditStore
         self.raman_edits = EditStore()               # Raman 橡皮擦、手動背景（只影響顯示，原始檔不變）
         self.queue = queue.Queue()
-        # 舊電腦模式：背景工作少開一條（不跟畫面搶 CPU）、滑鼠讀值少更新幾次、照片用小一點（設定 → 外觀）
+        # 舊電腦模式：背景工作少開一條（不跟畫面搶 CPU）、滑鼠讀值少更新幾次、照片用小一點（設定 → 效能與清理）
         self.low_power = bool(self.state.get("low_power"))
         self.executor = ThreadPoolExecutor(max_workers=2 if self.low_power else 3, thread_name_prefix="magic")
         if self.low_power:
@@ -595,7 +595,7 @@ class App:
         dlg = NotesDialog(self.root, "舊電腦模式", "這台電腦的效能比較吃緊，要開「舊電腦模式」嗎？",
                           [("偵測到", "", list(why)),
                            ("開了以後", "", ["背景工作少開一條，不跟畫面搶 CPU", "Flake 定位的照片在畫面上用小一點的版本（對位還是用原尺寸）",
-                                         "滑鼠移到圖上的讀值少更新幾次", "隨時可以在「⚙ 設定 → 外觀」關掉"])],
+                                         "滑鼠移到圖上的讀值少更新幾次", "隨時可以在「⚙ 設定 → 效能與清理」關掉"])],
                           buttons=(("開啟（重新開啟後生效）", "yes"), ("不用", "no")), prefix="",
                           on_done=lambda a: self._low_power_answer(a))
         return dlg
@@ -604,7 +604,7 @@ class App:
         if answer == "yes":
             self.state["low_power"] = True
             self.save_state_soon()
-            self.status("已開啟舊電腦模式：重新開啟軟體後完全生效（⚙ 設定 → 外觀 可以關掉）", "ok")
+            self.status("已開啟舊電腦模式：重新開啟軟體後完全生效（⚙ 設定 → 效能與清理 可以關掉）", "ok")
 
     # ================================================================== 沒存檔就結束的工作
     def _maybe_recover(self):
@@ -648,9 +648,9 @@ class App:
                     lines.append(f"寫了 {m['notes_len']} 個字")
             entries.append((autosave.label(r.get("kind")), f"自動暫存於 {r.get('saved_at', '')}", lines))
         dlg = NotesDialog(self.root, "復原沒存檔的工作", "上次沒有存檔就結束了（可能是閃退、停電或直接關掉視窗）。要把自動暫存的內容放回來嗎？",
-                          entries, buttons=(("復原", "yes"), ("刪掉暫存", "no"), ("稍後再說", "later")),
+                          entries, buttons=(("復原", "yes"), ("刪除暫存", "no"), ("稍後再說", "later")),
                           on_done=lambda a: self._recover_answer(recs, a), prefix="",
-                          foot="「稍後再說」：暫存留著，下次開啟再問；「刪掉暫存」之後就救不回來了。")
+                          foot="「稍後再說」：暫存留著，下次開啟再問；「刪除暫存」之後就救不回來了。")
         self._recover_dlg = dlg
         return dlg
 
@@ -1439,7 +1439,7 @@ class App:
             self.restart()
         elif kind == "update_error":
             self.status(f"更新失敗：{data}", "error")
-            messagebox.showerror("更新失敗", f"{data}\n\n可以在 ⚙ 設定 → 更新 裡還原上一版。", parent=self.root)
+            messagebox.showerror("更新失敗", f"{data}\n\n可以在 ⚙ 設定 → 連線與更新 裡還原上一版。", parent=self.root)
         elif kind == "call":
             data()
 

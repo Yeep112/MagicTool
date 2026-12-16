@@ -94,4 +94,4 @@ def test_release_v0470():
     assert any(h["version"] == "0.46.0" for h in r["history"])
     from magic.gui import guide
     assert "0.47.0" in guide.NEW
-    assert "HotkeysDialog" in guide.TIPS and "⌨ 打開快捷鍵設定…" in guide.TIPS["SettingsDialog"]
+    assert "HotkeysDialog" in guide.TIPS and "⌨ 開啟快捷鍵設定…" in guide.TIPS["SettingsDialog"]

@@ -23,6 +23,9 @@ def sheet_status(cfg):
     return sheet_check(cfg)[:2]
 
 
+# v0.66：分頁改名 / 拆開以後，舊的名稱（說明卡片、搜尋、其他對話寫的）一樣打得開
+TAB_ALIAS = {"更新": "連線與更新"}
+
 class SettingsDialog(tk.Toplevel):
     def __init__(self, app, tab=None):
         super().__init__(app.root)
@@ -45,6 +48,10 @@ class SettingsDialog(tk.Toplevel):
         self._keys_tab(nb)
         self._ai_tab(nb)
         self._update_tab(nb)
+        self._perf_tab(nb)
+        for old_t, new_t in TAB_ALIAS.items():               # 舊的分頁名稱（說明、搜尋裡寫的）一樣打得開
+            self._tabs.setdefault(old_t, self._tabs[new_t])
+        tab = TAB_ALIAS.get(tab, tab)
         ttk.Button(bf, text="儲存", style="Neutral.Accent.TButton", command=self.save).pack(side="right")
         ttk.Button(bf, text="取消", style="Neutral.Ghost.TButton", command=self.destroy).pack(side="right", padx=6)
         fit_label(tk.Label(bf, text=f"設定檔：{S.settings_path()}", bg=T.CARD, fg=T.FAINT, font=T.font(8), anchor="w",
@@ -282,21 +289,9 @@ class SettingsDialog(tk.Toplevel):
             row=2, column=1, sticky="w")
         self.vars["_ui_scale"] = sv
         tk.Label(body, text="重新開啟軟體後套用。", bg=T.CARD, fg=T.MUTED, font=T.font(9)).grid(row=3, column=1, sticky="w")
-        av = tk.BooleanVar(value=self.app.state.get("auto_update_check", True))
-        uf = tk.Frame(body, bg=T.CARD)
-        uf.grid(row=4, column=1, sticky="ew", pady=(12, 0))
-        ttk.Checkbutton(uf, text="開啟時與每 30 分鐘自動檢查更新", variable=av, style="Neutral.TCheckbutton").pack(anchor="w")
-        self.vars["_auto_update"] = av
-        from ..core import offline as _OF                    # 和 LowTempAnalysis 共用的開關（那邊剛切換也看得到）
-        off_now = _OF.mode(fresh=True)
-        ov = tk.BooleanVar(value=off_now)     # v0.63
-        ttk.Checkbutton(uf, text="離線模式", variable=ov, style="Neutral.TCheckbutton").pack(anchor="w", pady=(6, 0))
-        tk.Label(uf, text="不自動連網（也不檢查更新）；要上傳的先排隊，按 ☁ 現在送出或關掉時才送", bg=T.CARD,
-                 fg=T.MUTED, font=T.font(8), justify="left", anchor="w").pack(anchor="w", fill="x", padx=(T.px(22), 0))
-        self.vars["_offline"] = ov
         gv = tk.BooleanVar(value=self.app.state.get("guide_bar", True))
         gf = tk.Frame(body, bg=T.CARD)                       # 勾選框的字不會換行：說明另外放一行（小視窗才不會被切掉）
-        gf.grid(row=5, column=1, sticky="ew", pady=(8, 0))
+        gf.grid(row=4, column=1, sticky="ew", pady=(12, 0))
         ttk.Checkbutton(gf, text="顯示上方的「下一步」提示列", variable=gv, style="Neutral.TCheckbutton").pack(anchor="w")
         tk.Label(gf, text="每一頁的流程、⌕ 我想要…、▶ 帶我走一次", bg=T.CARD, fg=T.MUTED, font=T.font(8), justify="left",
                  anchor="w").pack(anchor="w", fill="x", padx=(T.px(22), 0))
@@ -323,8 +318,12 @@ class SettingsDialog(tk.Toplevel):
         self.vars["_palette"] = pv
         tk.Label(body, text="好幾條曲線疊在一起時的顏色；色盲友善的配色紅綠色盲也分得出來（印成黑白也比較好認）。",
                  bg=T.CARD, fg=T.MUTED, font=T.font(8), justify="left", anchor="w").grid(row=7, column=1, sticky="w")
+
+    def _perf_tab(self, nb):
+        """v0.66：舊電腦模式、快取、清理暫存（原本在「外觀」裡）。"""
+        body = self._tab(nb, "效能與清理")
         tk.Label(body, text="效能", bg=T.CARD, fg=T.FAINT, font=T.font(9, "bold")).grid(
-            row=8, column=0, columnspan=2, sticky="w", pady=(16, 4))
+            row=8, column=0, columnspan=2, sticky="w", pady=(0, 4))
         from ..core import machine
         inf = machine.info()
         why = machine.is_old_pc(inf, getattr(self.app, "last_switch_ms", None))
@@ -420,7 +419,7 @@ class SettingsDialog(tk.Toplevel):
                                       "每一頁分開設，同一個鍵在不同頁可以做不同的事；已經有用途的鍵會提醒。改了馬上生效。",
                            bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w", justify="left"), 6).grid(
             row=0, column=0, columnspan=2, sticky="ew", pady=(2, 8))
-        ttk.Button(body, text="⌨ 打開快捷鍵設定…", style="Neutral.Accent.TButton",
+        ttk.Button(body, text="⌨ 開啟快捷鍵設定…", style="Neutral.Accent.TButton",
                    command=lambda: HK.open_dialog(self.app)).grid(row=1, column=0, sticky="w")
         tbl = HK.table(self.app)
         names = guide.PAGE_NAMES
@@ -439,7 +438,7 @@ class SettingsDialog(tk.Toplevel):
 
     def _update_tab(self, nb):
         from .. import updater
-        body = self._tab(nb, "更新")
+        body = self._tab(nb, "連線與更新")
         rel = updater.read_release()
         tk.Label(body, text=f"目前版本 v{__version__}", bg=T.CARD, fg=T.TEXT, font=T.font(12, "bold")).grid(
             row=0, column=0, sticky="w")
@@ -456,6 +455,19 @@ class SettingsDialog(tk.Toplevel):
         n_b = len(updater.list_backups())
         tk.Label(row, text=f"（現在有 {n_b} 份，在 _backup 資料夾）", bg=T.CARD, fg=T.MUTED, font=T.font(8)).pack(
             side="left", padx=(4, 0))
+        # v0.66：自動檢查更新、離線模式（原本在「外觀」裡）
+        av = tk.BooleanVar(value=self.app.state.get("auto_update_check", True))
+        uf = tk.Frame(body, bg=T.CARD)
+        uf.grid(row=3, column=0, columnspan=3, sticky="ew", pady=(4, 0))
+        ttk.Checkbutton(uf, text="開啟時與每 30 分鐘自動檢查更新", variable=av, style="Neutral.TCheckbutton").pack(anchor="w")
+        self.vars["_auto_update"] = av
+        from ..core import offline as _OF                    # 和 LowTempAnalysis 共用的開關（那邊剛切換也看得到）
+        off_now = _OF.mode(fresh=True)
+        ov = tk.BooleanVar(value=off_now)     # v0.63
+        ttk.Checkbutton(uf, text="離線模式", variable=ov, style="Neutral.TCheckbutton").pack(anchor="w", pady=(6, 0))
+        tk.Label(uf, text="不自動連網（也不檢查更新）；要上傳的先排隊，按 ☁ 現在送出或關掉時才送", bg=T.CARD,
+                 fg=T.MUTED, font=T.font(8), justify="left", anchor="w").pack(anchor="w", fill="x", padx=(T.px(22), 0))
+        self.vars["_offline"] = ov
         rep = tk.Frame(body, bg=T.WARN_BG, padx=10, pady=8)
         rep.grid(row=4, column=0, columnspan=3, sticky="ew", pady=(10, 0))
         tk.Label(rep, text="出問題了嗎？", bg=T.WARN_BG, fg=T.WARN_FG, font=T.font(10, "bold")).pack(anchor="w")
@@ -618,7 +630,7 @@ class SettingsDialog(tk.Toplevel):
         from ..etching import gsync
         self.clipboard_clear()
         self.clipboard_append(gsync.script_code())
-        messagebox.showinfo("Apps Script 程式碼", "已複製。\n\n打開試算表 → 擴充功能 → Apps Script → 把原本的程式刪掉、貼上 → 儲存，"
+        messagebox.showinfo("Apps Script 程式碼", "已複製。\n\n開啟試算表 → 擴充功能 → Apps Script → 把原本的程式刪掉、貼上 → 儲存，"
                                            "接著照「❏ 設定教學」做（執行 setupToken、部署成網頁應用程式）。", parent=self)
 
     def open_sheet_guide(self):

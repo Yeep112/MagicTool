@@ -304,7 +304,7 @@ def apply_update(info=None, log=print, zip_source=None, root=TOOL_ROOT):
 
 
 def backups_to_keep(settings=None):
-    """v0.60：收更新前留幾份舊版本（⚙ 設定 → 更新；settings.toml 的 update_backups，1 ～ 10，預設 3）。"""
+    """v0.60：收更新前留幾份舊版本（⚙ 設定 → 連線與更新；settings.toml 的 update_backups，1 ～ 10，預設 3）。"""
     try:
         if settings is None:
             from .core.settings import load_settings
@@ -400,7 +400,7 @@ def release(version=None, notes=None, repo=None, branch=None, push=False, log=pr
 
 
 # ---------------------------------------------------------------------------
-# 一鍵發佈（publish.bat / 設定 → 更新 → 發佈到 GitHub）
+# 一鍵發佈（publish.bat / 設定 → 連線與更新 → 發佈到 GitHub）
 # ---------------------------------------------------------------------------
 def find_git():
     """找 git：PATH → Git for Windows → GitHub Desktop 內建的 git。"""

@@ -2793,7 +2793,7 @@ def _gui_drafts(app, root, pump):
     _upd(root)
     assert autosave.read(name) is None, "儲存之後暫存要刪掉"
     assert pg.record(s)["steps"][0]["notes"] == long and pg.record(s)["steps"][0]["date"] == "2026-11-30"
-    # 取消：確定放棄 → 刪掉暫存
+    # 取消：確定放棄 → 刪除暫存
     ed3 = pg.new_step()
     _upd(root)
     ed3.notes.insert("1.0", "還沒想好")
@@ -2823,7 +2823,7 @@ def _gui_drafts(app, root, pump):
     rd2.cancel(confirm=False)
     left = [x["kind"] for x in autosave.pending() if (x.get("meta") or {}).get("dialog") in ("step", "result")]
     assert autosave.read("result") is None and not left, left
-    # ---- v0.12.3 蝕刻精靈：填到一半閃退 → 復原 → 數字回來；取消（確定放棄）→ 刪掉暫存
+    # ---- v0.12.3 蝕刻精靈：填到一半閃退 → 復原 → 數字回來；取消（確定放棄）→ 刪除暫存
     from tkinter import messagebox as _mb
     from .gui import tips
     from .gui.etch_wizard import EtchWizard
@@ -4714,7 +4714,7 @@ def _gui_v0180(app, root, pump):
         t_ = dlg_.copy()
         assert t_.count("\n") == len(diff_) and q_.label in t_
         dlg_.destroy()
-    # ---- 配色、快取（⚙ 設定 → 外觀）
+    # ---- 配色（⚙ 設定 → 外觀）、快取（⚙ 設定 → 效能與清理）
     from . import readers
     from .gui.settings_dialog import SettingsDialog
     assert PS.PLOT_CYCLE[0] == "#0072B2", "預設要是色盲友善配色"
@@ -5254,7 +5254,7 @@ def _gui_v0250(app, root, pump):
 
 def _gui_v0260_flake(app, root, pump, fp, sc):
     """v0.26：marker 誤差箭頭（清單、選、排除、Delete、拖曳修正、復原、放大倍數）；
-    要避開的東西分級（目標 flake → 必須 / 盡量 / 不用、門檻、手動指定、建議路線只繞開要避開的、刪掉不用避開的）。"""
+    要避開的東西分級（目標 flake → 必須 / 盡量 / 不用、門檻、手動指定、建議路線只繞開要避開的、刪除不用避開的）。"""
     import math as _m
     import types
 
@@ -5370,7 +5370,7 @@ def _gui_v0260_flake(app, root, pump, fp, sc):
     assert k > 0 and len(fp.d["flakes"]) == n_before - k
     fp.undo()
     _upd(root)
-    assert len(fp.d["flakes"]) == n_before, "刪掉不用避開的要可以復原"
+    assert len(fp.d["flakes"]) == n_before, "刪除不用避開的要可以復原"
     _LAYOUT_EXTRA.extend(_layout_audit(fp.panels[2], "Flake 描 flake（要避開的分級）"))
     _gui_v0270_flake(app, root, pump, fp, sc)
 
@@ -11631,6 +11631,16 @@ def _gui_v0410(app, root, pump, pg, tmp):
     assert any(l_.startswith("✓ ◈ 3D") for l_ in sl_), sl_
     menu_.destroy()
     assert mv_.toggle_pin("◈ 3D") is False and "◈ 3D" not in pg.pins.labels()
+    # v0.66「★ 照我常用的補滿」：用過的照次數放到最前面（沒用過的不放）
+    from .gui import guide as G_
+    all_ = pg.pins.all_labels()
+    assert "◈ 3D" in all_ and len(all_) > 10, all_[:12]
+    cnt_ = {G_.used_key("Flake", "◈ 3D"): 5, G_.used_key("Flake", all_[0]): 2}
+    assert pg.pins.most_used(cnt_) == ["◈ 3D", all_[0]], pg.pins.most_used(cnt_)
+    assert pg.pins.pin_most_used(cnt_) == 2 and set(pg.pins.labels()) == {"◈ 3D", all_[0]}, pg.pins.labels()
+    assert pg.pins.pin_most_used(cnt_) == 0, "已經放上去的不會再放一次"
+    for lab_ in list(pg.pins.labels()):
+        pg.pins.unpin(lab_)
     pg._goto_export()
     _upd(root)
     assert pg.left_shown()
@@ -12456,7 +12466,7 @@ def _gui_flake_stability(app, root, pump, pg, tmp):
     autosave.write("flake", rec["payload"], rec["meta"])
     dlg = app.show_recover(autosave.pending())
     dlg.done("no")
-    assert autosave.read("flake") is None, "「刪掉暫存」要刪掉"
+    assert autosave.read("flake") is None, "「刪除暫存」要刪掉"
     # 照片：一次加 5 張大照片（背景讀），原尺寸最多留 FULL_KEEP 張；其他已對位的畫縮小版
     big = []
     for k in range(5):
@@ -14080,7 +14090,7 @@ def _gui_v0630(app, root, pump):
         assert len(off.outbox) == 0
         dlg.destroy()
         dlg = None
-        # ⚙ 設定 → 外觀的「離線模式」
+        # ⚙ 設定 → 連線與更新的「離線模式」
         from .gui.settings_dialog import SettingsDialog
         sd = SettingsDialog(app)
         _upd(root)
@@ -14907,7 +14917,7 @@ def _gui_03(app, root, pump, ep):
         assert np.interp(mid, xs, top) < np.interp(g.sub[0] + 3, xs, top) - 5, "材料上方的光阻應該鼓起來"
         assert np.all(bottom - top >= 0.79 * g.resist_px), "光阻任何地方都要有厚度"
         wz.close()
-        # ---- ⚙ 設定 → 更新：▢ 打包錯誤紀錄
+        # ---- ⚙ 設定 → 連線與更新：▢ 打包錯誤紀錄
         from .gui.settings_dialog import SettingsDialog
         messagebox.askyesno = lambda *a, **k: False
         dlg = SettingsDialog(app)
