@@ -2647,7 +2647,7 @@ def _gui_guide(app, root, pump):
     _upd(root)
     assert any(fd.rows[i][4] == ("analysis", "R–T 與 Tc") for i in fd.tree.get_children())
     # v0.66 功能地圖：沒打字 = 照頁面分組；點頁名那一列展開 / 收起；同義字；用過的次數
-    fd.var.set("輸出 ppt")
+    fd.var.set("輸出 csv")
     _upd(root)
     assert any("匯出" in fd.rows[i][0] for i in fd.tree.get_children()), "打「輸出」要找得到「匯出」"
     saved_n = dict(app.state.get("use_n") or {})
