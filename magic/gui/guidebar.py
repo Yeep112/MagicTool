@@ -328,16 +328,18 @@ class Finder(tk.Toplevel):
         bf = tk.Frame(self, bg=T.CARD)
         bf.pack(side="bottom", fill="x", pady=(8, 0))
         ttk.Button(bf, text="關閉", style="Neutral.Ghost.TButton", command=self.destroy).pack(side="right")
-        self.csv_btn = ttk.Button(bf, text="⇩ 匯出清單", style="Neutral.Small.TButton", command=self.export)
-        self.csv_btn._tip_text = "全部功能和你每個用過幾次存成 CSV（放在輸出資料夾；整理介面、盤點用，次數只記在這台電腦）"
-        self.csv_btn.pack(side="right", padx=(0, 6))
         self.go_btn = ttk.Button(bf, text="帶我去", style="Neutral.Accent.TButton", command=self.go)
         self.go_btn._tip_text = "切到那一頁、閃一下那個按鈕（Enter 或雙擊也可以）"
         self.go_btn.pack(side="right", padx=(0, 6))
         self.help_btn = ttk.Button(bf, text="❏ 看說明", style="Neutral.Small.TButton", command=self.open_help)
         self.help_btn._tip_text = "打開講這個功能的那一張說明卡片（Ctrl+Enter）；沒有說明卡片的功能不能按"
         self.help_btn.pack(side="right", padx=(0, 6))
-        fit_label(tk.Label(bf, text="沒打字 = 功能地圖（點頁名展開 / 收起）；打幾個字（「厚度」「DXF」「Tc」）找功能；"
+        self.csv_btn = ttk.Button(bf, text="⇩ 匯出清單", style="Neutral.Small.TButton", command=self.export)
+        self.csv_btn._tip_text = "全部功能和你每個用過幾次存成 CSV（放在輸出資料夾；整理介面、盤點用，次數只記在這台電腦）"
+        self.csv_btn.pack(side="left")
+        hf = tk.Frame(self, bg=T.CARD)                      # v0.66：說明自己一行（按鈕多了一個，擠在同一行小視窗會切掉）
+        hf.pack(side="bottom", fill="x", pady=(6, 0))
+        fit_label(tk.Label(hf, text="沒打字 = 功能地圖（點頁名展開 / 收起）；打幾個字（「厚度」「DXF」「Tc」）找功能；"
                                     "↑↓ 選、Enter 帶過去、Esc 關閉",
                            bg=T.CARD, fg=T.MUTED, font=T.font(8), anchor="w", justify="left")).pack(
             side="left", fill="x", expand=True)
