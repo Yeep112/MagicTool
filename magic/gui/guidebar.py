@@ -334,9 +334,6 @@ class Finder(tk.Toplevel):
         self.help_btn = ttk.Button(bf, text="❏ 看說明", style="Neutral.Small.TButton", command=self.open_help)
         self.help_btn._tip_text = "打開講這個功能的那一張說明卡片（Ctrl+Enter）；沒有說明卡片的功能不能按"
         self.help_btn.pack(side="right", padx=(0, 6))
-        self.csv_btn = ttk.Button(bf, text="⇩ 匯出清單", style="Neutral.Small.TButton", command=self.export)
-        self.csv_btn._tip_text = "全部功能和你每個用過幾次存成 CSV（放在輸出資料夾；整理介面、盤點用，次數只記在這台電腦）"
-        self.csv_btn.pack(side="left")
         hf = tk.Frame(self, bg=T.CARD)                      # v0.66：說明自己一行（按鈕多了一個，擠在同一行小視窗會切掉）
         hf.pack(side="bottom", fill="x", pady=(6, 0))
         fit_label(tk.Label(hf, text="沒打字 = 功能地圖（點頁名展開 / 收起）；打幾個字（「厚度」「DXF」「Tc」）找功能；"
@@ -344,8 +341,13 @@ class Finder(tk.Toplevel):
                            bg=T.CARD, fg=T.MUTED, font=T.font(8), anchor="w", justify="left")).pack(
             side="left", fill="x", expand=True)
         self.var = tk.StringVar()
-        self.entry = ttk.Entry(self, textvariable=self.var, font=T.font(12))
-        self.entry.pack(fill="x")
+        er = tk.Frame(self, bg=T.CARD)                      # v0.66：搜尋框右邊放「⇩ 匯出清單」（下面那一行在小視窗放不下）
+        er.pack(fill="x")
+        self.csv_btn = ttk.Button(er, text="⇩ 匯出清單", style="Neutral.Small.TButton", command=self.export)
+        self.csv_btn._tip_text = "全部功能和你每個用過幾次存成 CSV（放在輸出資料夾；整理介面、盤點用，次數只記在這台電腦）"
+        self.csv_btn.pack(side="right", padx=(6, 0))
+        self.entry = ttk.Entry(er, textvariable=self.var, font=T.font(12))
+        self.entry.pack(side="left", fill="x", expand=True)
         box = tk.Frame(self, bg=T.CARD)
         box.pack(fill="both", expand=True, pady=(8, 0))
         # v0.66：#0 欄 = 功能地圖的頁面分組（打字搜尋時是一般清單）
