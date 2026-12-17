@@ -28,6 +28,8 @@
   `counts` / `add_use` / `uses` / `groups` / `export_csv` 介面不變（tips、guidebar、flake_ribbon 不用改）；`add_use` 最多 10 秒存一次，`App.save_state` 也呼叫 `featuremap.flush`。
   假的 app（測試用，沒有 `root`）不碰這台電腦的檔，只記在記憶體。
 - 測試：`tests/test_featuremap.py` 加打錯字、最接近、找不到的字、舊次數搬家；selftest `_gui_guide` 改用 UseLog，並測找不到時列最接近的（測完把那個字從 MissLog 拿掉）。
+- 雲端修正：打「大照片」第一筆變成「圖層表」（findhelp 把同義字「照片 → 圖」和打的字一樣算分）→ `_literal_first`：
+  打的字本身在標題的排最前面（和 v0.66 以前的 1.5 倍一樣）；pytest 的打錯字例子改成「投影比」（英文要 4 個字母以上才容錯）。
 - 還沒做：Magic Tool 沒有像 LowTempAnalysis 說明中心的「找不到的字」頁（一鍵加同義字）；之後可以加在 F1 視窗。
 
 ## v0.66.0（2026-12-17，「Magic Tool 功能整理」對話）— 第 2 批：設定重新分頁、Flake「★ 照我常用的補滿」、用詞統一｜狀態：已推 pending

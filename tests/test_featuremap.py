@@ -65,10 +65,10 @@ def test_export_csv():
 def test_findhelp_typos_nearest_misses_and_migration():
     """v0.66（yeep-core findhelp）：打錯一個字、找不到時最接近的、找不到的字記下來、舊的 state["use_n"] 搬到 UseLog。"""
     app = _App()
-    assert FM.search(app, IDX, "匯出 PTT")[0] is E2                 # 英文打錯一個字母
+    assert FM.search(app, IDX, "投影比")[0] is E2 and not app._finder_nearest      # 打錯一個字（投影片）
     near = FM.search(app, IDX, "zzqq 刪除")
     assert app._finder_nearest and E3 in near and len(near) <= 3
-    assert FM.misses(app).list()[0]["q"] == "zzqq 刪除"
+    assert [m["q"] for m in FM.misses(app).list()] == ["zzqq 刪除"]
     assert FM.search(app, IDX, "存圖") and not app._finder_nearest
     old = _App()
     old.state["use_n"] = {FM.entry_key(E4): 5}
@@ -76,3 +76,13 @@ def test_findhelp_typos_nearest_misses_and_migration():
     FM.add_use(old, [FM.entry_key(E4)])
     assert FM.uses(old, E4) == 6 and FM.usage_log(old).top(1) == [FM.entry_key(E4)]
     assert FM.synonyms(app)[0][0] == "圖"
+
+
+def test_literal_word_beats_synonym():
+    """打「大照片」：標題有「大照片」的排在只有同義字「圖」的前面（雲端 selftest 抓到的）。"""
+    app = _App()
+    big = ("⇧ 開大照片", "Flake 定位", "讀很大的照片", "Flake", ("button", "⇧ 開大照片"))
+    layer = ("圖層表", "Flake 定位", "看 / 改每種材料的圖層編號", "Flake", ("button", "▤ 圖層表"))
+    for _ in range(5):
+        FM.add_use(app, [FM.entry_key(layer)])
+    assert FM.search(app, [layer, big], "大照片")[0] is big

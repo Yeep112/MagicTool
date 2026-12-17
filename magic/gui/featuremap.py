@@ -135,6 +135,20 @@ def misses(app):
     return ml
 
 
+def _literal_first(res, query):
+    """打的字本身（不是同義字）出現在標題的排最前面、在說明裡的其次（和 v0.66 以前一樣：打「大照片」先列「大照片…」，不是「圖層表」）。"""
+    toks = [t for t in str(query).lower().split() if t]
+
+    def rank(e):
+        t, rest = e[0].lower(), f"{e[1]} {e[2]}".lower()
+        if all(k in t for k in toks):
+            return 0
+        if all(k in t or k in rest for k in toks):
+            return 1
+        return 2
+    return sorted(res, key=rank)          # sorted 是穩定的：同一級照 findhelp 原本的分數
+
+
 def search(app, index, query, limit=80):
     """每個字（或同義字、打錯一個字）都要出現；分數：標題 3、在哪裡 2、說明 1，再加用過的次數。
     找不到 → 記下這個字，回傳最接近的 3 個（app._finder_nearest = True）。"""
@@ -150,7 +164,7 @@ def search(app, index, query, limit=80):
     res = FH.search(index, q, fields=lambda e: (e[0], e[1], e[2]), synonyms=syn,
                     uses=lambda e: uses(app, e, n), limit=limit)
     if res:
-        return res
+        return _literal_first(res, q)
     misses(app).add(q)
     near = FH.nearest(index, q, fields=lambda e: (e[0], e[1], e[2]), synonyms=syn, k=3)
     try:

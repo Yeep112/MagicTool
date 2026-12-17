@@ -2682,7 +2682,7 @@ def _gui_guide(app, root, pump):
     fd.var.set("zzqq 自動框")                              # 找不到：列最接近的、字記下來
     _upd(root)
     assert getattr(app, "_finder_nearest", False) and fd.rows, "找不到時要列最接近的"
-    assert _FMx.misses(app).list()[0]["q"] == "zzqq 自動框"
+    assert "zzqq 自動框" in [m_["q"] for m_ in _FMx.misses(app).list()]
     _FMx.misses(app).remove("zzqq 自動框")
     fd.destroy()
     # ---- 新功能：更新後標「新」，用過就不標
