@@ -1622,6 +1622,11 @@ class App:
             self.state["sash"] = [self.paned.get_sash(0), self.paned.get_sash(1)]
         except Exception:
             pass
+        try:
+            from . import featuremap                       # 使用次數（findhelp.UseLog，自己的 usage.json）
+            featuremap.flush(self)
+        except Exception:
+            pass
         S.save_gui_state(self.state)
 
     def open_settings(self, tab=None):

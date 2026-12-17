@@ -420,6 +420,8 @@ class Finder(tk.Toplevel):
                 self._insert("", str(i), e, n)
             kids = self.tree.get_children()
             first = kids[0] if kids else None
+            if getattr(self.app, "_finder_nearest", False):     # 找不到：列的是最接近的（字也記下來了）
+                self.app.status(f"找不到「{self.var.get().strip()}」，列出最接近的 {len(kids)} 個", "info")
         if first:
             self.tree.selection_set(first)
             self.tree.see(first)

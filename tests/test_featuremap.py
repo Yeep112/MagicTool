@@ -45,7 +45,7 @@ def test_use_counts_rank_and_groups():
 def test_cap():
     app = _App()
     FM.add_use(app, [f"k{i}" for i in range(FM.MAX_COUNTS + 20)])
-    assert len(app.state["use_n"]) == FM.MAX_COUNTS
+    assert len(FM.counts(app)) == FM.MAX_COUNTS
 
 
 def test_export_csv():
@@ -60,3 +60,19 @@ def test_export_csv():
         assert rows[0][3] == "用過幾次" and rows[1][2] == "存圖" and rows[1][3] == "1" and rows[1][4] == "Ctrl+S"
     finally:
         tmpfiles.remove(d)
+
+
+def test_findhelp_typos_nearest_misses_and_migration():
+    """v0.66（yeep-core findhelp）：打錯一個字、找不到時最接近的、找不到的字記下來、舊的 state["use_n"] 搬到 UseLog。"""
+    app = _App()
+    assert FM.search(app, IDX, "匯出 PTT")[0] is E2                 # 英文打錯一個字母
+    near = FM.search(app, IDX, "zzqq 刪除")
+    assert app._finder_nearest and E3 in near and len(near) <= 3
+    assert FM.misses(app).list()[0]["q"] == "zzqq 刪除"
+    assert FM.search(app, IDX, "存圖") and not app._finder_nearest
+    old = _App()
+    old.state["use_n"] = {FM.entry_key(E4): 5}
+    assert FM.uses(old, E4) == 5 and "use_n" not in old.state       # 搬過去了
+    FM.add_use(old, [FM.entry_key(E4)])
+    assert FM.uses(old, E4) == 6 and FM.usage_log(old).top(1) == [FM.entry_key(E4)]
+    assert FM.synonyms(app)[0][0] == "圖"

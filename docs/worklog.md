@@ -16,6 +16,20 @@
 
 
 
+## v0.66.0（2026-12-17，「LowTempAnalysis F1 整理」對話）— 第 3 批：改用 yeep-core 的 findhelp（兩個軟體的 F1、Ctrl+K 一樣）｜狀態：已推 pending
+
+- 使用者 2026-12-17：「Magic Tool 改用 yeep-core 的 findhelp（同義字、用過次數、找不到的字），兩個軟體的 F1、Ctrl+K 一樣」。
+  第 1、2 批還沒收，照規則併進同一個 v0.66.0。
+- `magic/yeep_core/` 用 yeep-core 的 `tools/vendor.py` 整包重新複製 1.8.0（多 `findhelp.py`）；`docs/shared-code.md` 加 findhelp 一列（LowTempAnalysis 的同一份一起改，兩邊內容一樣）。
+- `magic/gui/featuremap.py`：`search` 改呼叫 `findhelp.search`（打錯一個字、同義字、用過次數加分），找不到 → `findhelp.nearest` 最接近的 3 個
+  （`app._finder_nearest = True`，Finder 狀態列說「列出最接近的」）並記進 `MissLog`（`search_misses.json`）。
+  同義字：一般的在 `findhelp.BASE_SYNONYMS`，這裡的 `SYNONYMS` 只留 Magic Tool 專用的（圖、座標、厚度、對位），再加使用者的 `synonyms.json`。
+  次數：`usage_log(app)`＝`findhelp.UseLog`（data 資料夾的 `usage.json`，`MAX = MAX_COUNTS`）；舊版 `app.state["use_n"]` 第一次讀時加進去、存好後從 gui_state 拿掉。
+  `counts` / `add_use` / `uses` / `groups` / `export_csv` 介面不變（tips、guidebar、flake_ribbon 不用改）；`add_use` 最多 10 秒存一次，`App.save_state` 也呼叫 `featuremap.flush`。
+  假的 app（測試用，沒有 `root`）不碰這台電腦的檔，只記在記憶體。
+- 測試：`tests/test_featuremap.py` 加打錯字、最接近、找不到的字、舊次數搬家；selftest `_gui_guide` 改用 UseLog，並測找不到時列最接近的（測完把那個字從 MissLog 拿掉）。
+- 還沒做：Magic Tool 沒有像 LowTempAnalysis 說明中心的「找不到的字」頁（一鍵加同義字）；之後可以加在 F1 視窗。
+
 ## v0.66.0（2026-12-17，「Magic Tool 功能整理」對話）— 第 2 批：設定重新分頁、Flake「★ 照我常用的補滿」、用詞統一｜狀態：已推 pending
 
 - 三層排列：看過現況，Flake（最前面的常用 8 個／分頁／⋯ 更多 ▾）、AFM（主按鈕／「顯示與其他工具」「量測紀錄」收起來）、

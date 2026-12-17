@@ -2650,8 +2650,10 @@ def _gui_guide(app, root, pump):
     fd.var.set("輸出 csv")
     _upd(root)
     assert any("匯出" in fd.rows[i][0] for i in fd.tree.get_children()), "打「輸出」要找得到「匯出」"
-    saved_n = dict(app.state.get("use_n") or {})
-    app.state["use_n"] = {}
+    from .gui import featuremap as _FMx
+    _lgx = _FMx.usage_log(app)                            # v0.66：次數在 findhelp.UseLog（usage.json）
+    saved_n = dict(_lgx.n)
+    _lgx.n.clear()
     ent = next(e for e in fd.index if e[0] == "自動框" and e[4][0] == "button")
     tips.mark_used(app, scope=ent[3], label=ent[4][1])
     tips.mark_used(app, scope=ent[3], label=ent[4][1])
@@ -2675,7 +2677,13 @@ def _gui_guide(app, root, pump):
     finally:
         if path and os.path.isfile(path):
             os.remove(path)
-    app.state["use_n"] = saved_n
+    _lgx.n.clear()
+    _lgx.n.update(saved_n)
+    fd.var.set("zzqq 自動框")                              # 找不到：列最接近的、字記下來
+    _upd(root)
+    assert getattr(app, "_finder_nearest", False) and fd.rows, "找不到時要列最接近的"
+    assert _FMx.misses(app).list()[0]["q"] == "zzqq 自動框"
+    _FMx.misses(app).remove("zzqq 自動框")
     fd.destroy()
     # ---- 新功能：更新後標「新」，用過就不標
     app.state["used"] = []

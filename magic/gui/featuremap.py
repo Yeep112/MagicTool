@@ -1,42 +1,49 @@
 """功能地圖（v0.66）：⌕ 我想要…（F1）沒打字時，全部功能照頁面分組列出來；打字時一樣是搜尋。
 
-‧ 使用次數：按鈕每按一次記一次（只存在這台電腦的設定檔 app.state["use_n"]，不上傳）；
+‧ 搜尋的引擎是 yeep-core 的 findhelp（v0.66 起，和 LowTempAnalysis 同一套）：同義字（內建的「匯出 ↔ 輸出」…
+  ＋ 這裡的 SYNONYMS ＋ 使用者自己加的 synonyms.json）、打錯一個字也找得到、用過的排前面、找不到時列最接近的 3 個。
+‧ 使用次數：按鈕每按一次記一次（findhelp.UseLog，存在這台電腦的 usage.json，不上傳；舊版記在 app.state["use_n"] 的第一次會搬過去）；
   搜尋結果、地圖裡用得多的排前面，地圖最上面一組是「你最常用的」。
-‧ 同義字：打「輸出」也找得到「匯出」、打「刪掉」找得到「刪除」（SYNONYMS）。
+‧ 找不到的字：記在 search_misses.json（findhelp.MissLog），之後補同義字或說明。
 ‧ 快捷鍵：從說明裡的「（Ctrl+S）」這種字抓出來，地圖多一欄。
 ‧ ⇩ 匯出清單：全部功能＋使用次數存成 CSV（盤點、整理介面用）。
 """
 from __future__ import annotations
 
 import csv
-import math
-import re
+import time
 
 from . import guide
+from ..yeep_core import findhelp as FH
 
 MAX_COUNTS = 1500            # 最多記幾個功能的次數（超過丟掉用最少的）
 TOP_N = 12                   # 地圖最上面「你最常用的」幾個
+SAVE_EVERY = 10.0            # 次數最多幾秒存一次（關掉軟體時也存）
 
-# 同一組裡的字互相代替（打其中一個，標題 / 說明裡有另一個也算找到）
+# Magic Tool 自己的同義字（一般的「匯出 ↔ 輸出」「刪除 ↔ 刪掉」在 findhelp.BASE_SYNONYMS）
 SYNONYMS = (
-    ("匯出", "輸出", "export", "存成", "另存"),
-    ("存", "儲存", "save"),
-    ("刪除", "刪掉", "移除", "拿掉", "delete"),
-    ("打開", "開啟", "讀", "載入", "匯入", "open", "import"),
-    ("復原", "還原", "undo"),
-    ("設定", "選項", "偏好", "settings"),
     ("圖", "圖片", "照片", "影像", "image"),
     ("座標", "位置", "coord"),
     ("厚度", "高度", "thickness"),
     ("對位", "對齊", "align"),
-    ("找", "搜尋", "尋找", "search", "find"),
-    ("快捷鍵", "熱鍵", "hotkey", "shortcut"),
-    ("說明", "教學", "help"),
 )
 
-_KEY_RE = re.compile(r"(?<![A-Za-z])((?:Ctrl|Alt|Shift|Cmd)(?:\s*\+\s*(?:Ctrl|Alt|Shift|Cmd))*\s*\+\s*"
-                     r"(?:F\d{1,2}|[A-Za-z0-9]|Enter|Tab|Space|Delete|Del|Esc|←|→|↑|↓|[=+\-\[\]/,.])"
-                     r"|F\d{1,2})(?![A-Za-z0-9])")
+
+def _data_file(name, app=None):
+    """data 資料夾裡的檔；app 不是真的視窗（測試用的假 app，沒有 root）→ None（只記在記憶體，不碰這台電腦的檔）。"""
+    if app is not None and getattr(app, "root", None) is None:
+        return None
+    try:
+        from ..core import settings as S
+        return str(S.data_dir() / name)
+    except Exception:
+        return None
+
+
+def synonyms(app=None):
+    """內建 ＋ Magic Tool 的 ＋ 使用者自己加的同義字（data 資料夾的 synonyms.json）。"""
+    path = _data_file("synonyms.json", app) if app is not None else None
+    return tuple(SYNONYMS) + (FH.load_synonyms(path) if path else ())
 
 
 # ---------------------------------------------------------------------------------------------- 使用次數
@@ -49,27 +56,54 @@ def entry_key(entry):
     return None
 
 
+def usage_log(app):
+    """這台電腦的使用次數（findhelp.UseLog）；舊版 app.state["use_n"] 第一次會搬過來。"""
+    lg = getattr(app, "_uselog", None)
+    if lg is not None:
+        return lg
+    lg = FH.UseLog(_data_file("usage.json", app))
+    lg.MAX = MAX_COUNTS
+    st = getattr(app, "state", None)
+    old = st.get("use_n") if isinstance(st, dict) else None
+    if isinstance(old, dict) and old:
+        for k, v in old.items():
+            try:
+                lg.n[str(k)] = lg.n.get(str(k), 0) + int(v)
+            except (TypeError, ValueError):
+                pass
+        lg.dirty = True
+        if lg.save() or lg.path is None:
+            st.pop("use_n", None)                         # 搬好了：設定檔裡的舊次數拿掉
+    lg._saved_at = time.time()
+    try:
+        app._uselog = lg
+    except Exception:
+        pass
+    return lg
+
+
 def counts(app):
-    n = app.state.get("use_n") if isinstance(getattr(app, "state", None), dict) else None
-    return n if isinstance(n, dict) else {}
+    """{key: 次數}（flake_ribbon「★ 照我常用的補滿」、地圖排序用）。"""
+    return usage_log(app).n
 
 
 def add_use(app, keys):
-    """這些 key 各加一次（tips.mark_used 每次按都會呼叫）。"""
-    st = getattr(app, "state", None)
-    if not isinstance(st, dict) or not keys:
+    """這些 key 各加一次（tips.mark_used 每次按都會呼叫）；最多 SAVE_EVERY 秒存一次。"""
+    if not keys:
         return
-    n = st.get("use_n")
-    if not isinstance(n, dict):
-        n = st["use_n"] = {}
+    lg = usage_log(app)
     for k in keys:
-        try:
-            n[k] = int(n.get(k, 0)) + 1
-        except (TypeError, ValueError):
-            n[k] = 1
-    if len(n) > MAX_COUNTS:
-        for k, _v in sorted(n.items(), key=lambda kv: kv[1])[:len(n) - MAX_COUNTS]:
-            n.pop(k, None)
+        lg.add(k)
+    if time.time() - getattr(lg, "_saved_at", 0) > SAVE_EVERY:
+        flush(app)
+
+
+def flush(app):
+    """存次數（軟體存設定、關掉時呼叫）。"""
+    lg = getattr(app, "_uselog", None)
+    if lg is not None:
+        lg.save()
+        lg._saved_at = time.time()
 
 
 def uses(app, entry, n=None):
@@ -86,59 +120,44 @@ def uses(app, entry, n=None):
 # ---------------------------------------------------------------------------------------------- 快捷鍵
 def keys_of(entry):
     """說明裡寫到的快捷鍵（「Ctrl+S」「F1」）→ 「Ctrl+S / F1」；沒有 → ""。"""
-    text = f"{entry[0]} {entry[2]}"
-    out = []
-    for m in _KEY_RE.finditer(text):
-        k = re.sub(r"\s*\+\s*", "+", m.group(1))
-        if k not in out:
-            out.append(k)
-    return " / ".join(out[:2])
+    return FH.keys_of(f"{entry[0]} {entry[2]}")
 
 
 # ---------------------------------------------------------------------------------------------- 搜尋
-def _variants(token):
-    t = token.lower()
-    for grp in SYNONYMS:
-        low = [g.lower() for g in grp]
-        if t in low or any(len(g) >= 2 and g in t for g in low):
-            return {t, *low}
-    return {t}
+def misses(app):
+    ml = getattr(app, "_misslog", None)
+    if ml is None:
+        ml = FH.MissLog(_data_file("search_misses.json", app))
+        try:
+            app._misslog = ml
+        except Exception:
+            pass
+    return ml
 
 
 def search(app, index, query, limit=80):
-    """每個字（或它的同義字）都要出現；分數：標題 3、在哪裡 2、說明 1，再加用過的次數。"""
-    q = [t for t in query.lower().split() if t]
+    """每個字（或同義字、打錯一個字）都要出現；分數：標題 3、在哪裡 2、說明 1，再加用過的次數。
+    找不到 → 記下這個字，回傳最接近的 3 個（app._finder_nearest = True）。"""
+    q = str(query or "").strip()
+    try:
+        app._finder_nearest = False
+    except Exception:
+        pass
     if not q:
         return list(index[:limit])
     n = counts(app)
-    groups = [_variants(t) for t in q]
-    scored = []
-    for e in index:
-        title, where, desc = e[0].lower(), e[1].lower(), e[2].lower()
-        sc = 0
-        ok = True
-        for t, vs in zip(q, groups):
-            hit = 0
-            for v in vs:
-                w = 1 if v != t else 1.5                      # 打的那個字本身比同義字多一點分
-                if v in title:
-                    hit = max(hit, 3 * w)
-                elif v in where:
-                    hit = max(hit, 2 * w)
-                elif v in desc:
-                    hit = max(hit, 1 * w)
-            if not hit:
-                ok = False
-                break
-            sc += hit
-        if not ok:
-            continue
-        if title.startswith(q[0]):
-            sc += 2
-        sc += min(3.0, math.log1p(uses(app, e, n)))
-        scored.append((-sc, len(title), e))
-    scored.sort(key=lambda x: (x[0], x[1]))
-    return [e for _, _, e in scored[:limit]]
+    syn = synonyms(app)
+    res = FH.search(index, q, fields=lambda e: (e[0], e[1], e[2]), synonyms=syn,
+                    uses=lambda e: uses(app, e, n), limit=limit)
+    if res:
+        return res
+    misses(app).add(q)
+    near = FH.nearest(index, q, fields=lambda e: (e[0], e[1], e[2]), synonyms=syn, k=3)
+    try:
+        app._finder_nearest = bool(near)
+    except Exception:
+        pass
+    return near
 
 
 # ---------------------------------------------------------------------------------------------- 地圖
