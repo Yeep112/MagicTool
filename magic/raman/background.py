@@ -39,7 +39,7 @@ def _compute(items, p, progress):
               P("p", "ALS 不對稱 p", 0.01, tip="越小越貼近底部（0.001–0.05）"),
               RV.param(True, tip="打開 = 上面畫原始光譜和背景擬合、下面畫扣背景後；關掉 = 只畫扣背景後的光譜（一張大圖）。"
                                  "存圖時可以另外選存原始、修正後或對比"),
-              P("compare", "同時畫出其他方法", True, tip="原始那張圖裡，也畫出其他背景方法（比較用）"),
+              P("aux_compare", "同時畫出其他背景方法", False, aux=True, tip="原始那張圖裡，也畫出其他背景方法（比較用）"),
               *prep_params(),
               P("x_range", "顯示範圍 (cm⁻¹)", "", kind="range"),
           ],
@@ -69,7 +69,7 @@ def raman_background(fig, items, p, data=None):
             if mth.endswith("（失敗）"):
                 warns.append(f"{r['item'].label}：{mth} {bg}")
                 continue
-            if ax1 is not None and (mth == p["method"] or (p["compare"] and k == 0)):
+            if ax1 is not None and (mth == p["method"] or (p.get("aux_compare", False) and k == 0)):
                 ax1.plot(x[m], bg[m], "--" if mth == p["method"] else ":", color=style.get(mth, "k"),
                          lw=1.6 if mth == p["method"] else 1.1, label=mth if k == 0 else None, gid="nohover")
         bg = r["bgs"][p["method"]]

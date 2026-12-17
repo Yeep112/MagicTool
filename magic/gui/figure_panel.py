@@ -191,6 +191,10 @@ class FigurePanel(tk.Frame):
         # 結果卡片：Tc、n、μ、ξ… 大字放在圖的上面（窄的時候自動換行）
         self.card_row = CardFlow(self, key)
         self._card_items = []
+        # v0.67.0「輔助：」：圖上另外加的標記、自動找的東西（預設都不畫，按一下加上；使用者 2026-12-17）
+        self.aux_row = ButtonFlow(self, label="輔助：",
+                                  tip="圖上另外加的標記、比對線、自動找的值：預設都不畫（只看原始的圖），需要時按一下加上，再按一下拿掉")
+        self._aux_sig = None
 
         self._build_style_bar()
         vp = Paned(self, orient="vertical", bg=T.CARD)
@@ -276,6 +280,36 @@ class FigurePanel(tk.Frame):
             return
         self._show_card()
 
+    def set_aux(self, items, on_toggle):
+        """「輔助：」那一列：items = [(key, 名稱, 開著沒, 說明)]；空的 = 收起來。按一下 → on_toggle(key)。"""
+        sig = tuple((k, lab, bool(on)) for k, lab, on, _t in items or [])
+        if sig == self._aux_sig:
+            return
+        self._aux_sig = sig
+        try:
+            for b, _s in list(self.aux_row.items):
+                try:
+                    b.destroy()
+                except tk.TclError:
+                    pass
+            self.aux_row.items = []
+            self.aux_row.hidden = set()
+            for k, lab, on, tip in items or []:
+                b = ttk.Button(self.aux_row, text=("✓ " if on else "＋ ") + lab,
+                               style=f"{self.key}.Small.TButton" if not on else f"{self.key}.ToolOn.TButton",
+                               command=lambda k_=k: on_toggle(k_))
+                b._tip_text = (tip or lab) + ("（開著：按一下拿掉）" if on else "（按一下加上）")
+                self.aux_row.add(b)
+            if items and not self._empty:
+                if not self.aux_row.winfo_manager():
+                    self.aux_row.pack(fill="x", pady=(2, 0), before=self.style_head if self.style_head.winfo_manager()
+                                      else self.vpaned)
+            elif self.aux_row.winfo_manager():
+                self.aux_row.pack_forget()
+            self.aux_row.redraw_soon()
+        except tk.TclError:
+            pass
+
     def _show_card(self):
         """有卡片、也有圖時才顯示（還沒有圖的畫面收起來）。"""
         try:
@@ -300,6 +334,7 @@ class FigurePanel(tk.Frame):
         try:
             if empty:
                 self.card_row.pack_forget()
+                self.aux_row.pack_forget()
                 self.style_head.pack_forget()
                 self.style_bar.pack_forget()
                 self.toolbar.pack_forget()
@@ -310,6 +345,8 @@ class FigurePanel(tk.Frame):
             else:
                 self.style_head.pack(fill="x", pady=(6, 0), before=self.vpaned)
                 self._show_card()
+                if self._aux_sig:
+                    self.aux_row.pack(fill="x", pady=(2, 0), before=self.style_head)
                 self.sync_style_open()
                 self.toolbar.pack(side="top", fill="x", before=self._host_frame)
                 self.vpaned.add_pane(self._txtf, stretch=False, size=getattr(self, "_txt_h", None) or T.px(120),

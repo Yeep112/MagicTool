@@ -16,6 +16,19 @@
 
 
 
+## v0.67.0（2026-12-17，「LowTempAnalysis F1 整理」對話）— 「輔助：」列（預設只看原始的圖）｜狀態：已推 pending
+
+- 使用者 2026-12-17 17:15（在 LowTempAnalysis 對話）：「找 delta 或者是所有軟體裡面其他輔助分析功能可以都改成有功能按鈕讓我手動外加嗎，
+  有時候我單純只想看原始圖」；17:37 貼回「Magic Tool 也加同樣的『輔助：』列，要不要做請你決定」→ 做（LowTempAnalysis v2.73.0 / v2.74.0 同一個做法）。
+- `magic/core/registry.py`：`P.aux`。
+- 改成輔助（新 key，預設關，舊的存檔值不帶過來）：`raman/background.py` `aux_compare`（原 compare）、`raman/material_peaks.py` `aux_db`（原 show_db）、
+  `squid/background.py` `aux_tc`（原 find_tc：關著時 summary 的 Tc 是 NaN、沒有 Tc 卡片）、`etching/trend.py` `aux_labels`（原 labels）。
+  `raman/_common.py` 的 `legacy`（舊方法 Δ）是寫進紀錄的數值、不是圖上的標記，沒改。
+- `magic/gui/figure_panel.py`：`aux_row`（ButtonFlow「輔助：」，卡片列下面、樣式列上面；沒有圖時收起來）、`set_aux(items, on_toggle)`（按鈕 `_tip_text`；開著的用 ToolOn 樣式）。
+- `magic/gui/page.py`：`aux_items()`、`show_aux()`（畫完、改參數都更新）、`toggle_aux(key, on=None)`（設參數面板的勾選框 → 照常 Ctrl+Z、重畫）；
+  `on_param`：輔助的值寫進 `app.settings["aux_on"]`（存 settings）；`_show_params` 建立面板時沒改過的輔助照 `aux_on`（記住常開的）。
+- 測試：`selftest.py` 的扣基板背景（預設沒有 Tc、`aux_tc=True` 才有）、GUI `_gui_v0670_aux`（Raman 背景扣除：輔助列、說明、toggle、記住、按鈕字）；guide.NEW 0.67.0。
+
 ## v0.66.0（2026-12-17，「LowTempAnalysis F1 整理」對話）— 第 3 批：改用 yeep-core 的 findhelp（兩個軟體的 F1、Ctrl+K 一樣）｜狀態：已推 pending
 
 - 使用者 2026-12-17：「Magic Tool 改用 yeep-core 的 findhelp（同義字、用過次數、找不到的字），兩個軟體的 F1、Ctrl+K 一樣」。

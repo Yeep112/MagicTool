@@ -546,7 +546,11 @@ class Page:
     def _show_params(self, a):
         panel = self.param_panels.get(a.name)
         if panel is None:
-            saved = self.st["params"].get(a.name, {})
+            saved = dict(self.st["params"].get(a.name, {}))
+            fav = self.app.settings.get("aux_on") or {}
+            for q in a.params:                                # 輔助：沒改過的照「常開的」（v0.67.0）
+                if getattr(q, "aux", False) and q.key not in saved and q.key in fav:
+                    saved[q.key] = bool(fav[q.key])
             panel = ParamPanel(self.p_host, a, f"{self.key}.", lambda k, ok, a=a: self.on_param(a, k, ok), saved,
                                adv_open=bool(self.st.get("adv_open", False)),
                                on_adv=lambda v: self.remember(adv_open=bool(v)))
@@ -600,6 +604,17 @@ class Page:
 
     def on_param(self, a, key, ok):
         panel = self.param_panels[a.name]
+        q_ = panel.defs.get(key) if key else None
+        if q_ is not None and getattr(q_, "aux", False) and not getattr(panel, "_loading", False):
+            fav = self.app.settings.setdefault("aux_on", {})       # 記住常開的輔助（換分析、下次開都帶上）
+            try:
+                v_ = bool(panel.vars[key].get())
+                if fav.get(key) != v_:
+                    fav[key] = v_
+                    from ..core import settings as _S
+                    _S.save_settings(self.app.settings)
+            except Exception:
+                pass
         self.st["params"][a.name] = panel.changed_texts()
         self.app.save_state_soon()
         if self.flow is not None and a is self.current:
@@ -607,10 +622,49 @@ class Page:
         if not ok:
             self.app.status(f"「{a.name}」有參數格式不對（紅框），修正後才會重畫", "warn")
             return
+        if a is self.current:
+            self.show_aux()                                     # 「輔助：」按鈕跟著勾選框
         if a is self.current and self.auto_var.get():
             q = panel.defs.get(key) if key else None
             # 打字的格子等 0.35 秒（打完再畫）；下拉、勾選、復原、套用範本馬上畫
             self.schedule_plot(350 if q is not None and q.kind not in ("bool", "choice", "column") else 30)
+
+    # ------------------------------------------------------------------ v0.67.0「輔助：」
+    def aux_items(self, a=None):
+        """這個分析的輔助參數：[(key, 名稱, 開著沒, 說明)]。"""
+        a = a or self.current
+        if a is None or a.name not in self.param_panels:
+            return []
+        panel = self.param_panels[a.name]
+        out = []
+        for q in a.params:
+            if getattr(q, "aux", False) and q.key in panel.vars:
+                try:
+                    on = bool(panel.vars[q.key].get())
+                except tk.TclError:
+                    on = False
+                out.append((q.key, q.label.split("（")[0].strip() or q.label, on, q.tip))
+        return out
+
+    def show_aux(self):
+        try:
+            self.right.set_aux(self.aux_items(), self.toggle_aux)
+        except Exception:
+            pass
+
+    def toggle_aux(self, key, on=None):
+        """開 / 關一個輔助（和參數區的勾選框同一個，Ctrl+Z 復原）；記住常開的（其他分析、下次開也帶上）。"""
+        a = self.current
+        panel = self.param_panels.get(a.name) if a else None
+        if panel is None or key not in panel.vars:
+            return None
+        cur = bool(panel.vars[key].get())
+        new = (not cur) if on is None else bool(on)
+        if new != cur:
+            panel.vars[key].set(new)
+        q = panel.defs.get(key)
+        self.app.status(f"輔助：{(q.label if q else key).split('（')[0]} {'開' if new else '關'}（Ctrl+Z 復原）", "ok")
+        return new
 
     def reset_params(self):
         if self.current:
@@ -772,6 +826,7 @@ class Page:
                 notes += [f"{it.label}：{x}" for x in it.data.notes if "略過" not in x and "保留為文字" not in x]
         self.right.set_text(res.text, list(res.warnings) + notes)
         self.right.set_card(getattr(res, "card", None))
+        self.show_aux()
         self.last = dict(analysis=a, items=items, params=p, result=res, data=data)
         if self._fig_last is None:                        # 復原的起點：第一次畫好的樣子
             self._fig_last = self._fig_snapshot()

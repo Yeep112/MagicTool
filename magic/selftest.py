@@ -468,7 +468,9 @@ def _check_v0170(paths):
     _, res = run("SQUID", "M–T 與 Tc", [paths["squid_mt"]], norm="emu/g（除以質量）")
     assert any("12.3 mg" in w for w in res.warnings), res.warnings
     # 扣基板背景 → Tc 回來
-    _, res = run("SQUID", "扣基板背景", [paths["squid_flake"], paths["squid_bg"]])
+    _, res0 = run("SQUID", "扣基板背景", [paths["squid_flake"], paths["squid_bg"]])
+    assert not [v for v in res0.summary["Tc"].values() if np.isfinite(v)], "找 Tc 是輔助（v0.67.0 預設關）"
+    _, res = run("SQUID", "扣基板背景", [paths["squid_flake"], paths["squid_bg"]], aux_tc=True)
     tcs = [v for v in res.summary["Tc"].values() if np.isfinite(v)]
     assert tcs, res.text
     _near(tcs[0], TRUTH["squid_Tc"], 0.05, "扣背景後的 Tc")
@@ -1701,6 +1703,7 @@ def run_gui(rep, timeout=90):
         _gui_v0540(app, root, pump)
         _gui_v0630(app, root, pump)
         _gui_v0640(app, root, pump)
+        _gui_v0670_aux(app, root, pump)
         _gui_v0640_flakewin(app, root, pump)
         _gui_v0640_filehead(app, root, pump)
         _gui_help_refs(app, root, pump)
@@ -13869,6 +13872,35 @@ def _gui_v0640_filehead(app, root, pump):
     af = app.pages["AFM"]
     assert isinstance(af.head, FileHead) and any(b is af.recent_btn for b, _l in af.head.items)
     return "檔案列畫布"
+
+
+def _gui_v0670_aux(app, root, pump):
+    """v0.67.0（使用者 2026-12-17「輔助分析功能都改成有按鈕讓我手動外加，有時候只想看原始圖」）：
+    圖上方「輔助：」：資料庫的峰位、其他背景方法、找 Tc、紀錄編號預設關，按一下加上（和參數的勾選框同一個、Ctrl+Z）；記住常開的。"""
+    page = app.pages["Raman"]
+    app.segment.select("Raman")
+    page.features.select("背景扣除")
+    page.data.select_all()
+    gen0 = page.gen
+    page.plot()
+    pump(lambda: page.gen > gen0 and page.busy is None, 30)
+    items = page.aux_items()
+    keys = {k: on for k, _l, on, _t in items}
+    fav = app.settings.get("aux_on") or {}
+    assert "aux_compare" in keys and keys["aux_compare"] is bool(fav.get("aux_compare", False)), items
+    assert page.right.aux_row.winfo_manager() and page.right.aux_row.items, "圖上方要有「輔助：」那一列"
+    assert all(getattr(b, "_tip_text", "") for b, _s in page.right.aux_row.items), "輔助按鈕要有說明"
+    was = keys["aux_compare"]
+    try:
+        assert page.toggle_aux("aux_compare") is (not was)
+        pump(lambda: False, 0.3)
+        assert dict((k, on) for k, _l, on, _t in page.aux_items())["aux_compare"] is (not was)
+        assert app.settings["aux_on"]["aux_compare"] is (not was), "記住常開的"
+        b0 = page.right.aux_row.items[0][0]
+        assert b0.cget("text").startswith("✓ " if not was else "＋ "), b0.cget("text")
+    finally:
+        page.toggle_aux("aux_compare", was)
+        pump(lambda: False, 0.3)
 
 
 def _gui_v0640(app, root, pump):

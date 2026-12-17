@@ -47,7 +47,7 @@ def _compute(items, p, progress):
             warns.append(f"{it.label}：{n_out} 點超出背景檔的範圍（沒有扣、不畫）")
         tc = np.nan
         res = None
-        if p["axis"] == AXES[0] and p["find_tc"]:
+        if p["axis"] == AXES[0] and p.get("aux_tc", False):
             ok = np.isfinite(corr)
             if ok.sum() > 10:
                 res = transition(x[ok], corr[ok])
@@ -65,7 +65,7 @@ def _compute(items, p, progress):
                 tip="同時選樣品和背景（只有基板 / 樣品座）的檔；檔名有這些字的當背景（逗號分開）"),
               P("scale", "樣品乘上", 1.0, adv=True),
               P("bg_scale", "背景乘上", 1.0, adv=True, tip="背景基板比樣品的基板大或小時（例如面積比）"),
-              P("find_tc", "扣完後找 Tc（M–T）", True),
+              P("aux_tc", "扣完後找 Tc（M–T）", False, aux=True),
               RV.param(True, "扣基板背景"),
           ],
           compute=_compute,

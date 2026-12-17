@@ -59,7 +59,7 @@ def _auto_range(m, x):
 @analysis("Raman", "材料峰分析（選材料）", group="參數萃取", icon="M", order=15,
           params=material_params() + C.prep_params() + [
               P("x_range", "顯示範圍 (cm⁻¹)（空白 = 自動）", "", kind="range"),
-              P("show_db", "標出資料庫的峰位", True, tip="淡色直線 = 資料庫的位置，實線 = 擬合到的位置"),
+              P("aux_db", "標出資料庫的峰位", False, aux=True, tip="淡色直線 = 資料庫的位置，實線 = 擬合到的位置"),
               RV.param(True, "去宇宙射線、Si 校正、橡皮擦；多條時的正規化、平移")],
           compute=_compute,
           help="選材料以後自動擬合那個材料的特徵峰（重疊的峰一起擬合），列出峰位、FWHM、強度；"
@@ -154,7 +154,7 @@ def raman_material(fig, items, p, data=None):
         lines += [f"  ※ {n}" for n in r["notes"] if n]
         if not single:
             off += 1.15
-    if p.get("show_db", True):
+    if p.get("aux_db", False):
         for j, q in enumerate(M.shifted(m, M.LASERS.get(p.get("laser")))):
             if lo <= q["pos"] <= hi:
                 ax.axvline(q["pos"], color=PEAK_COLORS[j % len(PEAK_COLORS)], lw=0.8, alpha=0.35, gid="nohover")

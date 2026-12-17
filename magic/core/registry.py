@@ -83,6 +83,7 @@ class P:
     tip: str = ""
     kind: str | None = None
     adv: bool | None = None             # True = 放在「進階設定」（平常收起來）；None = 依 ADV_KEYS
+    aux: bool = False                   # v0.67.0：「輔助」（圖上另外加的標記 / 自動找的東西）：預設關，圖上方「輔助：」一顆一顆開
 
     def __post_init__(self):
         if self.adv is None:

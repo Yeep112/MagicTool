@@ -12,7 +12,7 @@ from ._common import GROUPS, PALETTE, X_CHOICES, Y_CHOICES, groups, material_nam
               P("group", "依哪一欄分顏色", "Gas", choices=GROUPS),
               P("errorbars", "誤差棒", True),
               P("connect", "連線", False),
-              P("labels", "標上紀錄編號", True),
+              P("aux_labels", "標上紀錄編號", False, aux=True),
               P("show_calc", "文字結果列出每一筆的計算過程", True,
                 tip="每一筆用的算法、代入數字的算式、其他算法的結果、吃穿和剩餘時間（最多列 15 筆）。"
                     "完整的每個算法區塊和示意圖：選那一筆按中間的「∑ 計算過程」"),
@@ -43,7 +43,7 @@ def etch_trend(fig, items, p, data=None):
                 if p["errorbars"] and np.isfinite(sy[sub]).any():
                     ax.errorbar(np.asarray(xs), y[sub], yerr=np.nan_to_num(sy[sub]), fmt="none", ecolor=color,
                                 elinewidth=1, capsize=3, alpha=0.7, gid="nohover")
-            if p["labels"]:
+            if p.get("aux_labels", False):
                 xs_all = np.asarray(x[mask] if not hasattr(x, "iloc") else x[mask])
                 for xi, yi, n in zip(xs_all, y[mask], df["#"][mask]):
                     if np.isfinite(yi):
