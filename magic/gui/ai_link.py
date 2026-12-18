@@ -90,7 +90,7 @@ class AILink:
                     self.server.stop()
                     self.server = None
             elif self.server is None:
-                self.server = link.Server(self.handle, level).start()
+                self.server = link.Server(self.handle, level, list_tools=self.list_tools).start()
             else:
                 self.server.set_level(level)
         except OSError as e:
@@ -170,6 +170,10 @@ class AILink:
             return "AI 連線已經關閉（使用者可以在 Magic Tool 的 ⚙ 設定 → AI 連線 打開）。"
         return (f"這個動作需要「可以修改」，目前是「{spec.LEVEL_TEXT[self.level]}」。"
                 "請使用者在 Magic Tool 的 ⚙ 設定 → AI 連線 改成「可以修改（每次先問我）」或「可以修改（不用問）」。")
+
+    def list_tools(self):
+        """Yeep Hub 問的工具清單（v0.75.0）：現在的權限能用的（Yeep Hub 那邊再只留只能看的）。"""
+        return [t for t in spec.mcp_tools(self.owner) if spec.allowed(t["name"], self.level, self.owner)]
 
     def handle(self, tool, args):
         t = spec.BY_NAME.get(tool)

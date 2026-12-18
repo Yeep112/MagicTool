@@ -226,3 +226,38 @@ def test_devinfo_redact_and_ci(data_dir):
     (logs / "error.log").write_text("Traceback\nsheet_token = 123456\n", encoding="utf-8")
     d = devinfo.diagnostics()
     assert "Traceback" in d["error.log"] and "123456" not in d["error.log"] and "Magic Tool" in d["environment"]
+
+
+def _line(port, msg):
+    s = socket.create_connection(("127.0.0.1", port), timeout=3)
+    with s:
+        s.sendall(json.dumps(msg, ensure_ascii=False).encode("utf-8") + b"\n")
+        buf = b""
+        while b"\n" not in buf:
+            chunk = s.recv(65536)
+            if not chunk:
+                break
+            buf += chunk
+    return json.loads(buf.split(b"\n")[0].decode("utf-8"))
+
+
+def test_yeephub_list_and_content(data_dir):
+    """v0.75.0：Yeep Hub 的 AI 連線問清單（op=list）、要 MCP 的 content（content=true）。"""
+    seen = []
+
+    def handle(tool, args):
+        seen.append(tool)
+        return {"text": "畫面", "page": "PPMS"}
+    tools = spec.mcp_tools(owner=False)
+    srv = link.Server(handle, "read", list_tools=lambda: tools).start()
+    try:
+        tok = link.read_conn()["token"]
+        rep = _line(srv.port, {"token": tok, "op": "list"})
+        assert rep["ok"] and [t["name"] for t in rep["result"]] == [t["name"] for t in tools]
+        assert any(t["annotations"]["readOnlyHint"] for t in rep["result"])
+        assert seen == [] and srv.n_calls == 0, "問清單不算一次呼叫"
+        rep = _line(srv.port, {"token": tok, "op": "call", "tool": "get_state", "args": {}, "content": True})
+        assert rep["ok"] and rep["result"][0] == {"type": "text", "text": "畫面"}
+        assert _line(srv.port, {"token": "bad", "op": "list"})["ok"] is False
+    finally:
+        srv.stop()

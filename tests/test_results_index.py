@@ -69,7 +69,7 @@ def test_lta_result_dir(tmp_path):
     assert RI.lta_result_dir(str(base)) == str(rd)
     assert RI.lta_result_dir(str(tmp_path / "none")) is None
     assert RI.lta_base_dir({"LOCALAPPDATA": "C:/L"}).replace("\\", "/") == "C:/L/LowTempAnalysis"
-    assert RI.lta_base_dir({}, "darwin", "/Users/a").endswith("Application Support/LowTempAnalysis")
+    assert RI.lta_base_dir({}, "darwin", "/Users/a").replace("\\", "/").endswith("Application Support/LowTempAnalysis")  # Windows 上模擬 Mac：os.path.join 用反斜線（v0.75.0）
 
 
 def test_short_label_ignored(tmp_path):

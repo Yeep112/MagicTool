@@ -16,7 +16,7 @@ from ..core.registry import Item
 from ..core.plotstyle import PLOT_CYCLE
 from . import filehints as FH
 from . import theme as T
-from .figure_panel import FigurePanel
+# FigurePanel（matplotlib，約 0.3 秒）用到才 import（v0.75.0）：只開樣品頁時不用等它
 from .params_panel import ParamPanel
 from .widgets import set_if_changed, fit_label, FeatureList, Paned, ScrollFrame, WrapRow
 
@@ -170,6 +170,7 @@ class Page:
             self.flow.grid(row=0, column=0, sticky="ew", pady=(0, 4))
 
         # ---- 右：圖
+        from .figure_panel import FigurePanel
         self.right = FigurePanel(app.right_host, key, app.view, app.on_view_change)
         self.right.is_active = lambda: self.app.current is self    # 被蓋住的頁面：視窗大小改變時先不重新排版
         if getattr(app, "ui_simple", None) and app.ui_simple():       # v0.68.0 簡單模式

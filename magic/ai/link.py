@@ -1,6 +1,8 @@
 """Magic Tool（介面）和 MCP 那一端之間的連線：只在本機（127.0.0.1），每次打開產生新的 token。
 
 協定很簡單：連上 → 送一行 JSON {"token", "tool", "args"} → 收一行 JSON {"ok", "result" | "error"} → 斷線。
+Yeep Hub 的 AI 連線也用這個（v0.75.0）：{"token", "op": "list"} 回工具清單（MCP 格式，只列現在的權限能用的）；
+呼叫時多帶 "content": true，result 直接是 MCP 的 content。Yeep Hub 只轉標了 readOnlyHint 的工具。
 瀏覽器的網頁就算連到這個 port 也只能送 HTTP（第一行不是 JSON），而且不知道 token，所以會被拒絕。
 
 連線資訊（port、token）存在使用者資料夾的 ai_link.json（Windows：%LOCALAPPDATA%\\MagicTool，只有你看得到），
@@ -107,8 +109,9 @@ class Server:
     handle 在連線的執行緒裡被呼叫，要碰 Tk 的部分由 handle 自己送回主執行緒（app.post）。
     """
 
-    def __init__(self, handle, level="read"):
+    def __init__(self, handle, level="read", list_tools=None):
         self.handle = handle
+        self.list_tools = list_tools      # Yeep Hub 問「有哪些工具」（v0.75.0）：回 MCP 格式的清單
         self.level = level
         self.token = secrets.token_hex(24)
         self._sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -181,7 +184,14 @@ class Server:
             c.settimeout(None)
             self.n_calls += 1
             try:
+                if req.get("op") == "list":          # Yeep Hub 的 AI 連線（v0.75.0）：只問清單，不算一次呼叫
+                    self.n_calls -= 1
+                    self._reply(c, {"ok": True, "result": list(self.list_tools() if self.list_tools else [])})
+                    return
                 res = self.handle(str(req.get("tool") or ""), req.get("args") or {})
+                if req.get("content"):               # Yeep Hub 轉給 AI：直接回 MCP 的 content（文字、截圖）
+                    from .mcp import to_content
+                    res = to_content(res)
                 self._reply(c, {"ok": True, "result": res})
             except Exception as e:                       # 工具的錯誤（權限不夠、參數不對…）照實回給 AI
                 self._reply(c, {"ok": False, "error": str(e) or type(e).__name__})

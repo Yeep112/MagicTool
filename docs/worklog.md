@@ -17,7 +17,22 @@
 
 
 
-## v0.74.0（2026-12-18，「Yeep Hub 與 Magic Tool 改善建議」對話）— 樣品頁看量測結果、Hub 卡片最近結果、清 claude/* 分支、worklog 整理；修 v0.72.0 雲端 Mac｜狀態：已推 pending
+## v0.75.0（2026-12-18，「Yeep Hub 與 Magic Tool 改善建議」對話）— Yeep Hub 的 AI 連線也轉 Magic Tool；繪圖區用到才載入｜狀態：已推 pending
+
+- 改善建議 Doc「整合：AI 連線加 Magic Tool」（Yeep Hub v0.24.0 那邊同時做）。
+- `magic/ai/link.py` `Server(..., list_tools=)`：要求是 `{"token", "op": "list"}` 時回工具清單（MCP 格式；不算一次呼叫）；
+  要求多帶 `"content": true` 時 result 直接換成 MCP 的 content（`mcp.to_content`，文字＋截圖）。token、只接 127.0.0.1 都和原本一樣。
+- `magic/gui/ai_link.py` `list_tools`：現在的權限能用的工具（`spec.mcp_tools` ＋ `spec.allowed`）；Yeep Hub 那邊只留 `readOnlyHint` 的，
+  呼叫時 Magic Tool 照樣用 `handle` 檢查權限、記紀錄。連線資訊檔還是 `ai_link.json`（Yeep Hub 的 PEERS 指到這裡；Linux 是 ~/.magictool）。
+- `magic/gui/page.py`：`FigurePanel` 在 `Page.__init__` 裡才 import。`import magic.gui.app` 0.37 秒 → 0.10 秒。
+  但啟動器（launcher）本來就在載入畫面先載 matplotlib，而且量到 numpy＋scipy 已經載好之後 matplotlib＋TkAgg 只要約 0.13 秒，
+  所以實際開啟時間幾乎不變：v0.69.0 量到的開啟 2142 ms 大部分不是 matplotlib，原因還沒確定（startup.log 有每一段的時間，下次收更新後看）。
+- 沒做（理由）：根目錄的 bat 搬到 scripts/：使用者桌面捷徑、工作列釘選、Yeep Hub 的 apps.json、收更新都指著 run_magic.bat，搬了會斷，
+  要先在 Windows 上確認捷徑怎麼改，留到之後；selftest.py／flake_page.py 拆檔：很大，留到之後分幾版做。
+- 測試：`tests/test_ai_link.py::test_yeephub_list_and_content`。
+- 修 v0.74.0 雲端 Windows 沒過：`tests/test_results_index.py::test_lta_result_dir` 在 Windows 上模擬 Mac 時 `os.path.join` 用反斜線，`endswith("Application Support/…")` 不成立。只是測試的寫法，程式本身沒錯；測試先把反斜線換成 /。
+
+## v0.74.0（2026-12-18，「Yeep Hub 與 Magic Tool 改善建議」對話）— 樣品頁看量測結果、Hub 卡片最近結果、清 claude/* 分支、worklog 整理；修 v0.72.0 雲端 Mac｜狀態：已推 pending（d9159cc）；雲端 3 個 Windows 沒過（測試在 Windows 上模擬 Mac 路徑），v0.75.0 修好
 
 - 改善建議 Doc「整合」「收納整理」項目（使用者：「然後做你給的所有改善建議」）。
 - 新 `magic/fab/results_index.py`（只用標準函式庫）：找 Magic Tool 的 `result.json`（輸出資料夾 / 機台 / 時間_分析）和 LowTempAnalysis 的 `*.mtres.json`，
