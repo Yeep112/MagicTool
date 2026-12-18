@@ -540,6 +540,9 @@ class SamplePage:
             return []
         from ..fab import query as Q
         q = self.filter_var.get().strip()
+        tag_want = [t[1:].lower() for t in q.split() if t.startswith("#") and len(t) > 1]     # v0.68.0：#論文 = 有這個標籤
+        tag_not = [t[2:].lower() for t in q.split() if t.startswith("-#") and len(t) > 2]
+        q = " ".join(t for t in q.split() if not t.startswith(("#", "-#")))
         conds, words = Q.parse(q)
         want = dict(STATE_FILTERS).get(self.state_var.get())
         out = []
@@ -547,6 +550,10 @@ class SamplePage:
             st = R.state_of(s)
             if want and st != want:
                 continue
+            if tag_want or tag_not:
+                tl = [t.lower() for t in self.tags_of(s)]
+                if any(not any(w in t for t in tl) for w in tag_want) or any(any(w in t for t in tl) for w in tag_not):
+                    continue
             if q:
                 sh = s.get("sheet") or {}
                 rec = s.get("rec") or s.get("rec_preview") or {}
@@ -581,7 +588,7 @@ class SamplePage:
             rec = s.get("rec") or {}
             typ = rec.get("type") or (s.get("sheet") or {}).get("type", "")
             tags = [st] + ([] if s["has_folder"] else ["nofolder"])
-            mark = "" if s["has_folder"] else " ·"
+            mark = ("" if s["has_folder"] else " ·") + (" ＃" if self.tags_of(s) else "")
             self.tree.insert("", "end", iid=s["key"], values=(s["label"] + mark, typ, K.state_label(st)), tags=tags)
         n_all = len(self.lib.samples) if self.lib else 0
         n_dir = sum(1 for s in self.lib.samples if s["has_folder"]) if self.lib else 0
@@ -840,12 +847,62 @@ class SamplePage:
                                                                                  padx=(12, 0), pady=1)
         return g
 
+    # ------------------------------------------------------------------ v0.68.0：＃ 樣品的標籤（和 LowTempAnalysis 共用）
+    def tags_of(self, s):
+        """這個樣品的標籤（yeep-core sampletags：%LOCALAPPDATA%\\Yeep\\sample_tags.json，LowTempAnalysis 看到一樣的）。"""
+        try:
+            from ..yeep_core import sampletags as STG
+            return STG.get(s["label"] if isinstance(s, dict) else s)
+        except Exception:
+            return []
+
+    def set_tags(self, s, tags):
+        """整串換掉；回傳換之前的。清單、概況跟著更新。"""
+        from ..yeep_core import sampletags as STG
+        label = s["label"] if isinstance(s, dict) else s
+        new = STG.parse(tags) if isinstance(tags, str) else [str(t) for t in tags]
+        old = STG.set_tags(label, new, by="Magic Tool")
+        try:
+            self.refresh_list()
+            if self.sample and self.sample.get("label") == label:
+                self._show_sample(self.sample, keep_step=True)
+        except tk.TclError:
+            pass
+        self.app.status(f"＃ 樣品 {label} 的標籤：" + ("、".join(new) if new else "（清掉了）")
+                        + "（LowTempAnalysis 看到一樣的；清單搜尋打 #標籤）")
+        return old
+
+    def edit_tags(self, s=None):
+        from tkinter import simpledialog
+        s = s or self.sample
+        if not s:
+            return None
+        cur = "、".join(self.tags_of(s))
+        txt = simpledialog.askstring("＃ 樣品的標籤", f"樣品 {s['label']} 的標籤（逗號或頓號分開，例如：論文、降溫 2、好的接點）；\n"
+                                     "和 LowTempAnalysis 共用，清空就是拿掉：", initialvalue=cur, parent=self.app.root)
+        if txt is None:
+            return None
+        return self.set_tags(s, txt)
+
+    def _tags_row(self, s):
+        row = tk.Frame(self.body, bg=T.CARD)
+        row.pack(fill="x", pady=(4, 0))
+        tags = self.tags_of(s)
+        tk.Label(row, text="＃ " + ("、".join(tags) if tags else "還沒有標籤"), bg=T.CARD,
+                 fg=T.accent("samples")["text"] if tags else T.MUTED, font=T.font(9), anchor="w").pack(side="left")
+        b = ttk.Button(row, text="✎ 標籤", style="Neutral.Small.TButton", command=lambda: self.edit_tags(s))
+        b.pack(side="left", padx=(8, 0))
+        b._tip_text = "這個樣品的標籤（論文、降溫第幾次、好／壞接點…）：和 LowTempAnalysis 共用；清單搜尋打 #論文 只看有這個標籤的"
+        self._tags_btn = b
+        return row
+
     def _show_overview(self, s, rec):
         self._clear()
         tk.Label(self.body, text=f"樣品 {s['label']}", bg=T.CARD, fg=T.TEXT, font=T.font(14, "bold"), anchor="w").pack(
             fill="x")
         tk.Label(self.body, text="在中間的時間軸點一步，看參數、照片與資料檔", bg=T.CARD, fg=T.MUTED, font=T.font(9),
                  anchor="w").pack(fill="x")
+        self._tags_row(s)
         steps = rec.get("steps", [])
         n_img = 0
         if s["has_folder"]:

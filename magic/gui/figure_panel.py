@@ -280,6 +280,14 @@ class FigurePanel(tk.Frame):
             return
         self._show_card()
 
+    def apply_ui_mode(self, simple):
+        """v0.68.0：簡單模式藏「↺ 回到初始」（還是可以用 F1 找到）。"""
+        try:
+            self.style_head.set_visible(self.reset_btn, not simple)
+            self.style_head.redraw_soon()
+        except (tk.TclError, AttributeError):
+            pass
+
     def set_aux(self, items, on_toggle):
         """「輔助：」那一列：items = [(key, 名稱, 開著沒, 說明)]；空的 = 收起來。按一下 → on_toggle(key)。"""
         sig = tuple((k, lab, bool(on)) for k, lab, on, _t in items or [])

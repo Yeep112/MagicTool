@@ -16,6 +16,21 @@
 
 
 
+## v0.68.0（2026-12-18，「LowTempAnalysis 介面」對話）— 預設外觀 A、☆ 簡單 / ☰ 完整、樣品標籤和 LowTempAnalysis 共用｜狀態：已推 pending
+
+- 使用者 2026-12-18 13:45（在 LowTempAnalysis 對話）貼回清單：「標籤和 Magic Tool 共用（同一個樣品在兩個軟體看到一樣的標籤）」
+  「簡單／完整模式、Magic Tool 照 v2.76.0 的規則整理介面」。
+- 共用核心：yeep-core 1.9.0（新 `sampletags`；整包重新 vendor 進 `magic/yeep_core`），`docs/shared-code.md` 加 sampletags 一列（和 LowTempAnalysis 一模一樣）。
+- 外觀：`theme.DEFAULT_THEME = "A"`（清爽淺色、白色標題列；LowTempAnalysis v2.76.0 的做法）；`app.py` 開啟時 `gs_.get("theme", T.DEFAULT_THEME)`、
+  `settings_dialog` 的預設也改；沒選過外觀的人換成 A，選過 B 的照舊。`yeeplink.look_theme` 不動（Yeep Hub 指定亮色時還是 B）。
+- ☆ 簡單 / ☰ 完整：`state["ui_mode"]`（第一次用 → 簡單；原本在用、自我測試（prompts=False）→ 完整）；標題列 `mode_btn`（窄時只剩圖示）；
+  `App.ui_simple` / `set_ui_mode` / `apply_ui_mode`：`page.show_aux` 簡單模式不放「輔助：」、`FigurePanel.apply_ui_mode` 藏 ↺ 回到初始、
+  切到簡單時每一頁的參數進階設定收起來。圖示不用彩色 emoji（`test_no_color_emoji_in_ui`），所以是 ☆ / ☰ / ＃（LowTempAnalysis 是 🔰 / 🧰 / 🏷）。
+- 樣品標籤（`samples_page.py`）：`tags_of` / `set_tags` / `edit_tags` / `_tags_row`（概況「＃ 標籤 … ✎ 標籤」）；清單有標籤的後面加「 ＃」；
+  搜尋 `#論文` / `-#壞`（`_filtered` 先把 # 開頭的字拿掉再給 fab.query）。
+- 照 v2.76.0 的其他規則：Magic Tool 本來就有 F1「⌕ 我想要…」（提示列上看得到）、圖標題與樣式本來就預設收起、參數本來就有進階設定，所以沒再加標題列的搜尋框、⋯ 更多。
+- 測試：pytest `tests/test_v0680.py`；GUI 自我測試 `_gui_v0680`（樣品標籤用 YEEP_DATA 指到暫存）。NEW 0.68.0。
+
 ## v0.67.0（2026-12-17，「LowTempAnalysis F1 整理」對話）— 「輔助：」列（預設只看原始的圖）｜狀態：已推 pending
 
 - 使用者 2026-12-17 17:15（在 LowTempAnalysis 對話）：「找 delta 或者是所有軟體裡面其他輔助分析功能可以都改成有功能按鈕讓我手動外加嗎，

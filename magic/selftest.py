@@ -1704,6 +1704,7 @@ def run_gui(rep, timeout=90):
         _gui_v0630(app, root, pump)
         _gui_v0640(app, root, pump)
         _gui_v0670_aux(app, root, pump)
+        _gui_v0680(app, root, pump)
         _gui_v0640_flakewin(app, root, pump)
         _gui_v0640_filehead(app, root, pump)
         _gui_help_refs(app, root, pump)
@@ -13901,6 +13902,66 @@ def _gui_v0670_aux(app, root, pump):
     finally:
         page.toggle_aux("aux_compare", was)
         pump(lambda: False, 0.3)
+
+
+def _gui_v0680(app, root, pump):
+    """v0.68.0（使用者 2026-12-18）：☆ 簡單 / ☰ 完整；樣品標籤和 LowTempAnalysis 共用（YEEP_DATA 指到暫存，不碰真的檔）。"""
+    from .yeep_core import sampletags as STG, tmpfiles as TMPF
+    # ---- 簡單模式：沒有「輔助：」、↺ 回到初始藏起來；切回完整都回來
+    page = app.pages["Raman"]
+    app.segment.select("Raman")
+    page.features.select("背景扣除")
+    page.data.select_all()
+    gen0 = page.gen
+    page.plot()
+    pump(lambda: page.gen > gen0 and page.busy is None, 30)
+    assert app.state.get("ui_mode") == "完整", "自我測試是完整模式"
+    assert page.right.aux_row.winfo_manager(), "完整模式有「輔助：」"
+    try:
+        app.set_ui_mode("簡單")
+        pump(lambda: False, 0.3)
+        assert app.ui_simple() and app.mode_btn.cget("text").startswith("☆")
+        assert not page.right.aux_row.winfo_manager(), "簡單模式不顯示「輔助：」"
+        assert page.right.reset_btn in page.right.style_head.hidden, "簡單模式藏 ↺ 回到初始"
+    finally:
+        app.set_ui_mode("完整")
+        pump(lambda: False, 0.3)
+    assert page.right.aux_row.winfo_manager() and page.right.reset_btn not in page.right.style_head.hidden
+    assert app.mode_btn.cget("text") in ("☰ 完整", "☰")
+    # ---- 樣品標籤
+    d = TMPF.mkdtemp("magic_stags_")
+    old = os.environ.get("YEEP_DATA")
+    os.environ["YEEP_DATA"] = d
+    try:
+        app.segment.select("Samples")
+        pump(lambda: False, 0.3)
+        pg = app.pages["Samples"]
+        s = _sample_with_steps(pg, pump)
+        pg.refresh_list(select=s["key"])
+        assert pump(lambda: pg.sample is s, 5)
+        assert pg.tags_of(s) == []
+        assert pg.set_tags(s, "論文、降溫 2") == []
+        assert STG.get(s["label"]) == ["論文", "降溫 2"], "LowTempAnalysis 讀得到一樣的"
+        _upd(root)
+        assert "＃" in str(pg.tree.item(s["key"], "values")[0]), pg.tree.item(s["key"], "values")
+        assert getattr(pg, "_tags_btn", None) is not None and pg._tags_btn._tip_text
+        pg.filter_var.set("#降溫")
+        pg.refresh_list()
+        assert list(pg.tree.get_children()) == [s["key"]], pg.tree.get_children()
+        pg.filter_var.set("-#降溫")
+        pg.refresh_list()
+        assert s["key"] not in pg.tree.get_children()
+        pg.filter_var.set("")
+        STG.set_tags(s["label"], ["別的軟體加的"], by="LowTempAnalysis")       # 另一個軟體改了 → 這邊看到
+        assert pg.tags_of(s) == ["別的軟體加的"]
+        pg.set_tags(s, [])
+        pg.refresh_list(select=s["key"])
+    finally:
+        if old is None:
+            os.environ.pop("YEEP_DATA", None)
+        else:
+            os.environ["YEEP_DATA"] = old
+        TMPF.remove(d)
 
 
 def _gui_v0640(app, root, pump):

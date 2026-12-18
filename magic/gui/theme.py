@@ -45,12 +45,12 @@ ACCENTS: dict = {}
 # v0.40：三種外觀（設定 → 外觀，重新開啟後套用）
 # ---------------------------------------------------------------------------
 THEMES = {
-    "B": dict(label="B 深藍專業（預設）", BG="#f1f5f9", CARD="#ffffff", BORDER="#e2e8f0", HEADER="#0f172a",
+    "B": dict(label="B 深藍專業", BG="#f1f5f9", CARD="#ffffff", BORDER="#e2e8f0", HEADER="#0f172a",
               HEADER_2="#1e293b", HEADER_TEXT="#ffffff", HEADER_MUTED="#94a3b8", HEADER_SUB="#64748b",
               HEADER_HOVER="#334155", HEADER_PRESS="#475569", TEXT="#1e293b", MUTED="#64748b", FAINT="#94a3b8",
               HOVER="#f1f5f9", STRIPE="#f8fafc", SUBTLE="#f8fafc", FIELD="#ffffff", CHIP="#f1f5f9",
               TEXT_BG="#f8fafc", CANVAS="#f8fafc", TAB_STYLE="pill", DARK=False),
-    "A": dict(label="A 清爽淺色", BG="#f7f8fa", CARD="#ffffff", BORDER="#e5e7eb", HEADER="#ffffff",
+    "A": dict(label="A 清爽淺色（預設）", BG="#f7f8fa", CARD="#ffffff", BORDER="#e5e7eb", HEADER="#ffffff",
               HEADER_2="#ffffff", HEADER_TEXT="#111827", HEADER_MUTED="#6b7280", HEADER_SUB="#9ca3af",
               HEADER_HOVER="#f3f4f6", HEADER_PRESS="#e5e7eb", TEXT="#1f2937", MUTED="#6b7280", FAINT="#9ca3af",
               HOVER="#f3f4f6", STRIPE="#fafafa", SUBTLE="#f9fafb", FIELD="#ffffff", CHIP="#f3f4f6",
@@ -64,6 +64,7 @@ THEMES = {
               NOTE_BG="#2e2614", BAD_BG="#3b1f22", TIP_BG="#f3f4f6", TIP_FG="#111827"),
 }
 THEME = "B"
+DEFAULT_THEME = "A"      # v0.68.0（使用者 2026-12-18「介面輕一點、乾淨一些」，和 LowTempAnalysis v2.76.0 一樣）：沒選過外觀的用白色標題列
 
 
 def theme_choices():

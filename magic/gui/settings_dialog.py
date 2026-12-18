@@ -257,7 +257,7 @@ class SettingsDialog(tk.Toplevel):
         body = self._tab(nb, "外觀")
         # v0.40：外觀 A / B / C
         tk.Label(body, text="外觀", bg=T.CARD, fg=T.TEXT, font=T.font(10)).grid(row=0, column=0, sticky="w", pady=4)
-        cur_t = self.app.state.get("theme", "B")
+        cur_t = self.app.state.get("theme", T.DEFAULT_THEME)
         tv = tk.StringVar(value=next((l for l, k in T.theme_choices() if k == cur_t), T.theme_choices()[0][0]))
         tf = tk.Frame(body, bg=T.CARD)
         tf.grid(row=0, column=1, sticky="w")
@@ -519,7 +519,7 @@ class SettingsDialog(tk.Toplevel):
         restart_needed = new_scale != st.get("ui_scale", "auto")
         st["ui_scale"] = new_scale
         new_theme = next((k for l, k in T.theme_choices() if l == self.vars["_theme"].get()), "B")
-        if new_theme != st.get("theme", "B"):
+        if new_theme != st.get("theme", T.DEFAULT_THEME):
             restart_needed = True
         st["theme"] = new_theme
         st["auto_update_check"] = bool(self.vars["_auto_update"].get())

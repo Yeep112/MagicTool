@@ -172,6 +172,8 @@ class Page:
         # ---- 右：圖
         self.right = FigurePanel(app.right_host, key, app.view, app.on_view_change)
         self.right.is_active = lambda: self.app.current is self    # 被蓋住的頁面：視窗大小改變時先不重新排版
+        if getattr(app, "ui_simple", None) and app.ui_simple():       # v0.68.0 簡單模式
+            self.right.apply_ui_mode(True)
         self.right.on_view_change_light = self.app.save_state_soon
         tools = self.right.tools
         tools.get_ov = lambda: self.st.setdefault("fig", {}).setdefault(self._ov_key(), {})
@@ -648,7 +650,8 @@ class Page:
 
     def show_aux(self):
         try:
-            self.right.set_aux(self.aux_items(), self.toggle_aux)
+            simple = getattr(self.app, "ui_simple", lambda: False)()     # v0.68.0 簡單模式：不顯示「輔助：」
+            self.right.set_aux([] if simple else self.aux_items(), self.toggle_aux)
         except Exception:
             pass
 

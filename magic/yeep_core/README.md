@@ -1,10 +1,11 @@
-# yeep_core 各模組（yeep-core 1.8.0）
+# yeep_core 各模組（yeep-core 1.9.0）
 
 2026-12-12 從 Magic Tool 的 `magic/yeep_core/`（v0.63.0）抽成獨立 repo `Yeep112/yeep-core`；各軟體用 `tools/vendor.py` 複製固定版本。
 下面是當時 Magic Tool 寫的說明（「從哪裡搬來」「Magic Tool 專用、留在原地的」指的是 Magic Tool 裡的位置）。
 
 | 模組 | 做什麼 |
 |---|---|
+| `sampletags.py` | 1.9.0 新增：樣品的標籤，所有軟體共用（`%LOCALAPPDATA%\Yeep\sample_tags.json`；`get`／`set_tags`／`add`／`remove`／`all_tags`／`samples_with`；別的軟體改了會重讀、只改自己那個樣品） |
 | `findhelp.py` | 1.8.0 新增：找功能的引擎（同義字、打錯一個字也找得到、用過次數加分、找不到時「最接近的」、快捷鍵）、`UseLog`（用了幾次，只存在這台電腦）、`MissLog`（找不到的字）。內容由各軟體給；LowTempAnalysis v2.67.0 起用，Magic Tool 的 `featuremap.py` 之後可以換成它 |
 | `yeepmsg.py` | 1.6.0 新增：軟體之間互傳的小訊息（收件匣 `%LOCALAPPDATA%\Yeep\inbox\<id>\`；open／updated／prefs／note，context 只收安全的名字和編號、7 天過期、`_log.jsonl` 傳送紀錄）、共用外觀設定 `prefs.json`、`announce`／`announced`（各軟體認得的訊息格式，Yeep Hub 體檢比對）；1.7.0 多 `forget_taken`（紀錄裡拿走了的刪掉）、`clear_prefs`（不再共用外觀） |
 | `ghauth.py` | 1.2.0 新增：查 api.github.com 時借用這台電腦已登入 GitHub 的帳號（`git credential fill`，不跳登入視窗、只放記憶體、只加在 api.github.com）；`rate_limited` 認得查詢次數用完 |

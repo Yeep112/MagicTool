@@ -287,6 +287,9 @@ class App:
         self.dead = False
         self.settings = S.load_settings()
         self.state = S.load_gui_state()
+        if self.state.get("ui_mode") not in ("簡單", "完整"):     # v0.68.0：第一次用 → ☆ 簡單；原本在用、自我測試 → ☰ 完整
+            fresh = len([k for k in self.state if not str(k).startswith("ui_")]) <= 2 and self.prompts
+            self.state["ui_mode"] = "簡單" if fresh else "完整"
         from ..core import offline as _OF                 # v0.64：離線模式只存在共用的 network.json（舊的設定搬過去）
         _OF.migrate_mode(self.state)
         self._team_applied = self._apply_team_file() if self.prompts else False
@@ -431,6 +434,43 @@ class App:
         return "break"
 
     # ================================================================== 提示：搜尋、導覽、提示列
+    # ------------------------------------------------------------------ v0.68.0：☆ 簡單 / ☰ 完整
+    def ui_simple(self):
+        """簡單模式（使用者 2026-12-18，和 LowTempAnalysis v2.78.0 一樣）：圖上方不顯示「輔助：」、↺ 回到初始，
+        參數的進階設定收起來；第一次用的人、學弟妹看得懂。完整 = 原本的全部。"""
+        return (getattr(self, "state", None) or {}).get("ui_mode") == "簡單"
+
+    def _mode_text(self):
+        return "☆ 簡單" if self.ui_simple() else "☰ 完整"
+
+    def set_ui_mode(self, mode):
+        self.state["ui_mode"] = "簡單" if mode == "簡單" else "完整"
+        self.save_state_soon()
+        self.apply_ui_mode()
+        self.status("☆ 簡單模式：只留常用的（輔助、回到初始、進階設定收起來）" if self.ui_simple()
+                    else "☰ 完整模式：全部的按鈕和參數")
+        return self.state["ui_mode"]
+
+    def apply_ui_mode(self):
+        simple = self.ui_simple()
+        try:
+            self.mode_btn.configure(text=self._mode_text()[:1] if self._head_compact else self._mode_text())
+        except (tk.TclError, AttributeError):
+            pass
+        for p in list(self.pages.values()):
+            fp = getattr(p, "right", None)
+            if fp is not None and hasattr(fp, "apply_ui_mode"):
+                fp.apply_ui_mode(simple)
+            if simple:
+                for panel in (getattr(p, "param_panels", None) or {}).values():
+                    if getattr(panel, "adv_open", False):
+                        try:
+                            panel.toggle_adv(False)
+                        except Exception:
+                            pass
+            if hasattr(p, "show_aux"):
+                p.show_aux()
+
     def open_finder(self, new=False):
         """⌕ 我想要…（F1 / Ctrl+K）：打幾個字找功能。"""
         from .guidebar import Finder
@@ -752,6 +792,10 @@ class App:
         self.out_btn.pack(side="right")
         self.note_btn = ttk.Button(h, text="✎ 筆記", style="Header.TButton", command=self.open_notes)
         self.note_btn.pack(side="right", padx=(0, 6))
+        self.mode_btn = ttk.Button(h, text=self._mode_text(), style="Header.TButton",   # v0.68.0：☆ 簡單 / ☰ 完整
+                                   command=lambda: self.set_ui_mode("完整" if self.ui_simple() else "簡單"))
+        self.mode_btn.pack(side="right", padx=(0, 6))
+        self.mode_btn._tip_label = "☆ 簡單 / ☰ 完整"
         self.out_btn._tip_label = "⇱ 輸出資料夾"              # 視窗窄時只顯示 ⇱：說明、導覽、功能搜尋還是認得完整的名字
         self.set_btn._tip_label = "⚙ 設定"
         self.note_btn._tip_label = "✎ 筆記"
@@ -934,6 +978,7 @@ class App:
             self.set_btn.configure(text="⚙")
             self.out_btn.configure(text="⇱")
             self.note_btn.configure(text="✎")
+            self.mode_btn.configure(text=self._mode_text()[:1])
             if getattr(self, "offline", None) is not None:
                 self.offline.refresh()
         elif self._head_compact and w >= getattr(self, "_full_need", 10 ** 6):
@@ -942,6 +987,7 @@ class App:
             self.set_btn.configure(text="⚙ 設定")
             self.out_btn.configure(text="⇱ 輸出資料夾")
             self.note_btn.configure(text="✎ 筆記")
+            self.mode_btn.configure(text=self._mode_text())
             if getattr(self, "offline", None) is not None:
                 self.offline.refresh()
 
@@ -2079,7 +2125,7 @@ def prepare(root):
     from ..core import yeeplink
     look = yeeplink.shared_prefs()                         # v0.65.0：Yeep Hub「其他軟體跟著 Yeep Hub 的外觀」
     LOOK["t"] = look.get("t")
-    T.apply_theme(yeeplink.look_theme(gs_.get("theme", "B"), look, T.THEMES))   # v0.40：外觀 A / B / C
+    T.apply_theme(yeeplink.look_theme(gs_.get("theme", T.DEFAULT_THEME), look, T.THEMES))   # v0.40：外觀 A / B / C（v0.68.0 預設 A）
     T.pick_fonts(tkfont)
     T.apply_scaling(root, gs_.get("ui_scale", "auto"))
     fs = look.get("font_scale")

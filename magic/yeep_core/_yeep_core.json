@@ -1,10 +1,10 @@
 {
   "package": "yeep-core",
-  "version": "1.8.0",
+  "version": "1.9.0",
   "source": "https://github.com/Yeep112/yeep-core",
   "files": {
-    "README.md": "a991e9071c41",
-    "__init__.py": "96e40859a539",
+    "README.md": "a851bbb3d355",
+    "__init__.py": "7a1f21e2e4d9",
     "autosave.py": "f6f177c88a9f",
     "backup.py": "1e467b494b92",
     "findhelp.py": "fdaf9ddbce06",
@@ -23,6 +23,7 @@
     "receivemark.py": "830825604b78",
     "release.py": "1d6c3b74c6a5",
     "result.py": "30d05ae14229",
+    "sampletags.py": "af2c00442e14",
     "settings.py": "60d0e5841115",
     "sharedqueue.py": "7aa1eca41645",
     "testtiming.py": "e7e0027b8918",
