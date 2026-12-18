@@ -192,10 +192,8 @@ class GuideBar(tk.Frame):
         return open_help(self.app, key, card=i)
 
     def hide_bar(self):
-        self.app.state["guide_bar"] = False
-        self.app.save_state_soon()
-        self.pack_forget()
-        self.app.status("提示列收起來了：設定 → 介面可以再打開；F1 一樣可以找功能")
+        self.app.show_guide_bar(False)
+        self.app.status("提示列收起來了：狀態列右邊的「? 提示列」可以再打開；F1 一樣可以找功能")
 
 
 def find_target(app, page, targets, frames=None):

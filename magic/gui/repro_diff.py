@@ -68,7 +68,7 @@ class ParamDiffDialog(tk.Toplevel):
         r_.add(ttk.Button(r_, text="⧉ 複製差異", style=f"{key}.Small.TButton", command=self.copy))
         r_.add(ttk.Button(r_, text="關閉", style=f"{key}.Ghost.TButton", command=self.destroy))
         self.bind("<Escape>", lambda e: self.destroy())
-        fit_window(self, T.px(560), T.px(360))
+        fit_window(self, T.px(560), T.px(360), minw=T.px(440), minh=T.px(220))   # v0.71：縮到最小時四欄標題還放得下
 
     def copy(self):
         t = as_text(self.rows)

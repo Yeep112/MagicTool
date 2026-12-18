@@ -1585,6 +1585,8 @@ class Page:
         self.right.set_empty(True)             # 還沒有圖：圖的工具列、圖標題與樣式、文字結果先收起來
         if not self._start.shown:
             self._start.show()
+            self.data._empty_level = None                 # v0.71：中間的空清單改成一行提示（不要兩組一樣的按鈕）
+            self.data._fit_empty()
         return True
 
     # ================================================================== 量測中即時看

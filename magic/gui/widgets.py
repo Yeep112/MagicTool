@@ -260,24 +260,53 @@ def install_wheel(widget):
         root.bind_all(seq, wheel_dispatch, add="+")
 
 
+def auto_scroll(bar, show):
+    """v0.71：捲軸只在放不下時出現。回傳給 yscrollcommand / xscrollcommand 用的函式；
+    show() 把捲軸排回原位（pack / grid 都可以），不用時 pack_forget / grid_remove。"""
+    def setter(lo, hi):
+        bar.set(lo, hi)
+        need = float(lo) > 0.0 or float(hi) < 1.0
+        try:
+            if need and not bar.winfo_manager():
+                show()
+            elif not need and bar.winfo_manager():
+                (bar.grid_remove if bar.winfo_manager() == "grid" else bar.pack_forget)()
+        except tk.TclError:
+            pass
+    return setter
+
+
 class ScrollFrame(tk.Frame):
     """可上下捲動的區塊；內容放在 self.body。滑鼠在裡面任何地方（文字、圖、按鈕上）轉滾輪都會捲。"""
 
-    def __init__(self, parent, bg=None, **kw):
+    def __init__(self, parent, bg=None, auto_hide=True, **kw):
         bg = bg or T.CARD
         super().__init__(parent, bg=bg, **kw)
         self.canvas = tk.Canvas(self, bg=bg, highlightthickness=0, bd=0)
         self.sb = ttk.Scrollbar(self, orient="vertical", command=self.canvas.yview)
         self.body = tk.Frame(self.canvas, bg=bg)
         self._win = self.canvas.create_window((0, 0), window=self.body, anchor="nw")
-        self.canvas.configure(yscrollcommand=self.sb.set)
         self.canvas.pack(side="left", fill="both", expand=True)
         self.sb.pack(side="right", fill="y")
+        # v0.71：全部看得到時不顯示捲軸（內容變多、要捲了才出現）。藏起來時區塊變寬、內容只會變矮，不會來回跳
+        self.auto_hide = auto_hide
+        self.canvas.configure(yscrollcommand=self._yset if auto_hide else self.sb.set)
         self._sr = None
         self._bw = None
         self.body.bind("<Configure>", self._on_body)
         self.canvas.bind("<Configure>", self._on_canvas)
         install_wheel(self)
+
+    def _yset(self, first, last):
+        self.sb.set(first, last)
+        need = not (float(first) <= 0.0 and float(last) >= 1.0)
+        try:
+            if need and not self.sb.winfo_manager():
+                self.sb.pack(side="right", fill="y", before=self.canvas)   # 先排捲軸：視窗再窄也不會被擠掉
+            elif not need and self.sb.winfo_manager():
+                self.sb.pack_forget()
+        except tk.TclError:
+            pass
 
     def _on_body(self, _=None):
         sr = self.canvas.bbox("all")
@@ -1037,7 +1066,8 @@ class NavBar(Segmented):
                 t.pack(anchor="w")
                 s_.pack(anchor="w")
                 b.grid(row=1, column=col, sticky="nsew", padx=1)
-                self.columnconfigure(col, weight=1, uniform="seg")
+                # v0.71：每一格照自己的字寬（以前 uniform 讓每格一樣寬：「AFM　PPMS　SQUID」中間空很大、「Flake 定位」「Etching」擠在一起）
+                self.columnconfigure(col, weight=1)
                 for w in (b, t, s_):
                     w.bind("<Button-1>", lambda e, i=i: self.select(i))
                     if on_menu is not None:
@@ -1124,10 +1154,19 @@ class FeatureList(tk.Canvas):
             bottom = self.bbox(title)[3]
             desc_txt = a.help.split("。")[0] if a.help else ""
             if desc_txt:
-                d = self.create_text(x_txt, bottom, text=desc_txt, anchor="nw", width=wrap, font=f["desc"], fill=T.MUTED)
+                # v0.71：說明只放一行（放不下結尾「…」）；完整的說明滑鼠停上去看、F1 看（以前 3–5 行公式，一頁只看得到 4 個功能）
+                desc_txt = " ".join(desc_txt.split())
+                if f["desc"].measure(desc_txt) > wrap:
+                    while desc_txt and f["desc"].measure(desc_txt + "…") > wrap:
+                        desc_txt = desc_txt[:-1]
+                    desc_txt += "…"
+                d = self.create_text(x_txt, bottom, text=desc_txt, anchor="nw", font=f["desc"], fill=T.MUTED)
                 bottom = self.bbox(d)[3]
             y1 = bottom + pad
-            self.create_text(x_icon + icon_w / 2, (y0 + y1) / 2, text=a.icon, font=f["icon"], fill=acc["main"])
+            fi = f["icon"]
+            if fi.measure(a.icon) > icon_w:                  # v0.71：Tc、Rxy、Hc2 這種字多的圖示縮小，大小看起來一樣
+                fi = self._icon_font(a.icon, icon_w)
+            self.create_text(x_icon + icon_w / 2, (y0 + y1) / 2, text=a.icon, font=fi, fill=acc["main"])
             self.coords(bg, 0, y0, w, y1)
             self.coords(bar, 0, y0, bar_w, y1)
             self.cards[a.name] = {"bg": bg, "bar": bar, "title": title, "box": (y0, y1)}
@@ -1136,6 +1175,19 @@ class FeatureList(tk.Canvas):
         if int(float(str(self.cget("height")))) != h:
             self.configure(height=h)                  # 內容多高畫布就多高（外面的捲動區塊負責捲）
         self._paint()
+
+    def _icon_font(self, text, width):
+        import tkinter.font as tkfont
+        cache = self.__dict__.setdefault("_icon_fonts", {})
+        size = 13
+        while size > 7:
+            size -= 1
+            fn = cache.get(size)
+            if fn is None:
+                fn = cache[size] = tkfont.Font(root=self, font=T.font(size, "bold"))
+            if fn.measure(text) <= width:
+                break
+        return fn
 
     def _paint(self):
         acc = T.accent(self.accent)
@@ -1165,7 +1217,20 @@ class FeatureList(tk.Canvas):
     def _set_hover(self, n):
         if n != self.hover:
             self.hover = n
+            a = next((x for x in self.items if x.name == n), None)
+            self._tip_text = (f"{a.name}：{a.help}" if a is not None and a.help else None)   # 完整說明（滑鼠停上去）
             self._paint()
+            try:                                             # 換到另一個功能：說明重新計時、換成那一個的
+                from . import tips
+                m = tips._MGR
+                if m is not None:
+                    m._cancel()
+                    m.hide()
+                    if self._tip_text:
+                        m.cur = self
+                        m.job = self.after(tips.DELAY, lambda: m.show(self, check=True))
+            except Exception:                                # noqa: BLE001 - 說明出不來不影響選功能
+                pass
 
     def select(self, name, notify=True):
         self.selected = name

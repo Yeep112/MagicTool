@@ -826,7 +826,7 @@ class SyncDialog(_Dialog):
 
 class ExportDialog(_Dialog):
     """⇑ 做簡報：選樣品（一顆或多顆比較）、語言、要放哪些段落；目前樣品的模板（標題、每一步放不放、給教授的說明）。
-    v0.25 起主要做網頁簡報（瀏覽器裡按 E 可以自由編輯、Ctrl+S 存檔）；要 PowerPoint 檔按「▯ 另存 PPT」。
+    v0.25 起主要做網頁簡報（瀏覽器裡按 E 可以自由編輯、Ctrl+S 存檔）；要 PowerPoint 檔按「◰ 另存 PPT」。
     ◐ 風格分頁：照 frontend-slides 的流程，先看 3 種風格的預覽（加上目前的 PPT 樣式），選好再做整份。"""
 
     def __init__(self, page):
@@ -849,7 +849,7 @@ class ExportDialog(_Dialog):
         ttk.Button(bf, text="關閉", style=f"{KEY}.Ghost.TButton", command=self.destroy).pack(side="right")
         self.go_html = ttk.Button(bf, text="◍ 做成網頁簡報", style=f"{KEY}.Accent.TButton", command=self.export_html)
         self.go_html.pack(side="right", padx=(0, 6))
-        self.go = ttk.Button(bf, text="▯ 另存 PPT", style=f"{KEY}.Small.TButton", command=self.export)
+        self.go = ttk.Button(bf, text="◰ 另存 PPT", style=f"{KEY}.Small.TButton", command=self.export)
         self.go.pack(side="right", padx=(0, 6))
         ttk.Button(bf, text="儲存模板", style=f"{KEY}.Small.TButton", command=self.save_tpl).pack(side="left")
         self.tour_btn = ttk.Button(bf, text="▶ 帶我走一次", style=f"{KEY}.Small.TButton", command=self.start_tour)

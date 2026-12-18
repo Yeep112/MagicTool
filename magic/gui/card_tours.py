@@ -349,7 +349,7 @@ def _afm_tours():
         "寫入樣品、送到蝕刻": [_step("✍ 寫入樣品…", "量到的厚度寫進樣品紀錄（AFM 那一步）", ["✍ 寫入樣品…"],
                                      done=_click(k, "✍ 寫入樣品…")),
                                _step("→ 蝕刻精靈…", "台階高度送到 Etching 的精靈", ["→ 蝕刻精靈…"]),
-                               _step("匯出", "影像和 profile 存成 PNG、數字存成 CSV", ["▨ 匯出 PNG", "▯ 匯出 CSV"]),
+                               _step("匯出", "影像和 profile 存成 PNG、數字存成 CSV", ["▨ 匯出 PNG", "▦ 匯出 CSV"]),
                                _step("在 Gwyddion 開啟", "想用 Gwyddion 再處理：直接打開（也可以開處理後的）", ["在 Gwyddion 開啟"])],
         "粗糙度、顆粒": [
             _step("選粗糙度、顆粒", "量測方法選「粗糙度、顆粒」", ["粗糙度、顆粒"], done=lambda p, a: p.meas_var.get() == "rough"),

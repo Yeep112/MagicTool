@@ -35,7 +35,7 @@ from .page import Page
 from .samples_page import COLOR as SAMPLES_COLOR
 from .samples_page import KEY as SAMPLES
 from .samples_page import SamplePage
-from .widgets import NavBar, Paned, auto_wrap, card, grab_active
+from .widgets import NavBar, Paned, auto_wrap, card, grab_active, tknum
 
 # 特別的頁面（不是 INSTRUMENTS 裡的機台）：key → (標題, 副標, 主色)；頁面類別第一次用到才載入（啟動比較快）
 FLAKE, AFM = "Flake", "AFM"
@@ -602,6 +602,12 @@ class App:
             self.guide_bar.refresh(force=True)
         elif not on and self.guide_bar.winfo_manager():
             self.guide_bar.pack_forget()
+        gbtn = getattr(self, "guide_btn", None)
+        if gbtn is not None:
+            if on and gbtn.winfo_manager():
+                gbtn.pack_forget()
+            elif not on and not gbtn.winfo_manager():
+                gbtn.pack(side="right", padx=(6, 0), after=self.net_lab)
 
     def _f5(self, e=None):
         page = self.page_of_event(e)
@@ -847,6 +853,12 @@ class App:
         self.status_lab = tk.Label(sb, textvariable=self.status_var, bg=T.BG, fg=T.MUTED, font=T.font(9), anchor="w")
         self.net_lab = tk.Label(sb, text="☁", bg=T.BG, fg=T.MUTED, font=T.font(9), cursor="hand2")   # 常駐：已連線 / 離線 / 待同步
         self.net_lab.pack(side="right", padx=(6, 0))
+        # v0.71：提示列收起來後，狀態列右邊多一顆「? 提示列」，按一下再打開（以前只能從 ⚙ 設定打開）。
+        # 放狀態列不放標題列：標題列多一顆按鈕，1366 寬的螢幕上面的分頁就要縮成只剩標題
+        self.guide_btn = ttk.Button(sb, text="? 提示列", style="Neutral.Small.TButton", command=lambda: self.show_guide_bar(True))
+        self.guide_btn._tip_text = "? 提示列：打開「第幾步、下一步做什麼」那一列（▶ 帶我走一次、⌕ 我想要…）"
+        if not self.state.get("guide_bar", True):
+            self.guide_btn.pack(side="right", padx=(6, 0), after=self.net_lab)
         self.net_lab.bind("<Button-1>", lambda e: getattr(self, "offline", None) and self.offline.open_dialog())
         self.status_lab.pack(side="left", fill="x", expand=True, padx=(4, 0))
         # v0.64：長訊息被切掉時，滑鼠停上去看全文；點一下列出最近 30 則訊息
@@ -961,6 +973,17 @@ class App:
         fab, meas = all_keys()
         return fab + meas
 
+    @staticmethod
+    def _padx_of(w):
+        """pack 的左右間距加起來（padx 可能是 10 或 (6, 14)；Python 3.9 的 Tk 可能回傳 Tcl_Obj）。"""
+        try:
+            px = w.pack_info().get("padx", 0)
+        except tk.TclError:
+            return 0
+        parts = px if isinstance(px, (tuple, list)) else str(px).split()
+        nums = [int(tknum(v)) for v in parts] or [0]
+        return nums[0] * 2 if len(nums) == 1 else nums[0] + nums[1]
+
     def _fit_header(self):
         """視窗窄（或介面縮放）時：切換列只留標題、右上角按鈕只留圖示，不會被切掉。"""
         h = self.header
@@ -970,7 +993,7 @@ class App:
             return
         if w <= 1:
             return
-        need = sum(c.winfo_reqwidth() for c in h.pack_slaves()) + T.px(60)
+        need = sum(c.winfo_reqwidth() + self._padx_of(c) for c in h.pack_slaves()) + T.px(8)   # v0.71：左右的間距也算進去
         if not self._head_compact and need > w:
             self._full_need = need
             self._head_compact = True
@@ -1250,6 +1273,7 @@ class App:
                 except tk.TclError:
                     pass
         self.current = new
+        self._status_follow_page(key)
         new.on_show()
         if self.segment.buttons[self.segment.active][0] != key:
             self.segment.select(key, notify=False)
@@ -1563,6 +1587,11 @@ class App:
     # ================================================================== 狀態列
     def status(self, text, kind="info", open_path=None):
         self.status_var.set(text)
+        # v0.71：訊息記在當時那一頁；切到別頁換成那一頁自己的訊息（不會看到上一頁留下的「存好了」）
+        cur = getattr(self, "current", None)
+        self._last_status = (getattr(cur, "key", None), text, kind, open_path, time.monotonic())
+        if cur is not None:
+            self.__dict__.setdefault("_page_status", {})[getattr(cur, "key", None)] = (text, kind, open_path)
         log = getattr(self, "status_log", None)
         if log is not None:
             from .status_history import tip_text
@@ -1576,6 +1605,31 @@ class App:
             self.open_btn.pack(side="right", padx=(6, 0))
         else:
             self.open_btn.pack_forget()
+
+    def _status_follow_page(self, key):
+        """v0.71：切頁時狀態列跟著頁面：顯示這一頁上次的訊息（字是淡的），沒有就「準備好了」。
+        剛出現的錯誤（1 分鐘內）留著，不會因為切頁就看不到；全部訊息點狀態列還是看得到。"""
+        last = getattr(self, "_last_status", None)
+        if last is None or last[0] == key:
+            return
+        if last[2] == "error" and time.monotonic() - last[4] < 60:
+            return
+        text, kind, path = self.__dict__.get("_page_status", {}).get(key) or ("準備好了", "info", None)
+        try:
+            self.status_var.set(text)
+            self.status_lab.configure(fg=T.MUTED)
+            self.status_dot.configure(text="●", fg=T.MUTED if kind == "info" else
+                                      {"ok": T.SUCCESS, "warn": T.WARNING, "error": T.ERROR}.get(kind, T.MUTED))
+            from .status_history import tip_text
+            self.status_lab._tip_text = tip_text(text)
+            if path:
+                self.open_btn.configure(command=lambda: self.open_folder(path))
+                self.open_btn.pack(side="right", padx=(6, 0))
+            else:
+                self.open_btn.pack_forget()
+        except tk.TclError:
+            return
+        self._last_status = (key, text, kind, path, last[4])
 
     def open_status_log(self):
         """v0.64：點狀態列 → 最近 30 則訊息（已經開著就拿到前面、重新列一次）。"""

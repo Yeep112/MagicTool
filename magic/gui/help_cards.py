@@ -1043,7 +1043,7 @@ HELP = {
         ("時間軸", "每一步（轉移、AFM、contact…）的日期、參數、照片都在這裡；可以編輯、新增。", _timeline),
         ("flake 設計", "Flake 定位頁匯出的 CSV 會出現在俯視圖；設計檔存在樣品資料夾的 flake_design 裡。", _trace),
         ("做簡報（網頁簡報）", "「⇑ 做簡報」→「◍ 做成網頁簡報」：一個 HTML 檔，瀏覽器打開就能全螢幕播放（← → 翻頁、F 全螢幕），"
-         "每頁都有動畫；「◐ 風格」分頁可以先看 3 種風格的預覽。要 PowerPoint 檔按「▯ 另存 PPT」。"
+         "每頁都有動畫；「◐ 風格」分頁可以先看 3 種風格的預覽。要 PowerPoint 檔按「◰ 另存 PPT」。"
          "左邊「附上整批總表」勾存圖「一次存整批」做的網頁簡報，會接在這份後面（總表、趨勢圖、每個檔案一頁）。", _timeline),
         ("在瀏覽器裡編輯簡報", "打開網頁簡報按 E（或右下角 ✎）：點一下選取、拖曳移動、拉角落縮放、按兩下改字 / 換圖；"
          "拖曳和拉大小時會吸附別的東西的邊和中線、頁面中線、一樣的間距（粉紅標籤寫間距）、同寬同高，按住 Alt 不吸附；"
@@ -1398,7 +1398,7 @@ class HelpCard(tk.Toplevel):
             pass
         # v0.44：卡片很多（Flake 40 幾張）、視窗小的時候目錄會佔掉整個視窗、最後幾個被切一半 →
         # 目錄放在可以捲的區塊，最多佔視窗高度的 3 成
-        self.toc_sf = ScrollFrame(bar, bg=T.BG)
+        self.toc_sf = ScrollFrame(bar, bg=T.BG, auto_hide=False)   # 自己管捲軸（_fit_toc）
         self.toc_sf.pack(fill="x", pady=(6, 0))
         self.toc_sf.canvas.configure(height=T.px(60))
         self.toc = WrapRow(self.toc_sf.body, bg=T.BG, padx=3, pady=2)
@@ -1413,7 +1413,7 @@ class HelpCard(tk.Toplevel):
         self.toc.bind("<Configure>", lambda e: self._fit_toc(), add="+")
         self.bind("<Configure>", lambda e: self._fit_toc() if e.widget is self else None, add="+")
         # ---- 卡片
-        sf = ScrollFrame(self, bg=T.BG)
+        sf = ScrollFrame(self, bg=T.BG, auto_hide=False)   # 捲軸旁邊有「還有 N 張」提示，固定顯示
         sf.pack(fill="both", expand=True, padx=10, pady=10)
         self.sf = sf
         self.cards = []

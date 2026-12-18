@@ -548,7 +548,7 @@ class AfmPage:
         self.png_btn = ob.add(ttk.Button(ob, text="▨ 匯出 PNG", style=f"{KEY}.Small.TButton", command=self.export_png),
                               compact="▨")
         ob.add(ttk.Button(ob, text="≣ 論文用圖", style=f"{KEY}.Small.TButton", command=self.export_paper), compact="≣")
-        ob.add(ttk.Button(ob, text="▯ 匯出 CSV", style=f"{KEY}.Small.TButton", command=self.export_csv), compact="▯")
+        ob.add(ttk.Button(ob, text="▦ 匯出 CSV", style=f"{KEY}.Small.TButton", command=self.export_csv), compact="▦")
         self.undo_btn = ob.add(ttk.Button(ob, text="↶", width=3, style=f"{KEY}.Small.TButton", command=self.undo))
         self.undo_btn._tip_text = "復原上一次的線、框、範圍（Ctrl+Z；Ctrl+Y 重做）"
         # ---- v0.17：色盤、PSD / 自相關、3D、整批（放在可以捲動的中間欄：左欄在小視窗放不下）

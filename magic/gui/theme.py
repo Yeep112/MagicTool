@@ -253,7 +253,7 @@ def setup_ttk(style, key=None, prefix=""):
         style.map("TCombobox", fieldbackground=[("readonly", FIELD)], bordercolor=[("focus", a["main"])],
                   selectbackground=[("readonly", FIELD)], selectforeground=[("readonly", TEXT)])
         style.configure("Header.TButton", background=HEADER_2, foreground=HEADER_TEXT, borderwidth=0,
-                        padding=(12, 6))
+                        padding=(10, 6), width=0)          # v0.71：width=0 → 照字寬（以前只剩圖示時還是一格 11 個字寬，四顆散開）
         style.map("Header.TButton", background=[("active", HEADER_HOVER), ("pressed", HEADER_PRESS)])
         for orient in ("Vertical", "Horizontal"):
             style.configure(f"{orient}.TScrollbar", background=BORDER, troughcolor=CARD, borderwidth=0,

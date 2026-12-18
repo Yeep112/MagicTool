@@ -48,7 +48,7 @@ class RatesWindow(tk.Toplevel):
         tk.Label(g, text="筆", bg=T.CARD, font=T.font(9)).pack(side="left")
         bar.add(g)
         bar.add(ttk.Button(bar, text="↻ 重新整理", style=f"{KEY}.Small.TButton", command=self.reload))
-        bar.add(ttk.Button(bar, text="▯ 匯出 CSV", style=f"{KEY}.Small.TButton", command=self.export_csv))
+        bar.add(ttk.Button(bar, text="▦ 匯出 CSV", style=f"{KEY}.Small.TButton", command=self.export_csv))
         bar.add(ttk.Button(bar, text="關閉", style="Neutral.Ghost.TButton", command=self.destroy), side="right")
         self.info = fit_label(tk.Label(self, text="", bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w", justify="left"))
         self.info.pack(side="bottom", fill="x", pady=(6, 0))

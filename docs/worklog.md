@@ -17,6 +17,28 @@
 
 
 
+## v0.71.0（2026-12-18，「Yeep Hub 與 Magic Tool 改善建議」對話）— 改善建議第一批：排版整理｜狀態：已推 pending
+
+- 依 Claude Doc「Yeep Hub 與 Magic Tool 改善建議（2026-12-18）」的排版、美觀項目（使用者：「然後做你給的所有改善建議」）。
+- 標題列：`theme.py` Header.TButton `padding=(10, 6), width=0`（以前最少 11 個字寬，只有圖示時也拉很開）。
+  `app._fit_header` 算需要的寬度時把 pack 的 padx 也算進去（`_padx_of`），以前少算約 90 px、靠 +60 湊。
+- 分頁列：`widgets.NavBar` 拿掉 `uniform="seg"`，每個分頁照自己字的寬度分（以前全部一樣寬，「Flake 定位」擠、「AFM」空）。
+- 「下一步」提示列收起來後：狀態列右邊多一顆「? 提示列」（`app.guide_btn`，`show_guide_bar` 一起切換；guidebar.hide_bar 的提示也改了）。
+  先試過放標題列：1366 寬時標題列放不下，分頁會縮成只剩標題，所以改放狀態列。
+- 狀態列跟著頁面：`app.status` 記下是哪一頁發的（`_page_status`、`_last_status`），`switch` 時 `_status_follow_page` 換成那一頁自己的上一則（字是淡的），
+  沒有就「準備好了」；1 分鐘內的錯誤留著。歷史紀錄（點狀態列）不受影響。
+- 捲軸用到才出現：`widgets.auto_scroll(bar, show)`；`ScrollFrame(auto_hide=True)` 預設開（說明卡片的兩個 ScrollFrame 自己管捲軸，傳 False）。
+  藏起來時區塊變寬、內容只會變矮，不會來回跳。也用在 files_panel 的檔案清單（直、橫）、樣品清單、製程時間軸。
+- 分析頁還沒選資料夾：`files_panel._fit_empty_now` 在右邊「開始」卡片顯示時只寫一句「在右邊的「開始」選資料夾，或先用範例資料試試看」（不再重複一排按鈕）；
+  `page.update_start` 顯示開始卡片後重新排一次。
+- 功能清單（`widgets.FeatureList`）：每項多一行簡短說明（截斷加 …），Tc / Rxy / Hc2 這類長圖示用 `_icon_font` 縮小；滑鼠停上去說明照舊。
+- 樣品頁：待確認只有一則、清單一行放得下時，下面的字只留操作提示（`_fit_rv_text`）；「紀錄檔」顯示短路徑（`_short_path`，滑鼠停上去全文）；
+  清單狀態欄前面加符號 `STATE_DOT`（● ‖ ◐ ✓ ✕）；左下主色按鈕從「⇓ 從試算表匯入」換成「＋ 新樣品」。
+- 圖示：「▯」看起來像缺字的方框 → 全部換掉：「◰ 另存 PPT」、「✎ 用編輯器開」、存 / 匯出 CSV 用「▦」（README、guide、help_cards、card_tours、tests 一起改）。
+- 雲端 Noto CJK 字型那 12 處排版（見 v0.70.0）也修了：`etch_wizard.py` 播放按鈕列 `side="bottom", before=self.canvas` 先排（縮到最小是示意圖變矮）；
+  `repro_diff.py` 差異表最小 440×220（四欄標題放得下）。
+- 測試：pytest 774 過；整套自我測試 16 項全過（雲端 1500×900，有中文字型）。NEW 0.71.0。
+
 ## v0.70.0（2026-12-18，「Yeep Hub 與 Magic Tool 改善建議」對話）— 修 v0.69.0 收更新沒過的流暢度（切到 Samples 173 ms > 150）｜狀態：已推 pending
 
 - 使用者 2026-12-18 14:01 貼回收更新報告：v0.69.0 沒發佈，介面流暢度 ✗「最慢的是切到 Samples（從 Raman 切過去）173 ms（門檻 150）；左 63 ms / 43 個元件」，

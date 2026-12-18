@@ -169,7 +169,8 @@ class EtchWizard(EtchFormMixin, DraftMixin, tk.Toplevel):
         self.canvas = Schematic(parent, on_arrow_click=self.focus_field)
         self.canvas.pack(fill="both", expand=True)
         ctl = tk.Frame(parent, bg=T.CARD)
-        ctl.pack(fill="x", pady=(4, 0))
+        # v0.71：按鈕列先排（在示意圖前面）：視窗縮到最小時是示意圖變矮，按鈕不會被切掉
+        ctl.pack(side="bottom", fill="x", pady=(4, 0), before=self.canvas)
         ttk.Button(ctl, text="▶ 播放蝕刻", style=f"{self.key}.Small.TButton", command=self.play_etch).pack(side="left")
         ttk.Button(ctl, text="▶▶ 播放全流程", style=f"{self.key}.Small.TButton", command=self.play_all).pack(
             side="left", padx=4)

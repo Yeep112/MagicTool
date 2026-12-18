@@ -10,7 +10,7 @@ from tkinter import ttk
 
 from . import filehints as FH
 from . import theme as T
-from .widgets import WrapRow, tknum
+from .widgets import WrapRow, auto_scroll, tknum
 
 KIND_NAMES = {"PPMS": "PPMS", "SQUID": "SQUID", "QD": "QD", "Raman": "光譜", "?": "?", "": "…"}
 
@@ -76,10 +76,12 @@ class FilePanel(tk.Frame):
             self.tree.column(c, width=T.px(w), anchor=anchor, stretch=stretch)
         sb = ttk.Scrollbar(tf, orient="vertical", command=self.tree.yview)
         hsb = ttk.Scrollbar(tf, orient="horizontal", command=self.tree.xview)
-        self.tree.configure(yscrollcommand=sb.set, xscrollcommand=hsb.set)
+        # v0.71：捲軸只在放不下時出現（以前沒有檔案時中間也有一條橫向捲軸）
+        def auto(bar, opts):
+            return auto_scroll(bar, lambda: bar.grid(**opts))
+        self.tree.configure(yscrollcommand=auto(sb, dict(row=0, column=1, sticky="ns")),
+                            xscrollcommand=auto(hsb, dict(row=1, column=0, sticky="ew")))
         self.tree.grid(row=0, column=0, sticky="nsew")
-        sb.grid(row=0, column=1, sticky="ns")
-        hsb.grid(row=1, column=0, sticky="ew")
         tf.rowconfigure(0, weight=1)
         tf.columnconfigure(0, weight=1)
         self.tree.tag_configure("other", foreground=T.FAINT)
@@ -97,6 +99,7 @@ class FilePanel(tk.Frame):
         h = FH.get(key)                      # 可以讀什麼（和開檔視窗、按鈕說明同一份）
         self._hint_full = f"⇱ 可以讀：{h.what}" + (f"\n例如：{h.example}" if h.example else "")
         self._hint_short = f"⇱ 可以讀：{h.what}"
+        self._hint_start = "在右邊的「開始」選資料夾，或先用範例資料試試看"
         self.empty_hint = tk.Label(self.empty, text=self._hint_full, bg=T.CARD, fg=T.MUTED, font=T.font(9),
                                    wraplength=T.px(320), justify="center")
         self.empty_hint._no_wrap = True
@@ -156,7 +159,11 @@ class FilePanel(tk.Frame):
                 n += self.empty_btns.winfo_reqheight() + gap
             return n
         level = next((lv for lv in range(5) if lv == 4 or need(lv) <= h), 4)
-        need(level)                                      # 照選好的那一層設定說明的文字
+        st = getattr(self.page, "_start", None)
+        if st is not None and getattr(st, "shown", False) and level < 3:
+            level = 3                                    # v0.71：右邊已經有「開始」卡片（選資料夾、範例）：中間只留一行提示
+        self.empty_hint.configure(text=self._hint_full if level <= 1 else
+                                  (self._hint_start if level == 3 and st is not None and st.shown else self._hint_short))
         if level == self._empty_level:
             return
         self._empty_level = level

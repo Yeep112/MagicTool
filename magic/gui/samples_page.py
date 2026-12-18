@@ -24,7 +24,7 @@ from . import filehints as FH
 from . import theme as T
 from . import samples_edit as SE
 from .samples_edit import _Dialog
-from .widgets import Chip, Paned, ScrollFrame, WrapRow, auto_wrap, fit_label, fit_to_content, fit_window, tknum
+from .widgets import Chip, Paned, ScrollFrame, WrapRow, auto_scroll, auto_wrap, fit_label, fit_to_content, fit_window, tknum
 
 KEY = "Samples"
 COLOR = "#db2777"
@@ -32,6 +32,10 @@ THUMB = (132, 96)
 MAX_THUMBS = 24
 STATE_FILTERS = [("全部", None)] + [(v[0], k) for k, v in K.STATES.items()]
 
+
+
+# v0.71：樣品清單的狀態前面加一個同色的小記號（形狀也不一樣：色弱、掃一眼也分得出來）
+STATE_DOT = {"active": "●", "hold": "‖", "measuring": "◐", "measured": "✓", "abandoned": "✕"}
 
 class _NoFigure:
     """主視窗改圖表樣式時會呼叫每頁的 right.sync_view()；樣品頁沒有圖。"""
@@ -206,9 +210,9 @@ class SamplePage:
         self._list_hint = EmptyHint(self.tree, "還沒有選樣品資料夾", "選資料夾", self.pick_root,
                                     style=f"{KEY}.Link.TButton")
         sb = ttk.Scrollbar(lf, orient="vertical", command=self.tree.yview)
-        self.tree.configure(yscrollcommand=sb.set)
+        # v0.71：樣品不多時不顯示捲軸
+        self.tree.configure(yscrollcommand=auto_scroll(sb, lambda: sb.pack(side="right", fill="y", before=self.tree)))
         self.tree.pack(side="left", fill="both", expand=True)
-        sb.pack(side="right", fill="y")
         self.tree.bind("<<TreeviewSelect>>", lambda e: self._on_pick_sample())
         legend = fit_label(tk.Label(self.left, text="灰 = 放棄　· = 沒有資料夾", bg=T.CARD,      # 一行就好（左欄矮時不會被切掉）
                                     fg=T.FAINT, font=T.font(8), anchor="w", justify="left"))
@@ -223,9 +227,9 @@ class SamplePage:
         legend.bind("<Configure>", lambda e: self._fit_legend(), add="+")   # v0.44：放不下就先藏起來（不要被切一半）
         lf.bind("<Configure>", lambda e: self._fit_legend(), add="+")
         self.b0 = self.b2 = self.tools = bf
-        bf.add(ttk.Button(bf, text="＋ 新樣品", style=f"{KEY}.Ghost.TButton", command=self.open_new_sample))
+        bf.add(ttk.Button(bf, text="＋ 新樣品", style=f"{KEY}.Accent.TButton", command=self.open_new_sample))
         self.demo_btn = bf.add(ttk.Button(bf, text="範例樣品", style=f"{KEY}.Small.TButton", command=self.open_demo))
-        bf.add(FH.attach(ttk.Button(bf, text="⇓ 從試算表匯入", style=f"{KEY}.Accent.TButton", command=self.open_import),
+        bf.add(FH.attach(ttk.Button(bf, text="⇓ 從試算表匯入", style=f"{KEY}.Ghost.TButton", command=self.open_import),
                          "samples_sheet"), compact="⇓ 匯入")
         self.sync_btn = bf.add(ttk.Button(bf, text="☁ 試算表", style=f"{KEY}.Ghost.TButton", command=self.open_sync),
                                compact="☁")
@@ -306,9 +310,8 @@ class SamplePage:
             self.tl.tag_configure(cat, background=T.mix_color(col, "#ffffff", 0.88))
         self.tl.tag_configure("sheetonly", foreground=T.MUTED)
         tsb = ttk.Scrollbar(tf, orient="vertical", command=self.tl.yview)
-        self.tl.configure(yscrollcommand=tsb.set)
+        self.tl.configure(yscrollcommand=auto_scroll(tsb, lambda: tsb.pack(side="right", fill="y", before=self.tl)))
         self.tl.pack(side="left", fill="both", expand=True)
-        tsb.pack(side="right", fill="y")
         self.tl.bind("<<TreeviewSelect>>", lambda e: self._on_pick_step())
         self.tl.bind("<Double-Button-1>", lambda e: self.edit_selected_step())
         rh = WrapRow(rvf, bg=T.CARD, padx=4)
@@ -469,7 +472,8 @@ class SamplePage:
             typ = rec.get("type") or (s.get("sheet") or {}).get("type", "")
             tags = [st] + ([] if s["has_folder"] else ["nofolder"])
             mark = ("" if s["has_folder"] else " ·") + (" ＃" if self.tags_of(s) else "")
-            self.tree.insert("", "end", iid=s["key"], values=(s["label"] + mark, typ, K.state_label(st)), tags=tags)
+            self.tree.insert("", "end", iid=s["key"], values=(s["label"] + mark, typ, f"{STATE_DOT.get(st, '●')} {K.state_label(st)}"),
+                             tags=tags)
         n_all = len(self.lib.samples) if self.lib else 0
         n_dir = sum(1 for s in self.lib.samples if s["has_folder"]) if self.lib else 0
         # v0.70：小標籤只寫個數（標題「樣品 · 使用者」才不會被擠掉）；有沒有資料夾看清單的「·」和下面的說明
@@ -619,8 +623,9 @@ class SamplePage:
         i = sel[0] if sel else 0
         items = getattr(self, "_rv_items", [])
         has = i < len(items) and bool(items[i].get("step"))
-        self._rv_text = (items[i]["msg"] + ("　（雙擊或按「✎ 修改這一步」直接改；改完會自動算已確認）" if has else "")
-                         if i < len(items) else "")
+        self._rv_msg = items[i]["msg"] if i < len(items) else ""
+        self._rv_hint = "雙擊或按「✎ 修改這一步」直接改；改完會自動算已確認" if has else ""
+        self._rv_text = (self._rv_msg + (f"　（{self._rv_hint}）" if has else "")) if i < len(items) else ""
         self._fit_rv_text()
         self.rv_edit.state(["!disabled"] if has else ["disabled"])
 
@@ -639,6 +644,14 @@ class SamplePage:
         try:
             W = max(T.px(80), rvf.winfo_width() - 6)
             f = tkfont.Font(root=lab, font=lab.cget("font"))
+            # v0.71：上面清單一行就看得完整句 → 下面只放怎麼改（以前同一句話上下各出現一次）
+            msg = getattr(self, "_rv_msg", "")
+            if msg and f.measure(msg) <= self.rv_list.winfo_width() - T.px(12):
+                text = getattr(self, "_rv_hint", "")
+            if not text:
+                if lab.winfo_manager():
+                    lab.pack_forget()
+                return
             line = f.metrics("linespace")
             avail = rvf.winfo_height() - self._rv_head.winfo_reqheight() - T.px(10) - T.px(30)   # 清單至少留一點
             n_fit = int(avail // max(1, line))
@@ -675,6 +688,18 @@ class SamplePage:
         self.rv_title.configure(text=f"⚠ 待確認（{n}）" if n else "✓ 沒有待確認的地方",
                                 fg=T.WARNING if n else T.SUCCESS)
         self._set_rv_empty(not n)
+
+    def _short_path(self, path):
+        """v0.71：樣品根目錄之後那一段（例如 902\\902.json），不從磁碟開始寫整條（以前在右欄佔兩行）。"""
+        root = self.cfg.get("root") or ""
+        try:
+            if root:
+                rel = os.path.relpath(path, root)
+                if not rel.startswith(".."):
+                    return rel
+        except ValueError:                                  # Windows：不同磁碟
+            pass
+        return os.path.join(os.path.basename(os.path.dirname(path)), os.path.basename(path))
 
     def _state_btn(self, b, text):
         """v0.70：「擱置 / 放棄」換字（▶ 繼續製作、↺ 取消放棄）：窄的時候只顯示的圖示也跟著換。"""
@@ -872,7 +897,7 @@ class SamplePage:
         self._h("概況")
         rows = [("步驟", f"{len(steps)} 步（" + "、".join(f"{K.CATEGORIES[c][0]} {n}" for c, n in cats.items()) + "）"),
                 ("照片", f"{n_img} 張" if s["has_folder"] else "沒有資料夾"),
-                ("紀錄檔", s["path"] if s.get("rec") is not None else "（還沒有建立）")]
+                ("紀錄檔", self._short_path(s["path"]) if s.get("rec") is not None else "（還沒有建立）")]
         self._kv(self.body, rows)
         if s["has_folder"]:
             loose = F.loose_files(s["dir"])

@@ -230,7 +230,7 @@ class Height3D(tk.Toplevel):
                                           command=lambda: self.set_tool("edge")))
         self.clear_line_btn = lr.add(ttk.Button(lr, text="清除線", style=f"{KEY}.Small.TButton", command=self.clear_line))
         self.clear_pm_btn = lr.add(ttk.Button(lr, text="清除量測", style=f"{KEY}.Small.TButton", command=self.clear_pm))
-        self.csv_btn = lr.add(ttk.Button(lr, text="▯ 存剖面 CSV…", style=f"{KEY}.Small.TButton", command=self.save_profile))
+        self.csv_btn = lr.add(ttk.Button(lr, text="▦ 存剖面 CSV…", style=f"{KEY}.Small.TButton", command=self.save_profile))
         sr = WrapRow(b, bg=T.CARD, padx=4)
         sr.pack(fill="x", pady=(2, 0))
         self.big_btn = sr.add(ttk.Button(sr, text="⤢ 放大剖面圖", style=f"{KEY}.Small.TButton",

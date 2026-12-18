@@ -222,7 +222,7 @@ class AnalysisNotes(DraftMixin, tk.Toplevel):
         # ---- 上：存在哪裡
         head = tk.Frame(self, bg=T.CARD)
         head.pack(fill="x")
-        self.open_btn = ttk.Button(head, text="▯ 用編輯器開", style=f"{st}Small.TButton", command=self.open_md)
+        self.open_btn = ttk.Button(head, text="✎ 用編輯器開", style=f"{st}Small.TButton", command=self.open_md)
         self.open_btn.pack(side="right")
         self.undo_btn = ttk.Button(head, text="↶ 放回刪掉的", style=f"{st}Small.TButton", command=self.undo_delete)
         self.where_lab = tk.Label(head, text=f"存在：{path}", bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w",
@@ -344,7 +344,7 @@ class AnalysisNotes(DraftMixin, tk.Toplevel):
             if e.text:
                 t.insert("end", e.text + "\n", "body")
         if len(self.entries) > MAX_SHOW:
-            t.insert("end", f"\n（只列最新的 {MAX_SHOW} 筆；全部在筆記檔裡，按「▯ 用編輯器開」看）", "empty")
+            t.insert("end", f"\n（只列最新的 {MAX_SHOW} 筆；全部在筆記檔裡，按「✎ 用編輯器開」看）", "empty")
         for e in shown:
             t.tag_bind(f"del:{e.time}", "<Button-1>", lambda ev, w=e.time: self.delete(w))
             if e.figure:
