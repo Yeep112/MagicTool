@@ -928,6 +928,13 @@ class SamplePage:
                 return
             body, self.body = self.body, box
             try:
+                rm = self.raman_files(res)
+                if len(rm) >= 2:                          # v0.73.0：同一片不同步驟的 Raman → 一鍵比較
+                    b = ttk.Button(box, text=f"⇢ Raman 依步驟比較（{len(rm)} 個）", style=f"{KEY}.Small.TButton",
+                                   command=lambda rm=rm: self.open_raman_steps(rm))
+                    b.pack(anchor="w", pady=(0, 4))
+                    b._tip_label = "⇢ Raman 依步驟比較"
+                    b._tip_text = "這顆樣品在 Raman 資料夾裡的光譜一起打開，G、2D 峰位和寬度依製程步驟（轉移、退火、蝕刻…）排成比較圖"
                 self._file_rows([p for _, p in res[:40]])
             finally:
                 self.body = body
@@ -949,6 +956,38 @@ class SamplePage:
             tk.Label(self.body, text=rec["notes"], bg=T.CARD, fg=T.TEXT, font=T.font(10), anchor="w", justify="left",
                      wraplength=self._wl()).pack(fill="x")
         self._wrap_body()
+
+    # ------------------------------------------------------------------ v0.73.0：Raman 依製程步驟比較
+    RAMAN_EXT = (".txt", ".csv", ".dat", ".asc", ".spe", ".wdf")
+
+    def raman_files(self, related):
+        """相關量測檔裡、在 Raman 頁資料夾的光譜（同一個資料夾裡最多的那一組，才能一次選起來）。"""
+        pg = self.app.pages.get("Raman")
+        rf = getattr(getattr(pg, "data", None), "folder", None) or ((self.app.state.get("pages") or {}).get("Raman") or {}).get("folder")
+        if not rf:
+            return []
+        rf = os.path.normcase(os.path.normpath(rf))
+        hits = [p for f, p in (related or []) if os.path.normcase(os.path.normpath(f)) == rf
+                and os.path.splitext(p)[1].lower() in self.RAMAN_EXT]
+        if not hits:
+            return []
+        dirs = {}
+        for p in hits:
+            dirs.setdefault(os.path.dirname(p), []).append(p)
+        return sorted(max(dirs.values(), key=len))
+
+    def open_raman_steps(self, paths):
+        """切到 Raman、選「依製程步驟比較（同一片）」、把這些光譜選起來。"""
+        if not paths:
+            return None
+        self.app.segment.select("Raman")
+        pg = self.app.page("Raman")
+        try:
+            pg.select_analysis("依製程步驟比較（同一片）")
+        except Exception:
+            pass
+        pg.data.set_folder(os.path.dirname(paths[0]), select=list(paths))
+        return pg
 
     # ------------------------------------------------------------------ v0.72.0：閘極與幾何（電容、每伏特載子、W/L、樣品座）
     def _gate_section(self, s, rec):

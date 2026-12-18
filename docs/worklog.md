@@ -17,6 +17,24 @@
 
 
 
+## v0.73.0（2026-12-18，「Yeep Hub 與 Magic Tool 改善建議」對話）— 量子傳輸分析（SdH、弱局域化、兩種載子）、Hc2 異向性、Raman 依製程步驟比較｜狀態：已推 pending
+
+- 改善建議 Doc 的「分析」項目第 2 批（使用者：「然後做你給的所有改善建議」）。
+- 新 `magic/core/quantum.py`（純函式，numpy / scipy）：SdH（對 1/B 內插 → 去背景 → FFT、找峰、n = g·e·F/h、LK 的 X/sinh X 擬合 m*）、
+  HLN（Δσ 用 e²/πh 為單位，擬合 α、Bφ → lφ = √(ħ/4eBφ)）、兩種載子（電導張量 σxx、σxy 同時擬合，電洞為正；μ1 ≤ μ2）。
+- 新 PPMS 分析：`ppms/sdh.py`「SdH 量子振盪（FFT、有效質量）」、`ppms/wl_hln.py`「弱局域化 / 反弱局域化（HLN）」、
+  `ppms/two_band.py`「兩種載子擬合（ρxx + ρxy）」（要 W/L；ρxx 對稱化、ρxy 反對稱化）、
+  `ppms/hc2_aniso.py`「Hc2 異向性（⊥ 與 ∥）」：檔名認 perp / para（或檔名磁場軸 + 樣品座）分兩組，各自用 hc2._compute，
+  ⊥ 用 GL 算 ξ(0)、∥ 用薄膜式 Hc2∥² ∝ (1−T/Tc) 算厚度 d = √12 Φ0 /(2π ξ √c)，γ = Hc2∥/Hc2⊥。
+- 新 Raman 分析 `raman/steps_compare.py`「依製程步驟比較（同一片）」：檔名認 剝離 / 轉移 / 退火 / 微影 / 蝕刻 / 鍍金屬（中英文，STEP_WORDS），
+  照步驟（或檔案時間、檔名）排，畫 G、2D 峰位、FWHM、I(2D)/I(G)；文字列每步的 ΔG、Δ2D 和 Δ2D/ΔG（≈2.2 應變、≈0.7 摻雜）。
+- 樣品頁「相關量測檔」：在 Raman 資料夾裡有 ≥ 2 個這顆樣品的光譜 → 多一顆「⇢ Raman 依步驟比較（N 個）」，切到 Raman、選好分析和檔案
+  （`samples_page.raman_files` / `open_raman_steps`）。
+- `page._check_orient`：分析有「磁場方向」參數（Hc2）時，檔名的 B 軸 + 樣品卡的樣品座算出 ⊥ / ∥，和選的不同就在狀態列提醒（不自動改）。
+- guide.py：NEW 0.73.0、EXTRA_SEARCH 5 個、TIPS「⇢ Raman 依步驟比較」。
+- 測試：tests/test_quantum.py、tests/test_raman_steps.py；selftest `_check_v0730`（合成資料比對真值：SdH F 30 T、m* 0.05；HLN α −0.5；
+  兩種載子 n1 −2e12、μ2 2e4；Hc2 ξ 10 nm、d 5 nm；Raman 步驟順序）、`_gui_v0730`（樣品頁按鈕找檔 / 切頁、磁場方向提醒）。暫存資料用完就刪。
+
 ## v0.72.0（2026-12-18，「Yeep Hub 與 Magic Tool 改善建議」對話）— 閘極與幾何卡、PPMS 自動帶 W/L、磁場方向；修 v0.71.0 雲端 Linux 捲軸來回跳｜狀態：已推 pending
 
 - 改善建議 Doc 的「分析」項目第 1 批（使用者：「然後做你給的所有改善建議」）。

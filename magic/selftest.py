@@ -570,6 +570,7 @@ def check_analyses(paths):
     if "map_long" in paths:
         out.append(_check_v0190(paths))
     out.append(_check_v0200())
+    out.append(_check_v0730())
     # 其他功能：能算、能畫
     others = [("PPMS", "曲線檢視", [paths["ppms"], paths["ppms2"]], {}),
               ("PPMS", "多樣品 R–T 比較", [paths["ppms"], paths["ppms2"]], {}),
@@ -593,7 +594,7 @@ def check_analyses(paths):
     from .core.registry import load_analyses
     n_all = sum(len(v) for v in load_analyses().values())
     tested = ({"R–T 與 Tc", "M–T 與 Tc", "M–H 迴線", "石墨烯 G / 2D 峰", "多時間線性擬合"} | {o[1] for o in others} | V0170
-              | V0180)
+              | V0180 | V0730)
     missing = [f"{k}:{a.name}" for k, v in load_analyses().items() for a in v if a.name not in tested]
     if missing:
         raise AssertionError(f"這些功能還沒有測試：{missing}")
@@ -1706,6 +1707,7 @@ def run_gui(rep, timeout=90):
         _gui_v0670_aux(app, root, pump)
         _gui_v0680(app, root, pump)
         _gui_v0720(app, root, pump)
+        _gui_v0730(app, root, pump)
         _gui_v0640_flakewin(app, root, pump)
         _gui_v0640_filehead(app, root, pump)
         _gui_help_refs(app, root, pump)
@@ -5084,6 +5086,84 @@ MP_NAME = "Raman mapping（分布圖）"
 def RO_current(fp):
     from .gui.flake_raman_ui import current
     return current(fp)
+
+
+V0730 = {"SdH 量子振盪（FFT、有效質量）", "弱局域化 / 反弱局域化（HLN）", "兩種載子擬合（ρxx + ρxy）", "Hc2 異向性（⊥ 與 ∥）",
+         "依製程步驟比較（同一片）"}
+
+
+def _check_v0730():
+    """v0.73：量子傳輸 —— SdH 的頻率和有效質量、HLN 的 α 和 lφ、兩種載子的 n、μ 都回到合成資料的真值。"""
+    import numpy as np
+    import pandas as pd
+
+    from .core import quantum as Q
+    from .runner import run
+    folder = TMP.mkdtemp(prefix="magic_quantum_")
+    try:
+        def dat(name, df):
+            fp = os.path.join(folder, name)
+            with open(fp, "w", encoding="latin-1", newline="") as f:
+                f.write("[Header]\nTITLE,synthetic\n[Data]\n")
+                df.to_csv(f, index=False)
+            return fp
+        B = np.linspace(-9, 9, 3001)
+        ab = np.abs(B) + 1e-9
+        frames = [pd.DataFrame({"Temperature (K)": t, "Magnetic Field (Oe)": B * 1e4,
+                                "Bridge 1 Resistance (Ohms)": 100 + 5 * B ** 2 + 2 * Q.lk_factor(t, 0.05, ab)
+                                * np.exp(-1.5 / ab) * np.cos(2 * np.pi * 30 / ab)}) for t in (2, 5, 10, 15)]
+        _, res = run("PPMS", "SdH 量子振盪（FFT、有效質量）", [dat("sdh.dat", pd.concat(frames))], bwin="2, 9")
+        card = {k: v for k, v, *_ in res.card}
+        f0 = float(card["F"].split()[0])
+        m = float(card["m*"].split()[0])
+        assert abs(f0 - 30) < 1.5 and abs(m - 0.05) < 0.012, res.text
+        b = np.linspace(-0.4, 0.4, 401)
+        wl = dat("wl.dat", pd.DataFrame({"Magnetic Field (Oe)": b * 1e4,
+                                         "Bridge 1 Resistance (Ohms)": 2 / (1e-3 + Q.hln(b, -0.5, 0.02))}))
+        _, res = run("PPMS", "弱局域化 / 反弱局域化（HLN）", [wl], w_um=2, l_um=4, bmax=0.4)
+        row = res.summary["rows"][0]
+        assert abs(row["α"] + 0.5) < 0.02 and abs(row["Bφ (T)"] - 0.02) < 0.001, res.text
+        bb = np.linspace(-9, 9, 361)
+        rxx, rxy = Q.two_band(np.abs(bb), -2e12, 2000.0, 5e11, 20000.0)
+        tb = dat("tb.dat", pd.DataFrame({"Magnetic Field (Oe)": bb * 1e4, "Bridge 1 Resistance (Ohms)": rxx * 2,
+                                         "Bridge 2 Resistance (Ohms)": np.sign(bb) * rxy}))
+        _, res = run("PPMS", "兩種載子擬合（ρxx + ρxy）", [tb], w_um=2, l_um=4)
+        r = res.summary["rows"][0]
+        assert abs(r["n1 (cm⁻²)"] / -2e12 - 1) < 0.05 and abs(r["μ2 (cm²/Vs)"] / 2e4 - 1) < 0.05, res.text
+        # Hc2 異向性：⊥ 的 ξ(0) = 10 nm、∥ 的薄膜厚度 d = 5 nm
+        from .core.transport import PHI0
+        a_t = PHI0 / (2 * np.pi * 1e-16)
+        sc = np.sqrt(12) * PHI0 / (2 * np.pi * 1e-8 * 5e-9)
+        tt = np.linspace(1.8, 9, 400)
+
+        def rt(kind):
+            hs = np.linspace(0.3, 2.0, 6) if kind == "perp" else np.linspace(3, 16, 6)
+            return pd.concat([pd.DataFrame({"Temperature (K)": tt, "Magnetic Field (Oe)": h * 1e4,
+                                            "Bridge 1 Resistance (Ohms)": 50 / (1 + np.exp(-(tt - 7 * (
+                                                1 - (h / a_t if kind == "perp" else h ** 2 / sc ** 2))) / 0.03))})
+                              for h in hs])
+        _, res = run("PPMS", "Hc2 異向性（⊥ 與 ∥）", [dat("S1_perp.dat", rt("perp")), dat("S1_para.dat", rt("para"))])
+        hc = {k: v for k, v, *_ in res.card}
+        dn = float(hc["d"].split()[0])
+        assert abs(res.summary["perp_xi_nm"] - 10) < 0.5 and abs(dn - 5) < 0.4 and float(hc["γ"]) > 1, res.text
+        # Raman 依製程步驟：檔名順序亂的，照 轉移 → 退火 → 蝕刻 排
+        xr = np.arange(1100.0, 3000.0, 1.05)
+
+        def spec(name, g, d2):
+            lor = lambda x0, w, a: a * (w / 2) ** 2 / ((xr - x0) ** 2 + (w / 2) ** 2)  # noqa: E731
+            y = 1800 + 0.05 * (xr - 1100) + lor(g, 14, 300) + lor(d2, 30, 900)
+            fp = os.path.join(folder, name)
+            with open(fp, "w", encoding="utf-8") as f:
+                f.write("Raman shift (cm-1) Intensity\n" + "\n".join(f"{a:.3f} {b:.3f}" for a, b in zip(xr, y)) + "\n")
+            return fp
+        _, res = run("Raman", "依製程步驟比較（同一片）", [spec("901_etch.txt", 1590, 2690), spec("901_transfer.txt", 1582, 2678),
+                                                       spec("901_anneal.txt", 1586, 2682)])
+        assert res.summary["steps"] == ["轉移後", "退火後", "蝕刻後"], res.summary
+        assert dict((k, v) for k, v, *_ in res.card)["ΔG"].startswith("+8"), res.card
+        return (f"SdH F {f0:.3g} T、m* {m:.3g}；HLN α {row['α']:.3g}、lφ {row['lφ (nm)']:.3g} nm；兩種載子 n1 {r['n1 (cm⁻²)']:.2g}；"
+                f"Hc2 異向性 d {dn:.3g} nm、γ {hc['γ']}；Raman 步驟順序 {'→'.join(res.summary['steps'])}")
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
 
 
 def _check_v0200():
@@ -14046,6 +14126,71 @@ def _gui_v0720(app, root, pump):
         s["rec"] = rec
         s.pop("rec_preview", None)
         pg.refresh_list(select=s["key"])
+        pump(lambda: False, 0.2)
+
+
+def _gui_v0730(app, root, pump):
+    """v0.73.0：樣品頁「⇢ Raman 依步驟比較」找得到同一片的光譜、按下去切到 Raman 選好分析和檔案；
+    Hc2 的「磁場方向」和檔名磁場軸 + 樣品座不合時，狀態列提醒（不自動改參數）。"""
+    import copy as _copy
+    import numpy as np
+    folder = TMP.mkdtemp(prefix="magic_ramansteps_")
+    sp = app.pages["Samples"]
+    rpg = app.page("Raman")
+    prev = getattr(rpg.data, "folder", None)
+    s = _sample_with_steps(sp, pump)
+    before = _copy.deepcopy((sp.record(s) or {}).get("gate"))
+    try:
+        xr = np.arange(1100.0, 3000.0, 2.0)
+        paths = []
+        for name, g in (("transfer", 1582), ("anneal", 1586), ("etch", 1590)):
+            y = 1800 + 300 * 49 / ((xr - g) ** 2 + 49) + 900 * 225 / ((xr - (g + 1096)) ** 2 + 225)
+            fp = os.path.join(folder, f"{s['label']}_{name}.txt")
+            with open(fp, "w", encoding="utf-8") as f:
+                f.write("Raman shift (cm-1) Intensity\n" + "\n".join(f"{a:.2f} {b:.3f}" for a, b in zip(xr, y)) + "\n")
+            paths.append(fp)
+        rpg.data.set_folder(folder)
+        pump(lambda: False, 0.2)
+        rel = [(folder, p) for p in paths] + [("/elsewhere", "/elsewhere/x.dat")]
+        rm = sp.raman_files(rel)
+        assert sorted(rm) == sorted(paths), rm
+        app.segment.select("Samples")
+        pump(lambda: False, 0.2)
+        pg = sp.open_raman_steps(rm)
+        assert pump(lambda: sorted(pg.data.selected_paths()) == sorted(paths), 5), pg.data.selected_paths()
+        assert pg.current is not None and pg.current.name == "依製程步驟比較（同一片）", pg.current
+        assert app.current is pg, "切到 Raman 頁"
+        # ---- Hc2 磁場方向：平行板 + 檔名 By → ⊥；選 ∥ 就提醒
+        app.segment.select("Samples")
+        pump(lambda: False, 0.2)
+        rec = sp.lib.preview(s)
+        rec.setdefault("gate", {})["holder"] = "parallel"
+        from .fab import records as _R
+        _R.save(rec, s["path"])
+        s["rec"] = rec
+        ppms = app.page("PPMS")
+        from .ppms import hc2 as _hc2
+        app.status("—")
+        rel = ppms._check_orient({"orient": _hc2.ORIENT[1]}, [f"/x/{s['label']}_By_Hc2.dat"])
+        assert rel == "⊥", rel
+        assert "確認一下" in app.status_var.get(), app.status_var.get()
+        app.status("—")
+        assert ppms._check_orient({"orient": _hc2.ORIENT[0]}, [f"/x/{s['label']}_By_Hc2.dat"]) == "⊥"
+        assert "確認一下" not in app.status_var.get(), "選對了不吵"
+    finally:
+        rec = sp.lib.preview(s)
+        if before is None:
+            rec.pop("gate", None)
+        else:
+            rec["gate"] = before
+        from .fab import records as _R
+        _R.save(rec, s["path"])
+        s["rec"] = rec
+        s.pop("rec_preview", None)
+        if prev:
+            rpg.data.set_folder(prev)
+        shutil.rmtree(folder, ignore_errors=True)
+        app.segment.select("Samples")
         pump(lambda: False, 0.2)
 
 

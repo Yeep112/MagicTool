@@ -776,6 +776,8 @@ class Page:
     def _sample_geometry(self, p, paths):
         """v0.72.0：通道寬、長空白、檔名對得上一顆樣品、那顆樣品的「閘極與幾何」有填 → 這次分析用那張卡的 W、L
         （參數欄不改；狀態列說用了哪顆樣品的；檔名有 By／Hz 這類磁場軸時順便說是垂直還是在面內）。"""
+        if "orient" in p:
+            self._check_orient(p, paths)
         if "w_um" not in p or "l_um" not in p or p.get("w_um") or p.get("l_um"):
             return p
         sp = self.app.pages.get("Samples")
@@ -805,6 +807,32 @@ class Page:
             self._geom_note = note
             self.app.status(note + "（要用別的值就在參數填）")
         return p
+
+    def _check_orient(self, p, paths):
+        """v0.73.0：分析有「磁場方向」（Hc2）時，檔名的磁場軸（By、Hz…）＋ 樣品卡的樣品座 → 算出垂直 / 平行；
+        和參數選的不一樣就在狀態列提醒（不自動改：使用者可能故意這樣選）。"""
+        sp = self.app.pages.get("Samples")
+        lib = getattr(sp, "lib", None)
+        if lib is None or getattr(sp, "scanning", False) or not paths:
+            return None
+        try:
+            from ..fab import gate as G
+            from ..fab.query import guess_sample
+            ax = G.axis_from_name(paths[0])
+            smp = guess_sample(paths[0], {}, lib.samples) if ax else None
+            if smp is None:
+                return None
+            rec = smp.get("rec") or lib.preview(smp) or {}
+            rel = G.field_axis(G.for_sample(rec)["holder"], ax)
+        except Exception:
+            return None
+        if not rel:
+            return None
+        chosen = "⊥" if "⊥" in str(p["orient"]) else "∥"
+        if chosen != rel:
+            self.app.status(f"檔名是 B{ax}，樣品 {smp['label']} 的樣品座讓它{'垂直樣品（⊥）' if rel == '⊥' else '在樣品面內（∥）'}，"
+                            f"但「磁場方向」選的是 {p['orient']}：確認一下哪個對", "warn")
+        return rel
 
     def on_progress(self, gen, k, n, text):
         if gen == self.gen:
