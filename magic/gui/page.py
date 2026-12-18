@@ -1211,7 +1211,33 @@ class Page:
         except Exception:
             self.app.log(traceback.format_exc())
         self.app.status(f"已匯出：{out}（含方法.txt）", "ok", open_path=str(out))
+        self._after_export(out, last)
         return out
+
+    RESULTS_LOG = 300
+
+    def _after_export(self, out, last):
+        """v0.74.0：記下結果檔（樣品頁「量測結果」找得到存在別的資料夾的）；Yeep Hub 卡片寫「最近結果」。"""
+        try:
+            p = str(out / "result.json")
+            log = [x for x in (self.app.state.get("results_log") or []) if isinstance(x, str) and x != p]
+            self.app.state["results_log"] = ([p] + log)[:self.RESULTS_LOG]
+            self.app.save_state_soon()
+        except Exception:                                    # noqa: BLE001
+            pass
+        try:
+            from ..core import hubcard
+            card = list(getattr(last["result"], "card", None) or [])
+            val = f"{card[0][0]} {card[0][1]}" if card and len(card[0]) >= 2 else last["analysis"].name
+            smp = None
+            sp = self.app.pages.get("Samples")
+            if sp is not None and getattr(sp, "lib", None) is not None and self.inst.source == "files":
+                from ..fab.query import guess_sample
+                smp = guess_sample(str(last["items"][0].path), {}, sp.lib.samples)
+            hubcard.update(result={"sample": smp["label"] if smp else "", "value": str(val)[:40],
+                                   "analysis": last["analysis"].name, "date": time.strftime("%m/%d %H:%M")})
+        except Exception:                                    # noqa: BLE001
+            pass
 
     # ================================================================== 處理方法
     def _param_texts(self, last):

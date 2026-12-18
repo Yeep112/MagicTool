@@ -56,8 +56,11 @@
 - **先佔版本號**：開工前從最新的 `main`（`pending` 上有還沒收的版本就從 `pending`）推一個 `claim/<版本>` 分支（例如 `claim/v0.64.0`，內容不用改），
   別的對話看到這個分支就知道這個號碼有人在做，自己用下一個號碼或接在後面；推上 `pending` 之後 `claim/<版本>` 由 GitHub Actions 自動刪（`.github/workflows/claim-cleanup.yml`＋`.github/claim_cleanup.py`：
   版本號已經在 pending／main 上的才刪，比較大的留著；Claude 在雲端刪不了分支，使用者 2026-12-15 同意；各 Yeep repo（Tallomi 除外）放同一份）。
+- **一個版號只給一個對話**（v0.74.0 起；v0.66.0 曾被三個對話各做一批，說明和測試紀錄混在一起）：`claim/<版本>` 已經有人推了、
+  或 `pending`／`main` 已經有這個版本號的 commit，就用下一個號碼，不要「併進同一版」；worklog 一個版號只有一段。
+  `claude/*` 工作分支內容進了 `main` 之後，同一支 `claim_cleanup.py` 會自動刪（還沒進 main 的留著）。
 - **`pending` 只往上疊，不覆蓋**：推之前一定先 `git fetch` 最新的 `pending`，接在它後面做；別人剛推了新的，就把自己的改動接上去、
-  版本號往上加（或併進同一版的更新說明）、重新跑受影響的測試再推。不要 `--force` 推 `pending`。
+  版本號往上加、重新跑受影響的測試再推。不要 `--force` 推 `pending`。
 - **`docs/worklog.md` 最上面的「進行中」**：開工時寫一行「誰（哪個對話／主題）、佔了哪個版本、正在改哪些檔案、開始時間」，
   做完（推上 `pending`）就移掉。開工前先看這一節；要改的檔案別人正在改，就接在對方後面做或先問使用者。
 - **共用的程式只在 `Yeep112/yeep-core` 改**：各軟體裡複製來的 yeep_core 檔案（旁邊的 `_yeep_core.json` 有列）不能直接改，測試會擋；

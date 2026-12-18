@@ -68,3 +68,13 @@ def test_errors_never_raise(monkeypatch, tmp_path):
     assert hubcard.update(samples=1) is None
     monkeypatch.setattr(hubcard, "etch_from_log", lambda p: (_ for _ in ()).throw(ValueError("bad csv")))
     assert hubcard.update_etch("x") is None
+
+
+def test_result_item():
+    """v0.74.0：最近匯出的結果也上卡片。"""
+    items, line, ctx = hubcard.build({"samples": 3, "result": {"sample": "901", "value": "Tc 7.2 K",
+                                                               "analysis": "R–T 與 Tc", "date": "12/18 10:00"}})
+    assert ("最近結果", "901 Tc 7.2 K") in items
+    assert "最近匯出 R–T 與 Tc（12/18 10:00）" in line
+    items, line, _ = hubcard.build({"result": {"value": "x"}})
+    assert ("最近結果", "x") in items and line == ""

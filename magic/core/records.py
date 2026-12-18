@@ -93,6 +93,10 @@ def export_result(out_root, instrument, analysis_name, fig, result, params, sour
         "warnings": getattr(result, "warnings", []) or [],
         "files": files,
     }
+    card = [[str(c[0]), str(c[1])] + ([str(c[2])] if len(c) > 2 and c[2] else [])
+            for c in (getattr(result, "card", None) or []) if isinstance(c, (list, tuple)) and len(c) >= 2]
+    if card:                                              # v0.74.0：樣品頁「量測結果」直接拿大字卡片的數字
+        record["card"] = card
     if extra:
         record.update(extra)
     record = stamp_result(record, version)                # v0.52：schema 2（加 provenance：參數、軟體、版本、使用者）

@@ -1,4 +1,4 @@
-"""Yeep Hub 的 Magic Tool 卡片：樣品數、最近一次蝕刻速率（v0.64.0；寫檔用 yeep-core 1.1.0 的 hubstatus）。
+"""Yeep Hub 的 Magic Tool 卡片：樣品數、最近一次蝕刻速率、最近匯出的結果（v0.74.0）（v0.64.0；寫檔用 yeep-core 1.1.0 的 hubstatus）。
 
 Yeep Hub 打開、視窗回到前面時讀 `%LOCALAPPDATA%\\Yeep\\status\\magictool.json`（格式見 Yeep112/YeepHub 的 docs/integration.md）。
 樣品頁和蝕刻精靈各自知道一半的資料，所以這裡把「上次寫的值」存在 Magic Tool 自己的資料夾（hub_card.json），
@@ -89,13 +89,18 @@ def build(data):
         items.append(("最近蝕刻速率", (f"≥ " if etch.get("through") else "") + etch["rate"] + (f" {mat}" if mat else "")))
         if etch.get("date"):
             parts.append(f"最近一次蝕刻 {etch['date']}")
+    res = data.get("result") or {}
+    if res.get("value"):                                  # v0.74.0：最近匯出的分析結果
+        items.append(("最近結果", (f"{res['sample']} " if res.get("sample") else "") + res["value"]))
+        if res.get("analysis"):
+            parts.append(f"最近匯出 {res['analysis']}" + (f"（{res['date']}）" if res.get("date") else ""))
     if data.get("sample"):
         parts.append(f"現在選的樣品 {data['sample']}")
     ctx = {"sample": data["sample"]} if data.get("sample") else {}
     return items, "；".join(parts), ctx
 
 
-def update(samples=None, active=None, etch=None, sample=None, now=None):
+def update(samples=None, active=None, etch=None, sample=None, now=None, result=None):
     """更新知道的那幾項（None = 不變），寫出卡片的即時數據。成功回傳路徑，失敗回傳 None。"""
     try:
         data = _load()
@@ -107,6 +112,8 @@ def update(samples=None, active=None, etch=None, sample=None, now=None):
             data["etch"] = etch or {}
         if sample is not None:
             data["sample"] = str(sample)
+        if result is not None:
+            data["result"] = dict(result)
         data["t"] = time.time() if now is None else now
         _save(data)
         from ..yeep_core import hubstatus

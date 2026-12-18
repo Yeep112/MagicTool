@@ -1,6 +1,6 @@
 # 開發紀錄（給接手的對話 / AI 看）
 
-每次改程式都在這裡記一段：改了什麼、改了哪些檔案、為什麼這樣做、還沒做完的。
+每次改程式都在這裡記一段：改了什麼、改了哪些檔案、為什麼這樣做、還沒做完的。**新的在最上面，一個版號一段**（v0.74.0 整理過）。
 **開始改之前先讀這份**，再到 GitHub 看 `pending` 和 `claude/*` 分支有沒有還沒發佈的工作，
 新的工作要接在它們後面（不然推 pending 會蓋掉別人的）。
 使用者看的更新說明在 `release.json`；這份寫給開發的人，可以寫技術細節。
@@ -16,6 +16,28 @@
 
 
 
+
+## v0.74.0（2026-12-18，「Yeep Hub 與 Magic Tool 改善建議」對話）— 樣品頁看量測結果、Hub 卡片最近結果、清 claude/* 分支、worklog 整理；修 v0.72.0 雲端 Mac｜狀態：已推 pending
+
+- 改善建議 Doc「整合」「收納整理」項目（使用者：「然後做你給的所有改善建議」）。
+- 新 `magic/fab/results_index.py`（只用標準函式庫）：找 Magic Tool 的 `result.json`（輸出資料夾 / 機台 / 時間_分析）和 LowTempAnalysis 的 `*.mtres.json`，
+  樣品編號（前後不是英數字）出現在結果檔名、上一層資料夾、來源檔名、LTA 的 db 檔名就算這顆的；讀過的依 mtime 快取。
+  `highlights` 認卡片名稱（Tc、RRR、Hc2、ξ、d、γ、n、μ、BKT、Ic、m*、lφ、hBN）各取最新一個。
+  要找的資料夾：設定的輸出資料夾、LowTempAnalysis `gui_settings.json` 的 `result_dir`（只讀，路徑同 LTA 的 `core/paths.base_dir`）、
+  樣品資料夾、各機台資料夾、`export_dirs` 裡 `result_*`；另外 `app.state["results_log"]`（匯出時記，最多 300 筆）。
+- `core/records.export_result`：result.json 多存 `"card"`（[名稱, 數值, 補充]）；舊檔沒有就從 summary 挑純量。
+- 樣品頁 `_results_section`：概況「相關量測檔」下面，先放「找…」，背景（app.submit）找完換成粗體一行重要數字 + 最近 5 筆
+  （字 + 「↻ 重現」（只有 Magic Tool 的；交給那一頁的 `reproduce`）+「資料夾」）。只在背景結果回來後才建元件（切頁的元件數不變）。
+- `page._after_export`：記 results_log；`core/hubcard.update(result=…)` → Yeep Hub 卡片「最近結果」（樣品編號 + 第一個卡片數字）。
+- yeep.json 加 `actions`（使用說明 = README.md、GitHub）。即時數據原本就有（hubcard，v0.64.0）。
+- `.github/claim_cleanup.py`：claim 的部分不變；加 `claude/*`：分支 tip 是 `origin/main` 的祖先（`merge-base --is-ancestor`，main 用
+  `--filter=blob:none` 抓完整歷史）才刪，不確定（抓不到、不是祖先）一律留著。本機 dry-run：90 個裡 67 個會刪。
+  其他 repo 的 claim_cleanup.py 還是舊版（只刪 claim），要的話照抄過去。
+- CLAUDE.md：「一個版號只給一個對話」；拿掉「併進同一版的更新說明」。
+- worklog：新的在最上面、同一個版號併成一段（底下用 ### 分各對話）；內容一行都沒刪（只多合併的標題）。都是 12 月的，還沒有要搬到 worklog-2026-12.md 的。
+- 修 v0.72.0 雲端 Mac（run 50330598074）：`_gui_startup_trace` 的 25 個 small_one 在 Mac 每個 160 ms，比 slow_one（120 ms）慢，
+  摘要只列前 5 名 → 找不到 slow_one。測試改成列出來的是 slow_one 或 small_one 都算（軟體本身的摘要沒問題）。
+- 測試：tests/test_results_index.py、test_claim_cleanup（merged_claude）、test_hubcard（最近結果）；selftest `_gui_v0740`。
 
 ## v0.73.0（2026-12-18，「Yeep Hub 與 Magic Tool 改善建議」對話）— 量子傳輸分析（SdH、弱局域化、兩種載子）、Hc2 異向性、Raman 依製程步驟比較｜狀態：已推 pending
 
@@ -134,7 +156,9 @@
   `on_param`：輔助的值寫進 `app.settings["aux_on"]`（存 settings）；`_show_params` 建立面板時沒改過的輔助照 `aux_on`（記住常開的）。
 - 測試：`selftest.py` 的扣基板背景（預設沒有 Tc、`aux_tc=True` 才有）、GUI `_gui_v0670_aux`（Raman 背景扣除：輔助列、說明、toggle、記住、按鈕字）；guide.NEW 0.67.0。
 
-## v0.66.0（2026-12-17，「LowTempAnalysis F1 整理」對話）— 第 3 批：改用 yeep-core 的 findhelp（兩個軟體的 F1、Ctrl+K 一樣）｜狀態：已推 pending
+## v0.66.0（3 段，來自不同對話；新的在前）
+
+### （2026-12-17，「LowTempAnalysis F1 整理」對話）— 第 3 批：改用 yeep-core 的 findhelp（兩個軟體的 F1、Ctrl+K 一樣）｜狀態：已推 pending
 
 - 使用者 2026-12-17：「Magic Tool 改用 yeep-core 的 findhelp（同義字、用過次數、找不到的字），兩個軟體的 F1、Ctrl+K 一樣」。
   第 1、2 批還沒收，照規則併進同一個 v0.66.0。
@@ -150,7 +174,7 @@
   打的字本身在標題的排最前面（和 v0.66 以前的 1.5 倍一樣）；pytest 的打錯字例子改成「投影比」（英文要 4 個字母以上才容錯）。
 - 還沒做：Magic Tool 沒有像 LowTempAnalysis 說明中心的「找不到的字」頁（一鍵加同義字）；之後可以加在 F1 視窗。
 
-## v0.66.0（2026-12-17，「Magic Tool 功能整理」對話）— 第 2 批：設定重新分頁、Flake「★ 照我常用的補滿」、用詞統一｜狀態：已推 pending
+### （2026-12-17，「Magic Tool 功能整理」對話）— 第 2 批：設定重新分頁、Flake「★ 照我常用的補滿」、用詞統一｜狀態：已推 pending
 
 - 三層排列：看過現況，Flake（最前面的常用 8 個／分頁／⋯ 更多 ▾）、AFM（主按鈕／「顯示與其他工具」「量測紀錄」收起來）、
   樣品（新增｜試算表｜檢視、開啟｜輸出｜狀態分組）其實已經是三層。這批只加「照使用次數放常用」，
@@ -167,7 +191,7 @@
   （`_gui_help_refs` 會比對說明和設定分頁）；功能搜尋視窗的說明自己一行、「⇩ 匯出清單」放搜尋框右邊（Linux 最小視窗放不下）。
   487c129 雲端 8 個平台全過。
 
-## v0.66.0（2026-12-17，「Magic Tool 功能整理」對話）— 第 1 批：F1 功能地圖、使用次數、同義字｜狀態：已推 pending
+### （2026-12-17，「Magic Tool 功能整理」對話）— 第 1 批：F1 功能地圖、使用次數、同義字｜狀態：已推 pending
 
 使用者 00:04 問功能太多怎麼整理；00:05 先做第 1 步「功能盤點表」（Claude Sheets 給使用者標常用 / 偶爾 / 很少 / 可以拿掉，repo 沒改）；
 00:09「建議的整理方式都做吧」→ 第 2～4 步：F1 加強和功能地圖 → Flake、樣品、AFM 三層排列 → 統一符號用詞、整理設定。使用者還沒標盤點表，先照 Claude 的判斷做，之後照他的標記調。
@@ -182,7 +206,9 @@
   「⇩ 匯出清單」存到輸出資料夾（`S.output_root`）。
 - 測試：`tests/test_featuremap.py`；selftest `_gui_guide` 加同義字、★ 最常用、展開收起、匯出 CSV（用完刪掉）；「✸」新功能改看 #0 的 text。
 
-## v0.65.0（2026-12-15，Yeep Hub 對話）— 收別的軟體傳來的訊息（帶樣品打開、新版發佈）、跟著 Yeep Hub 的外觀｜狀態：已推 pending
+## v0.65.0（2 段，來自不同對話；新的在前）
+
+### （2026-12-15，Yeep Hub 對話）— 收別的軟體傳來的訊息（帶樣品打開、新版發佈）、跟著 Yeep Hub 的外觀｜狀態：已推 pending
 
 使用者 10:49 貼回 Yeep Hub 對話的改進清單（第 1、3 項）。v0.64.0 已收；接在「切頁變快」對話的 v0.65.0（開發用）後面，版本號不變、說明合在一起。
 同一批：yeep-core 1.7.0、Yeep Hub v0.18.0、LowTempAnalysis v2.55.0。
@@ -195,13 +221,15 @@
   updated → 狀態列「關掉再打開就是新版」；note → 狀態列。共用外觀開著時改了 → 說一次「重開才換」（Magic Tool 的外觀要重開）。
 - 測試 `tests/test_yeeplink.py`（假的 App：帶樣品打開、被篩選藏起來、找不到、新版、一句話、2 秒最多一次、外觀改了只說一次、關掉的 App 不收）。
 
-## v0.65.0（2026-12-15，「Magic Tool 切頁變快」對話）｜狀態：已推 pending
+### （2026-12-15，「Magic Tool 切頁變快」對話）｜狀態：已推 pending
 
 - 使用者 10:07 收了 v0.64.0（main = d899389，含第 10 批全部）；pending 上多一個 987840b（`perf_budget.json` 降到雲端量到的數字、worklog 拿掉進行中）
   也寫 v0.64.0 → `tools/prepush.py` 擋（main 已經是 v0.64.0）。`tools/check_version.py --bump` 改成 v0.65.0（0.64.0 的說明搬到 history），
   更新說明只寫「開發用：元件數上限再降低，功能沒有改」。可以等下一個有功能的改動一起收。
 
-## v0.64.0 追加（2026-12-15，Yeep Hub 對話）— 用完的 claim 分支由 GitHub Actions 自動刪｜狀態：已推 pending
+## v0.64.0（4 段，來自不同對話；新的在前）
+
+### 追加（2026-12-15，Yeep Hub 對話）— 用完的 claim 分支由 GitHub Actions 自動刪｜狀態：已推 pending
 
 使用者 00:10「除了 Tallomi 都加上去吧」：Claude 在雲端刪不了分支（代理擋，HTTP 403），`claim/` 分支一直留著要使用者手動刪。
 v0.64.0 還沒發佈，所以併進同一版（只加 CI，不改程式）。
@@ -211,7 +239,7 @@ v0.64.0 還沒發佈，所以併進同一版（只加 CI，不改程式）。
 - `tests/test_claim_cleanup.py`。CLAUDE.md／AGENTS.md 的多對話規則改成「推上 pending 之後由 Actions 自動刪」。
 - 雲端第一次沒過：`test_v0520.py::test_repo_itself_passes_release_scan` 把測試裡一個四段的假版本號當成 IP，改成第四段是字母的寫法（各 repo 的 test_claim_cleanup.py 一起改，保持同一份）。
 
-## v0.64.0 追加（2026-12-14，Yeep Hub 對話）— yeep-core 1.5.0：加進 Claude Desktop 前先檢查、收更新留下最後幾行｜狀態：已推 pending
+### 追加（2026-12-14，Yeep Hub 對話）— yeep-core 1.5.0：加進 Claude Desktop 前先檢查、收更新留下最後幾行｜狀態：已推 pending
 
 使用者 20:45 貼回 Yeep Hub 的改進清單第 3、4 項（這兩項在 Magic Tool 的部分）。v0.64.0 還沒發佈，所以併進同一版。
 
@@ -221,474 +249,43 @@ v0.64.0 還沒發佈，所以併進同一版（只加 CI，不改程式）。
 - `magic/updater.receive`：`RM.finish(..., tail=RM.clean_tail(seen))`——在資料夾雙擊收的那次沒發佈，Yeep Hub 卡片和 AI 也看得到原因（Yeep Hub v0.11.0 起讀）。
 - 測試：`tests/test_receive_both_sides.py::test_receive_keeps_last_lines_for_yeep_hub`、`tests/test_ai_link.py` 多一段「寫完確認」。
 
-## v0.60.0（推到 pending，等使用者收更新）
+### 追加（2026-12-14，Yeep Hub 對話）— yeep.json、Yeep Hub 卡片的即時數據、yeep-core 1.1.1
 
-接在 main 的 94d0c75（v0.59.0，已發佈）後面；`claude/*` 分支是之前各版的工作分支，內容都已經在 main。
+- 16:44 追加：推 pending 之前的檢查 `tools/prepush.py`（yeep-core 1.3.0 `prepush` 重新複製）：版本號要比 main 新（收過的版號不再推）、接在最新的 pending 和 main 後面。CLAUDE.md／AGENTS.md 加一條。只給 Claude 推之前用，不影響軟體本身。
 
-- **暫存資料用完就刪**（2026-12-10 使用者要求，寫進 repo）：
-  - 新增 `magic/yeep_core/tmpfiles.py`（正本；LowTempAnalysis 有一模一樣的 `lta/core/tmpfiles.py`，記在 `docs/shared-code.md`，
-    `tests/test_shared_code.py` 比對指紋）：`mkdtemp(prefix)` 記下來、`remove()`、atexit `cleanup()`、
-    `sweep_old("magic_")` 清掉超過兩天沒動過的殘留（只動 `magic_` 開頭的）。
-  - 以前自我測試每跑一次留下約 30 個 `magic_*` 暫存資料夾（`magic_cal_`、`magic_layout_`、`magic_v0170_`… 只有少數有 rmtree），
-    還有幾個沒有 prefix 的 `tmpXXXX`。全部改成 `TMP.mkdtemp(...)`（沒 prefix 的改成 `magic_t_`）；Mac 卡住時的 `magic_hang_<pid>.txt` 看完就刪。
-  - `magic/selftest.py` `main()` 最後一項「測試的暫存資料用完都刪掉」：cleanup 刪不掉就失敗，並 `sweep_old("magic_")`；
-    「上次沒過的還是沒過」提早結束時也 cleanup。
-  - `magic/updater.py`、`magic/fab/report_ppt.py` 的暫存也改用 `TMP.mkdtemp`（本來就會刪，統一做法）。
-  - `magic/gui/app.py`：啟動 6 秒後背景 `sweep_old("magic_")`。
-  - `pyproject.toml`：`tmp_path_retention_policy = "failed"`（pytest 的 tmp_path 通過的就刪）。
-  - `tests/test_tmpfiles.py`：建立 / 刪除 / prefix 一定要給 / 清兩天前殘留只動自己的開頭 / `magic/` 裡不能自己 `tempfile.mkdtemp`、`mkstemp`。
-  - `CLAUDE.md`、`AGENTS.md` 加規則（含 Claude 在雲端或使用者電腦上測試留下的東西也要刪）；`docs/core-modules.md` 加一列。
-  - LowTempAnalysis 同時記在它的 v2.47.0 worklog。
-- **收更新報告另存純文字**（另一個對話，接在上面這筆後面；使用者 12-10 01:22 要求）：`updater.make_report` + `receive()`：收完（沒過或有發佈）把 receive.log 的重點寫到 `logs/收更新報告.txt`（utf-8-sig，記事本不亂碼）：結果 / 原因、每個 ✗ 那行和下面最多 14 行（錯誤訊息、traceback）、「→」「⚠」「‼」行、「和上一次比」「切換時間（ms）」「每一欄重新顯示」「Flake 細分」「切到 …」「最近一次開軟體」區塊、沒過的截圖、完整紀錄路徑。完成提醒改成「把 logs 資料夾的『收更新報告.txt』整份貼給 Claude」。pytest `test_receive_report_v060`。（這個對話也做了一份暫存清理，看到上面已經做好就不重複，只留報告這部分。）
-- 雲端「Linux 125%」一次沒過（分支 claude/v0600-c）：Flake 工具列的分頁名稱「檢視 / 畫圖 / 編輯 / 量測 / 匯出」高 16 < 需要 24。前一次一模一樣的程式有過 → 時間差：分頁名稱那一塊（`Ribbon.strip`）裡面還有一層 pack，剛建好時 Tk 還沒算出它要多高，常用按鈕那一排（WrapRow）用了舊的高度，要等寬度改變才會重排。修：`Ribbon.check_height`（建好後 0.3 / 1.5 秒、每次切到 Flake 0.12 秒後檢查，被切掉就重排）；`WrapRow._verify` 發現被切掉、重算高度也沒變時整排重排（最多 3 次）。selftest `_gui_v0570` 檢查 `check_height()` 是 False。沒有放寬排版檢查。
-- **⌫ 清理暫存按鈕、空的 tmp、pytest 暫存**（2026-12-10 使用者要求，接在上面兩筆後面）：
-  - `magic/yeep_core/tmpfiles.py`（和 LowTempAnalysis 共用，指紋已更新）：`find_old` / `clean`（回傳 found / deleted / failed / bytes）/
-    `describe`；`empty_tmp=True` 時也清「空的、名字是 Python 預設 `tmpXXXXXXXX`」的資料夾（舊版 selftest 用 `tempfile.mkdtemp()` 沒給 prefix 留下的；
-    用 `os.rmdir`，裡面有東西一定刪不掉，所以不會誤刪別的程式的）。`MANUAL_AGE_S` = 1 小時（按鈕用），自動清理還是兩天。
-  - `magic/gui/settings_dialog.py`「外觀」分頁：「⌫ 清理暫存」（快取下面），背景 `app.submit` → `app.post(("call", ...))` 顯示結果，狀態列也寫。
-    `guide.py`：TIPS、EXTRA_SEARCH（Ctrl+K 搜「暫存」）、NEW 0.60.0。不能用彩色 emoji（test_v0400），所以用 ⌫。
-  - `app._sweep_temp`、selftest 最後的清理都加 `empty_tmp=True`。
-  - `tests/conftest.py`：pytest 的 basetemp = `TMP.mkdtemp("magic_pytest_")`（跑完 atexit 刪；不再留 `pytest-of-<使用者>`）。
-  - 測試：`tests/test_tmpfiles.py` 加 clean / describe / 空 tmp / 剛建的不動 / pytest 暫存在 magic_pytest_；
-    GUI 自我測試：設定 → 外觀按清理（假的暫存資料夾），刪 2 個、有東西的 tmp 和別的程式的留著、排版檢查。
-  - 雲端「Linux 舊電腦」一次沒過（d357a44）：即時更新的測試拿「資料夾裡第一個 .dat」，慢電腦上排序不一樣時拿到沒有
-    `Bridge 1 Resistance` 欄的 I-V 檔 → ColumnNotFound。改成挑有電阻欄的 .dat（和這次的修改無關，是測試本身不穩）。
-- **清理暫存：先顯示有幾個可以清、超過 90 天的舊紀錄 / 舊備份**（2026-12-10 11:00 使用者要求，接在 b425480 後面）：
-  - `yeep_core/tmpfiles.py`（共用，指紋更新）：`old_log_blocks` / `trim_log_blocks`（紀錄檔每段開頭是「===== YYYY-MM-DD」或
-    「YYYY-MM-DD」「[YYYY-MM-DD」；只刪日期在 90 天前的段落，第一個有日期的行之前的內容留著；原地 r+b 改寫，軟體開著也可以）、
-    `old_backups(folder, days, keep_newest=1)`。
-  - `core/cleanup.py`：`scan(..., backup_dir=, old_days=90)` 多兩組 `old_logs`、`backups`（`default: False`、`names` 列出檔名）；
-    `delete_groups()` 照種類刪（old_logs 只刪舊段落）。`gui/cleanup_dialog.py`：預設不勾的組、列出「會刪：」清單（最多 8 個）、用 `delete_groups`；
-    備份資料夾 = `updater.TOOL_ROOT/_backup`（測試可用 `app._backup_dir_override`）。
-  - `gui/settings_dialog.py`：按鈕列多一個「目前有 N 個可以清」（`_count_temp` 背景算 `find_old`），清完再算一次。
-  - 測試：`tests/test_cleanup.py::test_old_logs_and_backups_listed_for_confirmation`；GUI 自我測試檢查 5 組、舊紀錄 / 舊備份預設不勾、數量標籤。
-  - LowTempAnalysis 同時做了一樣的（v2.47.0）。
+- 13:15 追加：yeep-core 1.3.0 receivemark 多一次性標記（Mac 的 Yeep Hub 用 Terminal 開 .command，環境變數傳不過去；`by_now(folder=)` 讀、`start` 用過就刪），重新複製。
 
-## v0.54.0（已發佈到 main：58d7171）
+- **收更新兩邊互相提醒**（使用者 12:29、12:35）：yeep-core 1.3.0 `receivemark` 重新 vendor；`updater.receive` 開始 `RM.start`（另一邊正在收 → 不開始）、
+  印「上次收更新」、結束 `finish`（`state["version"]` 從 pending 的 release.json 讀）／沒東西可收 `cancel`。`docs/shared-code.md` 加一列（和 LTA 一樣）。
+- **雲端檢查漏洞**：「測試」和「AI 程式審查」是兩個 workflow；審查先跑完、測試還在排隊（job 還沒建出來）時，check-runs 只看得到審查 → 會當成全部通過。
+  `ci_status` 在 check-runs 都跑完時再查 `actions/runs?head_sha=`，有 workflow 沒跑完就是 running。測試：`tests/test_receive_both_sides.py`。
+  CLAUDE.md／AGENTS.md 加「收更新兩種收法都要能用，而且互相提醒」。
 
-### 共用程式碼紀錄（2026-12-07，另一個對話接著做，一起放在 v0.54.0）
-- 新增 `docs/shared-code.md`（LowTempAnalysis 的 repo 裡有一份一模一樣的）：記哪些程式碼 / 檔案格式兩邊共用、正本在哪、
-  另一邊有沒有在用、最近一次改、指紋。第一筆：`numbering.py`（正本 = 這裡的 `magic/yeep_core/numbering.py`，
-  LowTempAnalysis 還沒用，之後「樣品資料夾」從 .db 路徑找樣品編號時整個複製成 `lta/core/numbering.py`）。
-- 規則：改共用的模組或格式 → 兩個 repo 的 `docs/shared-code.md` 一起更新，**兩個 repo 的 `docs/worklog.md` 都記一筆**。
-  寫進 CLAUDE.md / AGENTS.md 的固定規則、`docs/core-modules.md` 的 numbering 那一列。
-- `tests/test_shared_code.py`：比對 numbering.py 的指紋（換行統一成 \n 的 SHA-256 前 12 碼）和紀錄一樣；
-  改了 numbering.py 卻沒更新紀錄就失敗。
-- LowTempAnalysis 那邊同時記在它的 v2.47.0 worklog。
+v0.64.0 還在 pending 沒收，照 CLAUDE.md「好幾批改動還沒收時包在一起」併進同一版（release.json 的 notes 加在後面）；沒有另外佔號。
 
-接在 pending 的 4f3a66c（另一個對話的「v0.53.0：收更新的自我測試在背景跑、電腦忙時等一下再量流暢度」）後面。
-那一版還沒收更新，所以 v0.54.0 推 pending 時兩個會一起發佈。
-
-### 研究日誌（設計見 `docs/research-log.md`）
-- 新增 `magic/yeep_core/journal.py`：一筆一列、只新增；修改 = 新增一筆 `supersedes` 指向舊的、刪除 = state=deleted；
-  `fold()` 套用；`check()` 規則（contact / top gate 之前要有 marker、對準的 marker 要存在）；
-  本機快取 `journal_cache.json` + 待送 `journal_outbox.json`（`Journal` 類別，鎖只鎖改清單那一下，不鎖網路）；
-  寫進試算表每格加 `'`（不然日期、038 會被 Google Sheet 轉格式）。
-- 新增 `magic/yeep_core/numbering.py`：每個使用者的編號系列（learn / canonical / expand 簡寫 P038,39,35,36 /
-  find_in_name 從 db 檔名找編號 / user_from_path 從 `D:\data\<使用者>\`）。還沒有介面用到，給之後的「編號規則」分頁、LowTempAnalysis。
-- 新增 `magic/fab/journal_link.py`：樣品紀錄 ↔ 日誌（step_entry、state_entry、result_entry、new_sample_entry、
-  import_entries 每顆樣品一筆舊紀錄、writer 寫「日誌」分頁、line 時間軸一行）。
-- 新增 `magic/gui/journal_window.py`：日誌視窗（時間軸、篩選、搜尋、雙擊跳到那一步、＋ 記一筆、↻ 同步、⇩ 匯入舊資料…）。
-- `magic/gui/samples_page.py`：add_step / edit_step / delete / change_state / save_results / create_sample 之後記一筆
-  （`log_journal`、`journal_step`、`journal_delete`、`sync_journal`）；按鈕「≣ 日誌」在中欄「製程時間軸」標題那一排（放左欄會把很擠時的「待確認」擠掉，自我測試抓到）。
-  設定 `samples.journal`（預設開）。
-- `magic/gui/samples_edit.py` StepEditor：`marker_rule()`。新增時看插入位置之前有沒有 marker；編輯時只有「改成」contact / top gate 才檢查。
-
-### 工作表1 安全寫回（`magic/fab/sheet_sync.py`）
-- `push(rec, sheet, values, owner, force)`：紀錄的 user ≠ 這台的使用者 → `NotMine`（不寫）。
-- 寫完記 `rec["sync_base"]`（那一列軟體管的格子：status / type / start / process / remark）。下次寫之前比對：
-  試算表現在 ≠ base 而且 ≠ 軟體要寫的 → `SyncConflict(diff)`，不覆蓋。`force=True` 才覆蓋。沒有 base 的舊紀錄照舊寫（寫完開始記）。
-- update 時 expect 帶上剛剛讀到的格子（Apps Script / gspread 會再比對一次）。
-- samples_page `_push_jobs`：每個樣品最新的 base 記在 `self._sync_bases`（背景執行緒寫完馬上更新），
-  連續改好幾次時才不會拿舊的 base 誤判衝突；`rec["sync"]["seq"]` 讓舊的寫入結果不會把新的修改標成已寫（自我測試抓到的 bug）。
-- SyncDialog：「⚠ 被別人改過的（N）」列出差異 → 問要不要用軟體的覆蓋。
-
-### 其他
-- `magic/fab/sheet.py` parse_status：「-」= 放棄，不再加待確認（使用者確認過：31 筆「-」都是放棄）。
-- `magic/gui/app.py`：`App(start="journal")`（不預先建其他頁，切到別頁才開始 `_prebuild`）；常用頁 `state["fav_pages"]`、
-  `all_keys(favs)`、`nav_menu`（NavBar 右鍵）、`toggle_fav` 重建切換列；最近用過 `state["recent_pages"]`、Ctrl+Tab `switch_back`；
-  每 20 秒寫心跳 `updater.heartbeat_write()`。`magic/gui/widgets.py` NavBar 多 `on_menu`。
-- 入口：`python -m magic journal`、`run_magic.bat journal`、`run_magic.command journal`、`magic/install.py` 開始功能表
-  「Magic Tool 研究日誌」（使用者要重新跑一次 install.bat）。
-- `magic/updater.py` 收更新：`wait_others_closed()` 量流暢度前偵測開著的 Magic Tool（心跳 60 秒內），響一聲請使用者關掉，
-  最多等 45 秒，沒關照樣測；完成提醒用 `summarize_success / summarize_failure` 寫通過幾項 / 哪一項沒過。
-  （「最後再量一次、兩次取好的」沒有做：等於放寬流暢度門檻，要使用者明確同意才做。）
-- `tools/extract_yeep_core.py`：試抽 yeep_core 成獨立套件並在乾淨的 Python 裡逐一 import；`tests/test_journal.py` 每次檢查。
-- 說明：guide.py TIPS（新按鈕）、PARENT（JournalWindow、PickSample）、NEW["0.54.0"]；README、docs/core-modules.md、
-  docs/research-log.md、發佈與更新.md；release.json → 0.54.0。
-- 測試：`tests/test_journal.py`、`tests/test_v0540.py`；selftest `_gui_v0540`（日誌、marker 規則、常用頁、Ctrl+Tab）。
-
-### 狀態 / 還沒做完
-- pytest 全過；GUI 自我測試全過（Linux、Python 3.12、Xvfb）。
-  - 自我測試抓到、已修：①連續改好幾次時拿到舊的 sync_base 誤判衝突（`_sync_bases`、`seq`）；
-    ②「≣ 日誌」放左欄會把很擠時的「✓ 沒有待確認」擠掉 → 移到中欄時間軸標題；
-    ③ `_gui_samples_091` 把「推測是 marker」的步驟改成 contact 被擋 → 推測（`guess`）的步驟改種類不擋（使用者同意）。
-  - 這個沙箱沒有中文字型：`_gui_v0440` 的 Flake 右欄 1500×480 排版在 v0.53 基準版也一樣過不了，以雲端為準。
-  - 在 git clone 裡跑自我測試時，開發資料夾會真的去問 GitHub 有沒有 pending，「待發佈提示列」會出現、把視窗擠矮；
-    要和基準版比較請在 worktree 裡跑。
-- 還沒做：LowTempAnalysis 連到樣品寫量測紀錄、編號規則分頁、製程計畫 / 待辦、Telegram。（自由筆記介面：見下一段，已做）
-
-### v0.54.0 續（另一個對話，分支 claude/v0540-more，接在 pending 0fe67ac 後面；版本號一樣是 0.54.0：main 還是 0.53.0）
-使用者的三個要求：①Mac 上 Flake 拖曳的自我測試偶爾失敗、②推 pending 前自動檢查版本號、③開放自由筆記介面。
-
-- 自由筆記（想法、組會、文獻）：
-  - `magic/fab/journal_link.py`：`NOTE_KINDS`、`split_list`（樣品用 、, 分開；連結也可以用空白）、`check_note`（種類、
-    標題或內容至少一個、時間格式）、`note_entry`、`note_changes`；`line()` 筆記顯示「標題 — 內容第一行（連結 n）」。
-    資料格式沿用 journal.py 預留的：raw = 標題、note = 內容、links = DOI / 網址、samples 可空、params 不用。
-  - `magic/gui/journal_window.py`：按鈕「✎ 寫筆記…」、種類篩選多「自由筆記」、搜尋也找連結、雙擊筆記 = `NoteDialog` 修改；
-    狀態文字和「⇩ 匯入舊資料…」移到按鈕上面另一列（按鈕全部一列在 600×380 會切到「✎ 寫筆記…」，雲端排版檢查抓到）。
-    `NoteDialog`（DraftMixin：每 8 秒自動暫存，meta dialog = "journal_note"）：種類、時間、樣品、標題、連結、內容；
-    儲存 / 刪除這筆筆記（Danger）/ 取消；Ctrl+Enter 儲存。存 = `JournalWindow.save_note` → `journal.add`（outbox，離線可用）+ 背景同步。
-    筆記不受「自動記日誌」設定（cfg journal）影響：是使用者自己按儲存的。
-  - `magic/gui/app.py`：復原沒存檔的工作認得 "journal_note"（`_recover_journal_note`：打開日誌，接著改原本那一筆或當新的）。
-  - guide.py TIPS（✎ 寫筆記…、刪除這筆筆記）、PARENT（NoteDialog）、NEW["0.54.0"]；README、docs/research-log.md、release.json。
-  - 測試：`tests/test_v0540_notes.py`；selftest `_gui_v0540` 加一段（寫、格式錯擋、篩選、雙擊修改、刪除、空白擋、排版檢查兩個視窗）。
-- 第三批 → **改成 v0.55.0**（分支 claude/v0540-c，接在 58d7171 後面）：做到一半使用者把 58d7171 發佈成 v0.54.0，
-  雲端的版本號檢查擋下來（「0.54.0 沒有比 main 的 0.54.0 新」），`check_version.py --bump` 改成 0.55.0；
-  release.json 的 0.54.0 說明搬到 history、這一版只留新的；guide.py NEW 的 0.54.0 照 main 的，新的放 0.55.0。
-  使用者照「可改進的地方」要做四件事
-  - 切換更快：`selftest._switch_profile` 在流暢度報告寫「切換最慢三頁最花時間的函式」（cProfile，只算 Python）。
-    雲端結果：Python 只佔每次切換幾 ms，其餘是 Tk 自己重新顯示（Windows 每個元件是一個視窗、圖要重貼）。
-    能改的 Python 部分：`Segmented.paint`（上方切換列）記住上次設的顏色，沒變的不再 configure（以前每次 40 次）；
-    滑過淡入淡出時清掉那一顆的記錄；`guidebar._set_hint` 截斷改二分搜尋。效果要看使用者電腦的收更新數字。
-  - 收更新又沒過（22:41，pending 58d7171）：切到 Flake 還是最慢 159 ms；Flake 整頁重新顯示 146 ms（206 個元件）。
-    試了兩種「Flake 建好後一直排著」（**都已經拿掉**，門檻沒有放寬）：
-    ① `lower(paned)` 藏在三欄下面：雲端 Windows 切到 Flake 100 → 40 ms，但從 Flake 切回 Etching 55 → 95 ms
-       （Windows 連被蓋住的 Flake 一起重畫；和以前「四頁疊在一起用 tkraise」一樣）。
-    ② 移到三欄左邊外面（relx=-1）：每一頁都變慢 30 ms 左右（Samples 39 → 67、Raman 57 → 98）：
-       Windows 上只要兩百多個子視窗還排著，別的頁面重排、重畫都會多花時間。
-    → 還原成原本的 place_forget。改成先量清楚：流暢度報告多「Flake 細分」（`_flake_breakdown`：左 / 中 / 右各自、
-       照片藏起來時整頁、元件數）和「切換最慢三頁最花時間的函式」，下一次收更新的輸出就看得出要減哪一塊。
-  - 自動對位（使用者 23:12 截圖：20261203_153625 對不到，「照片裡找不到金色的 marker」）：
-    `ref_photos` 以前只回傳倍率最高的 2 張已對好的照片，低倍率的照片和它們差 10 倍以上，`register` 的 k 範圍
-    （0.1–0.85）配不上，明明 153813（1.31 µm/px）已經對好。現在每一張都試（最多 6 張）取分數最高的（≥ 0.8 就停）；
-    兩種方法都失敗時訊息寫出和哪幾張比過、建議「⊙ 全部照片一鍵對位」或三點手動。測試 `test_low_mag_photo_registers_to_any_aligned_photo`。
-  - 日誌篩選：`journal_link.PERIODS / period_range / norm_date / filter_entries`；日誌視窗第二排（Flow，窄了會換行）
-    樣品下拉（從日誌裡出現過的樣品）、期間、自訂日期、「清除篩選」。日期看不懂 → 那一邊不限，下面寫提醒。
-  - 筆記附檔案：`journal_link.sync_base / to_rel / to_abs`、`note_entry(files=)`、`note_changes(files)`；
-    NoteDialog「檔案」那一列（清單、＋ 附加檔案…、移除檔案、雙擊打開）；`filehints` 新增 "journal_files"。
-    樣品根目錄沒設 → 擋下來請先設。line() 寫「檔案 n」。
-  - 版本號檢查加嚴：`check_version.problems()`：NEW 最上面 ≠ 版本、history 已有這一號 → 擋；
-    `pinned_lines()` 找測試裡讀 repo release.json 又 assert 目前版本 == 寫死號碼的那幾行 → 提醒（加 `# version-check: ok` 略過）。
-  - 測試：`tests/test_v0540_notes.py` 加篩選、期間、附件路徑、版本一致性；selftest `_gui_v0540` 加附件（同步資料夾內 / 外）、
-    篩選（樣品、最近 7 天、自訂、看不懂的日期、清除）。
-  - 推 pending 後 pending 那一次雲端測試 Windows 偶爾沒過（同一個 commit 在 claude 分支是過的）：`_gui_v0430`「點一下跳到那裡」
-    選了問題清單後畫面還沒跳過去。改成等一下（最多 2 秒）、還沒跳就再送一次 <<TreeviewSelect>>，沒過時印出視角、畫布大小、
-    pending fit、選取（不放寬判斷）。印出來才知道真正的原因：其實有跳過去，只是畫布 340×97 很扁，
-    ±15 µm 放大後寬度 105 µm，被「寬 < 100」判成沒跳 → 改成看短的那一邊。
-    接著 `_gui_v0470` 拿掉我之前加的「原本有填色、重畫後也要有」：前一段跳到問題（放大到 ±15 µm）後，
-    再拉近 1.2 倍唯一一塊填色本來就會跑出畫面（雲端 1 → 0）；「停下來和同一個畫面整個重畫一樣」那一條還在。
-  - pending 的雲端 Windows 又一次沒過：「Flake 自訂工具列（全部按鈕）」排版檢查，畫布下面的模式說明換成 4、5 行
-    （高 85 < 需要 90）。工具列按鈕全開、視窗 1028×749 時本來就會切到（是真的排版問題，只是時好時壞）→
-    `flake_page._fit_mode_label`：最多兩行，放不下的截掉加「…」，完整的放在滑鼠停上去的說明（_tip_text）；
-    mode_lab 不再給 auto_wrap 管（_no_wrap）。
-- 第四批（v0.55.0 續，分支 claude/v0550-b，接在 pending 79249de 後面；main 還是 0.54.0）：使用者照「可改進的地方」要做的四件事
-  - Flake 左欄：本來就只排目前這一步的面板；對位那一步最大的是三點手動對位（4 個點 × 十幾個元件）。
-    `flake_page`：`pts_head`（點一下打開 / 收起，▸ / ▾）+ `pts_body`；`open_points(on)`、`points_open()`，記在 st["pts_open"]（預設收起）。
-    `reveal_for` 認得 pts_body（導覽 @pt_btns、功能搜尋要指的時候先打開）；自動對位這張失敗 → `_done_one` 打開（一鍵全部的不打開）。
-    「✓ 計算對位」「⟷ 比例尺」在收起來那一段裡；對位檢查（check_box）在外面。
-  - 從對好的照片點：`ref_cb`（對照的照片：已經對好、不是目前這張，倍率高的先；用 index 找，同名也不會錯）、
-    每一點多「從對好的照片」→ `start_mode("pick_ref", i)`：拉到對照的照片、放大鏡；點在那張照片的範圍裡 → 那一點的 µm =
-    點的位置（不吸附範本）；點在外面 → 提醒、不收。`zoom_photo(ph=None)` 可以指定照片。`_sync_photos`：pick_ref 時目前這張不放最上面。
-  - `_flake_breakdown`：每一欄改成收起欄裡面直接排著的元件再照原本順序放回去（`unmap_kids`），欄的大小不變。
-  - 日誌篩選記住：`JournalWindow.filters / restore_filters / _save_filters`，存在 app.state["journal_filters"]；
-    期間是「最近 N 天、今年」的記期間（下次重新算），自訂的記日期。
-  - 測試：selftest `_gui_flake` 加收起 / 打開、reveal_for、從對好的照片三點（同一張照片再開一次當新的）、點在外面不收、算出來和真的一樣；
-    `_gui_v0540` 加篩選關掉再開（最近 30 天、自訂、清除）。
-- 第五批 → **v0.56.0**（分支 claude/v0550-c，接在 d6f572f 後面）：做到一半使用者把 d6f572f 發佈成 v0.55.0，雲端版本號檢查擋下來 →
-  `check_version.py --bump` 改 0.56.0；0.55.0 說明搬到 history，guide NEW 的 0.55.0 照 main、新的放 0.56.0
-  - 「⋯ 更多 ▾」：`flake_page._MoreMenu`（`_more(row)`，記在 `pg._more_menus[頁]`）。`button()` 的按鈕放在不排出來的
-    holder（`_more_holder`）裡：還找得到（tips / hotkeys 的 find_button、選單列、F1、快捷鍵都照舊），
-    `_flash_proxy` = 「更多」按鈕（`tips.flash` 看不到時改閃它），`_ribbon_label` 讓 `Pins.find` 找得到（☆ 放到最前面）。
-    `combo()` 變成子選單（單選，var 還是存顯示的文字；`field_var`、`grid_kind_var`、`curve_var`、`sym_var` 照舊）。
-    檢視：剖面、3D、第二個視窗、參考圖、寫場、格點種類；畫圖：曲線、曲線種類、對稱、區塊、變數、匯入 SVG / PNG；
-    編輯：陣列、整層 Boolean、偏移、全部顯示、改快捷鍵。路徑寬 / 端點 / 下一點 / 角度 / 選取篩選 / ◷ 步驟留在外面（常用或測試、導覽會指）。
-  - 「Flake 細分」左欄每一步：`show_step(k)` 後 `unmap_kids(左欄)` 量，對位那一步三點收起來 / 打開各量一次，量完回原本那一步。
-  - 從對好的照片點吸附：`_snap_ref(ref, x, y)`：螢幕 12 px 內最近的描好 flake 頂點、或對照照片裡的金色 blob（`FL.gold_blobs`）中心；
-    Alt = 不吸附（`_no_snap`）。狀態列寫吸到什麼。
-  - selftest：`_gui_v0410` 改用「⟲ 旋轉…」測 reveal，另外測收起來的「⊕ Boolean…」找得到、閃「更多」、每頁都有「更多」、
-    檢視的選單有「⊟ 剖面」和「寫場：…」；`_gui_flake` 的從對好的照片：第一點點在 marker 旁邊要吸過去、其他用 Alt 點準。
-  - 使用者影片（11:14）：在 1/1 marker 範本層用「合併」畫矩形，合併後原本的 marker 還畫成灰色虛線（刪掉的範本形狀）。
-    `tpl_delete(pg, idx, absorbed=True)`：被合併 / 組合 / 合併選取的 / 轉成自己畫的吃掉的範本形狀記 `absorbed`；
-    `project.placed_template` 帶 meta["absorbed"]；畫面不畫虛線、`tpl_items` 選不到。Delete 刪的照舊畫虛線（可以選了加回來）。
-    使用者也說操作有點卡：影片看不出是哪一步；selftest 量「合併畫一個矩形（拖曳 + 合併 + 重畫）」記在 _SWEEP_TIMES，
-    請使用者開 Magic Tool 的 AI 連線，讀 stall.log（get_diagnostics）找原因。
-  - `check_version.py --bump` 這次只把 NEW 最上面那一段改名，0.55.0 發佈過的那幾筆也跑到 0.56.0（手動分回去）→
-    改成 `split_release`（main 發佈過的說明搬到 history、這一版只留 main 沒有的）、`split_new`（NEW 裡 main 發佈過的
-    那幾筆留在原本那一版，其他的放新的一版）；讀不到 main 時照舊整段改名。測試 `test_bump_splits_published_notes_and_new`。
-- 第六批（v0.56.0 續，分支 claude/v0560-b，接在 pending 310405e 後面；main 0.55.0）：卡頓、Size / 陣列套用、更多選單放到最前面
-  - selftest `_profile_print(標題, fn, root)`：cProfile 一個動作（含畫面更新），印總時間和最花時間的函式；
-    合併畫矩形拆成 按下 / 拖 / 放開（合併）/ 畫面更新 各多久；長大縮小、複製成陣列的 ✓ 套用也剖析。
-  - 雲端「Linux 舊電腦」剖析結果：陣列套用 141 ms 裡 75 ms 是右邊屬性欄的總面積（`area_summary_async` 對 ≤12 塊 / 600 點
-    當場算 boolean union）；合併畫矩形 55 ms 裡右邊屬性欄重建兩次（add_shape 一次、apply_combine 一次，每次拆掉重建 ~70 個元件）。
-    → 總面積只有一塊（不用聯集）當場算，兩塊以上一律背景算（雲端 Windows：陣列套用後 3 個矩形的聯集要 200 ms）；`add_shape(refresh=)`、`apply_combine(refresh=)`：
-    矩形 / 多邊形用組合方式時只填一次右邊。`_draw_tpl_batch` 的 key 從 `_rev`（設計任何地方改都變）改成 `_tpl_gen`
-    （placed() 重算才 +1）：範本形狀多於 250 個時，畫一個矩形不用整張範本合成圖重做。
-  - pending 的雲端 Mac 偶爾沒過：`_gui_v0510`「量距離滑過頂點要吸到」吸到旁邊範本形狀的中點（和 v0.54 的 v0530 一樣：
-    形狀放在目前畫面的固定比例位置）→ 改到所有形狀右邊的空地測，結束拉回原本的畫面。
-  - 「⋯ 更多 ▾」最下面「☆ 放到最前面」子選單（`_MoreMenu.toggle_pin`）：選單上按右鍵在 Windows 原生選單裡不可靠，改用子選單。
-- 版本號檢查：`tools/check_version.py`（比 origin/main 的 release.json；`--bump` 改 release.json 和 guide.py 的 NEW；
-  讀不到 main → 只提醒不擋，離線也能用）。`.github/workflows/test.yml` 在 Linux 那一台、push 到 pending / claude/* 時先
-  `git fetch origin main` 再跑它（只加嚴，不放寬）。**推 pending 前先跑 `python tools/check_version.py`。**
-- 自我測試更穩（沒有放寬任何門檻）：
-  - `_gui_v0530`：在所有形狀右邊找一塊空地、拉到那裡再測（以前 A 放在目前畫面的固定比例位置，Mac 視窗大小不同時
-    中心點偶爾剛好在範本形狀的邊上 → `pe.hit` 不是 None）；結束時拉回原本的畫面。
-  - `_gui_v0360_flake` 的 drag：拖的距離不到 16 px 先拉近（原本 8 px，剛好在邊緣）。
-  - 收更新沒過（使用者電腦 21:27）：切換機台最慢 156 ms > 150 ms。每次最慢的都是切到 Flake（154、153、156），
-    其他頁也普遍比 19:02 那次慢（單張圖 100 → 164 ms，電腦當時比較忙）。**沒有放寬門檻**，改成真的讓切換變快：
-    `flake_canvas._on_configure`：大小、視角都沒變（切回這一頁）就不排整個重畫（以前每次切回 Flake 都 delete all + 重畫照片、形狀）；
-    `flake_page._right_configure`：右欄大小沒變不重算清單列數。selftest `_gui_v0540` 檢查切回 Flake 時 `canvas.serial` 不變。
-  - `_gui_v0470`：「停下來要整個重畫回原本的樣子」改成和同一個畫面整個重畫一次比（拉近後畫面外的形狀本來就不畫，
-    Windows 有一次因為 fills 數量不同沒過）。
+- 使用者 2026-12-14：每個 Yeep 軟體放一份 `yeep.json`，並寫即時數據給 Yeep Hub 的卡片（Magic Tool：樣品數、最近一次蝕刻速率），
+  Yeep Hub 外掛的按鈕帶入樣品編號（`{sample}`）。格式見 Yeep112/YeepHub 的 `docs/integration.md`。
+- `yeep.json`（新，repo 最上層）：YeepHub 的 `tools/make_yeep_json.py magictool` 產生。
+- **yeep-core 1.1.1**（1.1.0 新模組 `hubstatus.py`，1.1.1 只補說明的「依賴」：`tests/test_v0520.py` 要求）：`python <yeep-core>/tools/vendor.py magic/yeep_core` 整包重新複製（其他檔指紋沒變，README、`__init__` 跟著版本）。
+  `docs/shared-code.md` 加 hubstatus 一列和一筆紀錄，**和 LowTempAnalysis v2.52.0 那份一模一樣**（同一個對話一起改）。
+- `magic/core/hubcard.py`（新）：樣品頁和蝕刻精靈各知道一半，上次的值存在 Magic Tool 資料夾的 `hub_card.json`，每次只更新知道的那幾項再整份寫出去
+  （items：樣品 N 個、製作中 N 個、最近蝕刻速率（蝕穿的寫 ≥）；line：最近一次蝕刻的時間、現在選的樣品；context：`sample`）。
+  位置：`YEEPHUB_STATUS_DIR` > `MAGIC_DATA\Yeep\status`（測試，跟 identity.json 的做法一樣）> hubstatus 預設。錯誤一律吞掉。
+- 呼叫的地方：`App._sweep_temp`（開啟後的背景工作：讀蝕刻 CSV 最後一筆）、`samples_page.refresh_list`（`_hub_card`：數字有變才寫）、
+  `_on_pick_sample`（換樣品才寫）、`etch_wizard` 寫入新紀錄和修改紀錄之後（`app.submit` 背景讀 CSV）。
+- 測試：`tests/test_hubcard.py`（位置、三次分開更新會合併、蝕穿、從 CSV 讀最後一筆、錯誤不丟）。
+- 本機（Linux + xvfb + Python 3.12）：pytest 731 passed；`selftest --only flake` 6 項過；`--only 樣品,蝕刻` 12 項中 `_gui_flake` 在 1500x480 被抓「Flake 右欄被切掉」——
+  在沒改過的 pending（v0.64.0）用同樣的 `--only` 也一樣失敗，只跑 flake 就過，是只跑部分項目時前面的樣品頁測試留下的視窗狀態造成的，和這次的改動無關（雲端整套是過的）。之後可以讓 `_gui_flake` 開頭先把右欄高度還原。
+- 追加（使用者 11:14 的清單第 5 項）：`flake_page._fit_right` 都減到最少列還放不下時，每個清單再減到 1 列（可以捲）。
+  原因：只跑部分自我測試時，問題清單（live_box）開著，1500x480 時清單最少列數加起來放不下，「照片」標題被擠到 12 px。
+  在使用者電腦上視窗很矮、問題清單開著時一樣會發生，所以改程式不改測試。`--only 樣品,蝕刻` 12 項、`--only flake` 6 項、pytest 733 都過。
+- 追加（使用者 12:03 收 Yeep Hub 遇到「rate limit exceeded」、同意借用已登入的 GitHub 帳號；11:14 清單第 4 項）：yeep-core 1.2.0（新模組 ghauth）整包重新複製。
+  `updater._api`：api.github.com 借用登入（只放記憶體）、401 就不借用再試；`remote_commit`、`ci_status`、`_api_json` 都改用它。
+  `ci_status` 認得查詢次數用完 → `ratelimit`（`_RATE["reset"]`）；`wait_cloud` 遇到就等到恢復（超過 timeout + 45 分鐘才停），收更新說幾點再收；
+  一開始就 ratelimit 也進等待。`tests/conftest.py` 設 `YEEP_NO_GH_TOKEN=1`。新測試 `tests/test_receive_ratelimit.py`。`docs/shared-code.md` 和 LowTempAnalysis 一樣加 ghauth 一列。
 
 
-## v0.57.0（分支 claude/v0570，接在 main 5538176 = v0.56.0 後面）
-使用者 12-08 17:37 的三件事（附 OM 照片、平台座標表、KLayout Box Properties 截圖、影片）：
-- **畫圖的工具都照選的圖層、實心**：工具列的「⬠ 多邊形」以前走 `flake_modes._command` 最後的 `pg.start_mode(key)`，
-  `mode_arg = None` → `finish_poly` 走 else 變成 `add_flake`（flake 只畫外框、放 flake 圖層）。
-  修：`_direct` 加 `"poly": start_mode("poly", "free")`；`finish_poly`、`flake_draw`、吸附、模式說明都把 `mode_arg None` 當 free
-  （描 flake 是第 3 步按鈕明確傳 "flake"，描髒東西傳 "dirt"，不受影響）。矩形 / 路徑本來就用 `new_layer()`；文字也是，
-  另外 `FX.text_dialog_follow_layer`：加文字小視窗開著時在圖層表點別層（`layer_click_draw`），新文字跟著換（改舊文字不動）。
-  路徑維持「中心線 + 寬度」（使用者說路徑只是描邊）。文字多邊形本來就是封閉有面積的（測試確認）。
-- **矩形左下 / 右上**：`flake_shapes.vertex_editor(as_box=)`：沒轉角度的 4 點矩形，標題右邊「⇄ 左下 / 右上」↔「⇄ 每個點」，
-  Lower / Upper 的 x、y 四格（Enter / 離開欄位套用，`box_pts` 保持每個點原本的角、順序不變）；看法記在 `pg.st["rect_coord"]`。
-  純計算 `is_box / box_corners / box_pts` 放 `magic/layout/coords.py`（pytest 測得到）。`_props_sig` 多一項「是不是沒轉角度」，
-  換選轉了角度的矩形會重建右欄；retarget 改用 `vx["sync"]`（每個點 + 左下右上一起換）。
-- **樣品位置（平台座標）**：功能本來就有（第 1 步「⊙ 貼上平台座標表…」= `StageDialog`、`magic/layout/stage.py`），
-  但 `parse_table` 取每列「最後兩個數字」→ 使用者的表（No. / Objective X2000 / X / Y / Lens Z / Stage Z）會拿到 Lens Z、Stage Z。
-  改成：標題列有 X、Y → 照欄；`X=` / `Y=`；帶單位的數字（-4239µm）前兩個；都沒有才用舊的最後兩個。
-  `detect_unit`（表裡寫 mm 自動換單位）、`explain`（算式：x = 2948 − (−4239) = 7187 µm）；視窗下面寫算式和
-  「範本中心（x, y）會移到這一點」。範例算出 (7187, 5712)，和使用者手算一樣。
-- 測試：pytest `test_stage_table_microscope_full`、`test_box_corners`；selftest `_gui_v0570`（工具列多邊形不變 flake、
-  在 10/10、封閉；矩形 / 路徑 / 文字的圖層；文字小視窗跟著換層；⇄ 左下 / 右上 改數字、重建後看法還在、換回；
-  平台座標整張表 + 視窗排版檢查）。TIPS 加「⇄ 左下 / 右上」「⇄ 每個點」，NEW["0.57.0"] 三筆。
-- 還沒做：範本中心目前是「500 µm 視野框中心 / 1/1 外框中心」，使用者紅圈 = 中間 marker 陣列中心；兩者一般相同，
-  不同時可以在第 1 步改範本中心。之後可以加「點範本上的一點當中心」。
-
-## v0.58.0（分支 claude/v0580，接在 main a1146bb = v0.57.0 後面）
-使用者 12-08 18:47 影片：格點 5 µm 時拉近移動矩形一次跳 5 µm（7270 → 7275），想移到任意點；右邊矩形兩個角的欄位沒寫哪個是 x、哪個是 y。
-- 格點「自動」：`st["grid"] = "auto"`；`flake_page.grid()` 回 `auto_grid()` = `coords.nice_step(6 px / canvas.s)`
-  （1、2、5 × 10ⁿ，最小 1 nm），拉近就變細。工具列格點下拉多「自動」，`_grid_text()` 顯示；`set_grid("auto")`；
-  `flake_edit.toggle_grid`（G）記得上次是自動。沒有改使用者現在的設定（還是 5 µm），回覆裡告訴他選「自動」或「關」。
-- Alt = 不對齊格點：`grid(snap=True)` 在 `_no_snap`（按住 Alt，`_mods(e)` 每次滑鼠事件設）時回 0。
-  拖曳 / 畫點的地方都改用 `grid(snap=True)`：`flake_page._drag`、畫點、`flake_select` 拖曳移動 / 吸附、
-  `flake_edit` 局部拖頂點、`flake_more` 量尺點、`flake_extra` 放文字。畫格點、方向鍵距離等還是用 `grid()`。
-  移動模式說明加「Alt = 不對齊格點」。
-- `flake_shapes.vertex_editor`：每個點、左下 / 右上兩欄上面加 x、y 標題（點的列往下一列）。
-- 測試：pytest `test_nice_step_auto_grid`；selftest `_gui_v0570` 加：x、y 標題、自動格點拉近變細（且 ≥ 6 px）、
-  Alt 時 `grid(snap=True) == 0`、G 關掉再打開回到自動。
-- 同一版（使用者 18:53，附 KLayout 截圖：只看到 0/0、1/1、10/10）：匯出要包含所有圖層，空的也要。
-  GDS 沒有圖層表，沒有東西的層存不進去 → `project.empty_layer_texts`：圖層表裡沒有形狀（也沒有文字標籤）的層，
-  在 (0, 0) 放一個 TEXT（`層/型 名稱`，名稱非 ASCII 只寫編號），有圖層對應（layer_map）時用換過的編號；
-  `export` 和 `flake_page.export_layout_only` 都加。另外 `project.write_lyp` 一起寫 `<檔名>.lyp`（`res["lyp"]`）。
-  `fab/cad.command`：用 KLayout 開 .gds / .dxf 而旁邊有同名 .lyp → 加 `-l <lyp> -lx`（-lx：lyp 沒有的層也顯示；Mac 用 `--args`）。
-  DXF 的 LAYER 表本來就列全部的層（`dxf.write(…, table)`），沒改，以免 TEXT 實體被當成要曝光的圖形。
-  測試：pytest `test_export_keeps_empty_layers`、`test_cad_command_loads_lyp`。
-
-## v0.59.0（分支 claude/v0590，接在 main c8883f3 = v0.58.0 後面）
-使用者 19:42 照「可改進的地方」要的兩件事：
-- **範本中心：在範本上點 / 框**：第 1 步「用視野框中心」旁邊加「◎ 在範本上點中心…」→ 模式 `pick_tc`（沒有範本就提醒、取消）。
-  按下拖框（沿用 boxfind 的 `_box` 預覽）→ `P.center_in_box`：整個在框裡的範本形狀（不含刪掉的）合起來的外框中心
-  （框歪也是 marker 陣列的正中心）；拖不到 8 px 算點一下 → `_snap_design`（頂點 / 小形狀中心，Alt 不吸附）。
-  `pick_template_center` → `P.design_to_template`（減掉範本平移）存進 `d["template"]["center"]`，可以復原；
-  `_fill_layout` 更新第 1 步欄位、`_update_tips`、`zoom_sample`。範本中心放到樣品位置 → 框的那一點就對到樣品。
-- **自動格點粗細**：`auto_grid_px()`（`st["auto_grid_px"]`，2 ～ 50，預設 6）；下拉「自動 3px / 6px / 12px / 24px」，
-  也可以自己打「自動 10px」（`_grid_picked` 用 regex 取數字）；顯示 `自動 Npx`；下拉變寬（width 8）。
-- 測試：pytest `test_template_center_pick`；selftest `_gui_v0570` 加：自動 12px（格點變粗、≥ 12 px）、換回自動、
-  框 marker → 那一點放到樣品位置、第 1 步欄位跟著換、可以復原、用滑鼠在 pick_tc 模式框一次。
-- 第二批（v0.59.0 續，分支 claude/v0590-b，接在 pending c39024e 後面；main 0.58.0）：
-  - `StageDialog`：選項下面加「◎ 在範本上點中心…」（`apply_and_pick`：算得出位置就 `apply()`（設樣品位置、關視窗），
-    再 `start_mode("pick_tc")`）。TIPS 放在 `TIPS["StageDialog"]`。
-  - 框範本中心的預覽：`draw_overlay` 畫 `_box` 時，`pick_tc` 模式另外 `_draw_tc_preview`：`tc_box_preview` 用 `placed()`
-    已經算好的外框（不重算形狀）找整個在框裡的形狀 → 橘色細框 + 中心十字 + 「中心（N 個）」；結果放在 `_tc_preview`
-    （selftest 拿來比 `P.center_in_box`）。拖曳中是 light 重畫（只重畫動態的部分）。
-  - pending 的雲端「Linux 舊電腦」排版檢查沒過一次（分支那次有過）：多選的摘要「選了 3 個…」寬 256 < 263。
-    原因：總面積在背景算（`area_summary_async`），算好時把「總面積：計算中…」換成比較長的字，`fit_label` 要等下一輪才換行，
-    1 顆 CPU 的機器剛好在排版檢查時算完 → 短暫被切掉。修：`flake_select.props` 的 `show_area` 換完字馬上 `lab._fit_check()`。
-    沒有放寬任何檢查。
-  - 雲端 Mac 一次「蝕刻動畫最多卡住 425 ms（> 400）」（平常 106 ～ 168 ms；那格 dooneevent 自己 264 ms、示意圖重畫 102 ms，
-    其中建立物件 88 ms）。沒有放寬門檻，改成真的變快：`etch_schematic.Schematic.redraw` 不再 `delete("all")`，
-    文字物件（Mac 上建立最慢）照「內容和設定」留著重複用（`create_text` 覆寫：池子裡有一樣的就 `coords` + `tag_raise`，
-    照呼叫順序疊，畫面和整個重建一樣），其他圖形照舊重畫；這一格沒用到的字刪掉。selftest 檢查重畫後文字物件 id 不變。
-- 第三批（v0.59.0 續，接在 pending 5f3745a 後面）：使用者收更新沒過「切換機台最慢 180 ms（> 150）」（上一版 127）。
-  雲端 Windows（1028×749）切到 Flake 第二、三輪只要 50 ms，使用者是大螢幕（畫布約 1900×1100）。
-  - 推測主因：Flake 畫布上「整個畫布大小」的 RGBA 圖（電極填色是半透明 → Tk 的 COMPLEX_ALPHA：每次顯示都 XGetImage +
-    逐 pixel 混色 + XPutImage；範本圖 tplimg 也是整個畫布大小）。切回 Flake = 畫布重新顯示 = 每次都混一次整個畫布。
-    修：`flake_page.crop_box`（alpha > 0 的範圍；整張透明 → 不建圖；超過 9 成 → 整張）→ 填色圖、範本圖只建有東西的那一塊，
-    `create_image` 放在裁切的左上角。快取 `_fill_tk = (img, tk, x0, y0)`、`_tpl_img = (key, tk, x0, y0)`。
-    雲端畫面小看不太出差別；要等使用者收更新的數字確認。如果還是慢，下一步是把照片 + 範本 + 填色合成一張不透明的圖。
-  - 收更新摘要：`selftest._perf_hint`：流暢度沒過時在「✗ … 項沒有通過」下面接「→ 最慢的是切到 X（從 Y 切過去）N ms；
-    那一頁最花時間的一欄：…」、Flake 細分（左欄 / 中間 / 右欄）、背景計算 / 蝕刻動畫超過多少。`stats["switch_moves"]` 記每次從哪切到哪。
-    `updater.summarize_failure` 把「→ 最慢的是…」接在完成提醒後面。pytest `test_perf_hint_summary_v059`。
-- 第四批（v0.60.0 續，分支 claude/v0600-e，rebase 到 pending 267472a 後面）：使用者 12-10 10:05 要的三件事。另一個對話同時做了「⌫ 清理暫存」（一按就清系統暫存），兩個都留：「⌫ 清理暫存」= 快速；「⌧ 看大小再清…」= 下面這個列表（暫存的部分用同一套 `tmpfiles.find_old` 規則：magic_ 開頭、1 小時沒動過、空的 tmpXXXXXXXX）。
-  - **⌧ 清理暫存**：`magic/core/cleanup.py`（純 Python，不碰 Tk）：`scan(data_dir, log_dir, tmp_base, in_use)` 三種
-    （系統暫存的 `magic_…`：10 分鐘內有動過的、這次執行 `tmpfiles.tracked()` 的不碰；logs 的 .log / .png / .txt / .zip / .jsonl；
-    `demo`、`demo_samples`：各機台正在看的資料夾不碰）→ `delete(items)`（.log 只清空內容、留檔，因為軟體可能開著它）。
-    `magic/gui/cleanup_dialog.py`：⚙ 設定 → 外觀「⌧ 看大小再清…」，背景算大小（`app.submit` → `app.post(("call", …))`），
-    勾選 → 「⌧ 清掉勾的」，「▢ 打開 logs 資料夾」。TIPS 放 `CleanupDialog`、`SettingsDialog`；功能搜尋加「清理暫存」。
-  - **紀錄檔只留最近**：`cleanup.trim_logs`（30 天以上的 png / zip / txt 刪掉；超過 5 MB 的 .log / .jsonl 只留最後 1 MB、
-    從一整行開始、.log 前面加一行說明）。`launcher.setup_environment` 一開始（還沒打開 app.log 之前）跑。
-  - **收更新前留幾份舊版本**：settings.toml `update_backups`（預設 3，1 ～ 10）；`updater.backups_to_keep()`，
-    `_prune_backups(keep=None)` 照設定。⚙ 設定 → 更新加 Spinbox 和「現在有 N 份」。
-  - 測試：pytest `tests/test_cleanup.py`（scan / delete 不碰設定、蝕刻紀錄、autosave、別的軟體的暫存；trim_logs；backups_to_keep / prune）；
-    selftest（run_gui 的設定視窗）：開清理視窗、排版和提示檢查、只用自己做的合成暫存試「清掉」、留幾份存進設定。
-  - pending 的雲端「Linux 150%」一次沒過：AI 連線的自我測試（`_gui_ai_link`）選「第一個 PPMS 檔」去跑 R–T，那台資料夾排序不同時
-    第一個是 I–V 檔（沒有電阻欄）。和另一個對話修的即時更新測試同一種問題：改成先選有「Bridge 1 Resistance」欄的檔。
-
-## v0.61.0（分支 claude/v0610，接在 main 4fe9c27 = v0.60.0 後面）
-- v0.60.0 發佈時沒有包含上面最後一筆「AI 連線的自我測試挑有電阻欄的檔」（1892f44），所以這筆改成 v0.61.0 送出。只改自我測試。
-
-## v0.62.0（接在 main e72d010 = v0.61.0 後面）
-使用者 12-11 01:33：自我測試結束列最慢的 5 項；收更新顯示預計還要幾分鐘。（01:29 也說：已經跑過的不用每次重跑 →
-同一個 commit 雲端只跑一次，寫進 CLAUDE.md / AGENTS.md 的發佈流程。）
-- `magic/selftest.py`：`_ETA`（計時堆疊）、`_timed_gui`（所有 `_gui_xxx(app, …)` 在檔案最後由 `_wrap_gui_tests` 包上計時，
-  巢狀的外層扣掉裡面的時間）、`Report.check` 也計時（`rep.timed`；先重跑上次沒過的那個 Report 不算）。
-  `slowest(rec, 5)` → 主程式最後印「最花時間的 5 項（不含裡面其他測試的時間）」；測試全過、不是雲端時 `save_times` 存
-  `selftest_times.json`（真正的設定資料夾），下次 `load_times` → 開始時寫上次幾分鐘、跑的時候最多每 45 秒印一行
-  「…測試進行中（剛做完：…）預計還要約 N 分鐘」（`eta_minutes`：上次總時間扣掉這次做完的那些項目上次花的時間 × 這次的速度，0.5 ～ 2 倍）。
-- `updater._REPORT_BLOCKS` 加「最花時間的 5 項」（收更新報告會抄）。
-- pytest `tests/test_selftest_times.py`。
-- 另一個對話（LowTempAnalysis 那邊）同一時間收到同樣的要求，也寫了一份計時；發現這裡已經做好（efd48ae）就丟掉自己那份，
-  只補上這邊沒有的：
-  - `selftest.run_only(keywords)` / `python -m magic selftest --only 蝕刻,v0600`：開發途中只跑名字含關鍵字的 `_nongui_checks`
-    和 `_rerunnable()` 裡函式名或說明含關鍵字的 `_gui_` 測試（`_quick_gui` 開一次軟體只跑那幾個）；程式載入、合成資料一定跑。
-  - CLAUDE.md / AGENTS.md「開發途中的測試」：先跑相關的、一批做完再推、最後一版一定整套跑（和「同一個 commit 雲端只跑一次」一起看）。
-  - pytest `tests/test_selftest_only.py`。
-- 第二批（v0.62.0 續，接在 pending 57c9fd0 後面；使用者 12-11 01:59）：
-  - 自我測試加快：`_sweep_buttons` 每按一下原本 `pump(lambda: False, 0.03)` 固定等 30 ms（Flake 按 335 下 ≈ 10 秒）→ 改 `_upd(root)`；
-    按鈕用 `find_one`：第一次找到的按鈕還在、看得到、字沒變就直接用，不然才重找整頁（原本每按一下都 `find()` 走整頁）。
-    `_gui_v0430` 第二個視窗的固定 0.4 秒改成等它出現。v0.43（54 秒）大部分是真的在算（即時規則檢查、3D、剖面），沒有亂改。
-  - 整個收更新還要多久：`updater.local_test_minutes`（`selftest_times.json` 的 total + 0.5 分鐘發佈）、`cloud_minutes_in`（從
-    「還剩 …（約 N 分鐘）」取數字）；`_receive` 查完雲端先寫「預計整個收更新還要約 N 分鐘」，等雲端的每一行加「整個收更新還要…」，
-    雲端通過的提醒寫你電腦上的測試約幾分鐘（原本寫死約 3 分鐘）。
-  - 同一版不用重測：`publish` 自我測試通過、資料夾乾淨 → `mark_tested(HEAD)` 存 `selftest_passed.json`；下次 `publish` 時
-    HEAD 一樣、資料夾乾淨、14 天內 → 跳過自我測試（印出哪一版、哪時候測過）。只認同一個 commit 在同一台電腦測過，沒有放寬「沒測過不能發佈」。
-  - pytest：`tests/test_selftest_times.py` 加 `test_already_tested_and_receive_eta`。
-- **計時抽成共用的 `yeep_core/testtiming.py`、`--list`**（2026-12-11 02:00 使用者要求，接在 57c9fd0 後面）：
-  - efd48ae 寫在 `magic/selftest.py` 裡的計時（`_ETA`、`eta_minutes`、`eta_text`、`slowest`、`load_times` / `save_times`、`_timed_gui`）
-    搬到 `magic/yeep_core/testtiming.py`（`new_state` / `reset` / `begin` / `end` / `timed` / `lap` / `summary_lines`…），
-    selftest 裡的名字保留成呼叫它的薄包裝（`tests/test_selftest_times.py` 不用改）。結束時的「最花時間的 5 項」改用 `summary_lines`
-    （多「佔幾 %」；第一行還是「最花時間的 5 項」開頭，收更新報告照樣抄得到）。
-  - LowTempAnalysis 複製成 `lta/core/testtiming.py`（一模一樣）；記在 `docs/shared-code.md`，`tests/test_shared_code.py` 比對指紋。
-  - `selftest.list_items()` / `python -m magic selftest --list`：列出 `_nongui_checks` 的名稱和 `_rerunnable()` 的 `_gui_` 測試（附說明、上次花多久）。
-  - `docs/core-modules.md` 加一列。pytest `tests/test_selftest_only.py::test_list_items_names`。
-  - pending 73429b1 的雲端「Linux」沒過在「Linux 顯示環境」：那一台拿到 Ubuntu 26.04，`apt-get install python3-tk` 找不到套件（其他 Linux 台還是舊映像所以過）。
-    `.github/workflows/test.yml`：不裝 python3-tk（系統 Python 用的，我們用 setup-python 的 Python），`tk` → `libtk8.6` → `tk8.6` 依序試，
-    最後用 xvfb 實際開一個 Tk 視窗確認。沒有放寬任何測試。
-
-## v0.63.0（接在 pending 522d7a8 = v0.62.0 後面）
-使用者 12-11 12:42：照建議做「待送清單＋自動補送＋離線時用本機副本」、沒網路跳過檢查更新、⚙ 設定加「離線模式」
-（原因：常在外面網路不穩；軟體分析本來就在本機，會連網的只有檢查更新、Google Sheet / 試算表同步、團隊設定）。
-- `magic/core/offline.py`（新，只用標準函式庫）：`online()`（連 Google 443 埠試一下）、`is_network_error(e)`（順著例外原因找：
-  URLError、逾時、連線錯誤、5xx / 429、「連不到」這類字）、`set_forced` / `forced`（離線模式，整個軟體共用）、
-  `Outbox`（JSON 待送清單，寫到一半當機不會壞）、`flush`（照順序送；網路的錯 → 停下來留著；其他錯 → 標「送不出去」不自動再送）、`Backoff`（1 → 2 → 5 → 10 分鐘）。
-- `magic/gui/offline_sync.py`（新）：`OfflineSync`（app.offline）右上角「☁ N 筆待送」（`_tip_label = "☁ 待送"`；窄視窗只顯示 ☁ N）、
-  有待送才在背景檢查網路 → 送蝕刻紀錄的待送清單（`%LOCALAPPDATA%\MagicTool\outbox\etch_sheet.json`）→ 樣品頁 `sync_many`（pending / error，衝突的不動）、`sync_journal`；
-  `queue_etch`：還沒送的新增之後又修改 → 直接改那一筆，又刪除 → 直接拿掉；`OutboxDialog`（清單、⇪ 現在送出、✕ 移除送不出去的、離線模式勾選）。
-- `magic/etching/gsync.py`：`read()` 讀到就存副本（`data_dir()/cache/etch_sheet.json`，同一張表才用）、讀不到或離線模式 → 用副本，
-  「從哪裡讀的」寫「離線副本 12/10 15:30」；`read(allow_cache=False)` 給 ☁ 同步比對用（不拿舊副本比對、避免重複上傳）；
-  `append_if_missing`：補送前先看 Record ID 在不在（上次其實送到、只是沒收到回應就不重送）。
-- 寫 Google Sheet 的三個地方（`etch_wizard` 新增 / 修改、`records_panel` 刪除）：離線模式 → 直接排隊；網路的錯 → 排隊＋狀態列寫「沒有網路：…排進待送清單」；其他錯照舊。
-- `samples_page`：離線模式時存檔不馬上寫試算表（留「待寫入」）、日誌不送；`_update_sync_btn` 順便更新右上角 ☁。
-- `app.py`：離線模式時不自動檢查更新、不查 pending（手動按檢查更新 / 收更新照樣可以）；`_fit_header` 縮放時 ☁ 跟著換短字。
-- `settings_dialog`「外觀」多「離線模式」勾選（和自動檢查更新放同一格）。`guide.py`：TIPS（App「☁ 待送」、OutboxDialog）、NEW 0.63.0、
-  功能搜尋「離線模式、待送清單」、DIALOG_OPEN；`help_cards` Etching 加「沒網路的時候（離線）」；README 一段。
-- 測試：pytest `tests/test_offline.py`（待送清單、網路錯誤判斷、補送順序、Backoff、離線副本、append_if_missing，全部不連網）；
-  GUI 自我測試 `_gui_v0630`（假的網路檢查和送出：排隊合併、沒網路標離線、離線模式不送、關掉馬上送、送不出去可移除、待送清單排版、設定勾選）。
-  自我測試開的 App 一律 `app.offline.probe = lambda: False`（不真的連網）。
-- 這個雲端環境沒有 tkinter：GUI 測試只在雲端 CI 跑。
-- 還沒做：樣品頁沒打開過時不會補送樣品紀錄 / 日誌（要等樣品頁開過）；Sample Tracking 試算表的「從試算表匯入」沒有離線副本。
-- 第一次推 pending（c2ea3a0）雲端沒過：① 每張說明卡片都要有「帶我走一次」→ `card_tours.py` 加「沒網路的時候（離線）」三步（☁ 沒顯示時改指 ⚙ 設定）；② 125% / 150% 上方工具列縮起來，☁ 只寫「☁ 1」→ `badge_text(compact=False)` 拿完整的字，自我測試改看完整的字。
-- **和 LowTempAnalysis 共用離線模式開關、狀態列常駐網路狀態、檢查更新離線說明、收更新先看網路**（另一個對話，使用者 12-11 12:46
-  同一個要求；接在 c2ea3a0 後面，沒有重做待送清單）：
-  - 共用 `yeep_core/netstate.py`（正本；LowTempAnalysis 的 `lta/core/netstate.py` 一模一樣）：`is_offline_error`、`probe`、
-    `offline_mode` / `set_offline_mode`（`%LOCALAPPDATA%\Yeep\network.json`，只改 offline；`YEEP_NETWORK` 測試用）、`state_text`。
-  - `gui/offline_sync.py`：`set_mode(on, share=True)` 也寫共用的開關；開軟體、每次 `tick` 先 `_adopt_shared_mode()`（LowTempAnalysis 改了就跟著）。
-    `status_text()` / `refresh()` 更新狀態列右下角常駐的 `app.net_lab`（「☁ 已連線 / 離線 / 離線模式・N 筆待同步」，點一下開待送清單）；
-    沒待送時開軟體後 `_probe_once()` 看一次網路（之後不連網，只數數）；檢查更新的結果也會更新 `net`。
-  - `app.py`：檢查更新沒網路（`info["offline"]`）→ 狀態列「☁ 離線中，連上網路再自動檢查（檢查更新）」，每分鐘 `_retry_update_when_online`
-    （離線模式就不試），回來了自動再檢查；手動按時說「不用再按」。
-  - `updater._receive`：origin 在 github.com 上時先 `net_ok`，沒網路 → 「現在離線，連上網路再收」，什麼都不動。
-  - selftest `main` / `run_only`、`tests/conftest.py` 把 `YEEP_NETWORK` 指到暫存（不動使用者電腦上的開關）；`_gui_v0630` 加共用開關、
-    `net_lab` 的檢查；pytest `tests/test_netstate_shared.py`、`tests/test_shared_code.py`（加 netstate）。
-  - LowTempAnalysis 同時做了（v2.49.0）：離線模式、狀態列常駐網路狀態、Telegram 先存本機、收更新先看網路。
-- 接在另一個對話的 34937c5（共用離線開關、狀態列常駐 ☁）後面：雲端 Linux 150% 沒過——上方工具列縮起來時已經滿了，右上角 ☁ 被 pack 擠掉（沒顯示）。改成：上方工具列縮起來時不放右上角 ☁（`badge_text` 回空字串），改看狀態列右下角常駐、可以按的 ☁；`_want` 記「應該要有 ☁」，縮起來時才多 / 少 ☁ 就調整 `_full_need`（不會一直縮放切換）。自我測試 `shows()`：縮起來時看狀態列那一句。
-- 使用者 12-11 13:52 收更新沒過「介面流暢度」：Samples → Flake 173 ms（門檻 150；重量 4 次取最快還是 173；v0.61 是 135）。
-  切換路徑上的程式從 v0.61 以來沒改，是 Flake 頁本來就在邊緣（整頁 131 ms / 199 個元件，每個約 0.6 ms）。沒有放寬門檻，改成少排元件：
-  - `magic/gui/canvas_rows.py`（新）：`StepList`（左欄 5 個步驟，原本 Frame + 4 Label × 5 = 25 個元件 → 1 個 Canvas；字放不下副標題自動縮短 …）、
-    `TabStrip`（工具列分頁名稱，原本 Frame + Label + 底線 × 5 + 外框 = 16 個 → 1 個；滑鼠停上去說明每一頁有什麼）。
-  - `flake_ribbon.Ribbon`：`self.strip = TabStrip`、`self.tabs` 變成 {key: 名稱}；`check_height` 只看 strip。
-  - `flake_page`：`step_list.paint()` 取代 `step_btns`；檢視頁 6 個顯示勾選 → 「◉ 顯示 ▾」（`vis_menu`，同一組 `vis_vars`；選單列「顯示」本來就有）。
-  - 合計少約 44 個元件（約 25 ms）。TIPS / NEW 加「◉ 顯示 ▾」。這裡沒有 tkinter，實際毫秒數要看雲端和收更新。
-- 使用者 12-12 01:15 收更新又沒過「介面流暢度」：這次 Flake 不是最慢了（上一個修正有效），換成 SQUID → Raman 161 ms，中欄 70 ms / 82 個元件。
-  雲端剖析切到 Raman 時 Python 只花約 10 ms（三次合計），其他都是 Tk 自己排版、重畫 → 一樣靠少排元件（使用者 01:20 同意）：
-  - `params_panel.ParamPanel._row`：bool 參數只建一個 `ttk.Checkbutton(text=名稱)`（跨兩欄），`labels[k]` 就是勾選框本身（`_show_adv` 用 set 去重）。
-    Raman 每個分析 3–6 個 bool → 少 3–6 個；PPMS / SQUID 也受惠。
-  - `page.py`：Raman「光譜工具」4 個按鈕排進同一個 `bf` WrapRow（新小標題「光譜工具」，一樣可以收起來），不再自己一個 WrapRow（少外框和列）；`_p_tf` 不再設定。
-  - `flow_strip.FlowStrip`：「處理流程」標題＋5 格 → `canvas_rows.ChipFlow`（一張畫布，放不下自動換行、點一格跳到設定，滑鼠提示列出每一步）；`refresh_steps` / `jump` / `text` / `save_b` / `load_b` 不變。
-  - 註：原本提的「參數表每列少一層外框」不用做——ParamPanel 本來就是標籤和輸入框直接排在同一張表格。
-  - 預估 Raman 中欄少約 12–15 個元件（約 10–13 ms）；實際數字看雲端和收更新。
-- 使用者 12-12 12:09–12:11：蝕刻計算要一眼看到答案（蝕刻率、有沒有蝕穿、吃穿多少），旁邊可以摺疊的計算方法與過程；
-  加上上一輪提的三項（每頁元件數清單、別頁超標照同樣方法修、蝕刻動畫重量）；學 Tallomi「不打斷已經在跑的測試」。
-  - `etching/model.py`：EtchResult 多 `through_tol`、`overetch`（蝕穿後往下吃的 nm = 量到的深度 − T）、`t_through_est`、`r_mat_est`
-    （有 r_SiO2 才估：多吃的時間 = overetch / r_SiO2 → t* = t − 那段時間 → r ≈ T / t*；只顯示，紀錄還是寫下限）、`is_stack`；
-    `_overetch()`、`summary_tiles(res, 材料)`（結果卡三格的字和顏色）、`process_lines(res, 材料)`（①量法 ②數字 ③代入 ④蝕穿 ⑤注意）。
-  - `gui/etch_result_card.py`（新）`ResultCard`：精靈下面、`MethodsView`（∑ 計算過程）最上面「答案」都用它；複製全部也多了過程文字。
-  - `gui/etch_wizard._build_bottom`：結果卡 ＋ 小字 ＋ 檢查 ＋「▸ 計算方法與過程」（`set_process` / `toggle_process`，
-    記在 state `etch_process_open`，打開時放在結果卡右邊不佔填表高度）；`self.big` 指向卡的蝕刻率那格（舊測試、導覽沿用）。
-  - TIPS / NEW：EtchWizard「▸ 計算方法與過程」。pytest `tests/test_etch_summary.py`；GUI 自我測試在精靈那段加卡片、打開過程、蝕穿三種排版檢查。
-  - `selftest.widget_rank` / `WIDGET_WARN = 150`：報告多「元件最多的 5 頁」（只提醒）；`updater._REPORT_BLOCKS` 收進報告。pytest `tests/test_widget_rank.py`。
-  - 蝕刻動畫：第一次最長一格超過 100 ms × 倍數 → 自動重量一次，取比較好的那次（兩次都超過才算沒過，門檻不變；使用者同意）。
-  - `test.yml`：`cancel-in-progress: false`（正在跑的不取消，新的排隊）；CLAUDE.md / AGENTS.md 加「不打斷已經在跑的測試」一節。
-    收更新先重跑上次沒過的本來就有（v0.46 `quick_rerun`）。
-  - 雲端 Linux 125% / 150% 第一次沒過：縮到最小時「計算方法與過程」只分到 12 px（結果卡先排、把寬度吃掉）→ 過程那一塊改成 side=right、`before=左邊` 先分到寬度，標題 fit_label。
-  - 雲端 Linux 舊電腦（980×640 最小）沒過：底下變高，左邊「▶ 播放蝕刻」那一列被擠掉 → 底下變矮：SiO2 / 時間那一行拿掉（結果卡已經有；只有量光阻時才出現，沒字就收起來 `_show_small`），檢查只列有問題的（最多 3 條），都過就一行「✓ N 項檢查都通過」。
-- 使用者 12-12 13:03 收更新（先重跑上次沒過的那一輪）沒過排版：1101×664 樣品頁「☰ 看板」被切掉（高 16 < 27）、左欄很擠時「✓ 沒有待確認」被切掉（26 < 37）。
-  樣品頁從 v0.61 以來沒改；左欄是固定的上半部（標題、根目錄、按鈕、搜尋）＋可以縮的清單＋下面三列按鈕，
-  根目錄那一格會把完整路徑換成兩三行（測試用的暫存路徑、實際的 SynologyDrive 路徑都很長）→ 下面的按鈕被擠。修法：
-  - `core/pathtext.fit_path`（新，pytest `tests/test_pathtext.py`）：放不下就從前面拿掉幾層 →「…\\01 Yeep\\00 Samples」；
-    `samples_page._fit_root`：根目錄一律一行（跟著欄寬重算），完整路徑放滑鼠提示。
-  - 「☰ 看板」加 compact="☰"：左欄窄時只留圖示，不換到第二行。
-- 使用者 12-12 13:06（雲端測樣品頁排版修正時，不打斷、同時做）：
-  - `etching/store.through_state(row)`：through / ok（有蝕刻前厚度）/ 不知道；`records_panel`「蝕穿」欄移到 # 後面，✓ / ⚠，
-    蝕穿那一筆 R_材料寫「≥ …」、整列橘色（tag through）。
-  - `etching/rates`：只有蝕穿紀錄的格子 → `bound_cell`（status "bound"：最大下限、`estimate_true_rate` 用 Raw inputs 重算 r_mat_est 取中位數）；
-    `cell_text`「≥ 1.33（3，只有下限，估約 …）」、`cell_detail` 建議縮短時間補量；`to_frame` 多「估計」欄；`gui/etch_rates` 說明和計數。
-  - `model.result_text` ＋ 精靈「⧉ 複製結果」（TIPS / NEW）；∑ 計算過程的「複製全部」本來就會帶過程。
-  - pytest `tests/test_etch_through.py`；GUI 自我測試：精靈複製（剪貼簿）、紀錄表 ✓。
-- **離線的後續 6 + 4 項**（另一個對話，使用者 12-12 13:11「可以更新了」；接在 8aa4954 後面，沒動別的功能）：
-  - 手動送出規則和 LowTempAnalysis 一樣：離線模式開著按「⇪ 現在送出」也送一次（`core/offline.allow_for(秒)`：這段時間 `forced()` 是 False，
-    `online()` 也看 `forced()`；`OfflineSync.send_now` → `allow_for(120)` → `tick(manual=True)`，送完還是離線模式）。以前是「先關掉離線模式才會送出」。
-  - ⚙ 設定 → 外觀的「離線模式」：其實 v0.63 一開始就有（上一輪回覆說沒有是看錯了）；這次只把說明改成新的規則、打開時先讀共用開關
-    （LowTempAnalysis 剛切換也對得上）。README、help_cards、card_tours、guide 的說法一起改。
-  - 共用的待同步摘要 `yeep_core/sharedqueue.py`（新，正本；LowTempAnalysis 一模一樣的 `lta/core/sharedqueue.py`）：每個軟體把還沒送出的寫成
-    `%LOCALAPPDATA%\Yeep\queues\<magic|lta>.json`（種類、時間、一句說明，不放內容），另一個軟體讀得到。
-    `OfflineSync.summary_items` / `_share`（refresh 時，內容變了才寫）；OutboxDialog 下面列出 LowTempAnalysis 排隊的（只能看）。
-  - 恢復連線提示：`_done` 發現上次是離線（或你按的）而且有送出 → `flash("已連線，補送 N 筆")`，狀態列右下角約 8 秒後回到常駐的字。
-  - 排太久提醒：蝕刻紀錄排超過 7 天 → 狀態列提醒一次（`sharedqueue.remind_due`，同一批只提醒一次，記在 `queues/magic.remind.json`）、
-    清單上面寫「⏰ 有 N 筆排了超過 7 天還沒送出」、右下角 ☁ 變黃。
-  - 說明對照介面 `yeep_core/helprefs.py`（新，共用）＋ GUI 自我測試 `_gui_help_refs`：掃 `magic/` 原始碼裡「⚙ 設定 → 分頁 →「選項」」，
-    打開設定視窗收集每個分頁的字，分頁不存在或選項找不到就失敗（`selftest.widget_texts`）。
-  - CI 互相比對共用指紋：`tools/check_shared_remote.py`（兩個 repo 一模一樣）讀對方 repo main / pending 的 `docs/shared-code.md`，
-    自己這份的指紋要和其中一個一樣；對方還沒有這個模組就略過；讀不到只提醒。`test.yml` Linux 那一台跑。
-  - 測試：pytest `tests/test_sharedqueue.py`、`test_shared_code.py`（加 sharedqueue、helprefs）；`_gui_v0630` 加：摘要、7 天提醒只一次、
-    清單看得到 LowTempAnalysis、離線模式下按現在送出會送且還是離線模式、恢復提示。
-  - LowTempAnalysis 同時做了（v2.50.0）：📋 待同步清單、Telegram 最多 200 則（多的合併）、恢復提示、7 天提醒、說明對照介面。
-- 使用者 12-12 14:15：研究日誌貼上蝕刻結果、速率總表每一筆的估計、樣品頁左欄矮時收進「⋯」。
-  - `fab/journal_link.etch_entry`：kind `etch_result`（KIND_EXTRA「蝕刻結果」；只在 Magic Tool，yeep_core 的日誌格式沒改）：
-    raw = 一行摘要、note = `model.result_text` 整段、result = 主要數字、params = 紀錄編號 / Record ID / 日期 / 配方。
-  - `gui/journal_window`：「⇣ 貼上蝕刻結果…」→ `PickEtchDialog`（樣品下拉、蝕刻紀錄最新在上、⚠ / ≥）→ `add_etch`（`store.record_result` 重算；
-    舊格式說原因）→ `save_note`；`etch_records(app)`：蝕刻頁的 df，沒讀過就讀本機 CSV；雙擊 etch_result → `EtchResultView`（全文、⧉ 複製）；
-    種類篩選「狀態 / 結果」含蝕刻結果。TIPS / PARENT / DIALOG_OPEN / NEW。
-  - `etching/rates.bound_cell`：`ests`（每一筆的估計，算不出 = None）、`spread`（(最大 − 最小) / 中位數）；`cell_detail` 列每一筆、20% 判斷穩不穩、寫出假設；
-    `gui/etch_rates.show_cell` 歷史清單最後一欄寫「≥ 下限；估約 …」。`estimate_true_rate` 改用既有的 `store.record_result`（算不出來回 (None, 原因)）。
-  - `gui/samples_page`：`more_btn`「⋯」（標題列）、`_fit_left` / `_left_need`（含藏起來的圖例，避免來回切換）/ `set_left_compact` / `more_menu`
-    （選資料夾、最近開過的、重新掃描、樣品設定）。自我測試 `_gui_samples_left_fit` 檢查收起來、選單、放回來；`_gui_v0540` 測貼上蝕刻結果。
-  - pytest：`tests/test_etch_through.py` 多每一筆估計、日誌那一筆。
-  - 雲端 Windows / Mac 第一次沒過：「⋯」放在標題列會擠到樣品數「9 / 9 個（6 有資料夾）」→ 改放在搜尋那一列（擠的是可以伸縮的搜尋框）。
-  - 第二次：「⋯」排在搜尋框後面，被擠到只剩 16 px → 搜尋列改成狀態下拉 side=right、搜尋框最後排（縮的是搜尋框），「⋯」用 before=搜尋框 先分到寬度。
-
-## v0.64.0（整合第 1、2 階段；接在 main 4f84278 = v0.63.0 後面，`claim/v0.64.0` 佔號）
+### （整合第 1、2 階段；接在 main 4f84278 = v0.63.0 後面，`claim/v0.64.0` 佔號）
 
 主對話的整合任務（使用者 2026-12-12「開始整合」）。LowTempAnalysis 同時由另一個對話做（v2.51.0），兩邊的 `docs/shared-code.md` 換成一模一樣的內容。
 
@@ -927,38 +524,469 @@ v0.64.0 還沒發佈，所以併進同一版（只加 CI，不改程式）。
   - d899389 雲端 8 台全部通過。雲端 Windows 每頁元件數：PPMS / SQUID 69 → 59、Raman 74 → 64、AFM 104 → 90（Etching 76、Samples 101 沒變），
     `perf_budget.json` 跟著降；「Flake 拉到前面」2 ms（最慢 20 ms）。第 10 批做完，拿掉「進行中」那一行。
 
-## v0.64.0 追加（2026-12-14，Yeep Hub 對話）— yeep.json、Yeep Hub 卡片的即時數據、yeep-core 1.1.1
+## v0.63.0（接在 pending 522d7a8 = v0.62.0 後面）
+使用者 12-11 12:42：照建議做「待送清單＋自動補送＋離線時用本機副本」、沒網路跳過檢查更新、⚙ 設定加「離線模式」
+（原因：常在外面網路不穩；軟體分析本來就在本機，會連網的只有檢查更新、Google Sheet / 試算表同步、團隊設定）。
+- `magic/core/offline.py`（新，只用標準函式庫）：`online()`（連 Google 443 埠試一下）、`is_network_error(e)`（順著例外原因找：
+  URLError、逾時、連線錯誤、5xx / 429、「連不到」這類字）、`set_forced` / `forced`（離線模式，整個軟體共用）、
+  `Outbox`（JSON 待送清單，寫到一半當機不會壞）、`flush`（照順序送；網路的錯 → 停下來留著；其他錯 → 標「送不出去」不自動再送）、`Backoff`（1 → 2 → 5 → 10 分鐘）。
+- `magic/gui/offline_sync.py`（新）：`OfflineSync`（app.offline）右上角「☁ N 筆待送」（`_tip_label = "☁ 待送"`；窄視窗只顯示 ☁ N）、
+  有待送才在背景檢查網路 → 送蝕刻紀錄的待送清單（`%LOCALAPPDATA%\MagicTool\outbox\etch_sheet.json`）→ 樣品頁 `sync_many`（pending / error，衝突的不動）、`sync_journal`；
+  `queue_etch`：還沒送的新增之後又修改 → 直接改那一筆，又刪除 → 直接拿掉；`OutboxDialog`（清單、⇪ 現在送出、✕ 移除送不出去的、離線模式勾選）。
+- `magic/etching/gsync.py`：`read()` 讀到就存副本（`data_dir()/cache/etch_sheet.json`，同一張表才用）、讀不到或離線模式 → 用副本，
+  「從哪裡讀的」寫「離線副本 12/10 15:30」；`read(allow_cache=False)` 給 ☁ 同步比對用（不拿舊副本比對、避免重複上傳）；
+  `append_if_missing`：補送前先看 Record ID 在不在（上次其實送到、只是沒收到回應就不重送）。
+- 寫 Google Sheet 的三個地方（`etch_wizard` 新增 / 修改、`records_panel` 刪除）：離線模式 → 直接排隊；網路的錯 → 排隊＋狀態列寫「沒有網路：…排進待送清單」；其他錯照舊。
+- `samples_page`：離線模式時存檔不馬上寫試算表（留「待寫入」）、日誌不送；`_update_sync_btn` 順便更新右上角 ☁。
+- `app.py`：離線模式時不自動檢查更新、不查 pending（手動按檢查更新 / 收更新照樣可以）；`_fit_header` 縮放時 ☁ 跟著換短字。
+- `settings_dialog`「外觀」多「離線模式」勾選（和自動檢查更新放同一格）。`guide.py`：TIPS（App「☁ 待送」、OutboxDialog）、NEW 0.63.0、
+  功能搜尋「離線模式、待送清單」、DIALOG_OPEN；`help_cards` Etching 加「沒網路的時候（離線）」；README 一段。
+- 測試：pytest `tests/test_offline.py`（待送清單、網路錯誤判斷、補送順序、Backoff、離線副本、append_if_missing，全部不連網）；
+  GUI 自我測試 `_gui_v0630`（假的網路檢查和送出：排隊合併、沒網路標離線、離線模式不送、關掉馬上送、送不出去可移除、待送清單排版、設定勾選）。
+  自我測試開的 App 一律 `app.offline.probe = lambda: False`（不真的連網）。
+- 這個雲端環境沒有 tkinter：GUI 測試只在雲端 CI 跑。
+- 還沒做：樣品頁沒打開過時不會補送樣品紀錄 / 日誌（要等樣品頁開過）；Sample Tracking 試算表的「從試算表匯入」沒有離線副本。
+- 第一次推 pending（c2ea3a0）雲端沒過：① 每張說明卡片都要有「帶我走一次」→ `card_tours.py` 加「沒網路的時候（離線）」三步（☁ 沒顯示時改指 ⚙ 設定）；② 125% / 150% 上方工具列縮起來，☁ 只寫「☁ 1」→ `badge_text(compact=False)` 拿完整的字，自我測試改看完整的字。
+- **和 LowTempAnalysis 共用離線模式開關、狀態列常駐網路狀態、檢查更新離線說明、收更新先看網路**（另一個對話，使用者 12-11 12:46
+  同一個要求；接在 c2ea3a0 後面，沒有重做待送清單）：
+  - 共用 `yeep_core/netstate.py`（正本；LowTempAnalysis 的 `lta/core/netstate.py` 一模一樣）：`is_offline_error`、`probe`、
+    `offline_mode` / `set_offline_mode`（`%LOCALAPPDATA%\Yeep\network.json`，只改 offline；`YEEP_NETWORK` 測試用）、`state_text`。
+  - `gui/offline_sync.py`：`set_mode(on, share=True)` 也寫共用的開關；開軟體、每次 `tick` 先 `_adopt_shared_mode()`（LowTempAnalysis 改了就跟著）。
+    `status_text()` / `refresh()` 更新狀態列右下角常駐的 `app.net_lab`（「☁ 已連線 / 離線 / 離線模式・N 筆待同步」，點一下開待送清單）；
+    沒待送時開軟體後 `_probe_once()` 看一次網路（之後不連網，只數數）；檢查更新的結果也會更新 `net`。
+  - `app.py`：檢查更新沒網路（`info["offline"]`）→ 狀態列「☁ 離線中，連上網路再自動檢查（檢查更新）」，每分鐘 `_retry_update_when_online`
+    （離線模式就不試），回來了自動再檢查；手動按時說「不用再按」。
+  - `updater._receive`：origin 在 github.com 上時先 `net_ok`，沒網路 → 「現在離線，連上網路再收」，什麼都不動。
+  - selftest `main` / `run_only`、`tests/conftest.py` 把 `YEEP_NETWORK` 指到暫存（不動使用者電腦上的開關）；`_gui_v0630` 加共用開關、
+    `net_lab` 的檢查；pytest `tests/test_netstate_shared.py`、`tests/test_shared_code.py`（加 netstate）。
+  - LowTempAnalysis 同時做了（v2.49.0）：離線模式、狀態列常駐網路狀態、Telegram 先存本機、收更新先看網路。
+- 接在另一個對話的 34937c5（共用離線開關、狀態列常駐 ☁）後面：雲端 Linux 150% 沒過——上方工具列縮起來時已經滿了，右上角 ☁ 被 pack 擠掉（沒顯示）。改成：上方工具列縮起來時不放右上角 ☁（`badge_text` 回空字串），改看狀態列右下角常駐、可以按的 ☁；`_want` 記「應該要有 ☁」，縮起來時才多 / 少 ☁ 就調整 `_full_need`（不會一直縮放切換）。自我測試 `shows()`：縮起來時看狀態列那一句。
+- 使用者 12-11 13:52 收更新沒過「介面流暢度」：Samples → Flake 173 ms（門檻 150；重量 4 次取最快還是 173；v0.61 是 135）。
+  切換路徑上的程式從 v0.61 以來沒改，是 Flake 頁本來就在邊緣（整頁 131 ms / 199 個元件，每個約 0.6 ms）。沒有放寬門檻，改成少排元件：
+  - `magic/gui/canvas_rows.py`（新）：`StepList`（左欄 5 個步驟，原本 Frame + 4 Label × 5 = 25 個元件 → 1 個 Canvas；字放不下副標題自動縮短 …）、
+    `TabStrip`（工具列分頁名稱，原本 Frame + Label + 底線 × 5 + 外框 = 16 個 → 1 個；滑鼠停上去說明每一頁有什麼）。
+  - `flake_ribbon.Ribbon`：`self.strip = TabStrip`、`self.tabs` 變成 {key: 名稱}；`check_height` 只看 strip。
+  - `flake_page`：`step_list.paint()` 取代 `step_btns`；檢視頁 6 個顯示勾選 → 「◉ 顯示 ▾」（`vis_menu`，同一組 `vis_vars`；選單列「顯示」本來就有）。
+  - 合計少約 44 個元件（約 25 ms）。TIPS / NEW 加「◉ 顯示 ▾」。這裡沒有 tkinter，實際毫秒數要看雲端和收更新。
+- 使用者 12-12 01:15 收更新又沒過「介面流暢度」：這次 Flake 不是最慢了（上一個修正有效），換成 SQUID → Raman 161 ms，中欄 70 ms / 82 個元件。
+  雲端剖析切到 Raman 時 Python 只花約 10 ms（三次合計），其他都是 Tk 自己排版、重畫 → 一樣靠少排元件（使用者 01:20 同意）：
+  - `params_panel.ParamPanel._row`：bool 參數只建一個 `ttk.Checkbutton(text=名稱)`（跨兩欄），`labels[k]` 就是勾選框本身（`_show_adv` 用 set 去重）。
+    Raman 每個分析 3–6 個 bool → 少 3–6 個；PPMS / SQUID 也受惠。
+  - `page.py`：Raman「光譜工具」4 個按鈕排進同一個 `bf` WrapRow（新小標題「光譜工具」，一樣可以收起來），不再自己一個 WrapRow（少外框和列）；`_p_tf` 不再設定。
+  - `flow_strip.FlowStrip`：「處理流程」標題＋5 格 → `canvas_rows.ChipFlow`（一張畫布，放不下自動換行、點一格跳到設定，滑鼠提示列出每一步）；`refresh_steps` / `jump` / `text` / `save_b` / `load_b` 不變。
+  - 註：原本提的「參數表每列少一層外框」不用做——ParamPanel 本來就是標籤和輸入框直接排在同一張表格。
+  - 預估 Raman 中欄少約 12–15 個元件（約 10–13 ms）；實際數字看雲端和收更新。
+- 使用者 12-12 12:09–12:11：蝕刻計算要一眼看到答案（蝕刻率、有沒有蝕穿、吃穿多少），旁邊可以摺疊的計算方法與過程；
+  加上上一輪提的三項（每頁元件數清單、別頁超標照同樣方法修、蝕刻動畫重量）；學 Tallomi「不打斷已經在跑的測試」。
+  - `etching/model.py`：EtchResult 多 `through_tol`、`overetch`（蝕穿後往下吃的 nm = 量到的深度 − T）、`t_through_est`、`r_mat_est`
+    （有 r_SiO2 才估：多吃的時間 = overetch / r_SiO2 → t* = t − 那段時間 → r ≈ T / t*；只顯示，紀錄還是寫下限）、`is_stack`；
+    `_overetch()`、`summary_tiles(res, 材料)`（結果卡三格的字和顏色）、`process_lines(res, 材料)`（①量法 ②數字 ③代入 ④蝕穿 ⑤注意）。
+  - `gui/etch_result_card.py`（新）`ResultCard`：精靈下面、`MethodsView`（∑ 計算過程）最上面「答案」都用它；複製全部也多了過程文字。
+  - `gui/etch_wizard._build_bottom`：結果卡 ＋ 小字 ＋ 檢查 ＋「▸ 計算方法與過程」（`set_process` / `toggle_process`，
+    記在 state `etch_process_open`，打開時放在結果卡右邊不佔填表高度）；`self.big` 指向卡的蝕刻率那格（舊測試、導覽沿用）。
+  - TIPS / NEW：EtchWizard「▸ 計算方法與過程」。pytest `tests/test_etch_summary.py`；GUI 自我測試在精靈那段加卡片、打開過程、蝕穿三種排版檢查。
+  - `selftest.widget_rank` / `WIDGET_WARN = 150`：報告多「元件最多的 5 頁」（只提醒）；`updater._REPORT_BLOCKS` 收進報告。pytest `tests/test_widget_rank.py`。
+  - 蝕刻動畫：第一次最長一格超過 100 ms × 倍數 → 自動重量一次，取比較好的那次（兩次都超過才算沒過，門檻不變；使用者同意）。
+  - `test.yml`：`cancel-in-progress: false`（正在跑的不取消，新的排隊）；CLAUDE.md / AGENTS.md 加「不打斷已經在跑的測試」一節。
+    收更新先重跑上次沒過的本來就有（v0.46 `quick_rerun`）。
+  - 雲端 Linux 125% / 150% 第一次沒過：縮到最小時「計算方法與過程」只分到 12 px（結果卡先排、把寬度吃掉）→ 過程那一塊改成 side=right、`before=左邊` 先分到寬度，標題 fit_label。
+  - 雲端 Linux 舊電腦（980×640 最小）沒過：底下變高，左邊「▶ 播放蝕刻」那一列被擠掉 → 底下變矮：SiO2 / 時間那一行拿掉（結果卡已經有；只有量光阻時才出現，沒字就收起來 `_show_small`），檢查只列有問題的（最多 3 條），都過就一行「✓ N 項檢查都通過」。
+- 使用者 12-12 13:03 收更新（先重跑上次沒過的那一輪）沒過排版：1101×664 樣品頁「☰ 看板」被切掉（高 16 < 27）、左欄很擠時「✓ 沒有待確認」被切掉（26 < 37）。
+  樣品頁從 v0.61 以來沒改；左欄是固定的上半部（標題、根目錄、按鈕、搜尋）＋可以縮的清單＋下面三列按鈕，
+  根目錄那一格會把完整路徑換成兩三行（測試用的暫存路徑、實際的 SynologyDrive 路徑都很長）→ 下面的按鈕被擠。修法：
+  - `core/pathtext.fit_path`（新，pytest `tests/test_pathtext.py`）：放不下就從前面拿掉幾層 →「…\\01 Yeep\\00 Samples」；
+    `samples_page._fit_root`：根目錄一律一行（跟著欄寬重算），完整路徑放滑鼠提示。
+  - 「☰ 看板」加 compact="☰"：左欄窄時只留圖示，不換到第二行。
+- 使用者 12-12 13:06（雲端測樣品頁排版修正時，不打斷、同時做）：
+  - `etching/store.through_state(row)`：through / ok（有蝕刻前厚度）/ 不知道；`records_panel`「蝕穿」欄移到 # 後面，✓ / ⚠，
+    蝕穿那一筆 R_材料寫「≥ …」、整列橘色（tag through）。
+  - `etching/rates`：只有蝕穿紀錄的格子 → `bound_cell`（status "bound"：最大下限、`estimate_true_rate` 用 Raw inputs 重算 r_mat_est 取中位數）；
+    `cell_text`「≥ 1.33（3，只有下限，估約 …）」、`cell_detail` 建議縮短時間補量；`to_frame` 多「估計」欄；`gui/etch_rates` 說明和計數。
+  - `model.result_text` ＋ 精靈「⧉ 複製結果」（TIPS / NEW）；∑ 計算過程的「複製全部」本來就會帶過程。
+  - pytest `tests/test_etch_through.py`；GUI 自我測試：精靈複製（剪貼簿）、紀錄表 ✓。
+- **離線的後續 6 + 4 項**（另一個對話，使用者 12-12 13:11「可以更新了」；接在 8aa4954 後面，沒動別的功能）：
+  - 手動送出規則和 LowTempAnalysis 一樣：離線模式開著按「⇪ 現在送出」也送一次（`core/offline.allow_for(秒)`：這段時間 `forced()` 是 False，
+    `online()` 也看 `forced()`；`OfflineSync.send_now` → `allow_for(120)` → `tick(manual=True)`，送完還是離線模式）。以前是「先關掉離線模式才會送出」。
+  - ⚙ 設定 → 外觀的「離線模式」：其實 v0.63 一開始就有（上一輪回覆說沒有是看錯了）；這次只把說明改成新的規則、打開時先讀共用開關
+    （LowTempAnalysis 剛切換也對得上）。README、help_cards、card_tours、guide 的說法一起改。
+  - 共用的待同步摘要 `yeep_core/sharedqueue.py`（新，正本；LowTempAnalysis 一模一樣的 `lta/core/sharedqueue.py`）：每個軟體把還沒送出的寫成
+    `%LOCALAPPDATA%\Yeep\queues\<magic|lta>.json`（種類、時間、一句說明，不放內容），另一個軟體讀得到。
+    `OfflineSync.summary_items` / `_share`（refresh 時，內容變了才寫）；OutboxDialog 下面列出 LowTempAnalysis 排隊的（只能看）。
+  - 恢復連線提示：`_done` 發現上次是離線（或你按的）而且有送出 → `flash("已連線，補送 N 筆")`，狀態列右下角約 8 秒後回到常駐的字。
+  - 排太久提醒：蝕刻紀錄排超過 7 天 → 狀態列提醒一次（`sharedqueue.remind_due`，同一批只提醒一次，記在 `queues/magic.remind.json`）、
+    清單上面寫「⏰ 有 N 筆排了超過 7 天還沒送出」、右下角 ☁ 變黃。
+  - 說明對照介面 `yeep_core/helprefs.py`（新，共用）＋ GUI 自我測試 `_gui_help_refs`：掃 `magic/` 原始碼裡「⚙ 設定 → 分頁 →「選項」」，
+    打開設定視窗收集每個分頁的字，分頁不存在或選項找不到就失敗（`selftest.widget_texts`）。
+  - CI 互相比對共用指紋：`tools/check_shared_remote.py`（兩個 repo 一模一樣）讀對方 repo main / pending 的 `docs/shared-code.md`，
+    自己這份的指紋要和其中一個一樣；對方還沒有這個模組就略過；讀不到只提醒。`test.yml` Linux 那一台跑。
+  - 測試：pytest `tests/test_sharedqueue.py`、`test_shared_code.py`（加 sharedqueue、helprefs）；`_gui_v0630` 加：摘要、7 天提醒只一次、
+    清單看得到 LowTempAnalysis、離線模式下按現在送出會送且還是離線模式、恢復提示。
+  - LowTempAnalysis 同時做了（v2.50.0）：📋 待同步清單、Telegram 最多 200 則（多的合併）、恢復提示、7 天提醒、說明對照介面。
+- 使用者 12-12 14:15：研究日誌貼上蝕刻結果、速率總表每一筆的估計、樣品頁左欄矮時收進「⋯」。
+  - `fab/journal_link.etch_entry`：kind `etch_result`（KIND_EXTRA「蝕刻結果」；只在 Magic Tool，yeep_core 的日誌格式沒改）：
+    raw = 一行摘要、note = `model.result_text` 整段、result = 主要數字、params = 紀錄編號 / Record ID / 日期 / 配方。
+  - `gui/journal_window`：「⇣ 貼上蝕刻結果…」→ `PickEtchDialog`（樣品下拉、蝕刻紀錄最新在上、⚠ / ≥）→ `add_etch`（`store.record_result` 重算；
+    舊格式說原因）→ `save_note`；`etch_records(app)`：蝕刻頁的 df，沒讀過就讀本機 CSV；雙擊 etch_result → `EtchResultView`（全文、⧉ 複製）；
+    種類篩選「狀態 / 結果」含蝕刻結果。TIPS / PARENT / DIALOG_OPEN / NEW。
+  - `etching/rates.bound_cell`：`ests`（每一筆的估計，算不出 = None）、`spread`（(最大 − 最小) / 中位數）；`cell_detail` 列每一筆、20% 判斷穩不穩、寫出假設；
+    `gui/etch_rates.show_cell` 歷史清單最後一欄寫「≥ 下限；估約 …」。`estimate_true_rate` 改用既有的 `store.record_result`（算不出來回 (None, 原因)）。
+  - `gui/samples_page`：`more_btn`「⋯」（標題列）、`_fit_left` / `_left_need`（含藏起來的圖例，避免來回切換）/ `set_left_compact` / `more_menu`
+    （選資料夾、最近開過的、重新掃描、樣品設定）。自我測試 `_gui_samples_left_fit` 檢查收起來、選單、放回來；`_gui_v0540` 測貼上蝕刻結果。
+  - pytest：`tests/test_etch_through.py` 多每一筆估計、日誌那一筆。
+  - 雲端 Windows / Mac 第一次沒過：「⋯」放在標題列會擠到樣品數「9 / 9 個（6 有資料夾）」→ 改放在搜尋那一列（擠的是可以伸縮的搜尋框）。
+  - 第二次：「⋯」排在搜尋框後面，被擠到只剩 16 px → 搜尋列改成狀態下拉 side=right、搜尋框最後排（縮的是搜尋框），「⋯」用 before=搜尋框 先分到寬度。
 
-- 16:44 追加：推 pending 之前的檢查 `tools/prepush.py`（yeep-core 1.3.0 `prepush` 重新複製）：版本號要比 main 新（收過的版號不再推）、接在最新的 pending 和 main 後面。CLAUDE.md／AGENTS.md 加一條。只給 Claude 推之前用，不影響軟體本身。
+## v0.62.0（接在 main e72d010 = v0.61.0 後面）
+使用者 12-11 01:33：自我測試結束列最慢的 5 項；收更新顯示預計還要幾分鐘。（01:29 也說：已經跑過的不用每次重跑 →
+同一個 commit 雲端只跑一次，寫進 CLAUDE.md / AGENTS.md 的發佈流程。）
+- `magic/selftest.py`：`_ETA`（計時堆疊）、`_timed_gui`（所有 `_gui_xxx(app, …)` 在檔案最後由 `_wrap_gui_tests` 包上計時，
+  巢狀的外層扣掉裡面的時間）、`Report.check` 也計時（`rep.timed`；先重跑上次沒過的那個 Report 不算）。
+  `slowest(rec, 5)` → 主程式最後印「最花時間的 5 項（不含裡面其他測試的時間）」；測試全過、不是雲端時 `save_times` 存
+  `selftest_times.json`（真正的設定資料夾），下次 `load_times` → 開始時寫上次幾分鐘、跑的時候最多每 45 秒印一行
+  「…測試進行中（剛做完：…）預計還要約 N 分鐘」（`eta_minutes`：上次總時間扣掉這次做完的那些項目上次花的時間 × 這次的速度，0.5 ～ 2 倍）。
+- `updater._REPORT_BLOCKS` 加「最花時間的 5 項」（收更新報告會抄）。
+- pytest `tests/test_selftest_times.py`。
+- 另一個對話（LowTempAnalysis 那邊）同一時間收到同樣的要求，也寫了一份計時；發現這裡已經做好（efd48ae）就丟掉自己那份，
+  只補上這邊沒有的：
+  - `selftest.run_only(keywords)` / `python -m magic selftest --only 蝕刻,v0600`：開發途中只跑名字含關鍵字的 `_nongui_checks`
+    和 `_rerunnable()` 裡函式名或說明含關鍵字的 `_gui_` 測試（`_quick_gui` 開一次軟體只跑那幾個）；程式載入、合成資料一定跑。
+  - CLAUDE.md / AGENTS.md「開發途中的測試」：先跑相關的、一批做完再推、最後一版一定整套跑（和「同一個 commit 雲端只跑一次」一起看）。
+  - pytest `tests/test_selftest_only.py`。
+- 第二批（v0.62.0 續，接在 pending 57c9fd0 後面；使用者 12-11 01:59）：
+  - 自我測試加快：`_sweep_buttons` 每按一下原本 `pump(lambda: False, 0.03)` 固定等 30 ms（Flake 按 335 下 ≈ 10 秒）→ 改 `_upd(root)`；
+    按鈕用 `find_one`：第一次找到的按鈕還在、看得到、字沒變就直接用，不然才重找整頁（原本每按一下都 `find()` 走整頁）。
+    `_gui_v0430` 第二個視窗的固定 0.4 秒改成等它出現。v0.43（54 秒）大部分是真的在算（即時規則檢查、3D、剖面），沒有亂改。
+  - 整個收更新還要多久：`updater.local_test_minutes`（`selftest_times.json` 的 total + 0.5 分鐘發佈）、`cloud_minutes_in`（從
+    「還剩 …（約 N 分鐘）」取數字）；`_receive` 查完雲端先寫「預計整個收更新還要約 N 分鐘」，等雲端的每一行加「整個收更新還要…」，
+    雲端通過的提醒寫你電腦上的測試約幾分鐘（原本寫死約 3 分鐘）。
+  - 同一版不用重測：`publish` 自我測試通過、資料夾乾淨 → `mark_tested(HEAD)` 存 `selftest_passed.json`；下次 `publish` 時
+    HEAD 一樣、資料夾乾淨、14 天內 → 跳過自我測試（印出哪一版、哪時候測過）。只認同一個 commit 在同一台電腦測過，沒有放寬「沒測過不能發佈」。
+  - pytest：`tests/test_selftest_times.py` 加 `test_already_tested_and_receive_eta`。
+- **計時抽成共用的 `yeep_core/testtiming.py`、`--list`**（2026-12-11 02:00 使用者要求，接在 57c9fd0 後面）：
+  - efd48ae 寫在 `magic/selftest.py` 裡的計時（`_ETA`、`eta_minutes`、`eta_text`、`slowest`、`load_times` / `save_times`、`_timed_gui`）
+    搬到 `magic/yeep_core/testtiming.py`（`new_state` / `reset` / `begin` / `end` / `timed` / `lap` / `summary_lines`…），
+    selftest 裡的名字保留成呼叫它的薄包裝（`tests/test_selftest_times.py` 不用改）。結束時的「最花時間的 5 項」改用 `summary_lines`
+    （多「佔幾 %」；第一行還是「最花時間的 5 項」開頭，收更新報告照樣抄得到）。
+  - LowTempAnalysis 複製成 `lta/core/testtiming.py`（一模一樣）；記在 `docs/shared-code.md`，`tests/test_shared_code.py` 比對指紋。
+  - `selftest.list_items()` / `python -m magic selftest --list`：列出 `_nongui_checks` 的名稱和 `_rerunnable()` 的 `_gui_` 測試（附說明、上次花多久）。
+  - `docs/core-modules.md` 加一列。pytest `tests/test_selftest_only.py::test_list_items_names`。
+  - pending 73429b1 的雲端「Linux」沒過在「Linux 顯示環境」：那一台拿到 Ubuntu 26.04，`apt-get install python3-tk` 找不到套件（其他 Linux 台還是舊映像所以過）。
+    `.github/workflows/test.yml`：不裝 python3-tk（系統 Python 用的，我們用 setup-python 的 Python），`tk` → `libtk8.6` → `tk8.6` 依序試，
+    最後用 xvfb 實際開一個 Tk 視窗確認。沒有放寬任何測試。
 
-- 13:15 追加：yeep-core 1.3.0 receivemark 多一次性標記（Mac 的 Yeep Hub 用 Terminal 開 .command，環境變數傳不過去；`by_now(folder=)` 讀、`start` 用過就刪），重新複製。
+## v0.61.0（分支 claude/v0610，接在 main 4fe9c27 = v0.60.0 後面）
+- v0.60.0 發佈時沒有包含上面最後一筆「AI 連線的自我測試挑有電阻欄的檔」（1892f44），所以這筆改成 v0.61.0 送出。只改自我測試。
 
-- **收更新兩邊互相提醒**（使用者 12:29、12:35）：yeep-core 1.3.0 `receivemark` 重新 vendor；`updater.receive` 開始 `RM.start`（另一邊正在收 → 不開始）、
-  印「上次收更新」、結束 `finish`（`state["version"]` 從 pending 的 release.json 讀）／沒東西可收 `cancel`。`docs/shared-code.md` 加一列（和 LTA 一樣）。
-- **雲端檢查漏洞**：「測試」和「AI 程式審查」是兩個 workflow；審查先跑完、測試還在排隊（job 還沒建出來）時，check-runs 只看得到審查 → 會當成全部通過。
-  `ci_status` 在 check-runs 都跑完時再查 `actions/runs?head_sha=`，有 workflow 沒跑完就是 running。測試：`tests/test_receive_both_sides.py`。
-  CLAUDE.md／AGENTS.md 加「收更新兩種收法都要能用，而且互相提醒」。
+## v0.60.0（推到 pending，等使用者收更新）
 
-v0.64.0 還在 pending 沒收，照 CLAUDE.md「好幾批改動還沒收時包在一起」併進同一版（release.json 的 notes 加在後面）；沒有另外佔號。
+接在 main 的 94d0c75（v0.59.0，已發佈）後面；`claude/*` 分支是之前各版的工作分支，內容都已經在 main。
 
-- 使用者 2026-12-14：每個 Yeep 軟體放一份 `yeep.json`，並寫即時數據給 Yeep Hub 的卡片（Magic Tool：樣品數、最近一次蝕刻速率），
-  Yeep Hub 外掛的按鈕帶入樣品編號（`{sample}`）。格式見 Yeep112/YeepHub 的 `docs/integration.md`。
-- `yeep.json`（新，repo 最上層）：YeepHub 的 `tools/make_yeep_json.py magictool` 產生。
-- **yeep-core 1.1.1**（1.1.0 新模組 `hubstatus.py`，1.1.1 只補說明的「依賴」：`tests/test_v0520.py` 要求）：`python <yeep-core>/tools/vendor.py magic/yeep_core` 整包重新複製（其他檔指紋沒變，README、`__init__` 跟著版本）。
-  `docs/shared-code.md` 加 hubstatus 一列和一筆紀錄，**和 LowTempAnalysis v2.52.0 那份一模一樣**（同一個對話一起改）。
-- `magic/core/hubcard.py`（新）：樣品頁和蝕刻精靈各知道一半，上次的值存在 Magic Tool 資料夾的 `hub_card.json`，每次只更新知道的那幾項再整份寫出去
-  （items：樣品 N 個、製作中 N 個、最近蝕刻速率（蝕穿的寫 ≥）；line：最近一次蝕刻的時間、現在選的樣品；context：`sample`）。
-  位置：`YEEPHUB_STATUS_DIR` > `MAGIC_DATA\Yeep\status`（測試，跟 identity.json 的做法一樣）> hubstatus 預設。錯誤一律吞掉。
-- 呼叫的地方：`App._sweep_temp`（開啟後的背景工作：讀蝕刻 CSV 最後一筆）、`samples_page.refresh_list`（`_hub_card`：數字有變才寫）、
-  `_on_pick_sample`（換樣品才寫）、`etch_wizard` 寫入新紀錄和修改紀錄之後（`app.submit` 背景讀 CSV）。
-- 測試：`tests/test_hubcard.py`（位置、三次分開更新會合併、蝕穿、從 CSV 讀最後一筆、錯誤不丟）。
-- 本機（Linux + xvfb + Python 3.12）：pytest 731 passed；`selftest --only flake` 6 項過；`--only 樣品,蝕刻` 12 項中 `_gui_flake` 在 1500x480 被抓「Flake 右欄被切掉」——
-  在沒改過的 pending（v0.64.0）用同樣的 `--only` 也一樣失敗，只跑 flake 就過，是只跑部分項目時前面的樣品頁測試留下的視窗狀態造成的，和這次的改動無關（雲端整套是過的）。之後可以讓 `_gui_flake` 開頭先把右欄高度還原。
-- 追加（使用者 11:14 的清單第 5 項）：`flake_page._fit_right` 都減到最少列還放不下時，每個清單再減到 1 列（可以捲）。
-  原因：只跑部分自我測試時，問題清單（live_box）開著，1500x480 時清單最少列數加起來放不下，「照片」標題被擠到 12 px。
-  在使用者電腦上視窗很矮、問題清單開著時一樣會發生，所以改程式不改測試。`--only 樣品,蝕刻` 12 項、`--only flake` 6 項、pytest 733 都過。
-- 追加（使用者 12:03 收 Yeep Hub 遇到「rate limit exceeded」、同意借用已登入的 GitHub 帳號；11:14 清單第 4 項）：yeep-core 1.2.0（新模組 ghauth）整包重新複製。
-  `updater._api`：api.github.com 借用登入（只放記憶體）、401 就不借用再試；`remote_commit`、`ci_status`、`_api_json` 都改用它。
-  `ci_status` 認得查詢次數用完 → `ratelimit`（`_RATE["reset"]`）；`wait_cloud` 遇到就等到恢復（超過 timeout + 45 分鐘才停），收更新說幾點再收；
-  一開始就 ratelimit 也進等待。`tests/conftest.py` 設 `YEEP_NO_GH_TOKEN=1`。新測試 `tests/test_receive_ratelimit.py`。`docs/shared-code.md` 和 LowTempAnalysis 一樣加 ghauth 一列。
+- **暫存資料用完就刪**（2026-12-10 使用者要求，寫進 repo）：
+  - 新增 `magic/yeep_core/tmpfiles.py`（正本；LowTempAnalysis 有一模一樣的 `lta/core/tmpfiles.py`，記在 `docs/shared-code.md`，
+    `tests/test_shared_code.py` 比對指紋）：`mkdtemp(prefix)` 記下來、`remove()`、atexit `cleanup()`、
+    `sweep_old("magic_")` 清掉超過兩天沒動過的殘留（只動 `magic_` 開頭的）。
+  - 以前自我測試每跑一次留下約 30 個 `magic_*` 暫存資料夾（`magic_cal_`、`magic_layout_`、`magic_v0170_`… 只有少數有 rmtree），
+    還有幾個沒有 prefix 的 `tmpXXXX`。全部改成 `TMP.mkdtemp(...)`（沒 prefix 的改成 `magic_t_`）；Mac 卡住時的 `magic_hang_<pid>.txt` 看完就刪。
+  - `magic/selftest.py` `main()` 最後一項「測試的暫存資料用完都刪掉」：cleanup 刪不掉就失敗，並 `sweep_old("magic_")`；
+    「上次沒過的還是沒過」提早結束時也 cleanup。
+  - `magic/updater.py`、`magic/fab/report_ppt.py` 的暫存也改用 `TMP.mkdtemp`（本來就會刪，統一做法）。
+  - `magic/gui/app.py`：啟動 6 秒後背景 `sweep_old("magic_")`。
+  - `pyproject.toml`：`tmp_path_retention_policy = "failed"`（pytest 的 tmp_path 通過的就刪）。
+  - `tests/test_tmpfiles.py`：建立 / 刪除 / prefix 一定要給 / 清兩天前殘留只動自己的開頭 / `magic/` 裡不能自己 `tempfile.mkdtemp`、`mkstemp`。
+  - `CLAUDE.md`、`AGENTS.md` 加規則（含 Claude 在雲端或使用者電腦上測試留下的東西也要刪）；`docs/core-modules.md` 加一列。
+  - LowTempAnalysis 同時記在它的 v2.47.0 worklog。
+- **收更新報告另存純文字**（另一個對話，接在上面這筆後面；使用者 12-10 01:22 要求）：`updater.make_report` + `receive()`：收完（沒過或有發佈）把 receive.log 的重點寫到 `logs/收更新報告.txt`（utf-8-sig，記事本不亂碼）：結果 / 原因、每個 ✗ 那行和下面最多 14 行（錯誤訊息、traceback）、「→」「⚠」「‼」行、「和上一次比」「切換時間（ms）」「每一欄重新顯示」「Flake 細分」「切到 …」「最近一次開軟體」區塊、沒過的截圖、完整紀錄路徑。完成提醒改成「把 logs 資料夾的『收更新報告.txt』整份貼給 Claude」。pytest `test_receive_report_v060`。（這個對話也做了一份暫存清理，看到上面已經做好就不重複，只留報告這部分。）
+- 雲端「Linux 125%」一次沒過（分支 claude/v0600-c）：Flake 工具列的分頁名稱「檢視 / 畫圖 / 編輯 / 量測 / 匯出」高 16 < 需要 24。前一次一模一樣的程式有過 → 時間差：分頁名稱那一塊（`Ribbon.strip`）裡面還有一層 pack，剛建好時 Tk 還沒算出它要多高，常用按鈕那一排（WrapRow）用了舊的高度，要等寬度改變才會重排。修：`Ribbon.check_height`（建好後 0.3 / 1.5 秒、每次切到 Flake 0.12 秒後檢查，被切掉就重排）；`WrapRow._verify` 發現被切掉、重算高度也沒變時整排重排（最多 3 次）。selftest `_gui_v0570` 檢查 `check_height()` 是 False。沒有放寬排版檢查。
+- **⌫ 清理暫存按鈕、空的 tmp、pytest 暫存**（2026-12-10 使用者要求，接在上面兩筆後面）：
+  - `magic/yeep_core/tmpfiles.py`（和 LowTempAnalysis 共用，指紋已更新）：`find_old` / `clean`（回傳 found / deleted / failed / bytes）/
+    `describe`；`empty_tmp=True` 時也清「空的、名字是 Python 預設 `tmpXXXXXXXX`」的資料夾（舊版 selftest 用 `tempfile.mkdtemp()` 沒給 prefix 留下的；
+    用 `os.rmdir`，裡面有東西一定刪不掉，所以不會誤刪別的程式的）。`MANUAL_AGE_S` = 1 小時（按鈕用），自動清理還是兩天。
+  - `magic/gui/settings_dialog.py`「外觀」分頁：「⌫ 清理暫存」（快取下面），背景 `app.submit` → `app.post(("call", ...))` 顯示結果，狀態列也寫。
+    `guide.py`：TIPS、EXTRA_SEARCH（Ctrl+K 搜「暫存」）、NEW 0.60.0。不能用彩色 emoji（test_v0400），所以用 ⌫。
+  - `app._sweep_temp`、selftest 最後的清理都加 `empty_tmp=True`。
+  - `tests/conftest.py`：pytest 的 basetemp = `TMP.mkdtemp("magic_pytest_")`（跑完 atexit 刪；不再留 `pytest-of-<使用者>`）。
+  - 測試：`tests/test_tmpfiles.py` 加 clean / describe / 空 tmp / 剛建的不動 / pytest 暫存在 magic_pytest_；
+    GUI 自我測試：設定 → 外觀按清理（假的暫存資料夾），刪 2 個、有東西的 tmp 和別的程式的留著、排版檢查。
+  - 雲端「Linux 舊電腦」一次沒過（d357a44）：即時更新的測試拿「資料夾裡第一個 .dat」，慢電腦上排序不一樣時拿到沒有
+    `Bridge 1 Resistance` 欄的 I-V 檔 → ColumnNotFound。改成挑有電阻欄的 .dat（和這次的修改無關，是測試本身不穩）。
+- **清理暫存：先顯示有幾個可以清、超過 90 天的舊紀錄 / 舊備份**（2026-12-10 11:00 使用者要求，接在 b425480 後面）：
+  - `yeep_core/tmpfiles.py`（共用，指紋更新）：`old_log_blocks` / `trim_log_blocks`（紀錄檔每段開頭是「===== YYYY-MM-DD」或
+    「YYYY-MM-DD」「[YYYY-MM-DD」；只刪日期在 90 天前的段落，第一個有日期的行之前的內容留著；原地 r+b 改寫，軟體開著也可以）、
+    `old_backups(folder, days, keep_newest=1)`。
+  - `core/cleanup.py`：`scan(..., backup_dir=, old_days=90)` 多兩組 `old_logs`、`backups`（`default: False`、`names` 列出檔名）；
+    `delete_groups()` 照種類刪（old_logs 只刪舊段落）。`gui/cleanup_dialog.py`：預設不勾的組、列出「會刪：」清單（最多 8 個）、用 `delete_groups`；
+    備份資料夾 = `updater.TOOL_ROOT/_backup`（測試可用 `app._backup_dir_override`）。
+  - `gui/settings_dialog.py`：按鈕列多一個「目前有 N 個可以清」（`_count_temp` 背景算 `find_old`），清完再算一次。
+  - 測試：`tests/test_cleanup.py::test_old_logs_and_backups_listed_for_confirmation`；GUI 自我測試檢查 5 組、舊紀錄 / 舊備份預設不勾、數量標籤。
+  - LowTempAnalysis 同時做了一樣的（v2.47.0）。
+
+## v0.59.0（分支 claude/v0590，接在 main c8883f3 = v0.58.0 後面）
+使用者 19:42 照「可改進的地方」要的兩件事：
+- **範本中心：在範本上點 / 框**：第 1 步「用視野框中心」旁邊加「◎ 在範本上點中心…」→ 模式 `pick_tc`（沒有範本就提醒、取消）。
+  按下拖框（沿用 boxfind 的 `_box` 預覽）→ `P.center_in_box`：整個在框裡的範本形狀（不含刪掉的）合起來的外框中心
+  （框歪也是 marker 陣列的正中心）；拖不到 8 px 算點一下 → `_snap_design`（頂點 / 小形狀中心，Alt 不吸附）。
+  `pick_template_center` → `P.design_to_template`（減掉範本平移）存進 `d["template"]["center"]`，可以復原；
+  `_fill_layout` 更新第 1 步欄位、`_update_tips`、`zoom_sample`。範本中心放到樣品位置 → 框的那一點就對到樣品。
+- **自動格點粗細**：`auto_grid_px()`（`st["auto_grid_px"]`，2 ～ 50，預設 6）；下拉「自動 3px / 6px / 12px / 24px」，
+  也可以自己打「自動 10px」（`_grid_picked` 用 regex 取數字）；顯示 `自動 Npx`；下拉變寬（width 8）。
+- 測試：pytest `test_template_center_pick`；selftest `_gui_v0570` 加：自動 12px（格點變粗、≥ 12 px）、換回自動、
+  框 marker → 那一點放到樣品位置、第 1 步欄位跟著換、可以復原、用滑鼠在 pick_tc 模式框一次。
+- 第二批（v0.59.0 續，分支 claude/v0590-b，接在 pending c39024e 後面；main 0.58.0）：
+  - `StageDialog`：選項下面加「◎ 在範本上點中心…」（`apply_and_pick`：算得出位置就 `apply()`（設樣品位置、關視窗），
+    再 `start_mode("pick_tc")`）。TIPS 放在 `TIPS["StageDialog"]`。
+  - 框範本中心的預覽：`draw_overlay` 畫 `_box` 時，`pick_tc` 模式另外 `_draw_tc_preview`：`tc_box_preview` 用 `placed()`
+    已經算好的外框（不重算形狀）找整個在框裡的形狀 → 橘色細框 + 中心十字 + 「中心（N 個）」；結果放在 `_tc_preview`
+    （selftest 拿來比 `P.center_in_box`）。拖曳中是 light 重畫（只重畫動態的部分）。
+  - pending 的雲端「Linux 舊電腦」排版檢查沒過一次（分支那次有過）：多選的摘要「選了 3 個…」寬 256 < 263。
+    原因：總面積在背景算（`area_summary_async`），算好時把「總面積：計算中…」換成比較長的字，`fit_label` 要等下一輪才換行，
+    1 顆 CPU 的機器剛好在排版檢查時算完 → 短暫被切掉。修：`flake_select.props` 的 `show_area` 換完字馬上 `lab._fit_check()`。
+    沒有放寬任何檢查。
+  - 雲端 Mac 一次「蝕刻動畫最多卡住 425 ms（> 400）」（平常 106 ～ 168 ms；那格 dooneevent 自己 264 ms、示意圖重畫 102 ms，
+    其中建立物件 88 ms）。沒有放寬門檻，改成真的變快：`etch_schematic.Schematic.redraw` 不再 `delete("all")`，
+    文字物件（Mac 上建立最慢）照「內容和設定」留著重複用（`create_text` 覆寫：池子裡有一樣的就 `coords` + `tag_raise`，
+    照呼叫順序疊，畫面和整個重建一樣），其他圖形照舊重畫；這一格沒用到的字刪掉。selftest 檢查重畫後文字物件 id 不變。
+- 第三批（v0.59.0 續，接在 pending 5f3745a 後面）：使用者收更新沒過「切換機台最慢 180 ms（> 150）」（上一版 127）。
+  雲端 Windows（1028×749）切到 Flake 第二、三輪只要 50 ms，使用者是大螢幕（畫布約 1900×1100）。
+  - 推測主因：Flake 畫布上「整個畫布大小」的 RGBA 圖（電極填色是半透明 → Tk 的 COMPLEX_ALPHA：每次顯示都 XGetImage +
+    逐 pixel 混色 + XPutImage；範本圖 tplimg 也是整個畫布大小）。切回 Flake = 畫布重新顯示 = 每次都混一次整個畫布。
+    修：`flake_page.crop_box`（alpha > 0 的範圍；整張透明 → 不建圖；超過 9 成 → 整張）→ 填色圖、範本圖只建有東西的那一塊，
+    `create_image` 放在裁切的左上角。快取 `_fill_tk = (img, tk, x0, y0)`、`_tpl_img = (key, tk, x0, y0)`。
+    雲端畫面小看不太出差別；要等使用者收更新的數字確認。如果還是慢，下一步是把照片 + 範本 + 填色合成一張不透明的圖。
+  - 收更新摘要：`selftest._perf_hint`：流暢度沒過時在「✗ … 項沒有通過」下面接「→ 最慢的是切到 X（從 Y 切過去）N ms；
+    那一頁最花時間的一欄：…」、Flake 細分（左欄 / 中間 / 右欄）、背景計算 / 蝕刻動畫超過多少。`stats["switch_moves"]` 記每次從哪切到哪。
+    `updater.summarize_failure` 把「→ 最慢的是…」接在完成提醒後面。pytest `test_perf_hint_summary_v059`。
+- 第四批（v0.60.0 續，分支 claude/v0600-e，rebase 到 pending 267472a 後面）：使用者 12-10 10:05 要的三件事。另一個對話同時做了「⌫ 清理暫存」（一按就清系統暫存），兩個都留：「⌫ 清理暫存」= 快速；「⌧ 看大小再清…」= 下面這個列表（暫存的部分用同一套 `tmpfiles.find_old` 規則：magic_ 開頭、1 小時沒動過、空的 tmpXXXXXXXX）。
+  - **⌧ 清理暫存**：`magic/core/cleanup.py`（純 Python，不碰 Tk）：`scan(data_dir, log_dir, tmp_base, in_use)` 三種
+    （系統暫存的 `magic_…`：10 分鐘內有動過的、這次執行 `tmpfiles.tracked()` 的不碰；logs 的 .log / .png / .txt / .zip / .jsonl；
+    `demo`、`demo_samples`：各機台正在看的資料夾不碰）→ `delete(items)`（.log 只清空內容、留檔，因為軟體可能開著它）。
+    `magic/gui/cleanup_dialog.py`：⚙ 設定 → 外觀「⌧ 看大小再清…」，背景算大小（`app.submit` → `app.post(("call", …))`），
+    勾選 → 「⌧ 清掉勾的」，「▢ 打開 logs 資料夾」。TIPS 放 `CleanupDialog`、`SettingsDialog`；功能搜尋加「清理暫存」。
+  - **紀錄檔只留最近**：`cleanup.trim_logs`（30 天以上的 png / zip / txt 刪掉；超過 5 MB 的 .log / .jsonl 只留最後 1 MB、
+    從一整行開始、.log 前面加一行說明）。`launcher.setup_environment` 一開始（還沒打開 app.log 之前）跑。
+  - **收更新前留幾份舊版本**：settings.toml `update_backups`（預設 3，1 ～ 10）；`updater.backups_to_keep()`，
+    `_prune_backups(keep=None)` 照設定。⚙ 設定 → 更新加 Spinbox 和「現在有 N 份」。
+  - 測試：pytest `tests/test_cleanup.py`（scan / delete 不碰設定、蝕刻紀錄、autosave、別的軟體的暫存；trim_logs；backups_to_keep / prune）；
+    selftest（run_gui 的設定視窗）：開清理視窗、排版和提示檢查、只用自己做的合成暫存試「清掉」、留幾份存進設定。
+  - pending 的雲端「Linux 150%」一次沒過：AI 連線的自我測試（`_gui_ai_link`）選「第一個 PPMS 檔」去跑 R–T，那台資料夾排序不同時
+    第一個是 I–V 檔（沒有電阻欄）。和另一個對話修的即時更新測試同一種問題：改成先選有「Bridge 1 Resistance」欄的檔。
+
+## v0.58.0（分支 claude/v0580，接在 main a1146bb = v0.57.0 後面）
+使用者 12-08 18:47 影片：格點 5 µm 時拉近移動矩形一次跳 5 µm（7270 → 7275），想移到任意點；右邊矩形兩個角的欄位沒寫哪個是 x、哪個是 y。
+- 格點「自動」：`st["grid"] = "auto"`；`flake_page.grid()` 回 `auto_grid()` = `coords.nice_step(6 px / canvas.s)`
+  （1、2、5 × 10ⁿ，最小 1 nm），拉近就變細。工具列格點下拉多「自動」，`_grid_text()` 顯示；`set_grid("auto")`；
+  `flake_edit.toggle_grid`（G）記得上次是自動。沒有改使用者現在的設定（還是 5 µm），回覆裡告訴他選「自動」或「關」。
+- Alt = 不對齊格點：`grid(snap=True)` 在 `_no_snap`（按住 Alt，`_mods(e)` 每次滑鼠事件設）時回 0。
+  拖曳 / 畫點的地方都改用 `grid(snap=True)`：`flake_page._drag`、畫點、`flake_select` 拖曳移動 / 吸附、
+  `flake_edit` 局部拖頂點、`flake_more` 量尺點、`flake_extra` 放文字。畫格點、方向鍵距離等還是用 `grid()`。
+  移動模式說明加「Alt = 不對齊格點」。
+- `flake_shapes.vertex_editor`：每個點、左下 / 右上兩欄上面加 x、y 標題（點的列往下一列）。
+- 測試：pytest `test_nice_step_auto_grid`；selftest `_gui_v0570` 加：x、y 標題、自動格點拉近變細（且 ≥ 6 px）、
+  Alt 時 `grid(snap=True) == 0`、G 關掉再打開回到自動。
+- 同一版（使用者 18:53，附 KLayout 截圖：只看到 0/0、1/1、10/10）：匯出要包含所有圖層，空的也要。
+  GDS 沒有圖層表，沒有東西的層存不進去 → `project.empty_layer_texts`：圖層表裡沒有形狀（也沒有文字標籤）的層，
+  在 (0, 0) 放一個 TEXT（`層/型 名稱`，名稱非 ASCII 只寫編號），有圖層對應（layer_map）時用換過的編號；
+  `export` 和 `flake_page.export_layout_only` 都加。另外 `project.write_lyp` 一起寫 `<檔名>.lyp`（`res["lyp"]`）。
+  `fab/cad.command`：用 KLayout 開 .gds / .dxf 而旁邊有同名 .lyp → 加 `-l <lyp> -lx`（-lx：lyp 沒有的層也顯示；Mac 用 `--args`）。
+  DXF 的 LAYER 表本來就列全部的層（`dxf.write(…, table)`），沒改，以免 TEXT 實體被當成要曝光的圖形。
+  測試：pytest `test_export_keeps_empty_layers`、`test_cad_command_loads_lyp`。
+
+## v0.57.0（分支 claude/v0570，接在 main 5538176 = v0.56.0 後面）
+使用者 12-08 17:37 的三件事（附 OM 照片、平台座標表、KLayout Box Properties 截圖、影片）：
+- **畫圖的工具都照選的圖層、實心**：工具列的「⬠ 多邊形」以前走 `flake_modes._command` 最後的 `pg.start_mode(key)`，
+  `mode_arg = None` → `finish_poly` 走 else 變成 `add_flake`（flake 只畫外框、放 flake 圖層）。
+  修：`_direct` 加 `"poly": start_mode("poly", "free")`；`finish_poly`、`flake_draw`、吸附、模式說明都把 `mode_arg None` 當 free
+  （描 flake 是第 3 步按鈕明確傳 "flake"，描髒東西傳 "dirt"，不受影響）。矩形 / 路徑本來就用 `new_layer()`；文字也是，
+  另外 `FX.text_dialog_follow_layer`：加文字小視窗開著時在圖層表點別層（`layer_click_draw`），新文字跟著換（改舊文字不動）。
+  路徑維持「中心線 + 寬度」（使用者說路徑只是描邊）。文字多邊形本來就是封閉有面積的（測試確認）。
+- **矩形左下 / 右上**：`flake_shapes.vertex_editor(as_box=)`：沒轉角度的 4 點矩形，標題右邊「⇄ 左下 / 右上」↔「⇄ 每個點」，
+  Lower / Upper 的 x、y 四格（Enter / 離開欄位套用，`box_pts` 保持每個點原本的角、順序不變）；看法記在 `pg.st["rect_coord"]`。
+  純計算 `is_box / box_corners / box_pts` 放 `magic/layout/coords.py`（pytest 測得到）。`_props_sig` 多一項「是不是沒轉角度」，
+  換選轉了角度的矩形會重建右欄；retarget 改用 `vx["sync"]`（每個點 + 左下右上一起換）。
+- **樣品位置（平台座標）**：功能本來就有（第 1 步「⊙ 貼上平台座標表…」= `StageDialog`、`magic/layout/stage.py`），
+  但 `parse_table` 取每列「最後兩個數字」→ 使用者的表（No. / Objective X2000 / X / Y / Lens Z / Stage Z）會拿到 Lens Z、Stage Z。
+  改成：標題列有 X、Y → 照欄；`X=` / `Y=`；帶單位的數字（-4239µm）前兩個；都沒有才用舊的最後兩個。
+  `detect_unit`（表裡寫 mm 自動換單位）、`explain`（算式：x = 2948 − (−4239) = 7187 µm）；視窗下面寫算式和
+  「範本中心（x, y）會移到這一點」。範例算出 (7187, 5712)，和使用者手算一樣。
+- 測試：pytest `test_stage_table_microscope_full`、`test_box_corners`；selftest `_gui_v0570`（工具列多邊形不變 flake、
+  在 10/10、封閉；矩形 / 路徑 / 文字的圖層；文字小視窗跟著換層；⇄ 左下 / 右上 改數字、重建後看法還在、換回；
+  平台座標整張表 + 視窗排版檢查）。TIPS 加「⇄ 左下 / 右上」「⇄ 每個點」，NEW["0.57.0"] 三筆。
+- 還沒做：範本中心目前是「500 µm 視野框中心 / 1/1 外框中心」，使用者紅圈 = 中間 marker 陣列中心；兩者一般相同，
+  不同時可以在第 1 步改範本中心。之後可以加「點範本上的一點當中心」。
+
+## v0.54.0（已發佈到 main：58d7171）
+
+### 共用程式碼紀錄（2026-12-07，另一個對話接著做，一起放在 v0.54.0）
+- 新增 `docs/shared-code.md`（LowTempAnalysis 的 repo 裡有一份一模一樣的）：記哪些程式碼 / 檔案格式兩邊共用、正本在哪、
+  另一邊有沒有在用、最近一次改、指紋。第一筆：`numbering.py`（正本 = 這裡的 `magic/yeep_core/numbering.py`，
+  LowTempAnalysis 還沒用，之後「樣品資料夾」從 .db 路徑找樣品編號時整個複製成 `lta/core/numbering.py`）。
+- 規則：改共用的模組或格式 → 兩個 repo 的 `docs/shared-code.md` 一起更新，**兩個 repo 的 `docs/worklog.md` 都記一筆**。
+  寫進 CLAUDE.md / AGENTS.md 的固定規則、`docs/core-modules.md` 的 numbering 那一列。
+- `tests/test_shared_code.py`：比對 numbering.py 的指紋（換行統一成 \n 的 SHA-256 前 12 碼）和紀錄一樣；
+  改了 numbering.py 卻沒更新紀錄就失敗。
+- LowTempAnalysis 那邊同時記在它的 v2.47.0 worklog。
+
+接在 pending 的 4f3a66c（另一個對話的「v0.53.0：收更新的自我測試在背景跑、電腦忙時等一下再量流暢度」）後面。
+那一版還沒收更新，所以 v0.54.0 推 pending 時兩個會一起發佈。
+
+### 研究日誌（設計見 `docs/research-log.md`）
+- 新增 `magic/yeep_core/journal.py`：一筆一列、只新增；修改 = 新增一筆 `supersedes` 指向舊的、刪除 = state=deleted；
+  `fold()` 套用；`check()` 規則（contact / top gate 之前要有 marker、對準的 marker 要存在）；
+  本機快取 `journal_cache.json` + 待送 `journal_outbox.json`（`Journal` 類別，鎖只鎖改清單那一下，不鎖網路）；
+  寫進試算表每格加 `'`（不然日期、038 會被 Google Sheet 轉格式）。
+- 新增 `magic/yeep_core/numbering.py`：每個使用者的編號系列（learn / canonical / expand 簡寫 P038,39,35,36 /
+  find_in_name 從 db 檔名找編號 / user_from_path 從 `D:\data\<使用者>\`）。還沒有介面用到，給之後的「編號規則」分頁、LowTempAnalysis。
+- 新增 `magic/fab/journal_link.py`：樣品紀錄 ↔ 日誌（step_entry、state_entry、result_entry、new_sample_entry、
+  import_entries 每顆樣品一筆舊紀錄、writer 寫「日誌」分頁、line 時間軸一行）。
+- 新增 `magic/gui/journal_window.py`：日誌視窗（時間軸、篩選、搜尋、雙擊跳到那一步、＋ 記一筆、↻ 同步、⇩ 匯入舊資料…）。
+- `magic/gui/samples_page.py`：add_step / edit_step / delete / change_state / save_results / create_sample 之後記一筆
+  （`log_journal`、`journal_step`、`journal_delete`、`sync_journal`）；按鈕「≣ 日誌」在中欄「製程時間軸」標題那一排（放左欄會把很擠時的「待確認」擠掉，自我測試抓到）。
+  設定 `samples.journal`（預設開）。
+- `magic/gui/samples_edit.py` StepEditor：`marker_rule()`。新增時看插入位置之前有沒有 marker；編輯時只有「改成」contact / top gate 才檢查。
+
+### 工作表1 安全寫回（`magic/fab/sheet_sync.py`）
+- `push(rec, sheet, values, owner, force)`：紀錄的 user ≠ 這台的使用者 → `NotMine`（不寫）。
+- 寫完記 `rec["sync_base"]`（那一列軟體管的格子：status / type / start / process / remark）。下次寫之前比對：
+  試算表現在 ≠ base 而且 ≠ 軟體要寫的 → `SyncConflict(diff)`，不覆蓋。`force=True` 才覆蓋。沒有 base 的舊紀錄照舊寫（寫完開始記）。
+- update 時 expect 帶上剛剛讀到的格子（Apps Script / gspread 會再比對一次）。
+- samples_page `_push_jobs`：每個樣品最新的 base 記在 `self._sync_bases`（背景執行緒寫完馬上更新），
+  連續改好幾次時才不會拿舊的 base 誤判衝突；`rec["sync"]["seq"]` 讓舊的寫入結果不會把新的修改標成已寫（自我測試抓到的 bug）。
+- SyncDialog：「⚠ 被別人改過的（N）」列出差異 → 問要不要用軟體的覆蓋。
+
+### 其他
+- `magic/fab/sheet.py` parse_status：「-」= 放棄，不再加待確認（使用者確認過：31 筆「-」都是放棄）。
+- `magic/gui/app.py`：`App(start="journal")`（不預先建其他頁，切到別頁才開始 `_prebuild`）；常用頁 `state["fav_pages"]`、
+  `all_keys(favs)`、`nav_menu`（NavBar 右鍵）、`toggle_fav` 重建切換列；最近用過 `state["recent_pages"]`、Ctrl+Tab `switch_back`；
+  每 20 秒寫心跳 `updater.heartbeat_write()`。`magic/gui/widgets.py` NavBar 多 `on_menu`。
+- 入口：`python -m magic journal`、`run_magic.bat journal`、`run_magic.command journal`、`magic/install.py` 開始功能表
+  「Magic Tool 研究日誌」（使用者要重新跑一次 install.bat）。
+- `magic/updater.py` 收更新：`wait_others_closed()` 量流暢度前偵測開著的 Magic Tool（心跳 60 秒內），響一聲請使用者關掉，
+  最多等 45 秒，沒關照樣測；完成提醒用 `summarize_success / summarize_failure` 寫通過幾項 / 哪一項沒過。
+  （「最後再量一次、兩次取好的」沒有做：等於放寬流暢度門檻，要使用者明確同意才做。）
+- `tools/extract_yeep_core.py`：試抽 yeep_core 成獨立套件並在乾淨的 Python 裡逐一 import；`tests/test_journal.py` 每次檢查。
+- 說明：guide.py TIPS（新按鈕）、PARENT（JournalWindow、PickSample）、NEW["0.54.0"]；README、docs/core-modules.md、
+  docs/research-log.md、發佈與更新.md；release.json → 0.54.0。
+- 測試：`tests/test_journal.py`、`tests/test_v0540.py`；selftest `_gui_v0540`（日誌、marker 規則、常用頁、Ctrl+Tab）。
+
+### 狀態 / 還沒做完
+- pytest 全過；GUI 自我測試全過（Linux、Python 3.12、Xvfb）。
+  - 自我測試抓到、已修：①連續改好幾次時拿到舊的 sync_base 誤判衝突（`_sync_bases`、`seq`）；
+    ②「≣ 日誌」放左欄會把很擠時的「✓ 沒有待確認」擠掉 → 移到中欄時間軸標題；
+    ③ `_gui_samples_091` 把「推測是 marker」的步驟改成 contact 被擋 → 推測（`guess`）的步驟改種類不擋（使用者同意）。
+  - 這個沙箱沒有中文字型：`_gui_v0440` 的 Flake 右欄 1500×480 排版在 v0.53 基準版也一樣過不了，以雲端為準。
+  - 在 git clone 裡跑自我測試時，開發資料夾會真的去問 GitHub 有沒有 pending，「待發佈提示列」會出現、把視窗擠矮；
+    要和基準版比較請在 worktree 裡跑。
+- 還沒做：LowTempAnalysis 連到樣品寫量測紀錄、編號規則分頁、製程計畫 / 待辦、Telegram。（自由筆記介面：見下一段，已做）
+
+### v0.54.0 續（另一個對話，分支 claude/v0540-more，接在 pending 0fe67ac 後面；版本號一樣是 0.54.0：main 還是 0.53.0）
+使用者的三個要求：①Mac 上 Flake 拖曳的自我測試偶爾失敗、②推 pending 前自動檢查版本號、③開放自由筆記介面。
+
+- 自由筆記（想法、組會、文獻）：
+  - `magic/fab/journal_link.py`：`NOTE_KINDS`、`split_list`（樣品用 、, 分開；連結也可以用空白）、`check_note`（種類、
+    標題或內容至少一個、時間格式）、`note_entry`、`note_changes`；`line()` 筆記顯示「標題 — 內容第一行（連結 n）」。
+    資料格式沿用 journal.py 預留的：raw = 標題、note = 內容、links = DOI / 網址、samples 可空、params 不用。
+  - `magic/gui/journal_window.py`：按鈕「✎ 寫筆記…」、種類篩選多「自由筆記」、搜尋也找連結、雙擊筆記 = `NoteDialog` 修改；
+    狀態文字和「⇩ 匯入舊資料…」移到按鈕上面另一列（按鈕全部一列在 600×380 會切到「✎ 寫筆記…」，雲端排版檢查抓到）。
+    `NoteDialog`（DraftMixin：每 8 秒自動暫存，meta dialog = "journal_note"）：種類、時間、樣品、標題、連結、內容；
+    儲存 / 刪除這筆筆記（Danger）/ 取消；Ctrl+Enter 儲存。存 = `JournalWindow.save_note` → `journal.add`（outbox，離線可用）+ 背景同步。
+    筆記不受「自動記日誌」設定（cfg journal）影響：是使用者自己按儲存的。
+  - `magic/gui/app.py`：復原沒存檔的工作認得 "journal_note"（`_recover_journal_note`：打開日誌，接著改原本那一筆或當新的）。
+  - guide.py TIPS（✎ 寫筆記…、刪除這筆筆記）、PARENT（NoteDialog）、NEW["0.54.0"]；README、docs/research-log.md、release.json。
+  - 測試：`tests/test_v0540_notes.py`；selftest `_gui_v0540` 加一段（寫、格式錯擋、篩選、雙擊修改、刪除、空白擋、排版檢查兩個視窗）。
+- 第三批 → **改成 v0.55.0**（分支 claude/v0540-c，接在 58d7171 後面）：做到一半使用者把 58d7171 發佈成 v0.54.0，
+  雲端的版本號檢查擋下來（「0.54.0 沒有比 main 的 0.54.0 新」），`check_version.py --bump` 改成 0.55.0；
+  release.json 的 0.54.0 說明搬到 history、這一版只留新的；guide.py NEW 的 0.54.0 照 main 的，新的放 0.55.0。
+  使用者照「可改進的地方」要做四件事
+  - 切換更快：`selftest._switch_profile` 在流暢度報告寫「切換最慢三頁最花時間的函式」（cProfile，只算 Python）。
+    雲端結果：Python 只佔每次切換幾 ms，其餘是 Tk 自己重新顯示（Windows 每個元件是一個視窗、圖要重貼）。
+    能改的 Python 部分：`Segmented.paint`（上方切換列）記住上次設的顏色，沒變的不再 configure（以前每次 40 次）；
+    滑過淡入淡出時清掉那一顆的記錄；`guidebar._set_hint` 截斷改二分搜尋。效果要看使用者電腦的收更新數字。
+  - 收更新又沒過（22:41，pending 58d7171）：切到 Flake 還是最慢 159 ms；Flake 整頁重新顯示 146 ms（206 個元件）。
+    試了兩種「Flake 建好後一直排著」（**都已經拿掉**，門檻沒有放寬）：
+    ① `lower(paned)` 藏在三欄下面：雲端 Windows 切到 Flake 100 → 40 ms，但從 Flake 切回 Etching 55 → 95 ms
+       （Windows 連被蓋住的 Flake 一起重畫；和以前「四頁疊在一起用 tkraise」一樣）。
+    ② 移到三欄左邊外面（relx=-1）：每一頁都變慢 30 ms 左右（Samples 39 → 67、Raman 57 → 98）：
+       Windows 上只要兩百多個子視窗還排著，別的頁面重排、重畫都會多花時間。
+    → 還原成原本的 place_forget。改成先量清楚：流暢度報告多「Flake 細分」（`_flake_breakdown`：左 / 中 / 右各自、
+       照片藏起來時整頁、元件數）和「切換最慢三頁最花時間的函式」，下一次收更新的輸出就看得出要減哪一塊。
+  - 自動對位（使用者 23:12 截圖：20261203_153625 對不到，「照片裡找不到金色的 marker」）：
+    `ref_photos` 以前只回傳倍率最高的 2 張已對好的照片，低倍率的照片和它們差 10 倍以上，`register` 的 k 範圍
+    （0.1–0.85）配不上，明明 153813（1.31 µm/px）已經對好。現在每一張都試（最多 6 張）取分數最高的（≥ 0.8 就停）；
+    兩種方法都失敗時訊息寫出和哪幾張比過、建議「⊙ 全部照片一鍵對位」或三點手動。測試 `test_low_mag_photo_registers_to_any_aligned_photo`。
+  - 日誌篩選：`journal_link.PERIODS / period_range / norm_date / filter_entries`；日誌視窗第二排（Flow，窄了會換行）
+    樣品下拉（從日誌裡出現過的樣品）、期間、自訂日期、「清除篩選」。日期看不懂 → 那一邊不限，下面寫提醒。
+  - 筆記附檔案：`journal_link.sync_base / to_rel / to_abs`、`note_entry(files=)`、`note_changes(files)`；
+    NoteDialog「檔案」那一列（清單、＋ 附加檔案…、移除檔案、雙擊打開）；`filehints` 新增 "journal_files"。
+    樣品根目錄沒設 → 擋下來請先設。line() 寫「檔案 n」。
+  - 版本號檢查加嚴：`check_version.problems()`：NEW 最上面 ≠ 版本、history 已有這一號 → 擋；
+    `pinned_lines()` 找測試裡讀 repo release.json 又 assert 目前版本 == 寫死號碼的那幾行 → 提醒（加 `# version-check: ok` 略過）。
+  - 測試：`tests/test_v0540_notes.py` 加篩選、期間、附件路徑、版本一致性；selftest `_gui_v0540` 加附件（同步資料夾內 / 外）、
+    篩選（樣品、最近 7 天、自訂、看不懂的日期、清除）。
+  - 推 pending 後 pending 那一次雲端測試 Windows 偶爾沒過（同一個 commit 在 claude 分支是過的）：`_gui_v0430`「點一下跳到那裡」
+    選了問題清單後畫面還沒跳過去。改成等一下（最多 2 秒）、還沒跳就再送一次 <<TreeviewSelect>>，沒過時印出視角、畫布大小、
+    pending fit、選取（不放寬判斷）。印出來才知道真正的原因：其實有跳過去，只是畫布 340×97 很扁，
+    ±15 µm 放大後寬度 105 µm，被「寬 < 100」判成沒跳 → 改成看短的那一邊。
+    接著 `_gui_v0470` 拿掉我之前加的「原本有填色、重畫後也要有」：前一段跳到問題（放大到 ±15 µm）後，
+    再拉近 1.2 倍唯一一塊填色本來就會跑出畫面（雲端 1 → 0）；「停下來和同一個畫面整個重畫一樣」那一條還在。
+  - pending 的雲端 Windows 又一次沒過：「Flake 自訂工具列（全部按鈕）」排版檢查，畫布下面的模式說明換成 4、5 行
+    （高 85 < 需要 90）。工具列按鈕全開、視窗 1028×749 時本來就會切到（是真的排版問題，只是時好時壞）→
+    `flake_page._fit_mode_label`：最多兩行，放不下的截掉加「…」，完整的放在滑鼠停上去的說明（_tip_text）；
+    mode_lab 不再給 auto_wrap 管（_no_wrap）。
+- 第四批（v0.55.0 續，分支 claude/v0550-b，接在 pending 79249de 後面；main 還是 0.54.0）：使用者照「可改進的地方」要做的四件事
+  - Flake 左欄：本來就只排目前這一步的面板；對位那一步最大的是三點手動對位（4 個點 × 十幾個元件）。
+    `flake_page`：`pts_head`（點一下打開 / 收起，▸ / ▾）+ `pts_body`；`open_points(on)`、`points_open()`，記在 st["pts_open"]（預設收起）。
+    `reveal_for` 認得 pts_body（導覽 @pt_btns、功能搜尋要指的時候先打開）；自動對位這張失敗 → `_done_one` 打開（一鍵全部的不打開）。
+    「✓ 計算對位」「⟷ 比例尺」在收起來那一段裡；對位檢查（check_box）在外面。
+  - 從對好的照片點：`ref_cb`（對照的照片：已經對好、不是目前這張，倍率高的先；用 index 找，同名也不會錯）、
+    每一點多「從對好的照片」→ `start_mode("pick_ref", i)`：拉到對照的照片、放大鏡；點在那張照片的範圍裡 → 那一點的 µm =
+    點的位置（不吸附範本）；點在外面 → 提醒、不收。`zoom_photo(ph=None)` 可以指定照片。`_sync_photos`：pick_ref 時目前這張不放最上面。
+  - `_flake_breakdown`：每一欄改成收起欄裡面直接排著的元件再照原本順序放回去（`unmap_kids`），欄的大小不變。
+  - 日誌篩選記住：`JournalWindow.filters / restore_filters / _save_filters`，存在 app.state["journal_filters"]；
+    期間是「最近 N 天、今年」的記期間（下次重新算），自訂的記日期。
+  - 測試：selftest `_gui_flake` 加收起 / 打開、reveal_for、從對好的照片三點（同一張照片再開一次當新的）、點在外面不收、算出來和真的一樣；
+    `_gui_v0540` 加篩選關掉再開（最近 30 天、自訂、清除）。
+- 第五批 → **v0.56.0**（分支 claude/v0550-c，接在 d6f572f 後面）：做到一半使用者把 d6f572f 發佈成 v0.55.0，雲端版本號檢查擋下來 →
+  `check_version.py --bump` 改 0.56.0；0.55.0 說明搬到 history，guide NEW 的 0.55.0 照 main、新的放 0.56.0
+  - 「⋯ 更多 ▾」：`flake_page._MoreMenu`（`_more(row)`，記在 `pg._more_menus[頁]`）。`button()` 的按鈕放在不排出來的
+    holder（`_more_holder`）裡：還找得到（tips / hotkeys 的 find_button、選單列、F1、快捷鍵都照舊），
+    `_flash_proxy` = 「更多」按鈕（`tips.flash` 看不到時改閃它），`_ribbon_label` 讓 `Pins.find` 找得到（☆ 放到最前面）。
+    `combo()` 變成子選單（單選，var 還是存顯示的文字；`field_var`、`grid_kind_var`、`curve_var`、`sym_var` 照舊）。
+    檢視：剖面、3D、第二個視窗、參考圖、寫場、格點種類；畫圖：曲線、曲線種類、對稱、區塊、變數、匯入 SVG / PNG；
+    編輯：陣列、整層 Boolean、偏移、全部顯示、改快捷鍵。路徑寬 / 端點 / 下一點 / 角度 / 選取篩選 / ◷ 步驟留在外面（常用或測試、導覽會指）。
+  - 「Flake 細分」左欄每一步：`show_step(k)` 後 `unmap_kids(左欄)` 量，對位那一步三點收起來 / 打開各量一次，量完回原本那一步。
+  - 從對好的照片點吸附：`_snap_ref(ref, x, y)`：螢幕 12 px 內最近的描好 flake 頂點、或對照照片裡的金色 blob（`FL.gold_blobs`）中心；
+    Alt = 不吸附（`_no_snap`）。狀態列寫吸到什麼。
+  - selftest：`_gui_v0410` 改用「⟲ 旋轉…」測 reveal，另外測收起來的「⊕ Boolean…」找得到、閃「更多」、每頁都有「更多」、
+    檢視的選單有「⊟ 剖面」和「寫場：…」；`_gui_flake` 的從對好的照片：第一點點在 marker 旁邊要吸過去、其他用 Alt 點準。
+  - 使用者影片（11:14）：在 1/1 marker 範本層用「合併」畫矩形，合併後原本的 marker 還畫成灰色虛線（刪掉的範本形狀）。
+    `tpl_delete(pg, idx, absorbed=True)`：被合併 / 組合 / 合併選取的 / 轉成自己畫的吃掉的範本形狀記 `absorbed`；
+    `project.placed_template` 帶 meta["absorbed"]；畫面不畫虛線、`tpl_items` 選不到。Delete 刪的照舊畫虛線（可以選了加回來）。
+    使用者也說操作有點卡：影片看不出是哪一步；selftest 量「合併畫一個矩形（拖曳 + 合併 + 重畫）」記在 _SWEEP_TIMES，
+    請使用者開 Magic Tool 的 AI 連線，讀 stall.log（get_diagnostics）找原因。
+  - `check_version.py --bump` 這次只把 NEW 最上面那一段改名，0.55.0 發佈過的那幾筆也跑到 0.56.0（手動分回去）→
+    改成 `split_release`（main 發佈過的說明搬到 history、這一版只留 main 沒有的）、`split_new`（NEW 裡 main 發佈過的
+    那幾筆留在原本那一版，其他的放新的一版）；讀不到 main 時照舊整段改名。測試 `test_bump_splits_published_notes_and_new`。
+- 第六批（v0.56.0 續，分支 claude/v0560-b，接在 pending 310405e 後面；main 0.55.0）：卡頓、Size / 陣列套用、更多選單放到最前面
+  - selftest `_profile_print(標題, fn, root)`：cProfile 一個動作（含畫面更新），印總時間和最花時間的函式；
+    合併畫矩形拆成 按下 / 拖 / 放開（合併）/ 畫面更新 各多久；長大縮小、複製成陣列的 ✓ 套用也剖析。
+  - 雲端「Linux 舊電腦」剖析結果：陣列套用 141 ms 裡 75 ms 是右邊屬性欄的總面積（`area_summary_async` 對 ≤12 塊 / 600 點
+    當場算 boolean union）；合併畫矩形 55 ms 裡右邊屬性欄重建兩次（add_shape 一次、apply_combine 一次，每次拆掉重建 ~70 個元件）。
+    → 總面積只有一塊（不用聯集）當場算，兩塊以上一律背景算（雲端 Windows：陣列套用後 3 個矩形的聯集要 200 ms）；`add_shape(refresh=)`、`apply_combine(refresh=)`：
+    矩形 / 多邊形用組合方式時只填一次右邊。`_draw_tpl_batch` 的 key 從 `_rev`（設計任何地方改都變）改成 `_tpl_gen`
+    （placed() 重算才 +1）：範本形狀多於 250 個時，畫一個矩形不用整張範本合成圖重做。
+  - pending 的雲端 Mac 偶爾沒過：`_gui_v0510`「量距離滑過頂點要吸到」吸到旁邊範本形狀的中點（和 v0.54 的 v0530 一樣：
+    形狀放在目前畫面的固定比例位置）→ 改到所有形狀右邊的空地測，結束拉回原本的畫面。
+  - 「⋯ 更多 ▾」最下面「☆ 放到最前面」子選單（`_MoreMenu.toggle_pin`）：選單上按右鍵在 Windows 原生選單裡不可靠，改用子選單。
+- 版本號檢查：`tools/check_version.py`（比 origin/main 的 release.json；`--bump` 改 release.json 和 guide.py 的 NEW；
+  讀不到 main → 只提醒不擋，離線也能用）。`.github/workflows/test.yml` 在 Linux 那一台、push 到 pending / claude/* 時先
+  `git fetch origin main` 再跑它（只加嚴，不放寬）。**推 pending 前先跑 `python tools/check_version.py`。**
+- 自我測試更穩（沒有放寬任何門檻）：
+  - `_gui_v0530`：在所有形狀右邊找一塊空地、拉到那裡再測（以前 A 放在目前畫面的固定比例位置，Mac 視窗大小不同時
+    中心點偶爾剛好在範本形狀的邊上 → `pe.hit` 不是 None）；結束時拉回原本的畫面。
+  - `_gui_v0360_flake` 的 drag：拖的距離不到 16 px 先拉近（原本 8 px，剛好在邊緣）。
+  - 收更新沒過（使用者電腦 21:27）：切換機台最慢 156 ms > 150 ms。每次最慢的都是切到 Flake（154、153、156），
+    其他頁也普遍比 19:02 那次慢（單張圖 100 → 164 ms，電腦當時比較忙）。**沒有放寬門檻**，改成真的讓切換變快：
+    `flake_canvas._on_configure`：大小、視角都沒變（切回這一頁）就不排整個重畫（以前每次切回 Flake 都 delete all + 重畫照片、形狀）；
+    `flake_page._right_configure`：右欄大小沒變不重算清單列數。selftest `_gui_v0540` 檢查切回 Flake 時 `canvas.serial` 不變。
+  - `_gui_v0470`：「停下來要整個重畫回原本的樣子」改成和同一個畫面整個重畫一次比（拉近後畫面外的形狀本來就不畫，
+    Windows 有一次因為 fills 數量不同沒過）。
 

@@ -943,6 +943,7 @@ class SamplePage:
             self._wrap_body()
         self.related = None
         find_related(self, s, got)
+        self._results_section(s)
         sh = rec.get("sheet") or {}
         if sh:
             self._h("試算表原文")
@@ -956,6 +957,98 @@ class SamplePage:
             tk.Label(self.body, text=rec["notes"], bg=T.CARD, fg=T.TEXT, font=T.font(10), anchor="w", justify="left",
                      wraplength=self._wl()).pack(fill="x")
         self._wrap_body()
+
+    # ------------------------------------------------------------------ v0.74.0：量測結果（匯出的 result.json、LowTempAnalysis 的 .mtres.json）
+    RESULT_ROWS = 5
+
+    def result_folders(self, s):
+        from ..core import settings as ST
+        from ..fab import results_index as RI
+        from .sample_tools import measurement_folders
+        try:
+            out_root = str(ST.output_root(self.app.settings))
+        except Exception:
+            out_root = None
+        extra = ([s["dir"]] if s.get("has_folder") else []) + measurement_folders(self.app)
+        extra += [d for k, d in (self.app.state.get("export_dirs") or {}).items() if str(k).startswith("result_")]
+        return RI.folders(out_root, extra)
+
+    def _results_section(self, s):
+        """概況下面「量測結果」：先寫「找…」，背景找完換成重要數字一行 + 最近幾筆（每筆一行字 + 按鈕）。"""
+        self._h("量測結果")
+        box = tk.Frame(self.body, bg=T.CARD)
+        box.pack(fill="x")
+        self._res_box = box
+        tk.Label(box, text="找這顆樣品的分析結果…", bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w").pack(fill="x")
+        key, gen = s["key"], object()
+        self._res_gen = gen
+        self.results = None
+        fl = self.result_folders(s)
+        logged = [p for p in (self.app.state.get("results_log") or []) if isinstance(p, str)]
+
+        def work():
+            from ..fab import results_index as RI
+            try:
+                res = RI.scan(s["label"], fl, paths=[p for p in logged if os.path.isfile(p)])
+            except Exception:
+                res = []
+            self.app.post(("call", lambda: self._show_results(key, gen, box, res)))
+        self.app.submit(work)
+
+    def _show_results(self, key, gen, box, res):
+        from ..fab import results_index as RI
+        if getattr(self, "_res_gen", None) is not gen or not (self.sample and self.sample["key"] == key) \
+                or not box.winfo_exists():
+            return
+        for w in box.winfo_children():
+            w.destroy()
+        self.results = res
+        if not res:
+            fit_label(tk.Label(box, text="還沒有這顆樣品的結果：分析完按「匯出」（Magic Tool）或存圖時存結果檔"
+                                         "（LowTempAnalysis），檔名或來源檔有樣品編號就會列在這裡",
+                               bg=T.CARD, fg=T.FAINT, font=T.font(9), anchor="w", justify="left")).pack(fill="x")
+            self._wrap_body()
+            return
+        hi = RI.highlights(res)
+        if hi:
+            self._res_hi = fit_label(tk.Label(box, text="　".join(f"{k} {v}" for k, v, *_ in hi), bg=T.CARD, fg=T.TEXT,
+                                              font=T.font(11, "bold"), anchor="w", justify="left"))
+            self._res_hi.pack(fill="x", pady=(0, 4))
+            self._res_hi._tip_text = "\n".join(f"{k} {v}：{a}（{t}）" for k, v, a, t in hi)
+        for e in res[:self.RESULT_ROWS]:
+            r = tk.Frame(box, bg=T.CARD)
+            r.pack(fill="x", pady=1)
+            ttk.Button(r, text="資料夾", style=f"{KEY}.Small.TButton",
+                       command=lambda f=e["folder"]: open_external(f)).pack(side="right")
+            if e["path"].endswith("result.json") and e["app"] == "Magic Tool":
+                b = ttk.Button(r, text="↻ 重現", style=f"{KEY}.Small.TButton",
+                               command=lambda p=e["path"]: self.reproduce_result(p))
+                b.pack(side="right", padx=(0, 4))
+                b._tip_label = "↻ 重現"
+                b._tip_text = "切到那一頁，用當時的檔案、分析和參數重畫一次"
+            vals = "、".join(f"{a} {b}" for a, b in e["values"][:4])
+            app = "" if e["app"] == "Magic Tool" else f"（{e['app']}）"
+            fit_label(tk.Label(r, text=f"{e['time']}　{e['analysis']}{app}" + (f"\n{vals}" if vals else ""),
+                               bg=T.CARD, fg=T.TEXT, font=T.font(9), anchor="w", justify="left")
+                      ).pack(side="left", fill="x", expand=True)
+        if len(res) > self.RESULT_ROWS:
+            tk.Label(box, text=f"…還有 {len(res) - self.RESULT_ROWS} 筆（重要數字取最新的）", bg=T.CARD, fg=T.MUTED,
+                     font=T.font(9)).pack(anchor="w")
+        self._wrap_body()
+
+    def reproduce_result(self, path):
+        """Magic Tool 的 result.json → 交給分析頁的「重現」（它會切到那一頁）。"""
+        import json
+        try:
+            with open(path, encoding="utf-8") as f:
+                inst = json.load(f).get("instrument")
+            pg = self.app.page(inst) if inst else None
+        except Exception:
+            pg = None
+        if pg is None or not hasattr(pg, "reproduce"):
+            self.app.status("這個結果檔不是 Magic Tool 分析頁的，只能開資料夾", "warn")
+            return None
+        return pg.reproduce(path)
 
     # ------------------------------------------------------------------ v0.73.0：Raman 依製程步驟比較
     RAMAN_EXT = (".txt", ".csv", ".dat", ".asc", ".spe", ".wdf")

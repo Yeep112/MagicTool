@@ -16,5 +16,15 @@
   "version": {
     "file": "release.json",
     "json": "version"
-  }
+  },
+  "actions": [
+    {
+      "label": "使用說明",
+      "open": "README.md"
+    },
+    {
+      "label": "GitHub",
+      "url": "https://github.com/Yeep112/MagicTool"
+    }
+  ]
 }

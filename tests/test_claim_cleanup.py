@@ -37,6 +37,12 @@ class ClaimCleanupTest(unittest.TestCase):
         self.assertEqual(CC.to_delete(["claim/v0.9.0", "claim/v0.10.0", "claim/v0.11.0"], ["X v0.10.0：y"]),
                          ["claim/v0.10.0", "claim/v0.9.0"])
 
+    def test_merged_claude_only(self):
+        anc = {"a1": True, "b2": False, "c3": None}
+        heads = [("claude/x", "a1"), ("claude/y", "b2"), ("claude/z", "c3"), ("claim/v0.1.0", "a1"),
+                 ("main", "a1"), ("claude/w", "a1"), ("claude/", "a1")]
+        self.assertEqual(CC.merged_claude(heads, lambda s: anc.get(s)), ["claude/w", "claude/x"])
+
     def test_workflow_calls_it(self):
         with open(os.path.join(ROOT, ".github", "workflows", "claim-cleanup.yml"), encoding="utf-8") as f:
             text = f.read()
