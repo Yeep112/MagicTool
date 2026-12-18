@@ -1328,6 +1328,9 @@ def run_gui(rep, timeout=90):
         prepare(root)
         app = App(root, check_updates=False)
         app.offline.probe = lambda: False          # v0.63：自我測試不真的連網（待送清單的自動補送只會看到「連不上」）
+        # v0.76.0：不真的去 GitHub 看 pending（雲端的 repo 是開發資料夾：v0.74.0 雲端 Mac 讀到真的「v0.74.0 雲端測試沒過」提示列，
+        # 兩行字把 PPMS 的圖擠到 212 px 高，排版檢查就說圖被切掉）。提示列自己的測試直接呼叫 _on_pending_info
+        app.check_pending = lambda *a, **k: None
         _CUR["app"] = app
         app.state["export_ask"] = False                  # v0.49：匯出不問存到哪裡（測試會開檔案視窗卡住）；v0.49 的測試自己打開
         root.deiconify()
@@ -15628,6 +15631,7 @@ def _quick_gui(funcs, qrep):
         prepare(root)
         app = App(root, check_updates=False)
         app.offline.probe = lambda: False          # v0.63：自我測試不真的連網（待送清單的自動補送只會看到「連不上」）
+        app.check_pending = lambda *a, **k: None   # v0.76.0：不真的去 GitHub 看 pending
         _CUR["app"] = app
         app.state["export_ask"] = False                  # v0.49：匯出不問存到哪裡（測試會開檔案視窗卡住）；v0.49 的測試自己打開
         root.deiconify()

@@ -1,14 +1,21 @@
 {
-  "version": "0.75.0",
+  "version": "0.76.0",
   "repo": "Yeep112/MagicTool",
   "branch": "main",
   "date": "2026-12-18",
   "notes": [
-    "Yeep Hub 的 AI 連線也看得到 Magic Tool：Magic Tool 開著、AI 連線打開時，Claude 只連 Yeep Hub 一次就能看樣品紀錄、目前畫面這些只能看的工具（要修改還是要用 Magic Tool 自己的連線）",
-    "程式整理：分析頁的繪圖區用到才載入",
-    "（這一版也包含還沒收的 v0.68.0 ~ v0.74.0）"
+    "修好雲端測試：使用說明的「新」標記換到這一版；自我測試不再讀真的「有新版本待發佈」提示列（之前在雲端 Mac 把圖擠小）",
+    "（這一版也包含還沒收的 v0.68.0 ~ v0.75.0：Yeep Hub 的 AI 連線也看得到 Magic Tool、樣品頁量測結果、量子傳輸分析、切頁變快…）"
   ],
   "history": [
+    {
+      "version": "0.75.0",
+      "date": "2026-12-18",
+      "notes": [
+        "Yeep Hub 的 AI 連線也看得到 Magic Tool：Magic Tool 開著、AI 連線打開時，Claude 只連 Yeep Hub 一次就能看樣品紀錄、目前畫面這些只能看的工具（要修改還是要用 Magic Tool 自己的連線）",
+        "程式整理：分析頁的繪圖區用到才載入"
+      ]
+    },
     {
       "version": "0.74.0",
       "date": "2026-12-18",

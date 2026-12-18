@@ -17,7 +17,17 @@
 
 
 
-## v0.75.0（2026-12-18，「Yeep Hub 與 Magic Tool 改善建議」對話）— Yeep Hub 的 AI 連線也轉 Magic Tool；繪圖區用到才載入｜狀態：已推 pending
+## v0.76.0（2026-12-18，「Yeep Hub 與 Magic Tool 改善建議」對話）— 修好 v0.74.0、v0.75.0 的雲端測試｜狀態：已推 pending
+
+- v0.75.0 雲端 Linux 沒過：`tools/check_version.py` 要 `guide.py` 的 NEW 最上面 = release.json 的版本，v0.75.0 忘了加。
+  這一版 NEW 加 0.76.0 一筆（內容是 v0.75.0 的「Yeep Hub 的 AI 連線也看得到 Magic Tool」，v0.75.0 那筆沒加過，直接放這一版）。
+  以後每一版推之前都先跑 `python tools/check_version.py`（prepush 不會擋這個）。
+- v0.74.0 雲端 Mac 沒過：自我測試真的去 GitHub 看 pending，讀到「有新版本待發佈：v0.74.0（雲端測試沒有通過…）」，
+  多出來的提示列把 PPMS 的圖擠到 212 px，「Bridge 1 Resistance」的 y 軸標籤被切掉（版面檢查擋下）。
+  `magic/selftest.py` 兩個建 `App` 的地方把 `app.check_pending` 換成什麼都不做；提示列本身另外有測試，不用真的讀 GitHub。
+- 檔案：`magic/gui/guide.py`（NEW）、`magic/selftest.py`、`release.json`。
+
+## v0.75.0（2026-12-18，「Yeep Hub 與 Magic Tool 改善建議」對話）— Yeep Hub 的 AI 連線也轉 Magic Tool；繪圖區用到才載入｜狀態：已推 pending（2870d1f）；雲端 Linux 沒過（guide.py NEW 沒加 0.75.0），v0.76.0 修好
 
 - 改善建議 Doc「整合：AI 連線加 Magic Tool」（Yeep Hub v0.24.0 那邊同時做）。
 - `magic/ai/link.py` `Server(..., list_tools=)`：要求是 `{"token", "op": "list"}` 時回工具清單（MCP 格式；不算一次呼叫）；
