@@ -34,4 +34,4 @@ def test_samples_page_has_lta_button():
     from magic.gui import guide as G
     assert "▶ 在 LowTempAnalysis 打開" in G.TIPS["Samples"]
     rel = json.load(open(os.path.join(os.path.dirname(__file__), "..", "release.json"), encoding="utf-8"))
-    assert rel["version"] == "0.69.0"
+    assert "0.69.0" in [rel["version"]] + [h["version"] for h in rel.get("history", [])]

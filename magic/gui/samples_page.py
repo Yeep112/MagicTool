@@ -24,7 +24,7 @@ from . import filehints as FH
 from . import theme as T
 from . import samples_edit as SE
 from .samples_edit import _Dialog
-from .widgets import Chip, Paned, ScrollFrame, WrapRow, auto_wrap, fit_label, fit_to_content, fit_window, section_title, tknum
+from .widgets import Chip, Paned, ScrollFrame, WrapRow, auto_wrap, fit_label, fit_to_content, fit_window, tknum
 
 KEY = "Samples"
 COLOR = "#db2777"
@@ -156,31 +156,28 @@ class SamplePage:
         a = T.accent(KEY)
         # ---------------- 左：樣品清單
         self.left = tk.Frame(app.left_host, bg=T.CARD)
-        head = tk.Frame(self.left, bg=T.CARD)
-        head.pack(fill="x")
-        row, _ = section_title(head, "樣品", "◆", a["main"])
-        row.pack(side="left")
-        self.count = Chip(head, "")
-        self.count.pack(side="right")
-        self._left_compact = False
-        self.root_lab = fit_label(tk.Label(self.left, text="", bg=T.CHIP, fg=T.MUTED, font=T.font(9), anchor="w",
-                                           justify="left", padx=8, pady=4, wraplength=T.px(240)), 18)
-        self.root_lab.pack(fill="x", pady=(8, 4))
-        self._root_full = ""
-        self.root_lab.bind("<Configure>", lambda e: self._fit_root(), add="+")   # v0.63：路徑太長只留最後幾層（固定兩行）
-        br = WrapRow(self.left, bg=T.CARD)
-        br.pack(fill="x")
-        self.br = br
-        br.add(FH.attach(ttk.Button(br, text="選資料夾", style=f"{KEY}.Small.TButton", command=self.pick_root),
-                         "samples_root", folder=True))
-        from .recent import RecentButton                      # 最近開過的樣品根目錄：點一下就換過去
-        self.recent_btn = br.add(RecentButton(br, app, "Samples", lambda p: self.save_cfg(root=os.path.normpath(p)),
-                                              style=f"{KEY}.Small.TButton", what="樣品根目錄"), compact="◷")
-        br.add(ttk.Button(br, text="↻", width=3, style=f"{KEY}.Small.TButton", command=self.rescan))
+        # v0.70：上面兩行（「◆ 樣品」、樣品數、?、⚙；根目錄路徑、選資料夾 / ◷ / ↻）畫在一張畫布上（FileHead，
+        # 和量測頁、AFM 一樣）：原本約 14 個元件，切到樣品頁要畫的少很多。真的按鈕還在（不排出來，點畫出來的 = invoke()）
+        from .canvas_bars import FileHead
         from .help_cards import help_button
-        br.add(help_button(br, app, KEY), side="right")
-        br.add(ttk.Button(br, text="⚙ 樣品設定", style=f"{KEY}.Small.TButton", command=self.open_settings), side="right",
-               compact="⚙")
+        from .recent import RecentButton                      # 最近開過的樣品根目錄：點一下就換過去
+        head = FileHead(self.left, "樣品", "◆", a["main"])
+        head.pack(fill="x", pady=(0, 4))
+        self.head = head
+        self.count = head.chip
+        set_btn = ttk.Button(head, text="⚙", width=3, style=f"{KEY}.Small.TButton", command=self.open_settings)
+        set_btn._tip_label = "⚙ 樣品設定"
+        head.add(set_btn, line=1)
+        head.add(help_button(head, app, KEY), line=1)
+        head.add(FH.attach(ttk.Button(head, text="選資料夾", style=f"{KEY}.Small.TButton", command=self.pick_root),
+                           "samples_root", folder=True))
+        self.recent_btn = head.add(RecentButton(head, app, "Samples", lambda p: self.save_cfg(root=os.path.normpath(p)),
+                                                style=f"{KEY}.Small.TButton", what="樣品根目錄"))
+        self.recent_btn.configure(text="◷")                    # 畫布上省空間：只留圖示（說明照舊）
+        self.recent_btn._tip_label = "◷ 最近"
+        head.add(ttk.Button(head, text="↻", width=3, style=f"{KEY}.Small.TButton", command=self.rescan))
+        self._root_full = ""
+        head.bind("<Configure>", lambda e: self._fit_root(), add="+")
         fr = tk.Frame(self.left, bg=T.CARD)
         fr.pack(fill="x", pady=(8, 4))
         tk.Label(fr, text="⌕", bg=T.CARD, fg=T.MUTED, font=T.font(11)).pack(side="left", padx=(0, 4))
@@ -190,9 +187,6 @@ class SamplePage:
         cb = ttk.Combobox(fr, textvariable=self.state_var, values=[x[0] for x in STATE_FILTERS], state="readonly", width=6)
         cb.pack(side="right", padx=(4, 0))
         self.filter_entry.pack(side="left", fill="x", expand=True)       # 最後排：窄的時候縮的是搜尋框
-        # v0.63：左欄矮的時候，上面「選資料夾 / 最近 / ↻ / 設定」那一列收進這個「⋯」（放在搜尋這一列：不佔高度，
-        # 擠的是可以伸縮的搜尋框，不會擠到標題旁邊的樣品數）
-        self.more_btn = ttk.Button(fr, text="⋯", width=3, style=f"{KEY}.Small.TButton", command=self.post_more)
         self.filter_var.trace_add("write", lambda *x: self.refresh_list())
         from ..fab.query import HELP as QHELP
         from .params_panel import Tooltip
@@ -219,36 +213,25 @@ class SamplePage:
         legend = fit_label(tk.Label(self.left, text="灰 = 放棄　· = 沒有資料夾", bg=T.CARD,      # 一行就好（左欄矮時不會被切掉）
                                     fg=T.FAINT, font=T.font(8), anchor="w", justify="left"))
         legend._tip_text = "灰色的樣品 = 放棄了；名稱前面有「·」= 沒有樣品資料夾（紀錄只存在這台電腦）"
-        bf = tk.Frame(self.left, bg=T.CARD)
-        # 下面的按鈕先排（side="bottom" 而且排在清單前面）：視窗矮、字型比較高時，縮的是樣品清單（可以捲動），
-        # 不是「⚠ 待確認」「範例樣品」這些按鈕（以前最後排的會被切掉）
+        # v0.70：下面三組（新增｜試算表｜檢視，每組一個小標題）併成一排工具列：少 8 個元件（切到樣品頁快一點），
+        # 清單多幾列。下面的按鈕先排（side="bottom" 而且排在清單前面）：視窗矮、字型比較高時，縮的是樣品清單（可以捲動），
+        # 不是「⚠ 待確認」「範例樣品」這些按鈕（以前最後排的會被切掉）；放不下自動換行
+        bf = WrapRow(self.left, bg=T.CARD, padx=4)
         bf.pack(side="bottom", fill="x", pady=(8, 0), before=lf)
         legend.pack(side="bottom", fill="x", pady=(2, 0), before=lf)
         self._legend, self._legend_lf = legend, lf
         legend.bind("<Configure>", lambda e: self._fit_legend(), add="+")   # v0.44：放不下就先藏起來（不要被切一半）
         lf.bind("<Configure>", lambda e: self._fit_legend(), add="+")
-        self.left.bind("<Configure>", lambda e: self._fit_left_soon(), add="+")
-        # v0.41：照功能分組（新增｜試算表｜檢視），每組前面一個小標題
-        b0 = WrapRow(bf, bg=T.CARD, padx=6)
-        b0.pack(fill="x", pady=(0, 4))
-        b0.add_head("新增")
-        b0.add(ttk.Button(b0, text="＋ 新樣品", style=f"{KEY}.Ghost.TButton", command=self.open_new_sample), expand=True)
-        self.demo_btn = b0.add(ttk.Button(b0, text="範例樣品", style=f"{KEY}.Small.TButton", command=self.open_demo))
-        self.b0 = b0
-        b1 = WrapRow(bf, bg=T.CARD, padx=6)
-        b1.pack(fill="x", pady=(0, 4))
-        b1.add_head("試算表")
-        b1.add(FH.attach(ttk.Button(b1, text="⇓ 從試算表匯入", style=f"{KEY}.Accent.TButton", command=self.open_import),
-                         "samples_sheet"), expand=True)
-        self.sync_btn = b1.add(ttk.Button(b1, text="☁ 試算表", style=f"{KEY}.Ghost.TButton", command=self.open_sync),
+        self.b0 = self.b2 = self.tools = bf
+        bf.add(ttk.Button(bf, text="＋ 新樣品", style=f"{KEY}.Ghost.TButton", command=self.open_new_sample))
+        self.demo_btn = bf.add(ttk.Button(bf, text="範例樣品", style=f"{KEY}.Small.TButton", command=self.open_demo))
+        bf.add(FH.attach(ttk.Button(bf, text="⇓ 從試算表匯入", style=f"{KEY}.Accent.TButton", command=self.open_import),
+                         "samples_sheet"), compact="⇓ 匯入")
+        self.sync_btn = bf.add(ttk.Button(bf, text="☁ 試算表", style=f"{KEY}.Ghost.TButton", command=self.open_sync),
                                compact="☁")
-        b2 = WrapRow(bf, bg=T.CARD, padx=6)
-        b2.pack(fill="x", pady=(0, 0))
-        self.b2 = b2
-        b2.add_head("檢視")
-        self.review_btn = b2.add(ttk.Button(b2, text="⚠ 待確認", style=f"{KEY}.Ghost.TButton", command=self.open_reviews),
-                                 expand=True)
-        self.kanban_btn = b2.add(ttk.Button(b2, text="☰ 看板", style=f"{KEY}.Small.TButton", command=self.open_kanban),
+        self.review_btn = bf.add(ttk.Button(bf, text="⚠ 待確認", style=f"{KEY}.Ghost.TButton", command=self.open_reviews),
+                                 padx=T.px(10))
+        self.kanban_btn = bf.add(ttk.Button(bf, text="☰ 看板", style=f"{KEY}.Small.TButton", command=self.open_kanban),
                                  compact="☰")             # v0.63：左欄窄時只留圖示（不換到第二行被切掉）
 
         # ---------------- 中：樣品資訊 + 時間軸
@@ -269,26 +252,24 @@ class SamplePage:
         cbtn = WrapRow(card, bg=T.SUBTLE, padx=4, pady=4)           # 放不下自動換行（窄螢幕時「擱置」不會被切掉）
         cbtn.pack(fill="x", pady=(8, 0))
         self.cbtn = cbtn
-        # v0.41：照功能分組（開啟｜輸出｜狀態）
-        cbtn.add_head("開啟")
+        # v0.41：照功能分組（開啟｜輸出｜狀態）；v0.70：小標題拿掉（少 3 個元件），組和組之間空大一點
         self.open_btn = cbtn.add(ttk.Button(cbtn, text="⇱ 開啟樣品資料夾", style=f"{KEY}.Small.TButton",
                                             command=self.open_sample_dir), compact="⇱")
         self.flake_btn = cbtn.add(ttk.Button(cbtn, text="⊚ Flake 定位", style=f"{KEY}.Small.TButton",
                                              command=lambda: self.app.open_flake(self.sample)), compact="⊚")
         self.make_btn = cbtn.add(ttk.Button(cbtn, text="建立紀錄檔", style=f"{KEY}.Small.TButton", command=self.create_record))
         cbtn.set_visible(self.make_btn, False)
-        cbtn.add_head("輸出")
         self.ppt_btn = cbtn.add(ttk.Button(cbtn, text="⇑ 做簡報", style=f"{KEY}.Small.TButton", command=self.open_export),
-                                compact="⇑ 簡報")
+                                compact="⇑ 簡報", padx=T.px(14))
         self.qr_btn = cbtn.add(ttk.Button(cbtn, text="＃ QR 標籤", style=f"{KEY}.Small.TButton",
                                           command=self.labels_menu), compact="＃")
         self.res_btn = cbtn.add(ttk.Button(cbtn, text="✎ 結果", style=f"{KEY}.Small.TButton", command=self.open_results),
                                 compact="✎")
-        cbtn.add_head("狀態")
         self.hold_btn = cbtn.add(ttk.Button(cbtn, text="‖ 擱置", style=f"{KEY}.Small.TButton",
-                                            command=lambda: self.toggle_state("hold")))
+                                            command=lambda: self.toggle_state("hold")), padx=T.px(14), compact="‖")
         self.ab_btn = cbtn.add(ttk.Button(cbtn, text="✕ 放棄", style=f"{KEY}.Small.TButton",
-                                          command=lambda: self.toggle_state("abandoned")))
+                                          command=lambda: self.toggle_state("abandoned")), compact="✕")
+        # v0.70：窄的時候「擱置 / 放棄」也只留圖示（以前「✕ 放棄」常常一個人換到第二行）
         self.prev_lab = fit_label(tk.Label(self.mid, text="", bg=T.CARD, fg=T.WARNING, font=T.font(9), anchor="w",
                                            justify="left", wraplength=T.px(440)))
         self.prev_lab.pack(fill="x", pady=(6, 0))
@@ -299,20 +280,21 @@ class SamplePage:
         rvf = tk.Frame(vp, bg=T.CARD)
         vp.add_pane(tlf, stretch=True, minsize=T.px(160))
         vp.add_pane(rvf, stretch=False, size=T.px(150), minsize=T.px(70))
-        th = WrapRow(tlf, bg=T.CARD, padx=4)
+        # v0.70：時間軸的標題和按鈕畫在一張畫布上（ButtonFlow；以前是 10 個元件，切到樣品頁要一個一個畫）
+        from .canvas_bars import ButtonFlow
+        th = ButtonFlow(tlf, bg=T.CARD, label="⋮ 製程時間軸")
         th.pack(fill="x", pady=(0, 4))
-        row, _ = section_title(th, "製程時間軸", "⋮", a["main"])
-        th.add(row)
+        self.tl_head = th
         self.tl_btns = []
         for txt, cmd in (("＋ 新增步驟", self.new_step), ("✎ 編輯", self.edit_selected_step),
                          ("↑", lambda: self.move_selected(-1)), ("↓", lambda: self.move_selected(1)),
                          ("⌫", self.delete_selected_step)):
-            b = ttk.Button(th, text=txt, style=f"{KEY}.Small.TButton", command=cmd, **({} if len(txt) > 2 else {"width": 3}))
-            th.add(b, side="right", compact=txt.split(" ")[0] if len(txt) > 2 else None)   # 很窄時只顯示圖示
+            b = ttk.Button(th, text=txt, style=f"{KEY}.Small.TButton", command=cmd)
+            th.add(b, side="right")
             self.tl_btns.append(b)
         # v0.54：研究日誌（跨所有樣品的時間軸）。放這裡不放左欄：左欄很擠時會把「待確認」擠掉
         self.journal_btn = th.add(ttk.Button(th, text="≣ 日誌", style=f"{KEY}.Small.TButton", command=self.open_journal),
-                                  side="right", compact="≣")
+                                  side="right")
         tf = tk.Frame(tlf, bg=T.CARD)
         tf.pack(fill="both", expand=True)
         self.tl = ttk.Treeview(tf, columns=("step", "date", "dirs", "info"), show="headings", selectmode="browse",
@@ -334,13 +316,14 @@ class SamplePage:
         self.rv_title = rh.add(tk.Label(rh, text="⚠ 待確認", bg=T.CARD, fg=T.WARNING, font=T.font(10, "bold")))
         self.rv_edit = rh.add(ttk.Button(rh, text="✎ 修改這一步", style=f"{KEY}.Small.TButton",
                                          command=self.edit_review_step), side="right", compact="✎")
-        rh.add(ttk.Button(rh, text="✓ 已確認", style=f"{KEY}.Small.TButton", command=self.resolve_selected), side="right",
-               compact="✓")
+        self.rv_ok = rh.add(ttk.Button(rh, text="✓ 已確認", style=f"{KEY}.Small.TButton", command=self.resolve_selected),
+                            side="right", compact="✓")
         self.rv_full = tk.Label(rvf, text="", bg=T.CARD, fg=T.TEXT, font=T.font(9), anchor="w",
                                 justify="left", wraplength=T.px(300))
         self.rv_full.pack(side="bottom", fill="x", pady=(4, 0))      # 先放：區塊變矮時縮的是清單，不是這段說明
 
         self._rv_text = ""
+        self._rv_empty = False             # v0.70：這顆樣品沒有待確認 → 只留「✓ 沒有待確認的地方」一行（少 4 個元件）
         self._rvf, self._rv_head = rvf, rh
         rvf.bind("<Configure>", lambda e: self._fit_rv_text(), add="+")
 
@@ -365,130 +348,27 @@ class SamplePage:
         self._outlines = {}
         self._play_job = None
         self.vis_step = None
+        for lab_ in (self.s_sub, self.s_res, self.prev_lab):    # v0.70：還沒選樣品：空的說明行先收起來
+            self._set_line(lab_, "")
+        self._set_rv_empty(True)
         self._show_empty()
         self.set_view(self.view_mode, redraw=False)
 
-    # ---------------- v0.63：左欄矮的時候，上面那一列收進「⋯」
-    def _fit_left_soon(self):
-        if getattr(self, "_left_job", None) is None:
-            try:
-                self._left_job = self.left.after_idle(self._fit_left)
-            except tk.TclError:
-                self._left_job = None
-
-    @staticmethod
-    def _pady(w):
-        try:
-            v = w.pack_info().get("pady", 0)
-            parts = [int(float(x)) for x in str(v).split()] or [0]
-        except (tk.TclError, ValueError):
-            return 0
-        return sum(parts) if len(parts) > 1 else 2 * parts[0]
-
-    def _left_need(self):
-        """左欄全部放得下要多高（清單只算它最少的高度；上面那一列不管有沒有收起來都算進去）。"""
-        n = 0
-        for w in self.left.pack_slaves():
-            if w is self.br:
-                continue
-            n += w.winfo_reqheight() + self._pady(w)
-        lg = getattr(self, "_legend", None)
-        if lg is not None and not lg.winfo_manager():       # 圖例放不下時自己會藏起來：一樣算進去（不然兩邊會一直切換）
-            n += lg.winfo_reqheight() + 2
-        return n + self.br.winfo_reqheight() + T.px(4)
-
-    def _fit_left(self):
-        """左欄放不下（視窗矮、字比較高）：「選資料夾 / 最近 / ↻ / 設定」那一列收進標題旁邊的「⋯」，高度讓給樣品清單；
-        放得下了再放回來（差一點點不會一直切換）。"""
-        self._left_job = None
-        try:
-            have = self.left.winfo_height()
-            if have <= 1:
-                return
-            need = self._left_need()
-        except tk.TclError:
-            return
-        if not self._left_compact and have < need:
-            self.set_left_compact(True)
-        elif self._left_compact and have >= need + T.px(12):
-            self.set_left_compact(False)
-
-    def set_left_compact(self, on):
-        on = bool(on)
-        self._left_compact = on
-        try:
-            if on:
-                if self.br.winfo_manager():
-                    self.br.pack_forget()
-                if not self.more_btn.winfo_manager():
-                    self.more_btn.pack(side="right", padx=(4, 0), before=self.filter_entry)   # 比搜尋框先分到寬度
-            else:
-                if self.more_btn.winfo_manager():
-                    self.more_btn.pack_forget()
-                if not self.br.winfo_manager():
-                    self.br.pack(fill="x", after=self.root_lab)
-        except tk.TclError:
-            pass
-        return on
-
-    def more_menu(self):
-        """「⋯」的選單：選資料夾、最近開過的根目錄、重新掃描、樣品設定、說明。"""
-        from . import recent as RC
-        m = tk.Menu(self.left, tearoff=0)
-        m.add_command(label="選資料夾…", command=self.pick_root)
-        rec = tk.Menu(m, tearoff=0)
-        paths = RC.items(self.app, "Samples")
-        for path in paths:
-            rec.add_command(label=RC.label(path), command=lambda p=path: self._pick_recent(p))
-        m.add_cascade(label="最近開過的", menu=rec, state="normal" if paths else "disabled")
-        m.add_command(label="↻ 重新掃描", command=self.rescan)
-        m.add_command(label="⚙ 樣品設定…", command=self.open_settings)
-        return m
-
-    def _pick_recent(self, path):
-        from . import recent as RC
-        if not os.path.isdir(path):
-            RC.remove(self.app, "Samples", path)
-            self.app.status(f"找不到資料夾：{path}（已從「最近」拿掉）", "warn")
-            return
-        self.save_cfg(root=os.path.normpath(path))
-
-    def post_more(self):
-        m = self.more_menu()
-        b = self.more_btn
-        try:
-            m.tk_popup(b.winfo_rootx(), b.winfo_rooty() + b.winfo_height())
-        finally:
-            try:
-                m.grab_release()
-            except tk.TclError:
-                pass
-        return m
-
     def _fit_root(self):
-        """左欄上面那一格：使用者 ＋ 樣品根目錄。路徑太長就從前面拿掉幾層（「…\\01 Yeep\\00 Samples」），
-        完整路徑在滑鼠提示：固定兩行，視窗矮的時候不會把下面的「⚠ 待確認」「☰ 看板」擠掉。"""
-        import tkinter.font as tkfont
-        from ..core.pathtext import fit_path
-        lab = self.root_lab
-        root = getattr(self, "_root_full", "")
-        user = f"使用者：{(getattr(self, 'cfg', None) or {}).get('user') or '（未設定）'}"
-        if not root:
-            lab.configure(text=user + "\n還沒有選樣品根目錄（例如 …\\00 Users\\01 Yeep\\00 Samples）")
-            lab._tip_text = None
+        """左欄上面那一格（v0.70 起畫在 FileHead 上）：標題後面寫使用者，第二行是樣品根目錄
+        （太長從前面省略，滑鼠停上去看完整路徑）。"""
+        head = getattr(self, "head", None)
+        if head is None:
             return
-        try:
-            f = tkfont.Font(root=lab, font=lab.cget("font"))
-            room = lab.winfo_width() - 2 * int(float(str(lab.cget("padx")))) - 6
-            if room < 40:
-                room = T.px(230)
-            shown = fit_path(root, lambda t: f.measure(t) <= room)
-        except (tk.TclError, ValueError):
-            shown = fit_path(root, lambda t: len(t) <= 32)
-        text = user + "\n" + shown
-        if str(lab.cget("text")) != text:
-            lab.configure(text=text)
-        lab._tip_text = f"樣品根目錄：{root}" if shown != root else None
+        root = getattr(self, "_root_full", "")
+        user = (getattr(self, "cfg", None) or {}).get("user") or ""
+        title = f"樣品 · {user}" if user else "樣品"
+        if head.title != title:
+            head.title = title
+            head.redraw_soon()
+        want = root or "還沒有選樣品根目錄（例如 …\\00 Users\\01 Yeep\\00 Samples）"
+        if head.path != want:
+            head.set_path(want, T.MUTED)
 
     # ================================================================== 掃描
     def _make_lib(self):
@@ -592,7 +472,9 @@ class SamplePage:
             self.tree.insert("", "end", iid=s["key"], values=(s["label"] + mark, typ, K.state_label(st)), tags=tags)
         n_all = len(self.lib.samples) if self.lib else 0
         n_dir = sum(1 for s in self.lib.samples if s["has_folder"]) if self.lib else 0
-        self.count.set(f"{len(items)} / {n_all} 個（{n_dir} 有資料夾）" if n_all else "0 個")
+        # v0.70：小標籤只寫個數（標題「樣品 · 使用者」才不會被擠掉）；有沒有資料夾看清單的「·」和下面的說明
+        self.count.set((f"{len(items)} / {n_all} 個" if len(items) != n_all else f"{n_all} 個") if n_all else "0 個")
+        self.head._tip_text = f"{n_dir} 個有樣品資料夾" if n_all else ""
         if self.lib:
             self._hub_card(n_all)
         hint = getattr(self, "_list_hint", None)            # v0.40：空的時候給一句引導
@@ -658,9 +540,10 @@ class SamplePage:
         if s is None:
             self.s_title.configure(text="選一個樣品")
             self.s_state.set("")
-            self.s_sub.configure(text="")
-            self.s_res.configure(text="")
-            self.prev_lab.configure(text="")
+            self._set_line(self.s_sub, "")
+            self._set_line(self.s_res, "")
+            self._set_line(self.prev_lab, "")
+            self._set_rv_empty(True)
             self._show_empty()
             if self.view_mode == "visual":
                 self.vis_refresh()
@@ -668,8 +551,8 @@ class SamplePage:
         rec = self.record(s)
         st = rec.get("status") or {}
         state = st.get("state", "active")
-        self.hold_btn.configure(text="▶ 繼續製作" if state == "hold" else "‖ 擱置")
-        self.ab_btn.configure(text="↺ 取消放棄" if state == "abandoned" else "✕ 放棄")
+        self._state_btn(self.hold_btn, "▶ 繼續製作" if state == "hold" else "‖ 擱置")
+        self._state_btn(self.ab_btn, "↺ 取消放棄" if state == "abandoned" else "✕ 放棄")
         self.s_title.configure(text=s["label"])
         self.s_state.set(K.state_label(state), fg="#ffffff", bg=K.STATES.get(state, K.STATES["active"])[2])
         sub = [rec.get("type") or "", f"開始 {rec['start'].replace('-', '/')}" if rec.get("start") else "",
@@ -681,7 +564,7 @@ class SamplePage:
             extra.append(f"下一步：{st['next']}" + (f"（{st['next_date'].replace('-', '/')}）" if st.get("next_date") else ""))
         elif st.get("next_date") and state == "hold":
             extra.append(f"預定：{st['next_date'].replace('-', '/')}")
-        self.s_sub.configure(text=" · ".join(x for x in sub if x) + ("\n" + "　".join(extra) if extra else ""))
+        self._set_line(self.s_sub, " · ".join(x for x in sub if x) + ("\n" + "　".join(extra) if extra else ""))
         res = rec.get("results") or {}
         parts = []
         if res.get("r_ohm") is not None:
@@ -695,14 +578,14 @@ class SamplePage:
             parts.append("☁ 試算表待更新")
         elif sync.get("state") == "error":
             parts.append("☁ 試算表更新失敗（按左下「☁ 試算表」重試）")
-        self.s_res.configure(text="　".join(parts))
+        self._set_line(self.s_res, "　".join(parts))
         self.open_btn.state(["!disabled"] if s["has_folder"] else ["disabled"])
         if s.get("rec") is None:
-            self.prev_lab.configure(text="還沒有紀錄檔：下面是依資料夾與試算表自動產生的初版，按「建立紀錄檔」或"
+            self._set_line(self.prev_lab, "還沒有紀錄檔：下面是依資料夾與試算表自動產生的初版，按「建立紀錄檔」或"
                                          "「⇓ 從試算表匯入」存起來。")
             self.cbtn.set_visible(self.make_btn, True)
         else:
-            self.prev_lab.configure(text="")
+            self._set_line(self.prev_lab, "")
         rv_steps = {r.get("step") for r in R.open_reviews(rec)}
         stop = st.get("stopped_at")
         for step in rec.get("steps", []):
@@ -748,6 +631,10 @@ class SamplePage:
         lab, rvf = self.rv_full, getattr(self, "_rvf", None)
         if rvf is None:
             return
+        if self._rv_empty:                                   # v0.70：沒有待確認：說明、清單都收起來
+            if lab.winfo_manager():
+                lab.pack_forget()
+            return
         text = self._rv_text
         try:
             W = max(T.px(80), rvf.winfo_width() - 6)
@@ -787,6 +674,56 @@ class SamplePage:
         n = len(self._rv_items)
         self.rv_title.configure(text=f"⚠ 待確認（{n}）" if n else "✓ 沒有待確認的地方",
                                 fg=T.WARNING if n else T.SUCCESS)
+        self._set_rv_empty(not n)
+
+    def _state_btn(self, b, text):
+        """v0.70：「擱置 / 放棄」換字（▶ 繼續製作、↺ 取消放棄）：窄的時候只顯示的圖示也跟著換。"""
+        comp = getattr(self.cbtn, "_compact", {})
+        if b in comp:
+            comp[b] = (comp[b][0], text.split(" ")[0])
+        b.configure(text=text)
+
+    def _set_line(self, lab, text):
+        """v0.70：樣品資訊卡裡的說明（子標題、量測結果、「還沒有紀錄檔」）：沒有字就整行收起來（空的標籤也要畫，
+        切到樣品頁時多花時間），有字再照原本的位置放回去。"""
+        try:
+            if str(lab.cget("text")) != text:
+                lab.configure(text=text)
+            shown = bool(lab.winfo_manager())
+            if bool(text) == shown:
+                return
+            if not text:
+                lab.pack_forget()
+                return
+            if lab is self.prev_lab:
+                lab.pack(fill="x", pady=(6, 0), before=self._mid_paned)
+            elif lab is self.s_sub:
+                lab.pack(fill="x", pady=(2, 0), before=self.s_res if self.s_res.winfo_manager() else self.cbtn)
+            else:
+                lab.pack(fill="x", pady=(4, 0), before=self.cbtn)
+        except tk.TclError:
+            pass
+
+    def _set_rv_empty(self, empty):
+        """v0.70：沒有待確認時「✎ 修改這一步」「✓ 已確認」、說明、清單都收起來（只留標題那一行）：
+        切到樣品頁要畫的元件少 4 個；有待確認時照舊。"""
+        empty = bool(empty)
+        if empty == self._rv_empty:
+            return
+        self._rv_empty = empty
+        try:
+            self._rv_head.set_visible(self.rv_edit, not empty)
+            self._rv_head.set_visible(self.rv_ok, not empty)
+            if empty:
+                for w in (self.rv_full, self.rv_list):
+                    if w.winfo_manager():
+                        w.pack_forget()
+            else:
+                if not self.rv_list.winfo_manager():
+                    self.rv_list.pack(fill="both", expand=True)
+                self._fit_rv_text()
+        except tk.TclError:
+            pass
 
     def _on_pick_step(self):
         sel = self.tl.selection()

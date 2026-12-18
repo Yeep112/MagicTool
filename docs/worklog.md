@@ -17,6 +17,28 @@
 
 
 
+## v0.70.0（2026-12-18，「Yeep Hub 與 Magic Tool 改善建議」對話）— 修 v0.69.0 收更新沒過的流暢度（切到 Samples 173 ms > 150）｜狀態：已推 pending
+
+- 使用者 2026-12-18 14:01 貼回收更新報告：v0.69.0 沒發佈，介面流暢度 ✗「最慢的是切到 Samples（從 Raman 切過去）173 ms（門檻 150）；左 63 ms / 43 個元件」，
+  開機前 20 秒最長卡住 2142 ms「Tk 自己忙，前面是 App._prebuild」。門檻不放寬，照既有做法（多個小元件換成一張畫布）讓樣品頁真的變輕。
+- `samples_page.py`：
+  - 左上：標題、Chip、根目錄、`br` WrapRow（選資料夾 / ◷ / ↻ / ? / ⚙）和「⋯」更多選單 → `FileHead`（canvas_bars，兩行畫在一張畫布上）；
+    `self.head`、`self.count = head.chip`；⚙、◷ 只顯示圖示（`_tip_label` 留完整的字，guide TIPS、find_button 照樣找得到）。
+    拿掉 `_fit_left*`、`set_left_compact`、`more_menu`、`post_more`、左欄 `<Configure>`。計數 chip 只放「6 個」（篩選時「3 / 6 個」），有資料夾的數量放 `_tip_text`。
+  - 左下：新增 / 試算表 / 檢視三個有小標題的 WrapRow 合成一個 `bf`（`self.b0 = self.b2 = self.tools = bf`），清單多幾列。
+  - 中間：拿掉 cbtn 的小標題（開啟 / 輸出 / 狀態）；「‖ 擱置」「✕ 放棄」窄時只留圖示（`_state_btn` 換字時連圖示一起換）。
+    製程時間軸的標題＋6 顆按鈕 → `ButtonFlow`（`self.tl_head`）。
+  - `_set_line`：s_sub、s_res、prev_lab 沒字就 pack_forget（原位放回）；`_set_rv_empty`：沒有待確認時藏 ✎ 修改這一步、✓ 已確認、文字框和清單。
+  - 結果（雲端 1500×900，自我測試量的）：Samples 98 → 58 個（左 23、中 24、右 11），perf_budget.json 的 Samples 上限 101 → 58。
+- 開機卡頓 2142 ms：雲端（Xvfb）重現不出來。`startup_trace.py` 現在也記 2–60 ms 的最外層小回呼（`small`，最多 2 萬個、名字有空檔才拆），
+  空檔裡小回呼加起來超過 0.25 秒 → 記成「很多個小回呼（N 個；最花時間的 3 個 ×次數 共 ms）」，剩下的才算「Tk 自己忙」。
+  下次收更新的流暢度報告就看得出是不是 `_prebuild` 後面一堆小工作（auto_wrap、canvas redraw）。原因還沒確定。
+- 測試：`_gui_samples_left_fit`（FileHead 每顆都畫得出來）、`_gui_samples_mid_fit`（沒有待確認時先放一筆假的，不存檔）、
+  `_gui_samples_edit`（擱置後比完整的字 `tips.label_of`）、`_gui_startup_trace`（25 個 20 ms 小回呼 → 「很多個小回呼」）、
+  heads 測試只剩「送到 / 匯出」；`tests/test_v0690.py` 的版本改成在 version 或 history 裡。NEW 0.70.0。
+- 雲端 Linux 裝了 Noto Sans CJK 字型時，整套自我測試的排版有 12 處（Etching 精靈縮到最小、「重現：參數和預設的差異」縮到 300×200）
+  被切掉幾 px；v0.69.0 原版一樣，CI（沒裝中文字型）和使用者電腦都沒有。還沒處理。
+
 ## v0.69.0（2026-12-18，LowTempAnalysis 45 項改進第 3 批「整合」對話）
 
 - yeep-core 1.10.0 整包重新複製（新的 `pptx.py`）；`magic/fab/pptx_writer.py` 改成轉接到 `magic/yeep_core/pptx.py`（底線開頭的小工具也轉過去），

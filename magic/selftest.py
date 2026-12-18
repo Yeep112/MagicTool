@@ -3678,6 +3678,22 @@ def _gui_samples_mid_fit(app, root, pump):
     vp = pg._mid_paned
     geo, old_min = root.geometry(), root.minsize()
     mw_, mh_ = min_window(root.winfo_screenwidth(), root.winfo_screenheight())
+    old_sel = tuple(pg.tree.selection())
+    fake = None
+    if pg._rv_empty:                                     # v0.70：沒有待確認時整塊收起來 → 先放一筆假的（不存檔）
+        import copy as _copy
+        from .fab import records as R_
+        assert not pg.rv_edit.winfo_ismapped(), "沒有待確認時「✎ 修改這一步」要收起來"
+        if not old_sel and pg.tree.get_children():
+            pg.tree.selection_set(pg.tree.get_children()[0])
+            pump(lambda: False, 0.3)
+        fake = _copy.deepcopy(pg.record() or {})
+        fake.setdefault("review", [])
+        R_.add_review(fake, "自我測試：假的待確認（不存檔）")
+        pg._fill_reviews(fake)
+        pump(lambda: False, 0.3)
+        _upd(root)
+        assert not pg._rv_empty and pg.rv_edit.winfo_ismapped(), "有待確認時「✎ 修改這一步」要出現"
     try:
         _minsize(root, 400, 300)
         for hh in (mh_ - 16, mh_ - 80):
@@ -3698,6 +3714,10 @@ def _gui_samples_mid_fit(app, root, pump):
     finally:
         _minsize(root, *old_min)
         _geo(root, geo)
+        if fake is not None:
+            pg._fill_reviews(pg.record() or {})
+        if tuple(pg.tree.selection()) != old_sel:
+            pg.tree.selection_set(old_sel)
         pump(lambda: False, 0.3)
         _upd(root)
 
@@ -3718,14 +3738,11 @@ def _gui_samples_left_fit(app, root, pump):
         pg.tree.configure(height=40)
         pump(lambda: False, 0.4)
         _upd(root)
-        # v0.63：左欄放不下 →「選資料夾 / 最近 / ↻ / 設定」那一列收進搜尋框旁的「⋯」（高度讓給清單），選單裡都找得到
-        assert pump(lambda: pg._left_compact, 3), "左欄很擠時上面那一列要收進「⋯」"
+        # v0.70：上面兩行畫在一張畫布上（FileHead，固定兩行高）：「選資料夾 / ◷ / ↻ / ⚙ / ?」都畫得出來、按得到
         _upd(root)
-        assert pg.more_btn.winfo_ismapped() and not pg.br.winfo_ismapped()
-        m_ = pg.more_menu()
-        labels_ = [m_.entrycget(i, "label") for i in range(m_.index("end") + 1) if m_.type(i) != "separator"]
-        assert labels_ == ["選資料夾…", "最近開過的", "↻ 重新掃描", "⚙ 樣品設定…"], labels_
-        m_.destroy()
+        pg.head.redraw()
+        for b_ in [w for w, _l in pg.head.items]:
+            assert pg.head.box_of(b_) is not None, f"樣品頁左上「{b_.cget('text')}」沒有畫出來"
         bottom = pg.left.winfo_rooty() + pg.left.winfo_height()
         for b in [pg.review_btn, pg.demo_btn] + [w for w in _walk_all(pg.left) if getattr(w, "_file_hint", None)
                                                   and w.winfo_class() == "TButton" and w.winfo_ismapped()]:
@@ -3739,13 +3756,9 @@ def _gui_samples_left_fit(app, root, pump):
         _minsize(root, *old_min)
         _geo(root, geo)
         _upd(root)
-    from .gui import theme as T_
     pump(lambda: False, 0.3)
     _upd(root)
-    if pg.left.winfo_height() >= pg._left_need() + T_.px(12):          # 視窗回到原本大小、放得下 → 那一列放回來
-        assert pump(lambda: not pg._left_compact, 3), "左欄放得下了，上面那一列要放回來"
-        _upd(root)
-        assert pg.br.winfo_ismapped() and not pg.more_btn.winfo_ismapped()
+    assert pg.head.winfo_ismapped() and pg.head.box_of(pg.recent_btn) is not None
 
 
 def _walk_all(w):
@@ -7277,6 +7290,12 @@ def _gui_startup_trace(app, root, pump):
     tr.note("建好 測試 頁", 0.08)
     w, why = tr.worst()
     assert w >= 0.1 and "slow_one" in why, (w, why)
+
+    def small_one():                                   # v0.70：很多個小回呼加起來卡住，不能被算成「Tk 自己忙」
+        time.sleep(0.02)
+    for _i in range(25):
+        root.after(5, small_one)
+    assert pump(lambda: any("很多個小回呼" in g[2] and "small_one" in g[2] for g in tr.gaps), 5), tr.gaps
     tr.finish()
     assert tkinter.CallWrapper.__call__ is orig, "記完要把 tkinter 的回呼包裝拿掉"
     assert pump(lambda: os.path.isfile(fp) and os.path.getsize(fp) > 0, 5), "startup.log 沒有寫進去"
@@ -11883,7 +11902,7 @@ def _gui_v0410(app, root, pump, pg, tmp):
             continue
         for fr_ in app.pages[k_].frames():
             heads |= {w._head_text for w in _tp.walk(fr_) if getattr(w, "_wrap_head", False)}
-    for h_ in ("輸出", "狀態", "送到", "匯出", "新增", "試算表", "檢視"):
+    for h_ in ("送到", "匯出"):                    # v0.70：樣品頁的小標題拿掉了（少畫幾個元件、按鈕排成一排工具列）
         assert h_ in heads, (h_, heads)
     # v0.64：量測頁的「結果」「重做」改成兩個選單按鈕（存圖 / 匯出結果 / 寫到樣品；重現 / 整批），按鈕本身不排出來但找得到
     mp = app.pages.get("PPMS")
@@ -14622,7 +14641,8 @@ def _gui_samples_edit(app, root, pump, pg, p):
         sd.date.set("2026-12-03")
         sd.ok()
         _upd(root)
-        assert pg.record()["status"]["state"] == "hold" and pg.hold_btn.cget("text") == "▶ 繼續製作"
+        from .gui.tips import label_of as _lab_of                        # v0.70：窄的時候只顯示「▶」，比完整的字
+        assert pg.record()["status"]["state"] == "hold" and _lab_of(pg.hold_btn) == "▶ 繼續製作"
         assert "擱置" in pg.tree.set(s["key"], "state")
         pg.toggle_state("hold")
         assert pg.record()["status"]["state"] == "active"

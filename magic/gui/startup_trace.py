@@ -15,6 +15,7 @@ SECONDS = 20.0            # 記錄多久
 SLOW_S = 0.06             # Python 回呼超過這麼久才記
 BEAT_MS = 50              # 心跳：晚到太多 = 主執行緒被佔住
 TK_GAP_S = 0.25           # 晚到超過這麼久、又不是 Python 回呼造成的 → Tk 自己忙
+SMALL_MAX = 20000         # v0.70：小回呼（2–60 ms）最多記幾個
 MAX_BYTES = 256 * 1024
 HEAD = "===== 開軟體 "
 
@@ -45,6 +46,20 @@ def _describe(func):
     return name
 
 
+def _top_small(small, n=3):
+    """很多個小回呼：哪幾個最花時間（「X × 次數 共 ms」）。"""
+    tot = {}
+    for _s, d, f in small:
+        try:
+            name = _describe(f)
+        except Exception:
+            name = "?"
+        c, t = tot.get(name, (0, 0.0))
+        tot[name] = (c + 1, t + d)
+    top = sorted(tot.items(), key=lambda kv: -kv[1][1])[:n]
+    return f"{len(small)} 個；" + "、".join(f"{k} ×{c} 共 {t * 1000:.0f} ms" for k, (c, t) in top)
+
+
 class StartupTrace:
     def __init__(self, root, path=None, seconds=SECONDS, t_process=None):
         global _CUR
@@ -56,6 +71,7 @@ class StartupTrace:
         self.events = []                              # (開始 s, 花了 s, 深度, 名字)
         self.gaps = []                                # (開始 s, 花了 s, 前面在做什麼)
         self.notes = []
+        self.small = []                               # v0.70：沒到 60 ms 的最外層回呼 (開始 s, 花了 s, 函式)；空檔時看是不是很多小回呼
         self.depth = 0
         self.on = True
         self.finished = False
@@ -81,6 +97,8 @@ class StartupTrace:
                     except Exception:
                         name = "?"
                     tr.events.append((t - tr.t0, dt, tr.depth, name))
+                elif tr.depth == 0 and dt >= 0.002 and len(tr.small) < SMALL_MAX:
+                    tr.small.append((t - tr.t0, dt, cw.func))     # 名字等真的有空檔才拆（平常不多花時間）
         call._startup_trace = True
         tkinter.CallWrapper.__call__ = call
         _CUR = self
@@ -128,10 +146,14 @@ class StartupTrace:
             for s, d, depth, _ in self.events:
                 if depth == 0 and s < b and s + d > a:
                     covered += min(b, s + d) - max(a, s)
-            free = late - covered
+            small = [(s, d, f) for s, d, f in self.small if s < b and s + d > a]
+            small_t = sum(min(b, s + d) - max(a, s) for s, d, _f in small)
+            free = late - covered - small_t
+            if small_t > TK_GAP_S:                  # v0.70：很多個小回呼加起來卡住（以前被算成「Tk 自己忙」）
+                self.gaps.append((a, small_t, "很多個小回呼（" + _top_small(small) + "）"))
             if free > TK_GAP_S:
                 before = [n for s, d, depth, n in self.events if s + d <= a + 0.05][-2:]
-                self.gaps.append((a, free, "、".join(before)))
+                self.gaps.append((a, free, "Tk 自己忙（排版、重畫），前面是：" + ("、".join(before) or "—")))
         self._expect = t + BEAT_MS / 1000
         try:
             self.root.after(BEAT_MS, self._beat)
@@ -156,7 +178,7 @@ class StartupTrace:
     def worst(self):
         """前 20 秒最長卡住的一段：(秒, 說明)；沒有 → (0, "")。"""
         cands = [(d, n) for s, d, depth, n in self.events if depth == 0]
-        cands += [(d, f"Tk 自己忙（排版、重畫），前面是：{why or '—'}") for s, d, why in self.gaps]
+        cands += [(d, why) for s, d, why in self.gaps]
         return max(cands, default=(0.0, ""))
 
     def text(self):
@@ -169,7 +191,7 @@ class StartupTrace:
         w, why = self.worst()
         lines.append(f"  前 {SECONDS:.0f} 秒最長卡住：{w * 1000:.0f} ms" + (f"（{why}）" if why else ""))
         rows = [(s, f"{d * 1000:6.0f} ms  {'  ' * depth}{n}") for s, d, depth, n in self.events]
-        rows += [(s, f"{d * 1000:6.0f} ms  Tk 自己忙（排版、重畫），前面是：{why or '—'}") for s, d, why in self.gaps]
+        rows += [(s, f"{d * 1000:6.0f} ms  {why}") for s, d, why in self.gaps]
         rows += [(s, (f"{dt * 1000:6.0f} ms  " if dt is not None else "          ") + t) for s, t, dt in self.notes]
         if rows:
             lines.append("  經過時間　花了多久　在做什麼（超過 60 ms 的）")
