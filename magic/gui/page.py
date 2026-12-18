@@ -714,6 +714,8 @@ class Page:
             self.app.status(str(e), "warn")
             return
         src = self._sources()
+        if self.inst.source == "files" and src:
+            p = self._sample_geometry(p, src)
         if src is None or (hasattr(src, "__len__") and len(src) == 0):
             self.set_busy(None)
             if self.update_start():
@@ -770,6 +772,39 @@ class Page:
                 self.app.post(("plotdata", (self, gen, a, None, p, None, (e, traceback.format_exc()), 0)))
         self.app.submit(work)
         self.app.log(f"[{key}] {a.name}：{n} 筆")
+
+    def _sample_geometry(self, p, paths):
+        """v0.72.0：通道寬、長空白、檔名對得上一顆樣品、那顆樣品的「閘極與幾何」有填 → 這次分析用那張卡的 W、L
+        （參數欄不改；狀態列說用了哪顆樣品的；檔名有 By／Hz 這類磁場軸時順便說是垂直還是在面內）。"""
+        if "w_um" not in p or "l_um" not in p or p.get("w_um") or p.get("l_um"):
+            return p
+        sp = self.app.pages.get("Samples")
+        lib = getattr(sp, "lib", None)
+        if lib is None or getattr(sp, "scanning", False):
+            return p
+        try:
+            from ..fab import gate as G
+            from ..fab.query import guess_sample
+            smp = guess_sample(paths[0], {}, lib.samples)
+            if smp is None:
+                return p
+            rec = smp.get("rec") or lib.preview(smp) or {}
+            info = G.for_sample(rec)
+        except Exception:
+            return p
+        if not (info["w_um"] and info["l_um"]):
+            return p
+        p = dict(p)
+        p["w_um"], p["l_um"] = info["w_um"], info["l_um"]
+        note = f"通道寬、長用樣品 {smp['label']} 的「閘極與幾何」：W {info['w_um']:g} µm、L {info['l_um']:g} µm"
+        ax = G.axis_from_name(paths[0])
+        rel = G.field_axis(info["holder"], ax)
+        if rel:
+            note += f"；檔名的 B{ax} {'垂直樣品（B⊥）' if rel == '⊥' else '在樣品面內（B∥）'}"
+        if note != getattr(self, "_geom_note", None):
+            self._geom_note = note
+            self.app.status(note + "（要用別的值就在參數填）")
+        return p
 
     def on_progress(self, gen, k, n, text):
         if gen == self.gen:

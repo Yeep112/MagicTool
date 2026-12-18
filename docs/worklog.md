@@ -17,6 +17,23 @@
 
 
 
+## v0.72.0（2026-12-18，「Yeep Hub 與 Magic Tool 改善建議」對話）— 閘極與幾何卡、PPMS 自動帶 W/L、磁場方向；修 v0.71.0 雲端 Linux 捲軸來回跳｜狀態：已推 pending
+
+- 改善建議 Doc 的「分析」項目第 1 批（使用者：「然後做你給的所有改善建議」）。
+- 新 `magic/fab/gate.py`（純函式，只用標準函式庫）：紀錄檔 `"gate"`（`bg`/`tg` 的 material、t_nm、eps、on；`w_um`、`l_um`；`holder` = parallel / vertical）。
+  `settings(rec)` 合上預設（底閘 SiO2 280 nm ε3.9；頂閘 hBN ε3.4，厚度空白 = `top_hbn_nm`：最後一次 AFM 的 `hbn_nm`，沒有就第一次轉移最上層 hBN 的厚度；
+  頂閘預設開不開看步驟有沒有寫 top gate / 頂閘）。`capacitance` → nF/cm²、cm⁻²/V（SiO2 280 nm = 12.3 nF/cm²、7.7×10¹⁰）。
+  `field_axis(holder, axis)`：平行板 y ⊥、垂直板 z ⊥（使用者 2026-12 說的）。`axis_from_name` 認檔名的 By／Hz／field_x。
+- 樣品頁 `_show_overview` 概況下面 `_gate_section`：一列標題 + 「✎ 閘極與幾何」+ 一個多行標籤（只多 4 個元件，perf_budget Samples 58 不用改）。
+  `edit_gate` → 新 `magic/gui/gate_dialog.py`（GateDialog，ScrollFrame 包著，縮到最小可以捲；數字一改馬上算）；`set_gate` 用 R.save 存回。
+- `page.py` `plot()`：`_sample_geometry(p, paths)`：參數有 w_um/l_um 而且都空白、樣品頁清單已讀好、檔名對得上一顆樣品（query.guess_sample）、那顆有填 W、L →
+  這次分析用卡上的（參數欄不改，狀態列說用了誰的；有填就照填的）。只有 `source == "files"` 才做（records 的 src 是 DataFrame）。
+- yeep.json 加 `"accepts": ["sample"]`（Yeep Hub 的 apps.json 本來就有；Magic Tool 收 open 訊息已經會開樣品）。
+- 修 v0.71.0 雲端測試（Linux、Linux 150%）：Flake 右欄 ScrollFrame 的捲軸自動藏起來後變寬 → WrapRow 換行改變高度 → 又要捲 → 無限來回（8 秒 20 萬個事件 / 150% 卡在 update_idletasks）。
+  本機有中文字型沒重現。`widgets._may_hide`：1.5 秒內切超過 3 次就固定顯示（auto_scroll 和 ScrollFrame 都用）。
+- LowTempAnalysis 讀得到 `"gate"`（樣品資料夾的紀錄檔，只讀）；格式記在 docs/shared-code.md。本來想放 yeep-core 共用，但這個對話拿不到 yeep-core 的推送權限，先放 Magic Tool。
+- 測試：tests/test_gate.py（純函式）、selftest `_gui_v0720`（概況那段、小視窗的錯字提示 / 樣品座 / 縮到最小的排版、存回紀錄檔、PPMS 帶 W/L、對不到樣品不動）。
+
 ## v0.71.0（2026-12-18，「Yeep Hub 與 Magic Tool 改善建議」對話）— 改善建議第一批：排版整理｜狀態：已推 pending
 
 - 依 Claude Doc「Yeep Hub 與 Magic Tool 改善建議（2026-12-18）」的排版、美觀項目（使用者：「然後做你給的所有改善建議」）。

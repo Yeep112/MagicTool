@@ -260,16 +260,36 @@ def install_wheel(widget):
         root.bind_all(seq, wheel_dispatch, add="+")
 
 
+FLIP_LIMIT = 3          # v0.72：捲軸 1.5 秒內出現 / 消失超過這麼多次 → 固定顯示（不會來回跳、畫面停不下來）
+FLIP_WINDOW_S = 1.5
+
+
+def _may_hide(bar):
+    """捲軸要藏起來之前問一下：最近來回切太多次（藏起來變寬 → 自動換行的內容變矮 / 變高 → 又要捲）就不藏，固定顯示。
+    v0.71 只看「藏起來只會變矮」，但會換行的按鈕列（WrapRow）在兩種寬度之間會互相觸發（雲端 Linux 字型下 8 秒 20 萬個事件）。"""
+    import time as _t
+    if getattr(bar, "_scroll_pinned", False):
+        return False
+    now = _t.monotonic()
+    flips = [x for x in getattr(bar, "_scroll_flips", []) if now - x < FLIP_WINDOW_S] + [now]
+    bar._scroll_flips = flips
+    if len(flips) > FLIP_LIMIT:
+        bar._scroll_pinned = True
+        return False
+    return True
+
+
 def auto_scroll(bar, show):
     """v0.71：捲軸只在放不下時出現。回傳給 yscrollcommand / xscrollcommand 用的函式；
-    show() 把捲軸排回原位（pack / grid 都可以），不用時 pack_forget / grid_remove。"""
+    show() 把捲軸排回原位（pack / grid 都可以），不用時 pack_forget / grid_remove。
+    v0.72：來回切太多次就固定顯示（_may_hide）。"""
     def setter(lo, hi):
         bar.set(lo, hi)
         need = float(lo) > 0.0 or float(hi) < 1.0
         try:
             if need and not bar.winfo_manager():
                 show()
-            elif not need and bar.winfo_manager():
+            elif not need and bar.winfo_manager() and _may_hide(bar):
                 (bar.grid_remove if bar.winfo_manager() == "grid" else bar.pack_forget)()
         except tk.TclError:
             pass
@@ -288,7 +308,7 @@ class ScrollFrame(tk.Frame):
         self._win = self.canvas.create_window((0, 0), window=self.body, anchor="nw")
         self.canvas.pack(side="left", fill="both", expand=True)
         self.sb.pack(side="right", fill="y")
-        # v0.71：全部看得到時不顯示捲軸（內容變多、要捲了才出現）。藏起來時區塊變寬、內容只會變矮，不會來回跳
+        # v0.71：全部看得到時不顯示捲軸（內容變多、要捲了才出現）。v0.72：來回切太多次就固定顯示（_may_hide）
         self.auto_hide = auto_hide
         self.canvas.configure(yscrollcommand=self._yset if auto_hide else self.sb.set)
         self._sr = None
@@ -303,7 +323,7 @@ class ScrollFrame(tk.Frame):
         try:
             if need and not self.sb.winfo_manager():
                 self.sb.pack(side="right", fill="y", before=self.canvas)   # 先排捲軸：視窗再窄也不會被擠掉
-            elif not need and self.sb.winfo_manager():
+            elif not need and self.sb.winfo_manager() and _may_hide(self.sb):
                 self.sb.pack_forget()
         except tk.TclError:
             pass

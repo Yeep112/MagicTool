@@ -899,6 +899,7 @@ class SamplePage:
                 ("照片", f"{n_img} 張" if s["has_folder"] else "沒有資料夾"),
                 ("紀錄檔", self._short_path(s["path"]) if s.get("rec") is not None else "（還沒有建立）")]
         self._kv(self.body, rows)
+        self._gate_section(s, rec)
         if s["has_folder"]:
             loose = F.loose_files(s["dir"])
             loose = [p for p in loose if os.path.normcase(p) != os.path.normcase(s["path"])]
@@ -948,6 +949,50 @@ class SamplePage:
             tk.Label(self.body, text=rec["notes"], bg=T.CARD, fg=T.TEXT, font=T.font(10), anchor="w", justify="left",
                      wraplength=self._wl()).pack(fill="x")
         self._wrap_body()
+
+    # ------------------------------------------------------------------ v0.72.0：閘極與幾何（電容、每伏特載子、W/L、樣品座）
+    def _gate_section(self, s, rec):
+        """概況下面一段：底閘 / 頂閘電容、n 每伏特、通道 W×L、樣品座（哪個磁場軸垂直樣品）。一個標籤畫完，元件少。"""
+        from ..fab import gate as G
+        row = tk.Frame(self.body, bg=T.CARD)
+        row.pack(fill="x", pady=(14, 4))
+        tk.Label(row, text="閘極與幾何", bg=T.CARD, fg=T.TEXT, font=T.font(11, "bold"), anchor="w").pack(side="left")
+        b = ttk.Button(row, text="✎ 閘極與幾何", style="Neutral.Small.TButton", command=lambda: self.edit_gate(s))
+        b.pack(side="left", padx=(8, 0))
+        b._tip_text = ("底閘（多半 SiO2 280 nm）、頂閘（轉移的 hBN，厚度預設抓 AFM 量的頂層 hBN）的電容和每伏特誘發的載子；"
+                       "通道寬、長（PPMS 的 R–H 會自動帶入）；樣品座決定哪個磁場軸垂直樣品")
+        self._gate_btn = b
+        rows = G.summary_rows(G.settings(rec))
+        tk.Label(self.body, text="\n".join(f"{k}　{v}" for k, v in rows), bg=T.CARD, fg=T.TEXT, font=T.font(9),
+                 anchor="w", justify="left", wraplength=self._wl()).pack(fill="x")
+
+    def gate_of(self, s):
+        """這個樣品的閘極與幾何設定（合上預設）。"""
+        from ..fab import gate as G
+        return G.settings(self.record(s) or {})
+
+    def set_gate(self, s, g):
+        """存回紀錄檔（"gate"）；回傳存的內容。"""
+        from ..fab import gate as G
+        rec = self.lib.preview(s)
+        rec["gate"] = G.to_record(g)
+        R.save(rec, s["path"])
+        s["rec"] = rec
+        s.pop("rec_preview", None)
+        try:
+            if self.sample is s or (self.sample and self.sample.get("key") == s.get("key")):
+                self._show_sample(s, keep_step=True)
+        except tk.TclError:
+            pass
+        self.app.status(f"樣品 {s['label']} 的閘極與幾何存好了（PPMS 打開這個樣品的檔案會自動帶 W、L）", kind="ok")
+        return rec["gate"]
+
+    def edit_gate(self, s=None):
+        s = s or self.sample
+        if not s:
+            return None
+        from .gate_dialog import GateDialog
+        return GateDialog(self.app.root, s["label"], self.gate_of(s), lambda g: self.set_gate(s, g))
 
     def _show_step(self, s, rec, step):
         self._clear()

@@ -10,6 +10,9 @@
     "run_magic.bat",
     "run_magic.command"
   ],
+  "accepts": [
+    "sample"
+  ],
   "version": {
     "file": "release.json",
     "json": "version"

@@ -253,6 +253,7 @@ TIPS = {
     },
     # ---- 樣品
     "Samples": {
+        "✎ 閘極與幾何": "底閘（多半 SiO2 280 nm）、頂閘（轉移的 hBN，厚度預設抓 AFM 量的頂層 hBN）的電容和每伏特誘發的載子；通道寬、長（PPMS 的 R–H 會自動帶入）；樣品座決定哪個磁場軸垂直樣品",
         "✎ 標籤": "這個樣品的標籤（論文、降溫第幾次、好／壞接點…）：和 LowTempAnalysis 共用；清單搜尋打 #論文 只看有這個標籤的",
         "▶ 在 LowTempAnalysis 打開": "叫 LowTempAnalysis 開這個樣品的低溫量測資料庫（只傳樣品編號）；LowTempAnalysis 的「樣品總覽」看得到這裡的製程",
         "存圖": "存示意圖：先開預覽小視窗，選剖面 / 俯視、畫到哪一步、中英文、標題、大小（簡報或期刊 89 / 183 mm），看到存出來的樣子再存",
@@ -665,6 +666,10 @@ TIPS = {
         "⧉ 複製座標": "把所有點的座標複製起來（x、y 用 Tab 分開，貼到 Excel 是兩欄）",
         "取消": "不改，關掉這個視窗",
     },
+    "GateDialog": {
+        "✓ 存": "存進這個樣品的紀錄檔（PPMS 打開這個樣品的檔案會自動帶通道寬、長；LowTempAnalysis 讀得到）",
+        "取消": "不改，關掉這個視窗",
+    },
     "ParamDiffDialog": {
         "⧉ 複製差異": "這張表（參數、這次用的、現在的預設、差在哪裡）複製起來，可以貼到 Excel 或筆記",
         "關閉": "關掉這個小視窗（重現用的還是當時的參數）",
@@ -890,7 +895,7 @@ PARENT = {"PPMS": "_meas", "SQUID": "_meas", "Raman": "_meas", "Etching": "_meas
           "VarDialog": "Flake", "OffsetDialog": "Flake", "RulesDialog": "Flake", "ScriptDialog": "Flake",
           "KeysEditDialog": "Flake", "SectionView": "Flake", "View3D": "Flake", "SecondView": "Flake",
           "HotkeysDialog": "App", "ReferenceViewer": "Flake", "TouchWarnDialog": "Flake", "ToolbarDialog": "Flake", "ParamDiffDialog": "_meas",
-          "MoveByDialog": "Flake", "ShapePropsDialog": "Flake"}
+          "MoveByDialog": "Flake", "ShapePropsDialog": "Flake", "GateDialog": "Samples"}
 
 # v0.52：找說明的方法（去掉圖示比對、由內而外找範圍、正規表示式）在 magic/yeep_core/help.py；這裡是 Magic Tool 的內容
 norm = YH.norm
@@ -1266,6 +1271,10 @@ EXTRA_SEARCH = [
 # ---------------------------------------------------------------------------------------------- 新功能
 # 版本 → [(頁面, 按鈕文字或功能標題, 一句話)]；更新後這些在提示列、搜尋結果標「新」，用過（按過）一次就不再標
 NEW = {
+    "0.72.0": [
+        ("Samples", "✎ 閘極與幾何", "樣品概況多一段「閘極與幾何」：底閘（SiO2 280 nm）、頂閘（hBN 厚度自動抓 AFM 量的頂層 hBN）的電容和每伏特誘發的載子；"
+         "通道寬、長（PPMS 的 R–H 檔名有樣品編號時自動帶入）；樣品座決定哪個磁場軸垂直樣品"),
+    ],
     "0.71.0": [
         ("Samples", "＋ 新樣品", "排版整理：主色按鈕換成最常用的「＋ 新樣品」；清單的狀態前面加符號（● 進行中、‖ 擱置、✓ 量完…）；"
          "「紀錄檔」只顯示短路徑；可以捲的區塊全部看得到時不顯示捲軸；提示列收起來後狀態列右邊的「? 提示列」可以再打開"),
@@ -1685,7 +1694,7 @@ DIALOG_OPEN = {"ExportDialog": ("Samples", "⇑ 做簡報"), "SampleSettings": (
                "ToolbarDialog": ("Flake", "⚙ 自訂工具列…"), "ParamDiffDialog": ("PPMS", "↻ 重現…"),
                "MoveByDialog": ("Flake", "↦ 移動距離…"), "ShapePropsDialog": ("Flake", "↖ 選取"),
                "OutboxDialog": ("App", "☁ 待送"), "PickEtchDialog": ("Samples", "≣ 日誌"),
-               "EtchResultView": ("Samples", "≣ 日誌")}
+               "EtchResultView": ("Samples", "≣ 日誌"), "GateDialog": ("Samples", "✎ 閘極與幾何")}
 MEAS = ("PPMS", "SQUID", "Raman", "Etching")
 
 

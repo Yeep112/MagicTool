@@ -49,10 +49,12 @@
 | 結果檔 schema 2（provenance：`qcodes_guid`、`db_path`、`run_id`、`params`、`app`、`app_version`、`user`） | `magic/yeep_core/result.py` | `lta/core/results.py` | LowTempAnalysis `docs/data-format.md` |
 | 待同步摘要 `%LOCALAPPDATA%\Yeep\queues\<軟體>.json`（`{"app", "name", "count", "updated", "items": [{"kind", "t", "label"}]}`）、`<軟體>.remind.json`（上次提醒的那一批） | `magic/yeep_core/sharedqueue.py`（`magic`） | `lta/core/sharedqueue.py`（`lta`） | 共用程式碼，格式在那個檔案開頭 |
 | 離線模式 `%LOCALAPPDATA%\Yeep\network.json`（`{"offline": true}`，只改 `offline`，其他欄位原封不動） | `magic/yeep_core/netstate.py` | `lta/core/netstate.py` | 同一台電腦的軟體共用一個開關 |
+| 樣品的閘極與幾何：樣品紀錄檔（`<樣品資料夾>/<編號>.json`）的 `"gate"`：`{"bg": {"material", "t_nm", "eps", "on"}, "tg": {…，t_nm 空白 = 頂層 hBN}, "w_um", "l_um", "holder": "parallel"|"vertical"|""}` | `magic/fab/gate.py`（寫：樣品頁「✎ 閘極與幾何」；PPMS 讀 W、L） | （還沒讀；之後閘極換算、R□ 可以先帶這裡的值） | 平行板 = y 垂直樣品、垂直板 = z 垂直樣品。本來要放 yeep-core，v0.72.0 那個對話拿不到 yeep-core 的推送權限，先放 Magic Tool |
 | 軟體互相呼叫 `yeep://<軟體>/<動作>?參數`、共用路由表 `%LOCALAPPDATA%\Yeep\handlers.json` | （還沒做） | `lta/core/yeepurl.py` | LowTempAnalysis `docs/data-format.md` |
 
 ## 紀錄（新的寫在最上面）
 
+- 2026-12-18：Magic Tool v0.72.0 新增樣品紀錄檔的 `"gate"`（閘極與幾何），格式記在上面「兩邊各自寫、但格式要一樣的」。LowTempAnalysis 還沒讀；要共用程式碼時搬到 yeep-core（需要 yeep-core 的推送權限）。
 - 2026-12-17：yeep-core 1.8.0 新增 `findhelp.py`（找功能的引擎：同義字、打錯一個字、用過次數、找不到的字）。LowTempAnalysis v2.67.0 起 `--modules` 有 findhelp；Magic Tool v0.66.0 整包重新複製 1.8.0，`featuremap.py` 改用它（使用者：兩個軟體的 F1、Ctrl+K 一樣）。兩個 repo 的 worklog 都記了一筆。
 - 2026-12-18：yeep-core 1.9.0 新增 `sampletags.py`（樣品的標籤共用；檔案格式 `sample_tags.json`）。LowTempAnalysis v2.78.0 `--modules` 加 sampletags；Magic Tool v0.68.0 整包重新複製 1.9.0。兩個 repo 的 worklog 都記了一筆。
 - 2026-12-18：yeep-core 1.10.0 新增 `pptx.py`（簡報產生器共用）。LowTempAnalysis v2.82.0 `--modules` 加 pptx；Magic Tool v0.69.0 整包重新複製 1.10.0、`fab/pptx_writer.py` 改成轉接。兩個 repo 的 worklog 都記了一筆。

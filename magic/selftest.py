@@ -1705,6 +1705,7 @@ def run_gui(rep, timeout=90):
         _gui_v0640(app, root, pump)
         _gui_v0670_aux(app, root, pump)
         _gui_v0680(app, root, pump)
+        _gui_v0720(app, root, pump)
         _gui_v0640_flakewin(app, root, pump)
         _gui_v0640_filehead(app, root, pump)
         _gui_help_refs(app, root, pump)
@@ -13981,6 +13982,77 @@ def _gui_v0680(app, root, pump):
         else:
             os.environ["YEEP_DATA"] = old
         TMPF.remove(d)
+
+
+def _gui_v0720(app, root, pump):
+    """v0.72.0：樣品概況「閘極與幾何」（電容、n 每伏特、W×L、樣品座）；小視窗存回紀錄檔；PPMS 參數空白時用卡上的 W、L。"""
+    import copy as _copy
+    from .fab import gate as G
+    app.segment.select("Samples")
+    pump(lambda: False, 0.3)
+    pg = app.pages["Samples"]
+    s = _sample_with_steps(pg, pump)
+    pg.refresh_list(select=s["key"])
+    assert pump(lambda: pg.sample is s, 5)
+    before = _copy.deepcopy((pg.record(s) or {}).get("gate"))
+    try:
+        assert getattr(pg, "_gate_btn", None) is not None and pg._gate_btn._tip_text, "概況有「✎ 閘極與幾何」"
+        texts = [str(w.cget("text")) for w in pg.body.winfo_children() if w.winfo_class() == "Label"]
+        assert any(t.startswith("底閘") and "nF/cm²" in t for t in texts), texts
+        dlg = pg.edit_gate(s)
+        _upd(root)
+        try:
+            dlg.v["bg"]["t_nm"].set("285")
+            dlg.v["tg"]["on"].set(True)
+            dlg.v["tg"]["material"].set("Al2O3")
+            dlg._mat_picked("tg")
+            assert dlg.v["tg"]["eps"].get() == "9", "選 Al2O3 → ε 帶 9"
+            dlg.v["tg"]["t_nm"].set("30")
+            dlg.w.set("abc")
+            _upd(root)
+            assert "不是數字" in dlg.err.cget("text"), "W 打錯字有說哪一格"
+            dlg.w.set("2")
+            dlg.l.set("6")
+            dlg.holder.set("parallel")
+            dlg.update_calc()
+            assert dlg.err.cget("text") == "" and "L/W = 3" in dlg.geo_out.cget("text"), dlg.geo_out.cget("text")
+            assert "y 垂直樣品" in dlg.geo_out.cget("text")
+            _audit_window(dlg, "閘極與幾何小視窗", root)
+            dlg.save()
+        finally:
+            if dlg.winfo_exists():
+                dlg.destroy()
+        _upd(root)
+        g = G.settings(pg.record(s))
+        assert g["bg"]["t_nm"] == 285 and g["tg"]["eps"] == 9 and g["w_um"] == 2 and g["holder"] == "parallel", g
+        assert R_load(s["path"]).get("gate", {}).get("w_um") == 2, "存進紀錄檔"
+        # ---- PPMS：W、L 空白 + 檔名有樣品編號 → 用卡上的；有填 → 照填的
+        ppms = app.page("PPMS")
+        p = ppms._sample_geometry({"w_um": None, "l_um": None}, [f"/x/{s['label']}_By_2K.dat"])
+        assert (p["w_um"], p["l_um"]) == (2, 6), p
+        assert "垂直樣品" in app.status_var.get(), app.status_var.get()
+        p = ppms._sample_geometry({"w_um": 5.0, "l_um": 1.0}, [f"/x/{s['label']}_By_2K.dat"])
+        assert (p["w_um"], p["l_um"]) == (5.0, 1.0), "有填就照填的"
+        p = ppms._sample_geometry({"w_um": None, "l_um": None}, ["/x/zzz_nothing.dat"])
+        assert p["w_um"] is None, "對不到樣品就不動"
+    finally:
+        rec = pg.lib.preview(s)
+        if before is None:
+            rec.pop("gate", None)
+        else:
+            rec["gate"] = before
+        from .fab import records as _R
+        _R.save(rec, s["path"])
+        s["rec"] = rec
+        s.pop("rec_preview", None)
+        pg.refresh_list(select=s["key"])
+        pump(lambda: False, 0.2)
+
+
+def R_load(path):
+    import json as _json
+    with open(path, encoding="utf-8") as f:
+        return _json.load(f)
 
 
 def _gui_v0640(app, root, pump):
