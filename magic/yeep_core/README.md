@@ -6,6 +6,7 @@
 | 模組 | 做什麼 |
 |---|---|
 | `sampletags.py` | 1.9.0 新增：樣品的標籤，所有軟體共用（`%LOCALAPPDATA%\Yeep\sample_tags.json`；`get`／`set_tags`／`add`／`remove`／`all_tags`／`samples_with`；別的軟體改了會重讀、只改自己那個樣品） |
+| `pptx.py` | 1.10.0 新增（從 Magic Tool 的 fab/pptx_writer.py 搬來）：不用 python-pptx 的最小 .pptx 產生器（`Deck`、`Slide.text/image/table/rect/line`）；LowTempAnalysis 簡報籃、Magic Tool 匯出 PPT 共用 |
 | `findhelp.py` | 1.8.0 新增：找功能的引擎（同義字、打錯一個字也找得到、用過次數加分、找不到時「最接近的」、快捷鍵）、`UseLog`（用了幾次，只存在這台電腦）、`MissLog`（找不到的字）。內容由各軟體給；LowTempAnalysis v2.67.0 起用，Magic Tool 的 `featuremap.py` 之後可以換成它 |
 | `yeepmsg.py` | 1.6.0 新增：軟體之間互傳的小訊息（收件匣 `%LOCALAPPDATA%\Yeep\inbox\<id>\`；open／updated／prefs／note，context 只收安全的名字和編號、7 天過期、`_log.jsonl` 傳送紀錄）、共用外觀設定 `prefs.json`、`announce`／`announced`（各軟體認得的訊息格式，Yeep Hub 體檢比對）；1.7.0 多 `forget_taken`（紀錄裡拿走了的刪掉）、`clear_prefs`（不再共用外觀） |
 | `ghauth.py` | 1.2.0 新增：查 api.github.com 時借用這台電腦已登入 GitHub 的帳號（`git credential fill`，不跳登入視窗、只放記憶體、只加在 api.github.com）；`rate_limited` 認得查詢次數用完 |

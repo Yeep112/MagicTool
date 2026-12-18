@@ -16,6 +16,17 @@
 
 
 
+
+## v0.69.0（2026-12-18，LowTempAnalysis 45 項改進第 3 批「整合」對話）
+
+- yeep-core 1.10.0 整包重新複製（新的 `pptx.py`）；`magic/fab/pptx_writer.py` 改成轉接到 `magic/yeep_core/pptx.py`（底線開頭的小工具也轉過去），
+  `report_ppt.py`、`html_deck.py` 不用改；Deck 預設 author = "Magic Tool"，輸出一模一樣。
+- `docs/shared-code.md` 從 LowTempAnalysis 複製（多一列 pptx，兩邊一模一樣）。
+- 樣品頁 `_tags_row` 多「▶ 在 LowTempAnalysis 打開」（`open_in_lta`：yeepmsg.send("lowtempanalysis", "open", …, {"sample": 編號})，
+  LowTempAnalysis 的 `_handle_message` 本來就會找那個樣品的資料庫）；guide TIPS、NEW 0.69.0。
+- LowTempAnalysis v2.82.0 那邊讀這裡的製程紀錄（`lta/core/fabinfo.py`，只讀）：堆疊最上面那層 hBN → 頂部閘極介電層。
+- 測試：`tests/test_v0690.py`。
+
 ## v0.68.0（2026-12-18，「LowTempAnalysis 介面」對話）— 預設外觀 A、☆ 簡單 / ☰ 完整、樣品標籤和 LowTempAnalysis 共用｜狀態：已推 pending
 
 - 使用者 2026-12-18 13:45（在 LowTempAnalysis 對話）貼回清單：「標籤和 Magic Tool 共用（同一個樣品在兩個軟體看到一樣的標籤）」

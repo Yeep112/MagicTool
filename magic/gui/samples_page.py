@@ -894,7 +894,28 @@ class SamplePage:
         b.pack(side="left", padx=(8, 0))
         b._tip_text = "這個樣品的標籤（論文、降溫第幾次、好／壞接點…）：和 LowTempAnalysis 共用；清單搜尋打 #論文 只看有這個標籤的"
         self._tags_btn = b
+        lb = ttk.Button(row, text="▶ 在 LowTempAnalysis 打開", style="Neutral.Small.TButton",
+                        command=lambda: self.open_in_lta(s))
+        lb.pack(side="left", padx=(6, 0))
+        lb._tip_text = ("LowTempAnalysis 打開（或切到它）時開這個樣品的低溫量測資料庫（只傳樣品編號；"
+                        "LowTempAnalysis 那邊「⋯ 更多 → 樣品總覽」看得到這個樣品的製程）")
+        self._lta_btn = lb
         return row
+
+    def open_in_lta(self, s=None):
+        """v0.69.0：叫 LowTempAnalysis 開這個樣品的資料庫（yeep-core yeepmsg；只傳樣品編號）。回傳訊息 id 或 None。"""
+        s = s or self.sample
+        if not s:
+            return None
+        try:
+            from ..yeep_core import yeepmsg
+            from ..core import yeeplink
+            mid = yeepmsg.send("lowtempanalysis", "open", "magictool", {"sample": s["label"]}, base=yeeplink.msg_base())
+        except Exception:
+            mid = None
+        self.app.status(f"已傳給 LowTempAnalysis：打開或切到 LowTempAnalysis 就會開樣品 {s['label']} 的資料庫"
+                        if mid else "傳不過去（樣品編號不能有特殊字元）")
+        return mid
 
     def _show_overview(self, s, rec):
         self._clear()
