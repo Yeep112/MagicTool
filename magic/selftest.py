@@ -7378,9 +7378,14 @@ def _gui_startup_trace(app, root, pump):
 
     def small_one():                                   # v0.70：很多個小回呼加起來卡住，不能被算成「Tk 自己忙」
         time.sleep(0.02)
-    for _i in range(25):
-        root.after(5, small_one)
-    assert pump(lambda: any("很多個小回呼" in g[2] and "small_one" in g[2] for g in tr.gaps), 5), tr.gaps
+    def many_small():
+        return any("很多個小回呼" in g[2] and "small_one" in g[2] for g in tr.gaps)
+    for _try in range(2):                              # v0.77.0：雲端 Mac 軟體不在最前面時，計時器偶爾被系統拆開排 → 再排一次
+        for _i in range(25):
+            root.after(5, small_one)
+        if pump(many_small, 5):
+            break
+    assert many_small(), tr.gaps
     tr.finish()
     assert tkinter.CallWrapper.__call__ is orig, "記完要把 tkinter 的回呼包裝拿掉"
     assert pump(lambda: os.path.isfile(fp) and os.path.getsize(fp) > 0, 5), "startup.log 沒有寫進去"

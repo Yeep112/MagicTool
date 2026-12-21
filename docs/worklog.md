@@ -28,6 +28,8 @@
   `reveal_for`：要指 lineadv 裡的東西（導覽「線寬、台階判斷」「平行線」的 @width_spin / @nlines_spin、功能搜尋）先切到 Line profile、打開那一段。
 - guide TIPS / NEW（0.64.0 那筆和 0.77.0）、card_tours 的字跟著改。perf_budget 的 AFM 上限 90 沒動（本機沒有 Tk 量不到實際數字，下次雲端量到再降）。
 - 測試：selftest AFM 那段多「收起來時線寬沒畫、摘要寫線寬、reveal_for(nlines_spin) 會打開」。pytest 738 過。
+- 雲端第一輪（2ea3650）只有 Mac 沒過：`_gui_startup_trace` 的 25 個 small_one 沒被記成「很多個小回呼」（tr.gaps 空的；當時軟體不在最前面）。
+  和這版的改動無關（v0.71～v0.76 Mac 都過）；改成沒抓到就再排一次 25 個（最多兩次），判斷本身沒放寬。
 
 ## v0.76.0（2026-12-18，「Yeep Hub 與 Magic Tool 改善建議」對話）— 修好 v0.74.0、v0.75.0 的雲端測試｜狀態：已推 pending
 
