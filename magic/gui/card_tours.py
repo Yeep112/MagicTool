@@ -312,7 +312,7 @@ def _afm_tours():
             _step("選 Line profile", "量測方法選「Line profile」", ["Line profile"],
                   done=lambda p, a: p.meas_var.get() == "line"),
             _step("拉一條線", "在影像上拖一條線；拖兩端圓點拉長、轉方向，拖中間平移", ["@canvas_w"], before=_afm_meas("line")),
-            _step("線寬、台階判斷", "線寬 = 取平均的寬度；台階判斷在「▸ 座標、台階判斷」裡，選「兩側基板拉成水平」最穩",
+            _step("線寬、台階判斷", "線寬 = 取平均的寬度；線寬和台階判斷都在「▸ 線寬、座標、台階判斷」裡，選「兩側基板拉成水平」最穩",
                   ["@width_spin", "@lineadv_btn", "@step_cb"], before=_afm_meas("line")),
             _step("扣掉基準線", "左右基板拉平再看 profile", ["profile 扣掉基準線（左右基板拉平再看）"], before=_afm_meas("line"))],
         "平台框選（最準）": [

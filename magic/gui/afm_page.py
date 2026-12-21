@@ -28,6 +28,7 @@ from . import theme as T
 from .help_cards import help_button
 from .widgets import ScrollFrame, WrapRow, fit_label, fit_window, section_title
 
+LINEADV = "線寬、座標、台階判斷"                     # v0.77：「▸ 座標、台階判斷」多收了線寬、平行線
 KEY = "AFM"
 COLOR = "#b45309"
 
@@ -308,14 +309,17 @@ class AfmPage:
         lf = self.line_frame = tk.Frame(self.meas_host, bg=T.CARD)
         self._hint(lf, "在影像上拖一條線；拖兩端的圓點可以拉長、縮短、轉方向，拖線的中間可以平移；"
                        "點一下影像後方向鍵可以微調（Shift = 5 pixel）。")
-        wr = tk.Frame(lf, bg=T.CARD)
+        # v0.77：線寬、平行線、間距也收進「▸ 線寬、座標、台階判斷」（摘要寫目前的數字）：
+        # 使用者電腦 v0.70.0 收更新，從 Etching 切到 AFM 156 ms（門檻 150），中欄 65 個元件最花時間；這裡少畫 11 個。
+        self.lineadv = tk.Frame(lf, bg=T.CARD)
+        wr = tk.Frame(self.lineadv, bg=T.CARD)
         wr.pack(fill="x", pady=(2, 0))
         tk.Label(wr, text="線寬（取平均）", bg=T.CARD, font=T.font(9)).pack(side="left")
         self.width_var = tk.IntVar(value=int(self.st.get("width", 5)))
         self.width_spin = ttk.Spinbox(wr, from_=1, to=51, textvariable=self.width_var, width=4, command=self.measure)
         self.width_spin.pack(side="left", padx=4)
         tk.Label(wr, text="pixel", bg=T.CARD, fg=T.MUTED, font=T.font(9)).pack(side="left")
-        pl = tk.Frame(lf, bg=T.CARD)
+        pl = tk.Frame(self.lineadv, bg=T.CARD)
         pl.pack(fill="x", pady=(2, 0))
         tk.Label(pl, text="平行線", bg=T.CARD, font=T.font(9)).pack(side="left")
         self.nlines = tk.IntVar(value=int(self.st.get("nlines", 1)))
@@ -330,19 +334,19 @@ class AfmPage:
         e.bind("<Return>", lambda ev: self.measure())
         e.bind("<FocusOut>", lambda ev: self.measure())
         tk.Label(pl, text="µm", bg=T.CARD, fg=T.MUTED, font=T.font(9)).pack(side="left")
-        self.spacing_lab = self._hint(lf, "")
+        self.spacing_lab = self._hint(self.lineadv, "")
         # v0.64：起點 / 終點座標、台階判斷、邊緣、平台高度平常收起來（拖線就好、大多用預設），只留一行摘要：
         # 切到 AFM 少畫約 20 個元件（使用者的電腦上 AFM 中欄 110 個元件 109 ms，切換超過 150 ms）。展開過會記住。
         fh = self.lineadv_row = tk.Frame(lf, bg=T.CARD)
         fh.pack(fill="x", pady=(4, 0))
-        self.lineadv_btn = ttk.Button(fh, text="▸ 座標、台階判斷", style=f"{KEY}.Small.TButton", command=self.toggle_lineadv)
-        self.lineadv_btn._tip_label = "▸ 座標、台階判斷"
-        self.lineadv_btn._tip_text = "Line profile 的起點終點座標、台階判斷、邊緣不算、平台高度取：平常收起來，旁邊寫目前的設定；點這一列展開"
+        self.lineadv_btn = ttk.Button(fh, text="▸ " + LINEADV, style=f"{KEY}.Small.TButton", command=self.toggle_lineadv)
+        self.lineadv_btn._tip_label = "▸ " + LINEADV
+        self.lineadv_btn._tip_text = ("Line profile 的線寬、平行線、起點終點座標、台階判斷、邊緣不算、平台高度取："
+                                      "平常收起來，旁邊寫目前的設定；點這一列展開")
         self.lineadv_btn.pack(side="left")
         self.lineadv_lab = fit_label(tk.Label(fh, text="", bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w",
                                               justify="left"), 4)
         self.lineadv_lab.pack(side="left", fill="x", expand=True, padx=(6, 0))
-        self.lineadv = tk.Frame(lf, bg=T.CARD)
         self._lineadv_open = False
         ep = tk.Frame(self.lineadv, bg=T.CARD)
         ep.pack(fill="x", pady=(4, 0))
@@ -357,7 +361,8 @@ class AfmPage:
             e.bind("<FocusOut>", lambda ev: self._read_ends())
             self.end_vars.append(v)
         tk.Label(ep, text="µm", bg=T.CARD, fg=T.MUTED, font=T.font(9)).grid(row=0, column=4, sticky="w")
-        lb = WrapRow(lf, bg=T.CARD, padx=4)
+        from .canvas_bars import ButtonFlow                  # v0.77：三顆按鈕畫在一張畫布上（少 3 個元件）
+        lb = self.snap_row = ButtonFlow(lf, bg=T.CARD)
         lb.pack(fill="x", pady=(2, 0))
         lb.add(ttk.Button(lb, text="↔ 水平", style=f"{KEY}.Small.TButton", command=lambda: self._snap_line("h")))
         lb.add(ttk.Button(lb, text="↕ 垂直", style=f"{KEY}.Small.TButton", command=lambda: self._snap_line("v")))
@@ -1192,6 +1197,16 @@ class AfmPage:
                     return True
                 m = getattr(m, "master", None)
         m = w
+        while m is not None:                                 # v0.77：線寬、平行線也在收起來的那一段裡
+            if m is self.lineadv:
+                if self.meas_var.get() != "line":
+                    self.meas_var.set("line")
+                    self._meas_changed()
+                if not self._lineadv_open:
+                    self.toggle_lineadv(True)
+                return True
+            m = getattr(m, "master", None)
+        m = w
         while m is not None:
             if m is self.calib_body:
                 if not self.calib_body.winfo_ismapped():
@@ -1219,7 +1234,7 @@ class AfmPage:
                 self.lineadv.pack(fill="x", after=self.lineadv_row)
             elif not on and self.lineadv.winfo_manager():
                 self.lineadv.pack_forget()
-            self.lineadv_btn.configure(text=("▾ " if on else "▸ ") + "座標、台階判斷")
+            self.lineadv_btn.configure(text=("▾ " if on else "▸ ") + LINEADV)
         except tk.TclError:
             return on
         self.lineadv_summary()
@@ -1236,7 +1251,16 @@ class AfmPage:
             text = ""
         else:
             margin = self.margin_var.get().strip()
-            text = f"台階：{self.step_method.get()}；邊緣不算：{margin + ' µm' if margin else '自動'}；平台取{self.stat_var.get()}"
+            try:
+                n = int(self.nlines.get() or 1)
+            except (tk.TclError, ValueError):
+                n = 1
+            try:
+                wpx = int(self.width_var.get() or 1)
+            except (tk.TclError, ValueError):
+                wpx = 1
+            par = f"；平行線 {n} 條" if n > 1 else ""
+            text = f"線寬 {wpx} px{par}；台階：{self.step_method.get()}；邊緣不算：{margin + ' µm' if margin else '自動'}；平台取{self.stat_var.get()}"
         try:
             if str(self.lineadv_lab.cget("text")) != text:
                 self.lineadv_lab.configure(text=text)

@@ -17,6 +17,18 @@
 
 
 
+## v0.77.0（2026-12-21，「Magic Tool 功能整理」對話）— 修 v0.70.0 收更新沒過的流暢度（Etching → AFM 156 ms）｜狀態：已推 pending
+
+- 使用者 12-21 貼回「Yeep Hub 與 Magic Tool 改善建議」那份清單：v0.71.0～v0.76.0 已經全部做完（沒做的只有 bat 搬到 scripts/、selftest.py／flake_page.py 拆檔，理由見 v0.75.0）。
+  但 Yeep Hub 的收更新紀錄：v0.70.0（12-18 23:36）沒發佈，介面流暢度 ✗「切到 AFM（從 Etching）156 ms（門檻 150）；中 92 ms / 65 個元件」，
+  v0.71.0 之後沒有人處理，pending 上的 v0.76.0 收下來大概也會卡在這裡。門檻不放寬，照既有做法讓 AFM 中欄變輕。
+- `afm_page.py`：Line profile 的「線寬（取平均）」「平行線 N 條，間距 µm」和間距說明搬進收起來的 `self.lineadv`（改在 wr 之前建），
+  按鈕改名 `LINEADV`「▸ 線寬、座標、台階判斷」，`lineadv_summary` 多寫「線寬 5 px；平行線 3 條」；
+  ↔ 水平 / ↕ 垂直 / ⇤ 延長到邊從 WrapRow 換成 `canvas_bars.ButtonFlow`（`self.snap_row`）。中欄少 14 個元件（收起來時）。
+  `reveal_for`：要指 lineadv 裡的東西（導覽「線寬、台階判斷」「平行線」的 @width_spin / @nlines_spin、功能搜尋）先切到 Line profile、打開那一段。
+- guide TIPS / NEW（0.64.0 那筆和 0.77.0）、card_tours 的字跟著改。perf_budget 的 AFM 上限 90 沒動（本機沒有 Tk 量不到實際數字，下次雲端量到再降）。
+- 測試：selftest AFM 那段多「收起來時線寬沒畫、摘要寫線寬、reveal_for(nlines_spin) 會打開」。pytest 738 過。
+
 ## v0.76.0（2026-12-18，「Yeep Hub 與 Magic Tool 改善建議」對話）— 修好 v0.74.0、v0.75.0 的雲端測試｜狀態：已推 pending
 
 - v0.75.0 雲端 Linux 沒過：`tools/check_version.py` 要 `guide.py` 的 NEW 最上面 = release.json 的版本，v0.75.0 忘了加。

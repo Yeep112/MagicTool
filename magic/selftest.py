@@ -12715,6 +12715,11 @@ def _gui_afm(app, root, pump):
     pg.toggle_lineadv(False, save=False)
     _upd(root)
     assert not pg.lineadv.winfo_manager() and "台階" in pg.lineadv_lab.cget("text"), pg.lineadv_lab.cget("text")
+    # v0.77：線寬、平行線也收在裡面（切到 AFM 少畫 11 個元件）；摘要寫線寬，導覽 / 功能搜尋要指線寬時會先打開
+    assert not pg.width_spin.winfo_ismapped() and "線寬" in pg.lineadv_lab.cget("text"), pg.lineadv_lab.cget("text")
+    assert pg.reveal_for(pg.nlines_spin) and pg._lineadv_open
+    pg.toggle_lineadv(False, save=False)
+    _upd(root)
     pg.lineadv_row.event_generate("<Button-1>", x=5, y=3)
     _upd(root)
     assert pg._lineadv_open and pg.lineadv.winfo_manager() == "pack" and pg.lineadv_lab.cget("text") == ""
