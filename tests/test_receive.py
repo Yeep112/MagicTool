@@ -410,6 +410,17 @@ def test_perf_history(tmp_path):
     assert slower == ["切換機台最慢"], (lines, slower)              # 50 → 90：慢 80% 而且多 40 ms
     assert any("變快" in l and "單張圖" in l for l in lines)         # 80 → 50
     assert len(perfhist.read_all(tmp_path)) == 2
+    # v0.80：速度基準也記下來；舊的紀錄檔（沒有 bench 欄）自動補欄位；電腦本身慢很多時說出來
+    c = perfhist.append({"switch_max": 90, "bench": 100}, "0.5.6", tmp_path)
+    rows = perfhist.read_all(tmp_path)
+    assert len(rows) == 3 and rows[0]["bench"] == "" and rows[2]["bench"] == "100.0" and rows[0]["switch_max"] == "50.0"
+    assert perfhist.busy(a, c) is None, "上一次沒量到速度基準就不判斷"
+    d = perfhist.append({"switch_max": 150, "bench": 160}, "0.5.7", tmp_path)
+    assert abs(perfhist.busy(c, d) - 1.6) < 1e-6
+    lines, slower = perfhist.compare(c, d)
+    assert slower == ["切換機台最慢"] and any("電腦本身慢了 60%" in l for l in lines), lines
+    e = perfhist.append({"switch_max": 150, "bench": 105}, "0.5.8", tmp_path)
+    assert perfhist.busy(c, e) is None and any("差不多" in l for l in perfhist.compare(c, e)[0])
 
 
 def test_find_spikes():

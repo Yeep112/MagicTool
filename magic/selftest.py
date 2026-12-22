@@ -44,7 +44,11 @@ def _record_perf(values, base, log=print, why=None):
         for line in lines:
             log("  " + line)
         if slower:
-            log(f"  ⚠ {'、'.join(slower)} 比上一版明顯變慢（還在門檻內，所以可以發佈；把這段貼給 Claude 可以查原因）")
+            log(f"  ⚠ {'、'.join(slower)} 比上一版明顯變慢（有沒有超過門檻看上面的 ✓ / ✗；把這段貼給 Claude 可以查原因）")
+        r = perfhist.busy(prev, cur)
+        if r:                                # v0.80：電腦這次本身比較慢 → 先排除電腦在忙，再查程式（門檻不變）
+            log(f"  ⚠ 這次電腦本身比上次慢 {(r - 1) * 100:.0f}%（同時在跑別的程式、省電模式、剛開機都會）："
+                f"關掉其他程式、測試時先不要用電腦，再收一次；數字還是一樣再貼給 Claude")
     except Exception as e:
         log(f"  （流暢度紀錄沒有存成功：{e}）")
 

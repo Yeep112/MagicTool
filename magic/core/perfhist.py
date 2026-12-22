@@ -12,11 +12,13 @@ import sys
 import time
 
 FILE = "perf_history.csv"
-FIELDS = ["time", "version", "machine", "python", "switch_med", "switch_max", "bg_gap", "draw_max", "anim_max"]
+FIELDS = ["time", "version", "machine", "python", "switch_med", "switch_max", "bg_gap", "draw_max", "anim_max",
+          "bench"]                 # v0.80：速度基準（100 個元件顯示一次）：分得出「電腦這次比較忙」和「程式變慢」
 LABELS = {"switch_max": "切換機台最慢", "bg_gap": "背景計算時畫面停頓", "anim_max": "蝕刻動畫最長一格",
           "draw_max": "單張圖最久繪製", "flake_raise": "Flake 拉到前面"}     # v0.64：Flake 在自己的視窗
 SLOWER = 1.3          # 比上一版慢 30% 以上，而且多 15 ms 以上 → 提醒
 SLOWER_MS = 15.0
+BUSY = 1.25           # 速度基準比上一次慢 25% 以上 → 這次是電腦本身比較慢（同時在跑別的程式、省電模式…）
 
 
 def path(base=None):
@@ -52,12 +54,41 @@ def append(values, version, base=None):
     fp = path(base)
     os.makedirs(os.path.dirname(fp), exist_ok=True)
     new = not os.path.exists(fp)
+    if not new:
+        _upgrade_header(fp)
     with open(fp, "a", encoding="utf-8", newline="") as f:
         w = csv.DictWriter(f, fieldnames=FIELDS)
         if new:
             w.writeheader()
         w.writerow(rec)
     return rec
+
+
+def _upgrade_header(fp):
+    """舊的紀錄檔欄位比較少（沒有 bench）：照現在的欄位重寫一次（舊的那幾筆新欄位空著），之後才不會欄位對不上。"""
+    try:
+        with open(fp, encoding="utf-8", newline="") as f:
+            rd = csv.DictReader(f)
+            if list(rd.fieldnames or []) == FIELDS:
+                return
+            rows = [{k: r.get(k, "") for k in FIELDS} for r in rd]
+        tmp = fp + ".tmp"
+        with open(tmp, "w", encoding="utf-8", newline="") as f:
+            w = csv.DictWriter(f, fieldnames=FIELDS)
+            w.writeheader()
+            w.writerows(rows)
+        os.replace(tmp, fp)
+    except OSError:
+        pass
+
+
+def busy(prev, cur):
+    """這次的速度基準比上一次慢多少倍（例如 1.6）；慢不到 BUSY 倍、或有一邊沒量到 → None。"""
+    try:
+        a, b = float((prev or {}).get("bench") or 0), float((cur or {}).get("bench") or 0)
+    except (TypeError, ValueError):
+        return None
+    return b / a if a > 0 and b > a * BUSY else None
 
 
 def compare(prev, cur, why=None):
@@ -81,4 +112,12 @@ def compare(prev, cur, why=None):
         lines.append(f"    {label}：{a:.0f} → {b:.0f} ms{mark}")
         if mark.endswith("明顯變慢") and why.get(k):
             lines.append(f"      └ {why[k]}")
+    try:
+        a, b = float(prev.get("bench") or 0), float(cur.get("bench") or 0)
+    except (TypeError, ValueError):
+        a = b = 0.0
+    if a > 0 and b > 0:
+        r = busy(prev, cur)
+        lines.append(f"    電腦的速度基準（100 個元件顯示一次）：{a:.0f} → {b:.0f} ms"
+                     + (f"　⚠ 這次電腦本身慢了 {(r - 1) * 100:.0f}%" if r else "　（差不多，上面的差別是程式造成的）"))
     return lines, slower
