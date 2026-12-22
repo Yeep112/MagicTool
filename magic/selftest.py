@@ -3368,6 +3368,13 @@ def _py_sampler():
             time.sleep(0.005)
         top = "\n    ".join(f"{c} 次：{k}" for k, c in calls.most_common(10)) or "（沒有）"
         print(f"\n== 卡住時主執行緒在跑的 Python（10 秒看了 {n} 次；{tk_only} 次在 Tk 內部）==\n    {top}", flush=True)
+        try:                                   # v0.84：再印一次每個執行緒完整的呼叫堆疊（卡在同一個呼叫裡時，上面的取樣只會是「在 Tk 內部」）
+            import faulthandler
+            print("== 卡住時每個執行緒的呼叫堆疊 ==", file=sys.stderr, flush=True)
+            faulthandler.dump_traceback(file=sys.stderr, all_threads=True)
+            sys.stderr.flush()
+        except Exception:
+            pass
         return
 
 
@@ -3389,7 +3396,7 @@ def _start_supervisor(log):
         kw = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" else {}
         subprocess.Popen([sys.executable, "-I", "-c", _SUPERVISOR, str(os.getpid()), f, str(HANG_LIMIT)], **kw)
         _HB["file"] = f                                       # 第一次等畫面時才建立心跳檔（之前的檢查沒有視窗）
-        if sys.platform == "darwin" and os.environ.get("CI"):
+        if sys.platform in ("darwin", "win32") and os.environ.get("CI"):     # v0.84：雲端 Windows 也看（v0.83.0 第一輪卡了 152 秒，沒有線索）
             import threading
             threading.Thread(target=_py_sampler, name="magic-py-sampler", daemon=True).start()
     except Exception as e:
