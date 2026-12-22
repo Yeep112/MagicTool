@@ -1333,6 +1333,46 @@ def cpu_busy_cores(interval=1.0, sleep=time.sleep):
         return None
 
 
+def power_info(run=None):
+    """v0.85：這台電腦現在的電源計畫、是不是插著電（Windows）：收更新報告印一行，查「不同天速度差很多」用。
+    其他系統、查不到 → ""。不用多裝套件。"""
+    if os.name != "nt":
+        return ""
+    out = []
+    try:
+        import subprocess
+        run = run or (lambda: subprocess.run(["powercfg", "/getactivescheme"], capture_output=True, timeout=5,
+                                             creationflags=0x08000000).stdout)
+        raw = run() or b""
+        txt = ""
+        for enc in ("utf-8", "cp950", "mbcs"):
+            try:
+                txt = raw.decode(enc)
+                break
+            except (UnicodeDecodeError, LookupError):
+                continue
+        i, j = txt.rfind("("), txt.rfind(")")
+        if 0 <= i < j:
+            out.append("電源計畫「" + txt[i + 1:j].strip() + "」")
+    except Exception:
+        pass
+    try:
+        import ctypes
+
+        class _SPS(ctypes.Structure):
+            _fields_ = [("ac", ctypes.c_ubyte), ("flag", ctypes.c_ubyte), ("pct", ctypes.c_ubyte), ("saver", ctypes.c_ubyte),
+                        ("life", ctypes.c_ulong), ("full", ctypes.c_ulong)]
+        st = _SPS()
+        if ctypes.windll.kernel32.GetSystemPowerStatus(ctypes.byref(st)):
+            if st.ac in (0, 1):
+                out.append("插著電" if st.ac == 1 else "用電池")
+            if st.saver == 1:
+                out.append("省電模式開著")
+    except Exception:
+        pass
+    return "、".join(out)
+
+
 CPU_QUIET = 1.2          # 別的程式佔超過這麼多顆 CPU = 電腦在忙（另一個軟體在收更新、在跑計算…）
 CPU_WAIT_S = 240.0       # 最多等多久
 
@@ -1900,6 +1940,9 @@ def run_gui(rep, timeout=90):
             rep.log(f"    ↓ {k_} 現在 {n_} 個，上限 {b_}：可以把 perf_budget.json 的上限降到 {n_}")
         if not stats.get("foreground", True):
             rep.log("    （量切換時沒辦法把視窗放到最前面：數字可能偏慢）")
+        pw_ = power_info()
+        if pw_:
+            rep.log(f"    這台電腦現在：{pw_}（速度基準 {stats.get('bench') or 0:.0f} ms；不同天差很多時對照這一行）")
         if stats.get("cpu_busy") is not None:
             rep.log(f"    量之前別的程式佔了約 {stats['cpu_busy']:.1f} 顆 CPU"
                     + ("　⚠ 電腦在忙，數字可能偏慢" if stats["cpu_busy"] > CPU_QUIET else "（電腦不忙）"))
@@ -14532,6 +14575,41 @@ def _gui_v0640(app, root, pump):
     assert blank_reason("", ["資料太少"]) == "資料太少" and blank_reason("") == "" and len(blank_reason("字" * 500)) == 120
     from .gui import help_cards as _HC
     assert _HC.TOC_FLIPS >= 2
+    # ---- v0.85：畫不出來的功能在清單上變淡、寫原因；換資料就清掉。寬螢幕預設欄寬。
+    from .gui import theme as _T
+    fl = op.features
+    name0 = fl.items[0].name
+    try:
+        fl.set_blocked({name0: "選到的紀錄都沒有線寬"})
+        _upd(root)
+        assert fl.blocked == {name0: "選到的紀錄都沒有線寬"} and fl.cards[name0], "清單要重畫"
+        texts = [fl.itemcget(i, "text") for i in fl.find_all() if fl.type(i) == "text"]
+        assert any(t.startswith("⚠ 選到的紀錄") for t in texts), texts[:6]
+        assert fl.selected in fl.cards
+    finally:
+        fl.set_blocked({})
+    assert not any(str(fl.itemcget(i, "text")).startswith("⚠ ") for i in fl.find_all() if fl.type(i) == "text")
+
+    class _A:
+        name = name0
+    old_b = (getattr(op, "_blocked_sig", None), dict(getattr(op, "_blocked", {})))
+    try:
+        op._mark_blocked(_A, "原因一", [])
+        assert op._blocked == {name0: "原因一"} and fl.blocked == {name0: "原因一"}
+        op._mark_blocked(_A, "", [])
+        assert op._blocked == {} and fl.blocked == {}, "後來畫得出來就拿掉"
+        op._mark_blocked(_A, "原因二", [])
+
+        class _It:
+            path, data = "別的檔案", None
+        op._mark_blocked(type("B", (), {"name": "不存在的功能"}), "", [_It()])
+        assert op._blocked == {}, "換了資料，之前的記號全部清掉"
+    finally:
+        op._blocked_sig, op._blocked = old_b
+        fl.set_blocked(op._blocked)
+    assert _appmod.wide_sashes(1500, 290, 470) is None and _appmod.wide_sashes(_T.px(3800), 290, 470) == [464, 1216]
+    assert _appmod.sash_untouched([300, 780], 290, 470) and not _appmod.sash_untouched([420, 1100], 290, 470)
+    assert isinstance(power_info(lambda: b"GUID: 381b  (Balanced)"), str)
 
 
 def _gui_v0630(app, root, pump):

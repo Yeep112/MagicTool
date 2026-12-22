@@ -17,6 +17,18 @@
 
 
 
+## v0.85.0（2026-12-23，「Magic Tool 功能整理」對話）— 分析清單標出畫不出來的功能、寬螢幕預設欄寬、收更新報告印電源計畫｜狀態：已推 pending
+
+- 使用者貼回清單 6 項。其中 3 項要使用者先動（收 v0.84.0 後開一次；AI 連線改「可以操作」才能走其他六頁；拿真實樣品走一遍），這版做另外 3 項：
+- **分析清單標出不能跑的**：`Analysis` 沒有「需要什麼資料」的欄位，34 個分析一個一個補條件容易寫錯，所以做成「跑過才知道」：
+  `Page._mark_blocked(a, why, items)`（畫完後 `fig.axes` 是空的 → 記 `blank_reason`；畫得出來 → 拿掉；`_data_sig(items)` 變了 → 全部清掉），
+  `FeatureList.set_blocked({名稱: 原因})`：名稱 `T.FAINT`、說明行換成「⚠ 原因」（`T.WARNING`）、滑鼠提示前面加原因。出錯（exception）的不標。
+  限制：沒點過的功能不會事先標。要做到事先標，得在 `@analysis` 加條件（例如 `needs=("線寬", 3)`），之後再說。
+- **寬螢幕**：`app.wide_sashes(total, left, mid)`（三欄總寬 > `px(2200)` → 左、中欄等比例放大，最多 1.6 倍）、`sash_untouched`（關掉時一定會存 sash，
+  所以「存的 ≈ 預設 290／470」才當成沒拖過，容許 28 px）。`_restore_sash` 沒拖過才套。**沒有實際在 4K 上看過**，使用者收完看一下比例。
+- **電源**：`selftest.power_info()`（`powercfg /getactivescheme` 括號裡的名稱、`GetSystemPowerStatus` 的 AC／省電）印在流暢度報告。只是線索，不影響門檻。
+- 測試：selftest 狀態列那段加（清單重畫出「⚠」、清掉、換資料清空、wide_sashes、sash_untouched）；`tests/test_v0850.py`。
+
 ## v0.84.0（2026-12-23，「Magic Tool 功能整理」對話）— 雲端 Windows 卡住時印出卡在哪；頁面和功能沒改｜狀態：已推 pending
 
 - v0.83.0 雲端第一輪 Windows（Python 3.12）在 GUI 自我測試約 1.6 分鐘處卡住 152 秒（「主程式沒有回來等畫面」），沒有任何堆疊；只重跑那一台就過。

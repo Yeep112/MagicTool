@@ -60,6 +60,30 @@ def _trace_note(text, dt):
         pass
 
 
+WIDE_FROM = 2200        # 三欄的總寬度超過這麼多（× 介面縮放）才算「很寬」
+WIDE_MAX = 1.6          # 左欄、中欄最多放大到預設的 1.6 倍（再多表格也用不到，圖要留地方）
+
+
+def wide_sashes(total, left, mid):
+    """很寬的視窗第一次開（沒拖過分隔線）：左欄、中欄照視窗寬度等比例放大，最多 WIDE_MAX 倍 → 兩條分隔線的位置；
+    不夠寬 → None（照原本的預設）。left / mid 是預設寬度（已經乘過介面縮放）。"""
+    base = T.px(WIDE_FROM)
+    if not total or total <= base:
+        return None
+    k = min(total / base, WIDE_MAX)
+    lw, mw = int(left * k), int(mid * k)
+    return [lw, lw + mw]
+
+
+def sash_untouched(saved, left, mid, tol=28):
+    """存起來的兩條分隔線位置是不是就是預設的（左欄 left、中欄 mid；外框、間距算進容許誤差）。"""
+    try:
+        s0, s1 = float(saved[0]), float(saved[1])
+    except (TypeError, ValueError, IndexError):
+        return False
+    return abs(s0 - left) <= tol and abs((s1 - s0) - mid) <= tol
+
+
 def page_class(key):
     if key == SAMPLES:
         return SamplePage
@@ -970,6 +994,17 @@ class App:
         self.root.after(20000, self._heartbeat)
 
     def _restore_sash(self):
+        saved = [p for p in self.state.get("sash", [])[:2] if p]
+        if len(saved) == 2 and sash_untouched(saved, T.px(290), T.px(470)):
+            saved = []                              # 存的就是預設位置（關掉時都會存）= 沒拖過
+        if not saved:                               # v0.85：還沒拖過分隔線、視窗又很寬（4K）：左欄、中欄預設給寬一點
+            try:
+                pos = wide_sashes(self.paned.winfo_width(), T.px(290), T.px(470))
+            except tk.TclError:
+                pos = None
+            for i, x in enumerate(pos or ()):
+                self.paned.set_sash(i, x)
+            return
         for i, pos in enumerate(self.state.get("sash", [])[:2]):
             if pos:
                 self.paned.set_sash(i, pos)

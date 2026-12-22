@@ -29,6 +29,16 @@ class Cancelled(Exception):
     """背景計算已經過時（選取或參數又改了），停止。"""
 
 
+def _data_sig(items):
+    """現在畫的是哪些資料（檔案路徑；蝕刻紀錄 = 幾筆）：換了資料，「畫不出來」的記號就不算數了。"""
+    out = []
+    for it in items or ():
+        d = getattr(it, "data", None)
+        n = len(d.df) if getattr(d, "df", None) is not None else 0
+        out.append((str(getattr(it, "path", "")), n))
+    return tuple(out)
+
+
 def blank_reason(text, warnings=(), limit=120):
     """畫不出圖時要寫在圖上的原因：文字結果裡最後一段有內容的話（通常是「怎麼辦」），沒有就用第一個警告。最多 limit 個字。"""
     lines = [ln.strip() for ln in str(text or "").splitlines() if ln.strip()]
@@ -707,6 +717,20 @@ class Page:
             pass
         return why
 
+    def _mark_blocked(self, a, why, items):
+        """v0.85：這個功能用現在的資料畫不出圖 → 記下原因，分析清單把它變淡、寫原因；資料換了就全部清掉重新記。"""
+        sig = _data_sig(items)
+        if sig != getattr(self, "_blocked_sig", None):
+            self._blocked_sig, self._blocked = sig, {}
+        if why:
+            self._blocked[a.name] = why
+        else:
+            self._blocked.pop(a.name, None)
+        try:
+            self.features.set_blocked(self._blocked)
+        except Exception:
+            pass
+
     def schedule_plot(self, delay=250):
         if getattr(self.app, "_prebuilding", None) == self.key and self.app.current is not self:
             self._plot_pending = True          # v0.83：開軟體時在背景建的頁面先不畫圖，第一次切過去（on_show）才畫
@@ -904,7 +928,7 @@ class Page:
             self.last = None
             return
         self.right.finish()
-        self._blank_reason(res)
+        self._mark_blocked(a, self._blank_reason(res) if not self.right.fig.axes else "", items)
         self._sync_fig_buttons(a)
         draw_t = time.perf_counter() - t0
         n = len(items) if self.inst.source == "files" else len(items[0].data.df)

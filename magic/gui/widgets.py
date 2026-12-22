@@ -1140,6 +1140,14 @@ class FeatureList(tk.Canvas):
             self._width = e.width
             self._layout()
 
+    def set_blocked(self, blocked):
+        """v0.85：{功能名稱: 原因}：用現在選的資料試過、畫不出來的功能 → 名稱變淡、說明那一行換成「⚠ 原因」。
+        不是事先猜的：是真的跑過才標；換了資料、或後來跑得出來就拿掉。"""
+        blocked = dict(blocked or {})
+        if blocked != getattr(self, "blocked", {}):
+            self.blocked = blocked
+            self._layout()
+
     def set_items(self, analyses, selected_name):
         self.items = list(analyses)
         self.cards = {a.name: {} for a in self.items}
@@ -1173,6 +1181,9 @@ class FeatureList(tk.Canvas):
             title = self.create_text(x_txt, y0 + pad, text=a.name, anchor="nw", width=wrap, font=f["title"], fill=T.TEXT)
             bottom = self.bbox(title)[3]
             desc_txt = a.help.split("。")[0] if a.help else ""
+            why = getattr(self, "blocked", {}).get(a.name)
+            if why:
+                desc_txt = "⚠ " + why
             if desc_txt:
                 # v0.71：說明只放一行（放不下結尾「…」）；完整的說明滑鼠停上去看、F1 看（以前 3–5 行公式，一頁只看得到 4 個功能）
                 desc_txt = " ".join(desc_txt.split())
@@ -1180,7 +1191,7 @@ class FeatureList(tk.Canvas):
                     while desc_txt and f["desc"].measure(desc_txt + "…") > wrap:
                         desc_txt = desc_txt[:-1]
                     desc_txt += "…"
-                d = self.create_text(x_txt, bottom, text=desc_txt, anchor="nw", font=f["desc"], fill=T.MUTED)
+                d = self.create_text(x_txt, bottom, text=desc_txt, anchor="nw", font=f["desc"], fill=T.WARNING if why else T.MUTED)
                 bottom = self.bbox(d)[3]
             y1 = bottom + pad
             fi = f["icon"]
@@ -1218,7 +1229,8 @@ class FeatureList(tk.Canvas):
             bg = acc["soft"] if on else (T.HOVER if n == self.hover else T.CARD)
             self.itemconfigure(c["bg"], fill=bg)
             self.itemconfigure(c["bar"], fill=acc["main"] if on else bg)
-            self.itemconfigure(c["title"], fill=acc["text"] if on else T.TEXT)
+            off = n in getattr(self, "blocked", {})
+            self.itemconfigure(c["title"], fill=acc["text"] if on else (T.FAINT if off else T.TEXT))
 
     def name_at(self, y):
         for n, c in self.cards.items():
@@ -1239,6 +1251,9 @@ class FeatureList(tk.Canvas):
             self.hover = n
             a = next((x for x in self.items if x.name == n), None)
             self._tip_text = (f"{a.name}：{a.help}" if a is not None and a.help else None)   # 完整說明（滑鼠停上去）
+            why = getattr(self, "blocked", {}).get(n)
+            if why:
+                self._tip_text = f"⚠ 用現在選的資料畫不出來：{why}\n\n" + (self._tip_text or n)
             self._paint()
             try:                                             # 換到另一個功能：說明重新計時、換成那一個的
                 from . import tips
