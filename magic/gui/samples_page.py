@@ -104,6 +104,8 @@ def _date_text(a, b=""):
     return a2
 
 
+VIS_FLIPS = 3           # 示意圖的寬度在同樣兩個值之間來回這麼多次就停（不然捲軸一直出現 / 消失、一直重畫）
+
 class SamplePage:
     key = KEY
 
@@ -1634,7 +1636,24 @@ class SamplePage:
         v = self.vis
         if not v or width < 50 or abs(width - v["w"]) < 4:
             return
-        v["w"] = width
+        # v0.85：圖的高度跟著寬度 → 圖變高就出現捲軸 → 變窄 → 圖變矮 → 捲軸消失 → 變寬 → …（每一輪都重畫一次示意圖，
+        # 雲端 Windows 卡了 150 秒；v0.84.0 加的卡住紀錄抓到的）。同樣兩個寬度來回 VIS_FLIPS 次：停在窄的那個，
+        # 直到來一個不一樣的寬度（視窗真的改大小、拖了分隔線）。
+        import time as _time
+        lock = v.get("w_lock")
+        if lock:
+            if abs(width - lock[1]) < 4:
+                return
+            v["w_lock"], v["w_flips"] = None, 0
+        now = _time.monotonic()
+        back = abs(width - v.get("w_last", -99)) < 4 and now - v.get("w_t", 0.0) < 2.0
+        v["w_flips"] = v.get("w_flips", 0) + 1 if back else 0
+        if v["w_flips"] >= VIS_FLIPS:
+            narrow, wide = min(width, v["w"]), max(width, v["w"])
+            v["w_lock"] = (narrow, wide)
+            if width > v["w"]:
+                return                                   # 已經在窄的那個：不動
+        v["w_last"], v["w"], v["w_t"] = v["w"], width, now
         self._vis_apply_size()
         self._vis_draw()
 

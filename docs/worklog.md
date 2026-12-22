@@ -28,6 +28,10 @@
   所以「存的 ≈ 預設 290／470」才當成沒拖過，容許 28 px）。`_restore_sash` 沒拖過才套。**沒有實際在 4K 上看過**，使用者收完看一下比例。
 - **電源**：`selftest.power_info()`（`powercfg /getactivescheme` 括號裡的名稱、`GetSystemPowerStatus` 的 AC／省電）印在流暢度報告。只是線索，不影響門檻。
 - 測試：selftest 狀態列那段加（清單重畫出「⚠」、清掉、換資料清空、wide_sashes、sash_untouched）；`tests/test_v0850.py`。
+- **雲端 Windows（Python 3.12）卡住的原因找到了**（v0.83.0 第一輪、v0.85.0 第一輪 8aaa686 各一次；v0.84.0 加的卡住紀錄印出堆疊）：
+  `_gui_v0290_samples` → `samples_page._vis_resize` ← 示意圖捲動區塊的 `<Configure>`。圖的高度跟寬度成正比 → 出現捲軸 → 變窄 → 圖變矮 → 捲軸消失 → 變寬 → …，
+  每一輪都 `_vis_draw`（matplotlib 重畫，取樣 1477 次都在 backend_agg）。不是 v0.83 的改動造成的（那段沒動），是本來就有、看寬度剛好卡在邊界才發生；
+  使用者的電腦也可能遇到（樣品頁示意圖一直閃、很卡）。修：`_vis_resize` 同樣兩個寬度 2 秒內來回 `VIS_FLIPS`（3）次就鎖在窄的，來了別的寬度才解開。selftest 有測。
 
 ## v0.84.0（2026-12-23，「Magic Tool 功能整理」對話）— 雲端 Windows 卡住時印出卡在哪；頁面和功能沒改｜狀態：已推 pending
 

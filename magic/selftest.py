@@ -14610,6 +14610,29 @@ def _gui_v0640(app, root, pump):
     assert _appmod.wide_sashes(1500, 290, 470) is None and _appmod.wide_sashes(_T.px(3800), 290, 470) == [464, 1216]
     assert _appmod.sash_untouched([300, 780], 290, 470) and not _appmod.sash_untouched([420, 1100], 290, 470)
     assert isinstance(power_info(lambda: b"GUID: 381b  (Balanced)"), str)
+    # ---- v0.85：樣品示意圖的寬度在兩個值之間來回（捲軸出現 / 消失）不能一直重畫
+    from .gui import samples_page as _SP
+    sp_ = app.page("Samples")
+    if getattr(sp_, "vis", None):
+        v_ = sp_.vis
+        keep_ = {k: v_.get(k) for k in ("w", "w_last", "w_t", "w_flips", "w_lock")}
+        calls_ = []
+        real_ = (sp_._vis_apply_size, sp_._vis_draw)
+        sp_._vis_apply_size, sp_._vis_draw = (lambda: None), (lambda: calls_.append(v_["w"]))
+        try:
+            v_.update(w=600, w_last=-99, w_t=0.0, w_flips=0, w_lock=None)
+            for _ in range(12):
+                sp_._vis_resize(585)
+                sp_._vis_resize(600)
+            assert len(calls_) <= _SP.VIS_FLIPS + 2 and v_["w"] == 585, (calls_, v_["w"])
+            n_ = len(calls_)
+            sp_._vis_resize(600)
+            assert len(calls_) == n_, "鎖住之後同樣的寬度不再重畫"
+            sp_._vis_resize(720)
+            assert calls_[-1] == 720 and v_["w_lock"] is None, "視窗真的改大小要照樣重畫"
+        finally:
+            sp_._vis_apply_size, sp_._vis_draw = real_
+            v_.update(keep_)
 
 
 def _gui_v0630(app, root, pump):
