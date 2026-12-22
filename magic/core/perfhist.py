@@ -91,6 +91,40 @@ def busy(prev, cur):
     return b / a if a > 0 and b > a * BUSY else None
 
 
+BUSY_CAP = 1.5        # 切換門檻最多照電腦變慢的比例放寬到 1.5 倍（150 → 最多 225 ms）
+BUSY_LAST = 5         # 「平常的速度基準」= 這台電腦最近 5 次收更新的中位數
+
+
+def usual_bench(base=None):
+    """這台電腦平常的速度基準（最近 BUSY_LAST 次有量到的中位數）；還沒有紀錄 → None。"""
+    vals = []
+    for r in read_all(base):
+        if r.get("machine") != machine():
+            continue
+        try:
+            v = float(r.get("bench") or 0)
+        except (TypeError, ValueError):
+            continue
+        if v > 0:
+            vals.append(v)
+    vals = sorted(vals[-BUSY_LAST:])
+    return vals[len(vals) // 2] if len(vals) % 2 else (sum(vals[len(vals) // 2 - 1:len(vals) // 2 + 1]) / 2 if vals else None)
+
+
+def busy_factor(bench_now, base=None):
+    """v0.80（使用者 2026-12-22 同意）：切換門檻照「這次的速度基準 ÷ 這台電腦平常的速度基準」換算 → (倍數, 平常的基準)。
+    只在電腦這次明顯比較慢（> BUSY 倍）時放寬，最多 BUSY_CAP 倍；比平常快、差不多、還沒有紀錄 → 1.0（門檻照舊，不會變嚴也不會變鬆）。
+    速度基準是固定的 100 個 Label 顯示一次，和各頁有幾個元件無關：頁面變重不會讓它變大，所以程式變慢照樣擋得住。"""
+    ref = usual_bench(base)
+    try:
+        now = float(bench_now or 0)
+    except (TypeError, ValueError):
+        now = 0.0
+    if not ref or now <= ref * BUSY:
+        return 1.0, ref
+    return min(now / ref, BUSY_CAP), ref
+
+
 def compare(prev, cur, why=None):
     """回傳 (說明行, 明顯變慢的項目)。why = {項目: 那一次最慢的時候在做什麼}：明顯變慢的那一行下面接著印出來，
     不用再跑一次才知道原因。"""

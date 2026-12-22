@@ -32,6 +32,9 @@ def perf_factor():
         return 1.0
 
 
+_PERF_BASE = {"dir": None}      # 真正的設定資料夾（流暢度紀錄在那裡）；發佈前檢查開始時設定，其他時候 None = 門檻不換算
+
+
 def _record_perf(values, base, log=print, why=None):
     """發佈前檢查（你電腦上）量到的流暢度存起來，並和這台電腦上一次比較（明顯變慢的項目附上當時在做什麼）。"""
     try:
@@ -1760,6 +1763,14 @@ def run_gui(rep, timeout=90):
 
     k = perf_factor()
     lim_sw, lim_bg, lim_anim = 150 * k, 600 * k, 100 * k
+    busy_f, busy_ref = 1.0, None
+    if _PERF_BASE.get("dir") is not None and k == 1.0 and not os.environ.get("GITHUB_ACTIONS"):
+        try:                                             # v0.80：你電腦這次本身比較慢 → 切換門檻照比例換算（最多 1.5 倍）
+            from .core import perfhist
+            busy_f, busy_ref = perfhist.busy_factor(stats.get("bench"), _PERF_BASE["dir"])
+        except Exception:
+            busy_f, busy_ref = 1.0, None
+        lim_sw *= busy_f
 
     def moves_ms():
         return list(zip(stats.get("switch_moves") or [], stats["switch_ms"]))
@@ -1799,6 +1810,11 @@ def run_gui(rep, timeout=90):
             rep.log(f"    速度基準：{stats['bench']:.1f} ms（固定的 100 個元件顯示一次，切換前後各量一次：{parts_}；"
                     f"用來把雲端的數字換算成你電腦的速度）")
             rep.perf["bench"] = stats["bench"]
+            if busy_f > 1.0:
+                rep.log(f"    ⚠ 這次電腦本身比較慢（速度基準 {stats['bench']:.0f} ms，平常 {busy_ref:.0f} ms）：切換門檻照比例換算 "
+                        f"150 × {busy_f:.2f} = {lim_sw:.0f} ms（最多 1.5 倍；頁面變重不會改變速度基準，程式變慢照樣會擋）")
+            elif busy_ref:
+                rep.log(f"    這台電腦平常的速度基準 {busy_ref:.0f} ms：這次差不多，切換門檻照舊 {lim_sw:.0f} ms")
         meds_ = page_medians(moves_ms())
         if getattr(_CUR.get("app"), "flake_win", None) is not None:   # v0.64：Flake 在自己的視窗：「拉到前面」另外寫
             fl_ = [v_ for (a_, b_), v_ in moves_ms() if b_ == "Flake"]
@@ -15805,6 +15821,7 @@ def main(gui=True, log=print, require_gui=False):
     os.environ["YEEP_NETWORK"] = os.path.join(tmp, "network.json")   # 共用的離線模式開關也用假的（不動你電腦上的）
     from .core.settings import data_dir, log_dir
     real_data = data_dir()                                          # 流暢度紀錄存在真正的設定資料夾
+    _PERF_BASE["dir"] = real_data
     cloud = bool(os.environ.get("GITHUB_ACTIONS"))
     _SHOTS.clear()
     _FAIL_SRC.clear()

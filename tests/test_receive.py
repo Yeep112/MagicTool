@@ -419,6 +419,15 @@ def test_perf_history(tmp_path):
     assert abs(perfhist.busy(c, d) - 1.6) < 1e-6
     lines, slower = perfhist.compare(c, d)
     assert slower == ["切換機台最慢"] and any("電腦本身慢了 60%" in l for l in lines), lines
+    # 切換門檻照速度基準換算（使用者 2026-12-22 同意）：只在明顯比平常慢時放寬，最多 1.5 倍；沒有紀錄、差不多、比較快都是 1
+    assert perfhist.busy_factor(999, tmp_path / "none") == (1.0, None), "還沒有紀錄：門檻照舊"
+    ref = perfhist.usual_bench(tmp_path)
+    assert ref == 130.0                                    # 100、160 的中位數
+    assert perfhist.busy_factor(130, tmp_path) == (1.0, ref) and perfhist.busy_factor(60, tmp_path)[0] == 1.0
+    assert perfhist.busy_factor(130 * 1.2, tmp_path)[0] == 1.0, "慢不到 25% 不換算"
+    assert abs(perfhist.busy_factor(130 * 1.4, tmp_path)[0] - 1.4) < 1e-9
+    assert perfhist.busy_factor(130 * 9, tmp_path)[0] == perfhist.BUSY_CAP == 1.5, "最多 1.5 倍"
+    assert perfhist.busy_factor(None, tmp_path)[0] == 1.0
     e = perfhist.append({"switch_max": 150, "bench": 105}, "0.5.8", tmp_path)
     assert perfhist.busy(c, e) is None and any("差不多" in l for l in perfhist.compare(c, e)[0])
 
