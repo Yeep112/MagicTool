@@ -1766,8 +1766,12 @@ def run_gui(rep, timeout=90):
     busy_f, busy_ref = 1.0, None
     if _PERF_BASE.get("dir") is not None and k == 1.0 and not os.environ.get("GITHUB_ACTIONS"):
         try:                                             # v0.80：你電腦這次本身比較慢 → 切換門檻照比例換算（最多 1.5 倍）
+            import json as _json
+
             from .core import perfhist
-            busy_f, busy_ref = perfhist.busy_factor(stats.get("bench"), _PERF_BASE["dir"])
+            with open(os.path.join(os.path.dirname(__file__), "perf_baseline.json"), encoding="utf-8") as f_:
+                seed_ = _json.load(f_).get("user_bench_ms")
+            busy_f, busy_ref = perfhist.busy_factor(stats.get("bench"), _PERF_BASE["dir"], seed_)
         except Exception:
             busy_f, busy_ref = 1.0, None
         lim_sw *= busy_f
@@ -1811,10 +1815,10 @@ def run_gui(rep, timeout=90):
                     f"用來把雲端的數字換算成你電腦的速度）")
             rep.perf["bench"] = stats["bench"]
             if busy_f > 1.0:
-                rep.log(f"    ⚠ 這次電腦本身比較慢（速度基準 {stats['bench']:.0f} ms，平常 {busy_ref:.0f} ms）：切換門檻照比例換算 "
+                rep.log(f"    ⚠ 這次電腦本身比較慢（速度基準 {stats['bench']:.0f} ms，不忙的時候 {busy_ref:.0f} ms）：切換門檻照比例換算 "
                         f"150 × {busy_f:.2f} = {lim_sw:.0f} ms（最多 1.5 倍；頁面變重不會改變速度基準，程式變慢照樣會擋）")
             elif busy_ref:
-                rep.log(f"    這台電腦平常的速度基準 {busy_ref:.0f} ms：這次差不多，切換門檻照舊 {lim_sw:.0f} ms")
+                rep.log(f"    這台電腦不忙時的速度基準 {busy_ref:.0f} ms：這次差不多，切換門檻照舊 {lim_sw:.0f} ms")
         meds_ = page_medians(moves_ms())
         if getattr(_CUR.get("app"), "flake_win", None) is not None:   # v0.64：Flake 在自己的視窗：「拉到前面」另外寫
             fl_ = [v_ for (a_, b_), v_ in moves_ms() if b_ == "Flake"]

@@ -92,11 +92,13 @@ def busy(prev, cur):
 
 
 BUSY_CAP = 1.5        # 切換門檻最多照電腦變慢的比例放寬到 1.5 倍（150 → 最多 225 ms）
-BUSY_LAST = 5         # 「平常的速度基準」= 這台電腦最近 5 次收更新的中位數
+BUSY_LAST = 5         # 「不忙時的速度基準」= 這台電腦最近 5 次收更新裡最快的一次（和 perf_baseline.json 的 user_bench_ms 一起比）
 
 
-def usual_bench(base=None):
-    """這台電腦平常的速度基準（最近 BUSY_LAST 次有量到的中位數）；還沒有紀錄 → None。"""
+def usual_bench(base=None, seed=None):
+    """這台電腦「不忙的時候」的速度基準：最近 BUSY_LAST 次有量到的、加上 seed（perf_baseline.json 記的 user_bench_ms，
+    2026-12-14 在使用者電腦量的 110 ms）裡面最小的那個。用最小的：沒過的那幾次（電腦在忙）也會記進來，取中位數會被它們帶偏，
+    之後就永遠「和平常差不多」了。還沒有紀錄也沒有 seed → None。"""
     vals = []
     for r in read_all(base):
         if r.get("machine") != machine():
@@ -107,15 +109,20 @@ def usual_bench(base=None):
             continue
         if v > 0:
             vals.append(v)
-    vals = sorted(vals[-BUSY_LAST:])
-    return vals[len(vals) // 2] if len(vals) % 2 else (sum(vals[len(vals) // 2 - 1:len(vals) // 2 + 1]) / 2 if vals else None)
+    vals = vals[-BUSY_LAST:]
+    try:
+        if seed and float(seed) > 0:
+            vals.append(float(seed))
+    except (TypeError, ValueError):
+        pass
+    return min(vals) if vals else None
 
 
-def busy_factor(bench_now, base=None):
-    """v0.80（使用者 2026-12-22 同意）：切換門檻照「這次的速度基準 ÷ 這台電腦平常的速度基準」換算 → (倍數, 平常的基準)。
-    只在電腦這次明顯比較慢（> BUSY 倍）時放寬，最多 BUSY_CAP 倍；比平常快、差不多、還沒有紀錄 → 1.0（門檻照舊，不會變嚴也不會變鬆）。
+def busy_factor(bench_now, base=None, seed=None):
+    """v0.80（使用者 2026-12-22 同意）：切換門檻照「這次的速度基準 ÷ 這台電腦不忙時的速度基準」換算 → (倍數, 不忙時的基準)。
+    只在電腦這次明顯比較慢（> BUSY 倍）時放寬，最多 BUSY_CAP 倍；比較快、差不多、沒有東西可以比 → 1.0（門檻照舊，不會變嚴）。
     速度基準是固定的 100 個 Label 顯示一次，和各頁有幾個元件無關：頁面變重不會讓它變大，所以程式變慢照樣擋得住。"""
-    ref = usual_bench(base)
+    ref = usual_bench(base, seed)
     try:
         now = float(bench_now or 0)
     except (TypeError, ValueError):
