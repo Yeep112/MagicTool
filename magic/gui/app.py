@@ -43,6 +43,9 @@ SPECIAL = {SAMPLES: ("樣品", "製程紀錄", SAMPLES_COLOR), FLAKE: ("Flake �
            AFM: ("AFM", "影像、厚度", "#b45309")}
 WARM_AFTER_MS = 2500      # 開軟體、頁面都建好後多久開始「暖身」還沒顯示過的頁面
 WARM_STEP_MS = 600        # 一次暖身一欄，中間隔多久
+PREBUILD_IDLE_S = 1.5         # 使用者停下來這麼久才在背景建下一頁
+PREBUILD_IDLE_HEAVY_S = 4.0   # 建很久的頁（Flake 1.5 秒、AFM 0.6 秒）等久一點
+PREBUILD_HEAVY = ("Flake", "AFM")
 PREBUILD_STEP_MS = 200    # 開軟體後一頁一頁建好其他頁，中間隔多久（讓畫面有空回應）
 
 
@@ -1338,8 +1341,18 @@ class App:
             return
         for key in list(INSTRUMENTS) + [k for k in self.keys() if k not in INSTRUMENTS]:
             if key not in self.pages:
+                # v0.83：使用者正在操作（剛按過鍵、點過滑鼠）就先不建，等停下來再建：建一頁要 0.3–1.5 秒（Flake 最久），
+                # 以前開軟體後第 10 秒左右會頓 2 秒。還沒建好就點過去也沒關係：page() 當場建。
+                wait = PREBUILD_IDLE_HEAVY_S if key in PREBUILD_HEAVY else PREBUILD_IDLE_S
+                if getattr(self, "_input_seen", False) and time.monotonic() - getattr(self, "_last_input", 0) < wait:
+                    self.root.after(1000, self._prebuild)
+                    return
                 t = time.perf_counter()
-                self.page(key)
+                self._prebuilding = key                   # 這一頁建的時候說的話記在它自己的狀態列、圖等切過去再畫
+                try:
+                    self.page(key)
+                finally:
+                    self._prebuilding = None
                 _trace_note(f"建好 {key} 頁", time.perf_counter() - t)
                 self.root.after(PREBUILD_STEP_MS, self._prebuild)
                 return
@@ -1348,6 +1361,7 @@ class App:
 
     def _note_input(self, e=None):
         self._last_input = time.monotonic()
+        self._input_seen = True
 
     def _winsys(self):
         try:
@@ -1399,6 +1413,12 @@ class App:
         p._warm_i = i + 1
         if p._warm_i >= len(frames):
             p._warmed = True
+            if getattr(p, "_plot_pending", False):          # v0.83：開軟體時先不畫的圖，暖身完（空檔、版面有大小了）才畫
+                p._plot_pending = False
+                try:
+                    p.schedule_plot(0)
+                except Exception:
+                    pass
         _trace_note(f"暖身 {getattr(p, 'key', '?')} 頁第 {i + 1} / {len(frames)} 欄", time.perf_counter() - t)
         self.root.after(WARM_STEP_MS, self._warm_pages)
 
@@ -1596,9 +1616,16 @@ class App:
             self.status(f"上次（{when}）軟體不正常結束：沒存的工作會自動還原；要查原因到 ⚙ 設定 → 連線與更新 的「出問題了嗎？」打包診斷", "warn")
 
     def status(self, text, kind="info", open_path=None):
+        cur = getattr(self, "current", None)
+        owner = getattr(self, "_prebuilding", None)       # v0.83：背景正在建的那一頁說的話（例如 AFM「已還原上次的線和框」）
+        if owner and owner != getattr(cur, "key", None) and kind != "error":
+            self.__dict__.setdefault("_page_status", {})[owner] = (text, kind, open_path)    # 記在它自己那一頁，切過去才看到
+            log = getattr(self, "status_log", None)
+            if log is not None:
+                log.add(text, kind)
+            return
         self.status_var.set(text)
         # v0.71：訊息記在當時那一頁；切到別頁換成那一頁自己的訊息（不會看到上一頁留下的「存好了」）
-        cur = getattr(self, "current", None)
         self._last_status = (getattr(cur, "key", None), text, kind, open_path, time.monotonic())
         if cur is not None:
             self.__dict__.setdefault("_page_status", {})[getattr(cur, "key", None)] = (text, kind, open_path)

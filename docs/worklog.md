@@ -17,6 +17,25 @@
 
 
 
+## v0.83.0（2026-12-22，「Magic Tool 功能整理」對話）— 開軟體不頓（操作中不預建頁面、背景頁面不畫圖）、畫不出圖寫原因、說明視窗目錄捲軸來回切、狀態列串頁｜狀態：已推 pending
+
+- 起因：使用者要我「以使用者的角度實際操作」。從 Yeep Hub 開 Magic Tool v0.81.0，用 AI 連線看（只看到 Etching 一頁：連線是「每次先問我」，
+  切頁的詢問沒人按）＋ `get_diagnostics`。看到的：22:56 開啟後停住 2.1 秒（stall.log；startup.log：建好 Flake 頁 1507 ms、AFM 619 ms、Tk 自己忙 913 ms）；
+  app.log 每次開啟都自動跑 Etching／SQUID／Raman 三頁的分析，還有 matplotlib「axes sizes collapsed to zero」；Etching 頁還原「線寬比較」但唯一一筆沒填線寬 → 圖一片空白；
+  狀態列在 Etching 頁顯示 AFM 的「已還原上次在這個檔案上的線和框」；v0.82.0 收更新 TkStuck 在 HelpCard（900×640，toc 的 WrapRow pack_forget／pack ×47、toc_sf Map／Unmap ×47）。
+- `gui/app.py`：`_prebuild` 建每一頁之前看使用者是不是正在操作（`_input_seen` 且距上次輸入 < `PREBUILD_IDLE_S` 1.5 秒；`PREBUILD_HEAVY`（Flake、AFM）4 秒）→ 1 秒後再看。
+  沒有任何輸入（自我測試、開了沒碰）照以前馬上建。建的時候 `self._prebuilding = key`：
+  `status()` 這時非錯誤的訊息只記到 `_page_status[key]` 和歷史，不改畫面；`Page.schedule_plot` 這時只記 `_plot_pending`，
+  `Page.on_show`（切過去）或 `_warm_pages` 暖身完那一頁時才畫（暖身完版面有大小了，不會再有 collapsed to zero）。直接呼叫 `plot()`（AI 連線、整批、測試）不受影響。
+- `gui/page.py`：`blank_reason(text, warnings)`＋`Page._blank_reason(res)`：`fig.axes` 是空的就把原因 `fig.text` 寫在圖上（不加元件）。
+- `gui/help_cards.py` `_fit_toc`：視窗大小沒變卻切了 `TOC_FLIPS`（4）次捲軸 → 固定顯示，視窗真的改大小才重新算。
+  **雲端重現不了這個**（要使用者電腦的字型寬度剛好卡在邊界），等收更新驗證；還是卡的話看 receive.log 的「一直在改版面的地方」。
+- 測試：selftest 狀態列那段加（狀態列串頁、延後畫圖、預建不出錯、blank_reason）；`tests/test_v0830.py`。
+- 這次看到但還沒做（要看畫面慢慢調，下一版）：4K 寬螢幕中欄太窄、紀錄表格被切；沒有圖時圖上方三列控制項還在；紀錄上方那排按鈕太淡；
+  提示列「都做過了」還佔一列、新版本橫幅文字被截斷；分析清單沒標出「目前的資料能不能跑」。其他六頁還沒實際看（要使用者把 AI 連線改成不用每次問，或人在電腦前）。
+- 使用者電腦的流暢度歷史（perf_history）：12-21 最慢 91 ms，12-22 三次 164／161／170（19:11 沒有別人在收也一樣，bench 164.7）；12-18 也有 173／156。
+  這台電腦不同天差 1.5–2 倍，原因不明（電源模式？背景程式？），不是只有和 Tallomi 同時收。
+
 ## v0.82.0（2026-12-22，Yeep Hub 對話）— 測試防護（yeep-core 1.13.0 testguard）；頁面和功能都沒改｜狀態：已推 pending
 
 - 使用者貼回 Yeep Hub 的清單「測試防護搬進 yeep-core，LowTempAnalysis、Magic Tool 接上；各 repo 的 CLAUDE.md 加開工前先叫 `get_pending_summary`」，19:12 說都收完了（v0.81.0 已發佈）才動。

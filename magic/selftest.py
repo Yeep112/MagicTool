@@ -14493,6 +14493,38 @@ def _gui_v0640(app, root, pump):
         assert tree_copy_text(tv) == "名稱\t數字\ny\t9", "複製的欄位名稱不帶排序箭頭"
     finally:
         tv.destroy()
+    # ---- v0.83：背景正在建的頁面說的話記在它自己那一頁（不會出現在現在這一頁的狀態列）；它的圖等顯示才畫
+    cur_key = getattr(app.current, "key", None)
+    other = next(k for k in ("SQUID", "PPMS", "Raman") if k != cur_key)
+    op = app.page(other)
+    shown0 = app.status_var.get()
+    app._prebuilding = other
+    try:
+        app.status("背景頁面的訊息（測試）", "ok")
+        assert app.status_var.get() == shown0, "背景在建的頁面不能改現在這一頁的狀態列"
+        assert app._page_status[other][0] == "背景頁面的訊息（測試）"
+        app.status("背景頁面出錯（測試）", "error")
+        assert app.status_var.get() == "背景頁面出錯（測試）", "錯誤還是要馬上看得到"
+        op._plot_pending = False
+        job0 = op._plot_job
+        op.schedule_plot(0)
+        assert op._plot_pending and op._plot_job is job0, "背景在建的頁面先不畫圖"
+    finally:
+        app._prebuilding = None
+        op._plot_pending = False
+        app.status("")
+    from .gui import app as _appmod
+    app._input_seen, app._last_input = True, time.monotonic()
+    try:
+        assert app._prebuild() is None                      # 使用者正在操作：不會卡住、也不會出錯（頁面都建好了就直接結束）
+    finally:
+        app._input_seen = False
+    assert _appmod.PREBUILD_IDLE_HEAVY_S > _appmod.PREBUILD_IDLE_S > 0 and "Flake" in _appmod.PREBUILD_HEAVY
+    from .gui.page import blank_reason
+    assert blank_reason("⚠ 沒有填線寬的 1 筆不列入（編號 1）\n\n選到的紀錄都沒有線寬。新增紀錄時填線寬。") == "選到的紀錄都沒有線寬。新增紀錄時填線寬。"
+    assert blank_reason("", ["資料太少"]) == "資料太少" and blank_reason("") == "" and len(blank_reason("字" * 500)) == 120
+    from .gui import help_cards as _HC
+    assert _HC.TOC_FLIPS >= 2
 
 
 def _gui_v0630(app, root, pump):

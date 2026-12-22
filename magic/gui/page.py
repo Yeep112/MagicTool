@@ -29,6 +29,14 @@ class Cancelled(Exception):
     """背景計算已經過時（選取或參數又改了），停止。"""
 
 
+def blank_reason(text, warnings=(), limit=120):
+    """畫不出圖時要寫在圖上的原因：文字結果裡最後一段有內容的話（通常是「怎麼辦」），沒有就用第一個警告。最多 limit 個字。"""
+    lines = [ln.strip() for ln in str(text or "").splitlines() if ln.strip()]
+    plain = [ln for ln in lines if not ln.startswith("⚠")]
+    why = (plain[-1] if plain else (lines[0].lstrip("⚠ ") if lines else "")) or next((str(w) for w in warnings or () if str(w).strip()), "")
+    return why if len(why) <= limit else why[:limit - 1] + "…"
+
+
 class Page:
     def __init__(self, app, inst, analyses):
         self.app = app
@@ -684,7 +692,25 @@ class Page:
             self.schedule_plot(200)
 
     # ================================================================== 繪圖
+    def _blank_reason(self, res):
+        """v0.83：分析跑完但畫不出圖（例如選到的紀錄都沒填線寬）：原因用大字寫在圖的位置，不要只留一片空白、
+        原因藏在最下面的文字結果。不加元件（直接寫在圖上）。回傳寫上去的原因（有圖 → ""）。"""
+        fig = self.right.fig
+        if fig.axes:
+            return ""
+        why = blank_reason(getattr(res, "text", ""), getattr(res, "warnings", ()))
+        try:
+            fig.text(0.5, 0.58, "這個分析現在畫不出圖", ha="center", va="center", fontsize=15, color=T.TEXT, weight="bold")
+            fig.text(0.5, 0.46, why or "看下面的文字結果", ha="center", va="center", fontsize=10.5, color=T.WARNING, wrap=True)
+            self.right.canvas.draw_idle()
+        except Exception:
+            pass
+        return why
+
     def schedule_plot(self, delay=250):
+        if getattr(self.app, "_prebuilding", None) == self.key and self.app.current is not self:
+            self._plot_pending = True          # v0.83：開軟體時在背景建的頁面先不畫圖，第一次切過去（on_show）才畫
+            return
         if self._plot_job is not None:
             try:
                 self.app.root.after_cancel(self._plot_job)
@@ -878,6 +904,7 @@ class Page:
             self.last = None
             return
         self.right.finish()
+        self._blank_reason(res)
         self._sync_fig_buttons(a)
         draw_t = time.perf_counter() - t0
         n = len(items) if self.inst.source == "files" else len(items[0].data.df)
@@ -1011,6 +1038,9 @@ class Page:
     def on_show(self):
         """切換到這頁時：被蓋住期間累積的排版（例如視窗改過大小）現在補做。"""
         self.right.on_show()
+        if getattr(self, "_plot_pending", False):
+            self._plot_pending = False
+            self.schedule_plot(0)
 
     # ================================================================== 存檔
     def _out_dir(self):

@@ -1358,6 +1358,9 @@ def card_for_entry(app, entry):
     return None if i is None else (page, i)
 
 
+TOC_FLIPS = 4          # 視窗大小沒變，目錄的捲軸來回出現 / 消失這麼多次就固定顯示（不然畫面停不下來）
+
+
 class HelpCard(tk.Toplevel):
     """說明卡片：上面一排目錄（點了跳到那一張）、搜尋框（只留下有提到的卡片），下面一張一張的卡片。"""
 
@@ -1554,6 +1557,8 @@ class HelpCard(tk.Toplevel):
         except tk.TclError:
             pass
 
+    _toc_flips = 0
+
     def _fit_toc(self):
         """目錄區塊的高度 = 目錄需要的高度，但最多視窗高度的 3 成（再多就捲）；不用捲時不顯示捲軸。"""
         try:
@@ -1564,9 +1569,19 @@ class HelpCard(tk.Toplevel):
             if int(tknum(cv.cget("height"))) != h:
                 cv.configure(height=h)
             sb = self.toc_sf.sb
-            if need > cap and not sb.winfo_manager():
+            # v0.83：捲軸出現 → 目錄變窄 → 按鈕換行變了 → 需要的高度又變 → 捲軸消失 → …（v0.82.0 收更新在 900×640 卡在這裡，
+            # 8 秒內來回 47 次）。視窗大小沒變卻來回切了 TOC_FLIPS 次：捲軸就固定留著，等視窗真的改大小再重新判斷。
+            size = (self.winfo_width(), self.winfo_height())
+            if size != getattr(self, "_toc_size", None):
+                self._toc_size, self._toc_flips = size, 0
+            want = need > cap
+            if self._toc_flips >= TOC_FLIPS:
+                want = True
+            if want and not sb.winfo_manager():
+                self._toc_flips += 1
                 sb.pack(side="right", fill="y", before=cv)
-            elif need <= cap and sb.winfo_manager():
+            elif not want and sb.winfo_manager():
+                self._toc_flips += 1
                 sb.pack_forget()
                 cv.yview_moveto(0)
         except tk.TclError:
