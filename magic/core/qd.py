@@ -110,10 +110,16 @@ def tc_compute(items, p, progress, ycol_key="y"):
                              sc_range=p.get("sc_range") or (None, None), smooth_window=p.get("smooth", 0))
             res["window"] = rng
             res["auto_window"] = auto
+            res["rrr"] = _rrr(xs, ys, res.get("y_n"))
             out.append(dict(item=it, seg=seg, name=name, res=res, tc=pick_tc(res, p["method"]),
                             xcol=xc, ycol=yc, warn=warns, x=xs, y=ys))
         progress(k + 1, n, it.label)
     return out
+
+
+def _rrr(T, y, y_n):
+    from .transition import rrr
+    return rrr(T, y, y_n)
 
 
 def tc_table(rows, method_name, value_label="y_n"):
@@ -129,6 +135,8 @@ def tc_table(rows, method_name, value_label="y_n"):
             f"正常態 {value_label}": res["y_n"], f"低溫端 {value_label}": res["y_s"],
             "說明": res["reason"],
         })
+        if value_label == "R":                    # v0.78：電阻才有 RRR（沒量到 290–310 K 就空著）
+            recs[-1]["RRR（R 室溫 / R 正常態）"] = res.get("rrr", np.nan)
     return pd.DataFrame(recs)
 
 
@@ -160,7 +168,7 @@ def nice(v, nd=3):
 MANY_BARS = 8                 # Tc 長條圖超過這麼多條：橫軸只寫編號（完整名稱在文字結果），圖才不會被擠扁
 
 
-def tc_text(rows, method_name):
+def tc_text(rows, method_name, rrr=False):
     lines = [f"Tc 定義：{method_name}（90% / 50% / 10% 為正規化數值 (y − y_低溫) / (y_正常 − y_低溫)）", ""]
     numbered = len(rows) > MANY_BARS
     for i, r in enumerate(rows):
@@ -171,6 +179,8 @@ def tc_text(rows, method_name):
             continue
         lines.append(f"  Tc = {fmt(r['tc'])} K　（90%: {fmt(res['T90'])}　50%: {fmt(res['T50'])}　"
                      f"10%: {fmt(res['T10'])}　寬度: {fmt(res['width'], 3)} K　最大斜率: {fmt(res['T_deriv'])} K）")
+        if rrr and np.isfinite(res.get("rrr", np.nan)):
+            lines.append(f"  RRR = {fmt(res['rrr'], 3)}　（R 室溫 290–310 K / R 正常態）")
         if res.get("auto_window"):
             lo, hi = res["window"]
             lines.append(f"  （溫度範圍自動選 {fmt(lo)}–{fmt(hi)} K；不對的話在參數面板指定）")

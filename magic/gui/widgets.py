@@ -1565,3 +1565,82 @@ def prop_card(host, title, pad=None):
     inner = tk.Frame(outer, bg=T.CARD)
     inner.pack(fill="x", padx=pad, pady=(0, T.px(8)))
     return inner
+
+
+# ---------------------------------------------------------------------------
+# v0.78：表格（Treeview）點欄位名稱排序、Ctrl+C 複製選到的列。不加任何元件。
+# ---------------------------------------------------------------------------
+def _sort_key(v):
+    s = str(v).strip()
+    try:
+        return (0, float(s.replace(",", "")), "")
+    except ValueError:
+        return (1, 0.0, s.lower())
+
+
+def tree_sort(tree, col, reverse=False):
+    """照 col 這一欄排序（數字照大小、文字照字母；同一層裡面排，群組不會被拆開）。"""
+    def walk(parent):
+        kids = list(tree.get_children(parent))
+        kids.sort(key=lambda i: _sort_key(tree.set(i, col)), reverse=reverse)
+        for n, i in enumerate(kids):
+            tree.move(i, parent, n)
+            walk(i)
+    walk("")
+    tree._sorted = (col, reverse)
+    for c in tree["columns"]:
+        base = getattr(tree, "_head_text", {}).get(c, "")
+        tree.heading(c, text=base + ((" ▾" if reverse else " ▴") if c == col else ""))
+
+
+def tree_resort(tree):
+    """清單重新填過之後，照使用者上次點的欄位再排一次（沒點過就不動）。"""
+    st = getattr(tree, "_sorted", None)
+    if st:
+        tree_sort(tree, *st)
+
+
+def tree_copy_text(tree):
+    """選到的列（沒選 = 全部看得到的列）→ 用 Tab 分隔的文字，第一列是欄位名稱（貼到 Excel 會分好欄）。"""
+    cols = list(tree["columns"])
+    head = getattr(tree, "_head_text", {})
+    rows = list(tree.selection())
+    if not rows:
+        rows = []
+
+        def walk(parent):
+            for i in tree.get_children(parent):
+                rows.append(i)
+                if tree.item(i, "open"):
+                    walk(i)
+        walk("")
+    lines = ["\t".join(head.get(c, c) for c in cols)]
+    lines += ["\t".join(str(tree.set(i, c)).replace("\t", " ").replace("\n", " ") for c in cols) for i in rows]
+    return "\n".join(lines)
+
+
+def tree_tools(tree, on_copy=None):
+    """讓一個表格可以點欄位名稱排序（再點一次反過來）、Ctrl+C 複製。建好欄位名稱之後呼叫一次。"""
+    tree._head_text = {c: str(tree.heading(c, "text")) for c in tree["columns"]}
+
+    def click(c):
+        col, rev = getattr(tree, "_sorted", None) or (None, True)
+        tree_sort(tree, c, (not rev) if col == c else False)
+
+    for c in tree["columns"]:
+        tree.heading(c, command=lambda c=c: click(c))
+
+    def copy(e=None):
+        txt = tree_copy_text(tree)
+        try:
+            tree.clipboard_clear()
+            tree.clipboard_append(txt)
+        except tk.TclError:
+            return "break"
+        if on_copy:
+            on_copy(txt.count("\n"))
+        return "break"
+
+    tree.bind("<Control-c>", copy, add="+")
+    tree.bind("<Control-C>", copy, add="+")
+    return tree

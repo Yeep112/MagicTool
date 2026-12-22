@@ -763,6 +763,8 @@ class FlakePage:
         for c, t, w in (("name", "名稱", 80), ("layer", "圖層", 44), ("role", "用途", 60), ("area", "µm²", 56)):
             self.flake_tree.heading(c, text=t)
             self.flake_tree.column(c, width=T.px(w), anchor="w", stretch=c == "name")
+        from .widgets import tree_tools                    # v0.78：點欄位名稱排序、Ctrl+C 複製
+        tree_tools(self.flake_tree, lambda n: self.app.status(f"已複製 {n} 列（可以貼到 Excel）", "ok"))
         self.flake_tree.pack(fill="x")
         self.flake_tree.bind("<<TreeviewSelect>>", lambda e: self._pick_flake_row())
         from .widgets import EmptyHint                     # v0.40
@@ -2813,6 +2815,8 @@ class FlakePage:
                 role = f"外面·{OB.SHORT[self.av.level(f)]}"
             t.insert("", "end", iid=f["id"], values=(f.get("name", ""), f"{ly[0]}/{ly[1]}", role,
                                                       f"{abs(geom.area(f['pts'])):.1f}"))
+        from .widgets import tree_resort                   # v0.78：照上次點的欄位排
+        tree_resort(t)
         if self.sel and self.sel[0] == "flake" and t.exists(self.sel[1]):
             t.selection_set(self.sel[1])
         hint = getattr(self, "_flake_hint", None)

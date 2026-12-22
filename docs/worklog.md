@@ -17,6 +17,23 @@
 
 
 
+## v0.78.0（2026-12-22，「Magic Tool 功能整理」對話）— RRR、ZFC/FC 分岔溫度、表格排序／複製、上次閃退提示｜狀態：已推 pending
+
+- 使用者 12-22 要了四批建議後說「都做」「要保持輕量化」。先對程式碼查過：第四批大部分已經有了
+  （R–H 對稱化、SQUID 扣背景和 emu/g、Raman 石墨烯峰比／mapping／去尖峰、AFM 整平／粗糙度／重開還原線（`afm/history.py`）、
+  蝕刻建議時間、分析範本、製程時間軸、`layout/fabrules.py` 的兩次曝光／間距／marker 規則、復原、crash.log…）。這一版只補真的缺的，而且**不加元件**：
+- `core/transition.py`：`rrr(T, y, y_n)`（290–310 K 的中位數 / 正常態；沒量到室溫 = nan，不外插）、
+  `bifurcation(...)`（ZFC、FC 內插到同一組溫度，從高溫往下第一次相差 > 3% 變化量；最高溫就不一樣 = nan）。
+- `core/qd.py`：`tc_compute` 每段多 `res["rrr"]`；`tc_table(value_label="R")` 最後多一欄 RRR（加在最後，`iloc[0, 2]` 這類位置不變）；`tc_text(rrr=True)`。
+  `ppms/rt_tc.py` 打開；`squid/mt_tc.py` 多 `irreversibility(rows)`、表格 `ZFC_FC`。
+- `gui/widgets.py`：`tree_tools(tree, on_copy)`（heading 的 command 排序、Ctrl+C 複製成 Tab 分隔）、`tree_resort`（清單重填後照上次的欄位再排）、`tree_copy_text`。
+  接到 `samples_page.py` 的 `self.tree`、`self.tl`，`flake_page.py` 的 `flake_tree`。選取都用 iid，排序不影響。
+- `gui/launcher.py`：`last_crash(path)` 在寫這次的「啟動」之前看 crash.log 最後一段有沒有 Fatal Python error → `LAST_CRASH`；
+  `app.py` `_tell_last_crash`（開啟 2.5 秒後狀態列說一次，不跳視窗）。
+- 測試：`tests/test_v0780.py`。
+- **沒做（理由）**：主視窗大小／位置記住（自我測試和流暢度是在預設視窗大小量的，要先讓測試不吃使用者存的大小）；
+  深色跟著 Windows（外觀現在和 Yeep Hub 共用 prefs.json，要兩邊一起改）；其他三批建議（n–D 圖、磁場方向跟樣品座、MAR、fridge log、參數組、批次匯出…）還沒逐項對過程式碼，下一版接著做。
+
 ## v0.77.0（2026-12-21，「Magic Tool 功能整理」對話）— 修 v0.70.0 收更新沒過的流暢度（Etching → AFM 156 ms）｜狀態：已推 pending
 
 - 使用者 12-21 貼回「Yeep Hub 與 Magic Tool 改善建議」那份清單：v0.71.0～v0.76.0 已經全部做完（沒做的只有 bat 搬到 scripts/、selftest.py／flake_page.py 拆檔，理由見 v0.75.0）。

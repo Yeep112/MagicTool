@@ -203,6 +203,8 @@ class SamplePage:
         for c, t, w in (("label", "編號", 70), ("type", "類型", 90), ("state", "狀態", 64)):
             self.tree.heading(c, text=t)
             self.tree.column(c, width=T.px(w), anchor="w", stretch=c == "type")
+        from .widgets import tree_tools                    # v0.78：點欄位名稱排序、Ctrl+C 複製
+        tree_tools(self.tree, lambda n: self.app.status(f"已複製 {n} 列（可以貼到 Excel）", "ok"))
         for st, (zh, en, col) in K.STATES.items():
             self.tree.tag_configure(st, foreground=col if st != "abandoned" else T.FAINT)
         self.tree.tag_configure("nofolder", foreground=T.FAINT)
@@ -306,6 +308,7 @@ class SamplePage:
         for c, t, w in (("step", "步驟", 130), ("date", "日期", 118), ("dirs", "資料夾", 62), ("info", "內容", 200)):
             self.tl.heading(c, text=t)
             self.tl.column(c, width=T.px(w), anchor="w", stretch=c == "info")
+        tree_tools(self.tl, lambda n: self.app.status(f"已複製 {n} 列（可以貼到 Excel）", "ok"))
         for cat, (zh, en, col) in K.CATEGORIES.items():
             self.tl.tag_configure(cat, background=T.mix_color(col, "#ffffff", 0.88))
         self.tl.tag_configure("sheetonly", foreground=T.MUTED)
@@ -474,6 +477,8 @@ class SamplePage:
             mark = ("" if s["has_folder"] else " ·") + (" ＃" if self.tags_of(s) else "")
             self.tree.insert("", "end", iid=s["key"], values=(s["label"] + mark, typ, f"{STATE_DOT.get(st, '●')} {K.state_label(st)}"),
                              tags=tags)
+        from .widgets import tree_resort                   # v0.78：照上次點的欄位排
+        tree_resort(self.tree)
         n_all = len(self.lib.samples) if self.lib else 0
         n_dir = sum(1 for s in self.lib.samples if s["has_folder"]) if self.lib else 0
         # v0.70：小標籤只寫個數（標題「樣品 · 使用者」才不會被擠掉）；有沒有資料夾看清單的「·」和下面的說明

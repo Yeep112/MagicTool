@@ -67,6 +67,27 @@ def register_paths():
         pass
 
 
+LAST_CRASH = ""        # 上一次開啟是不是閃退（crash.log 最後一段有 Fatal Python error）→ 那次的時間；不是 = ""
+
+
+def last_crash(path, tail=200_000):
+    """crash.log 最後一段（最後一個「===== 時間 啟動」之後）有沒有閃退紀錄 → 那次啟動的時間；沒有 / 讀不到 → ""。"""
+    try:
+        with open(path, "rb") as f:
+            f.seek(0, 2)
+            f.seek(max(0, f.tell() - tail))
+            text = f.read().decode("utf-8", "replace")
+    except OSError:
+        return ""
+    i = text.rfind("===== ")
+    if i < 0:
+        return ""
+    last = text[i:]
+    if "Fatal Python error" not in last and "Windows fatal exception" not in last:
+        return ""
+    return last[6:25].strip()
+
+
 def setup_environment():
     """1) pythonw 沒有 stdout/stderr → 導到 log 檔；
     2) 沒有先「啟用」conda 環境時，補上 DLL 搜尋路徑（numpy、scipy、Tk 需要）；
@@ -86,7 +107,8 @@ def setup_environment():
     try:
         # 程式整個閃退（不是一般錯誤）時，把當時每個執行緒在做什麼寫進 crash.log，方便找原因
         import faulthandler
-        global _CRASH_LOG
+        global _CRASH_LOG, LAST_CRASH
+        LAST_CRASH = last_crash(os.path.join(log_dir(), "crash.log"))
         _CRASH_LOG = open(os.path.join(log_dir(), "crash.log"), "a", encoding="utf-8")
         _CRASH_LOG.write(f"\n===== {time.strftime('%Y-%m-%d %H:%M:%S')} 啟動\n")
         _CRASH_LOG.flush()

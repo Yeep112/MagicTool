@@ -374,6 +374,7 @@ class App:
         else:
             root.after(400, self._prebuild)
         root.protocol("WM_DELETE_WINDOW", self.close)
+        root.after(2500, self._tell_last_crash)
         root.bind("<F5>", lambda e: self._f5(e))
         mods = ("Control", "Command") if sys.platform == "darwin" else ("Control",)   # macOS 用 ⌘
         for mod in mods:
@@ -1585,6 +1586,13 @@ class App:
         return s
 
     # ================================================================== 狀態列
+    def _tell_last_crash(self):
+        """v0.78：上次是閃退的 → 狀態列說一次（不跳視窗）；診斷怎麼給在 ⚙ 設定 → 回報問題。"""
+        from . import launcher
+        when, launcher.LAST_CRASH = launcher.LAST_CRASH, ""
+        if when and not self.dead:
+            self.status(f"上次（{when}）軟體不正常結束：沒存的工作會自動還原；要查原因到 ⚙ 設定 →「回報問題」打包診斷", "warn")
+
     def status(self, text, kind="info", open_path=None):
         self.status_var.set(text)
         # v0.71：訊息記在當時那一頁；切到別頁換成那一頁自己的訊息（不會看到上一頁留下的「存好了」）

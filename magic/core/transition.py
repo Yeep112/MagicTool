@@ -114,3 +114,40 @@ def transition(T, y, normal_range=(None, None), sc_range=(None, None), edge_frac
 def pick_tc(res, method_name):
     key = METHODS.get(method_name, "mid")
     return {"mid": res["T50"], "onset": res["T90"], "zero": res["T10"], "deriv": res["T_deriv"]}[key]
+
+
+def rrr(T, y, y_n, room=(290.0, 310.0)):
+    """RRR = R(室溫) / R(正常態，轉變上方)。室溫 = 290–310 K 之間的點取中位數；沒量到室溫 → nan（不外插）。"""
+    T, y = np.asarray(T, float), np.asarray(y, float)
+    m = (T >= room[0]) & (T <= room[1]) & np.isfinite(y)
+    if not m.any() or y_n is None or not np.isfinite(y_n) or y_n == 0:
+        return float("nan")
+    return float(np.median(y[m]) / y_n)
+
+
+def bifurcation(T_a, y_a, T_b, y_b, frac=0.03, n=400):
+    """兩條曲線（ZFC、FC）從高溫往低溫開始分開的溫度 T_irr：|y_a − y_b| 第一次超過 frac × 兩條曲線的變化量。
+    兩段重疊的溫度範圍內內插到同一組溫度再比。回傳 T_irr（K）；重疊太少或一直沒分開 → nan。"""
+    out = []
+    for T, y in ((T_a, y_a), (T_b, y_b)):
+        T, y = np.asarray(T, float), np.asarray(y, float)
+        m = np.isfinite(T) & np.isfinite(y)
+        T, y = T[m], y[m]
+        o = np.argsort(T, kind="stable")
+        out.append((T[o], y[o]))
+    (Ta, ya), (Tb, yb) = out
+    if Ta.size < 5 or Tb.size < 5:
+        return float("nan")
+    lo, hi = max(Ta[0], Tb[0]), min(Ta[-1], Tb[-1])
+    if not hi > lo:
+        return float("nan")
+    g = np.linspace(lo, hi, n)
+    a, b = np.interp(g, Ta, ya), np.interp(g, Tb, yb)
+    span = max(np.ptp(a), np.ptp(b))
+    if not span > 0:
+        return float("nan")
+    over = np.abs(a - b) > frac * span
+    if not over.any() or over[-1]:                 # 沒分開；或最高溫就不一樣（背景不同，不算分岔）
+        return float("nan")
+    k = int(np.nonzero(over)[0][-1])               # 從高溫往下第一個超過的點
+    return float(g[min(k + 1, n - 1)])
