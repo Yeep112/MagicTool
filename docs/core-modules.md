@@ -34,7 +34,7 @@
 | `journal.py` | v0.54 研究日誌：一筆一列、只新增（修改 / 刪除 = 新增一筆取代）、規則檢查（contact 之前要有 marker）、時間軸、和試算表的一列互轉、本機快取 + 待送清單（沒網路也能記） | 新的 | 樣品紀錄 ↔ 日誌（`magic/fab/journal_link.py`）、日誌視窗（`gui/journal_window.py`） |
 | `numbering.py` | v0.54 樣品編號規則：從範例學系列（P038 → 字首 P、三位數）、展開簡寫（P038,39,35,36）、從 db / 照片檔名找編號、從 `D:\data\<使用者>\` 找使用者 | 新的 | 之後的「編號規則」分頁、LowTempAnalysis 連到樣品（兩邊共用：改了要照 `docs/shared-code.md` 兩個 repo 都記一筆） |
 | `tmpfiles.py` | v0.60 暫存資料用完就刪：`mkdtemp(prefix)` 記下來、`remove`、結束時 `cleanup`（atexit）、`sweep_old("magic_")` 清掉超過兩天的殘留 | 新的 | 自我測試、匯出 PPT、更新；LowTempAnalysis 有一模一樣的 `lta/core/tmpfiles.py`（見 `docs/shared-code.md`） |
-| `testguard.py` | v0.82.0（yeep-core 1.13.0）**只給測試用**：測試只能碰暫存資料夾；`guard_receivemark` 讓收更新紀錄碰到真的資料夾就直接失敗 | 新的 | `tests/conftest.py`；Yeep Hub、LowTempAnalysis 用同一份 |
+| `testguard.py` | v0.82.0（yeep-core 1.13.0）**只給測試用**：測試只能碰暫存資料夾；`guard_receivemark` 讓收更新紀錄碰到真的資料夾就直接失敗；1.14.0 `guard_shared_data`（identity.json、sample_tags.json、telegram.json） | 新的 | `tests/conftest.py`；Yeep Hub、LowTempAnalysis 用同一份 |
 | `testtiming.py` | v0.62 自我測試計時：每一段花多久（巢狀扣掉裡面的）、最花時間的 5 項、預計還要幾分鐘、`lap` 不用重新縮排就能分段 | 新的 | `magic/selftest.py`；LowTempAnalysis 有一模一樣的 `lta/core/testtiming.py`（見 `docs/shared-code.md`） |
 | `netstate.py` | v0.63 網路狀態（`is_offline_error` 分辨沒網路和真的壞了、`probe`）、和 LowTempAnalysis 共用的離線模式開關（`Yeep\network.json`）、`state_text` | 新的 | `gui/offline_sync.py`（離線模式跟著共用開關）、`updater.net_ok`（收更新先看網路）、檢查更新的離線說明；LowTempAnalysis 有一模一樣的 `lta/core/netstate.py`（見 `docs/shared-code.md`） |
 | `sharedqueue.py` | v0.63 待同步摘要（和 LowTempAnalysis 共用）：`write` / `read_all`、`stale` / `remind_due`（排超過 7 天提醒一次）、`recovered_text` | 新的 | `gui/offline_sync.py`（寫自己的摘要、清單裡列出 LowTempAnalysis 排隊的、恢復提示、7 天提醒）；LowTempAnalysis 有一模一樣的 `lta/core/sharedqueue.py` |

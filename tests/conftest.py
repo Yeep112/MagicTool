@@ -17,6 +17,10 @@ from magic.yeep_core import testguard as _TG  # noqa: E402
 # 使用者電腦上有真的開發資料夾（D:\\MagicTool、D:\\LowTempAnalysis…），測試讀到真的紀錄，結果就跟著那台電腦最近收了什麼變；
 # 雲端沒有那些資料夾、測試會過，所以碰到就直接失敗，雲端也抓得到。
 _TG.guard_receivemark(_RM, hint="收更新的測試請把 root／here 指到 tmp_path")
+# 所有軟體共用的資料（identity.json、sample_tags.json、telegram.json）也一樣（yeep-core 1.14.0）：
+# 要用到的測試先 monkeypatch.setenv("YEEP_DATA", str(tmp_path))，沒指到暫存就直接失敗。
+from magic.yeep_core import identity as _ID, sampletags as _ST, telegram as _TGM  # noqa: E402
+_TG.guard_shared_data(_ID, _ST, _TGM, hint='先 monkeypatch.setenv("YEEP_DATA", str(tmp_path))')
 
 
 def pytest_configure(config):

@@ -25,3 +25,18 @@ def test_receive_marks_in_tmp_path_work(tmp_path):
     RM.start(root, "0.82.0", by="folder", pid=None)
     RM.finish(root, "published", "0.82.0")
     assert RM.read(root)["version"] == "0.82.0"
+
+
+def test_shared_data_outside_temp_fails_and_tmp_works(tmp_path, monkeypatch):
+    """yeep-core 1.14.0：identity.json、sample_tags.json、telegram.json 也只能在暫存裡。"""
+    from magic.yeep_core import identity, sampletags, telegram
+    for k in ("YEEP_DATA", "LOCALAPPDATA", telegram.ENV):
+        monkeypatch.delenv(k, raising=False)
+    for fn in (identity.path, sampletags.path, telegram.path):
+        with pytest.raises(AssertionError) as e:
+            fn()
+        assert "YEEP_DATA" in str(e.value)
+    monkeypatch.setenv("YEEP_DATA", str(tmp_path))
+    sampletags.add("P038", ["測試"])
+    assert sampletags.get("P038") == ["測試"]
+    assert str(identity.path()).startswith(str(tmp_path))

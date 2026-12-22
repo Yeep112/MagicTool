@@ -8,6 +8,7 @@
 - **開始改之前先讀 `docs/worklog.md`**（開發紀錄），再看 GitHub 上 `pending` 和 `claude/*` 分支有沒有還沒發佈的工作，新的工作接在它們後面；改完把這次改了什麼、改哪些檔案、為什麼、還沒做完的記進 `docs/worklog.md`，讓其他對話看得到。
   有連到使用者電腦的 Yeep Hub（AI 連線，工具名字有 `yeep-hub`）就先叫 `get_pending_summary`（只看、離線也答）：每個軟體待收哪一版、上次為什麼沒收成——這些 GitHub 上看不到（2026-12-22）。
 - **pytest 不能碰真的開發資料夾裡的收更新紀錄**（v0.82.0，yeep-core 1.13.0 `testguard`，`tests/conftest.py`）：`receivemark` 的路徑不在暫存資料夾裡就直接失敗（雲端也抓得到）；
+  共用資料（`identity.json`、`sample_tags.json`、`telegram.json`）也一樣（yeep-core 1.14.0 `guard_shared_data`）：要用到的測試先 `monkeypatch.setenv("YEEP_DATA", str(tmp_path))`。
   收更新的測試把 `root`／`here` 指到 `tmp_path`。自我測試（`python -m magic selftest`）不套這個：`other_receives()` 本來就是要看這台電腦別的軟體是不是正在收。
 
 - **開發途中的測試**（使用者同意，2026-12-11）：改到哪裡就先跑相關的項目（`python -m magic selftest --only 關鍵字,關鍵字`：

@@ -24,6 +24,8 @@
 - `tests/conftest.py`：`testguard.guard_receivemark(receivemark)`；自己給的 `--basetemp` 放進 `YEEP_TEST_ROOTS`。現有的 pytest 都沒碰到真的資料夾（811 過）。
 - `tests/test_testguard.py`（新，依功能命名）：防護有開、暫存裡照常。`tests/test_v0400.py` 的「不用彩色 emoji」跳過 `magic/yeep_core/telegram.py`（複製來的、不是這裡的介面）。
 - CLAUDE.md／AGENTS.md：開工前先叫 `get_pending_summary`；pytest 不能碰真的收更新紀錄。`docs/core-modules.md` 加一列。
+- 同一版再加（20:00 使用者貼回清單第 2、3 條；v0.82.0 還沒收）：yeep-core 1.14.0 `guard_shared_data`（共用資料也只能在暫存裡；現有的 pytest 本來就都指到 `tmp_path`，814 過）；
+  `docs/shared-code.md` 補 `telegram.py`、`testguard.py` 兩列和 12-21、12-22 的紀錄，和 LowTempAnalysis 那份對齊（Magic Tool 自己多的「閘極與幾何」那兩處照舊只在這邊）。
 - **沒改**：`magic/selftest.py`、任何頁面。自我測試不套防護（`other_receives()` 要看真的）。
 
 ## v0.81.0（2026-12-22，「Magic Tool 功能整理」對話）— 量流暢度前等電腦安靜（看 CPU，不看是哪個軟體）、開機紀錄寫明是幾天前的｜狀態：已推 pending
