@@ -1308,6 +1308,59 @@ def wait_other_receives(log=None, max_wait=900.0, poll=10.0, check=other_receive
     return busy
 
 
+def cpu_busy_cores(interval=1.0, sleep=time.sleep):
+    """v0.81：這台電腦上「別的程式」現在佔了幾顆 CPU（量 interval 秒，這段時間自己在睡，所以不算自己）。
+    只有 Windows 量得到（kernel32.GetSystemTimes，不用多裝套件）；其他系統、量不到 → None。"""
+    if os.name != "nt":
+        return None
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        def snap():
+            idle, kern, user = wintypes.FILETIME(), wintypes.FILETIME(), wintypes.FILETIME()
+            if not ctypes.windll.kernel32.GetSystemTimes(ctypes.byref(idle), ctypes.byref(kern), ctypes.byref(user)):
+                raise OSError("GetSystemTimes")
+            v = [(f.dwHighDateTime << 32) | f.dwLowDateTime for f in (idle, kern, user)]
+            return v[0], v[1] + v[2]                     # kernel 的時間已經包含 idle
+        i0, t0 = snap()
+        sleep(interval)
+        i1, t1 = snap()
+        if t1 <= t0:
+            return None
+        return max(0.0, 1.0 - (i1 - i0) / (t1 - t0)) * (os.cpu_count() or 1)
+    except Exception:
+        return None
+
+
+CPU_QUIET = 1.2          # 別的程式佔超過這麼多顆 CPU = 電腦在忙（另一個軟體在收更新、在跑計算…）
+CPU_WAIT_S = 240.0       # 最多等多久
+
+
+def wait_cpu_quiet(log=None, max_wait=CPU_WAIT_S, limit=CPU_QUIET, need=2, sample=cpu_busy_cores, clock=time.time):
+    """量流暢度之前：別的程式正在吃 CPU（不管是哪個軟體，Tallomi 收更新、瀏覽器在跑東西都算）→ 等它安靜下來再量。
+    連續 need 次都低於 limit 才算安靜；最多等 max_wait 秒，還是忙就照樣量（報告會寫）。雲端不等。門檻不變。
+    → 最後量到別的程式佔幾顆 CPU（量不到 → None）"""
+    if os.environ.get("GITHUB_ACTIONS"):
+        return None
+    v = sample()
+    if v is None or v <= limit:
+        return v
+    if log is not None:
+        log(f"    ⏸ 別的程式正在用約 {v:.1f} 顆 CPU：等電腦安靜下來再量流暢度（最多等 {max_wait / 60:.0f} 分鐘；"
+            f"有別的軟體在收更新、在跑計算的話，數字會慢很多）")
+    end, quiet = clock() + max_wait, 0
+    while quiet < need and clock() < end:
+        v = sample()
+        if v is None:
+            return None
+        quiet = quiet + 1 if v <= limit else 0
+    if log is not None:
+        log("    ▶ 電腦安靜下來了，開始量" if quiet >= need else
+            f"    ⚠ 等了 {max_wait / 60:.0f} 分鐘還是忙（別的程式約 {v:.1f} 顆 CPU），照樣量：數字可能偏慢")
+    return v
+
+
 def run_gui(rep, timeout=90):
     wait_other_receives(rep.log)                     # v0.64：別的軟體正在收更新（也在跑測試）→ 先等它收完，流暢度才準
     try:
@@ -1402,6 +1455,7 @@ def run_gui(rep, timeout=90):
         # 再切換一輪（頁面都建好了），量切換時間。先等最後一張圖畫完（剛畫完馬上切走的頁面，回來時才補畫一次）
         pump(lambda: False, 0.8)
         stats["other_recv"] = wait_other_receives(rep.log)   # v0.64：別的軟體正在收更新 → 先等它收完再量
+        stats["cpu_busy"] = wait_cpu_quiet(rep.log)          # v0.81：不管是誰，別的程式在吃 CPU → 等安靜再量
         fg_state = _foreground_on(root)                      # v0.64：量切換時視窗放最前面（和實際使用時一樣）
         try:                                                 # v0.64：速度基準在切換前、後各量一次取平均（測試機忽快忽慢）
             bench0 = speed_bench(app.right_host if hasattr(app, "right_host") else root, root)
@@ -1846,6 +1900,9 @@ def run_gui(rep, timeout=90):
             rep.log(f"    ↓ {k_} 現在 {n_} 個，上限 {b_}：可以把 perf_budget.json 的上限降到 {n_}")
         if not stats.get("foreground", True):
             rep.log("    （量切換時沒辦法把視窗放到最前面：數字可能偏慢）")
+        if stats.get("cpu_busy") is not None:
+            rep.log(f"    量之前別的程式佔了約 {stats['cpu_busy']:.1f} 顆 CPU"
+                    + ("　⚠ 電腦在忙，數字可能偏慢" if stats["cpu_busy"] > CPU_QUIET else "（電腦不忙）"))
         if over and os.environ.get("GITHUB_ACTIONS") and sys.platform.startswith("win"):   # 和你的電腦同一種（Windows）的數字
             raise AssertionError("元件數超過上限（切頁會變慢）：" + "、".join(f"{k_} {n_} 個（上限 {b_}）" for k_, n_, b_ in over))
         others = stats.get("other_recv") or other_receives()

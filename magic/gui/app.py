@@ -2150,6 +2150,13 @@ class App:
             flush_all(self)
         except Exception:
             pass
+        try:                                              # v0.81：開不到 20 秒就關，開軟體的紀錄也要寫（logs/startup.log）
+            from . import startup_trace
+            tr = startup_trace.current()
+            if tr is not None:
+                tr.flush()
+        except Exception:
+            pass
         for p in list(getattr(self, "pages", {}).values()):
             fl = getattr(p, "flush", None)            # 例如 AFM 的量測紀錄：還沒寫進檔案的先寫
             if callable(fl):

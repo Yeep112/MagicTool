@@ -175,6 +175,21 @@ class StartupTrace:
             text = self.text()
             threading.Thread(target=self._write, args=(text,), daemon=True).start()
 
+    def flush(self):
+        """v0.81：軟體關掉時還沒記滿（開不到 20 秒就關）→ 馬上寫檔（不開執行緒，程式要結束了）。"""
+        global _CUR
+        if self.finished:
+            return False
+        self.finished = True
+        self.on = False
+        if getattr(tkinter.CallWrapper.__call__, "_startup_trace", False):
+            tkinter.CallWrapper.__call__ = self._orig
+        if _CUR is self:
+            _CUR = None
+        if self.path:
+            self._write(self.text())
+        return True
+
     def worst(self):
         """前 20 秒最長卡住的一段：(秒, 說明)；沒有 → (0, "")。"""
         cands = [(d, n) for s, d, depth, n in self.events if depth == 0]
@@ -228,6 +243,15 @@ def last_summary(path):
         return []
     block = text[i:].strip().splitlines()
     keep = [block[0].replace(HEAD, "最近一次開軟體 ")]
+    m = re.search(r"(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})", block[0])       # v0.81：舊的紀錄說清楚（不是這一版的）
+    if m:
+        import time as _t
+        try:
+            days = (_t.time() - _t.mktime(_t.strptime(m.group(1), "%Y-%m-%d %H:%M:%S"))) / 86400
+        except (ValueError, OverflowError):
+            days = 0
+        if days >= 2:
+            keep[0] += f"　⚠ 這是 {days:.0f} 天前的紀錄（之後開軟體都沒有記到），不能代表現在的版本"
     keep += [ln.strip() for ln in block[1:] if re.match(r"\s*\[\s*\d+ ms\]", ln) or "最長卡住" in ln]
     rows = []
     for ln in block:

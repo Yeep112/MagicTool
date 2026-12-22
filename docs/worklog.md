@@ -17,6 +17,23 @@
 
 
 
+## v0.81.0（2026-12-22，「Magic Tool 功能整理」對話）— 量流暢度前等電腦安靜（看 CPU，不看是哪個軟體）、開機紀錄寫明是幾天前的｜狀態：已推 pending
+
+- 起因：v0.79.0 收更新時 Tallomi 也在收，`other_receives()`（看 D:\ 底下各資料夾的 `.git/yeep-receive.json`）沒有抓到。
+  這個對話讀不到 Tallomi 的 repo 和使用者電腦上的資料夾，**沒辦法確認 Tallomi 的收更新有沒有寫 receivemark**（要在 Tallomi 的對話查；
+  從資料夾名稱看 D:\ 有 pennyworth、tallomi-pretest、tallomi-site，開發用的 git 資料夾是哪一個也要確認）。
+  所以這邊不靠對方配合，直接看 CPU：
+- `selftest.py`：`cpu_busy_cores(interval)`（Windows `GetSystemTimes`，量的時候自己在睡 → 只算別的程式；其他系統 None）、
+  `wait_cpu_quiet(log, max_wait=240, limit=CPU_QUIET 1.2 顆, need=2)`：接在 `wait_other_receives` 後面、量切換之前；`stats["cpu_busy"]` 印在報告。
+  1.2 顆是估的（平常背景 0.3–0.8 顆＋另一個測試約 1 顆）；報告有印實際數字，之後照使用者電腦的數字調。等太久照樣量，不擋。
+- `gui/startup_trace.py`：`last_summary` 的紀錄 ≥ 2 天前就寫明（v0.78／v0.79 的報告一直印 12-10 v0.61.0 的 2142 ms，容易被當成現在的問題）；
+  `StartupTrace.flush()` ＋ `App.close` 呼叫：開不到 20 秒就關也寫檔。**為什麼 12-10 之後都沒有新紀錄還不知道**：從程式看只有
+  「20 秒內關掉」和「不是從啟動器（launcher）開的」兩種會沒紀錄；收完這版後使用者正常開一次再看報告有沒有新的。
+- 查過、不做的：切頁時 `grid_remove` 三次合計才 15–17 ms（每次約 5 ms），不是主因（主因是新頁面的元件顯示，約 1.4–2 ms／個）。
+- 沒做（要別的 repo 或要使用者決定）：Yeep Hub 收更新排隊（Yeep Hub repo）；fridge log／lock-in／dV/dI／n–D（資料在 LowTempAnalysis）；
+  Flake 右欄只換數字（大改，另開一版）；自我測試只在 Flake 有改時跑完整的 Flake 按鈕測試（等於少測，要使用者明確同意）。
+- 測試：`tests/test_v0810.py`。
+
 ## v0.80.0（2026-12-22，「Magic Tool 功能整理」對話）— 流暢度報告記速度基準（分得出電腦忙／程式變慢）、AFM 上限 90 → 76、切換門檻照速度基準換算（最多 1.5 倍）｜狀態：已推 pending
 
 - 起因：v0.78.0 收更新（12-22 15:41，Yeep Hub 背景收）沒過：切到 AFM 164 ms（門檻 150）。但 v0.78.0 沒加元件（AFM 73 個），
