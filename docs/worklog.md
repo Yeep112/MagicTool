@@ -31,6 +31,7 @@
 - `gui/launcher.py`：`last_crash(path)` 在寫這次的「啟動」之前看 crash.log 最後一段有沒有 Fatal Python error → `LAST_CRASH`；
   `app.py` `_tell_last_crash`（開啟 2.5 秒後狀態列說一次，不跳視窗）。
 - 測試：`tests/test_v0780.py`。
+- 雲端第一輪（8acacd5）沒過：狀態列那句寫「⚙ 設定 →「回報問題」」，沒有這個分頁（`_gui_help_refs` 擋下）；打包診斷在「連線與更新」，改掉。
 - **沒做（理由）**：主視窗大小／位置記住（自我測試和流暢度是在預設視窗大小量的，要先讓測試不吃使用者存的大小）；
   深色跟著 Windows（外觀現在和 Yeep Hub 共用 prefs.json，要兩邊一起改）；其他三批建議（n–D 圖、磁場方向跟樣品座、MAR、fridge log、參數組、批次匯出…）還沒逐項對過程式碼，下一版接著做。
 
