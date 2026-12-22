@@ -116,6 +116,8 @@ class JournalWindow(tk.Toplevel):
                             ("who", "記錄者", 90, False)):
             self.tree.heading(c, text=t)
             self.tree.column(c, width=T.px(w), anchor="w", stretch=st)
+        from .widgets import tree_tools                    # v0.79：點欄位名稱排序（同一天裡面排）、Ctrl+C 複製
+        tree_tools(self.tree)
         ys = ttk.Scrollbar(mid, orient="vertical", command=self.tree.yview)
         xs = ttk.Scrollbar(mid, orient="horizontal", command=self.tree.xview)
         self.tree.configure(yscrollcommand=ys.set, xscrollcommand=xs.set)
@@ -271,6 +273,8 @@ class JournalWindow(tk.Toplevel):
                 iid = self.tree.insert(d, "end", text="", values=(t, smp, what, who),
                                        tags=("draft",) if e.get("state") == "draft" else ())
                 self.items[iid] = e
+        from .widgets import tree_resort                   # v0.79：照上次點的欄位排
+        tree_resort(self.tree)
         labels = sorted({str(x) for e in self.page.journal.all() for x in e.get("samples") or []}, key=str.lower)
         if list(self.sample_cb.cget("values") or ()) != labels:
             self.sample_cb.configure(values=labels)

@@ -27,6 +27,7 @@ MT_NAME = "result.json"
 LTA_EXT = ".mtres.json"
 MAX_BYTES = 2 * 1024 * 1024
 MAX_DEPTH = 3
+MAX_CACHE = 4000
 _cache = {}                     # path → (mtime, 摘要 dict 或 None)
 
 # 重要數字：(顯示名稱, 認卡片名稱的正則)；照這個順序列
@@ -166,6 +167,8 @@ def _load(path):
             info = None
     if info is not None:
         info["mtime"] = st.st_mtime
+    if len(_cache) > MAX_CACHE:              # v0.79：不要無限制長大（掃過很多資料夾時）
+        _cache.clear()
     _cache[path] = (st.st_mtime, info)
     return info
 

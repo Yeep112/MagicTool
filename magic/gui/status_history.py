@@ -51,7 +51,89 @@ class History:
 def tip_text(text):
     """滑鼠停在狀態列上顯示的字：這一則的全文 + 怎麼看之前的。"""
     text = str(text or "").strip()
-    return (text + "\n\n" if text else "") + f"點一下：看最近 {KEEP} 則訊息"
+    return (text + "\n\n" if text else "") + f"點一下：看最近 {KEEP} 則訊息\n右鍵：複製診斷、設定搬家"
+
+
+def diag_text(app, n=10):
+    """v0.79「複製診斷」：版本、系統、現在哪一頁 / 哪個分析、最近 n 則訊息。不含路徑以外的資料、不含金鑰。"""
+    import platform
+    import sys
+
+    from .. import __version__
+    cur = getattr(app, "current", None)
+    spec = getattr(cur, "current", None)
+    name = getattr(spec, "name", None) or (spec if isinstance(spec, str) else "")
+    lines = [f"Magic Tool v{__version__}",
+             f"系統：{platform.platform()}　Python {sys.version.split()[0]}",
+             f"頁面：{getattr(cur, 'key', '—')}" + (f"　分析：{name}" if name else ""),
+             f"介面：外觀 {T.DARK and '深色' or '淺色'}、縮放 {T.px(100)}%",
+             "最近的訊息（新的在上面）："]
+    log = getattr(app, "status_log", None)
+    lines += ["  " + s for s in (log.lines()[:n] if log is not None else [])] or ["  （沒有）"]
+    return "\n".join(lines)
+
+
+def open_menu(app, event):
+    """狀態列按右鍵：複製診斷、匯出 / 匯入設定（不佔版面）。"""
+    m = tk.Menu(app.root, tearoff=0)
+    m.add_command(label="⧉ 複製診斷（貼給維護的人）", command=lambda: copy_diag(app))
+    m.add_separator()
+    m.add_command(label="⇪ 匯出設定…（換電腦用）", command=lambda: export_settings(app))
+    m.add_command(label="⇩ 匯入設定…", command=lambda: import_settings(app))
+    app._status_menu = m
+    try:
+        m.tk_popup(event.x_root, event.y_root)
+    finally:
+        m.grab_release()
+    return "break"
+
+
+def copy_diag(app):
+    txt = diag_text(app)
+    try:
+        app.root.clipboard_clear()
+        app.root.clipboard_append(txt)
+    except tk.TclError:
+        return ""
+    app.status("已複製診斷：版本、頁面、最近的訊息（直接貼上就可以）", "ok")
+    return txt
+
+
+def export_settings(app, path=None):
+    from .. import __version__
+    from ..core import portable
+    from . import filehints as FH
+    path = path or FH.ask_save("settings_pack", app.root, "匯出設定", defaultextension=".zip",
+                               initialfile=f"MagicTool_設定_{time.strftime('%Y%m%d')}.zip")
+    if not path:
+        return None
+    try:
+        app.save_state()
+    except Exception:
+        pass
+    try:
+        names = portable.export(path, __version__)
+    except OSError as e:
+        app.status(f"匯出設定沒成功：{e}", "error")
+        return None
+    app.status(f"設定已匯出（{len(names)} 個檔；不含金鑰、通行碼、試算表網址）：{path}", "ok", open_path=path)
+    return path
+
+
+def import_settings(app, path=None):
+    from ..core import portable
+    from . import filehints as FH
+    path = path or FH.ask_open("settings_pack", app.root, "匯入設定", multiple=False)
+    if not path:
+        return None
+    try:
+        done = portable.apply(path)
+    except (ValueError, OSError) as e:
+        app.status(f"匯入設定沒成功：{e}", "error")
+        return None
+    app._skip_state_save = True          # 關掉時不要用舊的介面狀態蓋回去
+    app.status(f"設定已匯入（{len(done)} 個檔；這台電腦的金鑰和網址沒有動）：關掉再開啟 Magic Tool 後生效", "ok")
+    return done
 
 
 class StatusLogDialog(tk.Toplevel):

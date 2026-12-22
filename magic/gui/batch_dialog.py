@@ -165,6 +165,9 @@ class BatchDialog(tk.Toplevel):
         for c in cols:
             self.tree.heading(c, text=c)
             self.tree.column(c, width=T.px(150 if c == "檔案" else 96), stretch=False, anchor="w")
+        from .widgets import tree_tools                    # v0.79：點欄位名稱排序、Ctrl+C 複製
+        self.tree._sorted = None
+        tree_tools(self.tree)
         self.tree.delete(*self.tree.get_children())
         for _, row in t.iterrows():
             vals = []

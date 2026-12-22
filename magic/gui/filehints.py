@@ -27,6 +27,12 @@ class Hint:
 _PROGRAM = (("程式", "*.exe *.app"), )
 
 HINTS = {
+    "settings_pack": Hint(
+        "Magic Tool 匯出的設定檔（.zip：設定、範本、釘選；不含金鑰和量測資料）",
+        (("Magic Tool 設定（.zip）", "*.zip"),),
+        looks="在狀態列按右鍵 →「匯出設定…」存出來的 zip",
+        example="MagicTool_設定_20261222.zip",
+        cant="別的 zip、整個資料夾壓縮的檔讀不了"),
     # ---------------------------------------------------------------- 量測頁
     "PPMS": Hint(
         "Quantum Design PPMS（MultiVu）存的 .dat 量測檔",

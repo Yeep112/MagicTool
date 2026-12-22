@@ -14375,6 +14375,43 @@ def _gui_v0640(app, root, pump):
     finally:
         dlg.destroy()
         app.status("")
+    # ---- v0.79：狀態列右鍵的「複製診斷」「匯出設定」；表格點欄位排序、Ctrl+C 複製
+    from . import __version__ as _ver
+    from .gui import status_history as SH
+    from .gui.widgets import tree_copy_text, tree_resort, tree_sort, tree_tools
+    assert "右鍵" in SH.tip_text("")
+    assert f"v{_ver}" in SH.copy_diag(app) and f"v{_ver}" in root.clipboard_get()
+    d = TMP.mkdtemp(prefix="magic_v079_")
+    try:
+        z = SH.export_settings(app, os.path.join(d, "pack.zip"))
+        assert z and os.path.getsize(z) > 0
+        from .core import portable
+        got = portable.read(z)
+        assert portable.SETTINGS in got and portable.STATE in got
+        assert got[portable.SETTINGS] == portable.scrub(got[portable.SETTINGS]), "匯出的設定不能帶金鑰、網址"
+    finally:
+        TMP.remove(d)
+        app.status("")
+    from tkinter import ttk as _ttk
+    tv = _ttk.Treeview(root, columns=("a", "b"), show="headings")
+    try:
+        tv.heading("a", text="名稱")
+        tv.heading("b", text="數字")
+        tree_tools(tv)
+        for name, num in (("x", "10"), ("y", "9"), ("z", "2.5")):
+            tv.insert("", "end", iid=name, values=(name, num))
+        tree_sort(tv, "b")
+        assert list(tv.get_children()) == ["z", "y", "x"], "數字要照大小排（不是照字）"
+        assert str(tv.heading("b", "text")).endswith("▴") and str(tv.heading("a", "text")) == "名稱"
+        tree_sort(tv, "b", True)
+        assert list(tv.get_children()) == ["x", "y", "z"]
+        tv.insert("", "end", iid="w", values=("w", "100"))
+        tree_resort(tv)
+        assert tv.get_children()[0] == "w", "清單重填後照上次的欄位再排"
+        tv.selection_set("y")
+        assert tree_copy_text(tv) == "名稱\t數字\ny\t9", "複製的欄位名稱不帶排序箭頭"
+    finally:
+        tv.destroy()
 
 
 def _gui_v0630(app, root, pump):

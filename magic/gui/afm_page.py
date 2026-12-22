@@ -612,6 +612,8 @@ class AfmPage:
                             ("note", "備註", 60)):
             self.htree.heading(col, text=txt)
             self.htree.column(col, width=T.px(w), minwidth=T.px(40), anchor="w", stretch=(col == "note"))
+        from .widgets import tree_tools                    # v0.79：點欄位名稱排序、Ctrl+C 複製
+        tree_tools(self.htree, lambda n: self.app.status(f"已複製 {n} 列（可以貼到 Excel）", "ok"))
         hs = ttk.Scrollbar(hf, orient="vertical", command=self.htree.yview)
         self.htree.configure(yscrollcommand=hs.set)
         hs.pack(side="right", fill="y")                  # 捲軸先放：窄的時候先縮表格，捲軸不會不見
@@ -2638,6 +2640,8 @@ class AfmPage:
         mine = [r for r in recs if r.get("value") is not None]
         units = {r.get("unit") for r in recs if r.get("unit")}
         self.htree.heading("value", text=f"結果（{units.pop()}）" if len(units) == 1 else "結果")
+        from .widgets import tree_resort                   # v0.79：照上次點的欄位排
+        tree_resort(self.htree)
         legend = "\n線 = Line profile（×5 = 5 條平行線）、框 = 平台框選、⇄ = 正反方向平均" if recs else ""
         if not recs:
             self.hist_sum.configure(text="這個檔案還沒有存過量測" if not all_ else "還沒有存過量測")

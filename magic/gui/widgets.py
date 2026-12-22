@@ -1578,6 +1578,11 @@ def _sort_key(v):
         return (1, 0.0, s.lower())
 
 
+def _head(tree, c):
+    """欄位名稱（不含排序的箭頭）。每次現讀：有的表格會改欄位名稱（AFM 量測紀錄的單位）。"""
+    return str(tree.heading(c, "text")).rstrip(" ▴▾")
+
+
 def tree_sort(tree, col, reverse=False):
     """照 col 這一欄排序（數字照大小、文字照字母；同一層裡面排，群組不會被拆開）。"""
     def walk(parent):
@@ -1589,21 +1594,20 @@ def tree_sort(tree, col, reverse=False):
     walk("")
     tree._sorted = (col, reverse)
     for c in tree["columns"]:
-        base = getattr(tree, "_head_text", {}).get(c, "")
-        tree.heading(c, text=base + ((" ▾" if reverse else " ▴") if c == col else ""))
+        tree.heading(c, text=_head(tree, c) + ((" ▾" if reverse else " ▴") if c == col else ""))
 
 
 def tree_resort(tree):
     """清單重新填過之後，照使用者上次點的欄位再排一次（沒點過就不動）。"""
     st = getattr(tree, "_sorted", None)
-    if st:
+    if st and st[0] in tree["columns"]:
         tree_sort(tree, *st)
 
 
 def tree_copy_text(tree):
     """選到的列（沒選 = 全部看得到的列）→ 用 Tab 分隔的文字，第一列是欄位名稱（貼到 Excel 會分好欄）。"""
     cols = list(tree["columns"])
-    head = getattr(tree, "_head_text", {})
+    head = {c: _head(tree, c) for c in cols}
     rows = list(tree.selection())
     if not rows:
         rows = []
@@ -1621,8 +1625,6 @@ def tree_copy_text(tree):
 
 def tree_tools(tree, on_copy=None):
     """讓一個表格可以點欄位名稱排序（再點一次反過來）、Ctrl+C 複製。建好欄位名稱之後呼叫一次。"""
-    tree._head_text = {c: str(tree.heading(c, "text")) for c in tree["columns"]}
-
     def click(c):
         col, rev = getattr(tree, "_sorted", None) or (None, True)
         tree_sort(tree, c, (not rev) if col == c else False)
@@ -1641,6 +1643,8 @@ def tree_tools(tree, on_copy=None):
             on_copy(txt.count("\n"))
         return "break"
 
-    tree.bind("<Control-c>", copy, add="+")
-    tree.bind("<Control-C>", copy, add="+")
+    if not getattr(tree, "_tools_bound", False):       # 欄位會換的表格（整批總表）每次換欄位都呼叫，只綁一次
+        tree._tools_bound = True
+        tree.bind("<Control-c>", copy, add="+")
+        tree.bind("<Control-C>", copy, add="+")
     return tree

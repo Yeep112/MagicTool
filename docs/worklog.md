@@ -17,6 +17,27 @@
 
 
 
+## v0.79.0（2026-12-22，「Magic Tool 功能整理」對話）— 複製診斷、設定搬家（狀態列右鍵）、表格排序再接 4 個、快取上限｜狀態：已推 pending
+
+- 使用者貼回第五批建議的「量測環境～效能」幾節說照這份做（要輕量）。逐項看過程式碼後：
+- **做了**
+  - `gui/status_history.py`：`diag_text(app)`、`open_menu`（狀態列 `<Button-3>`，app.py 綁）、`copy_diag`、`export_settings`／`import_settings`（都可以直接給路徑，自我測試用）。
+    `tip_text` 多一行「右鍵：複製診斷、設定搬家」。選單不佔版面、不算按鈕（不用 TIPS）。
+  - 新檔 `core/portable.py`：`scrub`（鍵名含 token／secret／password／script_url／service_account／gsheet_key，以及 samples.sheet → 空字串）、
+    `merge`（匯入時這些鍵一律留這台電腦的）、`export`／`read`／`apply`（zip 裡要有 `magic_settings.json` 才收；只收白名單檔名；`flake_geo` 不帶）。
+    匯入後 `app._skip_state_save = True`：`save_state` 不再寫 gui_state（不然關掉時會用舊的蓋回去）。`filehints.HINTS["settings_pack"]`。
+  - `widgets.tree_tools`：欄位名稱改成現讀（`_head`，去掉 ▴▾），不再存 `_head_text`（AFM 量測紀錄會改「結果（nm）」）；只綁一次 Ctrl+C。
+    接到 `records_panel.py`（蝕刻紀錄）、`afm_page.py` 的 `htree`、`journal_window.py`（tree headings：同一天裡面排）、`batch_dialog.py`（每次換欄位重設）。
+  - `fab/results_index.py`：`_cache` 加 `MAX_CACHE = 4000`。其他快取查過都有上限（縮圖、`_MW_CACHE`、`_TEXT_CACHE`、`_TTF_CACHE`）；`card_tours._CACHE` 是固定內容。
+- **沒做（理由，已告訴使用者）**
+  - fridge log 對溫度、lock-in 檢查：BlueFors／lock-in 的資料是 LowTempAnalysis 在讀（qcodes），Magic Tool 只讀 PPMS／SQUID 的 .dat 和 Raman，沒有這種檔；該做在 LowTempAnalysis。
+  - 結果表打字篩選：分析頁的結果表是文字（`figure_panel.text`），不是表格；整批總表才是 Treeview。要做得加輸入框，先不加元件。
+  - 拖放開檔：Tk 內建沒有，要多裝 tkinterdnd2（或自己接 Windows 訊息，風險高）→ 不做。
+  - PPT 母片：匯出 PPT 用的是 yeep-core 的 pptx，要先在 yeep-core 改。
+  - 每週整理：研究日誌已經能照日期、樣品篩選再 ⧉ 複製；自動產生一頁留到之後。
+  - 觸控板兩指縮放：Windows 精確式觸控板的兩指縮放就是送 Ctrl+滾輪，`zoom.py` 本來就接了，請使用者實際試。
+- 測試：`tests/test_v0790.py`；selftest 狀態列那段（`_gui_` 「狀態列」之後）加複製診斷、匯出設定、表格排序／複製。
+
 ## v0.78.0（2026-12-22，「Magic Tool 功能整理」對話）— RRR、ZFC/FC 分岔溫度、表格排序／複製、上次閃退提示｜狀態：已推 pending
 
 - 使用者 12-22 要了四批建議後說「都做」「要保持輕量化」。先對程式碼查過：第四批大部分已經有了

@@ -869,6 +869,8 @@ class App:
         self.status_lab.configure(cursor="hand2")
         Tooltip(self.status_lab, SH.tip_text(""))
         self.status_lab.bind("<Button-1>", lambda e: self.open_status_log())
+        for seq in ("<Button-3>", "<Button-2>") if sys.platform == "darwin" else ("<Button-3>",):
+            self.status_lab.bind(seq, lambda e: SH.open_menu(self, e))       # v0.79：複製診斷、設定搬家
         self.status_dot.bind("<Button-1>", lambda e: self.open_status_log())
         self._status_dlg = None
         self.open_btn = ttk.Button(sb, text="開啟資料夾", style="Neutral.Small.TButton")
@@ -1735,6 +1737,8 @@ class App:
             featuremap.flush(self)
         except Exception:
             pass
+        if getattr(self, "_skip_state_save", False):      # v0.79：剛匯入設定，不要用這次開著的舊狀態蓋回去
+            return
         S.save_gui_state(self.state)
 
     def open_settings(self, tab=None):

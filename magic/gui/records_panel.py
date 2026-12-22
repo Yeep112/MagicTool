@@ -109,6 +109,8 @@ class RecordsPanel(tk.Frame):
         for c, title, w, anchor in COLS:
             self.tree.heading(c, text=title)
             self.tree.column(c, width=T.px(w), anchor=anchor, stretch=False)
+        from .widgets import tree_tools                    # v0.79：點欄位名稱排序、Ctrl+C 複製
+        tree_tools(self.tree, lambda n: self.page.app.status(f"已複製 {n} 列（可以貼到 Excel）", "ok"))
         self.tree.tag_configure("through", foreground=T.WARNING)      # v0.63：蝕穿的那幾筆（速率只是下限）
         sb = ttk.Scrollbar(tf, orient="vertical", command=self.tree.yview)
         hsb = ttk.Scrollbar(tf, orient="horizontal", command=self.tree.xview)
@@ -292,6 +294,8 @@ class RecordsPanel(tk.Frame):
                     v = "" if v != v else (f"{v:.4g}" if ("R_" in c or "σ" in c) else f"{v:g}")
                 vals.append(v)
             self.tree.insert("", "end", iid=str(int(r["#"])), values=vals, tags=("through",) if state == "through" else ())
+        from .widgets import tree_resort                   # v0.79：照上次點的欄位排
+        tree_resort(self.tree)
         sel = [i for i in keep if self.tree.exists(i)]
         self.count.set(f"{len(df)} 筆" + (f"（共 {len(self.df)}）" if len(df) != len(self.df) else ""), fg=T.MUTED)
         hint = getattr(self, "_list_hint", None)
