@@ -17,6 +17,15 @@
 
 
 
+## v0.82.0（2026-12-22，Yeep Hub 對話）— 測試防護（yeep-core 1.13.0 testguard）；頁面和功能都沒改｜狀態：已推 pending
+
+- 使用者貼回 Yeep Hub 的清單「測試防護搬進 yeep-core，LowTempAnalysis、Magic Tool 接上；各 repo 的 CLAUDE.md 加開工前先叫 `get_pending_summary`」，19:12 說都收完了（v0.81.0 已發佈）才動。
+- `magic/yeep_core/` 重新複製到 yeep-core 1.13.0（整包）：多 `testguard.py`、`telegram.py`（1.11.0 起就在 yeep-core，Magic Tool 沒有用到）；其他檔內容和 1.10.0 那次一樣（比對過，只有版本號和 README）。
+- `tests/conftest.py`：`testguard.guard_receivemark(receivemark)`；自己給的 `--basetemp` 放進 `YEEP_TEST_ROOTS`。現有的 pytest 都沒碰到真的資料夾（811 過）。
+- `tests/test_testguard.py`（新，依功能命名）：防護有開、暫存裡照常。`tests/test_v0400.py` 的「不用彩色 emoji」跳過 `magic/yeep_core/telegram.py`（複製來的、不是這裡的介面）。
+- CLAUDE.md／AGENTS.md：開工前先叫 `get_pending_summary`；pytest 不能碰真的收更新紀錄。`docs/core-modules.md` 加一列。
+- **沒改**：`magic/selftest.py`、任何頁面。自我測試不套防護（`other_receives()` 要看真的）。
+
 ## v0.81.0（2026-12-22，「Magic Tool 功能整理」對話）— 量流暢度前等電腦安靜（看 CPU，不看是哪個軟體）、開機紀錄寫明是幾天前的｜狀態：已推 pending
 
 - 起因：v0.79.0 收更新時 Tallomi 也在收，`other_receives()`（看 D:\ 底下各資料夾的 `.git/yeep-receive.json`）沒有抓到。

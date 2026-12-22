@@ -1,5 +1,6 @@
 """v0.40：外觀 A / B / C、字只分 4 級、圖示統一（沒有彩色 emoji）、按鈕三種、設定也搜得到。不需要開視窗。"""
 import glob
+import os
 import re
 
 import pytest
@@ -65,6 +66,8 @@ def test_no_color_emoji_in_ui():
     """圖示統一：不用彩色 emoji（Mac 上是彩色、Windows 上是黑白的，長得不一樣）。"""
     bad = {}
     for f in glob.glob("magic/**/*.py", recursive=True):
+        if f.replace(os.sep, "/") == "magic/yeep_core/telegram.py":
+            continue        # v0.82.0：從 yeep-core 整包複製來的（LowTempAnalysis、Tallomi 傳 Telegram 訊息用的字），Magic Tool 沒有用到、不是這裡的介面
         s = open(f, encoding="utf-8").read()
         hits = set(re.findall(r"[\U0001F000-\U0001FAFF]", s))
         if hits:

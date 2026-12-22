@@ -10,10 +10,20 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from magic.yeep_core import tmpfiles as _TMP  # noqa: E402
+from magic.yeep_core import receivemark as _RM  # noqa: E402
+from magic.yeep_core import testguard as _TG  # noqa: E402
+
+# v0.82.0（yeep-core 1.13.0 testguard）：收更新紀錄（.git/yeep-receive.json）只能讀寫暫存資料夾裡的。
+# 使用者電腦上有真的開發資料夾（D:\\MagicTool、D:\\LowTempAnalysis…），測試讀到真的紀錄，結果就跟著那台電腦最近收了什麼變；
+# 雲端沒有那些資料夾、測試會過，所以碰到就直接失敗，雲端也抓得到。
+_TG.guard_receivemark(_RM, hint="收更新的測試請把 root／here 指到 tmp_path")
 
 
 def pytest_configure(config):
     if not getattr(config.option, "basetemp", None) and not hasattr(config, "workerinput"):
         config.option.basetemp = _TMP.mkdtemp(prefix="magic_pytest_")
+    if not hasattr(config, "workerinput"):               # 自己給的 --basetemp 可能不在系統暫存裡：也算暫存
+        roots = [r for r in os.environ.get(_TG.ENV_ROOTS, "").split(os.pathsep) if r]
+        os.environ[_TG.ENV_ROOTS] = os.pathsep.join(roots + [str(config.option.basetemp)])
     if not os.environ.get("YEEP_NETWORK"):                 # 共用的離線模式開關：測試不碰你電腦上的
         os.environ["YEEP_NETWORK"] = os.path.join(str(config.option.basetemp), "network.json")

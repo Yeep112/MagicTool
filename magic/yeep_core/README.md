@@ -7,11 +7,13 @@
 |---|---|
 | `sampletags.py` | 1.9.0 新增：樣品的標籤，所有軟體共用（`%LOCALAPPDATA%\Yeep\sample_tags.json`；`get`／`set_tags`／`add`／`remove`／`all_tags`／`samples_with`；別的軟體改了會重讀、只改自己那個樣品） |
 | `pptx.py` | 1.10.0 新增（從 Magic Tool 的 fab/pptx_writer.py 搬來）：不用 python-pptx 的最小 .pptx 產生器（`Deck`、`Slide.text/image/table/rect/line`）；LowTempAnalysis 簡報籃、Magic Tool 匯出 PPT 共用 |
+| `telegram.py` | 1.11.0 新增（從 LowTempAnalysis 的 lta/core/telegram.py 搬來）：用你自己的 bot 傳訊息給你自己（`%LOCALAPPDATA%\Yeep\telegram.json`，token 在 Windows 用 DPAPI 加密）；`deliver`／`notify` 沒網路先排隊（`telegram_outbox.json`），`flush` 補傳；`get_updates` 讀你傳給 bot 的訊息（Tallomi 傳訊息記帳）；1.12.0 加附圖的 `send_photo`／`deliver_photo`（LowTempAnalysis 量完的 run 附縮圖） | 1.12.0 |
 | `findhelp.py` | 1.8.0 新增：找功能的引擎（同義字、打錯一個字也找得到、用過次數加分、找不到時「最接近的」、快捷鍵）、`UseLog`（用了幾次，只存在這台電腦）、`MissLog`（找不到的字）。內容由各軟體給；LowTempAnalysis v2.67.0 起用，Magic Tool 的 `featuremap.py` 之後可以換成它 |
 | `yeepmsg.py` | 1.6.0 新增：軟體之間互傳的小訊息（收件匣 `%LOCALAPPDATA%\Yeep\inbox\<id>\`；open／updated／prefs／note，context 只收安全的名字和編號、7 天過期、`_log.jsonl` 傳送紀錄）、共用外觀設定 `prefs.json`、`announce`／`announced`（各軟體認得的訊息格式，Yeep Hub 體檢比對）；1.7.0 多 `forget_taken`（紀錄裡拿走了的刪掉）、`clear_prefs`（不再共用外觀） |
 | `ghauth.py` | 1.2.0 新增：查 api.github.com 時借用這台電腦已登入 GitHub 的帳號（`git credential fill`，不跳登入視窗、只放記憶體、只加在 api.github.com）；`rate_limited` 認得查詢次數用完 |
 | `mcpconfig.py` | 1.4.0 新增：把 MCP 伺服器加進 Claude Desktop 的設定（只動自己那一項、留 .bak、寫完再讀確認）；`claude_running` 看 Claude Desktop 是不是開著（開著時它會把設定存回去、蓋掉剛加的）；`has_server` 隨時檢查還在不在；Store 版的設定位置也找 |
 | `receivemark.py` | 1.3.0 新增：收更新「正在收」「上次收」的紀錄（開發資料夾的 `.git/yeep-receive.json`）；資料夾雙擊的收更新和 Yeep Hub 的收更新互相知道，同時收會擋下來（`Busy`），收完留下誰收了哪一版、有沒有發佈；1.5.0 起 `Capture`＋`finish(tail=)` 存收更新視窗最後幾行（沒發佈時 Yeep Hub 說得出原因） |
+| `testguard.py` | 1.13.0 新增：**只給測試用**。測試只能碰暫存資料夾：`guard_receivemark(那個軟體的 receivemark)` 讓收更新紀錄碰到暫存以外就直接失敗（使用者電腦上有真的開發資料夾，讀到真的紀錄測試結果會跟著變；雲端也抓得到）；`guard(obj, name, mode="raise"／"quiet")` 包別的函式、`inside_temp`、`allowed()`、`YEEP_TEST_ROOTS` |
 | `prepush.py` | 1.3.0 新增：推 pending 之前的檢查（版本號要比 main 新＝收過的版號不再推、接在最新的 pending 和 main 後面；launcher 同版號可以但 tag 在就不行）；各軟體 `tools/prepush.py` 呼叫 |
 | `hubstatus.py` | 1.1.0 新增：寫給 Yeep Hub 卡片的即時數據（`%LOCALAPPDATA%\Yeep\status\<id>.json`；`YEEPHUB_STATUS_DIR` 改位置），錯誤一律吞掉 |
 | `vendor.py` | 1.0.0 新增：把這個套件（或幾個模組）複製進某個軟體、寫 `_yeep_core.json`（版本、指紋）、`verify` 檢查複製來的檔沒有被直接改 |
