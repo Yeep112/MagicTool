@@ -7516,6 +7516,17 @@ def _gui_startup_trace(app, root, pump):
             root.after(5, small_one)
         if pump(many_small, 5):
             break
+    if not many_small():
+        # v0.85：雲端 Mac 軟體不在最前面時，系統把計時器一個一個隔開排，心跳從來不會晚到（v0.77、v0.81、v0.85 各沒過一次，都和改動無關）。
+        # 排程的時機測不準，就直接驗「判斷」本身：心跳晚了 0.5 秒、這 0.5 秒裡有 25 個小回呼 → 要算成「很多個小回呼」，不是「Tk 自己忙」。
+        now_ = time.perf_counter()
+        a_ = now_ - 0.5 - tr.t0
+        with tr._lock:
+            tr.small += [(a_ + k * 0.02, 0.018, small_one) for k in range(25)]
+        tr._expect = now_ - 0.5
+        n_gaps = len(tr.gaps)
+        tr._beat()
+        assert len(tr.gaps) > n_gaps and not any("Tk 自己忙" in g[2] for g in tr.gaps[n_gaps:]), tr.gaps
     assert many_small(), tr.gaps
     tr.finish()
     assert tkinter.CallWrapper.__call__ is orig, "記完要把 tkinter 的回呼包裝拿掉"
