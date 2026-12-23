@@ -14633,6 +14633,10 @@ def _gui_v0640(app, root, pump):
         assert app.guide_page() in (app.current, app.main_page)
         app.switch("Flake")                                  # 再按一次（拉回前面）也不能把分頁亮成 Flake
         assert app.segment.buttons[app.segment.active][0] == mk_
+        app.segment.select(mk_)                              # 亮著的那一頁再被選：要真的切回主視窗那一頁（程式裡很多地方這樣跳頁）
+        _upd(root)
+        assert app.current is app.main_page, "亮著的分頁再按一次要切回主視窗那一頁"
+        app.switch("Flake")
         app.switch(mk_)
         _upd(root)
         assert app.current is app.main_page and app.segment.buttons[app.segment.active][0] == mk_

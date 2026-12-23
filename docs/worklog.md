@@ -32,6 +32,9 @@
     預設是固定像素。要改成照視窗高度給預設，得確認拖過的位置有沒有存、收更新的排版檢查（1500×900）不會被切；沒辦法在本機看畫面，等使用者收了 v0.87.0 我用 AI 連線看著調。
   - 樣品頁示意圖兩張疊起來比視窗高、步驟表「內容」欄空白：同上，要看著調；「內容」欄要先查它本來該放什麼。
 - 測試：`tests/test_v0870.py`；selftest 狀態列那段加 Flake 分頁、`_clear_old_result`。
+- 雲端第一輪（0d8a7ce）6 台沒過：`_gui_v0190`「要切到 Raman 頁」。Flake 視窗裡「疊 Raman mapping」之後程式用 `segment.select("Raman")` 跳頁，
+  但分頁已經亮在 Raman（主視窗底下那頁），`Segmented.select` 遇到「已經選著」就直接 return，`current` 還停在 Flake。
+  修：`Segmented.select` 遇到已經選著的，呼叫 `self.reselect(key)`（有設的話）；`App._nav_reselect`：目前頁不是它就 `switch(key)`。使用者按亮著的分頁也一樣會切回主視窗那頁。
 
 ## v0.86.0（2026-12-23，「Magic Tool 功能整理」對話）— 實際操作七頁找到的兩個錯：Raman 背景扣除矛盾的訊息、狀態列出現別頁的「完成」｜狀態：已推 pending
 

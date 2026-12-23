@@ -925,6 +925,7 @@ class App:
 
     def _make_nav(self, h):
         nav = NavBar(h, self._nav_groups(), self.switch, bg=T.HEADER_2, on_menu=self.nav_menu)
+        nav.reselect = self._nav_reselect
         return nav
 
     def nav_menu(self, key, event=None):
@@ -1343,6 +1344,11 @@ class App:
         self.root.after_idle(self._refresh_guide)
         if key == "Etching" and self.prompts and not self._sheet_prompted:
             self.root.after(900, self._maybe_sheet_prompt)
+
+    def _nav_reselect(self, key):
+        """上面亮著的分頁又被按 / 被程式選（segment.select）：目前頁其實是 Flake 視窗的話，要真的切回主視窗那一頁。"""
+        if getattr(getattr(self, "current", None), "key", None) != key:
+            self.switch(key)
 
     def _nav_follow_main(self):
         """v0.87（使用者選的做法）：「Flake 定位」是開另一個視窗的按鈕，不算選取：主視窗上面亮的分頁永遠是底下實際顯示的那一頁。

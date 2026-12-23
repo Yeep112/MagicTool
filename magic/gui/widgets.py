@@ -929,6 +929,9 @@ class Segmented(tk.Frame):
         if isinstance(i, str):
             i = self.index(i)
         if i == self.active and notify:
+            again = getattr(self, "reselect", None)        # v0.87：亮著的那一個又被選（主視窗亮的是底下那頁、但目前頁是 Flake 視窗）
+            if again is not None:
+                again(self.buttons[i][0])
             return
         self.active = i
         self.paint()
