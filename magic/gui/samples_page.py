@@ -973,6 +973,7 @@ class SamplePage:
             self._wrap_body()
         self.related = None
         find_related(self, s, got)
+        self._etch_section(s)
         self._results_section(s)
         sh = rec.get("sheet") or {}
         if sh:
@@ -1002,6 +1003,54 @@ class SamplePage:
         extra = ([s["dir"]] if s.get("has_folder") else []) + measurement_folders(self.app)
         extra += [d for k, d in (self.app.state.get("export_dirs") or {}).items() if str(k).startswith("result_")]
         return RI.folders(out_root, extra)
+
+    def _etch_section(self, s):
+        """概況裡「這顆樣品的蝕刻」（v0.102）：蝕刻紀錄填了這個樣品編號、或備註寫了 #編號 的。沒有就什麼都不顯示。"""
+        box = tk.Frame(self.body, bg=T.CARD)
+        box.pack(fill="x")
+        key = s["key"]
+        ep = self.app.pages.get("Etching")
+        df = getattr(getattr(ep, "data", None), "df", None)       # 已經讀好的（可能是 Google Sheet）；沒有就讀本機 CSV
+
+        def work(df=df):
+            from ..etching import store
+            try:
+                hit = store.for_sample(store.read_log(S.etching_csv(self.app.settings)) if df is None else df, s["label"])
+            except Exception:                                   # 紀錄檔讀不了：在 Etching 頁會說，這裡不擋
+                return
+            if hit is not None and len(hit):
+                self.app.post(("call", lambda: self._show_etch(key, box, hit)))
+        self.app.submit(work)
+
+    def _show_etch(self, key, box, hit, n=5):
+        if not (self.sample and self.sample["key"] == key) or not box.winfo_exists():
+            return
+        head = tk.Frame(box, bg=T.CARD)
+        head.pack(fill="x", pady=(14, 4))
+        tk.Label(head, text=f"這顆樣品的蝕刻（{len(hit)} 筆）", bg=T.CARD, fg=T.TEXT, font=T.font(11, "bold"),
+                 anchor="w").pack(side="left")
+        ids = [str(x) for x in hit["Record ID"]]
+        b = ttk.Button(head, text="⇢ 在 Etching 看", style=f"{KEY}.Small.TButton", command=lambda: self.open_etch(ids))
+        b.pack(side="right")
+        lines = []
+        for _, r in hit.head(n).iterrows():
+            def num(c, f):
+                v = r.get(c)
+                return f.format(v) if isinstance(v, (int, float)) and v == v else ""
+            lines.append("　".join(x for x in (
+                str(r.get("DateTime") or "")[:16], str(r.get("Method") or ""), str(r.get("Material") or ""),
+                num("T (sec)", "{:g} 秒"), num("d_material (nm)", "蝕刻 {:.1f} nm"), num("R_hBN(nm/sec)", "{:.3f} nm/s")) if x))
+        if len(hit) > n:
+            lines.append(f"…還有 {len(hit) - n} 筆")
+        self._etch_lab = fit_label(tk.Label(box, text="\n".join(lines), bg=T.CARD, fg=T.TEXT, font=T.font(9), anchor="w",
+                                            justify="left"))
+        self._etch_lab.pack(fill="x")
+        self._wrap_body()
+
+    def open_etch(self, ids):
+        """切到 Etching、選好這幾筆。"""
+        self.app.segment.select("Etching")
+        self.app.page("Etching").data.reload(select_id=list(ids))
 
     def _results_section(self, s):
         """概況下面「量測結果」：先寫「找…」，背景找完換成重要數字一行 + 最近幾筆（每筆一行字 + 按鈕）。"""

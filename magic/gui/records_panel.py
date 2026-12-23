@@ -223,7 +223,13 @@ class RecordsPanel(tk.Frame):
         self.df = df
         self._update_banner()
         self.populate()
-        if isinstance(select_last, str) and len(df):            # 選 Record ID 那一筆
+        if isinstance(select_last, (list, tuple)) and len(df):  # v0.102：選好幾筆（樣品頁帶過來的）
+            hit = [str(int(n)) for n in df[df["Record ID"].astype(str).isin(list(select_last))]["#"]]
+            hit = [i for i in hit if self.tree.exists(i)]
+            if hit:
+                self.tree.selection_set(hit)
+                self.tree.see(hit[-1])
+        elif isinstance(select_last, str) and len(df):          # 選 Record ID 那一筆
             hit = df[df["Record ID"].astype(str) == select_last]
             if len(hit):
                 iid = str(int(hit["#"].iloc[0]))

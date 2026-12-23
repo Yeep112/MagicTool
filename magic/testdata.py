@@ -240,7 +240,7 @@ TMD_SPECS = {
     "NbSe2": [(180.0, 40.0, 300), (229.0, 6.0, 600), (240.0, 10.0, 500)],
 }
 TRUTH.update(tmd_mos2_1l_diff=19.0, tmd_mos2_bulk_diff=25.5, bn_k=0.006, pol_theta=30.0,
-             map_eps_max=0.20, map_n_max=4.0)
+             line_2D=(2670.0, 2690.0), map_eps_max=0.20, map_n_max=4.0)
 
 
 def raman_tmd(path, spec, seed=11, si=4000.0):
@@ -331,6 +331,17 @@ def raman_map(path, fmt="wide", seed=14):
     return path
 
 
+def raman_line(path, n=60, seed=16):
+    """石墨烯線掃描（合成 .wdf）：0 到 30 µm，2D 峰從 2670 等速移到 2690 cm⁻¹（TRUTH 的 line_2D）；第一條是空的。"""
+    rng = np.random.default_rng(seed)
+    w = np.arange(1450.0, 2800.0, 3.0)
+    x = np.linspace(0.0, 30.0, n)
+    lo, hi = TRUTH["line_2D"]
+    sp = np.array([800 + rng.normal(0, 8, w.size) + _lor(w, 1582, 14, 500) + _lor(w, lo + (hi - lo) * v / 30.0, 30, 1500) for v in x])
+    sp[0] = 0.0
+    return renishaw_wdf(path, w[::-1], sp[:, ::-1], xy=np.c_[x * 0.6, x * 0.8])
+
+
 def raman_map_mos2(path, seed=15):
     """MoS₂ mapping（長格式）：x < 6 是 1 層（A1g − E2g = 19.0）、其他是 2 層（21.6）。"""
     rng = np.random.default_rng(seed)
@@ -380,8 +391,9 @@ def etch_rate_A(width_nm):
     return TRUTH["etch_r_inf"] * (1 - np.exp(-width_nm / TRUTH["etch_w0"]))
 
 
-def etching_csv_v2(path, seed=8):
-    """v2 格式的蝕刻紀錄（合成）：配方 A 有 4 種線寬 × 3 種時間（含分段）、一筆蝕穿；配方 B 兩種線寬。"""
+def etching_csv_v2(path, seed=8, sample=""):
+    """v2 格式的蝕刻紀錄（合成）：配方 A 有 4 種線寬 × 3 種時間（含分段）、一筆蝕穿；配方 B 兩種線寬。
+    sample：配方 A、2 µm 線寬的三筆記成是這一顆樣品的（樣品頁會列出來）。"""
     from datetime import datetime, timedelta
     from .etching.model import EtchInput, compute
     from .etching.store import append_record, make_record
@@ -397,6 +409,7 @@ def etching_csv_v2(path, seed=8):
 
     def add(inp):
         nonlocal k
+        inp.sample = sample if inp.line_width == "2000" and inp.instrument == "ICP-RIE" and inp.steps != "120" else ""
         rec = make_record(inp, compute(inp), when=t0 + timedelta(hours=6 * k), version="testdata")
         append_record(rec, path)
         k += 1
@@ -460,6 +473,7 @@ def write_all(folder):
     out["bn"] = [raman_bn(j(folder, "Raman", f"synthetic_bn_flake_{t:02d}nm.txt"), t) for t in (5, 12, 25)]
     out["pol"], out["pol_xx"], out["pol_xy"] = raman_pol(j(folder, "Raman"))
     out["map_wide"] = raman_map(j(folder, "Raman", "synthetic_map_graphene.txt"), "wide")
+    out["line"] = raman_line(j(folder, "Raman", "synthetic_line_scan.wdf"))
     out["map_long"] = raman_map_mos2(j(folder, "Raman", "synthetic_map_MoS2_long.csv"))
     return out
 
@@ -788,8 +802,9 @@ def nanoscope_spm(path, z_nm, xum=5.0, version=0x09300201, said=2, phase=True):
     return path
 
 
-def renishaw_wdf(path, w, spectra, xy=None, grid=None, laser_nm=532.0, unit=1, capacity=None, title="synthetic"):
-    """Renishaw .wdf（合成）。spectra：(幾條, 幾點)；xy：每條的 (x, y) µm；grid：(x0, y0, dx, dy, nx, ny)。"""
+def renishaw_wdf(path, w, spectra, xy=None, grid=None, laser_nm=532.0, unit=1, capacity=None, title="synthetic", extra=None):
+    """Renishaw .wdf（合成）。spectra：(幾條, 幾點)；xy：每條的 (x, y) µm；grid：(x0, y0, dx, dy, nx, ny)。
+    extra：{ORGN 的種類: 每條的值}（5 = Z、9 = 溫度、11 = 時間，秒）。"""
     import struct
     w, sp = np.asarray(w, "<f4"), np.atleast_2d(np.asarray(spectra, "<f4"))
     n, m = sp.shape
@@ -799,20 +814,23 @@ def renishaw_wdf(path, w, spectra, xy=None, grid=None, laser_nm=532.0, unit=1, c
         return struct.pack("<4sIQ", name, 1, 16 + len(body)) + body
     h = bytearray(512)
     struct.pack_into("<4sIQ", h, 0, b"WDF1", 1, 512)
-    struct.pack_into("<IQQIIII", h, 60, m, cap, n, 1, 1, m, 2 if xy is not None else 0)
+    struct.pack_into("<IQQIIII", h, 60, m, cap, n, 1, 1, m, (2 if xy is not None else 0) + len(extra or {}))
     struct.pack_into("<I", h, 152, 1)
     struct.pack_into("<f", h, 156, 1e7 / laser_nm)
     h[240:240 + len(title)] = title.encode("ascii")
     data = np.zeros((cap, m), "<f4")
     data[:n] = sp
     out = bytes(h) + block(b"DATA", data.tobytes()) + block(b"XLST", struct.pack("<II", 1, unit) + w.tobytes())
+    cols = {}
     if xy is not None:
-        xy = np.asarray(xy, "<f8")
+        cols[3], cols[4] = np.asarray(xy, float).T
+    cols.update(extra or {})
+    if cols:
         body = b"\0\0\0\0"
-        for k, kind in ((0, 3), (1, 4)):
-            col = np.zeros(cap, "<f8")
-            col[:n] = xy[:, k]
-            body += struct.pack("<II16s", 0x80000000 | kind, 5, b"XY"[k:k + 1]) + col.tobytes()
+        for kind, v in cols.items():
+            col = np.zeros(cap, "<i8" if kind == 11 else "<f8")
+            col[:n] = np.rint(np.asarray(v, float) * 1e7) + 133000000000000000 if kind == 11 else v
+            body += struct.pack("<II16s", 0x80000000 | kind, 5, b"synthetic") + col.tobytes()
         out += block(b"ORGN", body)
     if grid is not None:
         x0, y0, dx, dy, nx, ny = grid

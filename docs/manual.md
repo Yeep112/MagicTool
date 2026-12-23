@@ -84,7 +84,7 @@ Mac 打不開時：
 ## 範例：一顆樣品從頭到尾（v0.101）
 
 開始畫面的「▶ 一顆樣品從頭到尾」，或 F1 打「範例」，或 `run_magic.bat story`：用同一顆合成樣品走 7 步
-（時間軸 → Raman → AFM 厚度 → 電極 → 蝕刻幾秒 → Tc → 回到樣品），後一步用前一步算出來的數字。
+（時間軸 → Raman → AFM 厚度 → 電極 → 蝕刻幾秒 → Tc → 回到樣品、做成簡報），後一步用前一步算出來的數字。
 開在另一個視窗，設定和資料都在暫存資料夾，不動你自己的樣品，不連網路，關掉就刪除；可以拿來示範給別人看。
 
 ## 介面
@@ -143,7 +143,7 @@ Mac 打不開時：
     | 頁面 | 可以讀 |
     |---|---|
     | PPMS / SQUID | Quantum Design 的 `.dat`（[Header] → [Data] → 欄位名稱 → 逗號分隔的數字） |
-    | Raman | 兩欄數字的 `.txt` / `.csv`（Raman shift、強度；分隔符號、標題列都可以）、Renishaw WiRE 的 `.wdf`（單一光譜、mapping；線掃描、深度、時間序列用平均光譜） |
+    | Raman | 兩欄數字的 `.txt` / `.csv`（Raman shift、強度；分隔符號、標題列都可以）、Renishaw WiRE 的 `.wdf`（單一光譜、mapping、線掃描、深度、變溫、時間序列） |
     | AFM | Park 的 TIFF（`.tif` / `.tiff`）、Bruker NanoScope 5 以後的 `.spm` / `.000` ~ `.999`（自動用 Height Sensor，沒有就用 Height）、Gwyddion 的 `.gwy` |
     | 蝕刻精靈 | line profile 文字檔（Gwyddion、NanoScope 匯出的 `.txt` / `.csv`）、OM 照片 |
     | Flake 定位 | marker 範本 `.dxf` / `.gds`、OM 照片（`.jpg` `.png` `.tif` `.bmp`）、設計檔 `.flake.json`、輪廓 CSV（x, y µm） |
@@ -361,7 +361,7 @@ Python 腳本（可以對選的每一個各跑一次）與巨集（綁數字鍵�
 |---|---|---|---|
 | PPMS | 曲線檢視（任選兩欄、自動分段） | R–T 與 Tc、R–H：磁阻與 Hall、Hc2(T) 相圖與 GL 擬合、BKT 轉變 | 多樣品 R–T 比較 |
 | SQUID | 曲線檢視（單位自動換算） | M–T 與 Tc（ZFC / FC）、M–H 迴線、扣基板背景、超導體積分率、Curie–Weiss 擬合 | 多樣品 M–T 比較 |
-| Raman | 光譜檢視（疊圖、正規化、扣背景） | 石墨烯 G / 2D 峰、背景扣除、材料峰分析（選材料）、Raman mapping（分布圖） | 多檔峰值總表、應變 / 摻雜分解（ωG–ω2D）、偏振（XX / XY、角度） |
+| Raman | 光譜檢視（疊圖、正規化、扣背景） | 石墨烯 G / 2D 峰、背景扣除、材料峰分析（選材料）、Raman mapping（分布圖）、線掃描 / 序列（色圖） | 多檔峰值總表、應變 / 摻雜分解（ωG–ω2D）、偏振（XX / XY、角度） |
 | Etching | 蝕刻速率趨勢（誤差棒、▲ = 蝕穿） | 多時間線性擬合（整段 / 每段延遲）、管制圖、反推蝕刻時間（＋ 新增紀錄 精靈） | 條件比較（平均 ± 標準差）、線寬比較（r(w) 模型擬合） |
 
 **Tc**（PPMS、SQUID 共用 `magic/core/transition.py`）：先依掃描方向切段（降溫 / 升溫、ZFC / FC 分開），

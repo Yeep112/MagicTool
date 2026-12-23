@@ -912,11 +912,90 @@ class AfmPage(StepBuild):
     def _on_pick(self):
         s = self.tree.selection()
         if s:
-            self.open_file(s[0])
+            self.open_soon(s[0])
+
+    # ---------------------------------------------------------------- v0.102：大張的影像先在背景讀好、算好
+    BIG_BYTES = 1_500_000                   # 檔案比這個大（大約 512×512 以上）才走背景；小的直接開，和以前一樣
+
+    def open_soon(self, path):
+        """使用者點了一個檔：大張的在背景讀檔、校正（正反方向兩張），算好才換上去，畫面不會停住。
+        算出來的和直接開（open_file）是同一個函式、同樣的參數，結果一樣。"""
+        self._soon = gen = object()                         # 又點了別的檔：前一個算好也不換上去
+        try:
+            big = os.path.getsize(path) >= self.BIG_BYTES
+        except OSError:
+            big = False
+        if not big:
+            self.open_file(path)
+            return
+        self.app.status(f"開 {os.path.basename(path)}…（影像比較大，在背景校正）")
+        partner = AIO.partner_path(path) if self.pair_var.get() else None
+
+        def read():
+            imgs = {}
+            for p in filter(None, (path, partner)):
+                try:
+                    imgs[p] = AIO.read(p)
+                except Exception:                           # 讀不了：等一下 open_file 會說原因
+                    pass
+            self.app.post(("call", lambda: params(imgs)))
+
+        def params(imgs):                                   # 主執行緒：這個檔上次用的校正參數（和 open_file 一樣的規則）
+            if self._soon is not gen or self.app.dead:
+                return
+            if path not in imgs:
+                self.open_file(path)
+                return
+            snap = self.hist().get_last(path, imgs[path].shape) if self.auto_restore.get() else None
+            p = self.current_params() if not snap else self._snap_params(snap)
+            self.app.submit(lambda: calc(imgs, p))
+
+        def calc(imgs, p):
+            got = {}
+            for q, im in imgs.items():
+                info = {}
+                try:
+                    got[q] = PR.process(im.data, p, info) + (info,)
+                except Exception:
+                    pass
+            self.app.post(("call", lambda: show(imgs, p, got)))
+
+        def show(imgs, p, got):
+            if self._soon is not gen or self.app.dead:
+                return
+            self._ready = {"imgs": imgs, "params": p, "out": got}
+            try:
+                self.open_file(path)
+            finally:
+                self._ready = None
+        self.app.submit(read)
+
+    def _snap_params(self, snap):
+        """apply_snapshot 之後 current_params() 會是什麼（不動介面）：背景先算用。對不上的話 _process 會重算，不會用錯。"""
+        p = dict(self.current_params(), **{k: v for k, v in (snap.get("params") or {}).items()
+                                           if k in ("level", "rows", "mask", "zero", "mask_thr", "mask_grow", "mask_invert",
+                                                    "scars", "three_r") and v is not None})
+        three = [tuple(float(v) for v in q[:2]) for q in snap.get("three") or [] if len(q) >= 2]
+        p["three"] = [(q[0] - 0.5, q[1] - 0.5) for q in three] if len(three) >= 3 else None
+        return p
+
+    def _read(self, path):
+        r = getattr(self, "_ready", None)
+        return r["imgs"][path] if r and path in r["imgs"] else AIO.read(path)
+
+    def _process(self, path, data, params, info=None):
+        """PR.process；背景已經用一樣的參數算好就直接拿。"""
+        r = getattr(self, "_ready", None)
+        if r and path in r["out"] and r["params"] == params:
+            z, mask, log, inf = r["out"][path]
+            if info is not None:
+                info.update(inf)
+            return z, mask, list(log)
+        return PR.process(data, params, info)
 
     def open_file(self, path):
         try:
-            img = AIO.read(path)
+            img = self._read(path)
         except Exception as e:
             self.app.status(f"讀不了 {os.path.basename(path)}：{e}。{FH.explain('afm')}", "error")
             return None
@@ -981,7 +1060,7 @@ class AfmPage(StepBuild):
         self.app.save_state_soon()
         self.info = {}
         try:
-            self.z, self.mask, self.log = PR.process(self.img.data, p, self.info)
+            self.z, self.mask, self.log = self._process(self.img.path, self.img.data, p, self.info)
         except Exception as e:
             self.z, self.mask, self.log = self.img.data.copy(), np.zeros(self.img.shape, bool), [f"校正失敗：{e}"]
         self.pair = None                      # 另一個方向的影像（需要時才讀）
@@ -1739,10 +1818,10 @@ class AfmPage(StepBuild):
         if not pp:
             return None
         try:
-            im2 = AIO.read(pp)
+            im2 = self._read(pp)
             if im2.shape != self.img.shape:
                 return None
-            z2, m2, _ = PR.process(im2.data, self.params)
+            z2, m2, _ = self._process(pp, im2.data, self.params)
         except Exception:
             return None
         self.pair = (pp, z2, m2)
@@ -3013,43 +3092,48 @@ class WriteSampleDialog(tk.Toplevel):
             sp.rescan()
 
     def ok(self):
-        from ..fab import edit as ED
         sp = self.sp
         s = next((x for x in (sp.lib.samples if sp.lib else []) if x["label"] == self.s_var.get().strip()), None)
         v = _num(self.v_var.get())
         if s is None or v is None:
             messagebox.showinfo("寫入樣品", "選一個樣品、填厚度", parent=self)
             return
-        rec = copy.deepcopy(sp.lib.preview(s))
         date = self.d_var.get().strip()
         mat = self.m_var.get().strip() or "hBN"
         self.page.st["material"] = mat
-        st = next((x for x in rec.get("steps", []) if x.get("kind") == "afm" and (x.get("date") or "") == date), None)
-        new = st is None
-        if new:
-            st = ED.new_step("afm", rec)
-            st["date"] = date
-        params = st.setdefault("params", {})
-        if mat.lower() == "hbn":
-            params["hbn_nm"] = round(v, 2)
-        else:
-            old = str(params.get("x_其他厚度") or "").strip()
-            add = f"{mat} {v:.2f} nm"
-            params["x_其他厚度"] = f"{old}; {add}" if old else add
-        st.setdefault("notes", "")
-        src = f"AFM {os.path.basename(self.page.img.path)}"
-        st["notes"] = (st["notes"] + "\n" if st["notes"] else "") + f"{src}：{mat} {v:.2f} nm（Magic Tool AFM）"
-        if new:
-            ED.insert_step(rec, st, None, sp.user())
-        else:
-            ED.update_step(rec, st["id"], st, sp.user())
-        sp.commit(s, rec, f"{s['label']}：AFM {mat} {v:.2f} nm 已寫入")
+        write_thickness(sp, s, date, mat, v, self.page.img.path)
         try:
             self.page.save_record(note=f"寫入樣品 {s['label']}（{mat} {v:.2f} nm）", quiet=True)
         except Exception:
             pass
         self.page.app.status(f"已寫入樣品 {s['label']}：{mat} {v:.2f} nm（{date or '沒有日期'}）", "ok")
         self.destroy()
+
+
+def write_thickness(sp, s, date, mat, v, path):
+    """AFM 量到的厚度 → 樣品紀錄的 AFM 那一步（同一天已經有就更新，沒有就新增）。sp = 樣品頁、s = 那顆樣品。"""
+    from ..fab import edit as ED
+    rec = copy.deepcopy(sp.lib.preview(s))
+    st = next((x for x in rec.get("steps", []) if x.get("kind") == "afm" and (x.get("date") or "") == date), None)
+    new = st is None
+    if new:
+        st = ED.new_step("afm", rec)
+        st["date"] = date
+    params = st.setdefault("params", {})
+    if mat.lower() == "hbn":
+        params["hbn_nm"] = round(v, 2)
+    else:
+        old = str(params.get("x_其他厚度") or "").strip()
+        add = f"{mat} {v:.2f} nm"
+        params["x_其他厚度"] = f"{old}; {add}" if old else add
+    st.setdefault("notes", "")
+    src = f"AFM {os.path.basename(path)}"
+    st["notes"] = (st["notes"] + "\n" if st["notes"] else "") + f"{src}：{mat} {v:.2f} nm（Magic Tool AFM）"
+    if new:
+        ED.insert_step(rec, st, None, sp.user())
+    else:
+        ED.update_step(rec, st["id"], st, sp.user())
+    sp.commit(s, rec, f"{s['label']}：AFM {mat} {v:.2f} nm 已寫入")
 
 
 class SendEtchDialog(tk.Toplevel):
@@ -3108,6 +3192,10 @@ class SendEtchDialog(tk.Toplevel):
             return
         old = var.get().strip()
         var.set(f"{old}, {v:.2f}" if (self.app_var.get() and old) else f"{v:.2f}")
+        smp = AIO.parse_name(self.page.img.path)["sample"] if self.page.img is not None else ""
+        sp = app.pages.get("Samples")
+        if smp and "sample" in wiz.vars and not wiz.vars["sample"].get().strip() and sp is not None and sp.find(smp):
+            wiz.vars["sample"].set(smp)                 # v0.102：檔名的編號真的是一顆樣品才帶
         try:
             wiz.lift()
             wiz.focus_field(key)                        # 那一格在「選填」裡也打開、捲過去

@@ -194,6 +194,7 @@ class EtchInput:
     line_width: str = ""
     sample_type: str = ""
     name: str = ""
+    sample: str = ""            # v0.102：哪一顆樣品（選填）；只存在「原始輸入」裡，CSV、試算表的欄位不變
     # 製程
     instrument: str = "ICP-RIE"
     gases: list = field(default_factory=lambda: [("SF6", "")])     # [(氣體, sccm 文字)]
