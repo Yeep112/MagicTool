@@ -14621,6 +14621,12 @@ def _gui_v0640(app, root, pump):
     assert _appmod.wide_sashes(1500, 290, 470) is None and _appmod.wide_sashes(_T.px(3800), 290, 470) == [464, 1216]
     assert _appmod.sash_untouched([300, 780], 290, 470) and not _appmod.sash_untouched([420, 1100], 290, 470)
     assert isinstance(power_info(lambda: b"GUID: 381b  (Balanced)"), str)
+    # ---- v0.86：背景頁面畫完圖的訊息不出現在現在這一頁
+    shown1 = app.status_var.get()
+    op._say_done("背景頁面：完成（測試）")
+    assert app.status_var.get() == shown1 and app._page_status[other][0] == "背景頁面：完成（測試）"
+    app.current._say_done("這一頁：完成（測試）") if hasattr(app.current, "_say_done") else None
+    app.status("")
     # ---- v0.85：樣品示意圖的寬度在兩個值之間來回（捲軸出現 / 消失）不能一直重畫
     from .gui import samples_page as _SP
     sp_ = app.page("Samples")

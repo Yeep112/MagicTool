@@ -717,6 +717,18 @@ class Page:
             pass
         return why
 
+    def _say_done(self, text):
+        """v0.86：畫完圖的訊息。這一頁不是現在看的那一頁（在背景畫的）→ 只記在它自己的狀態列，切過去才看到；
+        以前會出現在現在這一頁（實際操作看到：人在 PPMS 頁，狀態列寫「Curie–Weiss 擬合：完成」）。"""
+        app = self.app
+        if app.current is self or not hasattr(app, "_page_status"):
+            app.status(text, "ok")
+            return
+        app._page_status[self.key] = (text, "ok", None)
+        log = getattr(app, "status_log", None)
+        if log is not None:
+            log.add(text, "ok")
+
     def _mark_blocked(self, a, why, items):
         """v0.85：這個功能用現在的資料畫不出圖 → 記下原因，分析清單把它變淡、寫原因；資料換了就全部清掉重新記。"""
         sig = _data_sig(items)
@@ -948,7 +960,7 @@ class Page:
         self.last = dict(analysis=a, items=items, params=p, result=res, data=data)
         if self._fig_last is None:                        # 復原的起點：第一次畫好的樣子
             self._fig_last = self._fig_snapshot()
-        self.app.status(f"{a.name}：完成（計算 {seconds:.2f} 秒、繪圖 {draw_t:.2f} 秒）", "ok")
+        self._say_done(f"{a.name}：完成（計算 {seconds:.2f} 秒、繪圖 {draw_t:.2f} 秒）")
         self.app.timings.append((self.key, a.name, seconds, draw_t))
 
     # ================================================================== 圖標題

@@ -17,6 +17,25 @@
 
 
 
+## v0.86.0（2026-12-23，「Magic Tool 功能整理」對話）— 實際操作七頁找到的兩個錯：Raman 背景扣除矛盾的訊息、狀態列出現別頁的「完成」｜狀態：已推 pending
+
+- 使用者把 AI 連線改成「可以修改（不用問）」。用 Magic Tool v0.81.0（v0.85.0 還沒收成功）實際走：樣品（真實樣品 205，只看）、PPMS、AFM、Raman、Etching（`open_demo_data`）＋截圖。
+- **修了**
+  - `raman/background.py`：最後一行「低於 0 的點很多：背景太高…」是無條件 append 的 → `neg_max > NEG_MANY`（5%）才寫。
+  - `gui/page.py` `_say_done`：畫完圖的「完成」訊息，這一頁不是 `app.current` 就只記到 `_page_status[key]`＋歷史（v0.83 只擋了預建時的訊息，背景畫圖的沒擋）。
+- **看到、還沒改（要使用者決定或要看畫面調）**
+  - **Flake 在自己的視窗，但主視窗的分頁還是亮「Flake 定位」、提示列也是 Flake 的步驟，底下卻是上一頁（Raman）的內容**（`switch()`：full 頁只 `_show_flake_win()`，
+    `current`／`segment`／`_refresh_guide` 都換成 Flake，主視窗的三欄不動）。回到主視窗時看起來像「選了 Flake 卻顯示 Raman」。
+    可能的做法：主視窗拿回焦點時把分頁亮回 `main_page`（自我測試很多地方假設切到 Flake 後 `current` 是 Flake，要小心）；或 Flake 分頁做成「開視窗」的按鈕樣式、不算選取。
+  - 文字結果區在 4K 上只有約 3 行高，最重要的數字要捲才看得到（PPMS Tc、Raman 峰值都是）；參數區也很矮（Raman 只看得到 5–6 列，其他要捲），中欄大部分給了檔案清單。
+  - 換資料夾後還沒選檔時，右邊還留著上一個資料夾的結果文字（Raman 顯示舊檔名的結果）。
+  - 開範例資料後每一頁都沒有選任何檔，圖是空的（第一次用的人要自己再點一個檔）。可以自動選第一個。
+  - PPMS 的資料夾預設停在 `…\MagicTool\logs`（不是資料）。
+  - 樣品頁示意圖：兩張圖疊起來比視窗高，俯視圖要捲才看得到；「內容」欄是空的。
+  - AI 連線：`switch_page("Flake")` 之後 `screenshot` 拍到的還是主視窗（Flake 視窗拍不到）；樣品、Flake 兩頁只有截圖沒有狀態。
+- `open_demo_data` 會把 PPMS／SQUID／Raman／AFM 的資料夾換成 demo、Etching 換成「範例資料（唯讀）」（真的 CSV 沒動；樣品頁沒動）。已告訴使用者怎麼切回去。
+- 測試：`tests/test_v0860.py`；selftest 狀態列那段加 `_say_done`。
+
 ## v0.85.0（2026-12-23，「Magic Tool 功能整理」對話）— 分析清單標出畫不出來的功能、寬螢幕預設欄寬、收更新報告印電源計畫｜狀態：已推 pending
 
 - 使用者貼回清單 6 項。其中 3 項要使用者先動（收 v0.84.0 後開一次；AI 連線改「可以操作」才能走其他六頁；拿真實樣品走一遍），這版做另外 3 項：

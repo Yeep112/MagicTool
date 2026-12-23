@@ -9,6 +9,9 @@ from ..core.units import decimate, in_range
 from ._common import anchor_kw, parse_windows, prep, prep_changed, prep_params, raw_xy
 
 
+NEG_MANY = 0.05          # 扣背景後明顯低於 0 的點超過 5% 才提醒「背景太高」
+
+
 def _compute(items, p, progress):
     out = []
     excl = parse_windows(p["exclude"])
@@ -52,6 +55,7 @@ def raman_background(fig, items, p, data=None):
         return Result(text="沒有資料")
     ax1, ax2 = RV.panels(fig, p)                         # 上：原始 + 背景擬合；下：扣背景後（看「顯示原始」與存圖的選擇）
     tables, lines, warns = {}, [], []
+    neg_max = 0.0
     style = {BASELINES[1]: "#e4572e", BASELINES[2]: "#17a398", BASELINES[3]: "#7c3aed", MANUAL: "#f2a541"}
     for k, r in enumerate(rows):
         x, y = r["x"], r["y"]
@@ -80,6 +84,7 @@ def raman_background(fig, items, p, data=None):
         tables[f"corrected_{r['item'].label}"] = pd.DataFrame(
             {"Raman shift (cm-1)": x, "Intensity raw": y, "Baseline": bg, "Intensity corrected": corr})
         neg = float(np.mean(corr < -3 * np.std(np.diff(y)) / np.sqrt(2)))
+        neg_max = max(neg_max, neg)
         lines.append(f"{r['item'].label}：{p['method']}，扣除後低於 0 的點約 {neg * 100:.1f}%")
         lines += [f"  ‧ {n}" for n in r.get("pre", []) if not n.startswith("⚠")]
         warns += [f"{r['item'].label}：{n}" for n in r.get("pre", []) if n.startswith("⚠")]
@@ -98,5 +103,6 @@ def raman_background(fig, items, p, data=None):
         ax2.set_ylabel(f"扣背景後（{p['method']}）")
         if len(rows) <= 12:
             ax2.legend(fontsize=8)
-    lines.append("\n低於 0 的點很多：背景太高（多項式階數太高、或排除範圍沒有蓋到峰）")
+    if neg_max > NEG_MANY:                               # v0.86：以前不管幾 % 都寫這句（0.0% 也寫「很多」，自相矛盾）
+        lines.append("\n低於 0 的點很多：背景太高（多項式階數太高、或排除範圍沒有蓋到峰）")
     return Result(text="\n".join(lines), tables=tables, warnings=warns)
