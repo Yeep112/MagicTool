@@ -14710,6 +14710,35 @@ def _gui_v0640(app, root, pump):
         assert seen91 == ["idle", "prebuild"], seen91
     finally:
         app._prebuild = real_pre
+    # v0.94：很高的視窗（4K、100%）第一次排出來，文字結果照比例給高一點；1500×900 這種一般大小不動
+    from .core.panes import tall_pane as _tall
+    from .gui import theme as _T94
+    fp94 = app.pages["PPMS"].right
+    saved94 = (fp94._txt_auto, getattr(fp94, "_txt_h", None), fp94.vpaned.winfo_height, fp94.vpaned.set_sash)
+    moved94 = []
+    empty94, mgr94 = fp94._empty, fp94._txtf.winfo_manager
+    try:
+        fp94._empty = False                                  # 這一頁現在有沒有圖都測得到
+        fp94._txtf.winfo_manager = lambda: "panedwindow"
+        fp94.vpaned.set_sash = lambda i, pos: moved94.append((i, pos))
+        fp94._txt_auto = False
+        fp94.vpaned.winfo_height = lambda: _T94.px(1600)
+        fp94._auto_txt_h()
+        want94 = _tall(_T94.px(1600), _T94.px(120))
+        assert fp94._txt_auto and moved94 == [(0, _T94.px(1600) - want94)] and fp94._txt_h == want94, (moved94, want94)
+        fp94._auto_txt_h()
+        assert len(moved94) == 1, "只做一次：之後使用者自己拖的高度照他的"
+        fp94._txt_auto, moved94[:] = False, []
+        fp94.vpaned.winfo_height = lambda: _T94.px(640)
+        fp94._auto_txt_h()
+        assert fp94._txt_auto and not moved94, "一般大小的視窗不能動分隔線"
+    finally:
+        fp94._txt_auto, fp94.vpaned.winfo_height, fp94.vpaned.set_sash = saved94[0], saved94[2], saved94[3]
+        fp94._empty, fp94._txtf.winfo_manager = empty94, mgr94
+        if saved94[1] is None:
+            fp94.__dict__.pop("_txt_h", None)
+        else:
+            fp94._txt_h = saved94[1]
     from .gui.page import blank_reason
     assert blank_reason("⚠ 沒有填線寬的 1 筆不列入（編號 1）\n\n選到的紀錄都沒有線寬。新增紀錄時填線寬。") == "選到的紀錄都沒有線寬。新增紀錄時填線寬。"
     assert blank_reason("", ["資料太少"]) == "資料太少" and blank_reason("") == "" and len(blank_reason("字" * 500)) == 120

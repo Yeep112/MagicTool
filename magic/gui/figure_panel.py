@@ -206,6 +206,8 @@ class FigurePanel(tk.Frame):
         self.vpaned = vp
         self._txtf = txtf
         self._empty = False
+        self._txt_auto = False                    # v0.94：很高的視窗第一次排出來時，文字結果照比例給高一點（只做一次）
+        vp.bind("<Configure>", self._auto_txt_h, add="+")
 
         self.fig = Figure(figsize=(6, 4), layout="constrained")
         host = tk.Frame(figf, bg=T.CARD)
@@ -359,6 +361,26 @@ class FigurePanel(tk.Frame):
                 self.toolbar.pack(side="top", fill="x", before=self._host_frame)
                 self.vpaned.add_pane(self._txtf, stretch=False, size=getattr(self, "_txt_h", None) or T.px(120),
                                      minsize=T.px(60))
+        except tk.TclError:
+            pass
+
+    def _auto_txt_h(self, e=None):
+        """v0.94：4K、100% 縮放的視窗很高，文字結果固定 120 px 只看得到兩行（使用者電腦 3862×2110 實際看到的）。
+        第一次有高度時照比例放高一點（core.panes.tall_pane）；一般螢幕算出來就是原本的 120，不動。
+        只做一次：之後使用者自己拖的高度照他的。"""
+        if self._txt_auto or self._empty or (e is not None and e.widget is not self.vpaned):
+            return
+        try:
+            H = self.vpaned.winfo_height()
+            if H < T.px(400) or not self._txtf.winfo_manager():
+                return                              # 還沒排好（或圖區被收起來）：等下一次
+            self._txt_auto = True
+            from ..core.panes import tall_pane
+            base = T.px(120)
+            want = tall_pane(H, base)
+            if want > base + 4:
+                self.vpaned.set_sash(0, H - want)
+                self._txt_h = want
         except tk.TclError:
             pass
 
