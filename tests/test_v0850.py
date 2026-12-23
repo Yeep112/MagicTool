@@ -15,3 +15,10 @@ def test_power_info_parses_scheme_name(monkeypatch):
     def boom():
         raise OSError("powercfg 不見了")
     assert isinstance(ST.power_info(boom), str), "查不到不能讓測試出錯"
+
+
+def test_uptime_text():
+    assert ST.uptime_text(3 * 3600 * 1000) == "開機 3.0 小時"
+    assert ST.uptime_text(int(2.5 * 86400 * 1000)) == "開機 2.5 天了"
+    assert ST.uptime_text(-1) == ""
+    assert isinstance(ST.uptime_text(), str)

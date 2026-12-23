@@ -1370,7 +1370,29 @@ def power_info(run=None):
                 out.append("省電模式開著")
     except Exception:
         pass
+    up = uptime_text()
+    if up:
+        out.append(up)
     return "、".join(out)
+
+
+def uptime_text(ms=None):
+    """v0.89：這台電腦開機多久了（Windows；查「不同天速度差很多」用：12-22～23 速度基準 165 → 225 → 209 ms、別的程式只佔 0.3 顆 CPU，
+    懷疑是很久沒重開機）。其他系統、查不到 → ""。"""
+    if ms is None:
+        if os.name != "nt":
+            return ""
+        try:
+            import ctypes
+            fn = ctypes.windll.kernel32.GetTickCount64
+            fn.restype = ctypes.c_ulonglong
+            ms = int(fn())
+        except Exception:
+            return ""
+    h = ms / 3600000.0
+    if h < 0:
+        return ""
+    return f"開機 {h / 24:.1f} 天了" if h >= 24 else f"開機 {h:.1f} 小時"
 
 
 CPU_QUIET = 0.6          # 別的程式佔超過這麼多顆 CPU = 電腦在忙。v0.88：1.2 → 0.6（12-23 02:05 那次才 1.1 顆，速度基準就慢了一倍）
