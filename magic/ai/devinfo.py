@@ -47,6 +47,23 @@ def _tail_lines(path, n):
     return redact("\n".join(lines))
 
 
+def _head_tail(text, head, tail):
+    """前 head 行 + 最後 tail 行（中間寫省略幾行）：沒過的說明，錯誤訊息在最前面、畫面狀態在最後面，兩頭都要看得到。"""
+    lines = str(text or "").splitlines()
+    if len(lines) <= head + tail:
+        return "\n".join(lines)
+    return "\n".join(lines[:head] + [f"…（中間省略 {len(lines) - head - tail} 行）"] + lines[-tail:])
+
+
+RECEIVE_MARKS = ("✗", "TkStuck", "速度基準", "這台電腦現在", "開機", "先看這個")
+
+
+def _marks(text, limit=40):
+    """收更新紀錄裡最要緊的幾行（沒過的項目、電腦當下的速度和開機多久）：只看最後一段會漏掉前面的。"""
+    out = [ln for ln in str(text or "").splitlines() if any(k in ln for k in RECEIVE_MARKS)]
+    return "\n".join(out[-limit:])
+
+
 def _get_json(url, timeout=10):
     req = urllib.request.Request(url, headers={"User-Agent": "MagicTool-ai", "Accept": "application/vnd.github+json"})
     with urllib.request.urlopen(req, timeout=timeout) as r:
@@ -145,7 +162,10 @@ def diagnostics():
             res[name] = _cut(t, 6000)
     st = logs / "selftest_fail.txt"
     if st.is_file():
-        res["selftest_fail"] = _tail_lines(st, 40)
+        res["selftest_fail"] = _cut(_head_tail(_tail_lines(st, 400) or "", 30, 40), 9000)   # v0.92：開頭的錯誤訊息也給
+    rm = _marks(_tail_lines(logs / "receive.log", 600) or "")
+    if rm:
+        res["receive_marks"] = _cut(rm, 4000)
     try:
         from .. import updater
         rr = updater.read_receive_result()

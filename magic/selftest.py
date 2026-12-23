@@ -1376,6 +1376,26 @@ def power_info(run=None):
     return "、".join(out)
 
 
+def pc_now_line(bench=None, power=None):
+    """v0.92：測試一開始就寫一行這台電腦現在的狀況（速度基準、電源、開機多久）。
+    以前這些只在量完流暢度才寫：前面的項目先沒過（v0.90.0 收更新 12/23 13:41）就完全沒有，看不出電腦當下慢不慢。
+    量不到的部分就不寫，不會讓測試失敗。"""
+    parts = []
+    try:
+        b = bench() if bench is not None else None
+        if b:
+            parts.append(f"速度基準約 {b:.0f} ms（頁面還在背景準備，會偏慢一點）")
+    except Exception:
+        pass
+    try:
+        pw = (power or power_info)()
+        if pw:
+            parts.append(pw)
+    except Exception:
+        pass
+    return "    這台電腦現在（測試一開始）：" + ("、".join(parts) if parts else "查不到")
+
+
 def uptime_text(ms=None):
     """v0.89：這台電腦開機多久了（Windows；查「不同天速度差很多」用：12-22～23 速度基準 165 → 225 → 209 ms、別的程式只佔 0.3 顆 CPU，
     懷疑是很久沒重開機）。其他系統、查不到 → ""。"""
@@ -1500,6 +1520,8 @@ def run_gui(rep, timeout=90):
             except Exception:
                 pass
         _gui_safe_destroy(root)
+        if _PERF_BASE.get("dir") is not None and not os.environ.get("GITHUB_ACTIONS"):
+            rep.log(pc_now_line(lambda: speed_bench(root, root)))    # v0.92：一開始就記（後面沒過、量不到流暢度時也有這一行）
         gaps = []
         last = [time.perf_counter()]
 
