@@ -110,6 +110,7 @@ def _run(page, sc, step_ms, on_done):
             page.dirty = False
             page._cancel_autosave()
             autosave.clear("flake")
+            page._update_name()
         if on_done is not None:
             on_done()
 

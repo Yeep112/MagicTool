@@ -4037,6 +4037,13 @@ def _gui_v1000(app, root, pump):
     app.switch("Flake")
     _upd(root)
     pg = app.pages["Flake"]
+    # 從別的頁指定分析（樣品頁 →「依製程步驟比較」）：左邊清單亮的要跟著換
+    rp = app.page("Raman")
+    was = rp.current.name
+    rp.select_analysis(next(a_.name for a_ in rp.analyses if a_.name != was))
+    assert rp.features.selected == rp.current.name != was
+    rp.select_analysis(was)
+    assert rp.features.selected == was
     # 第一次打開 Flake 視窗（頁面剛建好、還收著）：內容要排得出來。前面量速度的項目會先把它排好，
     # 所以這裡自己收起來再打開（v0.64 ~ v0.99 第一次打開是空白的，就是這樣沒抓到）
     app.switch("PPMS")
@@ -4062,6 +4069,7 @@ def _gui_v1000(app, root, pump):
         assert {k_: pg.st.get(k_) for k_ in _FD.KEEP} == kept, "不能換掉使用者記住的範本和設定"
         assert app.state["flake_layers"] == lay, "使用者存起來的圖層表不能多出範例的圖層"
         assert not pg.dirty and not _AS.read("flake"), "範例不能變成「還沒存檔的設計」"
+        assert "●" not in str(pg.name_lab.cget("text"))
         assert any(w_.winfo_class() == "TButton" and str(w_.cget("text")) == "▶ 看範例" for w_ in _walk_all(pg.panels[0])), \
             "第 1 步要有「▶ 看範例」"
         # 中途換掉設計：停下來，不會繼續往新的設計上加東西

@@ -21,6 +21,18 @@ OUT = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, "
 SIZE = (1440, 900)
 
 
+def big_screen():
+    """GitHub 的 Windows 螢幕只有 1024×768，視窗會被切掉：改成 1920×1080（只在 GitHub 上，不動使用者的電腦）。"""
+    if sys.platform != "win32" or os.environ.get("GITHUB_ACTIONS") != "true":
+        return
+    import subprocess
+    ps = "Set-DisplayResolution -Width 1920 -Height 1080 -Force"
+    r = subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True, text=True, errors="replace")
+    import ctypes
+    u = ctypes.windll.user32
+    print("螢幕", u.GetSystemMetrics(0), u.GetSystemMetrics(1), r.returncode, (r.stderr or "")[:200], flush=True)
+
+
 def main():
     import tkinter as tk
 
@@ -32,6 +44,7 @@ def main():
     from magic.gui.app import App, prepare
 
     os.makedirs(OUT, exist_ok=True)
+    big_screen()
     root = tk.Tk()
     root.withdraw()
     prepare(root)
@@ -107,7 +120,10 @@ def main():
     win.deiconify()
     win.geometry(f"{SIZE[0]}x{SIZE[1]}+0+0")
     pump(limit=1.0)
-    pg.zoom_sample(tight=False)
+    pg.sel = None                                          # 不要選取框、把手
+    pg.fill_props()
+    pg.show_step(4)
+    pg.zoom_photo()
     shot("flake.png", win)
     app.close()
 

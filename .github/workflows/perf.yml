@@ -41,8 +41,10 @@ jobs:
         if: runner.os != 'Linux' && !startsWith(github.ref_name, 'claude/perf-shots') && !startsWith(github.ref_name, 'claude/perf-readme')
         run: python tools/perf_probe.py
       - name: README 用的截圖（claude/perf-readme 分支；docs/images 要更新時）
-        if: runner.os == 'Windows' && startsWith(github.ref_name, 'claude/perf-readme')
-        run: python tools/readme_shots.py shots
+        if: runner.os != 'macOS' && startsWith(github.ref_name, 'claude/perf-readme')
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = "Linux" ]; then xvfb-run -a -s "-screen 0 1920x1080x24 -dpi ${{ matrix.dpi || 96 }}" python tools/readme_shots.py shots; else python tools/readme_shots.py shots; fi
       - name: 截圖
         if: ${{ !startsWith(github.ref_name, 'claude/perf-readme') }}
         shell: bash
