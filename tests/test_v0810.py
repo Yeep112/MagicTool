@@ -56,3 +56,21 @@ def test_startup_summary_says_when_old():
         assert "v0.81.0" in head and "天前" not in head
     finally:
         tmpfiles.remove(d)
+
+
+def test_wait_pc_normal():
+    logs = []
+    assert ST.wait_pc_normal(lambda: 120.0, 110.0, logs.append) == (120.0, None) and not logs, "不慢：不等、不印"
+    assert ST.wait_pc_normal(lambda: 300.0, None, logs.append) == (300.0, None), "沒有平常的數字可以比：不等"
+    seq = iter([230.0, 220.0, 150.0])
+    slept = []
+    b, slow = ST.wait_pc_normal(lambda: next(seq), 110.0, logs.append, sleep=slept.append, clock=_clock())
+    assert (b, slow) == (150.0, None) and len(slept) == 2 and "恢復了" in logs[-1] and "⏸" in logs[0]
+    logs.clear()
+    b, slow = ST.wait_pc_normal(lambda: 225.0, 110.0, logs.append, max_wait=45, sleep=lambda s: None, clock=_clock())
+    assert b == 225.0 and abs(slow - 225 / 110) < 1e-9 and "重新開機" in logs[-1], "一直慢：照樣量，但要明講"
+
+    def boom():
+        raise RuntimeError("量不到")
+    assert ST.wait_pc_normal(boom, 110.0, logs.append) == (None, None)
+    assert 0 < ST.CPU_QUIET <= 0.6 and ST.PC_SLOW == 1.5

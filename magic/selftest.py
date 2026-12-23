@@ -1373,7 +1373,7 @@ def power_info(run=None):
     return "、".join(out)
 
 
-CPU_QUIET = 1.2          # 別的程式佔超過這麼多顆 CPU = 電腦在忙（另一個軟體在收更新、在跑計算…）
+CPU_QUIET = 0.6          # 別的程式佔超過這麼多顆 CPU = 電腦在忙。v0.88：1.2 → 0.6（12-23 02:05 那次才 1.1 顆，速度基準就慢了一倍）
 CPU_WAIT_S = 240.0       # 最多等多久
 
 
@@ -1399,6 +1399,43 @@ def wait_cpu_quiet(log=None, max_wait=CPU_WAIT_S, limit=CPU_QUIET, need=2, sampl
         log("    ▶ 電腦安靜下來了，開始量" if quiet >= need else
             f"    ⚠ 等了 {max_wait / 60:.0f} 分鐘還是忙（別的程式約 {v:.1f} 顆 CPU），照樣量：數字可能偏慢")
     return v
+
+
+PC_SLOW = 1.5            # 速度基準比這台電腦不忙的時候慢超過這個倍數 = 電腦現在太慢，量到的流暢度不可信
+PC_SLOW_WAIT_S = 300.0   # 最多等多久讓它恢復
+PC_SLOW_STEP_S = 30.0
+
+
+def wait_pc_normal(measure, usual, log=None, max_wait=PC_SLOW_WAIT_S, step=PC_SLOW_STEP_S, ratio=PC_SLOW,
+                   sleep=time.sleep, clock=time.time):
+    """v0.88：量流暢度之前先量一次速度基準。比這台電腦不忙的時候（usual）慢超過 ratio 倍 → 每 step 秒再量一次，
+    最多等 max_wait 秒；恢復了就開始量，還是慢就照樣量（門檻不變），但明講「電腦現在太慢，建議重新開機再收」。
+    最近 8 次收更新 6 次沒過，多半是這個原因，報告卻只寫「測試沒過」。
+    → (最後量到的速度基準, 慢幾倍（不慢 / 沒得比 → None）)"""
+    try:
+        b = measure()
+    except Exception:
+        return None, None
+    if not b or not usual or b <= usual * ratio:
+        return b, None
+    if log is not None:
+        log(f"    ⏸ 電腦現在比平常慢 {b / usual:.1f} 倍（速度基準 {b:.0f} ms，不忙的時候 {usual:.0f} ms）："
+            f"先等它恢復再量流暢度（每 {step:.0f} 秒看一次，最多等 {max_wait / 60:.0f} 分鐘）")
+    end = clock() + max_wait
+    while clock() < end:
+        sleep(step)
+        try:
+            b = measure() or b
+        except Exception:
+            break
+        if b <= usual * ratio:
+            if log is not None:
+                log(f"    ▶ 電腦恢復了（速度基準 {b:.0f} ms），開始量")
+            return b, None
+    if log is not None:
+        log(f"    ⚠ 等了 {max_wait / 60:.0f} 分鐘，電腦還是比平常慢 {b / usual:.1f} 倍（速度基準 {b:.0f} ms）：照樣量，但數字不可信。"
+            f"這種情況重新開機後再收一次通常就好（不是程式變慢）")
+    return b, b / usual
 
 
 def run_gui(rep, timeout=90):
@@ -1496,6 +1533,19 @@ def run_gui(rep, timeout=90):
         pump(lambda: False, 0.8)
         stats["other_recv"] = wait_other_receives(rep.log)   # v0.64：別的軟體正在收更新 → 先等它收完再量
         stats["cpu_busy"] = wait_cpu_quiet(rep.log)          # v0.81：不管是誰，別的程式在吃 CPU → 等安靜再量
+        stats["pc_slow"] = None
+        if _PERF_BASE.get("dir") is not None and not os.environ.get("GITHUB_ACTIONS"):
+            try:                                             # v0.88：電腦現在比平常慢很多 → 先等它恢復；還是慢就在報告明講
+                import json as _json
+
+                from .core import perfhist as _ph
+                with open(os.path.join(os.path.dirname(__file__), "perf_baseline.json"), encoding="utf-8") as f_:
+                    usual_ = _ph.usual_bench(_PERF_BASE["dir"], _json.load(f_).get("user_bench_ms"))
+                host_ = app.right_host if hasattr(app, "right_host") else root
+                _b, stats["pc_slow"] = wait_pc_normal(lambda: speed_bench(host_, root), usual_, rep.log,
+                                                      sleep=lambda s_: pump(lambda: False, s_))
+            except Exception:
+                stats["pc_slow"] = None
         fg_state = _foreground_on(root)                      # v0.64：量切換時視窗放最前面（和實際使用時一樣）
         try:                                                 # v0.64：速度基準在切換前、後各量一次取平均（測試機忽快忽慢）
             bench0 = speed_bench(app.right_host if hasattr(app, "right_host") else root, root)
@@ -1954,6 +2004,9 @@ def run_gui(rep, timeout=90):
                     "等它收完再收一次這個（一次收一個軟體）")
         if sw[-1] > lim_sw:
             tail = ("；量的時候 " + "、".join(n for n, _d in others) + " 也在收更新，等它收完再收一次") if others else ""
+            if stats.get("pc_slow"):                             # v0.88：分清楚「電腦太慢」和「程式變慢」
+                tail += (f"。電腦這次比平常慢 {stats['pc_slow']:.1f} 倍，等了 {PC_SLOW_WAIT_S / 60:.0f} 分鐘也沒恢復："
+                         f"多半不是程式的問題，重新開機後再收一次")
             raise AssertionError(f"切換機台最慢 {sw[-1]:.0f} ms（> {lim_sw:.0f} ms）{tail}")
         if max_gap * 1000 > lim_bg:
             raise AssertionError(f"背景計算時畫面最多卡住 {max_gap * 1000:.0f} ms（> {lim_bg:.0f} ms）")
