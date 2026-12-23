@@ -369,7 +369,8 @@ class App:
         self._tour = None
         self._dlg_tour = None
         root.title(f"Magic Tool {'研究日誌' if self._light else '實驗分析'}　v{__version__}" +
-                   ("　（試用 pending：還沒發佈，改的設定不會留下）" if os.environ.get("MAGIC_TRIAL") else ""))
+                   ("　（試用 pending：還沒發佈，改的設定不會留下）" if os.environ.get("MAGIC_TRIAL") else "") +
+                   ("　（範例：全部是合成資料，關掉就刪除）" if os.environ.get("MAGIC_STORY") else ""))
         try:
             sw, sh = int(root.winfo_screenwidth()), int(root.winfo_screenheight())
         except Exception:
@@ -1936,7 +1937,8 @@ class App:
             if low.endswith(".csv") and "etch" in os.path.basename(path).lower():
                 self.segment.select("Etching")
                 return
-            if low.endswith((".tif", ".tiff", ".gwy")):
+            from ..afm import io as AIO
+            if AIO.is_afm(path):
                 self.segment.select(AFM)
                 self.pages[AFM].set_folder(os.path.dirname(path), select=path)
                 return
@@ -1971,6 +1973,17 @@ class App:
         ep.data.reload()
         self.status(f"已產生範例資料（合成資料）：{d}", "ok", open_path=str(d))
         return paths
+
+    def open_story(self):
+        """v0.101：「▶ 一顆樣品從頭到尾」：在另一個視窗用合成資料走一遍（story.py），不動這裡的樣品和設定。"""
+        from . import story
+        if os.environ.get("MAGIC_STORY"):
+            self.status("這裡就是範例視窗", "info")
+            return False
+        ok = story.launch()
+        self.status("範例在另一個視窗打開（大約要等幾秒）；你的資料不會動到" if ok else "範例視窗開不了",
+                    "ok" if ok else "error")
+        return ok
 
     def _show_load_errors(self):
         text = "\n\n".join(f"{k}\n{v.strip().splitlines()[-1]}" for k, v in LOAD_ERRORS.items())

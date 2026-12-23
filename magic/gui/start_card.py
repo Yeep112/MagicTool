@@ -1,5 +1,5 @@
 """還沒有資料時，圖區（整頁最大的一塊）放「開始」卡片：
-選資料夾、先用範例資料、最近開過的資料夾（點一下就開）、這一頁可以讀哪些檔案。
+選資料夾、先用範例資料、一顆樣品從頭到尾、最近開過的資料夾（點一下就開）、這一頁可以讀哪些檔案。
 
 最小視窗時一層一層省略（最近清單 → 例子 → 說明），不會切掉一半。
 """
@@ -42,6 +42,10 @@ class StartCard(tk.Frame):
         self.demo_btn = self.btns.add(ttk.Button(self.btns, text="⚗ 先用範例資料試試看", style=f"{key}.Ghost.TButton",
                                                  command=on_demo))
         self.demo_btn._tip_text = "產生一份範例資料（程式合成的，不是真的量測），先試每個功能"
+        self.story_btn = ttk.Button(self, text="▶ 一顆樣品從頭到尾", style=f"{key}.Ghost.TButton", command=app.open_story)
+        self.story_btn._tip_text = ("用一顆合成樣品，從 Raman、AFM、電極、蝕刻一路看到 Tc（7 步）；"
+                                    "開在另一個視窗，不動你的資料")
+        self.story_btn.pack(anchor="w", pady=(6, 0))
         self.rec_title = tk.Label(self, text="◷ 最近開過的資料夾（點一下就開）", bg=T.CARD, fg=T.MUTED, font=T.font(9),
                                   anchor="w")
         self.rec_box = tk.Frame(self, bg=T.CARD)
@@ -180,7 +184,7 @@ class StartCard(tk.Frame):
 
         def need(level):
             n = 0
-            for wdg, lv in ((self.title, 9), (self.what, 3), (self.btns, 9), (self.example, 2)):
+            for wdg, lv in ((self.title, 9), (self.what, 3), (self.btns, 9), (self.story_btn, 3), (self.example, 2)):
                 if lv >= level:
                     n += wdg.winfo_reqheight() + T.px(6)
             if has_rec and level <= 1:
@@ -192,10 +196,11 @@ class StartCard(tk.Frame):
             self._place(hw, hh, w)
             return
         self._level = level
-        for wdg in (self.what, self.rec_title, self.rec_box, self.example):
+        for wdg in (self.what, self.story_btn, self.rec_title, self.rec_box, self.example):
             wdg.pack_forget()
         if level <= 3:
             self.what.pack(fill="x", pady=(4, 0), after=self.title)
+            self.story_btn.pack(anchor="w", pady=(6, 0), after=self.btns)
         if level <= 1 and has_rec:
             self.rec_title.pack(fill="x", pady=(12, 2))
             self.rec_box.pack(fill="x")

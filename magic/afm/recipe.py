@@ -188,14 +188,14 @@ def summary(rows):
 
 
 def height_files(folder_or_paths):
-    """整批要量的檔：高度通道（Z Height / Topography / .gwy），同一個掃描只取 Forward（Backward 是同一個地方）。"""
+    """整批要量的檔：高度通道（Z Height / Topography / .gwy / NanoScope），同一個掃描只取 Forward（Backward 是同一個地方）。"""
     from . import io as AIO
     paths = AIO.list_files(folder_or_paths) if isinstance(folder_or_paths, str) else list(folder_or_paths)
     out = []
     for p in paths:
         n = AIO.parse_name(p)
         ch = n["channel"].lower()
-        if (p.lower().endswith(".gwy") or "height" in ch or "topo" in ch) and n["dir"] != "Backward":
+        if (AIO.is_multi(p) or "height" in ch or "topo" in ch) and n["dir"] != "Backward":
             out.append(p)
     return out
 

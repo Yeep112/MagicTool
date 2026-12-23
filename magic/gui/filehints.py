@@ -68,14 +68,14 @@ HINTS = {
         cant="範本（★ 範本）存在這台電腦的設定裡，不是檔案；要分享請用「⇩ 存流程…」",
         where=("Raman", "⇱ 讀流程…")),
     "Raman": Hint(
-        "Raman 光譜的文字檔（.txt / .csv）：兩欄數字，Raman shift（cm⁻¹）和強度；也可以是 mapping 匯出的文字檔",
-        (("光譜文字檔（.txt / .csv）", "*.txt *.csv"),),
+        "Raman 光譜：兩欄數字的文字檔（.txt / .csv），或 Renishaw WiRE 的 .wdf；兩種都可以是 mapping",
+        (("光譜（.txt / .csv / .wdf）", "*.txt *.csv *.wdf"),),
         looks="每一行兩個數字，用空白、Tab、逗號或分號分開都可以；上面有標題、說明文字也沒關係（會略過）；"
               "超過兩欄時用前兩欄。mapping：第一列是波數、之後每列「x y 強度…」（LabSpec），"
               "或每列「X Y 波數 強度」（WiRE）",
         example="901_G2D_532nm.txt",
-        folder="選資料夾：裡面的 .txt、.csv 都會列出來；勾「含子資料夾」連子資料夾一起找",
-        cant="儀器軟體的原始檔（例如 .wdf、.spe）要先在儀器軟體「匯出成文字檔」",
+        folder="選資料夾：裡面的 .txt、.csv、.wdf 都會列出來；勾「含子資料夾」連子資料夾一起找",
+        cant="其他儀器軟體的原始檔（例如 .spe、WITec 的 .wip）要先在儀器軟體「匯出成文字檔」",
         many=True, where=("Raman", "選檔案")),
     "web_deck": Hint(
         "Magic Tool 做的網頁簡報（.html）：樣品頁「⇑ 做簡報」→「◍ 做成網頁簡報」做的（瀏覽器裡按 Ctrl+S 存過的也可以）",
@@ -86,12 +86,13 @@ HINTS = {
         where=("Samples", "⇑ 做簡報")),
     # ---------------------------------------------------------------- AFM
     "afm": Hint(
-        "AFM 影像：Park Systems（XEI / SmartScan）存的 TIFF，或 Gwyddion 的 .gwy",
-        (("AFM 影像（Park TIFF、Gwyddion .gwy）", "*.tif *.tiff *.gwy"),),
-        looks="Park 的檔名像「樣品_日期_通道_方向_編號」，會自動讀出樣品編號、日期、通道（Z Height…）",
+        "AFM 影像：Park Systems（XEI / SmartScan）存的 TIFF、Bruker NanoScope（.spm、.000 ~ .999），或 Gwyddion 的 .gwy",
+        (("AFM 影像（Park TIFF、NanoScope、.gwy）", "*.tif *.tiff *.spm *.gwy"),),
+        looks="Park 的檔名像「樣品_日期_通道_方向_編號」，會自動讀出樣品編號、日期、通道（Z Height…）；"
+              "NanoScope 一個檔有好幾個通道，自動用 Height Sensor（沒有就用 Height）；選 .000 ~ .999 時，右下角的類型換成「所有檔案」",
         example="202_261014_Z_Height_Forward_009.tiff",
-        folder="選資料夾：裡面的 .tif / .tiff / .gwy 都會列出來（可以只看 Height）",
-        cant="一般的截圖 TIFF 沒有高度資料，讀不了；Bruker / NanoScope 的檔請先用 Gwyddion 存成 .gwy",
+        folder="選資料夾：裡面的 .tif / .tiff / .spm / .000 ~ .999 / .gwy 都會列出來（可以只看 Height）",
+        cant="一般的截圖 TIFF 沒有高度資料，讀不了；NanoScope 4 以前的檔、力曲線、其他廠牌請先用 Gwyddion 存成 .gwy",
         many=True, where=("AFM", "選檔案")),
     "afm_profile": Hint(
         "AFM line profile 的文字檔：Gwyddion「匯出文字」或 NanoScope Analysis 的 section 匯出",

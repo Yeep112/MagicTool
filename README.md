@@ -25,7 +25,8 @@
 1. 安裝 [Anaconda](https://www.anaconda.com/download)（免費版就可以；學校、公司人數多的，先看它的授權說明）。已經有 Anaconda、Miniconda 或 Miniforge 就跳過。
 2. [下載 Magic Tool（zip）](https://github.com/Yeep112/MagicTool/archive/refs/heads/main.zip)，**解壓縮**到固定的位置，雙擊 `install.bat`，桌面會出現圖示。
    （Mac：在終端機打 `bash`、空一格、把 `install.command` 拖進去按 Enter。[詳細步驟](docs/manual.md#第一次使用mac)）
-3. 打開後按 **「先用範例資料試試看」**；到「Flake 定位」按 **「▶ 看範例」**，看它從放設計圖到繞好引線做一次。
+3. 打開後按 **「▶ 一顆樣品從頭到尾」**：同一顆合成樣品，從 Raman、AFM 厚度、電極、蝕刻時間一路看到 Tc，共 7 步。
+   想自己按按看，按「先用範例資料試試看」。
 
 更新：軟體裡按「檢查更新」。
 
@@ -37,7 +38,7 @@
 | ![AFM](docs/images/afm.png) **AFM**：校正、台階厚度、粗糙度、3D | ![Raman](docs/images/raman.png) **Raman**：石墨烯 G / 2D、TMD、hBN、mapping、應變與摻雜 |
 | ![SQUID](docs/images/squid.png) **SQUID**：M–T、M–H、扣基板背景、Curie–Weiss | **蝕刻**：速率趨勢、多時間擬合、管制圖、反推時間<br>**Flake 定位**：對位、描 flake、放電極、自動繞線 |
 
-讀得到的檔案：Quantum Design `.dat`、Raman 兩欄文字檔、Park AFM 的 TIFF、Gwyddion `.gwy`、設計圖 DXF / GDS、OM 照片。
+讀得到的檔案：Quantum Design `.dat`；Raman 兩欄文字檔、Renishaw `.wdf`；AFM 的 Park TIFF、Bruker `.spm`、Gwyddion `.gwy`；設計圖 DXF / GDS；OM 照片。
 
 ## 算得準嗎
 
@@ -51,7 +52,7 @@
 **這些情況用別的比較好：**
 
 - 只要畫很漂亮、很客製的論文圖 → Origin 或 matplotlib。
-- AFM 要做很深入的處理，或不是 Park 的檔 → Gwyddion（讀得到的格式多很多；存成 `.gwy` 再拿回來量厚度）。
+- AFM 要做很深入的處理，或是 Park、Bruker 以外的檔 → Gwyddion（讀得到的格式多很多；存成 `.gwy` 再拿回來量厚度）。
 - 複雜的版圖、DRC → KLayout（這裡匯出的 GDS / DXF 直接打得開）。
 - 整個單位要有權限管理的電子實驗紀錄 → eLabFTW 這類。
 

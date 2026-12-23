@@ -791,6 +791,8 @@ class SamplePage:
                       "1. 左邊「選資料夾」選樣品根目錄\n2. 「⇓ 從試算表匯入」把試算表的製程紀錄合進來，"
                       "每個樣品建立一個紀錄檔\n3. 對不起來的地方會列在「⚠ 待確認」\n\n"
                       "沒有資料想先看看：按「範例樣品」（合成資料）。").pack(fill="x", pady=(6, 0))
+        ttk.Button(self.body, text="▶ 一顆樣品從頭到尾", style=f"{KEY}.Ghost.TButton", command=self.app.open_story).pack(
+            anchor="w", pady=(10, 0))
         self._wrap_body()
 
     def _wl(self, minus=0):

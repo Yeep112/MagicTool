@@ -328,6 +328,9 @@ def main(open_path=None, check_updates=True, start=None):
             except Exception:
                 pass
         root.after(3000, _refresh)              # 舊版的 Magic Tool.app 自動換成新版的啟動腳本
+    if start == "story":                        # v0.101：一顆樣品從頭到尾（視窗放好之後才開始）
+        from .story import begin
+        root.after(1200, lambda: begin(app))
     trace.mainloop_started()                    # 記下視窗第一次排版、畫完花多久（logs/startup.log）
     root.mainloop()
     return 0

@@ -254,6 +254,9 @@ def go(app, entry):
     if kind == "settings":
         app.open_settings(tab=arg)
         return desc
+    if kind == "story":                               # v0.101：一顆樣品從頭到尾（另一個視窗）
+        app.open_story()
+        return desc
     if kind == "status_log":                          # v0.64：狀態列的最近 30 則訊息
         app.open_status_log()
         return desc

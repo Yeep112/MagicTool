@@ -45,6 +45,8 @@ def detect(path, head_bytes=8192):
             raw = f.read(head_bytes)
     except OSError:
         return "?"
+    if raw[:4] == b"WDF1":                       # Renishaw WiRE 的原始檔（v0.101）
+        return "Raman"
     text = raw.decode("utf-8", errors="replace")
     low = text.lower()
     if "[header]" in low or "[data]" in low:
@@ -142,7 +144,11 @@ def load(path, use_cache=True) -> Dataset:
 
 def _read(path):
     with open(path, "rb") as f:
-        head = f.read(8192).decode("utf-8", errors="replace").lower()
+        raw = f.read(8192)
+    if raw[:4] == b"WDF1":
+        from .renishaw_wdf import read_wdf
+        return read_wdf(path)
+    head = raw.decode("utf-8", errors="replace").lower()
     if "[header]" in head or "[data]" in head:
         from .qd_dat import read_qd_dat
         return read_qd_dat(path)

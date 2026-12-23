@@ -57,8 +57,8 @@ register_instrument(Instrument("PPMS", "PPMS", "電阻 R–T、R–H", "files", 
                                "#2563eb", "magic.ppms", "Quantum Design PPMS 的 .dat 檔"))
 register_instrument(Instrument("SQUID", "SQUID", "磁矩 M–T、M–H", "files", ("*.dat",), "qd_dat",
                                "#7c3aed", "magic.squid", "Quantum Design MPMS（SQUID）的 .dat 檔"))
-register_instrument(Instrument("Raman", "Raman", "光譜、G / 2D 峰", "files", ("*.txt", "*.csv"), "raman_txt",
-                               "#0d9488", "magic.raman", "兩欄文字檔：Raman shift、intensity"))
+register_instrument(Instrument("Raman", "Raman", "光譜、G / 2D 峰", "files", ("*.txt", "*.csv", "*.wdf"), "raman_txt",
+                               "#0d9488", "magic.raman", "兩欄文字檔（Raman shift、intensity），或 Renishaw 的 .wdf"))
 register_instrument(Instrument("Etching", "Etching", "蝕刻速率紀錄", "records", (), "",
                                "#ea580c", "magic.etching", "AFM 量到的高度 → 蝕刻速率"))
 

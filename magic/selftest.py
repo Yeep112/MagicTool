@@ -1935,6 +1935,7 @@ def run_gui(rep, timeout=90):
         _gui_v0970(app, root, pump)
         _gui_v0990(app, root, pump)
         _gui_v1000(app, root, pump)
+        _gui_v1010(app, root, pump)
         _gui_help_refs(app, root, pump)
         _gui_fail_shot(app, root, pump)
         stats.update(results=results, switch_ms=switch_ms, switch_total=switch_total, bg_gaps=bg_gaps,
@@ -4027,6 +4028,84 @@ def _gui_samples_left_fit(app, root, pump):
     pump(lambda: False, 0.3)
     _upd(root)
     assert pg.head.winfo_ismapped() and pg.head.box_of(pg.recent_btn) is not None
+
+
+def _gui_v1010(app, root, pump):
+    """v0.101：AFM 讀 NanoScope、Raman 讀 .wdf；「▶ 一顆樣品從頭到尾」在另一個程式自己走完 7 步，不動這裡的設定。"""
+    import json as _json
+    import subprocess as _sp
+    import numpy as _np
+    from .gui import story as _ST
+    from .testdata import nanoscope_spm as _spm
+    from .testdata import renishaw_wdf as _wdf
+    tmp = TMP.mkdtemp("magic_v1010_")
+    prev = app.state.get("instrument")
+    ap, rp = app.page("AFM"), app.page("Raman")
+    keep_afm = (ap.folder, ap.st.get("file"), bool(ap.only_h.get()))
+    keep_raman = (rp.data.folder, list(rp.data.selected_paths()), rp.current.name)
+    try:
+        z = _np.zeros((64, 64))
+        z[20:44, 16:48] = 25.0
+        f1 = _spm(os.path.join(tmp, "afm", "flake_a.spm"), z)
+        f2 = _spm(os.path.join(tmp, "afm", "flake_b.002"), z * 2)
+        with open(os.path.join(tmp, "afm", "notes.001"), "w", encoding="utf-8") as f:
+            f.write("不是 AFM 檔")
+        app.switch("AFM")
+        ap.only_h.set(True)
+        ap.set_folder(os.path.join(tmp, "afm"), select=f2)
+        assert pump(lambda: ap.img is not None and ap.img.path == f2, 10), "打不開 .002"
+        assert set(ap.tree.get_children()) == {f1, f2}, ap.tree.get_children()
+        assert ap.img.channel == "Height Sensor" and abs(_np.ptp(ap.img.data) - 50) < 0.1, (ap.img.channel, _np.ptp(ap.img.data))
+        w = _np.linspace(1200, 2900, 400)
+        sp = 100 + 900 * _np.exp(-((w - 2680) / 15) ** 2) + 300 * _np.exp(-((w - 1582) / 8) ** 2)
+        g = _wdf(os.path.join(tmp, "raman", "one.wdf"), w[::-1], sp[::-1])
+        app.switch("Raman")
+        rp.data.set_folder(os.path.dirname(g), select=[g])
+        rp.select_analysis("石墨烯 G / 2D 峰")
+        assert pump(lambda: rp.busy is None and rp.last is not None and rp.last["items"] and
+                    os.path.basename(rp.last["items"][0].path) == "one.wdf" and rp.last["analysis"].name == "石墨烯 G / 2D 峰", 30), "畫不出 .wdf"
+        assert abs(rp.last["result"].tables["peaks"]["2D 位置 (cm⁻¹)"].iloc[0] - 2680) < 1
+        # 一顆樣品從頭到尾：真的開另一個程式
+        before = _settings_text()
+        out = os.path.join(tmp, "story.json")
+        env = dict(os.environ, MAGIC_STORY_AUTO=out)
+        p = _sp.Popen([sys.executable, "-m", "magic", "story"], cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                      env=env, stdout=_sp.DEVNULL, stderr=_sp.DEVNULL)
+        try:
+            assert pump(lambda: p.poll() is not None, 240), "範例視窗沒有走完"
+        finally:
+            if p.poll() is None:
+                p.kill()
+        with open(out, encoding="utf-8") as f:
+            log = _json.load(f)
+        assert [r["page"] for r in log] == ["Samples", "Raman", "AFM", "Flake", "Etching", "PPMS", "Samples"], log
+        assert all(r["shown"] and "沒有算完" not in r["text"] for r in log), log
+        text = "".join(r["text"] for r in log)
+        assert "20.0 nm" in log[2]["text"] and "20.0 nm" in log[4]["text"] and "4 條引線" in text and "Tc = 7.2" in text, text
+        assert _settings_text() == before, "範例視窗動到了這裡的設定"
+        got = []
+        assert _ST.launch(spawn=lambda a, **k: got.append(a)) and got[0][-1] == "story"
+    finally:
+        if keep_afm[0]:
+            ap.only_h.set(keep_afm[2])
+            ap.set_folder(keep_afm[0], select=keep_afm[1])
+        if keep_raman[0]:
+            rp.data.set_folder(keep_raman[0], select=keep_raman[1])
+        rp.select_analysis(keep_raman[2])
+        pump(lambda: rp.busy is None and rp._plot_job is None, 15)
+        if prev:
+            app.switch(prev)
+        _upd(root)
+        TMP.remove(tmp)
+
+
+def _settings_text():
+    """設定檔現在的內容（範例視窗不能動到）。"""
+    from .core import settings as _S
+    try:
+        return _S.settings_path().read_text(encoding="utf-8")
+    except (OSError, AttributeError):
+        return ""
 
 
 def _gui_v1000(app, root, pump):
@@ -8160,7 +8239,7 @@ def _gui_file_hints(app, root, pump):
         pp.data.pick_folder()
         assert calls[-1][0] == "dir" and ".dat" in calls[-1][1]["title"], calls[-1]
         app.pages["AFM"].pick_files()
-        assert calls[-1][1]["filetypes"][0][1] == "*.tif *.tiff *.gwy" and "可以讀" in calls[-1][1]["title"], calls[-1]
+        assert calls[-1][1]["filetypes"][0][1] == "*.tif *.tiff *.spm *.gwy" and "可以讀" in calls[-1][1]["title"], calls[-1]
         app.pages["Flake"].pick_template()
         assert calls[-1][0] == "one" and "DXF" in calls[-1][1]["title"], calls[-1]
         app.pages["Samples"].pick_root()

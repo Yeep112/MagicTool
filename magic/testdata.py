@@ -760,6 +760,69 @@ def afm_flake(folder, h=20.0, n=128, xreal=12.0, sample="901", date="261014", se
     return p
 
 
+def nanoscope_spm(path, z_nm, xum=5.0, version=0x09300201, said=2, phase=True):
+    """Bruker NanoScope 影像檔（合成）：高度通道「Height Sensor」＋一個相位通道。z_nm 第 0 列在上面。
+    9.2 版以後實際存 4 個位元組，said = 檔頭寫的（真的檔案兩種都有）。"""
+    z = np.asarray(z_nm, float)
+    ny, nx = z.shape
+    real = 4 if version >= 0x09200000 else said
+    sens, hard = 20.0, 400.0                                  # nm/V、V
+    lsb = hard / 2.0 ** (8 * said)
+    raw = np.rint(z[::-1] / sens / lsb).astype("<i4" if real == 4 else "<i2")
+    off, n = 8192, nx * ny * real
+
+    def image(name, k, zs):
+        return ["\\*Ciao image list", f"\\Data offset: {off + k * n}", f"\\Data length: {n}", f"\\Bytes/pixel: {said}",
+                f"\\Samps/line: {nx}", f"\\Number of lines: {ny}", "\\Aspect Ratio: 1:1",
+                f"\\Scan Size: {xum * 1000:g} {xum * 1000 * ny / nx:g} nm", "\\Line Direction: Trace",
+                f'\\@2:Image Data: S [{name}] "{name}"', f"\\@2:Z scale: V {zs}"]
+    head = ["\\*File list", f"\\Version: 0x{version:08X}", f"\\Data length: {off}", "\\*Scanner list",
+            f"\\@Sens. Zsens: V {sens:g} nm/V", "\\*Ciao scan list", f"\\Scan Size: {xum * 1000:g} nm"]
+    if phase:
+        head += image("Phase", 1, "[Sens. Phase] (0.0054 deg/LSB) 360.0 deg")
+    head += image("Height Sensor", 0, f"[Sens. Zsens] ({lsb:.12f} V/LSB) {hard:.4f} V") + ["\\*File list end"]
+    b = "\r\n".join(head).encode("latin-1") + b"\x1a"
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "wb") as f:
+        f.write(b.ljust(off, b"\0") + raw.tobytes() + (np.zeros(nx * ny, "<i4" if real == 4 else "<i2").tobytes() if phase else b""))
+    return path
+
+
+def renishaw_wdf(path, w, spectra, xy=None, grid=None, laser_nm=532.0, unit=1, capacity=None, title="synthetic"):
+    """Renishaw .wdf（合成）。spectra：(幾條, 幾點)；xy：每條的 (x, y) µm；grid：(x0, y0, dx, dy, nx, ny)。"""
+    import struct
+    w, sp = np.asarray(w, "<f4"), np.atleast_2d(np.asarray(spectra, "<f4"))
+    n, m = sp.shape
+    cap = capacity or n
+
+    def block(name, body):
+        return struct.pack("<4sIQ", name, 1, 16 + len(body)) + body
+    h = bytearray(512)
+    struct.pack_into("<4sIQ", h, 0, b"WDF1", 1, 512)
+    struct.pack_into("<IQQIIII", h, 60, m, cap, n, 1, 1, m, 2 if xy is not None else 0)
+    struct.pack_into("<I", h, 152, 1)
+    struct.pack_into("<f", h, 156, 1e7 / laser_nm)
+    h[240:240 + len(title)] = title.encode("ascii")
+    data = np.zeros((cap, m), "<f4")
+    data[:n] = sp
+    out = bytes(h) + block(b"DATA", data.tobytes()) + block(b"XLST", struct.pack("<II", 1, unit) + w.tobytes())
+    if xy is not None:
+        xy = np.asarray(xy, "<f8")
+        body = b"\0\0\0\0"
+        for k, kind in ((0, 3), (1, 4)):
+            col = np.zeros(cap, "<f8")
+            col[:n] = xy[:, k]
+            body += struct.pack("<II16s", 0x80000000 | kind, 5, b"XY"[k:k + 1]) + col.tobytes()
+        out += block(b"ORGN", body)
+    if grid is not None:
+        x0, y0, dx, dy, nx, ny = grid
+        out += block(b"WMAP", struct.pack("<II6f3II", 0, 0, x0, y0, 0, dx, dy, 0, nx, ny, 1, 0))
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "wb") as f:
+        f.write(out)
+    return path
+
+
 def flake_scene(folder, pos=(6000.0, 4000.0), um_per_px=0.25, angle=2.0, size=(960, 720)):
     """Flake 定位的合成資料：範本 DXF（10 mm 晶片、500 µm 視野框、5×5 marker、四條外圍引線）、
     一張 OM 照片（marker 金色、目標 flake 綠色橢圓、外面一片 flake），和正確答案。"""

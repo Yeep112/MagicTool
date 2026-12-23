@@ -16,8 +16,9 @@ STEP_MS = 900            # 每一步停多久（看得到發生什麼事）
 KEEP = ("template", "material", "wand_tol", "route")     # 範例會動到、做完要放回去的設定
 
 
-def start(page, step_ms=STEP_MS, on_done=None):
-    """→ True 開始了 / False 使用者不要（目前的設計還沒存）。"""
+def start(page, step_ms=STEP_MS, on_done=None, scene=None, sample=""):
+    """→ True 開始了 / False 使用者不要（目前的設計還沒存）。
+    scene：已經產生好的 flake_scene（一顆樣品從頭到尾的範例用它自己的）；sample：這份設計是哪一顆樣品的。"""
     from tkinter import messagebox
     if page.dirty and not messagebox.askyesno(
             "看範例", "目前的設計還沒存檔，看範例會把它換掉。要繼續嗎？", parent=page.app.root):
@@ -29,11 +30,11 @@ def start(page, step_ms=STEP_MS, on_done=None):
     def work():                                          # 畫合成照片：在背景做
         from ..testdata import flake_scene
         try:
-            sc = flake_scene(folder)
+            sc = scene or flake_scene(folder)
         except Exception as e:                           # noqa: BLE001 - 例如磁碟滿了
             app.post(("call", lambda e=e: app.status(f"範例產生不了：{e}", "error")))
             return
-        app.post(("call", lambda: _run(page, sc, step_ms, on_done)))
+        app.post(("call", lambda: _run(page, sc, step_ms, on_done, sample)))
     app.submit(work)
     return True
 
@@ -74,13 +75,13 @@ def _steps(page, sc, say):
     res = yield work                                     # 繞線算得久：在背景算，畫面不會停住
     if res:
         page.apply_routes(res)
-    page.zoom_sample(tight=False)
+    page.zoom_photo()
     n = len(res["routes"]) if res else 0
     say(f"範例做完了：自動繞了 {n} 條引線接到外圍、避開旁邊的 flake。可以自己拖拖看；第 5 步匯出 GDS / DXF。"
         "要做自己的：按「新設計」", "ok")
 
 
-def _run(page, sc, step_ms, on_done):
+def _run(page, sc, step_ms, on_done, sample=""):
     from .flake_page import FLAKE_ROLES
     app = page.app
     if app.dead:
@@ -94,6 +95,8 @@ def _run(page, sc, step_ms, on_done):
     page.role_var.set(FLAKE_ROLES["target"])
     page.tol_var.set(12)
     d = page.d
+    if sample:
+        d["sample"] = sample
     gen = _steps(page, sc, app.status)
 
     def finish():

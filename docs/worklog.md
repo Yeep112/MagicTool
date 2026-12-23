@@ -11,6 +11,21 @@
 
 （多對話更新規則，見 CLAUDE.md「好幾個對話同時更新」：開工時在這裡寫一行「誰（哪個對話／主題）、佔哪個版本、改哪些檔案、開始時間」，推上 pending 後拿掉）
 
+## v0.101.0（2026-12-24，「Magic Tool 功能整理」對話）— 一顆樣品從頭到尾的範例、讀 NanoScope 和 .wdf｜狀態：已推 pending（接在 v0.100.0 後面）
+
+- 使用者對 v0.100.0 後面那份改進清單說「很好 開始製作」。先做不用等他的第 6、7 項；其他的要他給檔案、樣品或決定（真實資料比對、真的樣品計時、同學試用、英文介面、GitHub 簡介、論文）。
+- **`gui/story.py`「▶ 一顆樣品從頭到尾」**：`python -m magic story` = 另一個程式，`isolate()` 把 `MAGIC_DATA`、`YEEP_DATA`、`YEEP_NETWORK`、`YEEP_QUEUES`、`YEEP_TELEGRAM` 全指到 `magic_story_` 暫存，離線模式，關掉就刪；只從自己的 gui_state 帶外觀過去。
+  為什麼不在原本的視窗做：要換掉樣品根目錄、每一頁的資料夾再放回來，中途當掉就回不去。以後共用模組多了新的環境變數／位置，`isolate()` 要跟著加（`test_story_is_isolated` 列了現在的）。
+  每一步是（頁面、標題、進去做什麼、好了沒、說明），說明在算完之後才產生，數字是頁面上真的結果；AFM 量到的厚度帶到「反推蝕刻時間」。`MAGIC_STORY_AUTO=檔名` 會自己走完並寫出每一步（`_gui_v1010` 用）。
+  蝕刻紀錄是另外的範例紀錄，不是 901 的，說明裡沒有說是。
+- **`afm/nanoscope.py`**：NanoScope 5 以後。9.2 版以後實際存 4 個位元組，但換算照檔頭寫的位元組數（第一版寫錯，差 65536 倍，和 Gwyddion 比才發現）；第一列在最下面；長寬比寫成一個小數時像素是正方形；通道先用 Height Sensor。
+  數字副檔名用內容判斷（`AIO.is_afm`）；一個檔好幾個通道的（`AIO.is_multi`）不會被「只顯示高度」濾掉。
+- **`readers/renishaw_wdf.py`**：WMAP 的方格 + ORGN 的位置 → 和文字檔 mapping 一樣的 `header["map"]`；X 軸是波長時用雷射換算成 Raman shift。欄位位置參考 py-wdf-reader（MIT），程式自己寫。
+- **比對用的公開檔案**（都沒有放進 repo）：AFM-SPM/AFMReader `tests/resources/sample_0.spm`（v9.3）；scholi/pySPM `tests/data/bruker_data_header.000 ~ .003`（只有檔頭，補亂數資料）；alchem0x2A/py-wdf-reader 的 release `spectra_files.zip`。
+  `bruker_data_header.001`（5.15 版、16:1）Gwyddion 讀成 16 列，檔案長度算起來是 32 列，pySPM 的測試也是 32 列。
+- `tools/compare_formats.py` 可以重跑比對。測試：`tests/test_v1010.py`、GUI `_gui_v1010`。
+- 還沒做：WITec .wip（沒有公開的格式說明）、Bruker 力曲線、NanoScope 4 以前。
+
 ## v0.100.0（2026-12-23，「Magic Tool 功能整理」對話）— 給第一次來的人看的 README、Flake 範例、準確度的表；修 Flake 視窗第一次打開是空白的｜狀態：已推 pending（接在 v0.99.0 後面）
 
 - 使用者：「市面上這麼多的軟體，我們要怎麼說服其他用戶使用我們的軟體…放大優點改善缺點」。看到的事實：GitHub 0 星、0 fork、14 天 1 個人看過；README 879 行、開頭是檔案樹、沒有截圖、只有中文。

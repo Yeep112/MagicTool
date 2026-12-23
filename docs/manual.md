@@ -81,6 +81,12 @@ Mac 打不開時：
 - 如果提示「沒有權限讀取程式資料夾」：系統偏好設定 → 安全性與隱私 → 隱私權 →「檔案與檔案夾」允許 Magic Tool，
   或把資料夾搬到家目錄（例如 `~/MagicTool`）再執行一次 `install.command`。
 
+## 範例：一顆樣品從頭到尾（v0.101）
+
+開始畫面的「▶ 一顆樣品從頭到尾」，或 F1 打「範例」，或 `run_magic.bat story`：用同一顆合成樣品走 7 步
+（時間軸 → Raman → AFM 厚度 → 電極 → 蝕刻幾秒 → Tc → 回到樣品），後一步用前一步算出來的數字。
+開在另一個視窗，設定和資料都在暫存資料夾，不動你自己的樣品，不連網路，關掉就刪除；可以拿來示範給別人看。
+
 ## 介面
 
 ```
@@ -137,8 +143,8 @@ Mac 打不開時：
     | 頁面 | 可以讀 |
     |---|---|
     | PPMS / SQUID | Quantum Design 的 `.dat`（[Header] → [Data] → 欄位名稱 → 逗號分隔的數字） |
-    | Raman | 兩欄數字的 `.txt` / `.csv`（Raman shift、強度；分隔符號、標題列都可以） |
-    | AFM | Park 的 TIFF（`.tif` / `.tiff`）、Gwyddion 的 `.gwy` |
+    | Raman | 兩欄數字的 `.txt` / `.csv`（Raman shift、強度；分隔符號、標題列都可以）、Renishaw WiRE 的 `.wdf`（單一光譜、mapping；線掃描、深度、時間序列用平均光譜） |
+    | AFM | Park 的 TIFF（`.tif` / `.tiff`）、Bruker NanoScope 5 以後的 `.spm` / `.000` ~ `.999`（自動用 Height Sensor，沒有就用 Height）、Gwyddion 的 `.gwy` |
     | 蝕刻精靈 | line profile 文字檔（Gwyddion、NanoScope 匯出的 `.txt` / `.csv`）、OM 照片 |
     | Flake 定位 | marker 範本 `.dxf` / `.gds`、OM 照片（`.jpg` `.png` `.tif` `.bmp`）、設計檔 `.flake.json`、輪廓 CSV（x, y µm） |
     | 樣品 | 樣品根目錄（每顆樣品一個資料夾，裡面是「NN 步驟名稱」子資料夾）、試算表 `.xlsx` / `.csv` / `.tsv` |

@@ -26,7 +26,7 @@ Free and open source (MIT). Your data stays on your computer, and it works offli
 1. Install [Anaconda](https://www.anaconda.com/download) (check its licence terms if you are at a large institution). Skip this if you already have Anaconda, Miniconda or Miniforge.
 2. [Download the zip](https://github.com/Yeep112/MagicTool/archive/refs/heads/main.zip), **unzip it** to a permanent folder and double-click `install.bat`.
    On a Mac, type `bash` and a space in Terminal, drag `install.command` in, and press Enter.
-3. Open it and press **先用範例資料試試看** (*try with sample data*). On the **Flake 定位** page, press **▶ 看範例** (*show an example*) to watch the whole layout workflow.
+3. Open it and press **▶ 一顆樣品從頭到尾** (*one sample from start to finish*): seven steps on one synthetic sample, from Raman and AFM thickness to electrodes, etch time and Tc.
 
 ## What it does
 
@@ -38,7 +38,7 @@ Free and open source (MIT). Your data stays on your computer, and it works offli
 - **AFM**: levelling, step height, roughness, 3D
 - **Raman**: graphene G / 2D, TMDs, hBN, maps, strain and doping
 
-It reads Quantum Design `.dat`, two-column Raman text, Park AFM TIFF, Gwyddion `.gwy`, DXF / GDS and optical images.
+It reads Quantum Design `.dat`; Raman text and Renishaw `.wdf`; Park TIFF, Bruker `.spm` and Gwyddion `.gwy` for AFM; DXF / GDS; and optical images.
 
 ![PPMS page](docs/images/ppms.png)
 
@@ -50,7 +50,7 @@ A comparison with other software on real data has not been done yet.
 ## When to use something else
 
 - Highly customized publication figures: Origin or matplotlib
-- In-depth AFM processing, or files that are not from Park: Gwyddion
+- In-depth AFM processing, or files from makers other than Park and Bruker: Gwyddion
 - Complex layouts and DRC: KLayout (it opens our GDS / DXF files directly)
 - An institution-wide electronic lab notebook with access control: eLabFTW or similar
 

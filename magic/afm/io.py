@@ -1,4 +1,4 @@
-"""讀 AFM 檔：Park Systems（XEI / SmartScan）TIFF、Gwyddion .gwy（也可以寫 .gwy，給 Gwyddion 開處理後的結果）。
+"""讀 AFM 檔：Park Systems（XEI / SmartScan）TIFF、Bruker NanoScope（nanoscope.py）、Gwyddion .gwy（也可以寫 .gwy，給 Gwyddion 開處理後的結果）。
 
 檔名慣例（Park）：202_261014_Z_Height_Forward_009.tiff → 樣品 202、日期 261014（YYMMDD）、通道、方向、編號。
 """
@@ -11,8 +11,11 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from . import nanoscope as NS
+
 PARK_DATA, PARK_HEADER = 50434, 50435
-EXTS = (".tif", ".tiff", ".gwy")
+EXTS = (".tif", ".tiff", ".gwy", ".spm")
+MULTI = (".gwy", ".spm")                      # 一個檔裡有好幾個通道：讀的時候自動挑高度
 
 
 @dataclass
@@ -237,7 +240,19 @@ def read(path, channel=None):
         return read_gwy(path, channel)
     if ext in (".tif", ".tiff"):
         return read_park(path)
-    raise ValueError("支援 Park 的 TIFF 與 Gwyddion 的 .gwy")
+    if ext == ".spm" or NS.NUM_EXT.search(path):
+        return NS.read(path, channel)
+    raise ValueError("支援 Park 的 TIFF、Bruker NanoScope（.spm、.000…）與 Gwyddion 的 .gwy")
+
+
+def is_afm(path):
+    """看檔名（.001 這種數字副檔名要看內容）是不是這裡讀得到的 AFM 檔。"""
+    return path.lower().endswith(EXTS) or (NS.NUM_EXT.search(path) is not None and NS.sniff(path))
+
+
+def is_multi(path):
+    """一個檔裡有好幾個通道（.gwy、NanoScope）：檔名看不出通道，不能用「只顯示高度」濾掉。"""
+    return path.lower().endswith(MULTI) or NS.NUM_EXT.search(path) is not None
 
 
 NAME_RE = re.compile(r"^(?P<sample>[^_]+)_(?P<date>\d{6})_(?P<rest>.+?)(?:_(?P<num>\d{1,4}))?$")
@@ -281,4 +296,4 @@ def list_files(folder):
         names = sorted(os.listdir(folder))
     except OSError:
         return []
-    return [os.path.join(folder, n) for n in names if n.lower().endswith(EXTS)]
+    return [p for p in (os.path.join(folder, n) for n in names) if is_afm(p)]

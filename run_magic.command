@@ -66,6 +66,10 @@ case "${1:-gui}" in
         nohup "$PYW" -m magic journal >/dev/null 2>&1 &
         close_terminal_window
         ;;
+    story)
+        nohup "$PYW" -m magic story >/dev/null 2>&1 &
+        close_terminal_window
+        ;;
     selftest) "$PYEXE" -m magic selftest "${@:2}"; pause ;;
     install) "$PYEXE" -m magic install; pause ;;
     uninstall) "$PYEXE" -m magic uninstall; pause ;;
