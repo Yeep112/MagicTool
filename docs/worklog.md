@@ -30,6 +30,9 @@
 - **畫布版標題列**：`SectionHead` 多了小標籤（`chip`）、`set_title`／`set_icon`／`set_tip`、放不下時按鈕換到第二行。`Page` 的參數標題列（`p_head`，取代 `p_icon`、`p_title`）、
   `RecordsPanel` 的標題（`head`，`count` = `head.chip`）和第二排按鈕（`bar2` = `ButtonFlow`）。Etching 76 → 57、PPMS／SQUID 56 → 51、Raman 61 → 57 個，`perf_budget.json` 上限跟著降。
   按鈕畫在畫布上之後，貼著按鈕跳出來的選單要用 `canvas_rows.menu_xy(按鈕)` 算位置（範本、⋯ 更多、最近）。
+- **第一次推（6d92ef6）雲端 7 台沒過**：`_gui_v0140` 檢查「↶ 要看得到」用 `winfo_ismapped()`，那顆現在是畫的 → 改看 `p_head.box_of(undo_btn)`。程式沒有改。
+  我推之前單獨跑過這一項，但它在這裡先被字型誤報擋下，後面的檢查根本沒跑到，我誤當成「和舊版一樣沒過」。
+  新工具 `tools/gui_func_check.py`：關掉排版檢查、某項沒過就記下來繼續，整條照順序跑完（約 8 分鐘）。這一版新舊各跑一次：沒過的是同樣 4 項（字型造成）。
 - 測試：`tests/test_v0990.py`；GUI `_gui_v0990`。`_gui_v0970` 裡「標題不能被縮短」放寬成「縮短了說明要有全文」（字型寬的電腦上會誤判）。
   每一項 `_gui_` 測試新舊版各單獨跑過一次：沒有新版才壞的（這裡排版類本來就有約 30 項字型誤報）。
 

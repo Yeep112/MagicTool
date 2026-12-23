@@ -7843,7 +7843,7 @@ def _gui_v0140(app, root, pump):
         pan.vars["T_range"].set("3, 12")                       # 同一格連續打字：復原一次就退回
         assert pp.undo() and pan.vars["T_range"].get() == "3, 11", pan.vars["T_range"].get()
         assert any(root.bind(f"<{m}-z>") for m in ("Control", "Command")), "Ctrl+Z 沒有接上"
-        assert getattr(pp, "undo_btn", None) is not None and pp.undo_btn.winfo_ismapped(), "上面要有「↶」按鈕"
+        assert getattr(pp, "undo_btn", None) is not None and pp.p_head.box_of(pp.undo_btn), "上面要有「↶」按鈕（v0.99：畫在標題列的畫布上）"
 
         # ---- 分析範本：存起來、從別的分析一鍵套用（換分析＋放參數）、可以復原、刪除
         saved_tpl = _json.loads(_json.dumps(app.state.get("templates", {}).get("PPMS", [])))
