@@ -1934,6 +1934,7 @@ def run_gui(rep, timeout=90):
         _gui_v0640_filehead(app, root, pump)
         _gui_v0970(app, root, pump)
         _gui_v0990(app, root, pump)
+        _gui_v1000(app, root, pump)
         _gui_help_refs(app, root, pump)
         _gui_fail_shot(app, root, pump)
         stats.update(results=results, switch_ms=switch_ms, switch_total=switch_total, bg_gaps=bg_gaps,
@@ -4026,6 +4027,57 @@ def _gui_samples_left_fit(app, root, pump):
     pump(lambda: False, 0.3)
     _upd(root)
     assert pg.head.winfo_ismapped() and pg.head.box_of(pg.recent_btn) is not None
+
+
+def _gui_v1000(app, root, pump):
+    """v0.100：Flake 頁「▶ 看範例」從頭做到尾；不換掉使用者的範本、不留自動暫存；中途按新設計會停。"""
+    from .core import autosave as _AS
+    from .gui import flake_demo as _FD
+    prev = app.state.get("instrument")
+    app.switch("Flake")
+    _upd(root)
+    pg = app.pages["Flake"]
+    # 第一次打開 Flake 視窗（頁面剛建好、還收著）：內容要排得出來。前面量速度的項目會先把它排好，
+    # 所以這裡自己收起來再打開（v0.64 ~ v0.99 第一次打開是空白的，就是這樣沒抓到）
+    app.switch("PPMS")
+    app.hide_flake()
+    for f_ in pg.frames():
+        f_.grid_remove()
+    _upd(root)
+    app.switch("Flake")
+    assert pump(lambda: all(f_.winfo_ismapped() and f_.winfo_width() > 300 for f_ in pg.frames()), 5), "第一次打開 Flake 視窗是空白的"
+    keep_d, keep_path, keep_dirty = pg.d, pg.path, pg.dirty
+    mine = pg.st.get("template")
+    lay = [dict(e_) for e_ in pg.layers.to_list()]
+    kept = {k_: pg.st.get(k_) for k_ in _FD.KEEP}
+    done = []
+    try:
+        pg.dirty = False
+        assert _FD.start(pg, step_ms=20, on_done=lambda: done.append(1)) is True
+        assert pump(lambda: done, 40), "範例沒有做完"
+        assert pg.tpl is not None and len(pg.d["photos"]) == 1 and pg.photo().get("affine"), "對位沒有做"
+        roles = [f_.get("role") for f_ in pg.d["flakes"]]
+        assert "target" in roles and len(roles) >= 2, roles
+        assert len(pg.d["arrays"]) == 1 and len(pg.d["leads"]) == 4, (len(pg.d["arrays"]), len(pg.d["leads"]))
+        assert {k_: pg.st.get(k_) for k_ in _FD.KEEP} == kept, "不能換掉使用者記住的範本和設定"
+        assert app.state["flake_layers"] == lay, "使用者存起來的圖層表不能多出範例的圖層"
+        assert not pg.dirty and not _AS.read("flake"), "範例不能變成「還沒存檔的設計」"
+        assert any(w_.winfo_class() == "TButton" and str(w_.cget("text")) == "▶ 看範例" for w_ in _walk_all(pg.panels[0])), \
+            "第 1 步要有「▶ 看範例」"
+        # 中途換掉設計：停下來，不會繼續往新的設計上加東西
+        done.clear()
+        assert _FD.start(pg, step_ms=60, on_done=lambda: done.append(1))
+        assert pump(lambda: len(pg.d["photos"]) == 1 and pg.tpl is not None and not pg.d["arrays"], 30)
+        pg.new_design(ask=False)
+        fresh = pg.d
+        assert pump(lambda: done, 10) and pg.d is fresh and not fresh["photos"] and not fresh["arrays"]
+        assert pg.layers.to_list() == lay and (pg.d["template"].get("path") or None) == (mine or None), "新設計不能帶著範例的東西"
+    finally:
+        pg._load_d(keep_d, keep_path, quiet=True)
+        pg.dirty = keep_dirty
+        if prev:
+            app.switch(prev)
+        _upd(root)
 
 
 def _walk_all(w):

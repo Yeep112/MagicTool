@@ -207,6 +207,7 @@ class FlakePage(StepBuild):
         self.right = _NoFigure()
         self.st = app.state.setdefault("pages", {}).setdefault(KEY, {})
         self.layers = LayerTable(app.state.get("flake_layers") or None)
+        self.demo_keep = None                               # v0.100：看範例之前的範本、圖層表（開新設計、開別的檔時放回來）
         self.d = P.new_design()
         self.path = None
         self.tpl = None
@@ -538,13 +539,14 @@ class FlakePage(StepBuild):
     # ---- 1 版圖
     def _panel_layout(self, f):
         self._sec(f, "marker 範本", 4)
-        self.tpl_lab = fit_label(tk.Label(f, text="（還沒選範本：例如 208a.dxf）", bg=T.CHIP, fg=T.MUTED, font=T.font(9),
+        self.tpl_lab = fit_label(tk.Label(f, text="（還沒選範本：例如 208a.dxf；想先看看按「▶ 看範例」）", bg=T.CHIP, fg=T.MUTED, font=T.font(9),
                                           anchor="w", justify="left", padx=6, pady=3), 14)
         self.tpl_lab.pack(fill="x")
         r = WrapRow(f, bg=T.CARD, padx=4)
         r.pack(fill="x", pady=(4, 0))
         r.add(FH.attach(ttk.Button(r, text="選範本檔（DXF / GDS）", style=f"{KEY}.Ghost.TButton",
                                    command=self.pick_template), "flake_template"))
+        r.add(ttk.Button(r, text="▶ 看範例", style=f"{KEY}.Small.TButton", command=self.open_demo))
         self.tpl_layers_var = tk.StringVar(value="1/1")
         self._hint(f, "範本用哪些圖層（逗號分開，預設 1/1 = marker、pad、外圍引線）：")
         e = ttk.Entry(f, textvariable=self.tpl_layers_var)
@@ -1515,6 +1517,9 @@ class FlakePage(StepBuild):
         if ask and self.dirty and not messagebox.askyesno("新設計", "目前的設計還沒存檔，要放棄嗎？", parent=self.app.root):
             return
         tpl_path = self.d["template"].get("path") if self.d else ""
+        mine = self._leave_demo()
+        if mine and tpl_path == mine["demo"]:
+            tpl_path = mine["template"]                     # 範例的範本不帶到新的設計
         self.d = P.new_design()
         self.path = None
         self.photo_i = 0
@@ -1535,6 +1540,18 @@ class FlakePage(StepBuild):
         nm = FLP.new_design_preset(self.app)
         if nm:
             FLP.apply_preset(self, nm)
+
+    def _leave_demo(self):
+        """離開範例：圖層表放回看範例之前的。→ 看範例之前記的東西（沒在看範例：None）。"""
+        mine, self.demo_keep = self.demo_keep, None
+        if mine is not None:
+            self.layers = LayerTable(mine["layers"])
+        return mine
+
+    def open_demo(self):
+        """v0.100：用合成的設計檔、OM 照片從頭做一次給你看（flake_demo.py）。"""
+        from . import flake_demo
+        return flake_demo.start(self)
 
     def open_design_dialog(self):
         if self.dirty and not messagebox.askyesno("開啟設計檔", "目前的設計還沒存檔，要放棄嗎？", parent=self.app.root):
@@ -1575,6 +1592,7 @@ class FlakePage(StepBuild):
         return True
 
     def _load_d(self, d, path, quiet=False):
+        self._leave_demo()
         self.d = d
         self.path = path
         if path:
@@ -2085,7 +2103,7 @@ class FlakePage(StepBuild):
 
     def _fill_layout(self):
         t = self.d["template"]
-        self.tpl_lab.configure(text=os.path.basename(t["path"]) if t.get("path") else "（還沒選範本：例如 208a.dxf）")
+        self.tpl_lab.configure(text=os.path.basename(t["path"]) if t.get("path") else "（還沒選範本：例如 208a.dxf；想先看看按「▶ 看範例」）")
         self.tpl_layers_var.set(", ".join(f"{a}/{b}" for a, b in (t.get("layers") or [[1, 1]])))
         c = P.template_center(self.d, self.tpl)
         self.tc_x.set(_f3(c[0]))
@@ -3452,6 +3470,20 @@ class FlakePage(StepBuild):
                 "markers": markers, "dirt_must": dmust, "dirt_soft": dsoft,
                 "contact_polys": [E.contact_poly(a, i) for a in self.d["arrays"] for i in range(a["n"])]}
 
+    def route_work(self):
+        """→ (work, ctx)：繞線要用的資料先在主執行緒讀好，work() 只做計算，可以放背景跑。"""
+        ctx = self.route_context()
+        ctx["contacts_draw"] = ctx["contact_polys"]
+        self.st["route"] = {k: self.route_params[k] for k in ("gap", "flake_margin", "max_turn", "straight")}
+
+        def work(progress=None):
+            # 範本的引線形狀編號：placed() 的順序和 find_tips 用的 shapes 一樣（都從 placed_template 來）
+            return R.suggest(ctx["contacts"], self.tips, ctx["others"], target=ctx["target"], metal=ctx["free"],
+                             soft=ctx["soft"], taper=self.d["taper"], landing=self.d["landing"],
+                             params=self.route_params, template_metal=ctx["template_metal"], progress=progress,
+                             markers=ctx["markers"])
+        return work, ctx
+
     def suggest_routes(self, sync=False):
         """背景計算建議路線 → 預覽（顯示外面的 flake 與怎麼避開）→ 套用。sync=True：直接算完回傳結果（自我測試）。"""
         if not self.d["arrays"]:
@@ -3466,16 +3498,7 @@ class FlakePage(StepBuild):
             self.route_lab.configure(text="先找照片上看得到的 flake（繞線要避開）…")
             if self.auto_others_all(on_done=lambda added: self.after(10, self.suggest_routes)):
                 return None
-        ctx = self.route_context()
-        ctx["contacts_draw"] = ctx["contact_polys"]
-        self.st["route"] = {k: self.route_params[k] for k in ("gap", "flake_margin", "max_turn", "straight")}
-
-        def work(progress=None):
-            # 範本的引線形狀編號：placed() 的順序和 find_tips 用的 shapes 一樣（都從 placed_template 來）
-            return R.suggest(ctx["contacts"], self.tips, ctx["others"], target=ctx["target"], metal=ctx["free"],
-                             soft=ctx["soft"], taper=self.d["taper"], landing=self.d["landing"],
-                             params=self.route_params, template_metal=ctx["template_metal"], progress=progress,
-                             markers=ctx["markers"])
+        work, ctx = self.route_work()
         if sync:
             res = work()
             self.last_routes = (res, ctx)

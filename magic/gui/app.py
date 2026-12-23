@@ -1307,10 +1307,10 @@ class App:
                 self._nav_follow_main()
             return
         if getattr(new, "full", False):                            # v0.64：Flake 在自己的視窗：打開 / 拉到前面，主視窗不動
-            self._show_flake_win()
-            if self.flake_win is None:                             # Mac：蓋在三欄上面
-                for f in new.frames():
+            for f in new.frames():                                 # v0.100：獨立視窗也要排進去（page() 建好時收著；v0.64 起漏了 → 打開是空白的）
+                if not f.winfo_manager():
                     f.grid()
+            self._show_flake_win()
         else:
             if self.flake_win is None:
                 self._show_full(False)
