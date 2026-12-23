@@ -1677,7 +1677,7 @@ class App:
             return None
         want = label.lower()
         s = next((x for x in page.lib.samples if x["label"].lower() == want or x["key"].lower() == want), None)
-        who = {"yeephub": "Yeep Hub", "lowtempanalysis": "LowTempAnalysis"}.get(frm or "", frm or "別的軟體")
+        who = {"yeephub": "Yeep Hub", "lowtempanalysis": "LowTempAnalysis", "daybook": "Daybook"}.get(frm or "", frm or "別的軟體")
         if s is None:
             self.status(f"{who} 要打開樣品 {label}，但樣品資料夾裡沒有這個編號", "warn")
             return None

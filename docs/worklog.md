@@ -17,6 +17,14 @@
 
 
 
+## v0.98.0（2026-12-23，「Daybook」對話）— 樣品概況「▶ 在 Daybook 看紀錄」｜狀態：已推 pending（接在 v0.97.0 後面）
+
+- 使用者 19:17 選的：從研究日誌點樣品編號，直接打開 Daybook 裡同一個 `#編號` 的紀錄。
+- `gui/samples_page.py`：`open_in_daybook`＝`yeepmsg.send("daybook", "open", …, {"sample": 編號})`，照 `open_in_lta` 的做法。Daybook v0.1.0 起就認得 `sample`（打開、切回視窗時拿一次），那邊不用改。
+  按鈕自己一列（和「✎ 標籤」「▶ 在 LowTempAnalysis 打開」放同一列在窄的右欄會放不下）。不會替使用者把 Daybook 開起來，和 LowTempAnalysis 那顆一樣。
+- `gui/app.py`：`open_sample` 的來源名稱多認 `daybook`（之後 Daybook 要反過來打開樣品時用得到）。
+- 測試：`tests/test_v0980.py`。
+
 ## v0.97.0（2026-12-23，「Magic Tool 功能整理」對話）— 修慢的電腦上換字被誤折行、AFM 標題列畫在畫布上｜狀態：已推 pending
 
 - **起因**：v0.96.0 收更新（12/23 18:42，還是舊 updater 跑的整套，32 分 18 秒）2 項沒過：

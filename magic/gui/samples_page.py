@@ -869,6 +869,12 @@ class SamplePage:
         lb._tip_text = ("LowTempAnalysis 打開（或切到它）時開這個樣品的低溫量測資料庫（只傳樣品編號；"
                         "LowTempAnalysis 那邊「⋯ 更多 → 樣品總覽」看得到這個樣品的製程）")
         self._lta_btn = lb
+        # 自己一列：右欄窄的時候和前面兩顆排在同一列會放不下
+        db = ttk.Button(self.body, text="▶ 在 Daybook 看紀錄", style="Neutral.Small.TButton",
+                        command=lambda: self.open_in_daybook(s))
+        db.pack(anchor="w", pady=(4, 0))
+        db._tip_text = "Daybook（待辦、實驗日誌）打開或切到它時，列出內容寫了 #這個編號 的日誌（只傳樣品編號）"
+        self._daybook_btn = db
         return row
 
     def open_in_lta(self, s=None):
@@ -883,6 +889,21 @@ class SamplePage:
         except Exception:
             mid = None
         self.app.status(f"已傳給 LowTempAnalysis：打開或切到 LowTempAnalysis 就會開樣品 {s['label']} 的資料庫"
+                        if mid else "傳不過去（樣品編號不能有特殊字元）")
+        return mid
+
+    def open_in_daybook(self, s=None):
+        """v0.98.0：叫 Daybook 列出 #這個樣品編號 的日誌（yeep-core yeepmsg；只傳樣品編號）。回傳訊息 id 或 None。"""
+        s = s or self.sample
+        if not s:
+            return None
+        try:
+            from ..yeep_core import yeepmsg
+            from ..core import yeeplink
+            mid = yeepmsg.send("daybook", "open", "magictool", {"sample": s["label"]}, base=yeeplink.msg_base())
+        except Exception:
+            mid = None
+        self.app.status(f"已傳給 Daybook：打開或切到 Daybook 就會列出 #{s['label']} 的日誌"
                         if mid else "傳不過去（樣品編號不能有特殊字元）")
         return mid
 
