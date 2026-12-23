@@ -340,7 +340,7 @@ V0170 = {"R–H：磁阻與 Hall", "Hc2(T) 相圖與 GL 擬合", "BKT 轉變（2
          "Curie–Weiss 擬合", "應變 / 摻雜分解（ωG–ω2D）", "管制圖（製程穩定度）", "反推蝕刻時間"}
 
 
-V0180 = {"材料峰分析（選材料）", "Raman mapping（分布圖）", "偏振（XX / XY、角度）"}
+V0180 = {"材料峰分析（選材料）", "Raman mapping（分布圖）", "偏振（XX / XY、角度）", "線掃描 / 序列（色圖）"}
 
 
 def _check_v0190(paths):
@@ -436,6 +436,12 @@ def _check_v0180(paths):
     by = {r["峰"]: r for r in res.summary["rows"]}
     assert by["A1g"]["XY/XX"] < 0.25 and by["E2g"]["XY/XX"] > 0.6, by
     out.append(f"黑磷偏振主軸 {axis:.1f}°（正確 {TRUTH['pol_theta']:g}°）")
+    # ---- v0.102 線掃描：2D 峰從一頭移到另一頭
+    fig, res = run("Raman", "線掃描 / 序列（色圖）", [paths["line"]])
+    t = res.tables["series"].dropna(subset=["峰位 (cm⁻¹)"])
+    ends = np.polyval(np.polyfit(t.iloc[1:, 0].astype(float), t["峰位 (cm⁻¹)"].iloc[1:].astype(float), 1), [0.0, 30.0])
+    assert fig.axes and abs(ends[0] - TRUTH["line_2D"][0]) < 1 and abs(ends[1] - TRUTH["line_2D"][1]) < 1, ends
+    out.append(f"線掃描 2D {ends[0]:.1f} → {ends[1]:.1f}")
     return "；".join(out)
 
 
@@ -4186,7 +4192,9 @@ def _gui_v1010(app, root, pump):
         with open(out, encoding="utf-8") as f:
             log = _json.load(f)
         assert [r["page"] for r in log] == ["Samples", "Raman", "AFM", "Flake", "Etching", "PPMS", "Samples"], log
-        assert all(r["shown"] and "沒有算完" not in r["text"] for r in log), log
+        assert all(r["shown"] and r["panel"] and "沒有算完" not in r["text"] for r in log), log
+        if sys.platform != "darwin":                       # Mac 的 Flake 在主視窗裡
+            assert [r["flake_on_top"] for r in log] == [False, False, False, True, False, False, False], "Flake 視窗會蓋住後面的步驟"
         text = "".join(r["text"] for r in log)
         assert "48.5 nm" in log[2]["text"] and "48.5 nm" in log[4]["text"] and "4 條引線" in text and "Tc = 7.2" in text, text
         assert "簡報做好了" in log[6]["text"], log[6]

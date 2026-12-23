@@ -21,6 +21,9 @@
 - `write_thickness`（afm_page）從「寫入樣品」視窗抽出來，範例也用它。
 - 範例的 hBN 改成 48.5 nm：和試算表、時間軸原本的數字一致。最後一步「做成簡報」= `export_ppt(fmt="html")`。
 - **首頁動畫** `docs/images/story.gif`：`tools/readme_shots.py` 的 `story_gif`，在雲端 Windows 錄。`claude/perf-readme*` 分支不再觸發整套測試（只拍圖；pending 照樣整套）。
+- **錄動畫時才看到的兩個問題**（v0.101.0 的範例就有）：Windows 上 Flake 是另一個視窗，第 4 步以後一直蓋住主視窗，看不到 5～7 步；
+  直接收起來的話，掛在它底下的說明小視窗會跟著不見。現在離開電極那一步先把說明換回主視窗、再收 Flake。`_gui_v1010` 會檢查每一步「說明看得到、Flake 沒蓋著」。
+- **「反推蝕刻時間」標題重疊**：配方清單很長會蓋到右圖標題，「★ = …」改放在同一塊的最後一行（`test_reverse_titles_do_not_overlap`）。
 - 測試：`tests/test_v1020.py`、GUI `_gui_v1020`。
 
 ## v0.101.0（2026-12-24，「Magic Tool 功能整理」對話）— 一顆樣品從頭到尾的範例、讀 NanoScope 和 .wdf｜狀態：已推 pending（接在 v0.100.0 後面）

@@ -12,6 +12,12 @@ Free and open source (MIT). Your data stays on your computer, and it works offli
 
 *From an optical image to an electrode layout ready for lithography. All images here use synthetic data.*
 
+## One sample, start to finish
+
+![The same synthetic sample: timeline, Raman, AFM thickness, electrodes, etch time, Tc, and back to the timeline](docs/images/story.gif)
+
+*This is the built-in example (the "▶ 一顆樣品從頭到尾" button). Every step is computed on the spot.*
+
 ## What it replaces
 
 | Before | With Magic Tool |

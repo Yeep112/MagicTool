@@ -3,6 +3,7 @@ import json
 
 import numpy as np
 import pytest
+from matplotlib.backends.backend_agg import FigureCanvasAgg
 
 from magic.etching import store
 from magic.readers import load
@@ -70,3 +71,16 @@ def test_old_records_still_count_as_duplicates():
     new = json.dumps({"material": "hBN", "steps": "30", "sample": ""})
     a, b = (json.dumps({"material": "hBN", "steps": "30", "sample": s}) for s in ("901", "902"))
     assert store._raw_key(old) == store._raw_key(new) != store._raw_key(a) != store._raw_key(b)
+
+
+def test_reverse_titles_do_not_overlap(tmp_path):
+    """好幾個配方時，配方清單和「★ = …」不能疊在一起（首頁動畫看到的）。"""
+    p = etching_csv_v2(str(tmp_path / "e.csv"))
+    fig, _res = run("Etching", "反推蝕刻時間", [p], depth=48.5)
+    fig.set_size_inches(5.2, 4.6)
+    canvas = FigureCanvasAgg(fig)
+    canvas.draw()
+    r = canvas.get_renderer()
+    boxes = [t.get_window_extent(r) for ax in fig.axes for t in (ax.title, ax._left_title, ax._right_title) if t.get_text()]
+    assert boxes and not any(a.overlaps(b) for i, a in enumerate(boxes) for b in boxes[i + 1:])
+    assert any("★ = 蝕刻 48.5 nm" in t.get_text() for ax in fig.axes for t in (ax.title, ax._left_title))

@@ -33,6 +33,12 @@ def big_screen():
     print("螢幕", u.GetSystemMetrics(0), u.GetSystemMetrics(1), r.returncode, (r.stderr or "")[:200], flush=True)
 
 
+def pal(im):
+    """256 色（檔案小很多）；用涵蓋最廣的選色，小塊的顏色（圖示、marker）才不會跑掉。"""
+    from PIL import Image
+    return im.quantize(255, method=Image.Quantize.MAXCOVERAGE, kmeans=1, dither=Image.Dither.NONE)
+
+
 def main():
     import tkinter as tk
 
@@ -66,7 +72,7 @@ def main():
         pump(limit=1.0)
         x, y = win.winfo_rootx(), win.winfo_rooty()
         img = ImageGrab.grab(bbox=(x, y, x + win.winfo_width(), y + win.winfo_height())).convert("RGB")
-        small = img.quantize(128)                          # 介面顏色不多：檔案小很多，看不出差別
+        small = pal(img)
         small.save(os.path.join(OUT, name))
         print("saved", name, img.size, os.path.getsize(os.path.join(OUT, name)) // 1024, "KB", flush=True)
         if os.environ.get("SHOT_BASE64"):
@@ -157,7 +163,7 @@ def story_gif(app, root, win, pump):
         pump(limit=1.2)
         x, y = top.winfo_rootx(), top.winfo_rooty()
         im = ImageGrab.grab(bbox=(x, y, x + SIZE[0], y + SIZE[1])).convert("RGB")
-        frames.append(im.resize((GIF_W, GIF_W * SIZE[1] // SIZE[0]), Image.LANCZOS).quantize(96, dither=Image.Dither.NONE))
+        frames.append(pal(im.resize((GIF_W, GIF_W * SIZE[1] // SIZE[0]), Image.LANCZOS)))
         if i < len(panel.story.steps) - 1:
             panel.next()
     path = os.path.join(OUT, "story.gif")

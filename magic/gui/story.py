@@ -279,7 +279,8 @@ def _auto(app, panel):
         return
     import json
     log = app.__dict__.setdefault("_story_log", [])
-    log.append({"page": panel.story.steps[panel.i][0], "text": str(panel.body.cget("text")), "waited": panel._waited,
+    log.append({"page": panel.story.steps[panel.i][0], "text": str(panel.body.cget("text")), "waited": panel._waited, "panel": bool(panel.winfo_ismapped()),
+                "flake_on_top": bool(getattr(app, "flake_win", None) is not None and app.flake_shown()),
                 "shown": bool(app.page(panel.story.steps[panel.i][0]).frames()[0].winfo_ismapped())})
     if panel.i < len(panel.story.steps) - 1:
         app.root.after(300, panel.next)
@@ -357,6 +358,9 @@ def Panel(app, story):
             self._job = None
             if app.dead:
                 return
+            if key != "Flake" and getattr(app, "flake_win", None) is not None and app.flake_shown():
+                self.transient(app.root)                  # 先換主人：不然 Flake 收起來時這個說明也會跟著不見
+                app.hide_flake()                          # 另一個視窗：Windows 上會一直蓋住主視窗，看不到後面的步驟
             app.switch(key)
             enter()
             self.place_me()
@@ -409,6 +413,8 @@ def Panel(app, story):
                     x = min(host.winfo_rootx() + host.winfo_width(), self.winfo_screenwidth()) - w - T.px(24)
                 y = min(host.winfo_rooty() + host.winfo_height(), self.winfo_screenheight() - T.px(48)) - h - T.px(48)
                 self.geometry(f"+{max(0, x)}+{max(0, y)}")
+                if str(self.state()) == "withdrawn":
+                    self.deiconify()
                 self.lift()
             except tk.TclError:
                 pass

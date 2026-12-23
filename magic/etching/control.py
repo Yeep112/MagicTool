@@ -227,15 +227,18 @@ def etch_reverse(fig, items, p, data=None):
         return Result(text="沒有可以用的紀錄（沒蝕穿、有蝕刻率；線寬篩選後也要有）")
     if n > 6:
         warns.append(f"有 {n} 個配方，只畫前 6 個")
-    if n > 1:
+    star = f"★ = 蝕刻 {p['depth']:g} nm 的時間（淡色 = ±1σ）"
+    if n > 1:                                              # 配方名稱很長，會蓋到右圖的標題：說明放同一塊的最後一行
         recipe_title(ax, [lab for lab, _ in groups[:6]], fontsize=7)
+        ax.set_title(ax.get_title(loc="left") + "\n" + star, fontsize=7, loc="left")
+    else:
+        ax2.set_title(star, fontsize=9)
     ax.set_xlabel("紀錄（依時間）")
     ax.set_ylabel("蝕刻率 (nm/s)")
     qd.legend(ax, fontsize=7)
     ax2.axhline(p["depth"], color="#dc2626", ls=":", lw=1)
     ax2.set_xlabel("蝕刻時間 (s)")
     ax2.set_ylabel("預測深度 (nm)")
-    ax2.set_title(f"★ = 蝕刻 {p['depth']:g} nm 的時間（淡色 = ±1σ）", fontsize=9)
     if ax2.lines and n > 1:
         qd.legend(ax2, fontsize=7)
     lines.append("")
