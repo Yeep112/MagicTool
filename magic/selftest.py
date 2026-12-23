@@ -14329,7 +14329,7 @@ def _gui_v0990(app, root, pump):
     # 1. 標題列：寬的時候一行；窄的時候按鈕換到第二行，標題、按鈕都看得到、不超出
     top = tk.Toplevel(root)
     try:
-        top.geometry("700x200+40+40")
+        top.geometry("1400x200+40+40")                       # 字很寬的電腦也一定放得下一行
         h = _SH(top, "弱局域化 / 反弱局域化（HLN）", "∿")
         h.pack(fill="x")
         hits = []
@@ -14337,8 +14337,12 @@ def _gui_v0990(app, root, pump):
         pump(lambda: False, 0.2)
         one = h.winfo_height()
         ys = {h.box_of(b)[1] for b in bs}
+        assert max(h.box_of(b)[3] for b in bs) <= one and h.box_of(bs[0])[1] < 4, "夠寬的時候按鈕要和標題同一行"
         assert len(ys) == 1 and h.box_of(bs[0])[0] < h.box_of(bs[1])[0] < h.box_of(bs[2])[0], "一行、照加的順序"
-        top.geometry("300x200")
+        title_r = max(h.bbox(i)[2] for i in h.find_all() if h.type(i) == "text" and h.itemcget(i, "text") == h.title)
+        need = title_r + h.winfo_width() - h.box_of(bs[0])[0]     # 一行要多寬（照這台的字型算：寫死 300 在 Mac、Linux 剛好放得下）
+        top.geometry(f"{int(need) - 20}x200")
+        assert pump(lambda: h.winfo_width() < need - 10, 3), (h.winfo_width(), need)
         pump(lambda: False, 0.3)
         w = h.winfo_width()
         assert h.winfo_height() > one, "放不下要換到第二行"
