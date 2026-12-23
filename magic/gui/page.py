@@ -717,6 +717,17 @@ class Page:
             pass
         return why
 
+    def _clear_old_result(self):
+        """v0.87：現在沒有選任何資料（換了資料夾、取消選取）→ 下面的文字結果、上面的大字摘要清掉，
+        不要留著上一批資料的結果（實際操作看到：換到新資料夾後還顯示舊檔名的結果）。"""
+        self.last = None
+        for fn, arg in ((getattr(self.right, "set_text", None), ""), (getattr(self.right, "set_card", None), [])):
+            if fn is not None:
+                try:
+                    fn(arg)
+                except Exception:
+                    pass
+
     def _say_done(self, text):
         """v0.86：畫完圖的訊息。這一頁不是現在看的那一頁（在背景畫的）→ 只記在它自己的狀態列，切過去才看到；
         以前會出現在現在這一頁（實際操作看到：人在 PPMS 頁，狀態列寫「Curie–Weiss 擬合：完成」）。"""
@@ -790,6 +801,7 @@ class Page:
             else:
                 self.right.message("還沒有選資料", "在中間選一個或多個檔案（按住 Ctrl / Shift 多選，Ctrl+A 全選）")
             self.right.set_header(a.name, a.help.split("。")[0], n="")
+            self._clear_old_result()
             return
         n = len(src)
         if self._start is not None:

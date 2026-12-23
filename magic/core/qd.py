@@ -282,8 +282,8 @@ def geo_label(ylabel, p, fac=1.0):
     return ylabel
 
 
-def tc_card(rows, method_name):
-    """結果卡片：每一段的 Tc（最多 4 個）。"""
+def tc_card(rows, method_name, rrr=False):
+    """結果卡片：每一段的 Tc（最多 4 個）。rrr=True：有算出 RRR 就多一格（第一個有值的；v0.87）。"""
     out = []
     multi = len({id(r["item"]) for r in rows}) > 1
     for r in rows:
@@ -292,6 +292,12 @@ def tc_card(rows, method_name):
         if r["res"]["ok"] and np.isfinite(r["tc"]):
             who = f"{_short(r['item'].label, 12)}｜{seg_short(r['name'])}" if multi else seg_short(r["name"])
             out.append((f"Tc {who}", f"{r['tc']:.4g} K", method_name.split("（")[0]))
+    if rrr and len(out) < 4:
+        for r in rows:
+            v = r["res"].get("rrr", np.nan) if r["res"].get("ok") else np.nan
+            if np.isfinite(v):
+                out.append(("RRR", f"{v:.3g}", "R 室溫 / R 正常態"))
+                break
     return out
 
 

@@ -17,6 +17,22 @@
 
 
 
+## v0.87.0（2026-12-23，「Magic Tool 功能整理」對話）— Flake 分頁不算選取、RRR 進摘要、沒選檔清掉舊結果、範例資料自動選檔｜狀態：已推 pending
+
+- 使用者看了實際操作的回報後選：**乙（「Flake 定位」是開視窗的按鈕，不算選取）**，並要我做文字結果／參數區太矮、舊結果、範例資料、樣品示意圖那幾項。
+- **Flake 分頁（Windows／Linux，Flake 在自己的視窗時）**：`App._nav_follow_main()`：`switch()` 切到 full 頁之後、再按一次 Flake、分頁列重建之後，
+  `segment` 都選回 `main_page.key`（`notify=False`）。**`self.current` 還是 Flake 頁**（很多程式和測試靠這個：快捷鍵、`page_of_event`、AI 連線），只改看起來的樣子。
+  `App.guide_page()`：current 是 Flake 而且焦點在主視窗 → 回 `main_page`；`guidebar.py` 三處 `self.app.current` 改用它；root `<FocusIn>` 時重刷提示列。
+  沒有焦點（自我測試）時照舊回 current，所以 Flake 的步驟提示在 Flake 視窗有焦點時還是會顯示在主視窗的提示列。Mac 不變。
+- `qd.tc_card(rows, method, rrr=False)`：`rrr=True`（只有 PPMS R–T）多一格 RRR，最多還是 4 格。
+- `Page._clear_old_result()`：`plot()` 發現沒有選資料時清 `right.set_text("")`、`set_card([])`、`self.last = None`。
+- `App.open_demo`：`DEMO_FIRST`（每頁預設選哪個範例檔）傳給 `set_folder(select=...)`。
+- **沒做、原因**
+  - 文字結果區（`figure_panel` 的 `vp.add_pane(txtf, size=px(120))`）和參數區（`page.py` `add_pane(bottom, size=px(330))`）太矮：兩個都是可以拖的分隔線，
+    預設是固定像素。要改成照視窗高度給預設，得確認拖過的位置有沒有存、收更新的排版檢查（1500×900）不會被切；沒辦法在本機看畫面，等使用者收了 v0.87.0 我用 AI 連線看著調。
+  - 樣品頁示意圖兩張疊起來比視窗高、步驟表「內容」欄空白：同上，要看著調；「內容」欄要先查它本來該放什麼。
+- 測試：`tests/test_v0870.py`；selftest 狀態列那段加 Flake 分頁、`_clear_old_result`。
+
 ## v0.86.0（2026-12-23，「Magic Tool 功能整理」對話）— 實際操作七頁找到的兩個錯：Raman 背景扣除矛盾的訊息、狀態列出現別頁的「完成」｜狀態：已推 pending
 
 - 使用者把 AI 連線改成「可以修改（不用問）」。用 Magic Tool v0.81.0（v0.85.0 還沒收成功）實際走：樣品（真實樣品 205，只看）、PPMS、AFM、Raman、Etching（`open_demo_data`）＋截圖。

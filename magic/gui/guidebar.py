@@ -70,7 +70,7 @@ class GuideBar(tk.Frame):
             pass
 
     def refresh(self, force=False):
-        page = self.app.current
+        page = self.app.guide_page() if hasattr(self.app, "guide_page") else self.app.current
         key = getattr(page, "key", None) or self.app.state.get("instrument")
         done, nxt = guide.progress(key, page, self.app)
         nnew = len(new_items(self.app, key))
@@ -162,7 +162,7 @@ class GuideBar(tk.Frame):
     # ---------------------------------------------------------------- 動作
     def point(self):
         """閃一下下一步要按的地方。"""
-        page = self.app.current
+        page = self.app.guide_page() if hasattr(self.app, "guide_page") else self.app.current
         key = getattr(page, "key", None)
         done, nxt = guide.progress(key, page, self.app)
         steps = guide.STEPS.get(key) or []
@@ -173,7 +173,7 @@ class GuideBar(tk.Frame):
     def step_card(self):
         """下一步（都做完了 → 最後一步）在這一頁說明卡片的第幾張；沒有 → None。"""
         from .help_cards import card_index
-        page = self.app.current
+        page = self.app.guide_page() if hasattr(self.app, "guide_page") else self.app.current
         key = getattr(page, "key", None)
         steps = guide.STEPS.get(key) or []
         if not steps:

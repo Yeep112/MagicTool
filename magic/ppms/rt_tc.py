@@ -20,4 +20,4 @@ def ppms_rt_tc(fig, items, p, data=None):
     table = qd.tc_table(rows, p["method"], "R")
     summary = {f"{r['item'].label}｜{r['name']}": r["tc"] for r in rows}
     return Result(text=qd.tc_text(rows, p["method"], rrr=True), tables={"Tc": table}, summary=summary, warnings=warns,
-                  card=qd.tc_card(rows, p["method"]))
+                  card=qd.tc_card(rows, p["method"], rrr=True))

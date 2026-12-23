@@ -14624,6 +14624,28 @@ def _gui_v0640(app, root, pump):
     assert _appmod.wide_sashes(1500, 290, 470) is None and _appmod.wide_sashes(_T.px(3800), 290, 470) == [464, 1216]
     assert _appmod.sash_untouched([300, 780], 290, 470) and not _appmod.sash_untouched([420, 1100], 290, 470)
     assert isinstance(power_info(lambda: b"GUID: 381b  (Balanced)"), str)
+    # ---- v0.87：「Flake 定位」開自己的視窗，不算選取：主視窗亮的分頁還是底下那一頁
+    if getattr(app, "flake_win", None) is not None and getattr(app, "main_page", None) is not None:
+        mk_, shown_ = app.main_page.key, app.flake_shown()
+        app.switch("Flake")
+        _upd(root)
+        assert app.current.key == "Flake" and app.segment.buttons[app.segment.active][0] == mk_, "主視窗的分頁要亮底下那一頁"
+        assert app.guide_page() in (app.current, app.main_page)
+        app.switch("Flake")                                  # 再按一次（拉回前面）也不能把分頁亮成 Flake
+        assert app.segment.buttons[app.segment.active][0] == mk_
+        app.switch(mk_)
+        _upd(root)
+        assert app.current is app.main_page and app.segment.buttons[app.segment.active][0] == mk_
+        if not shown_:
+            try:
+                app.flake_win.withdraw()
+            except Exception:
+                pass
+        _upd(root)
+    from .gui import app as _appmod2
+    assert set(_appmod2.DEMO_FIRST) == {"PPMS", "SQUID", "Raman"}
+    op._clear_old_result()
+    assert op.last is None
     # ---- v0.86：背景頁面畫完圖的訊息不出現在現在這一頁
     shown1 = app.status_var.get()
     op._say_done("背景頁面：完成（測試）")

@@ -75,6 +75,9 @@ def wide_sashes(total, left, mid):
     return [lw, lw + mw]
 
 
+DEMO_FIRST = {"PPMS": "synthetic_300K_2K_300K.dat", "SQUID": "synthetic_In_MT_ZFC_FC.dat", "Raman": "synthetic_monolayer.txt"}
+
+
 def sash_untouched(saved, left, mid, tol=28):
     """存起來的兩條分隔線位置是不是就是預設的（左欄 left、中欄 mid；外框、間距算進容許誤差）。"""
     try:
@@ -387,6 +390,7 @@ class App:
         # v0.65.0：別的 Yeep 軟體傳來的訊息（帶樣品編號打開、新版發佈）：打開時、視窗回到前面時看一次收件匣（不輪詢）
         root.after(1500, self._check_inbox)
         root.bind("<FocusIn>", lambda e: e.widget is root and self._check_inbox(), add="+")
+        root.bind("<FocusIn>", lambda e: e.widget is root and self.root.after_idle(self._refresh_guide), add="+")   # v0.87：回到主視窗 → 提示列講主視窗這一頁
         keys = self.keys()
         key = self.state.get("instrument") if self.state.get("instrument") in keys else next(iter(INSTRUMENTS))
         if self._light:
@@ -963,6 +967,8 @@ class App:
             new.compact(True)
         if cur in self.keys():
             new.select(cur, notify=False)
+        if getattr(getattr(self, "current", None), "full", False):
+            self._nav_follow_main()
         self.root.after_idle(self._fit_header)
 
     def _note_recent(self, key):
@@ -1291,6 +1297,7 @@ class App:
         if new is self.current:
             if getattr(new, "full", False):                        # Flake 視窗縮到工作列 / 被蓋住：再按一次拉回前面
                 self._show_flake_win()
+                self._nav_follow_main()
             return
         if getattr(new, "full", False):                            # v0.64：Flake 在自己的視窗：打開 / 拉到前面，主視窗不動
             self._show_flake_win()
@@ -1316,7 +1323,9 @@ class App:
         self.current = new
         self._status_follow_page(key)
         new.on_show()
-        if self.segment.buttons[self.segment.active][0] != key:
+        if getattr(new, "full", False) and self.flake_win is not None:
+            self._nav_follow_main()                               # v0.87：Flake 在自己的視窗 → 主視窗的分頁還是亮底下那一頁
+        elif self.segment.buttons[self.segment.active][0] != key:
             self.segment.select(key, notify=False)
         self.show_busy(new.busy)
         if getattr(new, "_restyle_pending", False):
@@ -1334,6 +1343,31 @@ class App:
         self.root.after_idle(self._refresh_guide)
         if key == "Etching" and self.prompts and not self._sheet_prompted:
             self.root.after(900, self._maybe_sheet_prompt)
+
+    def _nav_follow_main(self):
+        """v0.87（使用者選的做法）：「Flake 定位」是開另一個視窗的按鈕，不算選取：主視窗上面亮的分頁永遠是底下實際顯示的那一頁。
+        以前按了 Flake 之後，主視窗亮的是 Flake、底下卻還是上一頁（例如 Raman）。Mac（Flake 蓋在主視窗裡）不變。"""
+        mp = getattr(self, "main_page", None)
+        if self.flake_win is None or mp is None:
+            return
+        try:
+            if self.segment.buttons[self.segment.active][0] != mp.key:
+                self.segment.select(mp.key, notify=False)
+        except (tk.TclError, IndexError, KeyError):
+            pass
+
+    def guide_page(self):
+        """上面的提示列要講哪一頁：平常 = 現在這一頁。Flake 在自己的視窗、而使用者人在主視窗（焦點在主視窗）→ 講主視窗底下那一頁。"""
+        cur = self.current
+        mp = getattr(self, "main_page", None)
+        if getattr(self, "flake_win", None) is None or mp is None or not getattr(cur, "full", False):
+            return cur
+        try:
+            f = self.root.focus_displayof()
+            top = f.winfo_toplevel() if f is not None else None
+        except (tk.TclError, KeyError, AttributeError):
+            top = None
+        return mp if top is self.root else cur
 
     def _apply_team_file(self, root=None):
         """工具資料夾裡有團隊設定檔（管理者私下給的 team_sheet_secret.txt）、這台還沒設定寫入：
@@ -1887,7 +1921,8 @@ class App:
         d = S.data_dir() / "demo"
         paths = write_all(str(d))
         for key in ("PPMS", "SQUID", "Raman"):
-            self.page(key).data.set_folder(str(d / key), select=None)
+            first = d / key / DEMO_FIRST[key]                 # v0.87：先選好一個檔，一開就有圖（以前每頁都是空的）
+            self.page(key).data.set_folder(str(d / key), select=[str(first)] if first.is_file() else None)
         ep = self.page("Etching")
         ep.data.source_var.set("範例資料（唯讀）")
         ep.data.reload()
