@@ -58,12 +58,15 @@ def main(argv=None):
             i = rest.index("--only")
             return 0 if run_only((rest[i + 1] if i + 1 < len(rest) else "").split(",")) else 1
         from .selftest import main as st
-        return 0 if st(gui="--no-gui" not in rest, require_gui="--release" in rest) else 1
+        return 0 if st(gui="--no-gui" not in rest, require_gui="--release" in rest, light="--light" in rest) else 1
     if cmd == "publish":
         from .updater import publish
         return 0 if publish() else 1
     if cmd == "receive":
         from .updater import receive
+        if "full" in [a.lower().lstrip("-") for a in rest]:      # v0.95：收更新.bat full = 這次在這台電腦整套跑
+            import os
+            os.environ["MAGIC_RECEIVE_FULL"] = "1"
         return 0 if receive() else 1
     if cmd == "try-pending":
         from .updater import try_pending

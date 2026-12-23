@@ -95,6 +95,30 @@ BUSY_CAP = 1.5        # 切換門檻最多照電腦變慢的比例放寬到 1.5 
 BUSY_LAST = 5         # 「不忙時的速度基準」= 這台電腦最近 5 次收更新裡最快的一次（和 perf_baseline.json 的 user_bench_ms 一起比）
 
 
+def always_slow(base=None, usual=None, ratio=1.5, n=3):
+    """v0.95：最近 n 次收更新量到的速度基準都比 usual 慢超過 ratio 倍 = 這台電腦這陣子一直這麼慢，
+    等幾分鐘也不會恢復（使用者電腦 2026-12-22 起 165 → 225 → 209 → 195 ms，每次白等 5 分鐘）。
+    紀錄不到 n 次、沒有 usual → False（照舊等）。只決定「要不要等」，門檻不受影響。"""
+    try:
+        lim = float(usual) * float(ratio)
+    except (TypeError, ValueError):
+        return False
+    if lim <= 0:
+        return False
+    vals = []
+    for r in read_all(base):
+        if r.get("machine") != machine():
+            continue
+        try:
+            v = float(r.get("bench") or 0)
+        except (TypeError, ValueError):
+            continue
+        if v > 0:
+            vals.append(v)
+    vals = vals[-n:]
+    return len(vals) >= n and all(v > lim for v in vals)
+
+
 def usual_bench(base=None, seed=None):
     """這台電腦「不忙的時候」的速度基準：最近 BUSY_LAST 次有量到的、加上 seed（perf_baseline.json 記的 user_bench_ms，
     2026-12-14 在使用者電腦量的 110 ms）裡面最小的那個。用最小的：沒過的那幾次（電腦在忙）也會記進來，取中位數會被它們帶偏，

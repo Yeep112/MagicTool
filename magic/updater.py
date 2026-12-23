@@ -431,14 +431,27 @@ def bump_patch(version):
 PERSONAL_FILES = ("settings.toml", "gui_state.json", "service_account.json", "team_sheet_secret.txt")
 
 
-def run_selftest(root, log=print, python=None):
+LIGHT_ENV = "MAGIC_SELFTEST_LIGHT"      # v0.95：收更新確認雲端全部通過之後才設；publish 看到才跑輕量的自我測試
+FULL_ENV = "MAGIC_RECEIVE_FULL"         # 收更新.bat full：這次在這台電腦整套跑
+
+
+def receive_light(env=None):
+    """收更新在這台電腦上要不要只跑輕量測試（每個功能畫一次＋流暢度＋排版，約幾分鐘）。
+    使用者 2026-12-23 決定：預設輕量，完整測試以雲端為準（雲端沒有全部通過根本走不到這裡）。
+    MAGIC_RECEIVE_FULL=1（收更新.bat full）→ 這次整套跑。"""
+    env = os.environ if env is None else env
+    return str(env.get(FULL_ENV, "")).strip() not in ("1", "true", "yes")
+
+
+def run_selftest(root, log=print, python=None, light=False):
     """在工具資料夾跑 python -m magic selftest --release（獨立的行程，用的是資料夾裡的新程式）。
     發佈前一定要實際開視窗跑過：每個功能畫一次、量切換機台 / 背景計算 / 動畫的流暢度，沒通過就不上傳。回傳 True/False。"""
     import sys as _sys
     env = dict(os.environ, PYTHONUTF8="1", PYTHONIOENCODING="utf-8", MPLBACKEND="Agg")
     env.pop("MAGIC_PERF_FACTOR", None)              # 你電腦上一律用原本的流暢度門檻（不放寬）
     env.setdefault("MAGIC_SELFTEST_BG", "1")        # v0.53：測試視窗放在你正在用的視窗後面（不搶畫面，可以繼續用電腦）
-    proc = subprocess.Popen([python or _sys.executable, "-m", "magic", "selftest", "--release"], cwd=root, env=env,
+    proc = subprocess.Popen([python or _sys.executable, "-m", "magic", "selftest", "--release"]
+                            + (["--light"] if light else []), cwd=root, env=env,
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
                             errors="replace")
     for line in proc.stdout:
@@ -600,14 +613,20 @@ def publish(log=print, ask=input, root=None, test=True, ci=None, cloud=True, sle
         if rec:                                          # v0.62：同一版（同一個 commit、沒有改過）已經在這台電腦測過
             log(f"\n--- 這一版（commit {head[:7]}）{rec.get('time', '')} 已經在這台電腦完整測過、通過 → 不用再跑自我測試 ---")
         else:
+            # v0.95：輕量只有收更新設的（那時雲端已經全部通過）；直接跑 publish.bat 沒有這個環境變數 → 一律整套
+            light = os.environ.get(LIGHT_ENV) == "1" and bool(cloud)
             lm = local_test_minutes()
-            log("\n--- 上傳前自我測試：會實際開視窗操作每個功能、量切換與動畫的流暢度"
-                + (f"（上次大約 {lm:.0f} 分鐘）" if lm else "") + "，期間請不要點視窗 ---")
-            if not run_selftest(root, log):
+            if light:
+                log("\n--- 上傳前自我測試（輕量）：實際開視窗把每個功能畫一次、量切換與動畫的流暢度、檢查排版；"
+                    "其他測試以雲端為準（已經全部通過）。期間請不要點視窗 ---")
+            else:
+                log("\n--- 上傳前自我測試：會實際開視窗操作每個功能、量切換與動畫的流暢度"
+                    + (f"（上次大約 {lm:.0f} 分鐘）" if lm else "") + "，期間請不要點視窗 ---")
+            if not run_selftest(root, log, light=light):
                 log("\n自我測試沒有通過，所以沒有上傳（避免把壞掉的版本推給同事）。")
                 log("把上面 ✗ 的錯誤訊息貼給 Claude 就可以修正。")
                 return False
-            if clean and head:
+            if clean and head and not light:              # 「這台電腦完整測過」只記整套跑過的
                 mark_tested(head, str(rel.get("version", "")))
         log("")
 
@@ -1402,7 +1421,23 @@ def _receive(log=print, ask=input, root=None, test=True, ci=ci_status, do_publis
     run("merge", "--ff-only", pend)
     state["applied"] = True
     log("\n已套用到你的資料夾。接下來在你的電腦上實際開視窗測試，通過才會發佈給同事：\n")
-    done = do_publish(root, log=log, ask=ask, test=test)
+    # v0.95：走到這裡雲端一定是全部通過（上面 cstate != "success" 都 return 了）→ 這台電腦預設跑輕量的
+    light = bool(test) and cstate == "success" and receive_light()
+    state["light"] = light
+    old_light = os.environ.get(LIGHT_ENV)
+    if light:
+        os.environ[LIGHT_ENV] = "1"
+    else:
+        os.environ.pop(LIGHT_ENV, None)
+        if test:
+            log("（這次在這台電腦整套跑：收更新.bat full）")
+    try:
+        done = do_publish(root, log=log, ask=ask, test=test)
+    finally:
+        if old_light is None:
+            os.environ.pop(LIGHT_ENV, None)
+        else:
+            os.environ[LIGHT_ENV] = old_light
     if done:
         return True
     run("fetch", "origin", branch, check=False)

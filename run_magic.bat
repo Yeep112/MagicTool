@@ -87,7 +87,7 @@ pause
 exit /b
 
 :receive
-"%PYEXE%" -m magic receive
+"%PYEXE%" -m magic receive %~2
 pause
 exit /b
 

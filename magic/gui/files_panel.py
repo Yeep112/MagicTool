@@ -8,6 +8,7 @@ import time
 import tkinter as tk
 from tkinter import ttk
 
+from ..core.panes import keep_folder
 from . import filehints as FH
 from . import theme as T
 from .widgets import WrapRow, auto_scroll, tknum
@@ -267,6 +268,18 @@ class FilePanel(tk.Frame):
         if gen != self._scan_gen:
             return
         self.files = found
+        keep = keep_folder(self.folder, bool(found), getattr(self, "_good_folder", None), self.page.st.get("folder"))
+        if found:
+            self._good_folder = self.folder
+        if keep != self.page.st.get("folder"):
+            # v0.95（使用者 2026-12-23）：選到沒有可讀檔案的資料夾 → 這次照樣顯示，但不記住（下次開還是上一個有檔案的）；
+            # 後來有檔案了（邊量邊看）→ 那時再記住
+            self.page.remember(folder=keep)
+            if not found:
+                try:
+                    self.app.status(f"這個資料夾沒有可讀的檔案，下次開啟還是上一個資料夾（{self._short(keep, 50)}）")
+                except Exception:
+                    pass
         if not found:
             self.empty_title.configure(text=f"這個資料夾裡沒有 {'、'.join(self.page.inst.patterns)} 檔案")
             self.empty.grid()

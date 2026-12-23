@@ -14,3 +14,15 @@ def tall_pane(avail, base, frac=TEXT_FRAC, cap=TEXT_CAP):
     if avail <= 0 or base <= 0:
         return int(base) if base > 0 else 0
     return int(max(base, min(avail * frac, base * cap)))
+
+
+def keep_folder(current, has_files, last_good, remembered):
+    """掃完資料夾之後，「下次開啟要回到哪個資料夾」應該記什麼。
+    有檔案 → 記現在這個。沒有檔案 → 記這次開軟體以來上一個有檔案的（last_good，還在才算）；
+    沒有上一個 → 照原本記的不動（至少不會變成空的）。"""
+    import os
+    if has_files:
+        return current
+    if last_good and last_good != current and os.path.isdir(last_good):
+        return last_good
+    return remembered

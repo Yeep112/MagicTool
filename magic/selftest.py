@@ -1480,6 +1480,11 @@ def wait_pc_normal(measure, usual, log=None, max_wait=PC_SLOW_WAIT_S, step=PC_SL
     return b, b / usual
 
 
+_LIGHT = {"on": False}      # v0.95：收更新的輕量模式（只量流暢度、檢查排版；完整測試以雲端為準）
+LIGHT_NOTE = ("［輕量：這台電腦只把每個功能畫一次、量流暢度、檢查排版；其他測試以雲端為準"
+              "（雲端全部通過才會走到這裡；使用者 2026-12-23 決定）。要整套跑：收更新.bat full］")
+
+
 def run_gui(rep, timeout=90):
     wait_other_receives(rep.log)                     # v0.64：別的軟體正在收更新（也在跑測試）→ 先等它收完，流暢度才準
     try:
@@ -1591,8 +1596,13 @@ def run_gui(rep, timeout=90):
                 with open(os.path.join(os.path.dirname(__file__), "perf_baseline.json"), encoding="utf-8") as f_:
                     usual_ = _ph.usual_bench(_PERF_BASE["dir"], _json.load(f_).get("user_bench_ms"))
                 host_ = app.right_host if hasattr(app, "right_host") else root
+                kw_ = {}
+                if _ph.always_slow(_PERF_BASE["dir"], usual_, PC_SLOW):   # v0.95：最近 3 次都這麼慢 → 等也沒用，只再看一次
+                    kw_["max_wait"] = PC_SLOW_STEP_S
+                    rep.log("    （最近 3 次收更新這台電腦都比平常慢很多：等幾分鐘也不會恢復，這次只再看一次就開始量。"
+                            "門檻沒有變；重新開機可能會恢復）")
                 _b, stats["pc_slow"] = wait_pc_normal(lambda: speed_bench(host_, root), usual_, rep.log,
-                                                      sleep=lambda s_: pump(lambda: False, s_))
+                                                      sleep=lambda s_: pump(lambda: False, s_), **kw_)
             except Exception:
                 stats["pc_slow"] = None
         fg_state = _foreground_on(root)                      # v0.64：量切換時視窗放最前面（和實際使用時一樣）
@@ -1863,6 +1873,12 @@ def run_gui(rep, timeout=90):
         assert pump(lambda: ep.data.tree.exists(iid), 5) and ep.data.tree.set(iid, "Etched through") == "✓", \
             ep.data.tree.item(iid, "values")
         stats["anim_gap"] = max(frame)
+        if _LIGHT["on"]:                                  # v0.95 輕量：流暢度量完了，再跑排版檢查就結束（其他的以雲端為準）
+            stats["layout"] = _gui_layout(app, root, pump)
+            stats.update(results=results, switch_ms=switch_ms, switch_total=switch_total, bg_gaps=bg_gaps,
+                         timings=list(app.timings), fixed_ok=fixed_ok)
+            app.close()
+            return
         _gui_03(app, root, pump, ep)
         _gui_samples(app, root, pump)
         _gui_sheet(app, root, pump)
@@ -1948,7 +1964,9 @@ def run_gui(rep, timeout=90):
             raise AssertionError(f"{len(_TIP_MISSING)} 個按鈕沒有說明（在 magic/gui/guide.py 的 TIPS 加一行）：\n      " +
                                  "\n      ".join(_TIP_MISSING[:40]))
         return "每一頁、每個對話框的按鈕滑鼠停上去都有說明"
-    if not rep.check("提示：每個按鈕都有說明", tipcheck):
+    if _LIGHT["on"]:
+        pass                                             # 輕量：沒有逐頁檢查按鈕說明（雲端有），不列這一項，免得看起來像檢查過
+    elif not rep.check("提示：每個按鈕都有說明", tipcheck):
         rep.fail_info[-1]["gui"] = sorted(_FAIL_SRC)
     sw = sorted(stats["switch_ms"])
     worst_draw = max(t[3] for t in stats["timings"]) if stats["timings"] else 0
@@ -16212,10 +16230,16 @@ def _quick_rerun(rec, log, tmp, qdir):
     return True, failed
 
 
-def main(gui=True, log=print, require_gui=False):
+def main(gui=True, log=print, require_gui=False, light=False):
     """require_gui：發佈前用。一定要實際開視窗、量流暢度（切換、背景計算、動畫）才算通過。
-    發佈前檢查（不是雲端）：上次沒過的項目先重跑，還是沒過就先停（不用等完整測試）；沒過時把當時的畫面截圖存在 logs。"""
+    發佈前檢查（不是雲端）：上次沒過的項目先重跑，還是沒過就先停（不用等完整測試）；沒過時把當時的畫面截圖存在 logs。
+    light（v0.95，只有收更新確認雲端全部通過之後才會帶）：只跑程式載入、合成資料、每個功能畫一次＋流暢度、排版檢查。
+    雲端一律整套（light 在 GitHub Actions 上無效）。"""
     global _SHOT_DIR
+    # 雲端平常一律整套；只有另外那一步「收更新的輕量測試」（MAGIC_LIGHT_ON_CI=1）才真的跑輕量，確認這條路走得通
+    light = bool(light and gui and require_gui
+                 and (not os.environ.get("GITHUB_ACTIONS") or os.environ.get("MAGIC_LIGHT_ON_CI") == "1"))
+    _LIGHT["on"] = light
     from .core.settings import TOOL_ROOT
     from .testdata import write_all
     tmp = TMP.mkdtemp(prefix="magic_selftest_")
@@ -16250,27 +16274,29 @@ def main(gui=True, log=print, require_gui=False):
             _start_supervisor(log)                                  # 卡在一個 Tk 呼叫裡面：2 分半就印出卡在哪裡
     rep.perf = None
     log(f"Magic Tool 自我測試（{TOOL_ROOT}）" + ("　［發佈前檢查：含實際開視窗與流暢度］" if require_gui else ""))
+    if light:
+        log(LIGHT_NOTE)
     quick_fail = None
     try:
         from . import __version__
         log(f"版本 v{__version__}，Python {sys.version.split()[0]}")
-        last = load_last(real_data) if require_gui and gui and not cloud else None
+        last = load_last(real_data) if require_gui and gui and not cloud and not light else None
         if last:                                                    # 上次沒過的先重跑：還是沒過就先停，不用等完整測試
             res, still = quick_rerun(last, log, tmp)
             if res is False:
                 quick_fail = still
                 return False
         paths = {}
-        hist = load_times(real_data) if gui and not cloud else {}
+        hist = load_times(real_data) if gui and not cloud and not light else {}
         eta_reset(log, hist)                                        # v0.62：每一項花多久、預計還要幾分鐘
         rep.timed = True
         if hist:
             log(f"（上次完整測試大約 {sum(hist.values()) / 60:.0f} 分鐘；跑的時候會寫預計還要多久）")
         rep.check("程式載入", check_imports)
         rep.check("產生合成資料", lambda: paths.update(write_all(os.path.join(tmp, "data"))) or f"{len(paths)} 個檔案")
-        for name, fn in _nongui_checks(paths, tmp):
+        for name, fn in ([] if light else _nongui_checks(paths, tmp)):
             rep.check(name, fn)
-        if gui and require_gui and cloud:                          # 雲端：「先重跑上次沒過的」實際跑一次（你電腦上沒過時才會用到）
+        if gui and require_gui and cloud and not light:            # 雲端：「先重跑上次沒過的」實際跑一次（你電腦上沒過時才會用到）
             rep.check("先重跑上次沒過的（模擬一次）", lambda: _check_quick(tmp, log))
         if gui:
             run_gui(rep)
@@ -16306,8 +16332,8 @@ def main(gui=True, log=print, require_gui=False):
             log("")
             for ln in st_lines:
                 log("  " + ln)
-    if require_gui and gui and not cloud:
-        save_last(real_data, rep)                                   # 沒過的記下來：下次收更新先重跑
+    if require_gui and gui and not cloud and not light:
+        save_last(real_data, rep)                                   # 沒過的記下來：下次收更新先重跑（輕量不動完整測試的紀錄）
 
     def temp_gone():                                               # 暫存資料用完就刪（yeep_core/tmpfiles）
         late = len(TMP.tracked())
@@ -16322,7 +16348,7 @@ def main(gui=True, log=print, require_gui=False):
         log("")
         for ln in lines_:
             log(ln)
-    if _ETA["on"] and gui and not cloud and not rep.failed and _ETA["rec"]:
+    if _ETA["on"] and gui and not cloud and not light and not rep.failed and _ETA["rec"]:
         save_times(real_data, _ETA["rec"])                        # 下次收更新算「預計還要幾分鐘」
     _ETA["on"] = False
     if rep.failed:

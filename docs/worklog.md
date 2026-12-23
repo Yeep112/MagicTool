@@ -17,6 +17,24 @@
 
 
 
+## v0.95.0（2026-12-23，「Magic Tool 功能整理」對話）— 收更新變輕、沒檔案的資料夾不記住、一直慢就不白等｜狀態：已推 pending
+
+- **使用者的兩個決定**（2026-12-23 16:2x，用選項問的）：收更新「只跑流暢度和排版」；沒有可讀檔案的資料夾「不記住」。
+- **收更新變輕**（CLAUDE.md「開發途中的測試」那一條、發佈流程、`發佈與更新.md` 都改了）：
+  - `updater.receive_light()`（預設 True；`MAGIC_RECEIVE_FULL=1` / `收更新.bat full` → False）。`_receive` 在「雲端不是全部通過就 return」**之後**才決定，
+    用環境變數 `MAGIC_SELFTEST_LIGHT=1` 帶給 `publish` 子行程；`publish` 看到才 `run_selftest(light=True)` → `selftest --release --light`。
+    直接跑 publish.bat 沒有這個變數 → 整套。輕量跑過不記「這台電腦完整測過」（`mark_tested`）。publish 發佈前照舊再 `cloud_check` 一次。
+  - `selftest.main(light=)`：不跑 `_nongui_checks`、不先重跑上次沒過的、不動 `selftest_last`／`selftest_times`；
+    `run_gui` 的 `go()` 量完流暢度（到蝕刻動畫）後只跑 `_gui_layout` 就結束（`_LIGHT`）；不列「提示：每個按鈕都有說明」那一項（沒檢查就不寫）。
+    每個功能畫一次那個迴圈留著（「單張圖最久繪製」要靠它）。
+  - **輕量這條路雲端實際走一次**：`test.yml` 多兩步（Windows、Linux；`MAGIC_LIGHT_ON_CI=1`），不然第一次執行會在使用者電腦上。原本整套的步驟沒動。
+  - 代價（跟使用者講過）：只在使用者那台 4K、慢的電腦才出現、又不在「畫一次＋流暢度＋排版」裡的問題，少一道關卡。
+  - **收 v0.95.0 這一次還是整套**：跑收更新的是使用者電腦上舊的 updater（v0.91.0），不認得輕量；下一次才生效。
+- `core/panes.keep_folder`＋`files_panel.on_files`：掃完沒有檔案 → 記回這次開軟體以來上一個有檔案的資料夾（沒有就不動）；之後有檔案（邊量邊看）再記。
+  `set_folder` 當下照舊先記（別的程式、測試讀 `st["folder"]` 不受影響）。已經停在 logs 的 PPMS 不會自己跳走，使用者選一次有檔案的資料夾之後才有效。
+- `perfhist.always_slow`：最近 3 次速度基準都 > 平常 × 1.5 → `wait_pc_normal` 只等一個 step（30 秒）。v0.91.0 那次（195 ms）白等了 5 分鐘。
+- 測試：`tests/test_v0950.py`（輕量只在雲端通過之後、publish 自己不會開、bat 還是 ASCII、keep_folder、always_slow）。
+
 ## v0.94.0（2026-12-23，「Magic Tool 功能整理」對話）— 很高的視窗文字結果預設高一點｜狀態：已推 pending
 
 - **實際看到的**（15:45 用 Yeep Hub `open_app` 把縮在工作列的視窗叫出來，AI 連線截圖）：視窗 **3862×2110**（4K、100% 縮放）。Etching「線寬比較」：
