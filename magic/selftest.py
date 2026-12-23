@@ -1941,6 +1941,11 @@ def run_gui(rep, timeout=90):
         except Exception:
             busy_f, busy_ref = 1.0, None
         lim_sw *= busy_f
+        try:                                             # v0.90：摘要第一行要講「電腦這次慢幾倍」
+            if busy_ref and stats.get("bench"):
+                stats["pc_ratio"], stats["pc_usual"] = float(stats["bench"]) / float(busy_ref), float(busy_ref)
+        except (TypeError, ValueError, ZeroDivisionError):
+            pass
 
     def moves_ms():
         return list(zip(stats.get("switch_moves") or [], stats["switch_ms"]))
@@ -14023,6 +14028,10 @@ def _perf_hint(stats, moves_ms, lim_sw, bg_ms, lim_bg, lim_anim):
     ag = stats.get("anim_gap", 0) * 1000
     if ag > lim_anim:
         out.append(f"蝕刻動畫最多卡住 {ag:.0f} ms（門檻 {lim_anim:.0f}）：{stats.get('anim_why', '')}")
+    r_ = stats.get("pc_ratio")
+    if out and r_ and r_ >= PC_SLOW:                     # v0.90：沒過、而且電腦這次本身慢很多 → 放在最前面講（不用翻報告）
+        out.insert(0, f"先看這個：電腦這次比平常慢 {r_:.1f} 倍（速度基準 {stats.get('bench') or 0:.0f} ms，不忙的時候 "
+                      f"{stats.get('pc_usual') or 0:.0f} ms）。下面超過門檻多半是電腦的關係、不是程式變慢：重新開機後再收一次")
     return out
 
 

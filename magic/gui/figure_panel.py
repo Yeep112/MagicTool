@@ -263,8 +263,8 @@ class FigurePanel(tk.Frame):
         self.text.grid(row=0, column=0, sticky="nsew")
         tf.rowconfigure(0, weight=1)
         tf.columnconfigure(0, weight=1)
-        self.text.tag_configure("warn", foreground=T.WARNING)
-        self.text.tag_configure("error", foreground=T.ERROR)
+        self.text.tag_configure("warn", foreground=T.WARNING, wrap="word")     # v0.90：警告、錯誤很長時自動換行（其他行不換：表格要對齊）
+        self.text.tag_configure("error", foreground=T.ERROR, wrap="word")
         self.message("還沒有選資料", "在中間選一個或多個檔案（可以按住 Ctrl / Shift 多選）")
 
     def set_card(self, items):

@@ -199,6 +199,12 @@ def test_perf_hint_summary_v059():
     h2 = S._perf_hint(stats, mv2, 150, 700, 600, 100)
     assert "中 25 ms / 82 個元件" in h2[0] and h2[1].startswith("背景計算時畫面最多卡住 700 ms")
     assert S._perf_hint(stats, mv, 200, 100, 600, 100) == []
+    # v0.90：沒過、而且電腦這次本身慢很多 → 第一行先講這個；都過了、或電腦不慢就不講
+    slow = dict(stats, pc_ratio=1.9, pc_usual=110.0, bench=209.0)
+    h3 = S._perf_hint(slow, mv, 150, 305, 600, 100)
+    assert h3[0].startswith("先看這個：電腦這次比平常慢 1.9 倍") and "重新開機" in h3[0] and h3[1:] == h
+    assert S._perf_hint(slow, mv, 200, 100, 600, 100) == []
+    assert S._perf_hint(dict(stats, pc_ratio=1.2, pc_usual=110.0), mv, 150, 305, 600, 100) == h
     out = ["…", "✗ 1 / 15 項沒有通過：介面流暢度", "  → " + h[0], "  → " + h[1]]
     assert U.summarize_failure(out) == "本機測試沒過：介面流暢度（" + h[0] + "）"
 
