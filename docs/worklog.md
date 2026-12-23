@@ -11,11 +11,21 @@
 
 （多對話更新規則，見 CLAUDE.md「好幾個對話同時更新」：開工時在這裡寫一行「誰（哪個對話／主題）、佔哪個版本、改哪些檔案、開始時間」，推上 pending 後拿掉）
 
+## v0.100.0（2026-12-23，「Magic Tool 功能整理」對話）— 給第一次來的人看的 README、Flake 範例、準確度的表；修 Flake 視窗第一次打開是空白的｜狀態：已推 pending（接在 v0.99.0 後面）
 
-
-
-
-
+- 使用者：「市面上這麼多的軟體，我們要怎麼說服其他用戶使用我們的軟體…放大優點改善缺點」。看到的事實：GitHub 0 星、0 fork、14 天 1 個人看過；README 879 行、開頭是檔案樹、沒有截圖、只有中文。
+- **Flake 視窗空白（v0.64.0 ~ v0.99.0）**：`page()` 建好會 `grid_remove()`，`switch()` 在獨立視窗（Windows／Linux）那條路沒有再 `grid()`，只有 Mac 有。
+  雲端工作區在 v0.93.0（main）和 v0.99.0 都重現得到；**沒有在使用者的電腦上看過**。
+  為什麼測試沒抓到：量切換時間的那一項（拆開量每一欄）會 `f.grid_remove()` 再 `f.grid()`，之後 `_gui_flake` 檢查 `winfo_ismapped()` 就一定過；單獨跑 `--only _gui_flake` 會沒過。
+  現在 `_gui_v1000` 自己先收起來、再照第一次打開的情況檢查。以後「看不看得到」的檢查要想一下前面的項目有沒有先幫它排好。
+- **`gui/flake_demo.py`「▶ 看範例」**：`testdata.flake_scene` 的合成範本＋OM 照片，用和按按鈕同一批函式一步一步做（產生器；yield 一個函式 = 在背景算，繞線用這個）。
+  不留痕跡：`KEEP` 裡的設定、`flake_layers`、自動暫存都放回去；`page.demo_keep` 記著看範例之前的範本和圖層表，`new_design`／`_load_d` 時 `_leave_demo()` 放回來。
+  為了在背景算，`suggest_routes` 裡的計算抽成 `route_work()`（行為不變）。
+- `Page.select_analysis`：清單亮的（`features.selected`）跟著換。以前從樣品頁、別的程式直接叫它時，左邊還亮著上一個。
+- **文件**：README 重寫（中、英，各一頁以內），原本的搬到 `docs/manual.md`（連結已改）；規則寫進 CLAUDE.md／AGENTS.md 第 10 條。
+  `tools/readme_shots.py` 截圖（推 `claude/perf-readme*` 分支會在雲端 Windows／Linux 截，圖印在 log 裡）；`tools/validation.py` 產生 `docs/validation*.md`，pytest 會重算比對。
+- 測試：`tests/test_v1000.py`、GUI `_gui_v1000`。
+- 還沒做（要使用者決定）：英文介面、GitHub Release 免安裝版、真實資料和 Origin／Gwyddion 比對、JOSS 之類的論文、GitHub 頁面簡介加英文。
 
 ## v0.99.0（2026-12-23，「Magic Tool 功能整理」對話）— 重的頁面分段建、切頁少量字、共用標題列畫在畫布上｜狀態：已推 pending（接在 v0.98.0 後面）
 

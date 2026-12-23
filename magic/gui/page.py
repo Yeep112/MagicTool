@@ -593,6 +593,8 @@ class Page:
         if a is None or a is self.current:
             return
         self.current = a
+        if getattr(self.features, "selected", a.name) != a.name:   # v0.100：從別的頁帶過來時，左邊亮的也要跟著換
+            self.features.select(a.name, notify=False)
         self.right.sync_title()
         self._show_params(a)
         self.remember(analysis=a.name)

@@ -97,7 +97,8 @@
 9. **舊電腦**：大檔、大照片在背景讀；快取要有上限；沒存檔的工作要能自動暫存（`magic/core/autosave.py`；
    編輯視窗用 `magic/gui/drafts.py` 的 `DraftMixin`）。
    雲端的「Linux 舊電腦」那一台（1 顆 CPU、2 GB 記憶體）也要通過。
-10. 改了功能要更新 `release.json` 的更新說明，必要時更新 `README.md`、說明卡片（`magic/gui/help_cards.py`）、`docs/`。
+10. 改了功能要更新 `release.json` 的更新說明，必要時更新 `docs/manual.md`（每個功能的細節）、說明卡片（`magic/gui/help_cards.py`）、`docs/`。
+    `README.md`、`README.en.md` 是給第一次來的人看的，保持一頁以內，不放版本號和細節；兩份要一起改。截圖用 `tools/readme_shots.py`、準確度的表用 `tools/validation.py` 重新產生，不要手改。
 11. **結果檔**：匯出的 `result.json` 是 schema 2（`magic/yeep_core/result.py`）；舊的 schema 1 要一直讀得到。
 12. **發佈前檢查**（`magic/yeep_core/release.py`，publish 和收更新都會跑）：不能把它放寬；要發佈的檔案裡不能有 .db、token、
     寫死的 IP、Google Sheet 網址。
