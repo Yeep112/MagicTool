@@ -221,6 +221,68 @@ class ButtonFlow(_CanvasRow):
             self.configure(height=h)
 
 
+class SectionHead(ButtonFlow):
+    """v0.97：一段的標題列（圖示＋粗體標題＋小字備註＋右邊的「▸ 展開」）畫在一張畫布上。
+    原本用 section_title 是外框、圖示、標題、備註、按鈕各一個元件；AFM 中欄 4 段就佔 17 個。
+    按鈕照 ButtonFlow 的規則：真的 ttk.Button（master = 這個標題），只是用畫的；說明、導覽、測試都照樣找得到。
+    on_blank = 點整列（標題、空白處）要做的事，和按鈕一樣是展開 / 收起。"""
+
+    def __init__(self, parent, text, icon="", color=None, on_blank=None, bg=None):
+        super().__init__(parent, bg=bg, on_blank=on_blank)
+        self.icon, self.color = icon, color or T.MUTED
+        self.title = text
+        self.note = ""
+
+    def set_note(self, text):
+        text = str(text or "")
+        if text != self.note:
+            self.note = text
+            self.redraw_soon()
+
+    def texts(self):
+        return [t for t in (self.icon, self.title, self.note) if t]
+
+    def redraw(self):
+        try:
+            w = self.winfo_width()
+        except tk.TclError:
+            return
+        if w <= 1:                                          # 還沒排版：排好收到 <Configure> 再畫
+            return
+        self.delete("all")
+        self.boxes = []
+        fi, ft, f = self._font(12, "bold"), self._font(11, "bold"), self._font(9)
+        bh = f.metrics("linespace") + T.px(8)
+        vis = [b for b, _s in self.items if b not in self.hidden]
+        h = max(ft.metrics("linespace"), fi.metrics("linespace"), bh if vis else 0) + 1
+        right = w
+        for b in reversed(vis):
+            bw = min(f.measure(_btn_text(b)) + 2 * T.px(8), w)
+            dis = _btn_disabled(b)
+            x0, y0 = right - bw, (h - bh) / 2
+            self.create_rectangle(x0, y0 + 1, right - 1, y0 + bh - 1, outline=T.BORDER,
+                                  fill=T.SUBTLE if (b is self.hover and not dis) else T.CARD)
+            self.create_text(x0 + bw / 2, h / 2, text=_fit(f, _btn_text(b), bw - 2 * T.px(3)), font=f,
+                             fill=T.FAINT if dis else T.TEXT)
+            self.boxes.append(((x0, y0, right, y0 + bh), b))
+            right = x0 - T.px(6)
+        x = 0
+        if self.icon:
+            self.create_text(0, h / 2, text=self.icon, font=fi, fill=self.color, anchor="w")
+            x = fi.measure(self.icon) + T.px(6)
+        title = _fit(ft, self.title, right - x)
+        self.create_text(x, h / 2, text=title, font=ft, fill=T.TEXT, anchor="w")
+        x += ft.measure(title) + T.px(8)
+        note = _fit(f, self.note, right - x)                # 放不下就用「…」縮短（全文在滑鼠說明）
+        if note:
+            self.create_text(right, h / 2, text=note, font=f, fill=T.MUTED, anchor="e")
+        self._base_tip = self.note if note != self.note else ""
+        if self.hover is None:
+            self._tip_text = self._base_tip
+        if int(float(self.cget("height"))) != int(h):
+            self.configure(height=int(h))
+
+
 class HeadCanvas(_CanvasRow):
     """圖的標題（粗體大字）、副標題、提示（重點色）和右邊的小標籤；太長自動換行（不會被切掉）。"""
 

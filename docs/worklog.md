@@ -17,6 +17,23 @@
 
 
 
+## v0.97.0（2026-12-23，「Magic Tool 功能整理」對話）— 修慢的電腦上換字被誤折行、AFM 標題列畫在畫布上｜狀態：已推 pending
+
+- **起因**：v0.96.0 收更新（12/23 18:42，還是舊 updater 跑的整套，32 分 18 秒）2 項沒過：
+  1. 排版：「這個算法怎麼算（動畫）：③ 代入你的數字」高 23 < 需要 36。
+  2. 流暢度：切到 AFM 277 ms（門檻 225；速度基準 **259 ms**，平常 110 = 慢 2.4 倍；中欄 133 ms / 49 個元件）。門檻沒有動。
+- **1 的原因（重現過）**：新開的小視窗都會被 `App._wrap_toplevel` 套 `auto_wrap` → `fit_label`。`fit_label` 換字後 15 ms 檢查「有沒有被擠到」，
+  主執行緒忙的時候計時器比排隊中的重排先跑（Tcl 先做計時器才做空檔工作），拿到換字以前的舊寬度 → 誤折成兩行；`WrapRow` 只看 `text` 有沒有變、不知道 `wraplength` 變了，那一排高度沒跟上 → 被切。
+  而且折過之後標題自己變窄，永遠不會放寬回來。**使用者平常用也會遇到。**
+- 改法（`gui/widgets.py`）：`fit_label` 的檢查排到空檔工作後面；在 `WrapRow` 裡的字，能用的寬度看整排（放不下時 WrapRow 會換行，不會擠它）、放得下一行就放回一行；`WrapRow._watch` 也看 `wraplength`。
+- **2 的改法**：`canvas_bars.SectionHead`（`ButtonFlow` 的子類別：圖示＋標題＋備註＋右邊按鈕畫一張；`set_note`、`on_blank` = 點整列）。AFM 四段標題 17 個元件 → 4 個；
+  沒有警告時 `res_warn` 不排出來（`_place_warn`）。AFM 73 → 62 個，`perf_budget.json` 上限 76 → 62。`_fold_parts[...]["lab"]` 沒有了，改讀 `["row"].note`。
+  照比例算，速度基準 259 ms 時 AFM 大約 235 ms，**可能還是過不了 225**；195 ms 時大約 175 ms。電腦本身為什麼一直變慢（110 → 165 → 225 → 209 → 195 → 259）還不知道，要重開機量一次才分得出來。
+- 測試：GUI `_gui_v0970`（主執行緒故意忙 40 ms 再換字：舊的 `widgets.py` 會沒過、新的會過；標題列點按鈕 / 點標題各切換一次；警告列）。
+- **雲端工作區現在可以開視窗測試了**（以前一直寫「雲端沒有 Tk」）：`uv python install 3.12.11 --install-dir /opt/uvpy`（Tk 8.6.14；3.12.12 以後是 Tk 9，3.12.7 以前會當掉），
+  建 venv 裝 numpy scipy pandas matplotlib openpyxl pytest pillow，設 `TCL_LIBRARY`／`TK_LIBRARY` 指到它的 `lib/tcl8.6`、`lib/tk8.6`，用 `xvfb-run` 跑 `python -m magic selftest --only _gui_xxx`。
+  字型比較寬，**排版類會有誤報**（輕量那條路列出 246 處），排版還是以 CI 為準；功能、競速、元件數可以在這裡先測。
+
 ## v0.96.0（2026-12-23，「Magic Tool 功能整理」對話）— 修 AFM 頁還沒選檔時提示超出圖｜狀態：已推 pending
 
 - v0.95.0 記的「待查」：排版檢查說的「AFM：第 1 個子圖跑出圖外（-4 ~ -6 px）」。名稱退到「第 1 個子圖」= `ax_img` 沒有標題、沒有 y 標籤 → 是 `AfmPage._empty()`（還沒選檔）。

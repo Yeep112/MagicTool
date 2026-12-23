@@ -61,10 +61,13 @@ def test_collapse_rows_are_whole_row_clickable():
     gui = os.path.join(ROOT, "magic", "gui")
     need = {"figure_panel.py": "on_blank=self.toggle_style",   # v0.64：畫在 Canvas 上，空白處點一下
             "etch_wizard.py": "row_toggle(mh, self.toggle_process)",
-            "afm_page.py": "row_toggle(row2, self.toggle_calib)",
+            "afm_page.py": "on_blank=self.toggle_calib",         # v0.97：標題列畫在 Canvas 上（SectionHead）
             "params_panel.py": "if kind == \"adv\":"}   # v0.64：畫在 Canvas 上，「進階設定」整列是一格
     for fn, s in need.items():
         assert s in open(os.path.join(gui, fn), encoding="utf-8").read(), f"{fn}：展開 / 收起要整列都可以點"
+    afm = open(os.path.join(gui, "afm_page.py"), encoding="utf-8").read()
+    for k in ("tools", "hist"):
+        assert f'on_blank=lambda: self.toggle_fold("{k}")' in afm, f"AFM 的「{k}」標題整列都要可以點"
     fp = open(os.path.join(gui, "flake_page.py"), encoding="utf-8").read()
     assert "群組點一下" in fp, "Flake 圖層群組要點一下就展開 / 收起（不用雙擊）"
 

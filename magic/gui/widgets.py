@@ -559,7 +559,8 @@ class WrapRow(tk.Frame):
                     if isinstance(cnf, dict):
                         cnf = {k: v for k, v in cnf.items() if k != "text"}
             r = orig(cnf, **kw)
-            if text is not None and not getattr(row, "_internal", False):
+            wrap = "wraplength" in kw or (isinstance(cnf, dict) and "wraplength" in cnf)   # 折行變了，高度也要跟著
+            if (text is not None or wrap) and not getattr(row, "_internal", False):
                 row._schedule()
             return r
         try:
@@ -799,6 +800,12 @@ def fit_label(label, pad=2):
                          int(float(str(label.cget("highlightthickness")))))
         except (ValueError, tk.TclError):
             inner = 0
+        # v0.97：在 WrapRow 裡的字，能用的寬度是「整排」的寬度（放不下時 WrapRow 會換到下一行，不會擠它），不是現在分到的寬度。
+        # 電腦慢的時候這裡會比重排先跑到，拿到換字以前的舊寬度 → 誤折成兩行、那一排的高度沒跟上，字被切掉
+        # （v0.96.0 收更新 12/23 18:42「③ 代入你的數字」高 23 < 需要 36）
+        in_row = isinstance(label.master, WrapRow) and label.master._width > 1
+        if in_row:
+            width = max(width, label.master._width - getattr(label.master, "_slack", 0))
         avail = width - pad - inner
         if avail <= 30:
             return
@@ -811,6 +818,8 @@ def fit_label(label, pad=2):
             new = avail
         elif cur > 0 and avail > cur + 24 and n <= 60:     # 變寬了（多出比捲軸還寬的空間）→ 放寬
             new = 0 if natural() <= avail else avail       # 只有放寬會來回跳（捲軸出現 / 消失），所以只限制放寬的次數
+        elif in_row and cur > 0 and n <= 60 and natural() <= avail:   # 整排放得下一行：折錯了的放回一行
+            new = 0
         if new is not None and new != cur:
             label._fit_n = n + 1
             label.configure(wraplength=new)
@@ -838,8 +847,14 @@ def fit_label(label, pad=2):
                         check(label.winfo_width())
                 except tk.TclError:
                     pass
+
+            def soon():                                      # v0.97：先讓排隊中的重排做完再看（計時器會插在空檔工作前面）
+                try:
+                    label.after_idle(later)
+                except tk.TclError:
+                    pass
             try:
-                label.after(15, later)
+                label.after(15, soon)
             except tk.TclError:
                 pass
         return r

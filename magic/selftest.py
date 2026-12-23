@@ -1932,6 +1932,7 @@ def run_gui(rep, timeout=90):
         _gui_v0740(app, root, pump)
         _gui_v0640_flakewin(app, root, pump)
         _gui_v0640_filehead(app, root, pump)
+        _gui_v0970(app, root, pump)
         _gui_help_refs(app, root, pump)
         _gui_fail_shot(app, root, pump)
         stats.update(results=results, switch_ms=switch_ms, switch_total=switch_total, bg_gaps=bg_gaps,
@@ -12977,7 +12978,7 @@ def _gui_afm(app, root, pump):
         pg.toggle_fold(k_, False, save=False)
     _upd(root)
     assert not pg.htree.winfo_ismapped() and not pg.cmap_cb.winfo_ismapped()
-    assert "色盤" in str(pg._fold_parts["tools"]["lab"].cget("text"))
+    assert "色盤" in pg._fold_parts["tools"]["row"].note
     pg._fold_parts["hist"]["row"].event_generate("<Button-1>", x=5, y=3)
     _upd(root)
     assert pg._fold_parts["hist"]["open"] and pg.htree.winfo_ismapped()
@@ -14225,6 +14226,89 @@ def _gui_v0640_flakewin(app, root, pump):
     finally:
         app.state.pop("flake_geo", None)
     return "Flake 獨立視窗"
+
+
+def _gui_v0970(app, root, pump):
+    """v0.97：慢的電腦上換字不會被誤折成兩行（切掉）；AFM 每一段的標題畫在一張畫布上，按鈕、點整列照樣能展開 / 收起。"""
+    import tkinter as tk
+    from .gui import theme as _T97
+    from .gui.widgets import WrapRow as _WR, fit_label as _fl
+    # 1. 換了比較長的字、主執行緒剛好在忙（計時器比重排先到）：放得下一行就不能折（v0.96.0 收更新 18:42 沒過的那個）
+    top = tk.Toplevel(root)
+    try:
+        top.geometry("860x200+40+40")
+        row = _WR(top, bg=_T97.CARD, padx=0)
+        row.pack(fill="x")
+        row.add(tk.Label(row, text="左邊的字", font=_T97.font(9)))
+        lab = tk.Label(row, text="① 短", bg=_T97.CARD, font=_T97.font(9, "bold"))
+        row.add(lab, side="right")
+        _fl(lab)
+        pump(lambda: False, 0.2)
+        one = lab.winfo_reqheight()
+        for busy in (0.0, 0.04):
+            lab.configure(text="① 短")
+            pump(lambda: False, 0.1)
+            lab.configure(text="③ 代入你的數字　（第 10 / 10 步）")
+            time.sleep(busy)
+            pump(lambda: False, 0.2)
+            assert lab.winfo_reqheight() == one and lab.winfo_height() >= one, \
+                (busy, lab.winfo_reqheight(), lab.winfo_height(), one, lab.cget("wraplength"))
+        # 以前折錯了的（或視窗從很窄變寬）：放得下就放回一行；真的放不下一整排時還是要折，而且那一排跟著變高
+        top.geometry("120x200")
+        pump(lambda: False, 0.4)
+        assert lab.winfo_reqheight() > one and lab.winfo_height() + 1 >= lab.winfo_reqheight(), \
+            ("窄的時候要折行、不能切掉", lab.winfo_height(), lab.winfo_reqheight())
+        top.geometry("860x200")
+        assert pump(lambda: lab.winfo_reqheight() == one, 3), "變寬後要放回一行"
+    finally:
+        top.destroy()
+    # 2. AFM 的標題列：真的按鈕還在（說明、導覽找得到），點按鈕、點標題都是展開 / 收起；備註放不下就縮短、滑鼠說明看全文
+    app.switch("AFM")
+    _upd(root)
+    pg = app.pages["AFM"]
+    was = {k: pg._fold_parts[k]["open"] for k in pg._fold_parts}
+    try:
+        h = pg._fold_parts["tools"]["row"]
+        btn = pg._fold_parts["tools"]["btn"]
+        pg.toggle_fold("tools", False, save=False)
+        _upd(root)
+        h.redraw()
+        x0, y0, x1, y1 = h.box_of(btn)
+        assert h.winfo_height() >= y1 - 1 and btn.cget("text").startswith("▸"), (h.winfo_height(), y1)
+        h.event_generate("<Button-1>", x=int((x0 + x1) / 2), y=int((y0 + y1) / 2))
+        _upd(root)
+        assert pg._fold_parts["tools"]["open"] and btn.cget("text").startswith("▾") and not h.note, "點按鈕只能切換一次"
+        h.event_generate("<Button-1>", x=8, y=5)
+        _upd(root)
+        assert not pg._fold_parts["tools"]["open"] and "色盤" in h.note
+        full = h.note
+        h.set_note("很長的備註" * 40)
+        h.redraw()
+        drawn = [str(h.itemcget(i, "text")) for i in h.find_all() if h.type(i) == "text"]
+        assert h.title in drawn and h.note not in drawn and h._tip_text == h.note, drawn   # 縮短（或完全放不下就不畫），全文在滑鼠說明
+        h.set_note(full)
+        ch = pg.calib_body.winfo_ismapped()
+        pg.calib_head.event_generate("<Button-1>", x=8, y=5)
+        _upd(root)
+        assert pg.calib_body.winfo_ismapped() != ch
+        pg.toggle_calib(ch, save=False)
+        # 3. 沒有警告就不排那一行；有警告排在細節下面
+        old = pg.res_warn.cget("text")
+        pg.res_warn.configure(text="")
+        pg._place_warn()
+        assert not pg.res_warn.winfo_manager()
+        pg._show_detail()
+        pg.res_warn.configure(text="⚠ 測試")
+        pg._place_warn()
+        _upd(root)
+        assert pg.res_box.pack_slaves()[-1] is pg.res_warn
+        pg._show_detail()
+        assert pg.res_box.pack_slaves()[-1] is pg.res_warn
+        pg.res_warn.configure(text=old)
+        pg._place_warn()
+    finally:
+        for k, v in was.items():
+            pg.toggle_fold(k, bool(v), save=False)
 
 
 def _gui_v0640_filehead(app, root, pump):

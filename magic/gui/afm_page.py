@@ -26,7 +26,7 @@ from ..core import settings as S
 from . import filehints as FH
 from . import theme as T
 from .help_cards import help_button
-from .widgets import ScrollFrame, WrapRow, fit_label, fit_window, section_title
+from .widgets import ScrollFrame, WrapRow, fit_label, fit_window
 
 LINEADV = "線寬、座標、台階判斷"                     # v0.77：「▸ 座標、台階判斷」多收了線寬、平行線
 KEY = "AFM"
@@ -209,14 +209,13 @@ class AfmPage:
         sf = self.mid_sf = ScrollFrame(self.mid, bg=T.CARD)
         sf.pack(fill="both", expand=True)
         b = sf.body
-        row2, _ = section_title(b, "校正（對照 Gwyddion）", "⚙", a["main"])
+        from .canvas_bars import SectionHead                 # v0.97：每一段的標題畫在一張畫布上（4 段 17 個元件 → 4 個）
+        row2 = self.calib_head = SectionHead(b, "校正（對照 Gwyddion）", "⚙", a["main"], on_blank=self.toggle_calib)
         row2.pack(fill="x")
         # 校正平常收起來（只留下面那一行摘要），要改再展開
         self.calib_btn = ttk.Button(row2, text="▸ 展開", style=f"{KEY}.Small.TButton", command=self.toggle_calib)
         self.calib_btn._tip_text = "校正的每一步（平面、逐行、遮罩、去刮痕、歸零）：平常收起來只看摘要，要改再展開"
-        self.calib_btn.pack(side="right")
-        from .widgets import row_toggle                      # v0.64：點「校正」這一整列（標題、空白處）也能展開 / 收起
-        row_toggle(row2, self.toggle_calib)
+        row2.add(self.calib_btn, side="right")               # 點整列（標題、空白處）也能展開 / 收起：SectionHead 的 on_blank
         self.calib_body = tk.Frame(b, bg=T.CARD)
         b_main, b = b, self.calib_body
         self.vars = {}
@@ -285,7 +284,7 @@ class AfmPage:
         self.log_lab.bind("<Button-1>", lambda e: self.toggle_calib(True))
         self.log_lab._tip_text = "校正的摘要；點一下展開，改校正方式"
         self.toggle_calib(bool(self.st.get("calib_open", False)), save=False)
-        row3, _ = section_title(b, "量測", "⟷", a["main"])
+        row3 = SectionHead(b, "量測", "⟷", a["main"])
         row3.pack(fill="x", pady=(12, 0))
         self.meas_var = tk.StringVar(value=self.st.get("meas", "line")
                                      if self.st.get("meas") in ("line", "boxes", "rect", "map", "rough") else "line")
@@ -541,8 +540,7 @@ class AfmPage:
                                             justify="left"), 16)       # 全部的細節（按「全部」才顯示）
         self.res_warn = fit_label(tk.Label(self.res_box, text="", bg=T.SUBTLE, fg=T.WARNING, font=T.font(9), anchor="w",
                                            justify="left"), 16)
-        self.res_warn.pack(fill="x")
-        self._res_open = False
+        self._res_open = False                               # 警告那一行有字才排出來（_place_warn）
         self._show_meas_frame()
         ob = WrapRow(pin, bg=T.CARD, padx=4)
         ob.pack(fill="x", pady=(6, 0))
@@ -558,7 +556,7 @@ class AfmPage:
         self.undo_btn._tip_text = "復原上一次的線、框、範圍（Ctrl+Z；Ctrl+Y 重做）"
         # ---- v0.17：色盤、PSD / 自相關、3D、整批（放在可以捲動的中間欄：左欄在小視窗放不下）
         from .afm_tools import CMAPS
-        row5, _ = section_title(b, "顯示與其他工具", "◐", a["main"])
+        row5 = SectionHead(b, "顯示與其他工具", "◐", a["main"], on_blank=lambda: self.toggle_fold("tools"))
         row5.pack(fill="x", pady=(12, 0))
         # v0.64：「顯示與其他工具」「量測紀錄」平常收起來（點標題那一列展開，會記住）：切到 AFM 少畫約 30 個元件
         # （使用者的電腦上 Etching → AFM 154 ms，中欄 98 ms / 87 個元件）
@@ -587,7 +585,7 @@ class AfmPage:
         tb.add(ttk.Button(tb, text="☰ 處理紀錄…", style=f"{KEY}.Small.TButton", command=self.open_recipe))
         # ---- 量測紀錄
         b = b_tools_parent
-        row4, _ = section_title(b, "量測紀錄", "▦", a["main"])
+        row4 = SectionHead(b, "量測紀錄", "▦", a["main"], on_blank=lambda: self.toggle_fold("hist"))
         row4.pack(fill="x", pady=(12, 0))
         b = self._fold_body("hist", row4, b, "量測紀錄：存這次量測、還原、刪除、紀錄表")
         self._hint(b, "「存這次量測」把檔案、方法、線或框的位置、校正參數和結果存起來；選一筆按「還原」（或連點兩下）"
@@ -2051,6 +2049,7 @@ class AfmPage:
             self.res_big.configure(text=f"{t:.2f} {unit}" if t is not None else "—")
         self._set_detail(lines)
         self.res_warn.configure(text="\n".join("⚠ " + w for w in warn))
+        self._place_warn()
 
     BRIEF = 3
 
@@ -2071,10 +2070,21 @@ class AfmPage:
     def _show_detail(self):
         if self._res_open:
             self.res_brief.pack_forget()
-            self.res_small.pack(fill="x", before=self.res_warn)
+            self.res_small.pack(fill="x", **self._before_warn())
         else:
             self.res_small.pack_forget()
-            self.res_brief.pack(fill="x", before=self.res_warn)
+            self.res_brief.pack(fill="x", **self._before_warn())
+
+    def _before_warn(self):
+        return {"before": self.res_warn} if self.res_warn.winfo_manager() else {}
+
+    def _place_warn(self):
+        """v0.97：沒有警告時那一行不排出來（切到 AFM 少畫一個空的元件）；有字才放在細節下面。"""
+        if str(self.res_warn.cget("text")):
+            if not self.res_warn.winfo_manager():
+                self.res_warn.pack(fill="x")
+        elif self.res_warn.winfo_manager():
+            self.res_warn.pack_forget()
 
     def toggle_result(self):
         self._res_open = not self._res_open
@@ -2086,13 +2096,9 @@ class AfmPage:
             self._fold_parts = {}
         btn = ttk.Button(row, text="▸ 展開", style=f"{KEY}.Small.TButton", command=lambda: self.toggle_fold(key))
         btn._tip_text = tip + "（平常收起來，點這一列展開 / 收起，會記住）"
-        btn.pack(side="right")
-        lab = tk.Label(row, text="", bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="e")
-        lab.pack(side="right", padx=(0, 6))
-        from .widgets import row_toggle
-        row_toggle(row, lambda: self.toggle_fold(key))
+        row.add(btn, side="right")                           # row = SectionHead：備註、按鈕都畫在上面，點整列也會展開 / 收起
         body = tk.Frame(parent, bg=T.CARD)
-        self._fold_parts[key] = {"row": row, "btn": btn, "lab": lab, "body": body, "open": None}
+        self._fold_parts[key] = {"row": row, "btn": btn, "body": body, "open": None}
         return body
 
     def toggle_fold(self, key, show=None, save=True):
@@ -2132,8 +2138,7 @@ class AfmPage:
             except (tk.TclError, AttributeError):
                 text = ""
         try:
-            if str(part["lab"].cget("text")) != text:
-                part["lab"].configure(text=text)
+            part["row"].set_note(text)
         except tk.TclError:
             pass
         return text
