@@ -1379,7 +1379,10 @@ class App:
                 # v0.83：使用者正在操作（剛按過鍵、點過滑鼠）就先不建，等停下來再建：建一頁要 0.3–1.5 秒（Flake 最久），
                 # 以前開軟體後第 10 秒左右會頓 2 秒。還沒建好就點過去也沒關係：page() 當場建。
                 wait = PREBUILD_IDLE_HEAVY_S if key in PREBUILD_HEAVY else PREBUILD_IDLE_S
-                if getattr(self, "_input_seen", False) and time.monotonic() - getattr(self, "_last_input", 0) < wait:
+                # v0.86：只有真的使用者在用時才等（self.prompts）。自我測試一直送假的滑鼠 / 鍵盤事件，預建會一直被往後延，
+                # 延到測試在「等畫面停下來」的時候才建 AFM、Flake → 被當成畫面停不下來（v0.85.0 收更新 02:46 的 TkStuck）。
+                if (self.prompts and getattr(self, "_input_seen", False)
+                        and time.monotonic() - getattr(self, "_last_input", 0) < wait):
                     self.root.after(1000, self._prebuild)
                     return
                 t = time.perf_counter()

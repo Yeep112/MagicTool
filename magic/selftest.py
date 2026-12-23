@@ -14578,6 +14578,9 @@ def _gui_v0640(app, root, pump):
     app._input_seen, app._last_input = True, time.monotonic()
     try:
         assert app._prebuild() is None                      # 使用者正在操作：不會卡住、也不會出錯（頁面都建好了就直接結束）
+        assert app.prompts is False, "自我測試裡預建不能等使用者停下來（會延到測試等畫面的時候才建，變成 TkStuck）"
+        import inspect
+        assert "self.prompts and getattr(self, \"_input_seen\"" in inspect.getsource(type(app)._prebuild)
     finally:
         app._input_seen = False
     assert _appmod.PREBUILD_IDLE_HEAVY_S > _appmod.PREBUILD_IDLE_S > 0 and "Flake" in _appmod.PREBUILD_HEAVY

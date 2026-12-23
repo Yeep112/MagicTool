@@ -35,6 +35,11 @@
   - AI 連線：`switch_page("Flake")` 之後 `screenshot` 拍到的還是主視窗（Flake 視窗拍不到）；樣品、Flake 兩頁只有截圖沒有狀態。
 - `open_demo_data` 會把 PPMS／SQUID／Raman／AFM 的資料夾換成 demo、Etching 換成「範例資料（唯讀）」（真的 CSV 沒動；樣品頁沒動）。已告訴使用者怎麼切回去。
 - 測試：`tests/test_v0860.py`；selftest 狀態列那段加 `_say_done`。
+- **v0.85.0 收更新 02:46 那次的 TkStuck 是 v0.83 的預建等待造成的（我的錯）**：收更新先重跑上次沒過的項目（quick_rerun，只跑流暢度那幾項，18 秒），
+  測試一直送假的輸入事件 → `_input_seen` 是 True、`_last_input` 一直很新 → `_prebuild` 每秒往後延，AFM／Flake 拖到測試在等畫面停下來時才建
+  （receive.log 的呼叫鏈：`afm_page.py:129 ← app.py:1275 page ← app.py:1388 _prebuild`；Flake 視窗的 ribbon WrapRow 也在重排）。
+  完整跑的時候剛好沒撞到，所以雲端和 02:05 那次沒出現。修：只有 `self.prompts`（真的使用者在用，自我測試是 False）才等。
+- 02:05 那次是另一回事：流暢度 230 > 225，速度基準 225 ms（平常 110），電腦本身慢一倍。
 
 ## v0.85.0（2026-12-23，「Magic Tool 功能整理」對話）— 分析清單標出畫不出來的功能、寬螢幕預設欄寬、收更新報告印電源計畫｜狀態：已推 pending
 
