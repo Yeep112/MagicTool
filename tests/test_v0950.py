@@ -36,7 +36,7 @@ def test_selftest_light_is_ignored_on_cloud_and_without_release():
     yml = open(os.path.join(ROOT, ".github", "workflows", "test.yml"), encoding="utf-8").read()
     assert "selftest --release --light" in yml and "MAGIC_LIGHT_ON_CI" in yml, "輕量這條路雲端也要實際走一次"
     assert yml.count("selftest --release\n") >= 2, "雲端原本整套的自我測試不能拿掉"
-    assert "_gui_layout(app, root, pump)" in src.split("if _LIGHT[\"on\"]:", 1)[1][:400], "輕量也要跑排版檢查"
+    assert "_gui_layout(app, root, pump)" in src.split("if _LIGHT[\"on\"]:", 1)[1][:900], "輕量也要跑排版檢查"
     main = open(os.path.join(ROOT, "magic", "__main__.py"), encoding="utf-8").read()
     assert "light=\"--light\" in rest" in main
     bat = open(os.path.join(ROOT, "收更新.bat"), encoding="ascii").read()          # bat 要保持 ASCII

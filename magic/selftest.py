@@ -1874,6 +1874,9 @@ def run_gui(rep, timeout=90):
             ep.data.tree.item(iid, "values")
         stats["anim_gap"] = max(frame)
         if _LIGHT["on"]:                                  # v0.95 輕量：流暢度量完了，再跑排版檢查就結束（其他的以雲端為準）
+            # 排版檢查前先跑 AFM 那一項：整套的順序就是這樣（AFM 頁載入檔案後的樣子才是排版檢查看的樣子）。
+            # 少了它，AFM 頁停在剛開範例資料的狀態，最小視窗下子圖會超出圖 4–6 px（v0.95.0 雲端第二輪輕量那一步抓到；另外記在 worklog 待查）
+            stats["afm"] = _gui_afm(app, root, pump)
             stats["layout"] = _gui_layout(app, root, pump)
             stats.update(results=results, switch_ms=switch_ms, switch_total=switch_total, bg_gaps=bg_gaps,
                          timings=list(app.timings), fixed_ok=fixed_ok)
