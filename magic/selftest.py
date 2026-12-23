@@ -1933,6 +1933,7 @@ def run_gui(rep, timeout=90):
         _gui_v0640_flakewin(app, root, pump)
         _gui_v0640_filehead(app, root, pump)
         _gui_v0970(app, root, pump)
+        _gui_v0990(app, root, pump)
         _gui_help_refs(app, root, pump)
         _gui_fail_shot(app, root, pump)
         stats.update(results=results, switch_ms=switch_ms, switch_total=switch_total, bg_gaps=bg_gaps,
@@ -14285,7 +14286,8 @@ def _gui_v0970(app, root, pump):
         h.set_note("很長的備註" * 40)
         h.redraw()
         drawn = [str(h.itemcget(i, "text")) for i in h.find_all() if h.type(i) == "text"]
-        assert h.title in drawn and h.note not in drawn and h._tip_text == h.note, drawn   # 縮短（或完全放不下就不畫），全文在滑鼠說明
+        assert h.note not in drawn and h.note in h._tip_text, drawn   # 縮短（或完全放不下就不畫），全文在滑鼠說明
+        assert h.title in drawn or h.title in h._tip_text, drawn
         h.set_note(full)
         ch = pg.calib_body.winfo_ismapped()
         pg.calib_head.event_generate("<Button-1>", x=8, y=5)
@@ -14309,6 +14311,111 @@ def _gui_v0970(app, root, pump):
     finally:
         for k, v in was.items():
             pg.toggle_fold(k, bool(v), save=False)
+
+
+def _walk_all(w):
+    yield w
+    for c in w.winfo_children():
+        yield from _walk_all(c)
+
+
+def _gui_v0990(app, root, pump):
+    """v0.99：參數標題列、蝕刻紀錄的標題和按鈕列畫在畫布上（放不下換行、選單從按鈕下面跳出來）；很重的頁面分段建。"""
+    import tkinter as tk
+    from tkinter import ttk
+    from .gui.canvas_bars import SectionHead as _SH
+    from .gui.canvas_rows import menu_xy as _mxy
+    from .gui import app as _ap
+    # 1. 標題列：寬的時候一行；窄的時候按鈕換到第二行，標題、按鈕都看得到、不超出
+    top = tk.Toplevel(root)
+    try:
+        top.geometry("700x200+40+40")
+        h = _SH(top, "弱局域化 / 反弱局域化（HLN）", "∿")
+        h.pack(fill="x")
+        hits = []
+        bs = [h.add(ttk.Button(h, text=t, command=lambda t=t: hits.append(t))) for t in ("★ 範本", "↶", "恢復預設")]
+        pump(lambda: False, 0.2)
+        one = h.winfo_height()
+        ys = {h.box_of(b)[1] for b in bs}
+        assert len(ys) == 1 and h.box_of(bs[0])[0] < h.box_of(bs[1])[0] < h.box_of(bs[2])[0], "一行、照加的順序"
+        top.geometry("300x200")
+        pump(lambda: False, 0.3)
+        w = h.winfo_width()
+        assert h.winfo_height() > one, "放不下要換到第二行"
+        for b in bs:
+            x0, y0, x1, y1 = h.box_of(b)
+            assert x0 >= 0 and x1 <= w and y1 <= h.winfo_height(), (b.cget("text"), h.box_of(b), w, h.winfo_height())
+        for b in bs:
+            x0, y0, x1, y1 = h.box_of(b)
+            h.event_generate("<Button-1>", x=int((x0 + x1) / 2), y=int((y0 + y1) / 2))
+        _upd(root)
+        assert hits == ["★ 範本", "↶", "恢復預設"], hits
+        x, y = _mxy(bs[0])                                    # 選單的位置 = 畫出來的那顆的左下角
+        assert x == h.winfo_rootx() + int(h.box_of(bs[0])[0]) and y == h.winfo_rooty() + int(h.box_of(bs[0])[3])
+        h.chip.set("3 筆")
+        _upd(root)
+        assert "3 筆" in [str(h.itemcget(i, "text")) for i in h.find_all() if h.type(i) == "text"]
+    finally:
+        top.destroy()
+    # 2. 換分析：標題列跟著換；蝕刻紀錄的按鈕列畫出來、按得到
+    app.switch("PPMS")
+    _upd(root)
+    pg = app.pages["PPMS"]
+    assert pg.p_head.title in [a_.name for a_ in app.analyses["PPMS"]] and pg.p_head.icon, pg.p_head.title
+    assert pg.p_head.box_of(pg.tpl_btn) and pg.p_head.box_of(pg.undo_btn)
+    app.switch("Etching")
+    _upd(root)
+    rp = app.pages["Etching"].data
+    assert rp.head.box_of(next(b for b, _s in rp.head.items)) and rp.bar2.box_of(rp.more_btn)
+    assert rp.bar2.winfo_height() >= max(bx[3] for bx, _b in rp.bar2.boxes) - 1, "按鈕列不能被切掉"
+    # 提示列：同一頁、同一個寬度再切回來，不能再量一次字（以前每次切頁都量十幾次）
+    gb = next((w_ for w_ in _walk_all(root) if type(w_).__name__ == "GuideBar"), None)
+    if gb is not None and gb.winfo_ismapped() and gb._font is not None:
+        for k_ in ("PPMS", "Etching", "PPMS", "Etching"):
+            app.switch(k_)
+            _upd(root)
+            pump(lambda: False, 0.05)
+        real_f, n_ = gb._font, []
+
+        class _F:
+            def measure(self, t):
+                n_.append(t)
+                return real_f.measure(t)
+        gb._font = _F()
+        try:
+            for k_ in ("PPMS", "Etching"):
+                app.switch(k_)
+                _upd(root)
+        finally:
+            gb._font = real_f
+        assert not n_, ("切回同一頁又量了一次字", len(n_))
+    # 3. 分段建：背景只建了幾段就點過去 → 剩下的當場建完；建到一半的不會出現在 app.pages
+    from .gui.afm_page import AfmPage as _Afm
+    from .gui.flake_page import FlakePage as _Fl
+    for key, cls, few in (("AFM", _Afm, 3), ("Flake", _Fl, 4)):
+        keep, old = app.pages, app._partial
+        app.pages, app._partial = {k: v for k, v in keep.items() if k != key}, {}
+        st0 = app.state.get("pages", {}).get(key)
+        p = None
+        try:
+            n = 0
+            while app._prebuild_part(key):
+                n += 1
+                assert key not in app.pages and key in app._partial
+                if n >= few:
+                    break
+            assert n == few and app._partial[key]._building is not None, (key, n, "要分成好幾段")
+            p = app._partial[key]
+            p.finish_build()
+            assert p._building is None and not p.build_more() and len(p.frames()) >= 1
+        finally:
+            app.pages, app._partial = keep, old
+            if p is not None:
+                for f in p.frames():
+                    f.destroy()
+            if st0 is not None:
+                app.state["pages"][key] = st0
+    assert _ap.PREBUILD_PART_MS < _ap.PREBUILD_STEP_MS
 
 
 def _gui_v0640_filehead(app, root, pump):

@@ -110,13 +110,8 @@ def RecentButton(parent, app, kind, on_pick, style="Neutral.Small.TButton", text
     def popup():
         fill()
         try:
-            x, y = btn.winfo_rootx(), btn.winfo_rooty() + btn.winfo_height()
-            px = getattr(btn, "_flash_proxy", None)        # v0.64：按鈕畫在畫布上（真的按鈕不排出來）→ 從畫的位置彈出
-            if not btn.winfo_ismapped() and px is not None and hasattr(px, "box_of"):
-                b = px.box_of(btn)
-                if b is not None:
-                    x, y = px.winfo_rootx() + int(b[0]), px.winfo_rooty() + int(b[3])
-            menu.tk_popup(x, y)
+            from .canvas_rows import menu_xy               # v0.64：按鈕畫在畫布上（真的按鈕不排出來）→ 從畫的位置彈出
+            menu.tk_popup(*menu_xy(btn))
         finally:
             try:
                 menu.grab_release()

@@ -26,3 +26,24 @@ def keep_folder(current, has_files, last_good, remembered):
     if last_good and last_good != current and os.path.isdir(last_good):
         return last_good
     return remembered
+
+
+def fit_text(measure, text, width, tail="…", always=False):
+    """text 縮短到 width 以內，結尾加 tail；放得下就原樣。measure(字串) → 寬度（像素）。
+    v0.99：二分搜尋（量 log2(字數) 次）。以前一個字一個字試，60 個字的說明要量幾十次，
+    分析清單排一次就 100 ms 以上（使用者電腦的開機紀錄 FeatureList._on_conf 119–143 ms）。
+    一個字都放不下 → ""；always=True → 至少留 tail。"""
+    if width > 0 and measure(text) <= width:
+        return text
+    lo, hi = 0, max(len(text) - 1, 0)
+    if width <= 0:
+        hi = 0
+    while lo < hi:
+        mid = (lo + hi + 1) // 2
+        if measure(text[:mid].rstrip() + tail) <= width:
+            lo = mid
+        else:
+            hi = mid - 1
+    if lo == 0:
+        return tail if always and text else ""
+    return text[:lo].rstrip() + tail

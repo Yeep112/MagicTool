@@ -26,6 +26,7 @@ from ..core import settings as S
 from . import filehints as FH
 from . import theme as T
 from .help_cards import help_button
+from .stepbuild import StepBuild
 from .widgets import ScrollFrame, WrapRow, fit_label, fit_window
 
 LINEADV = "線寬、座標、台階判斷"                     # v0.77：「▸ 座標、台階判斷」多收了線寬、平行線
@@ -92,10 +93,10 @@ def find_gwyddion(custom=""):
     return shutil.which("gwyddion") or ""
 
 
-class AfmPage:
+class AfmPage(StepBuild):
     key = KEY
 
-    def __init__(self, app):
+    def __init__(self, app, steps=False):
         self.app = app
         self.busy = None
         self._restyle_pending = False
@@ -126,7 +127,7 @@ class AfmPage:
         self._hist_job = None
         self._suggest = None         # 自動框的建議（還沒套用）
         self._sel_box = None         # 選取的框（可以刪、換種類）
-        self._build()
+        self.start_build(self._build(), steps)               # v0.99：開軟體後在空檔一段一段建（stepbuild.py）
 
     # ================================================================== 主視窗用的介面
     def frames(self):
@@ -154,6 +155,7 @@ class AfmPage:
 
     # ================================================================== 版面
     def _build(self):
+        """產生器：每建好一段（下面的「# ----」）就 yield。"""
         app = self.app
         a = T.accent(KEY)
         self.a = a
@@ -201,6 +203,7 @@ class AfmPage:
         gb.add(ttk.Button(gb, text="在 Gwyddion 開啟", style=f"{KEY}.Ghost.TButton", command=self.open_gwyddion))
         gb.add(ttk.Button(gb, text="（處理後的）", style=f"{KEY}.Small.TButton", command=lambda: self.open_gwyddion(True)))
 
+        yield
         # ---------------- 中：處理與量測
         self.mid = tk.Frame(app.mid_host, bg=T.CARD)
         # 結果固定在最上面（不會捲走）：量完馬上看到，不用往下捲
@@ -304,6 +307,7 @@ class AfmPage:
             self.meas_radios[k] = rb
         self.meas_host = tk.Frame(b, bg=T.CARD)
         self.meas_host.pack(fill="x")
+        yield
         # ---- Line profile 的選項
         lf = self.line_frame = tk.Frame(self.meas_host, bg=T.CARD)
         self._hint(lf, "在影像上拖一條線；拖兩端的圓點可以拉長、縮短、轉方向，拖線的中間可以平移；"
@@ -406,6 +410,7 @@ class AfmPage:
         self.flat_var = tk.BooleanVar(value=bool(self.st.get("flat", True)))
         ttk.Checkbutton(lf, text="profile 扣掉基準線（左右基板拉平再看）", variable=self.flat_var, style=f"{KEY}.TCheckbutton",
                         command=self.measure).pack(anchor="w", pady=(4, 0))
+        yield
         # ---- 平台框選
         bf = self.box_frame = tk.Frame(self.meas_host, bg=T.CARD)
         self._hint(bf, "在影像上拖拉畫框：基板框（藍）在 flake 旁邊框幾塊乾淨的基板（左右、上下各一塊最好），"
@@ -478,6 +483,7 @@ class AfmPage:
         e.bind("<Return>", lambda ev: self.measure())
         e.bind("<FocusOut>", lambda ev: self.measure())
         tk.Label(er, text="pixel", bg=T.CARD, fg=T.MUTED, font=T.font(9)).pack(side="left", padx=4)
+        yield
         # ---- 區域直方圖
         rf = self.rect_frame = tk.Frame(self.meas_host, bg=T.CARD)
         self._hint(rf, "在影像上框一塊（同時有基板和 flake）：高度分成兩群，兩個峰相減 = 厚度；也會算基板的 Ra、Rq。")
@@ -518,6 +524,7 @@ class AfmPage:
                         command=self.measure).pack(anchor="w", pady=(2, 0))
         ttk.Checkbutton(gf, text="找凹洞（低於基準的地方）", variable=self.grain_pits, style=f"{KEY}.TCheckbutton",
                         command=self.measure).pack(anchor="w")
+        yield
         # ---- 共同
         self.pair_var = tk.BooleanVar(value=bool(self.st.get("pair", True)))
         self.pair_chk = ttk.Checkbutton(b, text="同時量另一個方向（Forward / Backward）取平均", variable=self.pair_var,
@@ -583,6 +590,7 @@ class AfmPage:
         tb.add(ttk.Button(tb, text="◈ 3D 高度", style=f"{KEY}.Small.TButton", command=self.open_3d))
         tb.add(ttk.Button(tb, text="▥ 整批粗糙度", style=f"{KEY}.Small.TButton", command=self.run_batch))
         tb.add(ttk.Button(tb, text="☰ 處理紀錄…", style=f"{KEY}.Small.TButton", command=self.open_recipe))
+        yield
         # ---- 量測紀錄
         b = b_tools_parent
         row4 = SectionHead(b, "量測紀錄", "▦", a["main"], on_blank=lambda: self.toggle_fold("hist"))
@@ -630,6 +638,7 @@ class AfmPage:
         for key in ("tools", "hist"):
             self.toggle_fold(key, bool(self.st.get(f"fold_{key}", False)), save=False)
 
+        yield
         # ---------------- 右：影像與 profile
         from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
         from matplotlib.figure import Figure

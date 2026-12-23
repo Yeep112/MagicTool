@@ -5,6 +5,7 @@ import sys
 import tkinter as tk
 from tkinter import ttk
 
+from ..core.panes import fit_text
 from . import theme as T
 
 
@@ -1205,10 +1206,7 @@ class FeatureList(tk.Canvas):
             if desc_txt:
                 # v0.71：說明只放一行（放不下結尾「…」）；完整的說明滑鼠停上去看、F1 看（以前 3–5 行公式，一頁只看得到 4 個功能）
                 desc_txt = " ".join(desc_txt.split())
-                if f["desc"].measure(desc_txt) > wrap:
-                    while desc_txt and f["desc"].measure(desc_txt + "…") > wrap:
-                        desc_txt = desc_txt[:-1]
-                    desc_txt += "…"
+                desc_txt = fit_text(f["desc"].measure, desc_txt, wrap, always=True)
                 d = self.create_text(x_txt, bottom, text=desc_txt, anchor="nw", font=f["desc"], fill=T.WARNING if why else T.MUTED)
                 bottom = self.bbox(d)[3]
             y1 = bottom + pad

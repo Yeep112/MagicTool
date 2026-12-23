@@ -45,6 +45,7 @@ from . import hotkeys as HK
 from . import flake_fab as FF
 from . import flake_modes as FMo
 from .help_cards import help_button
+from .stepbuild import StepBuild
 from .widgets import Chip, Paned, ScrollFrame, WrapRow, card, fit_label, section_title, set_if_changed, tknum
 
 AUTOSAVE_MS = 15000              # 改了以後 15 秒自動暫存一次（閃退、直接關掉都救得回來）
@@ -195,11 +196,11 @@ class _MoreMenu:
         return m
 
 
-class FlakePage:
+class FlakePage(StepBuild):
     key = KEY
     full = True                       # 整頁寬（不用三欄）
 
-    def __init__(self, app):
+    def __init__(self, app, steps=False):
         self.app = app
         self.busy = None
         self._restyle_pending = False
@@ -257,7 +258,7 @@ class FlakePage:
         self.dirty = False
         self._route_job = None
         self.last_routes = None
-        self._build()
+        self.start_build(self._build(), steps)               # v0.99：開軟體後在空檔一段一段建（stepbuild.py）
 
     # ================================================================== 主視窗用的介面
     def frames(self):
@@ -302,6 +303,7 @@ class FlakePage:
 
     # ================================================================== 版面
     def _build(self):
+        """產生器：每建好一段就 yield（左欄的標題、5 個步驟各一段、中間、右邊）。"""
         app = self.app
         a = T.accent(KEY)
         self.a = a
@@ -316,8 +318,10 @@ class FlakePage:
         pw.add_pane(co, stretch=True, minsize=T.px(380))
         self._left_outer, self._center_outer = lo, co
         pw.add_pane(ro, stretch=False, size=T.px(300), minsize=T.px(240))
-        self._build_left(li)
+        yield from self._build_left(li)
+        yield
         self._build_center(ci)
+        yield
         self._build_right(ri)
         self.show_step(int(self.st.get("step", 0)) if str(self.st.get("step", 0)).isdigit() else 0)
         if self.st.get("left_hidden"):
@@ -385,6 +389,7 @@ class FlakePage:
         self._folds = []
         from .step_demo import StepDemo
         for k, *_ in STEPS:
+            yield
             f = tk.Frame(self.panel_host.body, bg=T.CARD)
             getattr(self, f"_panel_{k}")(f)
             self._make_folds(f, k)                            # v0.64：描 flake、電極的每一段可以收起來（點小標題）

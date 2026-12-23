@@ -17,6 +17,22 @@
 
 
 
+## v0.99.0（2026-12-23，「Magic Tool 功能整理」對話）— 重的頁面分段建、切頁少量字、共用標題列畫在畫布上｜狀態：已推 pending（接在 v0.98.0 後面）
+
+- 使用者「繼續完善」；v0.97.0、v0.98.0 都還沒收。全部是流暢度，沒有新功能、沒有新按鈕。以下數字都是雲端工作區（Linux、Tk 8.6.14）量的，**Windows 上省多少還沒量到**。
+- **分段建**（`gui/stepbuild.py` `StepBuild`）：`FlakePage`、`AfmPage` 的 `_build` 改成產生器，每一段 `yield`；`__init__(app, steps=False)` 平常照舊一次建完，
+  `App._prebuild_part` 用 `steps=True` 一次只做一段（`PREBUILD_PART_MS` 40 ms 後做下一段，使用者在操作就等，和 v0.83 一樣）。建到一半的放 `app._partial`，**不在 `app.pages`**；
+  `App.page()` 遇到半成品就 `finish_build()`。最長一次停頓 1142 → 150 ms，總時間不變。使用者電腦 18:42 的紀錄是 Flake 一次 4482 ms。
+  以後在這兩頁的 `_build` 加東西：不用管 yield，但很重的一段前面可以自己加一個。建構途中排的 `after` 要能在頁面還沒建完時安全（現在的都會先看有沒有顯示）。
+- **量字**：`core.panes.fit_text`（二分搜尋，結果和一個字一個字試完全一樣，有隨機比對的測試）取代 `canvas_rows._fit`、`FeatureList._layout`、`navbar`、`params_panel` 各自的迴圈。
+  `guidebar._set_hint` 每次切頁都對同一句話量 16 次 → 記在 `_hint_cache`（整句＋寬度）。輕量測試的切頁中位數（新舊輪流各兩次）：AFM 53 → 7、Samples 45–52 → 6、其他頁 75–102 → 54–58 ms。
+  這裡的字型沒有中文字圖、量字特別慢，Windows 上不會省這麼多。
+- **畫布版標題列**：`SectionHead` 多了小標籤（`chip`）、`set_title`／`set_icon`／`set_tip`、放不下時按鈕換到第二行。`Page` 的參數標題列（`p_head`，取代 `p_icon`、`p_title`）、
+  `RecordsPanel` 的標題（`head`，`count` = `head.chip`）和第二排按鈕（`bar2` = `ButtonFlow`）。Etching 76 → 57、PPMS／SQUID 56 → 51、Raman 61 → 57 個，`perf_budget.json` 上限跟著降。
+  按鈕畫在畫布上之後，貼著按鈕跳出來的選單要用 `canvas_rows.menu_xy(按鈕)` 算位置（範本、⋯ 更多、最近）。
+- 測試：`tests/test_v0990.py`；GUI `_gui_v0990`。`_gui_v0970` 裡「標題不能被縮短」放寬成「縮短了說明要有全文」（字型寬的電腦上會誤判）。
+  每一項 `_gui_` 測試新舊版各單獨跑過一次：沒有新版才壞的（這裡排版類本來就有約 30 項字型誤報）。
+
 ## v0.98.0（2026-12-23，「Daybook」對話）— 樣品概況「▶ 在 Daybook 看紀錄」｜狀態：已推 pending（接在 v0.97.0 後面）
 
 - 使用者 19:17 選的：從研究日誌點樣品編號，直接打開 Daybook 裡同一個 `#編號` 的紀錄。

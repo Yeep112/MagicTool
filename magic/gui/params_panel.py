@@ -9,6 +9,7 @@ import time
 import tkinter as tk
 from tkinter import ttk
 
+from ..core.panes import fit_text
 from . import theme as T
 
 
@@ -224,8 +225,7 @@ class ParamPanel(tk.Canvas):
             self.create_rectangle(*bx, fill=fill, outline=T.ERROR if bad else T.BORDER, tags=("d",))
             txt = self._text_of(k)
             room = vx1 - vx0 - T.px(8) - (T.px(14) if q.kind in ("choice", "column") else 0)
-            while txt and f.measure(txt) > room:
-                txt = txt[:-2] + "…" if len(txt) > 2 else ""
+            txt = fit_text(f.measure, txt, room)
             self.create_text(vx0 + T.px(4), y + rh / 2, text=txt, font=f, fill=T.TEXT, anchor="w", tags=("d",))
             if q.kind in ("choice", "column"):
                 self.create_text(vx1 - T.px(4), y + rh / 2, text="▾", font=f, fill=T.MUTED, anchor="e", tags=("d",))

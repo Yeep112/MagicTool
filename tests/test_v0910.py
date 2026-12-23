@@ -17,7 +17,8 @@ def _method(name):
 def test_prebuild_does_not_chain_with_a_bare_timer():
     src = ast.unparse(_method("_prebuild"))
     assert "after(PREBUILD_STEP_MS" not in src, "建完一頁不能直接 after(200)：慢的電腦上排版還沒做完計時器就到了"
-    assert "self._prebuild_next()" in src
+    assert "self._prebuild_next(" in src
+    assert "self.root.after(1000, self._prebuild)" in src          # 使用者正在操作：等停下來再建
 
 
 def test_prebuild_next_waits_for_idle_then_gap():

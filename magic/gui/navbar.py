@@ -14,6 +14,7 @@ import tkinter as tk
 from matplotlib.backend_bases import NavigationToolbar2
 from matplotlib.backends.backend_tkagg import NavigationToolbar2Tk
 
+from ..core.panes import fit_text
 from . import theme as T
 
 TIPS = {
@@ -165,8 +166,7 @@ class CanvasToolbar(NavigationToolbar2, tk.Canvas):
                 f = getattr(self, "_msg_font", None)
                 if f is None:
                     f = self._msg_font = tkfont.Font(root=self, font=T.font(8))
-                while text and f.measure(text) > room:
-                    text = text[:-2] + "…" if len(text) > 2 else ""
+                text = fit_text(f.measure, text, room)
             if self.itemcget(self._msg_id, "text") != text:
                 self.itemconfigure(self._msg_id, text=text)
         except tk.TclError:

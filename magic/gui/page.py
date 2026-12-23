@@ -105,20 +105,14 @@ class Page:
         # 視窗矮的時候：上面的資料區至少要放得下按鈕列、篩選列（下面的參數區往下縮，參數本來就可以捲動）
         vp.keep_first_fitting(self.data, flex_min=T.px(60), second_min=T.px(170))
 
-        ph = tk.Frame(bottom, bg=T.CARD)
+        from .canvas_bars import SectionHead                 # v0.99：標題、圖示、三個按鈕畫在一張畫布上（6 個元件 → 1 個）
+        ph = self.p_head = SectionHead(bottom, "參數", "", a["main"])
         ph.pack(fill="x", pady=(8, 0))
-        self.p_icon = tk.Label(ph, text="", bg=T.CARD, fg=a["main"], font=T.font(12, "bold"))
-        self.p_icon.pack(side="left", padx=(0, 6))
-        ttk.Button(ph, text="恢復預設", style=f"{key}.Small.TButton", command=self.reset_params).pack(side="right")
-        ub = self.undo_btn = ttk.Button(ph, text="↶", width=3, style=f"{key}.Small.TButton", command=self.undo)
-        ub._tip_text = "復原上一次改的參數（Ctrl+Z；Ctrl+Y 重做）"
-        ub.pack(side="right", padx=(0, 4))
-        self.tpl_btn = ttk.Button(ph, text="★ 範本", style=f"{key}.Small.TButton", command=self.template_menu)
+        self.tpl_btn = ph.add(ttk.Button(ph, text="★ 範本", style=f"{key}.Small.TButton", command=self.template_menu))
         self.tpl_btn._tip_text = "分析範本：把這個分析＋參數存起來，下次一鍵套用（整批跑也用得到）"
-        self.tpl_btn.pack(side="right", padx=(0, 4))
-        self.p_title = fit_label(tk.Label(ph, text="參數", bg=T.CARD, fg=T.TEXT, font=T.font(11, "bold"), anchor="w",
-                                          justify="left"), 8)
-        self.p_title.pack(side="left", fill="x", expand=True)
+        ub = self.undo_btn = ph.add(ttk.Button(ph, text="↶", width=3, style=f"{key}.Small.TButton", command=self.undo))
+        ub._tip_text = "復原上一次改的參數（Ctrl+Z；Ctrl+Y 重做）"
+        ph.add(ttk.Button(ph, text="恢復預設", style=f"{key}.Small.TButton", command=self.reset_params))
         self.p_help = tk.Label(bottom, text="", bg=T.CARD, fg=T.MUTED, font=T.font(8), anchor="w", justify="left",
                                wraplength=T.px(420))
         self.p_help.pack(fill="x", pady=(2, 4))
@@ -245,7 +239,7 @@ class Page:
                 lab.pack(fill="x", pady=(2, 4), after=self._p_ph)
             elif not show and lab.winfo_manager():
                 lab.pack_forget()
-            self.p_title._tip_text = None if show else str(lab.cget("text") or "") or None
+            self.p_head.set_tip("" if show else str(lab.cget("text") or ""))
         except (tk.TclError, AttributeError):
             pass
 
@@ -586,8 +580,8 @@ class Page:
                 p.grid_remove()
         panel.grid()
         self.p_scroll.to_top()
-        self.p_icon.configure(text=a.icon)
-        self.p_title.configure(text=f"{a.name}")
+        self.p_head.set_icon(a.icon)
+        self.p_head.set_title(a.name)
         self.p_help.configure(text=a.help)
         self._fit_help_soon()
         if self.flow is not None:
@@ -1691,9 +1685,9 @@ class Page:
             except tk.TclError:
                 pass
         m = self._tpl_m = self._template_menu()
-        b = self.tpl_btn
+        from .canvas_rows import menu_xy
         try:
-            m.tk_popup(b.winfo_rootx(), b.winfo_rooty() + b.winfo_height())
+            m.tk_popup(*menu_xy(self.tpl_btn))
         finally:
             m.grab_release()
         return m

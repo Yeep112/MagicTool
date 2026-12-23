@@ -13,6 +13,7 @@ import tkinter as tk
 from tkinter import font as tkfont
 from tkinter import ttk
 
+from ..core.panes import fit_text
 from . import guide
 from . import theme as T
 from . import tips
@@ -28,6 +29,7 @@ class GuideBar(tk.Frame):
         self.app = app
         self._sig = None
         self._hint_full = ""
+        self._hint_cache = {}                  # {(整句, 寬度): 放得下的字}
         self._font = None
         self._fit_job = None
         self.key = None
@@ -145,16 +147,13 @@ class GuideBar(tk.Frame):
     def _set_hint(self, width):
         if self._font is None:
             self._font = tkfont.Font(font=self.hint.cget("font"))
-        text = self._hint_full
-        if self._font.measure(text) > width:
-            lo, hi = 0, len(text)                          # v0.54：二分搜尋放得下幾個字（以前一個字一個字量，切換頁面時慢）
-            while lo < hi:
-                mid = (lo + hi + 1) // 2
-                if self._font.measure(text[:mid] + "…") <= width:
-                    lo = mid
-                else:
-                    hi = mid - 1
-            text = text[:lo] + "…"
+        key = (self._hint_full, int(width))
+        text = self._hint_cache.get(key)                   # v0.99：每次切頁都會來；同一句、同一個寬度不用再量一次字
+        if text is None:
+            text = fit_text(self._font.measure, self._hint_full, width, always=True)
+            if len(self._hint_cache) >= 60:
+                self._hint_cache.clear()
+            self._hint_cache[key] = text
         if self.hint.cget("text") != text:
             self.hint.configure(text=text)
         self.hint._tip_text = self._hint_full if text != self._hint_full else ""

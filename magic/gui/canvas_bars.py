@@ -222,25 +222,41 @@ class ButtonFlow(_CanvasRow):
 
 
 class SectionHead(ButtonFlow):
-    """v0.97：一段的標題列（圖示＋粗體標題＋小字備註＋右邊的「▸ 展開」）畫在一張畫布上。
+    """v0.97：一段的標題列（圖示＋粗體標題＋小字備註＋右邊的按鈕）畫在一張畫布上。
     原本用 section_title 是外框、圖示、標題、備註、按鈕各一個元件；AFM 中欄 4 段就佔 17 個。
     按鈕照 ButtonFlow 的規則：真的 ttk.Button（master = 這個標題），只是用畫的；說明、導覽、測試都照樣找得到。
-    on_blank = 點整列（標題、空白處）要做的事，和按鈕一樣是展開 / 收起。"""
+    on_blank = 點整列（標題、空白處）要做的事，和按鈕一樣是展開 / 收起。
+    v0.99：多一個小標籤 chip（和 FileHead 一樣的 set(text, fg)）；標題和按鈕放不下同一行時，按鈕換到第二行；
+    set_title / set_icon 可以之後再改；set_tip = 停在標題上的說明。"""
 
     def __init__(self, parent, text, icon="", color=None, on_blank=None, bg=None):
         super().__init__(parent, bg=bg, on_blank=on_blank)
         self.icon, self.color = icon, color or T.MUTED
         self.title = text
         self.note = ""
+        self.tip = ""
+        self.chip = _ChipProxy(self)
 
-    def set_note(self, text):
+    def _set(self, name, text):
         text = str(text or "")
-        if text != self.note:
-            self.note = text
+        if text != getattr(self, name):
+            setattr(self, name, text)
             self.redraw_soon()
 
+    def set_note(self, text):
+        self._set("note", text)
+
+    def set_title(self, text):
+        self._set("title", text)
+
+    def set_icon(self, text):
+        self._set("icon", text)
+
+    def set_tip(self, text):
+        self._set("tip", text)
+
     def texts(self):
-        return [t for t in (self.icon, self.title, self.note) if t]
+        return [t for t in (self.icon, self.title, self.note, self.chip.text) if t]
 
     def redraw(self):
         try:
@@ -251,36 +267,53 @@ class SectionHead(ButtonFlow):
             return
         self.delete("all")
         self.boxes = []
-        fi, ft, f = self._font(12, "bold"), self._font(11, "bold"), self._font(9)
+        fi, ft, f, fc = self._font(12, "bold"), self._font(11, "bold"), self._font(9), self._font(9, "bold")
+        gap = T.px(4)
         bh = f.metrics("linespace") + T.px(8)
         vis = [b for b, _s in self.items if b not in self.hidden]
-        h = max(ft.metrics("linespace"), fi.metrics("linespace"), bh if vis else 0) + 1
-        right = w
-        for b in reversed(vis):
-            bw = min(f.measure(_btn_text(b)) + 2 * T.px(8), w)
+        widths = [min(f.measure(_btn_text(b)) + 2 * T.px(8), w) for b in vis]
+        bw_all = sum(widths) + gap * max(len(vis) - 1, 0)
+        x = (fi.measure(self.icon) + T.px(6)) if self.icon else 0
+        chip = self.chip.text.strip()
+        cw = (fc.measure(chip) + T.px(16)) if chip else 0
+        tw = ft.measure(self.title)
+        two = bool(vis) and x + tw + T.px(6) + (cw + T.px(6) if chip else 0) + bw_all > w
+        th = max(ft.metrics("linespace"), fi.metrics("linespace"))
+        h1 = max(th, bh if (vis and not two) or chip else 0) + 1
+        y2 = (h1 + T.px(2)) if two else (h1 - bh) / 2        # 按鈕的上緣
+
+        rx = w
+        for b, bw in zip(reversed(vis), reversed(widths)):
+            if rx - bw < 0 and rx < w:                        # 連一行都放不下：再換行
+                rx, y2 = w, y2 + bh + T.px(2)
             dis = _btn_disabled(b)
-            x0, y0 = right - bw, (h - bh) / 2
-            self.create_rectangle(x0, y0 + 1, right - 1, y0 + bh - 1, outline=T.BORDER,
+            self.create_rectangle(rx - bw, y2 + 1, rx - 1, y2 + bh - 1, outline=T.BORDER,
                                   fill=T.SUBTLE if (b is self.hover and not dis) else T.CARD)
-            self.create_text(x0 + bw / 2, h / 2, text=_fit(f, _btn_text(b), bw - 2 * T.px(3)), font=f,
+            self.create_text(rx - bw / 2, y2 + bh / 2, text=_fit(f, _btn_text(b), bw - 2 * T.px(3)), font=f,
                              fill=T.FAINT if dis else T.TEXT)
-            self.boxes.append(((x0, y0, right, y0 + bh), b))
-            right = x0 - T.px(6)
-        x = 0
+            self.boxes.append(((rx - bw, y2, rx, y2 + bh), b))
+            rx -= bw + gap
+        right = w if two or not vis else rx - T.px(2)
+        if chip:
+            cx0 = max(right - cw, x + T.px(40))
+            self.create_rectangle(cx0, (h1 - bh) / 2 + 2, right, (h1 + bh) / 2 - 2, fill=T.CHIP, outline="")
+            self.create_text((cx0 + right) / 2, h1 / 2, text=_fit(fc, chip, right - cx0 - T.px(8)), font=fc, fill=self.chip.fg)
+            right = cx0 - T.px(6)
         if self.icon:
-            self.create_text(0, h / 2, text=self.icon, font=fi, fill=self.color, anchor="w")
-            x = fi.measure(self.icon) + T.px(6)
+            self.create_text(0, h1 / 2, text=self.icon, font=fi, fill=self.color, anchor="w")
         title = _fit(ft, self.title, right - x)
-        self.create_text(x, h / 2, text=title, font=ft, fill=T.TEXT, anchor="w")
+        self.create_text(x, h1 / 2, text=title, font=ft, fill=T.TEXT, anchor="w")
         x += ft.measure(title) + T.px(8)
         note = _fit(f, self.note, right - x)                # 放不下就用「…」縮短（全文在滑鼠說明）
         if note:
-            self.create_text(right, h / 2, text=note, font=f, fill=T.MUTED, anchor="e")
-        self._base_tip = self.note if note != self.note else ""
+            self.create_text(right, h1 / 2, text=note, font=f, fill=T.MUTED, anchor="e")
+        self._base_tip = "\n".join(t for t in (self.title if title != self.title else "",
+                                               self.note if note != self.note else "", self.tip) if t)
         if self.hover is None:
             self._tip_text = self._base_tip
-        if int(float(self.cget("height"))) != int(h):
-            self.configure(height=int(h))
+        h = int(y2 + bh + 1) if two else int(h1)
+        if int(float(self.cget("height"))) != h:
+            self.configure(height=h)
 
 
 class HeadCanvas(_CanvasRow):

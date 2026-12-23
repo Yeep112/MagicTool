@@ -10,6 +10,7 @@ from __future__ import annotations
 import tkinter as tk
 from tkinter import font as tkfont
 
+from ..core.panes import fit_text
 from . import theme as T
 
 
@@ -36,17 +37,19 @@ class _CanvasRow(tk.Canvas):
         raise NotImplementedError
 
 
+def menu_xy(btn):
+    """按鈕的選單要從哪裡跳出來（螢幕座標，按鈕左下角）。按鈕畫在畫布上時（真的按鈕不排出來）用畫的那一格算。"""
+    px = getattr(btn, "_flash_proxy", None)
+    if not btn.winfo_ismapped() and px is not None and hasattr(px, "box_of"):
+        b = px.box_of(btn)
+        if b is not None:
+            return px.winfo_rootx() + int(b[0]), px.winfo_rooty() + int(b[3])
+    return btn.winfo_rootx(), btn.winfo_rooty() + btn.winfo_height()
+
+
 def _fit(font, text, width):
     """text 縮短到 width 像素以內（結尾加 …）；一個字都放不下 → ""。"""
-    if width <= 0:
-        return ""
-    if font.measure(text) <= width:
-        return text
-    for n in range(len(text) - 1, 0, -1):
-        t = text[:n].rstrip() + "…"
-        if font.measure(t) <= width:
-            return t
-    return ""
+    return fit_text(font.measure, text, width)
 
 
 class StepList(_CanvasRow):

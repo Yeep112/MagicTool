@@ -12,7 +12,7 @@ from tkinter import filedialog, messagebox, ttk
 from ..core import settings as S
 from ..etching import gsync, store
 from . import theme as T
-from .widgets import Chip, WrapRow, fit_label, fit_window, section_title, tknum
+from .widgets import WrapRow, fit_label, fit_window, tknum
 
 COLS = [("#", "#", 40, "e"), ("Etched through", "蝕穿", 40, "center"), ("DateTime", "日期", 142, "w"),
         ("Material", "材料", 56, "w"),
@@ -36,14 +36,12 @@ class RecordsPanel(tk.Frame):
         self._gen = 0
         a = T.accent(key)
 
-        head = tk.Frame(self, bg=T.CARD)
+        from .canvas_bars import ButtonFlow, SectionHead        # v0.99：標題列、第二排按鈕各畫成一張（16 個元件 → 2 個）
+        head = self.head = SectionHead(self, "蝕刻紀錄", "☰", a["main"])
         head.pack(fill="x")
-        row, _ = section_title(head, "蝕刻紀錄", "☰", a["main"])
-        row.pack(side="left")
         from .help_cards import help_button
-        help_button(head, page.app, key).pack(side="right")
-        self.count = Chip(head, "")
-        self.count.pack(side="right", padx=(0, 4))
+        head.add(help_button(head, page.app, key))
+        self.count = head.chip
 
         bar = WrapRow(self, bg=T.CARD, padx=6)                     # 欄位窄的時候自動換行（按鈕不會被擠扁）
         bar.pack(fill="x", pady=(8, 4))
@@ -59,7 +57,7 @@ class RecordsPanel(tk.Frame):
         Tooltip(sync_b, "☁ 同步：比對本機 CSV 和 Google Sheet：把 Google Sheet 的舊紀錄加到本機，或把本機的紀錄補上傳")
         sync_b._has_tip = True
         bar.add(sync_b)                                       # Etching 頁的按鈕列都不縮成圖示，窄的時候只換行（見下面）
-        bar2 = WrapRow(self, bg=T.CARD, padx=4)
+        bar2 = self.bar2 = ButtonFlow(self, bg=T.CARD)
         bar2.pack(fill="x", pady=(0, 4))
         # 常用的按鈕放外面；不常用的收進「⋯ 更多」：中間欄很矮的小螢幕（1024×768）按鈕列不會變三行、把表格擠沒
         for text, cmd, tip in (("✎ 修改", self.edit_selected, "修改選取的那一筆（也可以在表格上雙擊）；修改前的值會留在修改歷史"),
@@ -442,9 +440,9 @@ class RecordsPanel(tk.Frame):
             except tk.TclError:
                 pass
         m = self._more_m = self._more_menu()
-        b = self.more_btn
+        from .canvas_rows import menu_xy
         try:
-            m.tk_popup(b.winfo_rootx(), b.winfo_rooty() + b.winfo_height())
+            m.tk_popup(*menu_xy(self.more_btn))
         finally:
             m.grab_release()
         return m

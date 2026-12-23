@@ -46,6 +46,7 @@ WARM_STEP_MS = 600        # 一次暖身一欄，中間隔多久
 PREBUILD_IDLE_S = 1.5         # 使用者停下來這麼久才在背景建下一頁
 PREBUILD_IDLE_HEAVY_S = 4.0   # 建很久的頁（Flake 1.5 秒、AFM 0.6 秒）等久一點
 PREBUILD_HEAVY = ("Flake", "AFM")
+PREBUILD_PART_MS = 40      # v0.99：同一頁的下一段中間隔多久
 PREBUILD_STEP_MS = 200    # 開軟體後一頁一頁建好其他頁，中間隔多久（讓畫面有空回應）
 
 
@@ -344,6 +345,7 @@ class App:
         from ..core import plotstyle as _ps
         _ps.set_palette(self.state.get("palette"))                # 多條曲線的配色（預設色盲友善）
         self.pages = {}
+        self._partial = {}                      # v0.99：建到一半的頁面 {頁: 頁面}（stepbuild.py；建完才放進 pages）
         self.current = None
         self.main_page = None                 # v0.64：主視窗現在顯示的那一頁（Flake 在自己的視窗，不算）
         self.timings = []
@@ -1278,8 +1280,12 @@ class App:
     def page(self, key):
         p = self.pages.get(key)
         if p is None:
-            cls = page_class(key)
-            p = cls(self) if cls is not None else Page(self, INSTRUMENTS[key], self.analyses.get(key, []))
+            p = self._partial.pop(key, None)
+            if p is not None:
+                p.finish_build()                   # 背景建到一半就點過來：剩下的當場建完
+            else:
+                cls = page_class(key)
+                p = cls(self) if cls is not None else Page(self, INSTRUMENTS[key], self.analyses.get(key, []))
             self.pages[key] = p
             # （試過四頁疊在一起用 tkraise 切換：Windows 會連被蓋住的頁面一起重畫，反而慢一倍，所以不用）
             for f in p.frames():
@@ -1428,23 +1434,41 @@ class App:
                 t = time.perf_counter()
                 self._prebuilding = key                   # 這一頁建的時候說的話記在它自己的狀態列、圖等切過去再畫
                 try:
-                    self.page(key)
+                    more = self._prebuild_part(key)
+                    if not more:
+                        self.page(key)
                 finally:
                     self._prebuilding = None
-                _trace_note(f"建好 {key} 頁", time.perf_counter() - t)
-                self._prebuild_next()
+                _trace_note(f"建 {key} 頁的其中一段" if more else f"建好 {key} 頁", time.perf_counter() - t)
+                self._prebuild_next(PREBUILD_PART_MS if more else PREBUILD_STEP_MS)
                 return
         self.root.after(300, self._settle_gc)
         self.root.after(WARM_AFTER_MS, self._warm_pages)
 
-    def _prebuild_next(self):
+    def _prebuild_part(self, key):
+        """v0.99：很重的頁面（Flake、AFM）一次只建一段，中間滑鼠、鍵盤有反應（以前 Flake 一次停 2–4 秒）。
+        → 還有沒有下一段；False = 可以叫 page(key) 收尾了（或這一頁本來就不分段）。"""
+        cls = page_class(key)                             # 第一次要先載入模組：自己算一段
+        if not getattr(cls, "STEP_BUILD", False):
+            return False
+        p = self._partial.get(key)
+        if p is None:
+            self._partial[key] = cls(self, steps=True)
+            return True
+        try:
+            return p.build_more()
+        except BaseException:
+            self._partial.pop(key, None)                  # 建壞的不留著：點過去時從頭建一次
+            raise
+
+    def _prebuild_next(self, gap_ms=None):
         """建下一頁之前，先讓剛建好那一頁的排版、重畫做完（after_idle），再真的空 PREBUILD_STEP_MS。
         v0.91：以前建完直接 after(200)，慢的電腦上 Tk 排版一頁就超過 200 ms，計時器早就到了，
         六頁一頁接一頁連著建，中間完全沒有空檔——開軟體後 7 秒以上滑鼠、鍵盤沒反應，
         自我測試「等畫面停下來」也等不到（v0.90.0 收更新 12/23 13:41 的 TkStuck）。"""
         def gap():
             if not self.dead:
-                self.root.after(PREBUILD_STEP_MS, self._prebuild)
+                self.root.after(PREBUILD_STEP_MS if gap_ms is None else gap_ms, self._prebuild)
         try:
             self.root.after_idle(gap)
         except tk.TclError:
