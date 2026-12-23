@@ -606,7 +606,28 @@ def _raw_key(raw):
         return None
     for k in ("version", "notes", "name"):
         d.pop(k, None)
+    if not d.get("sample"):                         # v0.102 以前的紀錄沒有這一格：和空白的算一樣
+        d.pop("sample", None)
     return json.dumps(d, sort_keys=True, ensure_ascii=False)
+
+
+def sample_of(row):
+    """這筆紀錄是哪一顆樣品的：蝕刻精靈填的樣品編號（存在原始輸入裡）；沒填 → ""。"""
+    try:
+        d = json.loads(row.get("Raw inputs", ""))
+    except (TypeError, ValueError):
+        return ""
+    return str(d.get("sample") or "").strip() if isinstance(d, dict) else ""
+
+
+def for_sample(df, label):
+    """某一顆樣品的蝕刻紀錄（新的在前面）：樣品編號填了它，或備註裡寫了「#編號」。"""
+    label = str(label or "").strip()
+    if df is None or len(df) == 0 or not label:
+        return df.iloc[0:0] if df is not None else None
+    tag = re.compile(r"#" + re.escape(label) + r"(?![0-9A-Za-z_\-])", re.I)
+    hit = [sample_of(r).lower() == label.lower() or bool(tag.search(str(r.get("Notes") or ""))) for _, r in df.iterrows()]
+    return df[hit].iloc[::-1]
 
 
 def find_duplicates(df, rec, last=300):

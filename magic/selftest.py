@@ -1936,6 +1936,7 @@ def run_gui(rep, timeout=90):
         _gui_v0990(app, root, pump)
         _gui_v1000(app, root, pump)
         _gui_v1010(app, root, pump)
+        _gui_v1020(app, root, pump)
         _gui_help_refs(app, root, pump)
         _gui_fail_shot(app, root, pump)
         stats.update(results=results, switch_ms=switch_ms, switch_total=switch_total, bg_gaps=bg_gaps,
@@ -4030,6 +4031,112 @@ def _gui_samples_left_fit(app, root, pump):
     assert pg.head.winfo_ismapped() and pg.head.box_of(pg.recent_btn) is not None
 
 
+def _gui_v1020(app, root, pump):
+    """v0.102：大張 AFM 在背景開（結果和直接開一樣、點別的檔不會換錯）；樣品頁列出這顆樣品的蝕刻、帶到 Etching；送到蝕刻精靈帶樣品編號。"""
+    import threading
+    import numpy as _np
+    from .core import settings as _S
+    from .etching import store as _store
+    from .gui import afm_page as _AP
+    from .gui.etch_wizard import EtchWizard as _EW
+    from .testdata import afm_flake as _flk
+    from .testdata import etching_csv_v2 as _csv
+    tmp = TMP.mkdtemp("magic_v1020_")
+    prev = app.state.get("instrument")
+    ap = app.page("AFM")
+    keep = (ap.folder, ap.st.get("file"), bool(ap.pair_var.get()))
+    real = _AP.PR.process
+    log_path = _S.etching_csv(app.settings)
+    old_log = log_path.read_bytes() if log_path.exists() else None
+    ep = app.page("Etching")
+    src = ep.data.source_var.get()
+    main = threading.main_thread()
+    try:
+        # 1. 大張 AFM
+        app.switch("AFM")
+        ap.pair_var.set(True)
+        big = _flk(os.path.join(tmp, "big"), n=640, sample="901")
+        small = _flk(os.path.join(tmp, "small"), sample="901")
+        assert os.path.getsize(big) >= ap.BIG_BYTES > os.path.getsize(small)
+        ap.open_file(big)
+        want, wt = ap.z.copy(), ap.thickness()
+        ap.open_file(small)
+        where = []
+
+        def spy(*a, **k):
+            where.append(threading.current_thread() is main)
+            return real(*a, **k)
+        _AP.PR.process = spy
+        ap.open_soon(big)
+        assert ap.img.path == small, "大張的要在背景開，不能當場停住"
+        assert pump(lambda: ap.img.path == big, 60), "背景開檔沒有換上去"
+        assert where and not any(where), f"校正要在背景算（{where}）"
+        assert _np.array_equal(ap.z, want) and ap.thickness() == wt, "背景開的結果要和直接開的一樣"
+        ap.open_file(small)
+        ap.open_soon(big)
+        ap.open_soon(small)                                # 馬上又點了別的檔
+        pump(lambda: False, 3)
+        assert ap.img.path == small, "前一個檔算好不能蓋掉後來點的"
+        _AP.PR.process = real
+        # 2. 樣品頁 ↔ 蝕刻紀錄
+        sp = app.page("Samples")
+        if sp.lib is None or sp.find("901") is None:       # 只跑這一項時還沒有樣品
+            from .fab import sheet as _SH
+            from .testdata import write_samples as _ws
+            w_ = _ws(os.path.join(tmp, "samples"))
+            sp.save_cfg(rescan=False, root=w_["root"], sheet=w_["sheet"], user="tester")
+            lib_ = sp.apply_sheet(_SH.parse_table(_SH.fetch(w_["sheet"], "")), w_["sheet"])
+            lib_.import_all()
+            sp.use_lib(lib_)
+        assert sp.find("901") is not None
+        _csv(str(log_path), sample="901")
+        ep.data.source_var.set("本機 CSV")
+        ep.data.reload()
+        assert pump(lambda: ep.data.df is not None and len(_store.for_sample(ep.data.df, "901")) == 3, 20)
+        app.switch("Samples")
+        sp.set_view("detail")
+        sp._etch_lab = None
+        sp.step_id = None
+        sp.sample = None
+        sp.refresh_list(select=sp.find("901")["key"])
+        sp._on_pick_sample()
+        assert pump(lambda: sp._etch_lab is not None and sp._etch_lab.winfo_exists(), 20), "樣品頁沒有列出這顆樣品的蝕刻"
+        txt = str(sp._etch_lab.cget("text"))
+        assert len(txt.splitlines()) == 3 and "nm/s" in txt and "秒" in txt, txt
+        btn = next(w_ for w_ in _walk_all(sp.body) if w_.winfo_class() == "TButton" and str(w_.cget("text")) == "⇢ 在 Etching 看")
+        btn.invoke()
+        assert pump(lambda: app.current is ep and len(ep.data.tree.selection()) == 3, 20), ep.data.tree.selection()
+        ids = {str(ep.data.df[ep.data.df["#"] == int(i)]["Record ID"].iloc[0]) for i in ep.data.tree.selection()}
+        assert ids == {str(x) for x in _store.for_sample(ep.data.df, "901")["Record ID"]}
+        # 3. AFM → 蝕刻精靈：檔名的編號是一顆樣品就帶過去
+        app.switch("AFM")
+        d = _AP.SendEtchDialog(ap)
+        d.lb.selection_clear(0, "end")
+        d.lb.selection_set(d.keys.index("mat_before"))
+        d.ok()
+        wiz = _AP._find(root, _EW)
+        assert wiz is not None and pump(lambda: wiz.vars["sample"].get() == "901", 5), wiz and wiz.vars["sample"].get()
+        assert wiz.inputs().sample == "901"
+        wiz.close()
+    finally:
+        _AP.PR.process = real
+        if old_log is None:
+            if log_path.exists():
+                log_path.unlink()
+        else:
+            log_path.write_bytes(old_log)
+        ep.data.source_var.set(src)
+        ep.data.reload()
+        ap.pair_var.set(keep[2])
+        if keep[0]:
+            ap.set_folder(keep[0], select=keep[1])
+        pump(lambda: False, 0.5)
+        if prev:
+            app.switch(prev)
+        _upd(root)
+        TMP.remove(tmp)
+
+
 def _gui_v1010(app, root, pump):
     """v0.101：AFM 讀 NanoScope、Raman 讀 .wdf；「▶ 一顆樣品從頭到尾」在另一個程式自己走完 7 步，不動這裡的設定。"""
     import json as _json
@@ -4081,7 +4188,8 @@ def _gui_v1010(app, root, pump):
         assert [r["page"] for r in log] == ["Samples", "Raman", "AFM", "Flake", "Etching", "PPMS", "Samples"], log
         assert all(r["shown"] and "沒有算完" not in r["text"] for r in log), log
         text = "".join(r["text"] for r in log)
-        assert "20.0 nm" in log[2]["text"] and "20.0 nm" in log[4]["text"] and "4 條引線" in text and "Tc = 7.2" in text, text
+        assert "48.5 nm" in log[2]["text"] and "48.5 nm" in log[4]["text"] and "4 條引線" in text and "Tc = 7.2" in text, text
+        assert "簡報做好了" in log[6]["text"], log[6]
         assert _settings_text() == before, "範例視窗動到了這裡的設定"
         got = []
         assert _ST.launch(spawn=lambda a, **k: got.append(a)) and got[0][-1] == "story"
@@ -16290,6 +16398,8 @@ def _wanted(key, a, name):
             return "map_graphene" in n
         if a.name.startswith("偏振"):
             return "pol_bp" in n
+        if a.name.startswith("線掃描"):
+            return "line_scan" in n
         return "hbn" in n or "mono" in n if a.group == "參數萃取" else True
     return True
 

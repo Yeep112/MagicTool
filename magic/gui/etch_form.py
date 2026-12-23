@@ -213,6 +213,8 @@ class EtchFormMixin:
         self.widgets["pressure"][2].grid_remove()
         self._field(g, 8, "sample_type", "樣品類型", "combo", ["pattern", "direct", "test"])
         self._field(g, 9, "name", "操作者")
+        self._field(g, 10, "sample", "樣品編號（選填）",
+                    tip="填了的話，樣品頁那顆樣品的概況會列出這筆蝕刻（例如 901）；從 AFM「送到蝕刻精靈」會自動帶入")
         for k in ("material", "resist", "instrument", "icp_power", "rf_power", "dc_bias", "pressure", "pressure_unit",
                   "name"):
             self.vars[k].trace_add("write", lambda *a: self._summary_soon())

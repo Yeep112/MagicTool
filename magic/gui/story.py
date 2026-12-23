@@ -12,7 +12,7 @@ import subprocess
 import sys
 
 SAMPLE = "901"
-THICK = 20.0                                       # 合成樣品的 hBN 厚度（nm）：和 AFM 影像、蝕刻深度是同一個數字
+THICK = 48.5                                       # 合成樣品的 hBN 厚度（nm）：時間軸、AFM 影像、蝕刻深度是同一個數字
 LOOK_KEYS = ("theme", "ui_scale", "ui_mode")       # 範例視窗的外觀照你自己的
 
 
@@ -67,9 +67,9 @@ def isolate(d):
 
 
 # ---------------------------------------------------------------- 資料
-def write_data(folder):
+def write_data(folder, etch_csv=None):
     """同一顆樣品的全部檔案。→ {root, sheet, dir, afm, raman, ppms, flake…}"""
-    from ..testdata import afm_flake, flake_scene, ppms_rt, raman, write_samples
+    from ..testdata import afm_flake, etching_csv_v2, flake_scene, ppms_rt, raman, write_samples
     p = write_samples(folder)
     s = p["901"]
     j = os.path.join
@@ -77,6 +77,7 @@ def write_data(folder):
     p["raman"] = raman(j(s, "02 After Cleaning", f"{SAMPLE}_graphene_532nm.txt"), "monolayer")
     p["ppms"] = ppms_rt(j(s, "19 Measurement", f"{SAMPLE}_RT_300K_2K.dat"))
     p["scene"] = flake_scene(j(s, "00 Design", "OM"))
+    p["etch"] = etching_csv_v2(etch_csv or j(folder, "etch_rate_log.csv"), sample=SAMPLE)
     return p
 
 
@@ -88,6 +89,7 @@ class Story:
         self.app, self.p = app, paths
         self.thick = None
         self.flake_done = False
+        self.deck_pages = None                        # 做好的簡報幾頁（還沒做：None）
         self.steps = [
             ("Samples", "一顆樣品，一條時間軸", self.samples, self.samples_ready, self.samples_text),
             ("Raman", "先確認是單層石墨烯", self.raman, self.raman_ready, self.raman_text),
@@ -95,7 +97,7 @@ class Story:
             ("Flake", "畫電極", self.flake, lambda: self.flake_done, self.flake_text),
             ("Etching", "要蝕刻幾秒", self.etch, self.etch_ready, self.etch_text),
             ("PPMS", "量電阻，找 Tc", self.ppms, self.ppms_ready, self.ppms_text),
-            ("Samples", "回到這顆樣品", self.back, lambda: True, self.back_text),
+            ("Samples", "全部回到這顆樣品", self.back, self.back_ready, self.back_text),
         ]
 
     def page(self, key):
@@ -158,13 +160,19 @@ class Story:
     def _afm_read(self, tries=20):
         t, _how = self.page("AFM").thickness()
         if t is not None:
+            from ..afm.io import date_text, parse_name
+            from .afm_page import write_thickness
+            sp = self.page("Samples")
+            s = sp.find(SAMPLE)
+            if s is not None:                          # 和按「寫入樣品」同一個函式
+                write_thickness(sp, s, date_text(parse_name(self.p["afm"])["date"]), "hBN", abs(float(t)), self.p["afm"])
             self.thick = abs(float(t))
         elif tries > 0 and not self.app.dead:
             self.app.root.after(300, lambda: self._afm_read(tries - 1))
 
     def afm_text(self):
         return (f"影像自動校正、自動找台階：{self.thick:.1f} nm。\n"
-                "等一下算蝕刻時間就用這個數字。平常按「寫入樣品」會記進這顆樣品的時間軸。")
+                f"已經寫回 {SAMPLE} 時間軸的 AFM 那一步（平常按「寫入樣品」）；等一下算蝕刻時間也用這個數字。")
 
     # ---- Flake
     def flake(self):
@@ -181,7 +189,7 @@ class Story:
     # ---- 蝕刻
     def etch(self):
         pg = self.page("Etching")
-        pg.data.source_var.set("範例資料（唯讀）")
+        pg.data.source_var.set("本機 CSV")
         pg.data.reload()
         pg.select_analysis("反推蝕刻時間")
         pg.panel().set_texts({"depth": f"{self.thick or THICK:.1f}"})
@@ -198,7 +206,7 @@ class Story:
         r = self._etch_row()
         return (f"剛剛 AFM 量到 {self.thick or THICK:.1f} nm。照以前的蝕刻紀錄（2 µm 線寬，{r['r (nm/s)']:.2f} nm/s、"
                 f"起始延遲 {r['t0 (s)']:.1f} 秒），要蝕刻 {r['建議時間 (s)']:.0f} 秒。\n"
-                "每做一次就多一筆紀錄，估得越來越準。")
+                f"其中 3 筆就是在 {SAMPLE} 上做的。每做一次就多一筆，估得越來越準。")
 
     # ---- PPMS
     def ppms(self):
@@ -216,10 +224,32 @@ class Story:
 
     # ---- 結尾
     def back(self):
-        pass
+        pg = self.page("Samples")
+        pg._etch_lab = None
+        pg.set_view("detail")
+        s = pg.find(SAMPLE)
+        if s is not None:
+            pg._show_sample(s)
+
+    def back_ready(self):
+        lab = getattr(self.page("Samples"), "_etch_lab", None)
+        return lab is not None and lab.winfo_exists()
+
+    def deck(self, done=None):
+        """把這顆樣品做成網頁簡報，用瀏覽器打開（和「⇑ 做簡報」同一個函式）。"""
+        from ..core import settings as S
+        pg = self.page("Samples")
+
+        def made(_path, n, err):
+            self.deck_pages = 0 if err else n
+            if done is not None:
+                done()
+        pg.export_ppt([pg.find(SAMPLE)], os.path.join(str(S.data_dir()), f"{SAMPLE}_製程報告.html"), fmt="html", theme="ppt", done=made)
 
     def back_text(self):
-        return ("照片、AFM、Raman、量測檔都放在同一顆樣品的資料夾裡，從這裡找得到。按「⇑ 做簡報」可以把整條時間軸做成 PPT。\n\n"
+        d = "" if self.deck_pages is None else (f"簡報做好了，{self.deck_pages} 頁，已經用瀏覽器打開（← → 翻頁）。\n\n" if self.deck_pages else "簡報沒有做成。\n\n")
+        return (d + "中間的時間軸有剛剛寫回來的厚度；右邊往下捲，這顆樣品做過的蝕刻、量測檔都列在一起。"
+                "按下面的「做成簡報」，整條時間軸會變成一份簡報（平常也可以輸出 PowerPoint）。\n\n"
                 "這個視窗的資料全部是合成的，可以隨便按；關掉就刪除，不會影響你自己的資料。")
 
 
@@ -234,7 +264,7 @@ def begin(app):
 
     def work():
         try:
-            p = write_data(os.path.join(str(S.data_dir()), "samples"))
+            p = write_data(os.path.join(str(S.data_dir()), "samples"), str(S.etching_csv(app.settings)))
         except Exception as e:                      # noqa: BLE001 - 例如磁碟滿了
             app.post(("call", lambda e=e: app.status(f"範例產生不了：{e}", "error")))
             return
@@ -253,6 +283,11 @@ def _auto(app, panel):
                 "shown": bool(app.page(panel.story.steps[panel.i][0]).frames()[0].winfo_ismapped())})
     if panel.i < len(panel.story.steps) - 1:
         app.root.after(300, panel.next)
+        return
+    if panel.story.deck_pages is None:                  # 最後一步：也做一次簡報（不打開瀏覽器）
+        app._no_browser = True
+        log.pop()
+        panel.make_deck()
         return
     with open(out, "w", encoding="utf-8") as f:
         json.dump(log, f, ensure_ascii=False)
@@ -291,6 +326,8 @@ def Panel(app, story):
             self.end_btn = ttk.Button(f, text="自己逛逛", style="Neutral.Ghost.TButton", command=self.finish)
             self.end_btn._tip_text = "收起這個說明，範例樣品還開著，可以自己按按看"
             self.end_btn.pack(side="left")
+            self.deck_btn = ttk.Button(f, text="做成簡報", style="Neutral.Ghost.TButton", command=self.make_deck)
+            self.deck_btn._tip_text = "把這顆樣品的時間軸做成網頁簡報，用瀏覽器打開；關掉範例視窗後這份也會刪掉"
             self.protocol("WM_DELETE_WINDOW", self.finish)
             self.bind("<Escape>", lambda e: self.finish())
             self.show(0)
@@ -308,6 +345,10 @@ def Panel(app, story):
             self.prev_btn.state(["disabled"] if i == 0 else ["!disabled"])
             self.next_btn.configure(text="完成" if i == len(self.story.steps) - 1 else "下一步 ▶")
             self.next_btn.state(["disabled"])
+            self.deck_btn.pack_forget()
+            if i == len(self.story.steps) - 1:
+                self.deck_btn.pack(side="left", padx=(6, 0))
+                self.deck_btn.state(["disabled"])
             if self._job is not None:
                 self.after_cancel(self._job)
             self._job = self.after(30, lambda: self._enter(key, enter))     # 先把「計算中」畫出來
@@ -335,9 +376,24 @@ def Panel(app, story):
             else:
                 self.body.configure(text="這一步沒有算完。可以按「下一步」繼續，或收起說明自己試。")
             self.ready = True
-            _auto(app, self)
             self.next_btn.state(["!disabled"])
+            self.deck_btn.state(["!disabled"])
             self.place_me()
+            _auto(app, self)
+
+        def make_deck(self):
+            """最後一步的「做成簡報」。"""
+            self.deck_btn.state(["disabled"])
+            self.body.configure(text="做簡報中…")
+
+            def done():
+                if not self.winfo_exists():
+                    return
+                self.body.configure(text=self.story.back_text())
+                self.deck_btn.state(["!disabled"])
+                self.place_me()
+                _auto(app, self)
+            self.story.deck(done)
 
         def place_me(self):
             """主視窗放左下角（圖在右邊，不要蓋住）；Flake 視窗的步驟在左邊，放右下角。"""

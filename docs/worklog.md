@@ -11,6 +11,18 @@
 
 （多對話更新規則，見 CLAUDE.md「好幾個對話同時更新」：開工時在這裡寫一行「誰（哪個對話／主題）、佔哪個版本、改哪些檔案、開始時間」，推上 pending 後拿掉）
 
+## v0.102.0（2026-12-24，「Magic Tool 功能整理」對話）— 樣品 ↔ 蝕刻紀錄、線掃描色圖、大張 AFM 背景開、範例做成簡報、首頁動畫｜狀態：已推 pending（接在 v0.101.0 後面）
+
+- 使用者對 v0.101.0 後面的改進清單說「好 繼續」：做了第 2、3、4、5、7、8 項。第 1 項（真實資料比對）等他給檔案；第 6 項（WITec、力曲線）沒有公開格式或沒有人要，先不做。
+- **蝕刻紀錄連到樣品**：`EtchInput.sample` 只存在「Raw inputs」的 JSON 裡，**CSV、Google Sheet 欄位不變**，舊版讀到會忽略（`store.py` 只挑認得的欄位）。`store.for_sample(df, 編號)` = 那一格相同、或備註有 `#編號`。
+  重複檢查的 key：沒填樣品的和舊紀錄算一樣。樣品頁 `_etch_section` 在背景找，找不到就什麼都不顯示；優先用 Etching 頁已經讀好的（可能是 Google Sheet）。`records_panel.reload(select_id=[…])` 可以選好幾筆。
+- **`raman/series.py`「線掃描 / 序列（色圖）」**：`.wdf` 不是方格時 `header["series"]`（位置 → Z → 溫度 → 時間 → 第幾條，看哪個真的在變）。整條都一樣的光譜留白（公開的 depth.wdf 每隔一條就是空的）。
+- **大張 AFM**（`AfmPage.open_soon`，檔案 ≥ 1.5 MB）：背景讀檔 + `PR.process`（正反方向），參數和 `open_file` 會用的一樣才拿來用（`_process` 比對參數，不一樣就重算），所以結果不會用錯。`open_file` 本身照舊是同步的。改校正參數時還是當場算。
+- `write_thickness`（afm_page）從「寫入樣品」視窗抽出來，範例也用它。
+- 範例的 hBN 改成 48.5 nm：和試算表、時間軸原本的數字一致。最後一步「做成簡報」= `export_ppt(fmt="html")`。
+- **首頁動畫** `docs/images/story.gif`：`tools/readme_shots.py` 的 `story_gif`，在雲端 Windows 錄。`claude/perf-readme*` 分支不再觸發整套測試（只拍圖；pending 照樣整套）。
+- 測試：`tests/test_v1020.py`、GUI `_gui_v1020`。
+
 ## v0.101.0（2026-12-24，「Magic Tool 功能整理」對話）— 一顆樣品從頭到尾的範例、讀 NanoScope 和 .wdf｜狀態：已推 pending（接在 v0.100.0 後面）
 
 - 使用者對 v0.100.0 後面那份改進清單說「很好 開始製作」。先做不用等他的第 6、7 項；其他的要他給檔案、樣品或決定（真實資料比對、真的樣品計時、同學試用、英文介面、GitHub 簡介、論文）。

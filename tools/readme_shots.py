@@ -1,4 +1,4 @@
-"""README 用的截圖（開發用）：開真的視窗、只用合成資料，存成 docs/images/*.png。
+"""README 用的截圖、動畫（開發用）：開真的視窗、只用合成資料，存成 docs/images/*.png 和 story.gif（一顆樣品從頭到尾）。
 
     python tools/readme_shots.py [輸出資料夾]        # Linux：xvfb-run -a -s "-screen 0 1920x1080x24 -dpi 96" python …
 
@@ -125,7 +125,53 @@ def main():
     pg.show_step(4)
     pg.zoom_photo()
     shot("flake.png", win)
+    pg.new_design(ask=False)
+    story_gif(app, root, win, pump)
     app.close()
+
+
+GIF_W, STEP_S = 960, 3.2
+
+
+def story_gif(app, root, win, pump):
+    """「▶ 一顆樣品從頭到尾」每一步一張 → 動畫。"""
+    import gc
+
+    from PIL import Image, ImageGrab
+
+    from magic.gui import story as ST
+    app._no_browser = True
+    win.withdraw()
+    root.deiconify()
+    root.lift()
+    ST.begin(app)
+    if not pump(lambda: getattr(app, "_story", None) is not None, 60):
+        raise SystemExit("範例沒有開始")
+    panel, frames = app._story, []
+    for i in range(len(panel.story.steps)):
+        if not pump(lambda: panel.ready and panel.i == i, 90):
+            raise SystemExit(f"範例第 {i + 1} 步沒有好")
+        top = win if panel.story.steps[i][0] == "Flake" else root
+        top.lift()
+        panel.lift()
+        pump(limit=1.2)
+        x, y = top.winfo_rootx(), top.winfo_rooty()
+        im = ImageGrab.grab(bbox=(x, y, x + SIZE[0], y + SIZE[1])).convert("RGB")
+        frames.append(im.resize((GIF_W, GIF_W * SIZE[1] // SIZE[0]), Image.LANCZOS).quantize(96, dither=Image.Dither.NONE))
+        if i < len(panel.story.steps) - 1:
+            panel.next()
+    path = os.path.join(OUT, "story.gif")
+    frames[0].save(path, save_all=True, append_images=frames[1:], duration=int(STEP_S * 1000), loop=0, optimize=False)
+    panel.finish()
+    gc.collect()
+    print("saved story.gif", len(frames), os.path.getsize(path) // 1024, "KB", flush=True)
+    if os.environ.get("SHOT_BASE64"):
+        with open(path, "rb") as f:
+            b = base64.b64encode(f.read()).decode()
+        print("==SHOT story.gif==")
+        for k in range(0, len(b), 4000):
+            print(b[k:k + 4000])
+        print("==END==", flush=True)
 
 
 if __name__ == "__main__":

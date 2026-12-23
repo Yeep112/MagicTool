@@ -1,4 +1,4 @@
-"""讀 Renishaw WiRE 的 .wdf（單一光譜、mapping；線掃描 / 深度 / 時間序列用平均光譜）。
+"""讀 Renishaw WiRE 的 .wdf（單一光譜、mapping、線掃描 / 深度 / 溫度 / 時間序列）。
 
 檔案是一塊一塊的：每塊開頭 16 個位元組（4 個字的名稱、編號 uint32、整塊長度 uint64）。用到的：
   WDF1 檔頭（每條幾點、幾條、雷射）、XLST 波數、DATA 強度（float32）、ORGN 每條的位置、WMAP 方格（起點、間距、點數）。
@@ -13,7 +13,7 @@ from pathlib import Path
 import numpy as np
 
 MAGIC = b"WDF1"
-_X, _Y = 3, 4                               # ORGN 的資料種類：位置 X、Y
+_X, _Y, _Z, _TEMP, _TIME = 3, 4, 5, 9, 11   # ORGN 的資料種類：位置 X、Y、Z、溫度、時間
 _SHIFT, _NM, _NM2 = 1, 2, 3                 # 單位：Raman shift（cm⁻¹）、奈米
 MAX_BYTES = 1500 * 1024 * 1024
 
@@ -41,7 +41,7 @@ def _array(f, block, dtype, count, skip=0):
 
 
 def _origins(f, block, n_list, capacity, count):
-    """→ {資料種類: 每條光譜的值}（只留 X、Y）。每一項：種類、單位、16 個字的說明、capacity 個 float64。"""
+    """→ {資料種類: 每條光譜的值}（只留用得到的；時間換成從第一條開始的秒數）。每一項：種類、單位、16 個字的說明、capacity 個 float64。"""
     pos, n = block
     out = {}
     step = 24 + 8 * capacity
@@ -51,9 +51,14 @@ def _origins(f, block, n_list, capacity, count):
             break
         f.seek(pos + at)
         kind = struct.unpack("<I", f.read(4))[0] & 0x7FFFFFFF
-        if kind in (_X, _Y):
+        if kind in (_X, _Y, _Z, _TEMP, _TIME):
             f.seek(pos + at + 24)
-            out.setdefault(kind, np.frombuffer(f.read(8 * count), "<f8"))
+            raw = f.read(8 * count)
+            if kind == _TIME:                           # 100 ns 為單位的整數
+                t = np.frombuffer(raw, "<i8")
+                out.setdefault(kind, (t - t[0]) / 1e7)
+            else:
+                out.setdefault(kind, np.frombuffer(raw, "<f8"))
     return out
 
 
@@ -115,9 +120,32 @@ def read_wdf(fp):
         if count < nx * ny:
             notes.append(f"有 {nx * ny - count} 點沒有資料（不是完整的方格）")
     elif count > 1:
-        notes.append(f"檔案裡有 {count} 條光譜（線掃描、深度或時間序列），這裡用的是平均光譜")
+        head["series"] = sr = _series(w, spec, org)
+        notes.append(f"檔案裡有 {count} 條光譜（{sr['kind']}）；一般的分析用的是平均光譜，"
+                     "一條一條看請用「線掃描 / 序列（色圖）」")
     y = spec[0] if count == 1 else spec.mean(axis=0, dtype=float)
     return Dataset(str(fp), "Raman", pd.DataFrame({SHIFT: w, INTENSITY: y.astype(float)}), head, notes)
+
+
+def _series(w, spec, org):
+    """不是方格的好幾條光譜 → {kind, label, x（每條的位置 / 深度 / 溫度 / 時間）, w, spec}。看哪一個量真的有在變。"""
+    def moving(k):
+        v = org.get(k)
+        return v if v is not None and np.isfinite(v).all() and np.ptp(v) > 1e-6 else None
+    x, y = moving(_X), moving(_Y)
+    if x is not None or y is not None:
+        dx = org[_X] - org[_X][0] if x is not None else 0.0
+        dy = org[_Y] - org[_Y][0] if y is not None else 0.0
+        kind, label, v = "線掃描", "距離 (µm)", np.hypot(dx, dy)
+    elif moving(_Z) is not None:
+        kind, label, v = "深度", "Z (µm)", org[_Z]
+    elif moving(_TEMP) is not None:
+        kind, label, v = "變溫", "溫度", org[_TEMP]
+    elif moving(_TIME) is not None:
+        kind, label, v = "時間序列", "時間 (s)", org[_TIME]
+    else:
+        kind, label, v = "序列", "第幾條", np.arange(1, len(spec) + 1)
+    return dict(kind=kind, label=label, x=np.asarray(v, float), w=w, spec=spec)
 
 
 def _map(w, spec, org, grid):

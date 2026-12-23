@@ -280,6 +280,8 @@ def _extra_meas(key):
                       ["⟷ 厚度校正"], done=_click(key, "⟷ 厚度校正"))],
             "Raman mapping": _analysis_steps("Raman mapping（分布圖）", "左邊選「Raman mapping（分布圖）」，選一個 mapping 檔",
                                              "材料、要畫什麼（峰位、層數、應變…）、訊號門檻；在分布圖上點一下看那一點的光譜"),
+            "線掃描、深度、時間序列": _analysis_steps("線掃描 / 序列（色圖）", "左邊選「線掃描 / 序列（色圖）」，選一個線掃描或深度的 .wdf",
+                                             "「追蹤的峰」填範圍（空白 = 自動）、下面畫峰位、強度還是寬度"),
             "mapping 的區域、層數、底圖": _analysis_steps("Raman mapping（分布圖）", "左邊選「Raman mapping（分布圖）」，選一個 mapping 檔",
                                                          "「只看哪幾類」（例如 1 層）、「底圖」（OM 照片）；在分布圖上按住拖一圈 = 區域"),
             "偏振": _analysis_steps("偏振（XX / XY、角度）", "左邊選「偏振（XX / XY、角度）」，選 XX / XY 一對或一組角度的檔",
