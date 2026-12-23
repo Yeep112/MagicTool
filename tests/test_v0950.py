@@ -66,3 +66,22 @@ def test_always_slow(tmp_path, monkeypatch):
     monkeypatch.setattr(perfhist, "read_all", lambda base=None: rows[:2])
     assert perfhist.always_slow(None, 110, 1.5) is False               # 紀錄不到 3 次
     assert perfhist.always_slow(None, None, 1.5) is False
+
+
+def test_workflow_has_no_duplicate_keys():
+    """v0.95.0 第一次推的時候少了一行 `- name:`，兩步的 if / run 疊在一起；一般的 YAML 讀取不會抱怨，GitHub 直接整個不跑。"""
+    yaml = __import__("pytest").importorskip("yaml")
+
+    class Strict(yaml.SafeLoader):
+        pass
+
+    def mapping(loader, node, deep=False):
+        keys = [loader.construct_object(k, deep=deep) for k, _ in node.value]
+        dup = sorted({str(k) for k in keys if keys.count(k) > 1})
+        assert not dup, f"test.yml 第 {node.start_mark.line + 1} 行附近有重複的 key：{dup}"
+        return yaml.SafeLoader.construct_mapping(loader, node, deep)
+    Strict.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, mapping)
+    for name in os.listdir(os.path.join(ROOT, ".github", "workflows")):
+        if name.endswith((".yml", ".yaml")):
+            with open(os.path.join(ROOT, ".github", "workflows", name), encoding="utf-8") as f:
+                assert yaml.load(f.read(), Loader=Strict), name

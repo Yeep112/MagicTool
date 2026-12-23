@@ -33,6 +33,10 @@
 - `core/panes.keep_folder`＋`files_panel.on_files`：掃完沒有檔案 → 記回這次開軟體以來上一個有檔案的資料夾（沒有就不動）；之後有檔案（邊量邊看）再記。
   `set_folder` 當下照舊先記（別的程式、測試讀 `st["folder"]` 不受影響）。已經停在 logs 的 PPMS 不會自己跳走，使用者選一次有檔案的資料夾之後才有效。
 - `perfhist.always_slow`：最近 3 次速度基準都 > 平常 × 1.5 → `wait_pc_normal` 只等一個 step（30 秒）。v0.91.0 那次（195 ms）白等了 5 分鐘。
+- **第一次推（7190201）雲端整個沒跑**：我改 `test.yml` 時把「舊電腦」那一步的 `- name:` 那行弄掉了，兩步的 `if`／`run` 疊在一起。本機 `yaml.safe_load` 不會抱怨重複的 key，
+  GitHub 直接判這個 workflow 無效。第二個 commit 補回來，`tests/test_v0950.py` 加「workflow 沒有重複的 key」。
+- **我在使用者收 v0.93.0 的途中（15:51 ~ 16:19）推了 v0.94.0**：推之前只看了 Yeep Hub 的活動紀錄（只列收完的），沒看 `busy`。v0.93.0 有正常發佈（main = abed1e6），
+  但 Yeep Hub 那一筆記成「沒有發佈（沒有認出原因）」。**以後推 pending 前看 `get_state` 的 `busy`／`activity`，不是看活動紀錄。**
 - 測試：`tests/test_v0950.py`（輕量只在雲端通過之後、publish 自己不會開、bat 還是 ASCII、keep_folder、always_slow）。
 
 ## v0.94.0（2026-12-23，「Magic Tool 功能整理」對話）— 很高的視窗文字結果預設高一點｜狀態：已推 pending
