@@ -1432,10 +1432,23 @@ class App:
                 finally:
                     self._prebuilding = None
                 _trace_note(f"建好 {key} 頁", time.perf_counter() - t)
-                self.root.after(PREBUILD_STEP_MS, self._prebuild)
+                self._prebuild_next()
                 return
         self.root.after(300, self._settle_gc)
         self.root.after(WARM_AFTER_MS, self._warm_pages)
+
+    def _prebuild_next(self):
+        """建下一頁之前，先讓剛建好那一頁的排版、重畫做完（after_idle），再真的空 PREBUILD_STEP_MS。
+        v0.91：以前建完直接 after(200)，慢的電腦上 Tk 排版一頁就超過 200 ms，計時器早就到了，
+        六頁一頁接一頁連著建，中間完全沒有空檔——開軟體後 7 秒以上滑鼠、鍵盤沒反應，
+        自我測試「等畫面停下來」也等不到（v0.90.0 收更新 12/23 13:41 的 TkStuck）。"""
+        def gap():
+            if not self.dead:
+                self.root.after(PREBUILD_STEP_MS, self._prebuild)
+        try:
+            self.root.after_idle(gap)
+        except tk.TclError:
+            pass
 
     def _note_input(self, e=None):
         self._last_input = time.monotonic()

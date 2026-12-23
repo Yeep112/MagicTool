@@ -1520,7 +1520,12 @@ def run_gui(rep, timeout=90):
                 time.sleep(0.005)
             return False
 
-        pump(lambda: all(k in app.pages for k in ALL_KEYS), 15)
+        try:
+            pump(lambda: all(k in app.pages for k in ALL_KEYS), 15)
+        except TkStuck as e:                              # v0.91：說清楚是哪個階段、建到第幾頁（門檻沒變）
+            built = [k for k in ALL_KEYS if k in app.pages]
+            raise TkStuck(f"開軟體後在背景建其他頁面的時候（建好 {len(built)} / {len(ALL_KEYS)} 頁："
+                          f"{'、'.join(built)}）：{e}") from None
         app.open_demo()
         pump(lambda: all(p.data.files for k, p in app.pages.items() if getattr(p, "inst", None) and p.inst.source == "files"), 15)
         pump(lambda: app.pages["Etching"].data.df is not None, 10)
@@ -14668,6 +14673,21 @@ def _gui_v0640(app, root, pump):
     finally:
         app._input_seen = False
     assert _appmod.PREBUILD_IDLE_HEAVY_S > _appmod.PREBUILD_IDLE_S > 0 and "Flake" in _appmod.PREBUILD_HEAVY
+    # v0.91：建完一頁要先讓排版做完（after_idle）再空 PREBUILD_STEP_MS，才建下一頁（慢的電腦上才不會六頁連著建、中間沒空檔）
+    seen91, real_pre = [], app._prebuild
+    app._prebuild = lambda: seen91.append("prebuild")
+    try:
+        root.after_idle(lambda: seen91.append("idle"))
+        app._prebuild_next()
+        _upd(root)
+        assert seen91 == ["idle"], f"空檔工作做完之前、還沒空 {_appmod.PREBUILD_STEP_MS} ms 就建下一頁了：{seen91}"
+        t91 = time.perf_counter()
+        while "prebuild" not in seen91 and time.perf_counter() - t91 < 3:
+            _upd(root)
+            time.sleep(0.01)
+        assert seen91 == ["idle", "prebuild"], seen91
+    finally:
+        app._prebuild = real_pre
     from .gui.page import blank_reason
     assert blank_reason("⚠ 沒有填線寬的 1 筆不列入（編號 1）\n\n選到的紀錄都沒有線寬。新增紀錄時填線寬。") == "選到的紀錄都沒有線寬。新增紀錄時填線寬。"
     assert blank_reason("", ["資料太少"]) == "資料太少" and blank_reason("") == "" and len(blank_reason("字" * 500)) == 120

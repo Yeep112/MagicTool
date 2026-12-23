@@ -17,6 +17,23 @@
 
 
 
+## v0.91.0（2026-12-23，「Magic Tool 功能整理」對話）— 預建頁面中間真的留空檔（修 v0.90.0 收更新的 TkStuck）｜狀態：已推 pending
+
+- **起因**：v0.90.0 收更新（12/23 13:41）沒過：「軟體視窗」TkStuck「8 秒內處理了 151 個事件，再看 1.5 秒又處理了 1」。
+  8 秒只有 151 個事件 = 每個事件都很久；再看 1.5 秒只有 1 個 = 其實已經停了，不是來回跳。後半段的呼叫鏈是
+  `flake_modes.build_toolbar → ToolBar.build → redraw`（Flake 頁**正在被建**）和 `ToolBar._fit → set_short`，當時頁面 PPMS、狀態列「準備好了」
+  → 是 `run_gui` 一開始 `pump(所有頁面都建好)` 的那一次 `_upd`。
+- **原因（推論，沒辦法在雲端重現：雲端沒有 4K、也沒這麼慢）**：`App._prebuild` 建完一頁就 `after(PREBUILD_STEP_MS=200)` 排下一頁。
+  使用者電腦這兩天變慢（速度基準 110 → 209 ms），Tk 排版一頁就超過 200 ms（開機紀錄：AFM 建好後「Tk 自己忙 364 ms、321 ms」），
+  計時器在排版做完前就到了，而 Tcl 先做計時器才做空檔工作 → 六頁連著建、佇列從來沒空過，一次 `_drain` 就超過 8 秒。
+  真的在用的時候也是同一件事：開軟體後 3.3 s → 10.6 s 幾乎沒空檔（stall.log 12:35「停住 1.3 秒」）。
+- **改法**：`gui/app.py` 新的 `App._prebuild_next()`：`after_idle` →（排版、重畫做完）→ `after(PREBUILD_STEP_MS)` → `_prebuild`。
+  `_prebuild` 建完一頁改叫它。`UPD_LIMIT`（8 秒）和其他門檻**沒有動**。
+- `selftest.py`：一開始那次 pump 的 TkStuck 會加上「開軟體後在背景建其他頁面的時候（建好 n / N 頁：…）」——下次再沒過就知道推論對不對。
+  GUI 檢查（v0.83 那段後面）：`_prebuild_next` 要先等空檔工作、再過一段時間才叫 `_prebuild`。pytest：`tests/test_v0910.py`（不開視窗，用假的 root）。
+- **還不確定的**：使用者收之前有沒有重新開機、這次的速度基準是多少（失敗在量流暢度之前，perf 紀錄沒有這一筆；完整的 receive.log 我讀不到，
+  `get_diagnostics` 只給最後一段）。如果 v0.91.0 還是在同一個地方沒過，新的訊息會寫建到第幾頁，再從那裡查。
+
 ## v0.90.0（2026-12-23，「Magic Tool 功能整理」對話）— 警告自動換行、收更新摘要第一行先講電腦慢｜狀態：已推 pending
 
 - `gui/figure_panel.py`：文字結果的 `warn`／`error` tag 加 `wrap="word"`（Text 整體還是 `wrap="none"`，表格那些行不換）。實際操作時看到 Etching「線寬比較」的警告一行很長要橫向捲。
