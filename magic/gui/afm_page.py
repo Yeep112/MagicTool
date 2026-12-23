@@ -747,9 +747,11 @@ class AfmPage:
     def _empty(self):
         for ax in (self.ax_img, self.ax_pr, self.ax_cb):
             ax.clear()
-        self.ax_img.text(0.5, 0.5, "選一個 AFM 檔（Park 的 TIFF、Gwyddion 的 .gwy）\n"
-                                   f"例如：{FH.get('afm').example}", ha="center", va="center",
-                         transform=self.ax_img.transAxes, color="#6b7280")
+        # v0.96：提示分成三行、對著整張圖置中（不是對著影像那一格）。以前第一行很長，影像那一格在最小視窗只有 180 px 寬，
+        # 字比格子寬、往左超出圖 4–6 px（輕量測試在雲端抓到；整套測試排版檢查前 AFM 都載入過檔案，從來沒看過這個狀態）
+        self.ax_img.text(0.5, 0.70, "選一個 AFM 檔\n（Park 的 TIFF、Gwyddion 的 .gwy）\n"
+                                    f"例如：{FH.get('afm').example}", ha="center", va="center",
+                         transform=self.fig.transFigure, color="#6b7280")
         self.ax_img.set_xticks([])
         self.ax_img.set_yticks([])
         self.ax_cb.set_visible(False)
