@@ -11,7 +11,9 @@ T_COL, H_COL = "Temperature (K)", "Magnetic Field (Oe)"
 
 
 def _col(ds, name):
-    if name not in ds.df.columns:
+    from .columns import find_col
+    name = find_col(ds.df, name)
+    if name is None:
         return np.array([])
     try:
         v = np.asarray(ds.df[name], float)
@@ -30,7 +32,34 @@ def steady_T(T):
     return bool(hi - lo < max(0.03, 0.005 * abs(mid))), float(mid), float(hi - lo)
 
 
+def _signal(ds, inst):
+    """真的有資料的電阻 / 直流磁矩欄位（只接 Bridge 3、MPMS3 的 Fixed Ctr、舊 MPMS 的 Long Moment 都算）；交流磁化率的檔 → None。"""
+    from .columns import is_ac, pick_existing
+    c, _sw = pick_existing(ds.df, "Bridge 1 Resistance (Ohms)" if inst == "PPMS" else "Moment (emu)")
+    return None if c is None or (inst == "SQUID" and is_ac(ds.df, c)) or _col(ds, c).size < 5 else c
+
+
+def curie_like(T, M, H):
+    """固定磁場、順磁的 M–T（1/χ 在高溫是直線、低溫磁矩大很多）→ (擬合要從幾 K 開始)；不是 → None。"""
+    ok = np.isfinite(T) & np.isfinite(M) & np.isfinite(H)
+    T, M, H = T[ok], M[ok], H[ok]
+    if T.size < 20 or T.max() < 80 or T.max() / max(T.min(), 1e-3) < 4 or np.ptp(H) > 0.02 * abs(np.median(H)) + 1 or abs(np.median(H)) < 20:
+        return None
+    if (M <= 0).any() or np.median(M[T <= np.percentile(T, 10)]) < 3 * np.median(M[T >= np.percentile(T, 90)]):
+        return None
+    lo = 0.4 * T.max()
+    m = T >= lo
+    if m.sum() < 8:
+        return None
+    r = np.corrcoef(T[m], 1 / M[m])[0, 1]
+    return float(np.floor(lo / 10) * 10) if r > 0.995 else None
+
+
 def _qd(ds, inst):
+    from .columns import find_col
+    ycol = _signal(ds, inst)
+    if ycol is None:
+        return None
     T, H = _col(ds, T_COL), _col(ds, H_COL)
     fixed, t0, _dt = steady_T(T)
     span = float(np.ptp(H)) if H.size else 0.0
@@ -46,13 +75,15 @@ def _qd(ds, inst):
         big = k[n >= max(20, 0.04 * H.size)]
         if big.size >= 3 and n[n >= max(20, 0.04 * H.size)].sum() > 0.8 * H.size:
             return dict(analysis="Hc2(T) 相圖與 GL 擬合", params={}, why=f"同一個檔有 {big.size} 個磁場的 R–T（{big[0]:g} 到 {big[-1]:g} T）")
-    ycol = next((c for c in (("Bridge 1 Resistance (Ohms)", "Bridge 2 Resistance (Ohms)") if inst == "PPMS" else
-                             ("Moment (emu)", "DC Moment Fixed Ctr (emu)")) if _col(ds, c).size > 20), None)
-    if ycol is None:
-        return None
+    tcol, hcol = find_col(ds.df, T_COL), find_col(ds.df, H_COL)
+    if inst == "SQUID" and hcol is not None:
+        t0 = curie_like(*(np.asarray(ds.df[c], float) for c in (tcol, ycol, hcol)))
+        if t0 is not None:
+            return dict(analysis="Curie–Weiss 擬合", params={"T_fit": f"{t0:g}, "},
+                        why=f"磁場固定，磁矩隨溫度上升變小，{t0:g} K 以上 1/χ 是直線（順磁）")
     from .qd import auto_window, segments
     from .transition import transition
-    x, y = np.asarray(ds.df[T_COL], float), np.asarray(ds.df[ycol], float)
+    x, y = np.asarray(ds.df[tcol], float), np.asarray(ds.df[ycol], float)
     try:
         segs = segments(ds, x, None, "T") or []
     except Exception:
@@ -64,11 +95,11 @@ def _qd(ds, inst):
         if m.sum() < 8:
             continue
         r = transition(xs[m], ys[m])
-        # 超導：低溫端的電阻不到正常態的 10%；磁矩從接近 0 變成負的
-        drop = abs(r["y_s"]) < 0.1 * abs(r["y_n"]) if inst == "PPMS" else (r["y_s"] < 0 and abs(r["y_n"]) < 0.2 * abs(r["y_s"]))
+        # 超導：低溫端的電阻不到正常態的 20%（真實的檔常常量到最低溫還沒完全到 0）；磁矩從接近 0 變成負的
+        drop = abs(r["y_s"]) < 0.2 * abs(r["y_n"]) if inst == "PPMS" else (r["y_s"] < 0 and abs(r["y_n"]) < 0.2 * abs(r["y_s"]))
         if r["ok"] and drop and np.isfinite(r["T50"]):
             return dict(analysis="R–T 與 Tc" if inst == "PPMS" else "M–T 與 Tc", params={},
-                        why=f"{'電阻' if inst == 'PPMS' else '磁矩'}在 {r['T50']:.3g} K 附近" + ("掉到 0" if inst == "PPMS" else "變成抗磁"))
+                        why=f"{'電阻' if inst == 'PPMS' else '磁矩'}在 {r['T50']:.3g} K 附近" + (("掉到 0" if abs(r["y_s"]) < 0.02 * abs(r["y_n"]) else "突然掉下來") if inst == "PPMS" else "變成抗磁"))
     return None
 
 

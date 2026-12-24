@@ -39,7 +39,7 @@ def fit_peak(x, y, window, min_points=7, fit=True, profile="Lorentzian"):
     y = np.asarray(y, float)
     m = in_range(x, window) & np.isfinite(y)
     out = dict(ok=False, method="", pos=np.nan, height=np.nan, peak=np.nan, fwhm=np.nan, area=np.nan,
-               offset=np.nan, r2=np.nan, x_fit=np.array([]), y_fit=np.array([]), reason="")
+               offset=np.nan, r2=np.nan, pos_err=np.nan, x_fit=np.array([]), y_fit=np.array([]), reason="")
     if m.sum() < min_points:
         out["reason"] = f"{window[0]:g}–{window[1]:g} cm⁻¹ 內資料點太少（{int(m.sum())} 點）"
         return out
@@ -64,20 +64,20 @@ def fit_peak(x, y, window, min_points=7, fit=True, profile="Lorentzian"):
     if not fit:
         return out
     try:
-        from scipy.optimize import curve_fit
+        from .fitting import curve_fit, errors
         lo, hi = float(xs[0]), float(xs[-1])
         voigt = str(profile).startswith("Voigt")
         if voigt:
             p0 = [A0, float(xs[i]), min(w0, hi - lo), 0.5, c0]
             bounds = ([0, lo, step * 0.5, 0.0, -np.inf], [A0 * 5 + abs(c0), hi, (hi - lo) * 2, 1.0, np.inf])
-            popt, _ = curve_fit(pseudo_voigt, xs, ys, p0=p0, bounds=bounds, maxfev=20000)
+            popt, cov = curve_fit(pseudo_voigt, xs, ys, p0=p0, bounds=bounds, maxfev=20000)
             A, x0, fw, eta, c = (float(v) for v in popt)
             func, method = pseudo_voigt, f"Voigt（η = {eta:.2f}）"
             area = float(A * abs(fw) * (eta * np.pi / 2 + (1 - eta) * np.sqrt(np.pi / (4 * np.log(2)))))
         else:
             p0 = [A0, float(xs[i]), min(w0, hi - lo), c0]
             bounds = ([0, lo, step * 0.5, -np.inf], [A0 * 5 + abs(c0), hi, (hi - lo) * 2, np.inf])
-            popt, _ = curve_fit(lorentzian, xs, ys, p0=p0, bounds=bounds, maxfev=20000)
+            popt, cov = curve_fit(lorentzian, xs, ys, p0=p0, bounds=bounds, maxfev=20000)
             A, x0, fw, c = (float(v) for v in popt)
             func, method = lorentzian, "Lorentzian"
             area = float(np.pi * A * abs(fw) / 2)
@@ -87,7 +87,7 @@ def fit_peak(x, y, window, min_points=7, fit=True, profile="Lorentzian"):
         r2 = 1 - ss_res / ss_tot
         xf = np.linspace(lo, hi, 400)
         out.update(ok=True, method=method, pos=x0, height=A, fwhm=abs(fw), offset=c,
-                   area=area, r2=r2, x_fit=xf, y_fit=func(xf, *popt))
+                   pos_err=float(errors(cov, len(popt))[1]), area=area, r2=r2, x_fit=xf, y_fit=func(xf, *popt))
         noise = float(np.std(np.diff(ys - yf)) / np.sqrt(2)) if ys.size > 3 else 0.0
         if A < 5 * noise or abs(fw) < 1.5 * step or r2 < 0.5:
             out.update(ok=False, reason=f"範圍內沒有明顯的峰（高度 {A:.3g}、雜訊約 {noise:.2g}、R² = {r2:.2f}）")
@@ -176,7 +176,7 @@ def baseline_als(y, lam=1e5, p=0.01, niter=10):
 
 def baseline_exp(x, y, exclude=()):
     """a·exp(b·(x − x0)) + c，只用沒有峰的點擬合（螢光背景常見的形狀）。"""
-    from scipy.optimize import curve_fit
+    from .fitting import curve_fit
     x = np.asarray(x, float)
     y = np.asarray(y, float)
     keep = _mask_out(x, exclude)

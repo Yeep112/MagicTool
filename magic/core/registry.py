@@ -128,6 +128,12 @@ class P:
                 return parse_range(raw)
             except ValueError:
                 raise ValueError(f"「{self.label}」格式是「最小, 最大」（空白 = 不限制），收到：{raw!r}")
+        if k == "choice" and raw is not None and self.choices:     # v0.105.0：選項打錯要說，不要默默用別的
+            from .units import match_choice
+            v = match_choice(raw, self.choices)
+            if v is None:
+                raise ValueError(f"「{self.label}」沒有「{raw}」這個選項。可以用的：{'、'.join(map(str, self.choices))}")
+            return v
         return raw if raw is not None else self.default
 
     def to_text(self, value):

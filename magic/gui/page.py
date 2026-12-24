@@ -132,6 +132,9 @@ class Page(StepBuild):
         self.res_menu_btn = bf.add(ttk.Button(bf, text="⇩ 結果 ▾", style=f"{key}.Ghost.TButton",
                                               command=lambda: self.group_menu("res")),
                                    compact=None if key in NO_COMPACT else "⇩ ▾")
+        self.quick_save = bf.add(ttk.Button(bf, text="⇩ 存圖", style=f"{key}.Ghost.TButton", command=self.save_figure))
+        self.quick_save._tip_text = "把現在這張圖存成圖檔（可以先改標題、大小），貼進簡報或報告（Ctrl+S）"
+        bf.set_visible(self.quick_save, False)                     # v0.105 簡單模式才有：直接看得到「存圖」，不用先打開選單
         self.redo_menu_btn = bf.add(ttk.Button(bf, text="↻ 重做 ▾", style=f"{key}.Ghost.TButton",
                                                command=lambda: self.group_menu("redo")),
                                     compact=None if key in NO_COMPACT else "↻ ▾")
@@ -191,7 +194,7 @@ class Page(StepBuild):
         self.right = FigurePanel(app.right_host, key, app.view, app.on_view_change)
         self.right.is_active = lambda: self.app.current is self    # 被蓋住的頁面：視窗大小改變時先不重新排版
         if getattr(app, "ui_simple", None) and app.ui_simple():       # v0.68.0 簡單模式
-            self.right.apply_ui_mode(True)
+            self.apply_ui_mode(True)
         self.right.on_view_change_light = self.app.save_state_soon
         tools = self.right.tools
         tools.get_ov = lambda: self.st.setdefault("fig", {}).setdefault(self._ov_key(), {})
@@ -248,6 +251,56 @@ class Page(StepBuild):
             self.p_head.set_tip("" if show else str(lab.cget("text") or ""))
         except (tk.TclError, AttributeError):
             pass
+
+    def apply_ui_mode(self, simple):
+        """v0.105.0 ☆ 簡單 = 給沒有背景的人：清單和說明用白話、圖上面一句話說結論、少用到的按鈕和欄位收起來。"""
+        from ..core import plain as PL
+        self.simple = bool(simple)
+        self.right.apply_ui_mode(self.simple)
+        self.features.set_plain((lambda a: PL.short(self.key, a.name)) if self.simple else None)
+        for panel in self.param_panels.values():
+            panel.set_simple(self.simple)
+        self._p_bf.set_visible(self.quick_save, self.simple)
+        for b in (self.redo_menu_btn, getattr(self, "live_chk", None), getattr(self, "spec_btn", None)):
+            if b is not None:
+                self._p_bf.set_visible(b, not self.simple)
+        if self.current is not None:
+            self._set_help(self.current)
+            self._flow_refresh()
+        self._fit_split_soon()
+
+    def _fit_split_soon(self):
+        if getattr(self, "_split_job", None) is None:
+            self._split_job = self.app.root.after(60, self._fit_split)
+            self.app.root.after(350, self._fit_split)            # 參數是閒下來才畫的：畫好、知道多高之後再對一次
+
+    def _fit_split(self):
+        """簡單模式：參數變少了，參數區剛好放得下就好，多出來的高度給上面的檔案清單。切回完整：回到原本的高度。"""
+        self._split_job = None
+        try:
+            vp, H = self.vpaned, self.vpaned.winfo_height()
+            if H < T.px(200) or self.current is None:
+                return
+            if not self.simple:
+                if getattr(self, "_split_was", None):
+                    vp.set_sash(0, max(T.px(160), H - self._split_was))
+                    self._split_was = None
+                return
+            if getattr(self, "_split_was", None) is None:
+                self._split_was = self._p_bottom.winfo_height()
+            panel = self.panel()
+            want = (self._p_ph.winfo_reqheight() + self.p_help.winfo_reqheight() + self._p_bf.winfo_reqheight()
+                    + panel.winfo_reqheight() + T.px(60))
+            vp.set_sash(0, H - int(min(max(want, T.px(170)), self._split_was)))
+        except (tk.TclError, AttributeError):
+            pass
+
+    simple = False
+
+    def _set_help(self, a):
+        from ..core import plain as PL
+        self.p_help.configure(text=(self.simple and PL.short(self.key, a.name)) or a.help)
+        self._fit_help_soon()
 
     def write_to_sample(self):
         """把分析結果（Tc、低溫電阻）寫進樣品的結果欄位（製程 → 樣品）。"""
@@ -586,10 +639,12 @@ class Page(StepBuild):
                 p.grid_remove()
         panel.grid()
         self.p_scroll.to_top()
+        if self.simple:
+            self._fit_split_soon()
         self.p_head.set_icon(a.icon)
         self.p_head.set_title(a.name)
-        self.p_help.configure(text=a.help)
-        self._fit_help_soon()
+        panel.set_simple(self.simple)
+        self._set_help(a)
         if self.flow is not None:
             self.current_for_flow = a
             self.app.root.after_idle(self._flow_refresh)
@@ -618,7 +673,7 @@ class Page(StepBuild):
         if self.flow is not None and self.current is not None and self.current.name in self.param_panels:
             try:
                 st = self.flow.refresh_steps()
-                if st:                                           # 沒有前處理步驟的分析（例如 mapping）：整列藏起來
+                if st and not self.simple:                                           # 沒有前處理步驟的分析（例如 mapping）：整列藏起來
                     self.flow.grid()
                 else:
                     self.flow.grid_remove()
@@ -859,34 +914,39 @@ class Page(StepBuild):
 
         def work():
             t0 = time.perf_counter()
+            items, q = None, p
             try:
                 if records:
                     from ..readers import Dataset
                     items = [Item(rec_path, "紀錄", PLOT_CYCLE[0], Dataset(rec_path, "Etching", src))]
                 else:
                     from ..readers import load
-                    items = []
+                    got = []
                     for k, path in enumerate(src):
                         if gen != self.gen or self.app.dead:
                             return
                         ds = load(path)
-                        items.append(Item(path, os.path.splitext(os.path.basename(path))[0],
-                                          PLOT_CYCLE[k % len(PLOT_CYCLE)], ds))
+                        got.append(Item(path, os.path.splitext(os.path.basename(path))[0],
+                                        PLOT_CYCLE[k % len(PLOT_CYCLE)], ds))
                         self.app.post(("progress", (self, gen, k + 1, len(src), "讀取資料")))
+                    items = got
                     if edits:
                         from ..raman.edits import apply_all
                         apply_all(items, edits)               # 橡皮擦、手動背景（原始檔不變）
                 if not records and len(items) == 1 and getattr(items[0].data, "_suggest", None) is None:
                     from ..core.suggest import for_dataset
                     items[0].data._suggest = for_dataset(items[0].data, key) or {}      # 看起來是哪一種量測（記在資料上，不重算）
+                if not records and items:                      # v0.105：預設的欄位不在檔案裡（例如只接 Bridge 3）→ 用有資料的那一欄
+                    from ..core.columns import fix_params
+                    q, items[0].col_notes = fix_params(a.params, p, items)
                 data = None
                 if a.compute is not None:
-                    data = a.compute(items, dict(p), progress)
-                self.app.post(("plotdata", (self, gen, a, items, p, data, None, time.perf_counter() - t0)))
+                    data = a.compute(items, dict(q), progress)
+                self.app.post(("plotdata", (self, gen, a, items, q, data, None, time.perf_counter() - t0)))
             except Cancelled:
                 pass
             except Exception as e:
-                self.app.post(("plotdata", (self, gen, a, None, p, None, (e, traceback.format_exc()), 0)))
+                self.app.post(("plotdata", (self, gen, a, items, q, None, (e, traceback.format_exc()), 0)))
         self.app.submit(work)
         self.app.log(f"[{key}] {a.name}：{n} 筆")
 
@@ -967,8 +1027,17 @@ class Page(StepBuild):
         if err is not None:
             e, tb = err
             self.app.log(tb)
-            self.right.message(f"{a.name}：無法完成", str(e), "error")
+            if items:                                              # 左邊的欄位選單換成這個檔真的有的（以前還是上一個檔的，選不到對的）
+                self._update_columns(items)
+            from ..core.columns import ColumnNotFound, why_missing
+            why = why_missing(items[0].data, e.name) if isinstance(e, ColumnNotFound) and items else ""
+            self.right.message(f"{a.name}：無法完成", why or str(e), "error")
             self.right.set_header(a.name, "發生錯誤", n="")
+            if why:
+                self.right.set_text("", error=why + "\n\n檔案裡有的欄位：" + "、".join(map(str, e.columns[:40])))
+                self.app.status(f"{a.name}：{why}", "error")
+                self.last = None
+                return
             self.right.set_text("", error=f"{type(e).__name__}: {e}\n\n如果是欄位名稱不對，可以在參數面板改欄位（下拉選單）。")
             self.app.status(f"{a.name}：{e}", "error")
             self.last = None
@@ -1015,17 +1084,25 @@ class Page(StepBuild):
         self.right.set_header(res.title or a.name, sub, hint, f"{n} {unit}")
         notes = []
         if self.inst.source == "files":
+            notes += getattr(items[0], "col_notes", None) or []
             for it in items:
                 notes += [f"{it.label}：{x}" for x in it.data.notes if "略過" not in x and "保留為文字" not in x
                           and a.name not in x]                 # 已經在用那個分析了，不用再叫人去用
         self.right.set_text(res.text, list(res.warnings) + notes)
         self.right.set_card(getattr(res, "card", None))
+        if blank:
+            self.right.set_answer("", "")
+        else:
+            from ..core import plain as PL
+            self.right.set_answer(PL.answer(self.key, a.name, res), PL.about(self.key, a.name), len(res.warnings) + len(notes))
         self.show_aux()
         self.last = dict(analysis=a, items=items, params=p, result=res, data=data)
         if self._fig_last is None:                        # 復原的起點：第一次畫好的樣子
             self._fig_last = self._fig_snapshot()
         self._say_done(f"{a.name}：完成（計算 {seconds:.2f} 秒、繪圖 {draw_t:.2f} 秒）")
         self.app.timings.append((self.key, a.name, seconds, draw_t))
+        if self.inst.source == "files" and items and self.app.current is self:
+            self.app.note_work(items[0].path, self.key, a.name)
 
     # ================================================================== 圖標題
     def _ov_key(self):
@@ -1138,6 +1215,8 @@ class Page(StepBuild):
     def on_show(self):
         """切換到這頁時：被蓋住期間累積的排版（例如視窗改過大小）現在補做。"""
         self.right.on_show()
+        if self.simple:
+            self._fit_split_soon()
         if getattr(self, "_plot_pending", False):
             self._plot_pending = False
             self.schedule_plot(0)

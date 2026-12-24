@@ -86,6 +86,7 @@ def main():
 
     pump(lambda: "Samples" in app.pages, 15)
     app.open_demo()
+    app.set_ui_mode("簡單")                                # 給第一次來的人看：圖上面有一句話的結論
     for key, analysis, name in (("PPMS", "R–T 與 Tc", "ppms.png"), ("SQUID", "M–T 與 Tc", "squid.png"),
                                 ("Raman", "石墨烯 G / 2D 峰", "raman.png")):
         app.segment.select(key)
@@ -93,6 +94,7 @@ def main():
         app.page(key).select_analysis(analysis)
         pump(limit=2.0)
         shot(name)
+    app.set_ui_mode("完整")
     app.segment.select("Samples")
     sp = app.page("Samples")
     p = sp.open_demo()

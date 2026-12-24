@@ -212,11 +212,11 @@ def fit(x, y, formula, var="x", params="", sigma=None):
         if not np.all(np.isfinite(test)):
             out["note"] = "用初始值算出來有無限大或 NaN（例如 log 負數、除以 0）：改一下初始值或範圍"
             return out
-        from scipy.optimize import curve_fit
+        from .fitting import curve_fit
         lo = [full[k]["lo"] for k in free]
         hi = [full[k]["hi"] for k in free]
         try:
-            popt, pcov = curve_fit(model, x, y, p0=p0, sigma=s, absolute_sigma=False,
+            popt, pcov = curve_fit(model, x, y, p0=p0, sigma=s,
                                    bounds=(lo, hi), maxfev=20000)
         except Exception as e:
             out["note"] = f"擬合沒有收斂：{e}。試試給參數比較接近的初始值、或限制範圍"

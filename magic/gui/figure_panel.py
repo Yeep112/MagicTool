@@ -290,8 +290,51 @@ class FigurePanel(tk.Frame):
             return
         self._show_card()
 
+    # ------------------------------------------------------------------ 簡單模式：一句話說結論（v0.105.0）
+    simple = False
+    _ans = ("", "", 0)
+    details_open = False                                 # 簡單模式：文字結果平常收起來，點一下那一塊才打開
+    band = None
+
+    def set_answer(self, answer, about, warn=0):
+        """answer = 一句話的結論（沒有把握就空白）；about = 這張圖怎麼看；warn = 有幾則提醒。只有簡單模式顯示。"""
+        self._ans = (answer or "", about or "", int(warn))
+        self._sync_simple()
+
+    def toggle_details(self):
+        self.details_open = not self.details_open
+        self._sync_simple()
+
+    def _sync_simple(self):
+        """簡單模式：圖上面放結論那一塊、結果卡片和文字結果收起來（圖變大）；完整模式：和以前一樣。"""
+        try:
+            on = self.simple and not self._empty and bool(self._ans[0] or self._ans[1])
+            if on:
+                if self.band is None:                        # 用到才建
+                    from .answer_band import AnswerBand
+                    self.band = AnswerBand(self, self.key, self.toggle_details)
+                self.band.set(*self._ans, open_=self.details_open)
+                if not self.band.winfo_manager():
+                    self.band.pack(fill="x", pady=(6, 0), after=self._head)
+            elif self.band is not None and self.band.winfo_manager():
+                self.band.pack_forget()
+            show = not self._empty and not (on and not self.details_open)
+            has = bool(self._txtf.winfo_manager())
+            if show and not has:
+                self.vpaned.add_pane(self._txtf, stretch=False, size=getattr(self, "_txt_h", None) or T.px(120), minsize=T.px(60))
+            elif not show and has and not self._empty:
+                h = self._txtf.winfo_height()
+                if h > T.px(60):
+                    self._txt_h = h
+                self.vpaned.forget(self._txtf)
+            self._show_card()
+        except tk.TclError:
+            pass
+
     def apply_ui_mode(self, simple):
-        """v0.68.0：簡單模式藏「↺ 回到初始」（還是可以用 F1 找到）。"""
+        """v0.68.0：簡單模式藏「↺ 回到初始」（還是可以用 F1 找到）。v0.105.0：圖上面多「一句話說結論」。"""
+        self.simple = bool(simple)
+        self._sync_simple()
         try:
             self.style_head.set_visible(self.reset_btn, not simple)
             self.style_head.redraw_soon()
@@ -331,7 +374,8 @@ class FigurePanel(tk.Frame):
     def _show_card(self):
         """有卡片、也有圖時才顯示（還沒有圖的畫面收起來）。"""
         try:
-            on = bool(self._card_items) and not self._empty and not getattr(self, "_card_squeezed", False)
+            on = bool(self._card_items) and not self._empty and not getattr(self, "_card_squeezed", False) and not (
+                self.simple and self.band is not None and self.band.winfo_manager())     # 簡單模式：數字已經寫在結論那一塊
             if on and not self.card_row.winfo_manager():
                 self.card_row.pack(fill="x", pady=(4, 0), after=self._head)
             elif not on and self.card_row.winfo_manager():
@@ -371,6 +415,7 @@ class FigurePanel(tk.Frame):
                                      minsize=T.px(60))
         except tk.TclError:
             pass
+        self._sync_simple()
 
     def _auto_txt_h(self, e=None):
         """v0.94：4K、100% 縮放的視窗很高，文字結果固定 120 px 只看得到兩行（使用者電腦 3862×2110 實際看到的）。
@@ -896,12 +941,13 @@ class FigurePanel(tk.Frame):
         """畫完後：套樣式、排版、重畫（draw_idle：合併成一次，不會卡住）。"""
         from ..core.plotstyle import apply_style
         apply_style(self.fig, self.style_dict())
-        from ..core.qd import fit_legend_room
+        from ..core.qd import fit_legend_room, tidy_legends
         fit_legend_room(self.fig)
         try:
             self.tools.apply()
         except Exception:
             pass
+        tidy_legends(self.fig)
         self.sync_title()
         from ..core import figlang                          # 圖上的字：中文 / English（使用者自己打的標題、軸標籤不換）
         try:
@@ -979,6 +1025,7 @@ class FigurePanel(tk.Frame):
             self.layout()
 
     def message(self, title, detail="", kind="info"):
+        self.set_answer("", "")                            # 沒有圖：結論那一塊收起來
         self.begin()
         color = {"info": T.MUTED, "warn": T.WARNING, "error": T.ERROR}.get(kind, T.MUTED)
         self.fig.text(0.5, 0.56, title, ha="center", va="center", fontsize=15, color=T.TEXT, weight="bold")

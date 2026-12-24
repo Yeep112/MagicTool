@@ -29,9 +29,14 @@ Raw instrument files were compared point by point with other software, using fil
   For one version 5.15 header the number of lines differs from Gwyddion; ours agrees with the pySPM test suite.
 - **Renishaw .wdf**: seven real files (single spectrum, depth series, line scan and two maps, up to 11,227 spectra) match renishawWiRE at every point.
 
+## SQUID data from real samples
+
+- **Curie–Weiss θ**: on 10 published real files (PPMS, MPMS and MPMS3, from 7 different repositories), θ agrees within 0.001 K with a second algorithm
+  that scans θ and solves the rest by linear least squares (`tools/compare_public.py`). Versions up to 0.104.0 returned θ = 0 for these files. That comparison is how the bug was found.
+
 **What this does and does not show**
 
 - It shows that the formulas, unit conversions and fits are right and stable under noise.
 - It does not show how they behave on real samples, whose noise, contacts and backgrounds are messier.
-  A comparison with Origin, Gwyddion or similar on real data has **not been done yet**.
+  Apart from the above, a comparison with Origin, Gwyddion or similar on real data has **not been done yet**.
 - To check for yourself: every export writes `result.json` with all parameters and the SHA-256 of the input files.

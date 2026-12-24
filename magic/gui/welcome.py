@@ -8,18 +8,31 @@
 from __future__ import annotations
 
 import math
+import os
 import tkinter as tk
 
+from ..core.panes import fit_text
 from . import theme as T
 
 CARDS = [   # (頁面, 標題, 說明, 小圖)
-    ("story", "看一顆樣品從頭到尾", "7 步、大約 1 分鐘：Raman → 厚度 → 電極 → 蝕刻 → Tc", "stack"),
-    ("PPMS", "電阻：Tc、Hall、Hc2", "選 .dat 就自動分升降溫、標出 Tc", "tc"),
-    ("Raman", "Raman：層數、應變", "石墨烯、TMD、hBN，單一光譜或 mapping", "raman"),
-    ("AFM", "AFM：量厚度", "自動整平、找台階，換算大約幾層", "afm"),
-    ("Flake", "從照片畫電極", "對三個 marker、描 flake，引線自動繞開", "flake"),
-    ("Etching", "這次要蝕刻幾秒", "用以前的紀錄反推時間 ± 誤差", "etch"),
+    ("story", "看一顆樣品從頭到尾", "第一次來先看這個：7 步、1 分鐘，按「下一步」就好", "stack"),
+    ("PPMS", "幾度會變成超導？", "PPMS 量的電阻：自動找出 Tc，也看 Hall、Hc2", "tc"),
+    ("Raman", "這片有幾層？", "Raman 光譜：石墨烯、MoS₂、hBN…，也看 mapping", "raman"),
+    ("AFM", "這片有多厚？", "AFM 影像：自動整平、找台階、換算幾層", "afm"),
+    ("Flake", "從照片畫電極", "點一下照片上的薄片（flake），引線自動繞好", "flake"),
+    ("Etching", "這次要蝕刻幾秒？", "用以前的紀錄反推時間，附誤差", "etch"),
 ]
+
+
+def nice_time(t):
+    """「2026-12-24 13:40」→ 今天 13:40 / 昨天 / 3 天前 / 12/03。"""
+    import datetime as dt
+    try:
+        d = dt.datetime.strptime(str(t), "%Y-%m-%d %H:%M")
+    except ValueError:
+        return ""
+    n = (dt.date.today() - d.date()).days
+    return d.strftime("今天 %H:%M") if n <= 0 else ("昨天" if n == 1 else (f"{n} 天前" if n < 8 else f"{d.month}/{d.day}"))
 
 
 class Welcome(tk.Canvas):
@@ -71,9 +84,18 @@ class Welcome(tk.Canvas):
             self._job = self.after(30, self._draw)
 
     def _text(self, x, y, text, size, color, bold=False, width=None, anchor="nw"):
+        if self._in_pic and self._tiny:
+            return None
         kw = {"width": width} if width else {}
         return self.create_text(x, y, text=text, font=T.font_exact(size, "bold" if bold else "normal"), fill=color, anchor=anchor,
                                 justify="left", **kw)
+
+    def _mfont(self, size):
+        from tkinter import font as tkfont
+        k = self.__dict__.setdefault("_mf", {})
+        if size not in k:
+            k[size] = tkfont.Font(root=self, font=T.font_exact(size))
+        return k[size]
 
     def _round(self, x0, y0, x1, y1, r, **kw):
         p = []
@@ -83,7 +105,7 @@ class Welcome(tk.Canvas):
                 p += [cx + r * math.cos(a), cy + r * math.sin(a)]
         return self.create_polygon(p, **kw)
 
-    _tall = False
+    _tall = _tiny = _in_pic = False
 
     def _draw(self):
         self._job = None
@@ -91,6 +113,9 @@ class Welcome(tk.Canvas):
             return
         self.delete("all")
         self.boxes = []
+        hd = self.app.header
+        if self.winfo_y() != hd.winfo_y() + hd.winfo_height():       # 視窗變窄，上面那一列變矮了：位置跟著改
+            self._place()
         W, H, px = self.winfo_width(), self.winfo_height(), T.px
         if W < 60:
             return
@@ -100,12 +125,18 @@ class Welcome(tk.Canvas):
         gap = px(14)
         cw = (w - gap * (cols - 1)) / cols
         rows = math.ceil(len(CARDS) / cols)
+        self._tiny = False
         big = H >= px(620)
         art = px(104 if big else 74)
         ch = art + px(86)
         head = px(84 if big else 70)
         band = px(84)
-        need = head + band + px(20) + rows * ch + (rows - 1) * gap + px(46)
+        work = self.app.recent_work()
+        last = px(62) if work else 0
+        if work and head + band + px(20) + last + rows * ch + (rows - 1) * gap + px(46) > H:      # 矮的螢幕：小圖縮一點，不用捲
+            art, ch = px(56), px(56) + px(80)
+            self._tiny = True                              # 小圖縮小時不寫圖裡的字（放不下）
+        need = last + head + band + px(20) + rows * ch + (rows - 1) * gap + px(46)
         y = max(px(14), (H - need) // 2 if H > need else px(14))
         self._text(x0, y, "今天想做什麼？", 22 if big else 18, T.TEXT, True)
         self._text(x0, y + px(46 if big else 38), "不知道要按哪個也沒關係：選一個檔案，或點一張卡片。", 10, T.MUTED)
@@ -115,9 +146,26 @@ class Welcome(tk.Canvas):
         i = self._round(x0, y, x0 + w, y + band, px(12), fill=blue["main"], outline="", tags=("band",))
         self.boxes.append((x0, y, x0 + w, y + band, "file", i, blue["main"], T.mix_color(blue["main"], "#000000", 0.14)))
         self._text(x0 + px(22), y + px(16), "選一個量測檔，幫我看  →", 15, "#ffffff", True)
-        self._text(x0 + px(22), y + px(48), "自動認出是哪一種量測、挑合適的分析、直接出圖　·　PPMS／SQUID .dat、Raman .txt .wdf、AFM .tiff .spm .gwy", 9,
+        self._text(x0 + px(22), y + px(48), "不用知道是什麼儀器量的：自動認、自動算、用一句話告訴你結果　·　PPMS／SQUID .dat、Raman .txt .wdf、AFM .tiff .spm .gwy", 9,
                    T.mix_color("#ffffff", blue["main"], 0.15), width=w - px(44))
         y += band + px(20)
+        # ---- 接著上次（看過自己的檔之後才有）
+        if work:
+            self._text(x0, y - px(6), "接著上次", 10, T.TEXT, True)
+            y += px(16)
+            bw = (w - gap * 2) / 3
+            for k, d in enumerate(work):
+                bx = x0 + k * (bw + gap)
+                a = T.accent(d["key"])
+                i = self._round(bx, y, bx + bw, y + px(32), px(8), fill=T.CARD, outline=T.BORDER, width=1)
+                self.boxes.append((bx, y, bx + bw, y + px(32), ("work", d), i, T.BORDER, a["main"]))
+                self.create_rectangle(bx + px(10), y + px(11), bx + px(20), y + px(21), fill=a["main"], outline="")
+                f9, f8 = self._mfont(9), self._mfont(8)
+                when = nice_time(d.get("t"))
+                tw = f8.measure(when)
+                self._text(bx + bw - px(10), y + px(9), when, 8, T.FAINT, anchor="ne")
+                self._text(bx + px(28), y + px(8), fit_text(f9.measure, os.path.splitext(os.path.basename(d["path"]))[0], bw - tw - px(48)), 9, T.TEXT)
+            y += last - px(16)
         # ---- 六張卡片
         for k, (key, title, desc, pic) in enumerate(CARDS):
             cx = x0 + (k % cols) * (cw + gap)
@@ -126,7 +174,9 @@ class Welcome(tk.Canvas):
             i = self._round(cx, cy, cx + cw, cy + ch, px(12), fill=T.CARD, outline=T.BORDER, width=1)
             self.boxes.append((cx, cy, cx + cw, cy + ch, key, i, T.BORDER, a["main"]))
             self._round(cx + px(10), cy + px(10), cx + cw - px(10), cy + art, px(8), fill=T.mix_color(a["main"], T.CARD, 0.91), outline="")
+            self._in_pic = True
             getattr(self, "_pic_" + pic)(cx + px(22), cy + px(18), cw - px(44), art - px(26), a["main"])
+            self._in_pic = False
             self._text(cx + px(16), cy + art + px(9), title, 12, a["text"], True)
             self._text(cx + px(16), cy + art + px(34), desc, 9, T.MUTED, width=cw - px(32))
         y += rows * ch + (rows - 1) * gap + px(14)
@@ -249,6 +299,8 @@ class Welcome(tk.Canvas):
         app = self.app
         if what == "file":
             return app.pick_any()
+        if isinstance(what, tuple):                               # 接著上次
+            return app.open_work(what[1])
         self.hide()
         if what == "skip":
             return None

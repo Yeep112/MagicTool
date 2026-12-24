@@ -168,7 +168,14 @@ def refresh_names():
 
 
 def get(name):
-    return all_materials().get(name) or _norm_material(BUILTIN["MoS₂"])
+    """材料名稱 → 峰表。MoS2、mos₂、石墨烯 這種寫法也認得；找不到就說清楚（v0.105.0：以前會默默當成 MoS₂，算出錯的結果）。"""
+    from ..core.units import match_choice
+    mats = all_materials()
+    k = match_choice(name, mats)
+    if k is None:
+        raise ValueError(f"沒有「{name}」這個材料。可以用的：{'、'.join(mats)}。"
+                         "自己加的材料存在每台電腦上：在別台電腦要先到「材料…」加一次")
+    return mats[k]
 
 
 def _isnum(t):
@@ -247,7 +254,7 @@ def groups(peaks, gap=3.0):
 def fit_group(x, y, grp, profile="Lorentzian", pad=None):
     """一組峰（可能重疊）一起擬合：直線背景 ＋ 每個峰一個 Lorentzian（或 pseudo-Voigt）。
     回傳 {峰名稱: dict(ok, pos, fwhm, height, area, snr, note)}, 擬合曲線 (xf, yf), 範圍。"""
-    from scipy.optimize import curve_fit
+    from ..core.fitting import curve_fit, errors
     ps = grp["peaks"]
     wide = max(q["hw"] for q in ps)
     pad = pad if pad is not None else max(8.0, 0.8 * wide)
@@ -255,7 +262,7 @@ def fit_group(x, y, grp, profile="Lorentzian", pad=None):
     x = np.asarray(x, float)
     y = np.asarray(y, float)
     m = (x >= lo) & (x <= hi) & np.isfinite(y)
-    res = {q["name"]: dict(ok=False, pos=np.nan, fwhm=np.nan, height=np.nan, area=np.nan, snr=np.nan,
+    res = {q["name"]: dict(ok=False, pos=np.nan, pos_err=np.nan, fwhm=np.nan, height=np.nan, area=np.nan, snr=np.nan,
                            note="範圍內資料點太少") for q in ps}
     if m.sum() < 4 * len(ps) + 4:
         return res, (np.array([]), np.array([])), (lo, hi)
@@ -290,12 +297,13 @@ def fit_group(x, y, grp, profile="Lorentzian", pad=None):
         ub += [span * 5 + abs(b0), q["pos"] + q["hw"], wmax] + ([1.0] if voigt else [])
     p0 = [min(max(v, l + 1e-9 if np.isfinite(l) else v), u - 1e-9 if np.isfinite(u) else v) for v, l, u in zip(p0, lb, ub)]
     try:
-        popt, _ = curve_fit(model, xs, ys, p0=p0, bounds=(lb, ub), maxfev=4000)
+        popt, cov = curve_fit(model, xs, ys, p0=p0, bounds=(lb, ub), maxfev=4000)
     except Exception as e:
         for q in ps:
             res[q["name"]]["note"] = f"擬合失敗：{e}"
         return res, (np.array([]), np.array([])), (lo, hi)
     resid = ys - model(xs, *popt)
+    err = errors(cov, len(popt))
     noise = float(np.std(np.diff(resid)) / np.sqrt(2)) or 1e-12
     for i, q in enumerate(ps):
         seg = popt[2 + i * k: 2 + (i + 1) * k]
@@ -308,7 +316,7 @@ def fit_group(x, y, grp, profile="Lorentzian", pad=None):
         note = "" if ok else f"看不到（高度只有雜訊的 {snr:.1f} 倍）"
         if ok and at_edge:
             note = "峰位貼在找峰範圍的邊上：可能不是這個峰，或範圍要調"
-        res[q["name"]] = dict(ok=bool(ok), pos=x0, fwhm=w, height=A, area=float(area), snr=float(snr), eta=eta,
+        res[q["name"]] = dict(ok=bool(ok), pos=x0, pos_err=float(err[3 + i * k]), fwhm=w, height=A, area=float(area), snr=float(snr), eta=eta,
                               note=note)
     xf = np.linspace(xs[0], xs[-1], 400)
     return res, (xf, model(xf, *popt)), (lo, hi)

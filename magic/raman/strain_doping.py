@@ -27,9 +27,29 @@ def decompose(wG, w2D, origin, k_eps=2.2, k_n=0.7, g_eps=-69.1, g_n=1.04):
     return eps, n
 
 
+def decompose_errors(sG, s2D, k_eps=2.2, k_n=0.7, g_eps=-69.1, g_n=1.04):
+    """峰位的誤差（1σ，兩個峰各自獨立）→ (應變的誤差 %, 摻雜的誤差 10¹² cm⁻²)。只有擬合的誤差，不含原點、係數、波數校正。"""
+    inv = np.linalg.inv(np.array([[g_eps, g_n], [g_eps * k_eps, g_n * k_n]]))
+    sG, s2D = np.asarray(sG, float), np.asarray(s2D, float)
+    return np.hypot(inv[0, 0] * sG, inv[0, 1] * s2D), np.hypot(inv[1, 0] * sG, inv[1, 1] * s2D)
+
+
+def shift_effect(d=1.0, **k):
+    """整條光譜的波數校正差 d cm⁻¹（兩個峰一起平移）→ (應變差多少 %, 摻雜差多少 10¹² cm⁻²)。"""
+    e, n = decompose(d, d, (0.0, 0.0), **k)
+    return abs(float(e)), abs(float(n))
+
+
+SHIFT_NOTE = "± 只有擬合的誤差。波數校正每差 1 cm⁻¹，ε 就差 {:.3f} %、n 差 {:.1f}×10¹² cm⁻²，通常比 ± 大：先用 Si 520.7 校正再比較"
+
+
 def origin_for(laser, wG0=1581.6, w2D0=2676.9):
     e = LASERS.get(laser, LASERS["514.5 nm（Lee 2012）"])
     return wG0, w2D0 + DISP_2D * (e - LASERS["514.5 nm（Lee 2012）"])
+
+
+def _pm(s, nd):
+    return f" ± {s:.{nd}f}" if np.isfinite(s) else ""
 
 
 def _compute(items, p, progress):
@@ -63,10 +83,11 @@ def raman_strain_doping(fig, items, p, data=None):
             warns.append(f"{r['item'].label}：找不到 G 或 2D 峰，不畫")
             continue
         eps, n = decompose(g["pos"], d["pos"], O, p["k_eps"], p["k_n"], p["g_eps"], p["g_n"])
-        pts.append((r["item"], g["pos"], d["pos"], float(eps), float(n)))
+        se, sn = decompose_errors(g.get("pos_err", np.nan), d.get("pos_err", np.nan), p["k_eps"], p["k_n"], p["g_eps"], p["g_n"])
+        pts.append((r["item"], g["pos"], d["pos"], float(eps), float(n), float(se), float(sn)))
         recs.append({"檔案": r["item"].label, "ωG (cm⁻¹)": g["pos"], "ω2D (cm⁻¹)": d["pos"],
-                     "應變 ε (%)": float(eps), "電洞摻雜 n (10¹² cm⁻²)": float(n)})
-        lines.append(f"{r['item'].label}：ωG {g['pos']:.1f}、ω2D {d['pos']:.1f} → ε = {eps:+.3f} %、n = {n:.2f}×10¹² cm⁻²")
+                     "應變 ε (%)": float(eps), "ε 誤差 (%)": float(se), "電洞摻雜 n (10¹² cm⁻²)": float(n), "n 誤差 (10¹² cm⁻²)": float(sn)})
+        lines.append(f"{r['item'].label}：ωG {g['pos']:.1f}、ω2D {d['pos']:.1f} → ε = {eps:+.3f}{_pm(se, 3)} %、n = {n:.2f}{_pm(sn, 2)} ×10¹² cm⁻²")
         if n < -0.5:
             warns.append(f"{r['item'].label}：算出負的摻雜（可能是電子摻雜：這個方法不適用，或原點要改）")
     # 軸：從原點出發，應變 −0.5% … +0.5%、摻雜 0 … 15×10¹²
@@ -80,7 +101,7 @@ def raman_strain_doping(fig, items, p, data=None):
         ax.plot(O[0] + p["g_eps"] * e + p["g_n"] * n_line, O[1] + p["g_eps"] * p["k_eps"] * e + p["g_n"] * p["k_n"] * n_line,
                 ":", color="#93c5fd", lw=0.8, gid="nohover")
     ax.plot([O[0]], [O[1]], "k*", ms=10, label="原點 O", gid="nohover")
-    for it, wg, w2, eps, n in pts:
+    for it, wg, w2, eps, n, _se, _sn in pts:
         ax.plot([wg], [w2], "o", color=it.color, ms=7, mec="k", label=it.label if len(pts) <= 10 else None)
     ax.set_xlabel("ωG (cm$^{-1}$)")
     ax.set_ylabel("ω2D (cm$^{-1}$)")
@@ -88,7 +109,9 @@ def raman_strain_doping(fig, items, p, data=None):
     qd.legend(ax, fontsize=7, loc="upper left")
     if pts:
         ax2.scatter([q[3] for q in pts], [q[4] for q in pts], c=[q[0].color for q in pts], s=50, edgecolors="k")
-        for it, wg, w2, eps, n in pts:
+        for it, _wg, _w2, eps, n, se, sn in pts:
+            if np.isfinite(se) and np.isfinite(sn):
+                ax2.errorbar([eps], [n], xerr=[se], yerr=[sn], fmt="none", ecolor="#6b7280", elinewidth=0.9, capsize=2.5, zorder=1)
             if len(pts) <= 12:
                 ax2.annotate(it.label[:14], (eps, n), fontsize=7, xytext=(4, 3), textcoords="offset points")
     ax2.axvline(0, color="#9ca3af", lw=0.8)
@@ -100,10 +123,12 @@ def raman_strain_doping(fig, items, p, data=None):
     if pts:
         e = np.array([q[3] for q in pts])
         n = np.array([q[4] for q in pts])
-        card = [("應變 ε", f"{np.mean(e):+.3f} %", f"{len(pts)} 條平均" if len(pts) > 1 else ""),
-                ("電洞摻雜 n", f"{np.mean(n):.2f}×10¹² cm⁻²", "")]
+        one = len(pts) == 1
+        card = [("應變 ε", f"{np.mean(e):+.3f}{_pm(pts[0][5], 3) if one else ''} %", f"{len(pts)} 條平均" if len(pts) > 1 else ""),
+                ("電洞摻雜 n", f"{np.mean(n):.2f}{_pm(pts[0][6], 2) if one else ''} ×10¹² cm⁻²", "")]
         if len(pts) > 1:
             lines.append(f"平均：ε = {np.mean(e):+.3f} ± {np.std(e):.3f} %、n = {np.mean(n):.2f} ± {np.std(n):.2f} ×10¹² cm⁻²")
+        lines.append(SHIFT_NOTE.format(*shift_effect(k_eps=p["k_eps"], k_n=p["k_n"], g_eps=p["g_eps"], g_n=p["g_n"])))
     lines.append("係數（進階設定可以改）：應變軸 " + f"{p['k_eps']:g}、摻雜軸 {p['k_n']:g}、ΔωG/ε {p['g_eps']:g} cm⁻¹/%、"
                  f"ΔωG/n {p['g_n']:g} cm⁻¹/10¹²")
     return Result(text="\n".join(lines), tables={"strain_doping": pd.DataFrame(recs)}, summary={"rows": recs},

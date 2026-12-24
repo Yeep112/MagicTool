@@ -8,7 +8,7 @@ import pandas as pd
 from ..core.registry import P, Result, analysis
 from . import materials as M
 from .mapping import CMAPS, UNITS, fast_peaks, fit_peaks
-from .strain_doping import decompose
+from .strain_doping import SHIFT_NOTE, decompose, decompose_errors, shift_effect
 
 NAME = "線掃描 / 序列（色圖）"
 QTY = {"峰位": "pos", "強度（高度）": "height", "峰寬（FWHM）": "fwhm", "面積": "area"}
@@ -38,7 +38,8 @@ def strain_doping(w, sp, ev, min_snr, progress=None):
     with np.errstate(all="ignore"):
         ok = np.all([np.isfinite(f[k]["pos"]) & (f[k]["snr"] >= min_snr) for k in f], axis=0)
     eps, n = decompose(f["G"]["pos"], f["2D"]["pos"], origin)
-    return dict(G=f["G"]["pos"], D2=f["2D"]["pos"], eps=np.where(ok, eps, np.nan), n=np.where(ok, n, np.nan), ok=ok, origin=origin)
+    se, sn = decompose_errors(f["G"]["pos_err"], f["2D"]["pos_err"])
+    return dict(eps_err=np.where(ok, se, np.nan), n_err=np.where(ok, sn, np.nan), G=f["G"]["pos"], D2=f["2D"]["pos"], eps=np.where(ok, eps, np.nan), n=np.where(ok, n, np.nan), ok=ok, origin=origin)
 
 
 def pick(items, p):
@@ -138,6 +139,9 @@ def raman_series(fig, items, p, data=None):
     for q in (a, b) if sd is None else ():
         if w[m][0] < q < w[m][-1]:
             ax.axhline(q, color="white", lw=0.8, ls="--", alpha=0.8)
+    ve = None if sd is None else sd["eps_err" if p["qty"] == STRAIN else "n_err"]
+    if ve is not None and np.isfinite(ve).any():                 # v0.105：擬合誤差畫成淡色的帶子（點多，誤差棒會擠在一起）
+        ax2.fill_between(x, v - ve, v + ve, color=it.color, alpha=0.18, lw=0, gid="nohover")
     ax2.plot(x, v, "o-", ms=3, lw=1, color=it.color)
     unit = {STRAIN: "%", DOPING: "10¹² cm⁻²"}.get(p["qty"]) or UNITS.get(p["qty"], "")
     if sd is not None:
@@ -148,6 +152,7 @@ def raman_series(fig, items, p, data=None):
                         "面積": f["area"], "訊號 / 雜訊": f["snr"]})
     if sd is not None:
         tab["ωG (cm⁻¹)"], tab["ω2D (cm⁻¹)"], tab["應變 ε (%)"], tab["電洞摻雜 n (10¹² cm⁻²)"] = sd["G"], sd["D2"], sd["eps"], sd["n"]
+        tab["ε 誤差 (%)"], tab["n 誤差 (10¹² cm⁻²)"] = sd["eps_err"], sd["n_err"]
     if empty.any():
         warns.append(f"{int(empty.sum())} 條光譜是空的（整條都一樣），圖上留白")
     n = int(ok.sum())
@@ -160,6 +165,8 @@ def raman_series(fig, items, p, data=None):
     if n:
         g = v[ok]
         text.append(f"{p['qty']}：平均 {g.mean():.5g} {unit}，最小 {g.min():.5g}，最大 {g.max():.5g}")
+        if ve is not None:
+            text.append(f"每一條的擬合誤差：中位數 ± {np.nanmedian(ve[ok]):.2g} {unit}（圖上淡色的帶子）。" + SHIFT_NOTE.format(*shift_effect()))
         summ.update(mean=float(g.mean()), min=float(g.min()), max=float(g.max()), qty=p["qty"])
         card = [(p["qty"], f"{g.min():.5g} – {g.max():.5g} {unit}".strip(), f"{n} 條")]
     else:

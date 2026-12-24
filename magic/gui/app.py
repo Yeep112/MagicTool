@@ -488,7 +488,7 @@ class App:
         self.state["ui_mode"] = "簡單" if mode == "簡單" else "完整"
         self.save_state_soon()
         self.apply_ui_mode()
-        self.status("☆ 簡單模式：只留常用的（輔助、回到初始、進階設定收起來）" if self.ui_simple()
+        self.status("☆ 簡單模式：用白話說結論，只留常用的按鈕和設定" if self.ui_simple()
                     else "☰ 完整模式：全部的按鈕和參數")
         return self.state["ui_mode"]
 
@@ -500,7 +500,9 @@ class App:
             pass
         for p in list(self.pages.values()):
             fp = getattr(p, "right", None)
-            if fp is not None and hasattr(fp, "apply_ui_mode"):
+            if hasattr(p, "apply_ui_mode"):
+                p.apply_ui_mode(simple)
+            elif fp is not None and hasattr(fp, "apply_ui_mode"):
                 fp.apply_ui_mode(simple)
             if simple:
                 for panel in (getattr(p, "param_panels", None) or {}).values():
@@ -1983,6 +1985,39 @@ class App:
             self.pages[key]._auto_suggest = True             # v0.104：直接用看得出來的那個分析（以前停在「曲線檢視」）
             self.pages[key].data.set_folder(os.path.dirname(path), select=[path])
 
+    # ---------------------------------------------------------------- 接著上次（v0.105）
+    def note_work(self, path, key, analysis=""):
+        """記住剛剛看過的檔（首頁「接著上次」用）：只記路徑、哪一頁、哪個分析；範例資料、自我測試不記。"""
+        if not self.prompts or not path or not os.path.isfile(str(path)):
+            return
+        path = os.path.abspath(str(path))
+        if path.startswith(str(S.data_dir())):
+            return
+        import datetime as _dt
+        old = [w for w in self.state.get("recent_work") or [] if isinstance(w, dict) and w.get("path") != path]
+        self.state["recent_work"] = [{"path": path, "key": key, "analysis": analysis, "t": _dt.datetime.now().strftime("%Y-%m-%d %H:%M")}] + old[:7]
+        self.save_state_soon()
+
+    def recent_work(self, n=3):
+        """還在的檔（搬走、刪掉的不列）。雲端硬碟沒連上時 isfile 會是 False：先不列，不刪紀錄。"""
+        out = []
+        for w in self.state.get("recent_work") or []:
+            if isinstance(w, dict) and w.get("key") in self.keys() and os.path.isfile(str(w.get("path"))):
+                out.append(w)
+            if len(out) >= n:
+                break
+        return out
+
+    def open_work(self, w):
+        """首頁「接著上次」：打開那個檔、選回那時候用的分析。"""
+        self.hide_home()
+        self.open_path(w["path"])
+        pg = self.page(w["key"])
+        if w.get("analysis") and hasattr(pg, "select_analysis"):
+            pg._auto_suggest = False                              # 上次就是看這個：不要再自動換
+            if any(a.name == w["analysis"] for a in getattr(pg, "analyses", [])):
+                pg.select_analysis(w["analysis"])
+
     # ---------------------------------------------------------------- 首頁（v0.104）
     def show_home(self):
         """「今天想做什麼？」蓋在頁面上面（用到才建）；選了事情、切頁、Esc 就收起來。"""
@@ -2079,6 +2114,23 @@ class App:
         ep = self.page("Etching")
         ep.data.source_var.set("範例資料（唯讀）")
         ep.data.reload()
+        if self.prompts:                                      # v0.105：先選好同一種做法的那幾筆，一進去就看到「要幾秒」（以前是六種疊在一起）
+            self.root.after(600, self._pick_demo_recipe)
+
+    def _pick_demo_recipe(self):
+        try:
+            d = self.page("Etching").data
+            if not str(d.source_var.get()).startswith("範例") or d.df is None or not len(d.df) or len(d.tree.selection()):
+                return
+            from ..etching.control import recipe_width_groups
+            groups = recipe_width_groups(d.df)
+            m = max(groups, key=lambda g: int(g[1].sum()))[1]
+            ids = [i for i in (str(int(v)) for v in d.df["#"][m]) if d.tree.exists(i)]
+            d.tree.selection_set(ids)
+            if ids:
+                d.tree.see(ids[0])
+        except Exception as e:
+            self.log(f"範例紀錄沒有選好：{e}")
 
     def open_story(self):
         """v0.101：「▶ 一顆樣品從頭到尾」：在另一個視窗用合成資料走一遍（story.py），不動這裡的樣品和設定。"""

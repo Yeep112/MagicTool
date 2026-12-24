@@ -51,7 +51,7 @@ def _compute(items, p, progress):
     return out
 
 
-@analysis("SQUID", "M–H 迴線", group="參數萃取", icon="⟲", order=20,
+@analysis("SQUID", "M–H 迴線", group="參數萃取", icon="MH", order=20,
           params=[
               P("x", "磁場欄位", "Magnetic Field (Oe)", kind="column"),
               P("y", "磁矩欄位", "Moment (emu)", kind="column"),

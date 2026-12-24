@@ -1941,6 +1941,7 @@ def run_gui(rep, timeout=90):
         _gui_v0970(app, root, pump)
         _gui_v0990(app, root, pump)
         _gui_v1000(app, root, pump)
+        _gui_v1050(app, root, pump)
         _gui_v1040(app, root, pump)
         _gui_v1030(app, root, pump)
         _gui_v1010(app, root, pump)
@@ -4037,6 +4038,103 @@ def _gui_samples_left_fit(app, root, pump):
     pump(lambda: False, 0.3)
     _upd(root)
     assert pg.head.winfo_ismapped() and pg.head.box_of(pg.recent_btn) is not None
+
+
+def _gui_v1050(app, root, pump):
+    """v0.105：簡單模式一句話說結論（點一下看詳細數字、切回完整和以前一樣）、只接 Bridge 3 的檔、首頁「接著上次」。"""
+    import numpy as np
+    import pandas as _pd
+    from .testdata import write_all as _wa
+    tmp = TMP.mkdtemp("magic_v1050_")
+    prev = app.state.get("instrument")
+    pp = app.page("PPMS")
+    keep = (pp.data.folder, list(pp.data.selected_paths()), pp.current.name)
+    mode0, work0, prompts0 = app.state.get("ui_mode"), app.state.get("recent_work"), app.prompts
+    r = pp.right
+    try:
+        d = os.path.join(tmp, "all")
+        _wa(d)
+        rt = os.path.join(d, "PPMS", "synthetic_300K_2K_300K.dat")
+        app.set_ui_mode("完整")
+        app.switch("PPMS")
+        pp.select_analysis("R–T 與 Tc")
+        pp.data.set_folder(os.path.join(d, "PPMS"), select=[rt])
+        assert pump(lambda: pp.last is not None and pp.last["analysis"].name == "R–T 與 Tc" and pp.last["items"][0].path == rt, 30)
+        _upd(root)
+        panel, h0 = pp.panel(), pp._p_bottom.winfo_height()
+        full = (list(panel.order), list(panel.adv_keys), bool(r._txtf.winfo_manager()), str(pp.p_help.cget("text")))
+        assert r.band is None or not r.band.winfo_manager(), "完整模式沒有那一塊"
+        # 1. 簡單：圖上面有一句話，文字結果收起來；選欄位的收進進階設定
+        app.set_ui_mode("簡單")
+        pump(lambda: False, 0.8)
+        assert r.band.winfo_ismapped() and "攝氏" in r.band.answer and r.band.winfo_height() > 20
+        assert not r._txtf.winfo_manager(), "簡單模式文字結果先收起來"
+        assert "y" not in panel.visible_keys() and "T_range" in panel.visible_keys()
+        assert pp.quick_save.winfo_ismapped() and not pp.redo_menu_btn.winfo_ismapped()
+        assert pp.features.plain is not None and str(pp.p_help.cget("text")) == "幾度會變成超導？"
+        for i in r.band.find_all():
+            b = r.band.bbox(i)
+            assert b[0] >= -1 and b[2] <= r.band.winfo_width() + 2 and b[3] <= r.band.winfo_height() + 2, "結論那一塊的字超出去"
+        r.toggle_details()
+        _upd(root)
+        assert r._txtf.winfo_ismapped() and "收起" in r.band.more
+        r.toggle_details()
+        # 2. 只接 Bridge 3：自動換，寫成一則提醒
+        t = np.linspace(2, 30, 80)
+        with open(os.path.join(tmp, "b3.dat"), "w", encoding="utf-8") as f:
+            f.write("[Header]\nTITLE,x\nBYAPP,Resistivity\n[Data]\n")
+            _pd.DataFrame({"Temperature (K)": t, "Magnetic Field (Oe)": 0 * t, "Bridge 3 Resistance (Ohms)": 5 / (1 + np.exp(-(t - 7) * 6))}).to_csv(f, index=False)
+        p3 = os.path.join(tmp, "b3.dat")
+        pp.data.set_folder(tmp, select=[p3])
+        assert pump(lambda: pp.last is not None and pp.last["items"][0].path == p3, 30)
+        assert "Bridge 3" in r.text.get("1.0", "end") and r.band.warn >= 1 and "7" in r.band.answer, (r.band.answer, r.band.warn)
+        # 3. 沒有電阻的檔：說清楚是什麼檔，結論那一塊收起來
+        with open(os.path.join(tmp, "log.dat"), "w", encoding="utf-8") as f:
+            f.write("[Header]\nTITLE,x\nBYAPP,Resistivity\n[Data]\n")
+            _pd.DataFrame({"Temperature (K)": t, "Magnetic Field (Oe)": 0 * t, "Sample Position (deg)": 0 * t}).to_csv(f, index=False)
+        pp.data.set_folder(tmp, select=[os.path.join(tmp, "log.dat")])
+        assert pump(lambda: "環境紀錄" in r.text.get("1.0", "end"), 30), r.text.get("1.0", "end")[:200]
+        _upd(root)
+        assert not r.band.winfo_manager() and r._txtf.winfo_manager(), "出錯時要看得到原因"
+        # 4. 首頁「接著上次」
+        app.prompts = True
+        app.state["recent_work"] = []
+        app.note_work(rt, "PPMS", "曲線檢視")
+        app.note_work(os.path.join(tmp, "不見了.dat"), "PPMS", "曲線檢視")
+        app.note_work(p3, "PPMS", "R–T 與 Tc")
+        app.prompts = prompts0
+        assert [w["path"] for w in app.recent_work()] == [os.path.abspath(p3), os.path.abspath(rt)]
+        h = app.show_home()
+        pump(lambda: False, 0.4)
+        chips = [b for b in h.boxes if isinstance(b[4], tuple)]
+        assert len(chips) == 2 and all(b[2] <= h.winfo_width() for b in chips)
+        h.go(chips[1][4])
+        assert pump(lambda: pp.last is not None and pp.last["items"][0].path == os.path.abspath(rt) and pp.current.name == "曲線檢視", 30)
+        assert not h.shown
+        # 5. 切回完整：一模一樣
+        pp.select_analysis("R–T 與 Tc")
+        app.set_ui_mode("完整")
+        pump(lambda: pp.last is not None and pp.last["analysis"].name == "R–T 與 Tc", 30)
+        pump(lambda: False, 0.8)
+        assert (list(panel.order), list(panel.adv_keys), bool(r._txtf.winfo_manager()), str(pp.p_help.cget("text"))) == full
+        assert not r.band.winfo_manager() and pp.redo_menu_btn.winfo_ismapped() and not pp.quick_save.winfo_ismapped()
+        assert abs(pp._p_bottom.winfo_height() - h0) <= 12, (pp._p_bottom.winfo_height(), h0)
+    finally:
+        app.prompts = prompts0
+        app.hide_home()
+        if work0 is None:
+            app.state.pop("recent_work", None)
+        else:
+            app.state["recent_work"] = work0
+        app.set_ui_mode(mode0 or "完整")
+        pp.select_analysis(keep[2])
+        if keep[0]:
+            pp.data.set_folder(keep[0], select=keep[1])
+        pump(lambda: False, 0.6)
+        if prev:
+            app.switch(prev)
+        _upd(root)
+        TMP.remove(tmp)
 
 
 def _gui_v1040(app, root, pump):

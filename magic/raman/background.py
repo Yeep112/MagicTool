@@ -33,7 +33,7 @@ def _compute(items, p, progress):
     return out
 
 
-@analysis("Raman", "背景扣除", group="參數萃取", icon="⌁", order=20,
+@analysis("Raman", "背景扣除", group="參數萃取", icon="BG", order=20,
           params=[
               P("method", "使用的背景", BASELINES[1], choices=BASELINES[1:]),
               P("degree", "多項式階數", 3),

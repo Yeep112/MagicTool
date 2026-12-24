@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import os
 
+from .core.columns import ColumnNotFound, fix_params, why_missing  # noqa: E402
 from .core.plotstyle import PLOT_CYCLE  # noqa: E402（和介面同一份配色）
 
 
@@ -108,7 +109,17 @@ def run(instrument, name, sources, fig=None, progress=None, edits=True, view=Non
         snap = edits if isinstance(edits, dict) else EditStore().snapshot([it.path for it in items])
         snap = {os.path.normcase(os.path.abspath(k)): v for k, v in snap.items()}
         apply_all(items, snap)
-    p = parse_params(a, params)
+    try:
+        return _run(a, items, params, fig, progress, fig_lang)
+    except ColumnNotFound as e:                               # 說清楚這是什麼檔，不是只列出一長串欄位
+        why = next((w for w in (why_missing(it.data, e.name) for it in items if hasattr(it.data, "df")) if w), "")
+        if why:
+            e.args = (f"{why}（{e.args[0]}）",)
+        raise
+
+
+def _run(a, items, params, fig, progress, fig_lang):
+    p, col_notes = fix_params(a.params, parse_params(a, params), items)
     from .core import plotstyle
     plotstyle.apply()
     if fig is None:
@@ -116,6 +127,9 @@ def run(instrument, name, sources, fig=None, progress=None, edits=True, view=Non
         fig = Figure(figsize=(11, 5.5), layout="constrained")
     data = a.compute(items, dict(p), progress or (lambda k, n, t="": None)) if a.compute else None
     res = a.func(fig, items, p, data)
+    res.warnings = list(res.warnings) + col_notes
+    from .core.qd import tidy_legends
+    tidy_legends(fig)
     if fig_lang:
         from .core import figlang
         figlang.apply(fig, "English" if str(fig_lang).lower().startswith("en") else "中文", protect=[it.label for it in items])
@@ -141,7 +155,7 @@ def save_views(instrument, name, sources, folder=".", basename=None, views=("修
         snap = edits if isinstance(edits, dict) else EditStore().snapshot([it.path for it in items])
         snap = {os.path.normcase(os.path.abspath(k)): v for k, v in snap.items()}
         apply_all(items, snap)
-    p = parse_params(a, params)
+    p, _ = fix_params(a.params, parse_params(a, params), items)
     plotstyle.apply()
     data = a.compute(items, dict(p), lambda k, n, t="": None) if a.compute else None
     os.makedirs(folder, exist_ok=True)

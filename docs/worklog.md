@@ -11,6 +11,24 @@
 
 （多對話更新規則，見 CLAUDE.md「好幾個對話同時更新」：開工時在這裡寫一行「誰（哪個對話／主題）、佔哪個版本、改哪些檔案、開始時間」，推上 pending 後拿掉）
 
+## v0.105.0（2026-12-24，「Magic Tool 功能整理」對話）— 真實檔案找到的問題（Curie–Weiss θ = 0）、簡單模式一句話說結論、接著上次｜狀態：已推 pending（接在 v0.104.0 後面）
+
+- 使用者：「繼續優化」「用完全沒有理工背景的角度來操作…除了吸睛外也要能留住使用者」。
+- **拿 28 個公開 GitHub repo 的 88 個檔跑一遍**（大多是真的量測，少數是別人的示範資料，例如 tanabe0719；`tools/compare_public.py`；檔案不在 repo）：thomasgredig/quantumPPMS、materialsautomated/materialsautomated.github.io、asche1/PyCrystalField、
+  charliegodfrey/QD_MPMS3_plotter、jhilgar/qdsquid-dataplot、pranabdas/python-tutorial、paradimdata/project_chameleon、mollyrmcdonough/mcda、X-T-Zeng/vasplib、Logan-TheOlson/PearLabTools_Summer26Conco、
+  Brogan8813/strain-cell、stonerlab/Stoner-PythonCode、tanabe0719/MaterialsDataStudio-public、CEA-MetroCarac/SPECTROview、darianSmalley/NanoscoPy、oevictor/python_experimental…。
+  結果：23 個有建議（逐一看過都合理），59 個看不出來不建議，6 個不是能分析的檔（說清楚是什麼）。沒有辦法和 lmfit 等套件比（沒有裝）。
+- **θ = 0 的錯**：scipy `curve_fit` 有範圍限制時用 trf，`gtol = 1e-8` 是絕對門檻，χ 約 1e-7 時一開始就「收斂」。新的 `core/fitting.py`（`gtol=None`、`x_scale="jac"`），**有範圍的擬合一律走它**，測試會擋。
+  換單位比過舊版：受影響的是 Curie–Weiss（實際的檔全部）和振幅 < 1e-6 Ω 的 SdH；Raman 峰、自訂公式、AFM 台階沒有。
+- **`columns.fix_params`**：每一個檔都沒有那一欄（或整欄空的、或是 AC）才換；有的有、有的沒有時不換。GUI、`runner.run`、整批都走。`find_col` 認得「Field (Oe)」。`why_missing` 說是什麼檔。
+- **`P.parse` 的選項、`materials.get`**：打錯就報錯（`units.match_choice` 會先忽略大小寫、下標、空白）。
+- **誤差**：`fit_peak`、`fit_group` 多 `pos_err`；`decompose_errors`、`shift_effect`。± 用重複模擬驗證過（約 68% 包住真值，有測試）。
+- **簡單模式**：`core/plain.py`（每個分析的白話，**新的分析要加**，測試會擋；沒把握就回空字串）＋ `gui/answer_band.py`（一張畫布）；`Page.apply_ui_mode`、`ParamPanel.set_simple`、`_fit_split`。
+  完整模式沒有多元件（`quick_save` 不排出來）；切回完整和原本一模一樣（`_gui_v1050` 比對）。AFM、Flake、樣品頁還沒有白話。
+- **接著上次**：`app.note_work`／`state["recent_work"]`；範例資料、自我測試不記；檔案不見了先不列、不刪紀錄。
+- 長檔名：`qd.tidy_legends`（圖例縮短、不參加排版）；`fig_tools.legend_name` 用原本的名字對應線（英文圖點圖例以前也對不到，一起修）。
+- 測試：`tests/test_v1050.py`、GUI `_gui_v1050`。
+
 ## v0.104.0（2026-12-24，「Magic Tool 功能整理」對話）— 首頁「今天想做什麼？」、看資料建議分析、圖上的字中 / 英、修假的 Tc｜狀態：已推 pending（接在 v0.103.0 後面）
 
 - 使用者：「怎麼說服其他用戶使用…放大優點改善缺點」「用數個專業工程師的角度親自操作…有建議就直接修，讓人眼前一亮、容易上手」「以後的優化建議都要經過專業評估」（規則寫進 CLAUDE.md／AGENTS.md）。

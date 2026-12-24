@@ -33,7 +33,7 @@ def fit_step(d, v, two_sided=False):
 
     一個邊緣：a + b·x + H·(1 + erf((x − x0)/w))/2
     兩個邊緣（線從基板穿過 flake 再到基板）：a + b·x + H·(erf((x − x1)/w) − erf((x − x2)/w))/2"""
-    from scipy.optimize import curve_fit
+    from ..core.fitting import curve_fit
     from scipy.special import erf
     d, v = np.asarray(d, float), np.asarray(v, float)
     ok = np.isfinite(d) & np.isfinite(v)

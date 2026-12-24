@@ -93,7 +93,7 @@ def fast_peaks(w, spec, lo, hi):
 def fit_peaks(w, spec, peak, others=(), profile="Lorentzian", progress=None, label=""):
     """每一列用 materials.fit_group 擬合（和單一光譜一樣）。"""
     N = spec.shape[0]
-    out = {k: np.full(N, np.nan) for k in ("pos", "height", "fwhm", "area", "snr")}
+    out = {k: np.full(N, np.nan) for k in ("pos", "height", "fwhm", "area", "snr", "pos_err")}
     grp = None
     for g in M.groups([peak] + list(others)):
         if any(q["name"] == peak["name"] for q in g["peaks"]):

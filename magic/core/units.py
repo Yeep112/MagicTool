@@ -131,3 +131,24 @@ def in_range(x, rng):
     if hi is not None:
         m &= x <= hi
     return m
+
+
+_SUBS = str.maketrans("₀₁₂₃₄₅₆₇₈₉", "0123456789")
+
+
+def match_choice(value, choices):
+    """打字的寫法 → 選項裡真正的名稱：完全一樣 → 忽略大小寫、空白、下標數字 → 開頭一樣而且只有一個。找不到回 None。"""
+    choices = list(choices)
+    if value in choices:
+        return value
+
+    def key(s):
+        return "".join(str(s).translate(_SUBS).lower().split())
+    v = key(value)
+    if not v:
+        return None
+    same = [c for c in choices if key(c) == v]
+    if len(same) == 1:
+        return same[0]
+    head = [c for c in choices if key(c).startswith(v) and not key(c)[len(v):len(v) + 1].isalnum()]
+    return head[0] if len(head) == 1 else None
