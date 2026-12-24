@@ -287,10 +287,11 @@ class SectionHead(ButtonFlow):
             if rx - bw < 0 and rx < w:                        # 連一行都放不下：再換行
                 rx, y2 = w, y2 + bh + T.px(2)
             dis = _btn_disabled(b)
-            self.create_rectangle(rx - bw, y2 + 1, rx - 1, y2 + bh - 1, outline=T.BORDER,
-                                  fill=T.SUBTLE if (b is self.hover and not dis) else T.CARD)
+            main = None if dis else getattr(b, "_main_color", None)      # v0.104：最主要的那顆用主色填滿
+            self.create_rectangle(rx - bw, y2 + 1, rx - 1, y2 + bh - 1, outline=main or T.BORDER,
+                                  fill=main or (T.SUBTLE if (b is self.hover and not dis) else T.CARD))
             self.create_text(rx - bw / 2, y2 + bh / 2, text=_fit(f, _btn_text(b), bw - 2 * T.px(3)), font=f,
-                             fill=T.FAINT if dis else T.TEXT)
+                             fill=T.FAINT if dis else ("#ffffff" if main else T.TEXT))
             self.boxes.append(((rx - bw, y2, rx, y2 + bh), b))
             rx -= bw + gap
         right = w if two or not vis else rx - T.px(2)

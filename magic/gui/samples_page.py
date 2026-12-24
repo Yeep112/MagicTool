@@ -783,21 +783,22 @@ class SamplePage:
         self._thumb_labels = {}
 
     def _show_empty(self):
+        from .canvas_bars import SectionHead
         self._clear()
-        tk.Label(self.body, text="製程紀錄", bg=T.CARD, fg=T.TEXT, font=T.font(14, "bold"), anchor="w").pack(fill="x")
+        # v0.104：從這裡就能開始（以前只有文字，要去左下角找小按鈕）。標題和按鈕畫在一張畫布上，元件數不變
+        head = SectionHead(self.body, "製程紀錄", icon="◆", color=T.accent(KEY)["main"])
+        head.pack(fill="x")
+        if self.lib is None or not self.lib.samples:
+            b = head.add(FH.attach(ttk.Button(head, text="⇱ 選資料夾", command=self.pick_root), "samples_root", folder=True))
+            b._main_color = T.accent(KEY)["main"]
+            head.add(ttk.Button(head, text="⚗ 先用範例樣品試試看", command=self.open_demo))
+        head.add(ttk.Button(head, text="▶ 一顆樣品從頭到尾", command=self.app.open_story))
         tk.Label(self.body, bg=T.CARD, fg=T.MUTED, font=T.font(10), anchor="w", justify="left", wraplength=self._wl(),
                  text="每個樣品資料夾（例如 …\\09 TaS2 project\\102）就是一個樣品，裡面的「NN 步驟名稱」子資料夾"
                       "（01 Transfer、05 Lithography…）就是一步一步的照片與資料。\n\n"
                       "1. 左邊「選資料夾」選樣品根目錄\n2. 「⇓ 從試算表匯入」把試算表的製程紀錄合進來，"
                       "每個樣品建立一個紀錄檔\n3. 對不起來的地方會列在「⚠ 待確認」\n\n"
                       "沒有資料想先看看：按「⚗ 先用範例樣品試試看」（合成資料）。").pack(fill="x", pady=(6, 0))
-        row = WrapRow(self.body, bg=T.CARD, padx=6)             # v0.104：從這裡就能開始（以前只有文字，要去左下角找小按鈕）
-        row.pack(fill="x", pady=(12, 0))
-        if self.lib is None or not self.lib.samples:
-            row.add(FH.attach(ttk.Button(row, text="⇱ 選資料夾", style=f"{KEY}.Accent.TButton", command=self.pick_root), "samples_root",
-                              folder=True))
-            row.add(ttk.Button(row, text="⚗ 先用範例樣品試試看", style=f"{KEY}.Ghost.TButton", command=self.open_demo))
-        row.add(ttk.Button(row, text="▶ 一顆樣品從頭到尾", style=f"{KEY}.Ghost.TButton", command=self.app.open_story))
         self._wrap_body()
 
     def _wl(self, minus=0):

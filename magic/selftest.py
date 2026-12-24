@@ -15387,17 +15387,23 @@ def _gui_v0640(app, root, pump):
     assert _appmod.PREBUILD_IDLE_HEAVY_S > _appmod.PREBUILD_IDLE_S > 0 and "Flake" in _appmod.PREBUILD_HEAVY
     # v0.91：建完一頁要先讓排版做完（after_idle）再空 PREBUILD_STEP_MS，才建下一頁（慢的電腦上才不會六頁連著建、中間沒空檔）
     seen91, real_pre = [], app._prebuild
-    app._prebuild = lambda: seen91.append("prebuild")
+    at91 = {}
+
+    def mark91(k):
+        seen91.append(k)
+        at91[k] = time.perf_counter()
+    app._prebuild = lambda: mark91("prebuild")
     try:
-        root.after_idle(lambda: seen91.append("idle"))
+        root.after_idle(lambda: mark91("idle"))
         app._prebuild_next()
         _upd(root)
-        assert seen91 == ["idle"], f"空檔工作做完之前、還沒空 {_appmod.PREBUILD_STEP_MS} ms 就建下一頁了：{seen91}"
         t91 = time.perf_counter()
         while "prebuild" not in seen91 and time.perf_counter() - t91 < 3:
             _upd(root)
             time.sleep(0.01)
         assert seen91 == ["idle", "prebuild"], seen91
+        # v0.104：直接量中間空了多久（以前看「更新一次畫面後還沒建」，電腦慢、更新一次超過 200 ms 時會誤判）
+        assert at91["prebuild"] - at91["idle"] >= _appmod.PREBUILD_STEP_MS / 1000 * 0.9, f"還沒空 {_appmod.PREBUILD_STEP_MS} ms 就建下一頁了：{at91}"
     finally:
         app._prebuild = real_pre
     # v0.94：很高的視窗（4K、100%）第一次排出來，文字結果照比例給高一點；1500×900 這種一般大小不動
