@@ -155,6 +155,8 @@ def etch_control(fig, items, p, data=None):
               P("recent", "只用最近幾筆（0 = 全部）", 0, tip="腔體狀況會慢慢變：用最近的幾筆比較準"),
               P("delay", "加上起始延遲 t₀ (s)", None, kind="optfloat",
                 tip="空白 = 用「多時間擬合」的方式從紀錄估（不同時間的紀錄才估得出來）；0 = 不加"),
+              P("sample", "只看哪顆樣品用過的配方", "", tip="填樣品編號：只畫這顆樣品蝕刻過的配方（同配方、別顆樣品的紀錄照樣拿來算）；"
+                                                 "空白 = 全部的配方"),
           ],
           help="選好要用的紀錄（同一個配方），填目標深度：用這些紀錄的蝕刻率（依誤差加權平均）算建議蝕刻時間"
                " t = 深度 / r + t₀，含不確定度。有好幾個不同蝕刻時間的紀錄時，會用深度對時間擬合估起始延遲 t₀。")
@@ -171,6 +173,16 @@ def etch_reverse(fig, items, p, data=None):
         use = use[np.isclose(use["Line width (nm)"].to_numpy(float), p["width"], rtol=0.05)]
     lines, card, recs, warns = [], [], [], []
     groups = recipe_width_groups(use) if len(use) else []
+    sample = str(p.get("sample") or "").strip().lstrip("#")
+    if sample and groups:
+        from .store import for_sample
+        mine = use.index.isin(for_sample(use, sample).index)
+        kept = [(lab, mask) for lab, mask in groups if (np.asarray(mask) & mine).any()]
+        if not kept:
+            why = f"選到的紀錄裡沒有樣品 {sample} 的（沒蝕穿、有蝕刻率的才算）：把「只看哪顆樣品用過的配方」清空就會畫全部"
+            return Result(text=why, warnings=[f"沒有樣品 {sample} 的紀錄"])
+        lines.append(f"只看樣品 {sample} 用過的配方：{len(kept)} 個（全部有 {len(groups)} 個）")
+        groups = kept
     ax = fig.add_subplot(1, 2, 1)
     ax2 = fig.add_subplot(1, 2, 2)
     n = len(groups)
@@ -235,7 +247,12 @@ def etch_reverse(fig, items, p, data=None):
         ax2.set_title(star, fontsize=9)
     ax.set_xlabel("紀錄（依時間）")
     ax.set_ylabel("蝕刻率 (nm/s)")
-    qd.legend(ax, fontsize=7)
+    if n > 1:                                              # 圖例好幾行會蓋到資料點：上面留一塊空的給它（v0.103）
+        lo, hi = ax.get_ylim()
+        ax.set_ylim(lo, hi + (hi - lo) * 0.13 * ((min(n, 6) + 1) // 2) + (hi - lo) * 0.04)
+        qd.legend(ax, fontsize=7, loc="upper center", ncols=2, columnspacing=1.0, handletextpad=0.3)
+    else:
+        qd.legend(ax, fontsize=7)
     ax2.axhline(p["depth"], color="#dc2626", ls=":", lw=1)
     ax2.set_xlabel("蝕刻時間 (s)")
     ax2.set_ylabel("預測深度 (nm)")

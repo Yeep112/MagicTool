@@ -1278,6 +1278,10 @@ class App:
             except tk.TclError:
                 pass
 
+    def _new_page(self, key, **kw):
+        cls = page_class(key)
+        return cls(self, **kw) if cls is not None else Page(self, INSTRUMENTS[key], self.analyses.get(key, []), **kw)
+
     def page(self, key):
         p = self.pages.get(key)
         if p is None:
@@ -1285,8 +1289,7 @@ class App:
             if p is not None:
                 p.finish_build()                   # 背景建到一半就點過來：剩下的當場建完
             else:
-                cls = page_class(key)
-                p = cls(self) if cls is not None else Page(self, INSTRUMENTS[key], self.analyses.get(key, []))
+                p = self._new_page(key)
             self.pages[key] = p
             # （試過四頁疊在一起用 tkraise 切換：Windows 會連被蓋住的頁面一起重畫，反而慢一倍，所以不用）
             for f in p.frames():
@@ -1449,12 +1452,12 @@ class App:
     def _prebuild_part(self, key):
         """v0.99：很重的頁面（Flake、AFM）一次只建一段，中間滑鼠、鍵盤有反應（以前 Flake 一次停 2–4 秒）。
         → 還有沒有下一段；False = 可以叫 page(key) 收尾了（或這一頁本來就不分段）。"""
-        cls = page_class(key)                             # 第一次要先載入模組：自己算一段
+        cls = page_class(key) or Page                     # 第一次要先載入模組：自己算一段
         if not getattr(cls, "STEP_BUILD", False):
             return False
         p = self._partial.get(key)
         if p is None:
-            self._partial[key] = cls(self, steps=True)
+            self._partial[key] = self._new_page(key, steps=True)
             return True
         try:
             return p.build_more()

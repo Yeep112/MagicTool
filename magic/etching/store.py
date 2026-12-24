@@ -386,6 +386,9 @@ def _write_history(path, action, rid, rev, row_no, old, new):
                 a, b = f"{na:.6g}", f"{nb:.6g}"
             if a != b:
                 changed.append(f"{c}: {a or '（空）'} → {b or '（空）'}")
+        a, b = sample_of(old), sample_of(new)              # 存在 Raw inputs 裡，上面跳過了
+        if a != b:
+            changed.append(f"樣品編號: {a or '（空）'} → {b or '（空）'}")
     with open(hp, "a", newline="", encoding="utf-8-sig") as f:
         w = csv.writer(f)
         if first:
@@ -620,12 +623,62 @@ def sample_of(row):
     return str(d.get("sample") or "").strip() if isinstance(d, dict) else ""
 
 
+def sample_text(row):
+    """紀錄表「樣品」那一欄：精靈填的編號；沒填就看備註裡的第一個「#編號」。"""
+    s = sample_of(row)
+    if s:
+        return s
+    m = re.search(r"#([0-9A-Za-z_\-]+)", str(row.get("Notes") or ""))
+    return m.group(0) if m else ""
+
+
+def set_sample(path, rids, label):
+    """v0.103：好幾筆紀錄一起填上樣品編號（舊值寫進修改歷史，可以一筆一筆還原）。→ [(舊紀錄, 新紀錄), …]，已經是的不動。
+    有存原始輸入的填在那裡；很舊的紀錄沒有原始輸入，寫在備註（#編號），for_sample 兩種都認得。不加欄位。"""
+    path = Path(path)
+    label = str(label or "").strip()
+    rows = _read_rows(path)
+    out = []
+    for i in [_find(rows, r) for r in rids]:                # 先全部找到再改：有一筆找不到就都不動
+        old = rows[i]
+        new = dict(old)
+        try:
+            d = json.loads(old.get("Raw inputs") or "")
+        except (TypeError, ValueError):
+            d = None
+        if isinstance(d, dict) and d:
+            if str(d.get("sample") or "").strip() == label:
+                continue
+            new["Raw inputs"] = json.dumps(dict(d, sample=label), ensure_ascii=False)
+        else:
+            note = str(old.get("Notes") or "").strip()
+            if not label or _tag(label).search(note):
+                continue
+            new["Notes"] = f"{note} #{label}".strip()
+        try:
+            rev = int(float(old.get("Revision") or 1)) + 1
+        except ValueError:
+            rev = 2
+        new.update({"Revision": str(rev), "Modified at": time.strftime("%Y-%m-%d %H:%M:%S")})
+        out.append((i, rev, old, new))
+    for i, rev, old, new in out:
+        _write_history(path, "修改", old["Record ID"], rev, i + 1, old, new)
+        rows[i] = {c: _cell(new.get(c, "")) for c in HEADERS}
+    if out:
+        _write_rows(path, rows)
+    return [(old, rows[i]) for i, _rev, old, _new in out]
+
+
+def _tag(label):
+    return re.compile(r"#" + re.escape(label) + r"(?![0-9A-Za-z_\-])", re.I)
+
+
 def for_sample(df, label):
     """某一顆樣品的蝕刻紀錄（新的在前面）：樣品編號填了它，或備註裡寫了「#編號」。"""
     label = str(label or "").strip()
     if df is None or len(df) == 0 or not label:
         return df.iloc[0:0] if df is not None else None
-    tag = re.compile(r"#" + re.escape(label) + r"(?![0-9A-Za-z_\-])", re.I)
+    tag = _tag(label)
     hit = [sample_of(r).lower() == label.lower() or bool(tag.search(str(r.get("Notes") or ""))) for _, r in df.iterrows()]
     return df[hit].iloc[::-1]
 

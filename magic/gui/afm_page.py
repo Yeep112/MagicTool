@@ -233,8 +233,8 @@ class AfmPage(StepBuild):
         tr.pack(fill="x")
         tr.add(tk.Label(tr, text="平均半徑", bg=T.SUBTLE, font=T.font(9)))
         self.three_r = tk.IntVar(value=int(self.params.get("three_r", 1)))
-        sb = ttk.Spinbox(tr, from_=0, to=15, textvariable=self.three_r, width=4, command=self.reprocess)
-        sb.bind("<Return>", lambda ev: self.reprocess())
+        sb = ttk.Spinbox(tr, from_=0, to=15, textvariable=self.three_r, width=4, command=self.reprocess_soon)
+        sb.bind("<Return>", lambda ev: self.reprocess_soon())
         tr.add(sb)
         tr.add(tk.Label(tr, text="pixel", bg=T.SUBTLE, fg=T.MUTED, font=T.font(9)))
         self.three_btn = tr.add(ttk.Button(tr, text="重新點三點", style=f"{KEY}.Small.TButton", command=self.start_three))
@@ -267,18 +267,18 @@ class AfmPage(StepBuild):
         self.thr_var = tk.StringVar(value="" if self.params.get("mask_thr") is None else f"{self.params['mask_thr']:g}")
         e = ttk.Entry(g, textvariable=self.thr_var, width=6)
         e.pack(side="left", padx=4)
-        e.bind("<Return>", lambda ev: self.reprocess())
+        e.bind("<Return>", lambda ev: self.reprocess_soon())
         tk.Label(g, text="外擴 px", bg=T.CARD, font=T.font(9)).pack(side="left")
         self.grow_var = tk.StringVar(value=str(self.params.get("mask_grow", 2)))
         e2 = ttk.Entry(g, textvariable=self.grow_var, width=4)
         e2.pack(side="left", padx=4)
-        e2.bind("<Return>", lambda ev: self.reprocess())
+        e2.bind("<Return>", lambda ev: self.reprocess_soon())
         self.inv_var = tk.BooleanVar(value=bool(self.params.get("mask_invert")))
         ttk.Checkbutton(b, text="遮罩反過來（量洞、蝕刻的地方）", variable=self.inv_var, style=f"{KEY}.TCheckbutton",
-                        command=self.reprocess).pack(anchor="w", padx=(T.px(86), 0))
+                        command=self.reprocess_soon).pack(anchor="w", padx=(T.px(86), 0))
         self.scar_var = tk.BooleanVar(value=bool(self.params.get("scars")))
         ttk.Checkbutton(b, text="去刮痕（Remove scars）", variable=self.scar_var, style=f"{KEY}.TCheckbutton",
-                        command=self.reprocess).pack(anchor="w", pady=(4, 0))
+                        command=self.reprocess_soon).pack(anchor="w", pady=(4, 0))
         self._combo(b, "歸零", "zero", ZEROS)
         b = b_main
         self.log_lab = fit_label(tk.Label(b, text="", bg=T.SUBTLE, fg=T.TEXT, font=T.font(9), anchor="w", justify="left",
@@ -683,7 +683,7 @@ class AfmPage(StepBuild):
             self._show_three()
             if self._val("level") == "three" and len(self.three) < 3:
                 self.three = self._default_three()
-        self.reprocess()
+        self.reprocess_soon()
 
     def _show_three(self):
         if self._val("level") == "three":
@@ -745,7 +745,7 @@ class AfmPage(StepBuild):
             pts.append((x / self.img.dx, y / self.img.dy))
         if len(self.three) != 3 or np.max(np.abs(np.array(pts) - np.array(self.three))) > 1e-6:
             self.three = pts
-            self.reprocess()
+            self.reprocess_soon()
 
     def _val(self, key):
         v, options = self.vars[key]
@@ -1051,7 +1051,44 @@ class AfmPage(StepBuild):
             p["three_r"] = 1
         return p
 
+    BIG_PX = 300_000                        # 比這個大（大約 550×550 以上）改校正參數才走背景；小的當場算完，和以前一樣
+
+    def reprocess_soon(self):
+        """v0.103：使用者改了校正參數。大張的在背景算好才換上去（用同一個 PR.process、同樣的參數，結果一樣）。"""
+        self._soon_p = None
+        if self.img is None or self.img.data.size < self.BIG_PX:
+            self.reprocess()
+            return
+        self._soon_p = gen = object()                       # 又改了參數、換了檔：前一個算好也不用
+        img, p = self.img, self.current_params()
+        self.app.status("重新校正中…（影像比較大，在背景算）")
+
+        def calc():
+            info, out = {}, {}
+            try:
+                out[img.path] = PR.process(img.data, p, info) + (info,)
+            except Exception:                               # 算不了：reprocess 會再試一次並寫出原因
+                pass
+            self.app.post(("call", lambda: show(out)))
+
+        def show(out):
+            if self._soon_p is not gen or self.app.dead or self.img is not img:
+                return
+            self._ready = {"imgs": {}, "params": p, "out": out}
+            try:
+                self.reprocess()
+            finally:
+                self._ready = None
+            self.app.status("校正好了", "ok")
+        self.app.submit(calc)
+
+    def settle(self):
+        """參數改了、背景還沒算好就要用結果（寫入樣品、匯出、存量測）：當場算完，不會用到舊參數的數字。"""
+        if getattr(self, "_soon_p", None) is not None:
+            self.reprocess()
+
     def reprocess(self):
+        self._soon_p = None                                 # 等一下就是最新的：背景在算的那一份不用了
         if self.img is None:
             return
         p = self.current_params()
@@ -2319,7 +2356,7 @@ class AfmPage(StepBuild):
                 self._picking3 = False
                 self.vars["level"][0].set(dict(LEVELS)["three"])
                 self._show_three()
-                self.reprocess()
+                self.reprocess_soon()
             return
         mode = self.meas_var.get()
         self._grab = None
@@ -2466,7 +2503,7 @@ class AfmPage(StepBuild):
         if g is not None and g[0] == "three":
             if q is not None:
                 self.three[g[1]] = q
-            self.reprocess()                          # 放開才重新校正
+            self.reprocess_soon()                          # 放開才重新校正
             return
         if mode == "line":
             if g is not None:
@@ -2651,6 +2688,7 @@ class AfmPage(StepBuild):
 
     def save_record(self, note=None, quiet=False):
         """存這次量測（檔案、方法、線或框的位置、校正參數、結果）。"""
+        self.settle()
         if self.img is None or self.z is None:
             if not quiet:
                 self.app.status("先選一個 AFM 檔", "warn")
@@ -2778,6 +2816,7 @@ class AfmPage(StepBuild):
         """存圖：處理後 / 原始（整平前）/ 對比（左右並排）；part = "image"（只存影像和色條）/ "bottom"（只存下面的
         profile / 直方圖）/ None（整張）。沒指定時（按鈕）：v0.29 起開「存圖」預覽小視窗（和量測頁同一個），
         取消「每次存圖都先看預覽」的話照舊跳選單。檔名在存檔視窗裡可以改。"""
+        self.settle()
         if self.img is None:
             self.app.status("先選一個 AFM 檔", "warn")
             return None
@@ -2894,6 +2933,7 @@ class AfmPage(StepBuild):
             self.draw_image()
 
     def export_paper(self, folder=None, on_done=None):
+        self.settle()
         from .afm_tools import export_paper
         return export_paper(self, folder, on_done)
 
@@ -2935,6 +2975,7 @@ class AfmPage(StepBuild):
         return self._recipe
 
     def export_csv(self, path=None):
+        self.settle()
         if self.img is None:
             self.app.status("先選一個 AFM 檔", "warn")
             return None
@@ -3013,12 +3054,14 @@ class AfmPage(StepBuild):
         return path
 
     def write_sample(self):
+        self.settle()
         if self.img is None:
             self.app.status("先選一個 AFM 檔", "warn")
             return None
         return WriteSampleDialog(self)
 
     def send_etching(self):
+        self.settle()
         if self.img is None:
             self.app.status("先選一個 AFM 檔", "warn")
             return None

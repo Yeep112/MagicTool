@@ -18,6 +18,7 @@ from . import filehints as FH
 from . import theme as T
 # FigurePanel（matplotlib，約 0.3 秒）用到才 import（v0.75.0）：只開樣品頁時不用等它
 from .params_panel import ParamPanel
+from .stepbuild import StepBuild
 from .widgets import set_if_changed, fit_label, FeatureList, Paned, ScrollFrame, WrapRow
 
 # 這幾頁的按鈕列窄的時候只換行、不縮成圖示（Etching：和蝕刻紀錄的自動換行文字互相牽動，Mac 小螢幕切到這頁會卡住）
@@ -47,8 +48,8 @@ def blank_reason(text, warnings=(), limit=120):
     return why if len(why) <= limit else why[:limit - 1] + "…"
 
 
-class Page:
-    def __init__(self, app, inst, analyses):
+class Page(StepBuild):
+    def __init__(self, app, inst, analyses, steps=False):
         self.app = app
         self.inst = inst
         self.key = inst.key
@@ -68,10 +69,11 @@ class Page:
         self._live_job = None
         self._live_sig = None
         self._live_busy = False
-        self._build()
+        self.start_build(self._build(), steps)
 
     # ================================================================== 版面
     def _build(self):
+        """產生器：每建好一欄（或一段）就 yield（v0.103，見 stepbuild.py）。"""
         app, key = self.app, self.key
         a = T.accent(key)
         # ---- 左：功能清單
@@ -86,6 +88,7 @@ class Page:
         if not self.analyses:
             tk.Label(sf.body, text="這台機台還沒有分析功能", bg=T.CARD, fg=T.MUTED).pack(pady=20)
 
+        yield
         # ---- 中：資料 + 參數
         self.mid = tk.Frame(app.mid_host, bg=T.CARD)
         vp = Paned(self.mid, orient="vertical", bg=T.CARD, name=f"{key}.mid")
@@ -105,6 +108,7 @@ class Page:
         # 視窗矮的時候：上面的資料區至少要放得下按鈕列、篩選列（下面的參數區往下縮，參數本來就可以捲動）
         vp.keep_first_fitting(self.data, flex_min=T.px(60), second_min=T.px(170))
 
+        yield
         from .canvas_bars import SectionHead                 # v0.99：標題、圖示、三個按鈕畫在一張畫布上（6 個元件 → 1 個）
         ph = self.p_head = SectionHead(bottom, "參數", "", a["main"])
         ph.pack(fill="x", pady=(8, 0))
@@ -181,6 +185,7 @@ class Page:
             self.flow = FlowStrip(self.p_host, self)
             self.flow.grid(row=0, column=0, sticky="ew", pady=(0, 4))
 
+        yield
         # ---- 右：圖
         from .figure_panel import FigurePanel
         self.right = FigurePanel(app.right_host, key, app.view, app.on_view_change)
@@ -215,6 +220,7 @@ class Page:
         bottom.bind("<Configure>", lambda e: set_if_changed(self.p_help, wraplength=max(e.width - 10, 150)))
         bottom.bind("<Configure>", lambda e: self._fit_help_soon(), add="+")
         if self.current:
+            yield
             self._show_params(self.current)
 
     def _fit_help_soon(self):

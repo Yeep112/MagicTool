@@ -15,7 +15,7 @@ from . import theme as T
 from .widgets import WrapRow, fit_label, fit_window, tknum
 
 COLS = [("#", "#", 40, "e"), ("Etched through", "蝕穿", 40, "center"), ("DateTime", "日期", 142, "w"),
-        ("Material", "材料", 56, "w"),
+        ("Material", "材料", 56, "w"), ("_sample", "樣品", 52, "w"),
         ("Method", "機台", 62, "w"), ("Gas", "氣體", 70, "w"), ("Power", "功率", 110, "w"),
         ("Pressure", "壓力", 62, "w"), ("Line width (nm)", "線寬", 52, "e"), ("Etch steps (s)", "時間 (s)", 66, "e"),
         ("R_hBN(nm/sec)", "R_材料", 64, "e"), ("σ R_material (nm/sec)", "±", 46, "e"),
@@ -72,7 +72,7 @@ class RecordsPanel(tk.Frame):
             b._has_tip = True
             bar2.add(b)               # 窄的時候只換行、不縮成圖示：縮成圖示會和旁邊自動換行的文字互相牽動，Mac 小螢幕切到這頁會卡住
         self.more_btn = ttk.Button(bar2, text="⋯ 更多", style=f"{key}.Small.TButton", command=self.more_menu)
-        Tooltip(self.more_btn, "⋯ 更多：◷ 修改歷史（可以還原）、複製條件（用選取那一筆的條件開新紀錄）、匯出 Excel")
+        Tooltip(self.more_btn, "⋯ 更多：＃ 填樣品編號（選好幾筆一起填）、◷ 修改歷史（可以還原）、複製條件（用選取那一筆的條件開新紀錄）、匯出 Excel")
         self.more_btn._has_tip = True
         bar2.add(self.more_btn)
 
@@ -270,7 +270,7 @@ class RecordsPanel(tk.Frame):
         if not q:
             return self.df
         cols = ["DateTime", "Method", "Power", "Bias", "Pressure", "Gas", "Type", "Name"]
-        blob = self.df[cols].astype(str).agg(" ".join, axis=1).str.lower()
+        blob = (self.df[cols].astype(str).agg(" ".join, axis=1) + " " + self.df.apply(store.sample_text, axis=1)).str.lower()
         mask = blob.apply(lambda s: all(t in s for t in q.split()))
         return self.df[mask]
 
@@ -288,7 +288,9 @@ class RecordsPanel(tk.Frame):
             state = through_state(r)                     # v0.63：每一筆前面 ✓ 沒穿 / ⚠ 已穿（速率寫「≥」= 只是下限）
             for c, *_ in COLS:
                 v = r.get(c, "")
-                if c == "Etched through":
+                if c == "_sample":
+                    v = store.sample_text(r)
+                elif c == "Etched through":
                     v = {"through": "⚠", "ok": "✓"}.get(state, "")
                 elif c == "R_hBN(nm/sec)" and state == "through" and isinstance(v, float) and v == v:
                     v = f"≥ {v:.4g}"
@@ -415,7 +417,68 @@ class RecordsPanel(tk.Frame):
         from .etch_wizard import EtchWizard
         return EtchWizard(self, edit={"rid": row["Record ID"], "row": row, "n": n})
 
-    MORE = (("◷ 修改歷史", "show_history"), ("複製條件", "new_from_selected"), ("匯出 Excel", "export_xlsx"))
+    def assign_sample(self):
+        """v0.103：選好幾筆舊紀錄，一起填上樣品編號。"""
+        rows = self._local_rows("填樣品編號")
+        return SampleDialog(self, rows) if rows else None
+
+    def set_sample(self, rids, label):
+        """真的寫進去：本機 CSV（舊值留在修改歷史），有開同步的話 Google Sheet 也改。→ 改了幾筆"""
+        path = self.csv_path()
+        try:
+            done = store.set_sample(path, rids, label)
+        except (store.RecordNotFound, OSError) as e:
+            messagebox.showerror("填樣品編號", f"沒有改（檔案是不是被 Excel 開著？）：{e}", parent=self)
+            return 0
+        what = f"樣品 {label}" if label else "空白"
+        if not done:
+            self.app.status(f"選的紀錄本來就是{what}，沒有改", "info")
+            return 0
+        et = self.app.settings.get("etching", {})
+        if et.get("xlsx_mirror"):
+            try:
+                store.export_xlsx(store.read_log(path), os.path.splitext(str(path))[0] + ".xlsx")
+            except Exception:
+                pass
+        if et.get("gsheet_enabled"):
+            self._sheet_update(done)
+        self.app.status(f"{len(done)} 筆的樣品編號改成{what}（修改前的值在「◷ 修改歷史」，可以還原）", "ok")
+        self.reload(select_id=[str(r) for r in rids])
+        return len(done)
+
+    def _sheet_update(self, pairs):
+        """本機改好的 [(舊, 新)] 也改到 Google Sheet；沒網路、離線模式先排進待送清單（和修改一筆時一樣）。"""
+        from ..core import offline as OF
+        settings, off = self.app.settings, getattr(self.app, "offline", None)
+
+        def queue(old, new, error=""):
+            off.queue_etch("etch_update", rec=dict(new), rid=old["Record ID"], old=dict(old), error=error)
+        if off is not None and OF.forced():
+            for old, new in pairs:
+                queue(old, new)
+            return
+
+        def work():
+            bad, waiting = 0, []
+            for old, new in pairs:
+                try:
+                    gsync.update(old["Record ID"], new, old, settings)
+                except Exception as e:
+                    if off is not None and OF.is_network_error(e):
+                        waiting.append((old, new, str(e)))
+                    else:
+                        bad += 1
+            if waiting:
+                self.app.post(("call", lambda: [queue(*w) for w in waiting]))
+            msg = [f"Google Sheet 改好 {len(pairs) - bad - len(waiting)} 筆"]
+            if waiting:
+                msg.append(f"沒有網路，{len(waiting)} 筆排進待送清單，連上會自動補送")
+            if bad:
+                msg.append(f"{bad} 筆沒有改到，請手動修改（本機 CSV 已改好）")
+            self.app.post(("status", ("；".join(msg), "warn" if bad or waiting else "ok")))
+        self.app.submit(work)
+
+    MORE = (("＃ 填樣品編號…", "assign_sample"), ("◷ 修改歷史", "show_history"), ("複製條件", "new_from_selected"), ("匯出 Excel", "export_xlsx"))
 
     def _more_menu(self):
         """「⋯ 更多」的選單（自我測試直接看內容：Windows 的 tk_popup 會停住等人按）。"""
@@ -717,3 +780,58 @@ class RecordsPanel(tk.Frame):
             return None
         from .om_images import OMViewer
         return OMViewer(self.winfo_toplevel(), items, self.key, title=f"OM 照片 — 第 {sel[0]} 筆")
+
+
+class SampleDialog(tk.Toplevel):
+    """「＃ 填樣品編號…」：選的那幾筆紀錄是哪一顆樣品的。"""
+
+    def __init__(self, panel, rows):
+        super().__init__(panel)
+        self.panel = panel
+        self.rids = [r["Record ID"] for _n, r in rows]
+        key = panel.key
+        self.title("填樣品編號")
+        self.configure(bg=T.CARD, padx=16, pady=14)
+        self.transient(panel.winfo_toplevel())
+        nums = "、".join(f"#{n}" for n, _r in rows[:8]) + ("…" if len(rows) > 8 else "")
+        fit_label(tk.Label(self, text=f"選了 {len(rows)} 筆：{nums}", bg=T.CARD, fg=T.TEXT, font=T.font(10, "bold"), anchor="w",
+                           justify="left", wraplength=T.px(380))).pack(fill="x")
+        fit_label(tk.Label(self, text="填好以後，樣品頁的「這顆樣品的蝕刻」就會列出它們。\n量測值和條件都不會動；清空再按「填上」= 拿掉編號。",
+                           bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w", justify="left", wraplength=T.px(380))
+                  ).pack(fill="x", pady=(4, 8))
+        now = {store.sample_of(r) for _n, r in rows}
+        self.var = tk.StringVar(self, value=now.pop() if len(now) == 1 else "")
+        self.box = ttk.Combobox(self, textvariable=self.var, values=self._known(), width=24)
+        self.box.pack(anchor="w")
+        bf = tk.Frame(self, bg=T.CARD)
+        bf.pack(fill="x", pady=(14, 0))
+        from .params_panel import Tooltip
+        for text, style, cmd, tip in (("填上", "Accent", self.ok, "把編號填到選的每一筆；修改前的值留在「◷ 修改歷史」"),
+                                      ("取消", "Ghost", self.destroy, "不改，關掉這個視窗")):
+            b = ttk.Button(bf, text=text, style=f"{key}.{style}.TButton", command=cmd)
+            Tooltip(b, tip)
+            b._has_tip = True
+            b.pack(side="right", padx=(6, 0))
+        self.bind("<Return>", lambda e: self.ok())
+        self.bind("<Escape>", lambda e: self.destroy())
+        top = panel.winfo_toplevel()
+        self.geometry(f"+{top.winfo_rootx() + T.px(320)}+{top.winfo_rooty() + T.px(180)}")
+        self.box.focus_set()
+        self.box.icursor("end")
+
+    def destroy(self):
+        super().destroy()
+        self.var = None                                    # 在主執行緒放掉（同 samples_edit._Dialog）
+
+    def _known(self):
+        """樣品頁已經讀好的編號（還沒讀過就不等它，自己打也可以）。"""
+        lib = getattr(self.panel.app.pages.get("Samples"), "lib", None)
+        try:
+            return [str(r.get("label") or "") for r in lib.samples if r.get("label")] if lib is not None else []
+        except (AttributeError, TypeError):
+            return []
+
+    def ok(self):
+        label = self.var.get().strip().lstrip("#").strip()
+        self.destroy()
+        self.panel.set_sample(self.rids, label)

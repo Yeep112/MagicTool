@@ -107,8 +107,25 @@ class RamanEditor(tk.Toplevel):
                         ("r", lambda: self.set_mode("restore"))):
             self.bind(seq, lambda ev, f=fn: f())
         start = start if start in self.paths else (self.paths[0] if self.paths else None)
+        self._hold_draw()
         if start:
             self.open_file(start)
+
+    def _hold_draw(self, ms=60):
+        """v0.103：視窗剛打開、大小還在變的時候先不畫（以前用三種大小各畫一次，兩次白畫），排好再畫一次。"""
+        cv = self.canvas
+
+        def go():
+            if cv.__dict__.pop("draw", None) is None:
+                return
+            try:
+                if self.winfo_exists():
+                    cv.draw_idle()
+            except tk.TclError:
+                pass
+        cv.draw = lambda *a, **k: None
+        self._release_draw = go
+        self.after(ms, go)
 
     # ================================================================== 版面
     def _build_list(self, parent):

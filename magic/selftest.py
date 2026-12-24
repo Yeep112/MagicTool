@@ -1941,6 +1941,7 @@ def run_gui(rep, timeout=90):
         _gui_v0970(app, root, pump)
         _gui_v0990(app, root, pump)
         _gui_v1000(app, root, pump)
+        _gui_v1030(app, root, pump)
         _gui_v1010(app, root, pump)
         _gui_v1020(app, root, pump)
         _gui_help_refs(app, root, pump)
@@ -4035,6 +4036,119 @@ def _gui_samples_left_fit(app, root, pump):
     pump(lambda: False, 0.3)
     _upd(root)
     assert pg.head.winfo_ismapped() and pg.head.box_of(pg.recent_btn) is not None
+
+
+def _gui_v1030(app, root, pump):
+    """v0.103：大張 AFM 改校正參數在背景算（要用結果時當場算完）；選好幾筆蝕刻紀錄一起填樣品編號；編修光譜打開時不白畫。"""
+    import threading
+    import numpy as _np
+    from .core import settings as _S
+    from .etching import store as _store
+    from .gui import afm_page as _AP
+    from .testdata import afm_flake as _flk
+    from .testdata import etching_csv_v2 as _csv
+    tmp = TMP.mkdtemp("magic_v1030_")
+    prev = app.state.get("instrument")
+    ap, ep, rp = app.page("AFM"), app.page("Etching"), app.page("Raman")
+    keep = (ap.folder, ap.st.get("file"), bool(ap.pair_var.get()))
+    var, opts = ap.vars["rows"]
+    rows0 = var.get()
+    real = _AP.PR.process
+    log_path = _S.etching_csv(app.settings)
+    old_log = log_path.read_bytes() if log_path.exists() else None
+    hist_path = _store.history_path(log_path)
+    old_hist = hist_path.read_bytes() if hist_path.exists() else None
+    src, main = ep.data.source_var.get(), threading.main_thread()
+    try:
+        # 1. 大張 AFM 改「逐行校正」
+        app.switch("AFM")
+        ap.pair_var.set(False)
+        ap.open_file(_flk(os.path.join(tmp, "big"), n=640, sample="901"))
+        assert ap.img.data.size >= ap.BIG_PX
+        names = [t for _k, t in opts]
+        a, b = names[0], names[1]
+        want = {}
+        for t in (a, b):
+            var.set(t)
+            ap.reprocess()
+            want[t] = ap.z.copy()
+        assert not _np.array_equal(want[a], want[b])
+        where = []
+
+        def spy(*x, **k):
+            where.append(threading.current_thread() is main)
+            return real(*x, **k)
+        _AP.PR.process = spy
+        var.set(a)
+        ap._combo_changed("rows")
+        assert _np.array_equal(ap.z, want[b]), "大張的要在背景算，不能當場停住"
+        assert pump(lambda: _np.array_equal(ap.z, want[a]), 60), "背景算好沒有換上去"
+        assert where and not any(where), where
+        var.set(b)
+        ap._combo_changed("rows")
+        var.set(a)
+        ap._combo_changed("rows")                          # 馬上又改：以最後的為準
+        pump(lambda: ap._soon_p is None, 60)
+        pump(lambda: False, 1.0)
+        assert _np.array_equal(ap.z, want[a]), "比較早的那次不能蓋掉後來改的"
+        var.set(b)
+        ap._combo_changed("rows")
+        ap.settle()                                        # 寫入樣品、匯出、存量測前都會叫
+        assert _np.array_equal(ap.z, want[b]), "要用結果時還是舊參數的數字"
+        _AP.PR.process = real
+        pump(lambda: False, 0.5)
+        # 2. 一起填樣品編號
+        _csv(str(log_path))
+        app.switch("Etching")
+        ep.data.source_var.set("本機 CSV")
+        ep.data.reload()
+        assert pump(lambda: ep.data.df is not None and len(ep.data.df) == len(_store.read_log(log_path))
+                    and ep.data.tree.exists("2") and not ep.data.tree.set("2", "_sample"), 20)
+        ep.data.tree.selection_set(["2", "5"])
+        d = ep.data.assign_sample()
+        _upd(root)
+        assert d.box.winfo_ismapped() and all(w_.winfo_x() + w_.winfo_width() <= d.winfo_width() for w_ in d.winfo_children()), "視窗被切掉"
+        d.var.set("#902")
+        d.ok()
+        assert pump(lambda: ep.data.tree.exists("5") and ep.data.tree.set("5", "_sample") == "902", 20)
+        assert set(ep.data.tree.selection()) == {"2", "5"} and ep.data.tree.set("2", "_sample") == "902"
+        assert len(_store.for_sample(ep.data.df, "902")) == 2 and not ep.data.tree.set("1", "_sample")
+        ep.data.filter_var.set("902")
+        ep.data.populate()
+        assert len(ep.data.tree.get_children()) == 2, "篩選要找得到樣品編號"
+        ep.data.filter_var.set("")
+        ep.data.populate()
+        # 3. 編修光譜：排好才畫
+        app.switch("Raman")
+        if not rp.data.files:                              # 只跑這一項時還沒有資料
+            from .testdata import write_all as _wa
+            rp.data.set_folder(os.path.dirname(_wa(os.path.join(tmp, "all"))["line"]))
+            assert pump(lambda: bool(rp.data.files), 20)
+        ed = rp.open_raman_editor()
+        n = []
+        ed.canvas.mpl_connect("draw_event", lambda e: n.append(1))
+        root.update_idletasks()
+        assert not n, "視窗還在排的時候不要畫"
+        assert pump(lambda: bool(n), 10), "排好之後要畫出來"
+        ed.destroy()
+    finally:
+        _AP.PR.process = real
+        for path_, old in ((log_path, old_log), (hist_path, old_hist)):
+            if old is not None:
+                path_.write_bytes(old)
+            elif path_.exists():
+                path_.unlink()
+        ep.data.source_var.set(src)
+        ep.data.reload()
+        var.set(rows0)
+        ap.pair_var.set(keep[2])
+        if keep[0]:
+            ap.set_folder(keep[0], select=keep[1])
+        pump(lambda: False, 0.5)
+        if prev:
+            app.switch(prev)
+        _upd(root)
+        TMP.remove(tmp)
 
 
 def _gui_v1020(app, root, pump):
@@ -7286,7 +7400,7 @@ def _gui_v0200(app, root, pump):
         got = [mm.entrycget(i, "label") for i in range(mm.index("end") + 1)]
     finally:
         mm.destroy()
-    assert got == ["◷ 修改歷史", "複製條件", "匯出 Excel"], got
+    assert got == ["＃ 填樣品編號…", "◷ 修改歷史", "複製條件", "匯出 Excel"], got
     local = ep.data.csv_path()
     n0 = len(_store.read_log(local)) if os.path.exists(local) else 0
     wz = ep.data.new_record()
@@ -14651,7 +14765,7 @@ def _gui_v0990(app, root, pump):
     # 3. 分段建：背景只建了幾段就點過去 → 剩下的當場建完；建到一半的不會出現在 app.pages
     from .gui.afm_page import AfmPage as _Afm
     from .gui.flake_page import FlakePage as _Fl
-    for key, cls, few in (("AFM", _Afm, 3), ("Flake", _Fl, 4)):
+    for key, cls, few in (("AFM", _Afm, 3), ("Flake", _Fl, 4), ("Raman", None, 3), ("Etching", None, 2)):
         keep, old = app.pages, app._partial
         app.pages, app._partial = {k: v for k, v in keep.items() if k != key}, {}
         st0 = app.state.get("pages", {}).get(key)

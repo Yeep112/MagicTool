@@ -121,6 +121,8 @@ def read_wdf(fp):
             notes.append(f"有 {nx * ny - count} 點沒有資料（不是完整的方格）")
     elif count > 1:
         head["series"] = sr = _series(w, spec, org)
+        if laser > 0:
+            sr["laser_nm"] = 1e7 / laser                  # 應變 / 摻雜的原點會跟著雷射移動
         notes.append(f"檔案裡有 {count} 條光譜（{sr['kind']}）；一般的分析用的是平均光譜，"
                      "一條一條看請用「線掃描 / 序列（色圖）」")
     y = spec[0] if count == 1 else spec.mean(axis=0, dtype=float)
