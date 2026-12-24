@@ -290,7 +290,7 @@ class Page(StepBuild):
                 self._split_was = self._p_bottom.winfo_height()
             panel = self.panel()
             want = (self._p_ph.winfo_reqheight() + self.p_help.winfo_reqheight() + self._p_bf.winfo_reqheight()
-                    + panel.winfo_reqheight() + T.px(60))
+                    + panel.winfo_reqheight() + T.px(78))
             vp.set_sash(0, H - int(min(max(want, T.px(170)), self._split_was)))
         except (tk.TclError, AttributeError):
             pass

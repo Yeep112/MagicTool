@@ -212,7 +212,7 @@ class FigurePanel(tk.Frame):
         vp.add_pane(figf, stretch=True, minsize=T.px(220))
         vp.add_pane(txtf, stretch=False, size=T.px(120), minsize=T.px(60))   # v0.40：字變大後圖區要多留一點
         self.vpaned = vp
-        self._txtf = txtf
+        self._txtf, self._figf = txtf, figf
         self._empty = False
         self._txt_auto = False                    # v0.94：很高的視窗第一次排出來時，文字結果照比例給高一點（只做一次）
         vp.bind("<Configure>", self._auto_txt_h, add="+")
@@ -327,7 +327,33 @@ class FigurePanel(tk.Frame):
                 if h > T.px(60):
                     self._txt_h = h
                 self.vpaned.forget(self._txtf)
+            self._fit_details(on and show)
             self._show_card()
+        except tk.TclError:
+            pass
+
+    def _fit_details(self, on, again=True):
+        """簡單模式打開「詳細數字」：視窗矮（或放大 125%、150%）時，結論那一塊佔了高度，照平常的最小圖高（220）
+        文字結果會被擠到畫面外面，點了像沒有反應。這時圖先縮一點，文字至少留三行。收起來、完整模式：回到平常的最小圖高。"""
+        base, H = T.px(220), self.vpaned.winfo_height()
+        text_h = T.px(110)
+        low = on and 1 < H < base + text_h
+        if low and self.view.get("style_open", False):       # 樣式列（三列）也開著：兩個一起放不下，先收起來
+            self.view["style_open"] = False
+            self.sync_style_open()
+            self.vpaned.update_idletasks()
+            H = self.vpaned.winfo_height()
+            low = H < base + text_h
+        self.vpaned.paneconfigure(self._figf, minsize=max(T.px(100), H - text_h) if low else base)
+        if low:
+            self.vpaned.set_sash(0, max(T.px(100), H - text_h))
+        if on and again:                                    # 結論那一塊的高度要等畫好才知道：排好之後再對一次
+            self.after(80, lambda: self._fit_again())
+
+    def _fit_again(self):
+        try:
+            if self.simple and self.details_open and self._txtf.winfo_manager():
+                self._fit_details(True, again=False)
         except tk.TclError:
             pass
 

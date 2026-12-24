@@ -4050,7 +4050,7 @@ def _gui_v1050(app, root, pump):
     pp = app.page("PPMS")
     keep = (pp.data.folder, list(pp.data.selected_paths()), pp.current.name)
     mode0, work0, prompts0 = app.state.get("ui_mode"), app.state.get("recent_work"), app.prompts
-    r = pp.right
+    r, geo0 = pp.right, root.winfo_geometry()
     try:
         d = os.path.join(tmp, "all")
         _wa(d)
@@ -4075,10 +4075,27 @@ def _gui_v1050(app, root, pump):
         for i in r.band.find_all():
             b = r.band.bbox(i)
             assert b[0] >= -1 and b[2] <= r.band.winfo_width() + 2 and b[3] <= r.band.winfo_height() + 2, "結論那一塊的字超出去"
-        r.toggle_details()
-        _upd(root)
-        assert r._txtf.winfo_ismapped() and "收起" in r.band.more
-        r.toggle_details()
+        style0 = r.view.get("style_open", False)
+        for size, style in ((None, False), ("1028x700", False), ("1028x700", True)):      # 視窗矮、樣式列也開著時，點「詳細數字」也要看得到
+            r.view["style_open"] = style
+            r.sync_style_open()
+            if size:
+                root.geometry(size)
+                pump(lambda: False, 0.5)
+            r.toggle_details()
+            pump(lambda: False, 0.4)
+            assert r._txtf.winfo_ismapped() and "收起" in r.band.more
+            line = r.text.dlineinfo("1.0")
+            assert line and r.text.winfo_height() > 2 * line[3], ("文字結果看不到兩行", size, r.text.winfo_height(), r.vpaned.winfo_height())
+            assert r.host.winfo_height() > 30, ("圖不能整個不見", size, r.host.winfo_height(), r.vpaned.winfo_height(), r.winfo_height(), r.band.winfo_height(),
+                                                r.style_bar.winfo_ismapped(), r.aux_row.winfo_ismapped(), root.winfo_geometry(), app.root.minsize())
+            r.toggle_details()
+            pump(lambda: False, 0.2)
+            assert not r._txtf.winfo_manager()
+        r.view["style_open"] = style0
+        r.sync_style_open()
+        root.geometry(geo0)
+        pump(lambda: False, 0.4)
         # 2. 只接 Bridge 3：自動換，寫成一則提醒
         t = np.linspace(2, 30, 80)
         with open(os.path.join(tmp, "b3.dat"), "w", encoding="utf-8") as f:
@@ -4121,6 +4138,7 @@ def _gui_v1050(app, root, pump):
         assert abs(pp._p_bottom.winfo_height() - h0) <= 12, (pp._p_bottom.winfo_height(), h0)
     finally:
         app.prompts = prompts0
+        root.geometry(geo0)
         app.hide_home()
         if work0 is None:
             app.state.pop("recent_work", None)
