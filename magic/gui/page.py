@@ -859,34 +859,39 @@ class Page(StepBuild):
 
         def work():
             t0 = time.perf_counter()
+            items, q = None, p
             try:
                 if records:
                     from ..readers import Dataset
                     items = [Item(rec_path, "紀錄", PLOT_CYCLE[0], Dataset(rec_path, "Etching", src))]
                 else:
                     from ..readers import load
-                    items = []
+                    got = []
                     for k, path in enumerate(src):
                         if gen != self.gen or self.app.dead:
                             return
                         ds = load(path)
-                        items.append(Item(path, os.path.splitext(os.path.basename(path))[0],
-                                          PLOT_CYCLE[k % len(PLOT_CYCLE)], ds))
+                        got.append(Item(path, os.path.splitext(os.path.basename(path))[0],
+                                        PLOT_CYCLE[k % len(PLOT_CYCLE)], ds))
                         self.app.post(("progress", (self, gen, k + 1, len(src), "讀取資料")))
+                    items = got
                     if edits:
                         from ..raman.edits import apply_all
                         apply_all(items, edits)               # 橡皮擦、手動背景（原始檔不變）
                 if not records and len(items) == 1 and getattr(items[0].data, "_suggest", None) is None:
                     from ..core.suggest import for_dataset
                     items[0].data._suggest = for_dataset(items[0].data, key) or {}      # 看起來是哪一種量測（記在資料上，不重算）
+                if not records and items:                      # v0.105：預設的欄位不在檔案裡（例如只接 Bridge 3）→ 用有資料的那一欄
+                    from ..core.columns import fix_params
+                    q, items[0].col_notes = fix_params(a.params, p, items)
                 data = None
                 if a.compute is not None:
-                    data = a.compute(items, dict(p), progress)
-                self.app.post(("plotdata", (self, gen, a, items, p, data, None, time.perf_counter() - t0)))
+                    data = a.compute(items, dict(q), progress)
+                self.app.post(("plotdata", (self, gen, a, items, q, data, None, time.perf_counter() - t0)))
             except Cancelled:
                 pass
             except Exception as e:
-                self.app.post(("plotdata", (self, gen, a, None, p, None, (e, traceback.format_exc()), 0)))
+                self.app.post(("plotdata", (self, gen, a, items, q, None, (e, traceback.format_exc()), 0)))
         self.app.submit(work)
         self.app.log(f"[{key}] {a.name}：{n} 筆")
 
@@ -967,8 +972,17 @@ class Page(StepBuild):
         if err is not None:
             e, tb = err
             self.app.log(tb)
-            self.right.message(f"{a.name}：無法完成", str(e), "error")
+            if items:                                              # 左邊的欄位選單換成這個檔真的有的（以前還是上一個檔的，選不到對的）
+                self._update_columns(items)
+            from ..core.columns import ColumnNotFound, why_missing
+            why = why_missing(items[0].data, e.name) if isinstance(e, ColumnNotFound) and items else ""
+            self.right.message(f"{a.name}：無法完成", why or str(e), "error")
             self.right.set_header(a.name, "發生錯誤", n="")
+            if why:
+                self.right.set_text("", error=why + "\n\n檔案裡有的欄位：" + "、".join(map(str, e.columns[:40])))
+                self.app.status(f"{a.name}：{why}", "error")
+                self.last = None
+                return
             self.right.set_text("", error=f"{type(e).__name__}: {e}\n\n如果是欄位名稱不對，可以在參數面板改欄位（下拉選單）。")
             self.app.status(f"{a.name}：{e}", "error")
             self.last = None
@@ -1015,6 +1029,7 @@ class Page(StepBuild):
         self.right.set_header(res.title or a.name, sub, hint, f"{n} {unit}")
         notes = []
         if self.inst.source == "files":
+            notes += getattr(items[0], "col_notes", None) or []
             for it in items:
                 notes += [f"{it.label}：{x}" for x in it.data.notes if "略過" not in x and "保留為文字" not in x
                           and a.name not in x]                 # 已經在用那個分析了，不用再叫人去用

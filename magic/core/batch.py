@@ -70,11 +70,14 @@ def run_file(analysis, path, params, style=None, fig_path=None, dpi=120, edits=N
     if edits:
         from ..raman.edits import apply_all
         apply_all(items, edits)
+    from .columns import fix_params
+    params, col_notes = fix_params(analysis.params, params, items)
     data = analysis.compute(items, dict(params), progress or (lambda *a, **k: None)) if analysis.compute else None
     with matplotlib.rc_context():
         fig = Figure(figsize=(7.0, 4.6), dpi=100, layout="constrained")
         FigureCanvasAgg(fig)
         res = analysis.func(fig, items, dict(params), data)
+        res.warnings = list(res.warnings) + col_notes
         if style:
             apply_style(fig, style)
         from . import figlang

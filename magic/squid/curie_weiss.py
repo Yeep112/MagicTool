@@ -67,13 +67,14 @@ def squid_cw(fig, items, p, data=None):
         ax2.plot(tt, (tt - fit["theta"]) / fit["C"], "--", color="#e4572e", lw=1.2, gid="nohover")
         mu = mu_eff(fit["C"], p["molar"]) if r["unit"].startswith("emu/g") else np.nan
         cu = r["unit"].replace("emu", "emu·K", 1)
-        lines.append(f"{it.label}：C = {qd.nice(fit['C'], 4)} {cu}　θ = {fit['theta']:.4g} K　"
+        pm = f" ± {fit['theta_err']:.2g}" if np.isfinite(fit["theta_err"]) else ""
+        lines.append(f"{it.label}：C = {qd.nice(fit['C'], 4)} {cu}　θ = {fit['theta']:.4g}{pm} K　"
                      f"χ0 = {qd.nice(fit['chi0'], 3)} {r['unit']}　R² = {fit['r2']:.4f}"
                      + (f"　μ_eff = {mu:.3g} μ_B" if np.isfinite(mu) else ""))
-        recs.append({"檔案": it.label, f"C ({cu})": fit["C"], "θ (K)": fit["theta"],
+        recs.append({"檔案": it.label, f"C ({cu})": fit["C"], "C 誤差": fit["C_err"], "θ (K)": fit["theta"], "θ 誤差 (K)": fit["theta_err"],
                      f"χ0 ({r['unit']})": fit["chi0"], "R²": fit["r2"], "μ_eff (μB)": mu})
         if len(card) < 4:
-            card.append(("θ", f"{fit['theta']:.3g} K", it.label if len(d["rows"]) > 1 else
+            card.append(("θ", f"{fit['theta']:.3g}{pm} K", it.label if len(d["rows"]) > 1 else
                          ("反鐵磁傾向" if fit["theta"] < -1 else ("鐵磁傾向" if fit["theta"] > 1 else "接近 0"))))
             card.append(("C", f"{qd.nice(fit['C'], 3)}", cu))
             if np.isfinite(mu):
@@ -88,5 +89,7 @@ def squid_cw(fig, items, p, data=None):
     for ax in (ax1, ax2):
         if len(d["rows"]) <= 8 and ax.lines:
             qd.legend(ax, fontsize=8)
+    if recs:
+        lines.append("± 是擬合的誤差。θ 會隨擬合範圍和要不要加 χ0 改變，常常比 ± 大：換幾個範圍看穩不穩")
     return Result(text="\n".join(lines) or "沒有算出結果", tables={"CurieWeiss": pd.DataFrame(recs)},
                   summary={"rows": recs}, warnings=d["warns"], card=card[:6])

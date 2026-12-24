@@ -27,7 +27,7 @@ def wmodel(w, r_inf, w0):
 
 def fit_width_model(w, r, s=None):
     """r(w) = r∞(1 − e^(−w/w₀)) 擬合。回傳 dict(r_inf, s_r_inf, w0, s_w0, r2, n, ok, reason)。"""
-    from scipy.optimize import curve_fit
+    from ..core.fitting import curve_fit
     w, r = np.asarray(w, float), np.asarray(r, float)
     out = dict(r_inf=np.nan, s_r_inf=np.nan, w0=np.nan, s_w0=np.nan, r2=np.nan, n=int(w.size), ok=False, reason="")
     good = np.isfinite(w) & np.isfinite(r) & (w > 0)
@@ -41,7 +41,7 @@ def fit_width_model(w, r, s=None):
         return out
     p0 = [float(np.max(r)) * 1.05, float(np.median(w))]
     try:
-        popt, pcov = curve_fit(wmodel, w, r, p0=p0, sigma=s, absolute_sigma=False,
+        popt, pcov = curve_fit(wmodel, w, r, p0=p0, sigma=s,
                                bounds=([0, 1e-3], [np.inf, 1e7]), maxfev=20000)
     except Exception as e:
         out["reason"] = f"擬合沒有收斂（{e}）"

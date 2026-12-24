@@ -264,7 +264,7 @@ def hn_linear(T, R, rmin=0.005, rmax=0.5, smooth=5):
 
 def hn_fit(T, R, T_guess, rmin=0.005, rmax=0.5):
     """Halperin–Nelson 直接擬合 R = R0 exp(−b / √(T/T_BKT − 1))。回傳 dict(ok, T_bkt, R0, b, model)。"""
-    from scipy.optimize import curve_fit
+    from .fitting import curve_fit
     T, R = np.asarray(T, float), np.asarray(R, float)
     ok = np.isfinite(T) & np.isfinite(R) & (R > 0)
     T, R = T[ok], R[ok]

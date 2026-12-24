@@ -123,7 +123,7 @@ def lk_fit(T, A, B_eff):
     T, A = T[ok], A[ok]
     if T.size < 3:
         return dict(ok=False, note="至少要 3 個溫度")
-    from scipy.optimize import curve_fit
+    from .fitting import curve_fit
 
     def model(t, a0, m):
         return a0 * lk_factor(t, m, B_eff)
@@ -172,7 +172,7 @@ def hln_fit(B, sigma, bmax=None):
     if m.sum() < 6:
         return dict(ok=False, note="範圍內的點太少（至少 6 點）")
     bx, ds = x[m], s[m] - s0
-    from scipy.optimize import curve_fit
+    from .fitting import curve_fit
     best = None
     for a0 in (-0.5, 0.5, -1.0, 1.0):
         for bp0 in (0.001, 0.01, 0.1):

@@ -140,7 +140,7 @@ def sc_fraction(M_emu, H_oe, V_cm3, N):
 # ============================================================================================ Curie–Weiss
 def curie_weiss(T, chi, with_chi0=True):
     """擬合 χ = C / (T − θ) + χ0。回傳 dict(ok, C, theta, chi0, r2, model)。"""
-    from scipy.optimize import curve_fit
+    from .fitting import curve_fit, errors
     T, chi = np.asarray(T, float), np.asarray(chi, float)
     ok = np.isfinite(T) & np.isfinite(chi) & (T > 0)
     T, chi = T[ok], chi[ok]
@@ -161,18 +161,19 @@ def curie_weiss(T, chi, with_chi0=True):
     try:
         tmin = float(T.min())
         if with_chi0:
-            popt, _ = curve_fit(f3, T, chi, p0=[C0, min(th0, tmin * 0.9), c00],
+            popt, cov = curve_fit(f3, T, chi, p0=[C0, min(th0, tmin * 0.9), c00],
                                 bounds=([-np.inf, -np.inf, -np.inf], [np.inf, tmin * 0.999, np.inf]), maxfev=20000)
             C, th, c0 = popt
         else:
-            popt, _ = curve_fit(f2, T, chi, p0=[C0, min(th0, tmin * 0.9)],
+            popt, cov = curve_fit(f2, T, chi, p0=[C0, min(th0, tmin * 0.9)],
                                 bounds=([-np.inf, -np.inf], [np.inf, tmin * 0.999]), maxfev=20000)
             (C, th), c0 = popt, 0.0
     except Exception as e:
         return dict(ok=False, note=f"擬合失敗：{e}")
     yf = C / (T - th) + c0
     r2 = 1 - float(np.sum((chi - yf) ** 2)) / (float(np.sum((chi - chi.mean()) ** 2)) or 1.0)
-    return dict(ok=True, C=float(C), theta=float(th), chi0=float(c0), r2=r2,
+    err = errors(cov, len(popt))
+    return dict(ok=True, C=float(C), theta=float(th), chi0=float(c0), r2=r2, C_err=float(err[0]), theta_err=float(err[1]),
                 model=lambda t: C / (np.asarray(t, float) - th) + c0)
 
 
