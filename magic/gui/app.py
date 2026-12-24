@@ -890,6 +890,7 @@ class App:
         for size, minsize, stretch in ((T.px(290), T.px(230), False), (T.px(470), T.px(380), False),
                                        (None, T.px(420), True)):
             outer, inner = card(pw, pad=10)
+            outer.pack_propagate(False)                      # 三欄的大小由分隔線決定：換頁時外框不用跟著內容重算、重畫（Windows 上每次切頁少約 2 ms）
             inner.rowconfigure(0, weight=1)
             inner.columnconfigure(0, weight=1)
             pw.add_pane(outer, stretch=stretch, size=size, minsize=minsize)

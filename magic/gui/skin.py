@@ -348,7 +348,7 @@ def _element(style, name, specs, border, pad=0, sticky="nswe", **kw):
 
 
 def _btn_images(sp, r):
-    w, h, bg = 2 * r + 120, 2 * r + 26, sp["bg"]
+    w, h, bg = 2 * r + 160, sp.get("h") or 2 * r + 26, sp["bg"]
 
     def one(fill, line):
         return (w, h, r, fill, line, bg), lambda: I.flat(pil_rr(w, h, r, fill, line), bg)
@@ -361,9 +361,13 @@ def _btn_images(sp, r):
     return out
 
 
-def button_style(style, name, fill, hover, press, fg, font, padding, bg=None, dis=None, line="", r=R_BTN, fg_map=(), ring=None, **more):
-    """一種按鈕樣式：圓角底圖 + 字。"""
+def button_style(style, name, fill, hover, press, fg, font, padding, bg=None, dis=None, line="", r=R_BTN, fg_map=(), ring=None, fixed=True, **more):
+    """一種按鈕樣式：圓角底圖 + 字。fixed=False：圖示在上、字在下的工具列按鈕（高度不一定）。"""
     bg = bg or T.CARD
+    # 按鈕固定一種高度（字高 + 上下留白）：圖就做那麼高，只有左右要拼 → 每顆畫 3 塊，不是 9 塊（Windows 上切一次頁差約 5 ms）
+    if fixed:
+        from tkinter import font as tkfont
+        more["h"] = tkfont.Font(root=style.master, font=font).metrics("linespace") + 2 * padding[1]
     sp = dict(bg=bg, fill=fill, hover=hover, press=press, dis=dis if dis is not None else fill, line=line, r=r, ring=ring, **more)
     SPEC[name] = sp
     _apply_button(style, name, sp)
@@ -373,9 +377,10 @@ def button_style(style, name, fill, hover, press, fg, font, padding, bg=None, di
 
 def _apply_button(style, name, sp):
     r = T.px(sp["r"])
-    key = "_".join(str(sp.get(k, "")) for k in ("fill", "hover", "press", "dis", "line", "hover_line", "press_line", "dis_line", "ring", "bg"))
-    el = _element(style, "Skin" + key.replace("#", "") + f"r{r}.border", _btn_images(sp, r), border=r + 1, width=2 * r + 2, height=2 * r + 2)
-    style.layout(name, [(el, {"sticky": "nswe", "children": [("Button.padding", {"sticky": "nswe", "children": [("Button.label", {"sticky": "nswe"})]})]})])
+    key = "_".join(str(sp.get(k, "")) for k in ("fill", "hover", "press", "dis", "line", "hover_line", "press_line", "dis_line", "ring", "bg", "h"))
+    el = _element(style, "Skin" + key.replace("#", "") + f"r{r}.border", _btn_images(sp, r), border=(r + 1, 0) if sp.get("h") else r + 1,
+                  sticky="we" if sp.get("h") else "nswe", width=2 * r + 2, height=sp.get("h") or 2 * r + 2)
+    style.layout(name, [(el, {"sticky": "we" if sp.get("h") else "nswe", "children": [("Button.padding", {"sticky": "nswe", "children": [("Button.label", {"sticky": "nswe"})]})]})])
 
 
 def fade_style(style, base, name, t):
