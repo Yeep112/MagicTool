@@ -58,12 +58,14 @@ def _pts(xy):
 class Ink:
     """和 Tk 畫布一樣的畫法（說明卡片用到的那幾種），畫在 220×110 的格子上。k = 螢幕縮放。"""
 
-    def __init__(self, a, k=1.0):
+    def __init__(self, a, k=1.0, w=W, h=H, ss=SS, base=None):
+        """w、h = 格子的大小（步驟小動畫比較寬）；ss = 先畫大幾倍；base = 從這張畫好的底圖接著畫（動畫的每一格）。"""
         from PIL import Image, ImageDraw
         self.a, self.k = a, k
-        self.s = SS * k
+        self.w, self.h = w, h
+        self.s = ss * k
         self.paper = mix(a, "#ffffff", .925)
-        self.im = Image.new("RGB", (int(round(W * self.s)), int(round(H * self.s))), rgb(self.paper))
+        self.im = base.copy() if base is not None else Image.new("RGB", (int(round(w * self.s)), int(round(h * self.s))), rgb(self.paper))
         self.d = ImageDraw.Draw(self.im)
         self.texts = []
 
@@ -176,6 +178,7 @@ class Ink:
             self.im.paste(Image.new("RGB", self.im.size, rgb(fill)), (0, 0), self._mask(
                 lambda d: d.rectangle([x0 * self.s, y0 * self.s, x1 * self.s, y1 * self.s], fill=150)))
             return
+        W, H = self.w, self.h
         big = w > W - 24 and h > H - 20
         if raw == "#c8b6e2":
             return self.photo(*((0, 0, W, H) if big else (x0, y0, x1, y1)), r=0 if big else 6)
@@ -246,6 +249,7 @@ class Ink:
     def finish(self, card, r=9):
         """→ (縮好的圖（四角和卡片底色混好）, [(x, y, 字, anchor, 字型, 顏色)])。"""
         from PIL import Image
+        W, H = self.w, self.h
         w, h = int(round(W * self.k)), int(round(H * self.k))
         im = self.im.resize((w, h), getattr(Image, "Resampling", Image).LANCZOS)
         from .skin import _mask

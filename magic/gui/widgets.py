@@ -1632,6 +1632,13 @@ class Paned(tk.PanedWindow):
         except tk.TclError:
             pass
 
+    def hold_memory(self, on):
+        """暫時不記、不還原分隔線的位置（v0.108：樣品頁「待確認」收起來的時候，那個位置不是使用者拖的）。"""
+        if on and self._name:
+            self._held, self._name = self._name, None
+        elif not on and not self._name and getattr(self, "_held", None):
+            self._name = self._held
+
     def get_sash(self, i):
         try:
             x, y = self.sash_coord(i)

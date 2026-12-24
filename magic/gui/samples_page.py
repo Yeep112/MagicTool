@@ -27,7 +27,7 @@ from . import theme as T
 from . import samples_edit as SE
 from .plain_band import PlainBand
 from .samples_edit import _Dialog
-from .widgets import Chip, Paned, ScrollFrame, WrapRow, auto_scroll, auto_wrap, fit_label, fit_to_content, fit_window, tknum
+from .widgets import Chip, Paned, ScrollFrame, WrapRow, auto_scroll, auto_wrap, fit_label, fit_to_content, fit_window, row_toggle, tknum
 
 KEY = "Samples"
 COLOR = "#db2777"
@@ -208,6 +208,7 @@ class SamplePage(PlainBand):
         for c, t, w in (("label", "編號", 70), ("type", "類型", 90), ("state", "狀態", 78)):
             self.tree.heading(c, text=t)
             self.tree.column(c, width=T.px(w), anchor="w", stretch=c == "type")
+        self.tree.bind("<Configure>", self._fit_columns, add="+")
         from .widgets import tree_tools                    # v0.78：點欄位名稱排序、Ctrl+C 複製
         tree_tools(self.tree, lambda n: self.app.status(f"已複製 {n} 列（可以貼到 Excel）", "ok"))
         for st, (zh, en, col) in K.STATES.items():
@@ -346,6 +347,12 @@ class SamplePage(PlainBand):
         self._mid_paned = vp   # v0.44：「✎ 修改這一步」不會被切一半
         self.rv_list.bind("<Double-Button-1>", lambda e: self.edit_review_step())
         self.rv_list.bind("<<ListboxSelect>>", lambda e: self._show_review_text())
+        # v0.108：時間軸看不到幾步的時候，「待確認」收成一行（點整列展開 / 收起；自己按過就照你的）
+        self._tl_box, self._rv_shown, self._rv_job, self._rv_h = tlf, True, None, T.px(150)
+        row_toggle(rh, self.toggle_reviews)
+        rh._tip_text = self.rv_title._tip_text = "點一下展開 / 收起"
+        for w in (vp, rvf):
+            w.bind("<Configure>", lambda e: self._rv_soon(), add="+")
         # ---------------- 右：步驟細節 / 示意圖（剖面 + 俯視 + 逐步動畫）
         self.detail = tk.Frame(app.right_host, bg=T.CARD)
         vb = WrapRow(self.detail, bg=T.CARD, padx=6)
@@ -396,6 +403,7 @@ class SamplePage(PlainBand):
 
     def _band_click(self):
         if self.sample is not None and not self._band_low() and R.open_reviews(self.record(self.sample)):
+            self.open_reviews_here()
             self._jump_review()
 
     def _fit_root(self):
@@ -488,6 +496,14 @@ class SamplePage(PlainBand):
                     continue
             out.append(s)
         return out
+
+    def _fit_columns(self, _e=None):
+        """v0.108：左欄窄、字放大時，縮的是「類型」那一欄，「狀態」不會被切掉半個字。"""
+        W = self.tree.winfo_width()
+        if W > 1:
+            want = max(T.px(30), min(T.px(90), W - T.px(70) - T.px(78) - 4))
+            if want < T.px(90) and abs(int(self.tree.column("type", "width")) - want) > 2:
+                self.tree.column("type", width=want)
 
     def _fit_legend(self):
         """左欄太矮：說明那一行（灰 = 放棄…）先藏起來，清單夠高時再放回來（說明只是提示，被切一半比沒有還糟）。"""
@@ -681,7 +697,7 @@ class SamplePage(PlainBand):
         lab, rvf = self.rv_full, getattr(self, "_rvf", None)
         if rvf is None:
             return
-        if self._rv_empty:                                   # v0.70：沒有待確認：說明、清單都收起來
+        if self._rv_empty or not self._rv_shown:             # v0.70：沒有待確認（v0.108：或收起來了）：說明、清單都收起來
             if lab.winfo_manager():
                 lab.pack_forget()
             return
@@ -730,9 +746,89 @@ class SamplePage(PlainBand):
             self.rv_list.insert("end", r["msg"])
         self._show_review_text()
         n = len(self._rv_items)
-        self.rv_title.configure(text=f"⚠ 待確認（{n}）" if n else "✓ 沒有待確認的地方",
-                                fg=T.WARNING if n else T.SUCCESS)
         self._set_rv_empty(not n)
+        self._rv_title()
+        self._rv_soon()
+
+    # ------------------------------------------------------------------ 待確認收成一行（v0.108.0）
+    ROWS_MIN = 6                                             # 時間軸至少看得到幾步，不夠就先把待確認收起來
+
+    def _rv_title(self):
+        n = len(getattr(self, "_rv_items", []))
+        self.rv_title.configure(text=(f"{'▾' if self._rv_shown else '▸'} ⚠ 待確認（{n}）" + ("" if self._rv_shown else "　點一下展開"))
+                                if n else "✓ 沒有待確認的地方", fg=T.WARNING if n else T.SUCCESS)
+
+    def _rv_wanted(self):
+        """要不要展開：自己按過 → 照你的；沒有 → 展開之後時間軸還看得到 ROWS_MIN 步才展開。（只看整塊的高度，不會來回跳）"""
+        if self._rv_empty:
+            return False
+        mine = self.st.get("rv_open")
+        if isinstance(mine, bool):
+            return mine
+        H = self._mid_paned.winfo_height()
+        if H <= 1:
+            return self._rv_shown
+        row = int(tknum(ttk.Style(self.tl).lookup(str(self.tl.cget("style")), "rowheight") or 0)) or T.px(26)
+        head = self.tl_head.winfo_reqheight() + T.px(4) + row
+        return H - self._rv_h - T.px(8) - head >= self.ROWS_MIN * row
+
+    def toggle_reviews(self):
+        if self._rv_empty:
+            return
+        self.st["rv_open"] = not self._rv_shown
+        self.app.save_state_soon()
+        self._rv_fit()
+
+    def open_reviews_here(self):
+        """展開這顆樣品的待確認，選第一個。"""
+        if not self._rv_shown and not self._rv_empty:
+            self.toggle_reviews()
+        if self.rv_list.size() and not self.rv_list.curselection():
+            self.rv_list.selection_set(0)
+            self._show_review_text()
+
+    def _rv_soon(self):
+        if self._rv_job is None:
+            try:
+                self._rv_job = self.mid.after_idle(self._rv_fit)
+            except tk.TclError:
+                self._rv_job = None
+
+    def _rv_fit(self):
+        """照 _rv_wanted 展開 / 收起，分隔線跟著移（收起來 = 只有標題那一行高）。"""
+        self._rv_job = None
+        try:
+            vp, rvf = self._mid_paned, self._rvf
+            H, sw = vp.winfo_height(), int(tknum(vp.cget("sashwidth")))
+            if H <= 1 or not vp.winfo_ismapped():
+                return
+            show = self._rv_wanted()
+            changed = show != self._rv_shown
+            if changed:
+                if not show and rvf.winfo_height() > T.px(70):
+                    self._rv_h = max(T.px(150), rvf.winfo_height())     # 展開時的高度：再打開回到一樣高
+                self._rv_shown = show
+                vp.hold_memory(not show)
+                self._rv_parts(show)
+                self._rv_title()
+                rvf.update_idletasks()
+            hh = self._rv_head.winfo_reqheight() + T.px(8)
+            low = T.px(70) if show else hh
+            if low != self._rv_min:                          # 有變才設：每設一次就會再排一次版，一直設會停不下來
+                self._rv_min = low
+                vp.paneconfigure(rvf, minsize=low)
+            if show:
+                if changed:
+                    vp.set_sash(0, max(T.px(60), H - self._rv_h - sw))
+            else:
+                pos, now = H - hh - sw, vp.get_sash(0)
+                if now is not None and abs(now - pos) > 2 and self._rv_tried != (H, hh, now):
+                    self._rv_tried = (H, hh, now)            # 移不動就不要一直設
+                    vp.set_sash(0, pos)
+        except (tk.TclError, AttributeError):
+            pass
+
+    _rv_tried = _rv_min = None
 
     def _short_path(self, path):
         """v0.71：樣品根目錄之後那一段（例如 902\\902.json），不從磁碟開始寫整條（以前在右欄佔兩行）。"""
@@ -781,10 +877,14 @@ class SamplePage(PlainBand):
         if empty == self._rv_empty:
             return
         self._rv_empty = empty
+        self._rv_parts(self._rv_shown and not empty)
+
+    def _rv_parts(self, show):
+        """待確認的按鈕、清單、說明：一起出現 / 一起收起來。"""
         try:
-            self._rv_head.set_visible(self.rv_edit, not empty)
-            self._rv_head.set_visible(self.rv_ok, not empty)
-            if empty:
+            self._rv_head.set_visible(self.rv_edit, show)
+            self._rv_head.set_visible(self.rv_ok, show)
+            if not show:
                 for w in (self.rv_full, self.rv_list):
                     if w.winfo_manager():
                         w.pack_forget()

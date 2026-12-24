@@ -509,6 +509,35 @@ ALIASES = {
     "Etching": {"新增一筆": "新增紀錄", "寫入紀錄": "新增紀錄"},
 }
 FILE_CARD = "⇱ 可以讀的檔案"
+# 卡片很多的頁分組（v0.108.0）：[(組名, [卡片標題])]。前 5 組 = Flake 左邊的五個步驟，打開時先看現在這一步的。
+# 每一張剛好在一組裡（tests/test_v1080.py 會檢查；新的卡片要加進來）
+GROUPS = {
+    "Flake": [
+        ("1 版圖", ["版圖：放好範本", "⇱ 可以讀的檔案", "每一步的小動畫"]),
+        ("2 對位", ["自動對位（各倍率一次）", "對位：點三個點", "對位導覽", "放大鏡", "marker 誤差箭頭（可以編輯）", "照片：倍率排序、微調、旋轉", "拼接照片"]),
+        ("3 描 flake", ["描 flake", "框選找 flake", "編輯邊框", "要避開的東西", "要避開的東西：分級", "髒東西（氣泡、殘膠）", "OM 顏色估厚度", "顯微鏡設定",
+                      "疊 Raman mapping"]),
+        ("4 電極", ["contact 陣列", "沿長邊排 contact、末端圓角", "建議路線", "曝光與製程規則"]),
+        ("5 匯出", ["匯出", "設計規則檢查", "自動暫存"]),
+        ("畫圖工具", ["選單列（照 KLayout 分類）", "工具模式、圖層編輯", "工具列分頁", "畫布變大、右鍵選單", "Ctrl + 滾輪放大", "框選、移動、移到座標", "旋轉、複製成陣列",
+                  "矩形、多邊形、每個點的座標", "像 KLayout 的編輯", "編輯、曲線、二維材料", "文字、布林運算、更多形狀", "長大縮小、圓角、對齊、切開", "整層 Boolean、範本形狀",
+                  "量測、步驟、快捷鍵", "尺規、視角、圖層樣式", "圖層樣式、字型、參數", "重複使用的區塊", "變數、參數化元件"]),
+        ("其他", ["找不到功能？", "✎ 分析筆記", "✱ AI 連線"]),
+    ],
+}
+
+
+for _k, _gs in GROUPS.items():                          # 卡片照分組的順序排：同一組的編號連在一起，最常用的在前面
+    _order = {n: j for j, n in enumerate(n for _t, ns in _gs for n in ns)}
+    HELP[_k][1].sort(key=lambda c, o=_order: o.get(c[0], len(o)))
+
+
+def group_of(key, i):
+    """第 i 張卡片在哪一組（沒有分組的頁 → None）。"""
+    name = HELP[key][1][i][0]
+    return next((g for g, (_t, names) in enumerate(GROUPS.get(key, ())) if name in names), None)
+
+
 # 太常見、比對時不算的詞（不然「可以」「自動」「樣品」會配到不相干的卡片）
 _STOP = {"可以", "自動", "樣品", "這一", "一下", "一個", "這個", "全部", "會自", "的檔", "一張"}
 
@@ -629,6 +658,19 @@ class HelpCard(tk.Toplevel):
             Tooltip(self.search, "打幾個字（例如 CSV、對位、照片）：只留下有提到的卡片；Esc 清掉；Ctrl+F 回到這裡")
         except Exception:
             pass
+        # v0.108：卡片很多的頁分組：先只看現在這一步的（目錄短，不用捲），點別組或「全部」再看其他的
+        self.groups = GROUPS.get(key) or []
+        self.group = None                                  # None = 全部
+        self.group_btns = []
+        if self.groups:
+            gr = self.group_row = WrapRow(bar, bg=T.BG, padx=4, pady=2)
+            gr.pack(fill="x", pady=(8, 0))
+            for g, (t, names) in list(enumerate(self.groups)) + [(None, ("全部", cards))]:
+                b = ttk.Button(gr, text=f"{t}（{len(names)}）", command=lambda g=g: self.show_group(g))
+                b._tip_text = f"只看「{t}」的卡片" if g is not None else "全部的卡片"
+                gr.add(b)
+                self.group_btns.append((g, b))
+            self.group = self._start_group(focus)
         # v0.44：卡片很多（Flake 40 幾張）、視窗小的時候目錄會佔掉整個視窗、最後幾個被切一半 →
         # 目錄放在可以捲的區塊，最多佔視窗高度的 3 成
         self.toc_sf = ScrollFrame(bar, bg=T.BG, auto_hide=False)   # 自己管捲軸（_fit_toc）
@@ -679,7 +721,11 @@ class HelpCard(tk.Toplevel):
             self.cards.append((card, lab))
             self.texts.append(f"{t} {text}".lower())
         self.empty = tk.Label(sf.body, text="", bg=T.BG, fg=T.MUTED, font=T.font(10), justify="left")
-        self.visible = list(range(len(self.cards)))
+        self.visible = self._matching()
+        self._paint_groups()
+        if self.groups:
+            for i, b in enumerate(self.toc_btns):
+                self.toc.set_visible(b, i in self.visible)
         self._shown = None
         self._cols = 0
         self._cw = 0
@@ -720,6 +766,9 @@ class HelpCard(tk.Toplevel):
             if first is not None:
                 c0 = self.cards[first][0]
                 self.pics.sort(key=lambda p: p[0].master is not c0)
+            else:
+                shown = {self.cards[i][0] for i in self.visible}
+                self.pics.sort(key=lambda p: p[0].master not in shown)     # 看得到的先畫
             t0 = time.perf_counter()
             while self.pics and time.perf_counter() - t0 < 0.025:
                 c, draw = self.pics.pop(0)
@@ -786,7 +835,8 @@ class HelpCard(tk.Toplevel):
         if i is None or not (0 <= i < len(self.cards)):
             return False
         if i not in self.visible:
-            self.search_var.set("")
+            self.group = group_of(self.key, i)
+            self.search_var.set("")                       # 會叫 _filter
         self._layout(force=True)
         if self.pics:
             self._paint_some(first=i)
@@ -840,9 +890,37 @@ class HelpCard(tk.Toplevel):
         except tk.TclError:
             pass
 
-    def _filter(self):
+    # ---------------------------------------------------------------- 分組（v0.108.0）
+    def _start_group(self, focus):
+        """打開時先看哪一組：指定了某一張 → 那一張的；不然 Flake 現在做到的那一步。"""
+        if focus is not None:
+            return group_of(self.key, focus)
+        pg = (getattr(self.app, "pages", None) or {}).get(self.key)
+        step = getattr(pg, "step", 0)
+        return step if isinstance(step, int) and 0 <= step < 5 else 0
+
+    def _matching(self):
+        """現在要顯示哪幾張：有打字 → 全部裡面有提到的；沒打字 → 選到的那一組。"""
         q = [w for w in self.search_var.get().lower().split() if w]
-        self.visible = [i for i, t in enumerate(self.texts) if all(w in t for w in q)]
+        if q or self.group is None:
+            return [i for i, t in enumerate(self.texts) if all(w in t for w in q)]
+        return [i for i in range(len(self.texts)) if group_of(self.key, i) == self.group]
+
+    def _paint_groups(self):
+        typing = bool(self.search_var.get().strip())
+        for g, b in self.group_btns:
+            on = g == self.group and not typing
+            st = f"{self.key}.ToolOn.TButton" if on else f"{self.key}.Tool.TButton"
+            if str(b.cget("style")) != st:
+                b.configure(style=st)
+
+    def show_group(self, g):
+        self.group = g
+        self.search_var.set("")                           # 會叫 _filter
+
+    def _filter(self):
+        self.visible = self._matching()
+        self._paint_groups()
         for i, b in enumerate(self.toc_btns):
             self.toc.set_visible(b, i in self.visible)
         self._update_count()
@@ -854,6 +932,7 @@ class HelpCard(tk.Toplevel):
         n, tot = len(self.visible), len(self.cards)
         q = self.search_var.get().strip()
         txt = (f"{n} / {tot} 張有提到「{q}」" if q and n else f"沒有卡片提到「{q}」" if q else
+               f"「{self.groups[self.group][0]}」{n} 張，全部 {tot} 張；打字會找全部的卡片" if self.groups and self.group is not None else
                f"共 {tot} 張：點上面的標題直接跳過去，或打字搜尋")
         if str(self.count.cget("text")) != txt:
             self.count.configure(text=txt)

@@ -1944,6 +1944,7 @@ def run_gui(rep, timeout=90):
         _gui_v1050(app, root, pump)
         _gui_v1060(app, root, pump)
         _gui_v1070(app, root, pump)
+        _gui_v1080(app, root, pump)
         _gui_v1040(app, root, pump)
         _gui_v1030(app, root, pump)
         _gui_v1010(app, root, pump)
@@ -3960,7 +3961,9 @@ def _gui_samples_mid_fit(app, root, pump):
     geo, old_min = root.geometry(), root.minsize()
     mw_, mh_ = min_window(root.winfo_screenwidth(), root.winfo_screenheight())
     old_sel = tuple(pg.tree.selection())
-    fake = None
+    fake, open0 = None, pg.st.get("rv_open")
+    pg.st["rv_open"] = True                              # v0.108：視窗矮時預設收成一行，這裡看展開的時候
+    pg._rv_fit()
     if pg._rv_empty:                                     # v0.70：沒有待確認時整塊收起來 → 先放一筆假的（不存檔）
         import copy as _copy
         from .fab import records as R_
@@ -3993,6 +3996,10 @@ def _gui_samples_mid_fit(app, root, pump):
             bad = _layout_audit(pg.mid, f"{mw_}x{hh} 樣品頁中間（分隔線拉到最下面）")
             assert not bad, bad
     finally:
+        if open0 is None:
+            pg.st.pop("rv_open", None)
+        else:
+            pg.st["rv_open"] = open0
         _minsize(root, *old_min)
         _geo(root, geo)
         if fake is not None:
@@ -4218,6 +4225,97 @@ def _gui_v1070(app, root, pump):
             app.segment.select(inst0)
         _upd(root)
         TMP.remove(tmp)
+
+
+def _gui_v1080(app, root, pump):
+    """v0.108：樣品頁「待確認」在時間軸看不到幾步時收成一行；Flake 說明卡片照步驟分組，打開不用捲目錄；步驟小動畫每一格夠快。"""
+    import copy
+
+    from .fab import records as R_
+    from .gui import theme as T
+    from .gui.app import min_window
+    from .gui.help_cards import GROUPS, open_help
+    sp = app.page("Samples")
+    inst0, geo0, open0 = app.state.get("instrument"), root.winfo_geometry(), sp.st.pop("rv_open", None)
+    try:
+        # 1. 樣品頁：放一份假的紀錄（不存檔），10 步、3 個待確認
+        app.segment.select("Samples")
+        _upd(root)
+        fake = {"steps": [], "review": []}
+        for i in range(3):
+            R_.add_review(fake, f"自我測試 {i}（不存檔）")
+        sp.tl.delete(*sp.tl.get_children())
+        for i in range(10):
+            sp.tl.insert("", "end", iid=f"t{i}", values=(f"步驟 {i}", "", "", ""))
+        sp._fill_reviews(fake)
+
+        def rows():
+            return sum(1 for i in sp.tl.get_children() if sp.tl.bbox(i))
+        for size in (min_window(root.winfo_screenwidth(), root.winfo_screenheight()), (root.winfo_screenwidth() - 60, root.winfo_screenheight() - 80)):
+            _geo(root, "%dx%d" % size)
+            pump(lambda: False, 0.6)
+            _upd(root)
+            assert sp._rv_shown == sp._rv_wanted() and sp.rv_edit.winfo_ismapped() == sp._rv_shown == bool(sp.rv_list.winfo_ismapped()), size
+            assert rows() >= sp.ROWS_MIN or not sp._rv_shown, (size, rows())
+            _LAYOUT_EXTRA.extend(_layout_audit(sp.mid, f"樣品頁中間（待確認{'展開' if sp._rv_shown else '收起'}，{size[0]}x{size[1]}）"))
+            for want in (not sp._rv_shown, sp._rv_shown):                       # 點一下展開 / 收起，再點回來
+                sp.toggle_reviews()
+                pump(lambda: False, 0.4)
+                _upd(root)
+                assert sp._rv_shown == want == bool(sp.rv_edit.winfo_ismapped()), (size, want)
+                if want:
+                    assert sp.rv_list.winfo_height() > 20, "展開要看得到清單"
+                else:
+                    assert sp._rvf.winfo_height() <= sp._rv_head.winfo_reqheight() + T.px(14), (sp._rvf.winfo_height(), "收起來只剩標題那一行")
+            sp.st.pop("rv_open", None)
+        fake2 = copy.deepcopy(fake)
+        fake2["review"] = []
+        sp._fill_reviews(fake2)                                                 # 都確認完了：一行，不能點開
+        pump(lambda: False, 0.4)
+        sp.toggle_reviews()
+        assert not sp._rv_shown and "rv_open" not in sp.st and "沒有" in sp.rv_title.cget("text")
+        # 2. 說明卡片：每一步打開，目錄不用捲
+        fp = app.page("Flake")
+        step0 = fp.step
+        try:
+            for i in range(5):
+                fp.step = i
+                win = open_help(app, "Flake")
+                pump(lambda: False, 0.4)
+                _upd(win)
+                assert win.group == i and len(win.visible) == len(GROUPS["Flake"][i][1]), (i, win.visible)
+                assert not win.toc_sf.sb.winfo_manager(), f"第 {i + 1} 步的目錄還要捲"
+                win.destroy()
+            win = open_help(app, "Flake", card=len(win.texts) - 1)
+            pump(lambda: False, 0.4)
+            assert win.group == len(GROUPS["Flake"]) - 1, "指定某一張 → 打開那一張在的那一組"
+            _audit_window(win, "說明卡片（分組）", root)
+            win.search_var.set("CSV")
+            _upd(win)
+            assert len({GB_ for GB_ in map(lambda k: next(g for g, (_t, ns) in enumerate(GROUPS["Flake"]) if any(
+                win.texts[k].startswith(n_.lower() + " ") for n_ in ns)), win.visible)}) > 1, "打字要找全部的卡片，不是只找這一組"
+            win.destroy()
+        finally:
+            fp.step = step0
+        # 3. 步驟小動畫：字都在畫面裡
+        for d in fp.demos:
+            for t in (0.0, 0.5, 1.0):
+                d.draw(t)
+                for i in d.find_all():
+                    b = d.bbox(i)
+                    assert b[0] >= -1 and b[2] <= max(d.winfo_width(), T.px(220)) + 2, (d.key, t, b, d.winfo_width())
+            d.draw(d.t)
+    finally:
+        if open0 is not None:
+            sp.st["rv_open"] = open0
+        if sp.sample is not None:
+            sp._show_sample(sp.sample)
+        else:
+            sp._show_sample(None)
+        _geo(root, geo0)
+        if inst0:
+            app.segment.select(inst0)
+        _upd(root)
 
 
 def K_step_name(st):
@@ -4955,6 +5053,10 @@ def _gui_help_nav(app, root, pump):
     n = len(HELP["Flake"][1])
     win = open_help(app, "Flake")
     pump(lambda: False, 0.4)
+    _upd(win)
+    assert win.group == app.pages["Flake"].step and 0 < len(win.visible) < 12, "Flake 的卡片先只看現在這一步的（v0.108）"
+    assert all(b.winfo_ismapped() == (i in win.visible) for i, b in enumerate(win.toc_btns)), "目錄也只列這一組"
+    win.show_group(None)                                       # 「全部」
     _upd(win)
     assert len(win.toc_btns) == n and all(b.winfo_ismapped() for b in win.toc_btns), "說明卡片的目錄要列出每一張"
     _audit_window(win, "說明卡片（目錄、搜尋）", root)
