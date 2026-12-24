@@ -4900,7 +4900,8 @@ def _gui_v1000(app, root, pump):
             "第 1 步要有「▶ 看範例」"
         # 中途換掉設計：停下來，不會繼續往新的設計上加東西
         done.clear()
-        assert _FD.start(pg, step_ms=60, on_done=lambda: done.append(1))
+        # v0.108：每一步停 0.4 秒。以前 0.06 秒，電腦忙的時候一次 update 就跑完好幾步，抓不到「做到一半」（Mac 雲端沒過）
+        assert _FD.start(pg, step_ms=400, on_done=lambda: done.append(1))
         assert pump(lambda: len(pg.d["photos"]) == 1 and pg.tpl is not None and not pg.d["arrays"], 30)
         pg.new_design(ask=False)
         fresh = pg.d
