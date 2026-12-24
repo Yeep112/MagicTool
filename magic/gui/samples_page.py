@@ -790,9 +790,14 @@ class SamplePage:
                       "（01 Transfer、05 Lithography…）就是一步一步的照片與資料。\n\n"
                       "1. 左邊「選資料夾」選樣品根目錄\n2. 「⇓ 從試算表匯入」把試算表的製程紀錄合進來，"
                       "每個樣品建立一個紀錄檔\n3. 對不起來的地方會列在「⚠ 待確認」\n\n"
-                      "沒有資料想先看看：按「範例樣品」（合成資料）。").pack(fill="x", pady=(6, 0))
-        ttk.Button(self.body, text="▶ 一顆樣品從頭到尾", style=f"{KEY}.Ghost.TButton", command=self.app.open_story).pack(
-            anchor="w", pady=(10, 0))
+                      "沒有資料想先看看：按「⚗ 先用範例樣品試試看」（合成資料）。").pack(fill="x", pady=(6, 0))
+        row = WrapRow(self.body, bg=T.CARD, padx=6)             # v0.104：從這裡就能開始（以前只有文字，要去左下角找小按鈕）
+        row.pack(fill="x", pady=(12, 0))
+        if self.lib is None or not self.lib.samples:
+            row.add(FH.attach(ttk.Button(row, text="⇱ 選資料夾", style=f"{KEY}.Accent.TButton", command=self.pick_root), "samples_root",
+                              folder=True))
+            row.add(ttk.Button(row, text="⚗ 先用範例樣品試試看", style=f"{KEY}.Ghost.TButton", command=self.open_demo))
+        row.add(ttk.Button(row, text="▶ 一顆樣品從頭到尾", style=f"{KEY}.Ghost.TButton", command=self.app.open_story))
         self._wrap_body()
 
     def _wl(self, minus=0):
@@ -1561,7 +1566,28 @@ class SamplePage:
         p = write_samples(str(d))
         self.save_cfg(root=p["root"], sheet=p["sheet"], user=self.cfg.get("user") or "demo")
         self.app.status(f"已產生範例樣品（合成資料）：{p['root']}", "ok", open_path=p["root"])
+        if self.app.prompts:                                    # v0.104：真的使用者：連試算表一起匯入、選好一顆，一次看到完整的樣子
+            self.app.submit(lambda: self._finish_demo(p))
         return p
+
+    def _finish_demo(self, p):
+        """（背景）範例樣品：匯入範例試算表、建立紀錄檔 → 選 901。"""
+        try:
+            lib = self.apply_sheet(SH.parse_table(SH.fetch(p["sheet"], "")), p["sheet"])
+            lib.import_all()
+        except Exception as e:
+            self.app.log(f"範例樣品匯入失敗：{e}")
+            return
+
+        def show():
+            if self.cfg.get("root") != p["root"]:              # 匯入時使用者又換了資料夾
+                return
+            self.use_lib(lib)
+            s = self.find("901")
+            if s is not None:
+                self.tree.selection_set(s["key"])
+                self.tree.see(s["key"])
+        self.app.post(("call", show))
 
     # ---- 匯入（對話框與自我測試共用）
     def fetch_sheet(self, source):

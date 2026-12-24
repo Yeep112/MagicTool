@@ -112,6 +112,10 @@ def main():
     sp.vis_goto(5)
     pump(limit=1.0)
     shot("samples.png")
+    app.show_home()                                        # 今天想做什麼？
+    pump(limit=1.0)
+    shot("home.png")
+    app.hide_home()
     app.segment.select("AFM")
     app.page("AFM").open_demo()
     pump(limit=2.0)

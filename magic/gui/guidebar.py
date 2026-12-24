@@ -254,6 +254,10 @@ def go(app, entry):
     if kind == "settings":
         app.open_settings(tab=arg)
         return desc
+    if kind == "home":                                # v0.104：今天想做什麼？
+        if not getattr(getattr(app, "home", None), "shown", False):
+            app.show_home()
+        return desc
     if kind == "story":                               # v0.101：一顆樣品從頭到尾（另一個視窗）
         app.open_story()
         return desc

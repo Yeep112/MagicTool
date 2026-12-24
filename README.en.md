@@ -6,7 +6,7 @@
 
 Free and open source (MIT). Your data stays on your computer, and it works offline. Windows and macOS.
 
-> **The interface is in Traditional Chinese only for now.** If you would use it in English, please [open an issue](https://github.com/Yeep112/MagicTool/issues) and say so. That is how we will decide whether to translate it.
+> **The interface is in Traditional Chinese only for now**, but figures can be switched to English (「圖上的字」 in the figure style bar or the save dialog). If you would use an English interface, please [open an issue](https://github.com/Yeep112/MagicTool/issues) and say so. That is how we will decide whether to translate it.
 
 ![An optical image aligned to the chip design, with four leads routed automatically](docs/images/flake.png)
 
@@ -29,10 +29,12 @@ Free and open source (MIT). Your data stays on your computer, and it works offli
 
 ## Try it in five minutes, without your own data
 
-1. Install [Anaconda](https://www.anaconda.com/download) (check its licence terms if you are at a large institution). Skip this if you already have Anaconda, Miniconda or Miniforge.
-2. [Download the zip](https://github.com/Yeep112/MagicTool/archive/refs/heads/main.zip), **unzip it** to a permanent folder and double-click `install.bat`.
-   On a Mac, type `bash` and a space in Terminal, drag `install.command` in, and press Enter.
-3. Open it and press **▶ 一顆樣品從頭到尾** (*one sample from start to finish*): seven steps on one synthetic sample, from Raman and AFM thickness to electrodes, etch time and Tc.
+1. [Download the zip](https://github.com/Yeep112/MagicTool/archive/refs/heads/main.zip) and **unzip it** to a permanent folder.
+2. Double-click `install.bat`. It uses the Anaconda, Miniconda or Python you already have. If there is none, it offers to install the free Python 3.12 for you.
+   On a Mac, install [Anaconda](https://www.anaconda.com/download) or Python first, then type `bash` and a space in Terminal, drag `install.command` in, and press Enter.
+3. The first screen asks what you want to do. Pick a measurement file (the blue band) and it detects the instrument, chooses a suitable analysis and plots it. Or click the first card for seven steps on one synthetic sample, from Raman and AFM thickness to electrodes, etch time and Tc.
+
+![First screen: pick a measurement file, or click a card](docs/images/home.png)
 
 ## What it does
 
@@ -55,11 +57,13 @@ A comparison with other software on real data has not been done yet.
 
 ## When to use something else
 
+See the [comparison with other tools](docs/compare.en.md).
+
 - Highly customized publication figures: Origin or matplotlib
 - In-depth AFM processing, or files from makers other than Park and Bruker: Gwyddion
 - Complex layouts and DRC: KLayout (it opens our GDS / DXF files directly)
 - An institution-wide electronic lab notebook with access control: eLabFTW or similar
 
-**Current limits:** Chinese interface only, maintained by one graduate student, no paper to cite yet.
+**Current limits:** Chinese interface only, maintained by one graduate student, no paper yet (to cite the software itself, use "Cite this repository" on GitHub).
 
 License: [MIT](LICENSE)

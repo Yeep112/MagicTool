@@ -4,7 +4,7 @@ from __future__ import annotations
 import numpy as np
 
 from .columns import resolve
-from .segments import SEGMENT_CHOICES, pick, split_sweeps
+from .segments import SEGMENT_CHOICES, Segment, pick, split_sweeps
 from .transition import METHOD_NAMES, pick_tc, transition
 from .units import FIELD_OE, MOMENT, RESISTANCE, auto_unit, in_range
 
@@ -92,9 +92,20 @@ def tc_compute(items, p, progress, ycol_key="y"):
             fac, _ = geo_factor(p["geom"], p.get("w_um"), p.get("l_um"), p.get("t_nm"))
         except ValueError as e:
             geo_warn = f"{e}：先畫電阻 R"
+    from .suggest import steady_T
     for k, it in enumerate(items):
         warns = [geo_warn] if geo_warn else []
         xc, yc, x, y = get_xy(it.data, p["x"], p[ycol_key], warn=warns.append)
+        fixed, t0, dt = steady_T(x)
+        if fixed:                                    # v0.104：固定溫度掃磁場的檔。以前會從控溫的抖動算出假的「Tc = 2 K」
+            res = transition(x[:0], y[:0])
+            res.update(steady=True, window=(None, None), auto_window=True, rrr=np.nan, reason=(
+                f"溫度一直在 {t0:.4g} K（只差 {dt * 1000:.2g} mK）：這是固定溫度掃磁場的資料，沒有 Tc 可以算。"
+                f"左邊改選「{'R–H：磁阻與 Hall' if yc and 'moment' not in str(yc).lower() else 'M–H 迴線'}」"))
+            seg = Segment(0, len(x), 0, float(np.nanmin(x)), float(np.nanmax(x)), 0)
+            out.append(dict(item=it, seg=seg, name="全部", res=res, tc=np.nan, xcol=xc, ycol=yc, warn=warns, x=x, y=y))
+            progress(k + 1, n, it.label)
+            continue
         y = y * fac
         if p.get("norm"):
             from .magnet import normalize
@@ -206,6 +217,8 @@ def common_tc_params(y_default, T_range=""):
 
 def draw_tc(fig, rows, p, ylabel_hint=""):
     """左：完整曲線（各段）；右：Tc 附近放大 + 標記 + 微分。回傳警告清單。"""
+    if rows and all(r["res"].get("steady") for r in rows):     # 都是固定溫度的檔：不畫，原因用大字寫在圖上（Page._blank_reason）
+        return []
     ax_full = fig.add_subplot(1, 2, 1)
     ax = fig.add_subplot(1, 2, 2)
     ax_d = ax.twinx()
@@ -373,3 +386,31 @@ def legend(ax, **kw):
     h, labels = ax.get_legend_handles_labels()
     if h:
         ax.legend(**kw)
+
+
+def legend_on_top(ax, n, ncols, fontsize=7, **kw):
+    """n 條曲線的圖例放在座標軸裡面的最上面，並把 y 範圍往上加到剛好放得下：不會蓋到資料。
+    圖的大小、圖例的字之後會變（視窗、樣式），fit_legend_room 用實際的大小再算一次。"""
+    if n < 1:
+        return
+    lo, hi = ax.get_ylim()
+    legend(ax, fontsize=fontsize, ncols=ncols, loc="upper center", columnspacing=0.9, handlelength=1.1, handletextpad=0.35, **kw)
+    ax._mt_room = (-(-n // max(1, ncols)), lo, hi)
+    fit_legend_room(ax.figure)
+
+
+def fit_legend_room(fig):
+    """圖例放在最上面的那幾張圖：照現在的圖高、圖例的字算要留多少（畫好、改樣式、改大小後呼叫）。"""
+    for ax in fig.axes:
+        room, leg = getattr(ax, "_mt_room", None), ax.get_legend()
+        if room is None or leg is None or not leg.get_texts():
+            continue
+        rows, lo, hi = room
+        now, last = ax.get_ylim(), getattr(ax, "_mt_room_lim", None)
+        if last is not None and max(abs(now[0] - last[0]), abs(now[1] - last[1])) > 1e-9 * max(1.0, abs(hi - lo)):
+            continue                                                   # 使用者自己放大、拖過：不要動
+        size = leg.get_texts()[0].get_fontsize()
+        h = max(0.7, fig.get_figheight() - 1.15)                       # 扣掉標題、軸標籤
+        frac = min(0.6, (rows * size * 1.6 + 12) / 72 / h)
+        ax.set_ylim(lo, lo + (hi - lo) / (1 - frac))
+        ax._mt_room_lim = ax.get_ylim()

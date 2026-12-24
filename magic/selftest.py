@@ -1941,6 +1941,7 @@ def run_gui(rep, timeout=90):
         _gui_v0970(app, root, pump)
         _gui_v0990(app, root, pump)
         _gui_v1000(app, root, pump)
+        _gui_v1040(app, root, pump)
         _gui_v1030(app, root, pump)
         _gui_v1010(app, root, pump)
         _gui_v1020(app, root, pump)
@@ -4036,6 +4037,111 @@ def _gui_samples_left_fit(app, root, pump):
     pump(lambda: False, 0.3)
     _upd(root)
     assert pg.head.winfo_ismapped() and pg.head.box_of(pg.recent_btn) is not None
+
+
+def _gui_v1040(app, root, pump):
+    """v0.104：首頁「今天想做什麼？」、看資料建議分析、圖上的字中英切換（切回來一模一樣）、沒資料的頁面有開始按鈕。"""
+    from matplotlib.text import Text as _Text
+    from .core import figlang as _L
+    from .testdata import write_all as _wa
+    from .gui import welcome as _W
+    tmp = TMP.mkdtemp("magic_v1040_")
+    prev = app.state.get("instrument")
+    pp, rp, ep = app.page("PPMS"), app.page("Raman"), app.page("Etching")
+    keep = [(p, p.data.folder, list(p.data.selected_paths()), p.current.name) for p in (pp, rp)]
+    lang0, src0 = app.view.get("fig_lang"), ep.data.source_var.get()
+    nos = [(p, list(p.st.get("no_suggest", []))) for p in (pp, rp)]
+    geo = root.winfo_geometry()
+    try:
+        d = os.path.join(tmp, "all")
+        _wa(d)
+        # 1. 首頁：每張卡片都在畫面裡，小視窗放不下可以捲
+        app.switch("PPMS")
+        h = app.show_home()
+        assert h.shown and pump(lambda: len(h.boxes) == len(_W.CARDS) + 2, 5)
+        for size in ("1440x900", "1000x620"):
+            root.geometry(size)
+            pump(lambda: False, 0.4)
+            W, H = h.winfo_width(), h.winfo_height()
+            end = max(b[3] for b in h.boxes)
+            assert all(b[0] >= 0 and b[2] <= W for b in h.boxes), (size, W, h.boxes)
+            assert end <= H or h._tall, "放不下又不能捲"
+            for i in h.find_all():
+                if h.type(i) == "text":
+                    b = h.bbox(i)
+                    assert b[0] >= 0 and b[2] <= W, ("首頁的字超出去", h.itemcget(i, "text"), b, W)
+        root.geometry(geo)
+        pump(lambda: False, 0.3)
+        app.show_home()                                    # 再按一次 = 收起來
+        assert not h.shown
+        app.show_home()
+        app.switch("Raman")
+        assert not h.shown, "切頁要收起首頁"
+        # 2. 選一個檔：自動認、自動挑分析
+        for rel, page, want in (("PPMS/synthetic_xHall_RH_2K.dat", pp, "R–H：磁阻與 Hall"),
+                                ("Raman/synthetic_map_MoS2_long.csv", rp, "Raman mapping（分布圖）")):
+            app.show_home()
+            assert app.pick_any(os.path.join(d, *rel.split("/")))
+            assert pump(lambda: page.last is not None and page.last["analysis"].name == want
+                        and page.last["items"][0].path.endswith(os.path.basename(rel)), 30), (rel, page.current.name)
+            assert not h.shown and app.current is page
+        assert rp.last["params"]["material"] == "MoS₂"
+        # 3. 快速檢視：只建議，不自己換；按了才換
+        app.switch("PPMS")
+        pp.st["no_suggest"] = []
+        pp.select_analysis(pp.analyses[0].name)
+        pp.data.set_folder(os.path.join(d, "PPMS"), select=[os.path.join(d, "PPMS", "synthetic_xHall_RH_2K.dat")])
+        row = lambda: getattr(pp.right, "sug_row", None) is not None and bool(pp.right.sug_row.winfo_manager())   # noqa: E731
+        assert pump(lambda: row() and pp.last is not None, 30), "沒有出現建議"
+        assert pp.current is pp.analyses[0], "不能自己換掉使用者選的分析"
+        assert "R–H" in pp.right.sug_btn.cget("text")
+        pp.right.sug_btn.invoke()
+        assert pump(lambda: pp.last is not None and pp.last["analysis"].name == "R–H：磁阻與 Hall", 30) and not row()
+        # 4. 圖上的字：English → 沒有中文；切回來一模一樣
+        texts = lambda: sorted(t.get_text() for t in pp.right.fig.findobj(_Text) if t.get_text())      # noqa: E731
+        pp.select_analysis("R–T 與 Tc")
+        rt = os.path.join(d, "PPMS", "synthetic_300K_2K_300K.dat")
+        pp.data.set_folder(os.path.join(d, "PPMS"), select=[rt])
+        assert pump(lambda: pp.last is not None and pp.last["analysis"].name == "R–T 與 Tc" and pp.last["items"][0].path == rt, 30)
+        zh = texts()
+        assert any(_L.CJK.search(t) for t in zh)
+        pp.right.lang_var.set("English")
+        pp.right._style_changed()
+        pump(lambda: False, 0.8)
+        assert not [t for t in texts() if _L.CJK.search(t)], texts()
+        pp.right.lang_var.set("中文")
+        pp.right._style_changed()
+        pump(lambda: False, 0.8)
+        assert texts() == zh, "切回中文和原本不一樣"
+        # 5. Etching 沒有紀錄：有開始按鈕（不是只有一行字）
+        import pandas as _pd
+        app.switch("Etching")
+        real = ep.data.df
+        ep.data.source_var.set("本機 CSV")
+        ep.data.df = _pd.DataFrame(columns=real.columns if real is not None else [])
+        assert ep._start_records() and ep._start.shown
+        _upd(root)
+        assert ep._start.pick_btn.cget("text") == "＋ 新增紀錄" and ep._start.pick_btn.winfo_ismapped()
+        ep.data.df = real
+    finally:
+        app.hide_home()
+        app.view["fig_lang"] = lang0 or "中文"
+        _L.set_lang(app.view["fig_lang"])
+        root.geometry(geo)
+        ep.data.source_var.set(src0)
+        ep.data.reload()
+        for p, v in nos:
+            p.st["no_suggest"] = v
+        for p, folder, sel, name in keep:
+            p.right.set_suggest("")
+            p.select_analysis(name)
+            if folder:
+                p.data.set_folder(folder, select=sel)
+        pump(lambda: False, 0.5)
+        if prev:
+            app.switch(prev)
+        _upd(root)
+        TMP.remove(tmp)
 
 
 def _gui_v1030(app, root, pump):

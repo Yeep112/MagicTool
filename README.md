@@ -4,7 +4,7 @@
 
 **給做 2D 材料元件的實驗室：從 flake、電極設計、蝕刻，到 AFM、Raman、PPMS、SQUID 的分析，一顆樣品的資料從頭到尾接在一起。**
 
-免費、開放原始碼（MIT）、資料留在自己的電腦、沒有網路也能用。介面是繁體中文，Windows 和 macOS 都可以。
+免費、開放原始碼（MIT）、資料留在自己的電腦、沒有網路也能用。介面是繁體中文，圖上的字可以切成英文。Windows 和 macOS 都可以。
 
 ![Flake 定位：OM 照片疊在設計圖上，自動繞好四條引線](docs/images/flake.png)
 
@@ -28,11 +28,14 @@
 
 ## 五分鐘試試看（不用自己的資料）
 
-1. 安裝 [Anaconda](https://www.anaconda.com/download)（免費版就可以；學校、公司人數多的，先看它的授權說明）。已經有 Anaconda、Miniconda 或 Miniforge 就跳過。
-2. [下載 Magic Tool（zip）](https://github.com/Yeep112/MagicTool/archive/refs/heads/main.zip)，**解壓縮**到固定的位置，雙擊 `install.bat`，桌面會出現圖示。
-   （Mac：在終端機打 `bash`、空一格、把 `install.command` 拖進去按 Enter。[詳細步驟](docs/manual.md#第一次使用mac)）
-3. 打開後按 **「▶ 一顆樣品從頭到尾」**：同一顆合成樣品，從 Raman、AFM 厚度、電極、蝕刻時間一路看到 Tc，共 7 步。
-   想自己按按看，按「先用範例資料試試看」。
+1. [下載 Magic Tool（zip）](https://github.com/Yeep112/MagicTool/archive/refs/heads/main.zip)，**解壓縮**到固定的位置。
+2. 雙擊 `install.bat`，桌面會出現圖示。電腦裡已經有 Anaconda、Miniconda 或 Python 就直接用；
+   什麼都沒有的話，它會問要不要幫你裝免費的 Python 3.12，按 Y 就好。
+   （Mac：先裝 [Anaconda](https://www.anaconda.com/download) 或 Python，再到終端機打 `bash`、空一格、把 `install.command` 拖進去按 Enter。[詳細步驟](docs/manual.md#第一次使用mac)）
+3. 打開後會問 **「今天想做什麼？」**：選一個自己的量測檔，它會認出是哪一種、挑合適的分析、直接畫出來；
+   或點「看一顆樣品從頭到尾」，用同一顆合成樣品走 7 步，從 Raman、AFM 厚度、電極、蝕刻時間一路看到 Tc。
+
+![打開後的第一個畫面：選一個量測檔，或點一張卡片](docs/images/home.png)
 
 更新：軟體裡按「檢查更新」。
 
@@ -55,14 +58,14 @@
 
 **適合**：自己剝 flake、自己畫電極、自己做蝕刻，量測用 PPMS / MPMS，一個人要顧好幾顆樣品。
 
-**這些情況用別的比較好：**
+**這些情況用別的比較好**（[和其他軟體的比較](docs/compare.md)）：
 
 - 只要畫很漂亮、很客製的論文圖 → Origin 或 matplotlib。
 - AFM 要做很深入的處理，或是 Park、Bruker 以外的檔 → Gwyddion（讀得到的格式多很多；存成 `.gwy` 再拿回來量厚度）。
 - 複雜的版圖、DRC → KLayout（這裡匯出的 GDS / DXF 直接打得開）。
 - 整個單位要有權限管理的電子實驗紀錄 → eLabFTW 這類。
 
-**目前的限制**：介面只有繁體中文；由一個研究生維護；還沒有論文可以引用。
+**目前的限制**：介面只有繁體中文；由一個研究生維護；還沒有論文（要引用軟體本身，用 GitHub 右邊的「Cite this repository」）。
 
 ## 遇到問題
 

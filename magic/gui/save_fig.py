@@ -181,6 +181,12 @@ class MeasProvider:
             r._style_changed()
         return 350
 
+    def set_lang(self, name):
+        """圖上的字 中文 / English：和「◐ 圖標題與樣式」同一個設定（每一頁共用）。"""
+        if self.page.app.view.get("fig_lang") != name:
+            self.page.app.view["fig_lang"] = name
+            self.page.app.on_view_change()
+
     def size_text(self, mode):
         from .figure_panel import JOURNAL
         mm = JOURNAL.get(mode)
@@ -578,11 +584,11 @@ class PreviewSaveDialog(tk.Toplevel):
         bot = tk.Frame(self, bg=T.SUBTLE, padx=12, pady=8)
         bot.pack(side="bottom", fill="x")
         br = WrapRow(bot, bg=T.SUBTLE, padx=4)
-        br.pack(side="right")
+        br.pack(side="right", fill="x", expand=True)            # 給滿寬度才量得準（以前照「一開始的寬度」排，取消被擠到第二行）
         self.direct_btn = br.add(ttk.Button(br, text="⇩ 直接存", style=f"{self.key}.Small.TButton",
-                                            command=lambda: self.save(direct=True)))
-        self.save_btn = br.add(ttk.Button(br, text="⇩ 存檔…", style=f"{self.key}.Accent.TButton", command=self.save))
-        br.add(ttk.Button(br, text="取消", style="Neutral.Ghost.TButton", command=self.destroy))
+                                            command=lambda: self.save(direct=True)), side="right")
+        self.save_btn = br.add(ttk.Button(br, text="⇩ 存檔…", style=f"{self.key}.Accent.TButton", command=self.save), side="right")
+        br.add(ttk.Button(br, text="取消", style="Neutral.Ghost.TButton", command=self.destroy), side="right")
         self.pref_chk = ttk.Checkbutton(bot, text="每次存圖都先看預覽", variable=self.pref_var,
                                         style=f"{self.key}.TCheckbutton", command=self._pref_changed)
         self.pref_chk._tip_text = "取消勾：之後按「存圖」直接選檔名（⚙ 設定 → 資料夾可以再打開）"
@@ -617,6 +623,15 @@ class PreviewSaveDialog(tk.Toplevel):
                                 command=self.refresh_soon).pack(anchor="w")
         if hasattr(provider, "build_extra"):
             provider.build_extra(self, b, a)
+        if hasattr(provider, "set_lang"):                       # v0.104：論文、投影片要英文圖
+            from ..core.figlang import LANGS
+            self._sec(b, "圖上的字", a)
+            self.lang_var = tk.StringVar(value=self.app.view.get("fig_lang", LANGS[0]))
+            lr = WrapRow(b, bg=T.CARD, padx=4)
+            lr.pack(fill="x")
+            for v in LANGS:
+                lr.add(ttk.Radiobutton(lr, text=v, value=v, variable=self.lang_var, style=f"{self.key}.TRadiobutton",
+                                       command=lambda: (provider.set_lang(self.lang_var.get()), self.refresh_soon(200))))
         if provider.has_title:
             self._sec(b, "標題", a)
             ttk.Checkbutton(b, text="顯示標題", variable=self.show_title, style=f"{self.key}.TCheckbutton",

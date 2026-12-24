@@ -1155,6 +1155,10 @@ def progress(key, page, app):
 # ---------------------------------------------------------------------------------------------- 搜尋
 # 不是按鈕、但找得到的功能：(標題, 頁面, 說明, 關鍵字, 動作) 動作 = ("analysis", 名稱) / ("help", 頁面) / ("button", 文字)
 EXTRA_SEARCH = [
+    ("今天想做什麼？（首頁）", "App", "選一個量測檔，自動認出是哪一種、直接畫出來；或點一張卡片開始。左上角的 Magic Tool 圖示也會打開",
+     "首頁 開始 不知道 自動 認檔案 home welcome 第一次", ("home", "")),
+    ("圖上的字換成英文", "App", "標題、軸、圖例換成英文（論文、投影片用），介面還是中文：圖的樣式列「圖上的字」，或存圖小視窗",
+     "英文 English 語言 圖例 軸 標籤 投影片 論文", ("help", "PPMS")),
     ("▶ 一顆樣品從頭到尾（範例）", "App", "用一顆合成樣品，從 Raman、AFM、電極、蝕刻一路看到 Tc（7 步）；開在另一個視窗，不動你的資料",
      "範例 示範 教學 介紹 demo story 試用 給別人看", ("story", "")),
     ("樣品的量測結果", "Samples", "樣品概況「量測結果」：匯出過的分析和 LowTempAnalysis 結果檔的 Tc、RRR、Hc2…",
@@ -1295,6 +1299,11 @@ EXTRA_SEARCH = [
 # ---------------------------------------------------------------------------------------------- 新功能
 # 版本 → [(頁面, 按鈕文字或功能標題, 一句話)]；更新後這些在提示列、搜尋結果標「新」，用過（按過）一次就不再標
 NEW = {
+    "0.104.0": [
+        ("App", "⚙ 設定", "第一次打開是「今天想做什麼？」：選一個檔，自動認出是哪一種量測、直接畫出來。按左上角的 Magic Tool 圖示可以隨時回來"),
+        ("PPMS", "◐ 圖標題與樣式", "「圖上的字」選 English：標題、軸、圖例都換成英文，介面還是中文；存圖小視窗也可以選"),
+        ("PPMS", "R–T 與 Tc", "固定溫度掃磁場的檔不會再算出假的 Tc，會說該用哪個分析"),
+    ],
     "0.103.0": [
         ("Etching", "⋯ 更多", "＃ 填樣品編號：選好幾筆舊紀錄，一起填上是哪一顆樣品；紀錄表多一欄「樣品」，篩選也找得到"),
         ("Raman", "線掃描 / 序列（色圖）", "可以只看一段位置；「下面畫什麼」多了石墨烯的應變和摻雜"),
@@ -1825,6 +1834,10 @@ DIALOG_OPEN = {"ExportDialog": ("Samples", "⇑ 做簡報"), "SampleSettings": (
                "ToolbarDialog": ("Flake", "⚙ 自訂工具列…"), "ParamDiffDialog": ("PPMS", "↻ 重現…"),
                "MoveByDialog": ("Flake", "↦ 移動距離…"), "ShapePropsDialog": ("Flake", "↖ 選取"),
                "OutboxDialog": ("App", "☁ 待送"), "PickEtchDialog": ("Samples", "≣ 日誌"),
+               # v0.104：以前漏了這幾個，功能搜尋（F1）的分組直接顯示程式內部的名字
+               "MethodAnimDialog": ("Etching", "＋ 新增紀錄"), "MethodsDialog": ("Etching", "∑ 計算過程"),
+               "CleanupDialog": ("App", "⚙ 設定"), "StatusLogDialog": ("App", "⚙ 設定"), "AIConsentDialog": ("App", "⚙ 設定"),
+               "AIAskDialog": ("App", "⚙ 設定"), "AnalysisNotes": ("App", "✎ 筆記"), "StateDialog": ("Samples", "‖ 擱置"),
                "EtchResultView": ("Samples", "≣ 日誌"), "GateDialog": ("Samples", "✎ 閘極與幾何")}
 MEAS = ("PPMS", "SQUID", "Raman", "Etching")
 

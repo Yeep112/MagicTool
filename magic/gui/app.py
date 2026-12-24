@@ -113,7 +113,7 @@ def all_keys(favs=()):
 
 VIEW_DEFAULTS = dict(size_mode="填滿視窗", fig_w=1100, fig_h=650, grid=True, font="中",
                      xlabel=12, ylabel=12, cbar=12, ticks=10, legend=8, title=11, suptitle=15,
-                     suptitle_bold=True, fig_title="", style_open=False)
+                     suptitle_bold=True, fig_title="", style_open=False, fig_lang="中文")
 
 
 # ---------------------------------------------------------------------------
@@ -321,6 +321,7 @@ class App:
         if self.state.get("ui_mode") not in ("簡單", "完整"):     # v0.68.0：第一次用 → ☆ 簡單；原本在用、自我測試 → ☰ 完整
             fresh = len([k for k in self.state if not str(k).startswith("ui_")]) <= 2 and self.prompts
             self.state["ui_mode"] = "簡單" if fresh else "完整"
+            self._show_home_first = fresh                 # v0.104：第一次用 → 先看首頁「今天想做什麼？」
         from ..core import offline as _OF                 # v0.64：離線模式只存在共用的 network.json（舊的設定搬過去）
         _OF.migrate_mode(self.state)
         self._team_applied = self._apply_team_file() if self.prompts else False
@@ -329,6 +330,8 @@ class App:
             from .figure_panel import FONT_SIZES
             saved_view.update(FONT_SIZES.get(saved_view.get("font", "中"), FONT_SIZES["中"]))
         self.view = {**VIEW_DEFAULTS, **saved_view}
+        from ..core import figlang
+        figlang.set_lang(self.view.get("fig_lang"))
         self.state["view"] = self.view
         self.analyses = load_analyses()
         from ..raman.edits import EditStore
@@ -446,7 +449,10 @@ class App:
         root.after(6000, self._sweep_temp)               # 清掉以前當掉 / 測試中斷留下、超過兩天的暫存（magic_*）
         root.after(2000, self._heartbeat)                # v0.54：讓收更新知道還有 Magic Tool 開著（量流暢度前請你先關掉）
         if self.prompts:
-            root.after(9000, self._maybe_old_pc)
+            if getattr(self, "_show_home_first", False):
+                root.after(250, self.show_home)           # 第一次開：先讓他用，「舊電腦模式」下次再問
+            else:
+                root.after(9000, self._maybe_old_pc)
         root.after(1500, self._maybe_whats_new)
         from .stallwatch import StallWatch               # 卡頓紀錄（畫面停住超過 1 秒 → logs/stall.log）
         self.stallwatch = StallWatch(root, S.log_dir() / "stall.log", page=lambda: self.state.get("instrument", ""),
@@ -824,6 +830,10 @@ class App:
         tk.Label(tt, text="Magic Tool", bg=T.HEADER, fg=T.HEADER_TEXT, font=T.font(15, "bold")).pack(anchor="w")
         tk.Label(tt, text=f"實驗分析　v{__version__}", bg=T.HEADER, fg=T.HEADER_MUTED, font=T.font(9)).pack(anchor="w")
         self._logo = logo
+        for w_ in [logo, tt] + list(logo.winfo_children()) + list(tt.winfo_children()):     # 按圖示、名字 = 回首頁
+            w_.configure(cursor="hand2")
+            w_.bind("<Button-1>", lambda e: self.show_home())
+            w_._tip_text = "回首頁「今天想做什麼？」：選一個檔案自動認、六件常做的事"
         self.segment = self._make_nav(h)
         self.segment.pack(side="left", padx=10, pady=8, after=logo)
         self.set_btn = ttk.Button(h, text="⚙ 設定", style="Header.TButton", command=self.open_settings)
@@ -1303,6 +1313,7 @@ class App:
     def switch(self, key):
         """切換機台：只把該頁換上來（第一次才建立）。"""
         t0 = time.perf_counter()
+        self.hide_home()
         new = self.page(key)
         new._warmed = True                                         # 真的顯示過了，不用再暖身
         if new is self.current:
@@ -1417,7 +1428,21 @@ class App:
         from .sheet_setup import TeamCodePrompt, should_prompt
         if not should_prompt(self):
             return
+        # v0.104：自己還沒有任何紀錄（剛裝好、看範例）就不跳：外面的人沒有團隊設定碼，會以為軟體不能用。
+        # 「開始」卡片有「☁ 接上共用表單…」，存了第一筆之後才會問
+        try:
+            from ..etching import store
+            if not len(store.read_log(S.etching_csv(self.settings))):
+                return
+        except Exception:
+            return
         self._sheet_prompted = True                  # 這次開軟體只問一次
+        return TeamCodePrompt(self)
+
+    def open_team_code(self):
+        """「☁ 接上共用表單…」：貼上管理者給的團隊設定碼。"""
+        from .sheet_setup import TeamCodePrompt
+        self._sheet_prompted = True
         return TeamCodePrompt(self)
 
     def _prebuild(self):
@@ -1857,6 +1882,8 @@ class App:
     def on_view_change(self):
         """圖的大小、字體、格線：所有機台共用；改了只重新套樣式，不重新計算。"""
         self.save_state_soon()
+        from ..core import figlang
+        figlang.set_lang(self.view.get("fig_lang"))
         for p in self.pages.values():
             if p is self.current:
                 p.restyle()
@@ -1953,7 +1980,68 @@ class App:
             cur = self.current.key if self.current and self.current.key in ("PPMS", "SQUID", "Raman") else "PPMS"
             key = kind if kind in INSTRUMENTS and INSTRUMENTS[kind].source == "files" else ("PPMS" if kind == "QD" else cur)
             self.segment.select(key)
+            self.pages[key]._auto_suggest = True             # v0.104：直接用看得出來的那個分析（以前停在「曲線檢視」）
             self.pages[key].data.set_folder(os.path.dirname(path), select=[path])
+
+    # ---------------------------------------------------------------- 首頁（v0.104）
+    def show_home(self):
+        """「今天想做什麼？」蓋在頁面上面（用到才建）；選了事情、切頁、Esc 就收起來。"""
+        if self.dead:
+            return None
+        if getattr(self, "home", None) is None:
+            from .welcome import Welcome
+            self.home = Welcome(self)
+        if self.home.shown:
+            self.home.hide()
+        else:
+            self.home.show()
+        return self.home
+
+    def hide_home(self):
+        if getattr(self, "home", None) is not None:
+            self.home.hide()
+
+    def pick_any(self, path=None):
+        """首頁「選一個量測檔，幫我看」：哪一種量測都可以，自動認。"""
+        if path is None:
+            from . import filehints as FH
+            path = FH.ask_open("any_data", self.root, "選一個量測檔")
+        if not path:
+            return False
+        from ..afm import io as AIO
+        from ..readers import detect
+        low = str(path).lower()
+        if not (AIO.is_afm(path) or low.endswith(".flake.json") or detect(path) != "?"):
+            from . import filehints as FH
+            self.status(f"看不懂 {os.path.basename(path)}：可以讀的有 {FH.get('any_data').what}", "error")
+            messagebox.showinfo("看不懂這個檔案", f"{os.path.basename(path)}\n\n可以讀的有：\n{FH.get('any_data').what}\n\n"
+                                "Excel 另存的檔、儀器的序列檔讀不了，請選儀器原本存的檔。", parent=self.root)
+            return False
+        self.hide_home()
+        self.open_path(path)
+        return True
+
+    def start_task(self, key):
+        """首頁的卡片：切到那一頁；那一頁還沒有資料就先開範例資料（合成的），一進去就有東西看。"""
+        self.switch(key)
+        pg = self.page(key)
+        if key == FLAKE:
+            if not pg.dirty and not pg.path and not pg.d["photos"] and getattr(pg, "tpl", None) is None:
+                self.root.after(300, pg.open_demo)
+            return pg
+        if key == AFM:
+            if not pg.files and pg.img is None:
+                pg.open_demo()
+            return pg
+        if key == "Etching":
+            if pg.data.df is None or not len(pg.data.df):
+                self._demo_etching()
+            if pg.auto_var.get():
+                pg.select_analysis("反推蝕刻時間")
+            return pg
+        if not pg.data.files and not pg.data.folder:
+            self._demo_measure([key])
+        return pg
 
     def open_flake(self, sample=None):
         """樣品頁的「⊚ Flake 定位」：切到 Flake 定位頁、選好樣品（有設計檔就打開）。"""
@@ -1965,17 +2053,32 @@ class App:
 
     def open_demo(self):
         """產生範例資料（合成資料，不是真實量測）並開啟，給第一次使用的人試用。"""
+        paths = self._demo_measure(("PPMS", "SQUID", "Raman"))
+        self._demo_etching()
+        if self.prompts:                                      # v0.104：真的使用者：AFM、樣品頁還沒有東西的也一起開（以前點過去是空的）
+            af, sp = self.page(AFM), self.page(SAMPLES)
+            if not af.files and af.img is None:
+                af.open_demo()
+            if not sp.cfg.get("root"):
+                sp.open_demo()
+        d = S.data_dir() / "demo"
+        self.status(f"已產生範例資料（合成資料）：{d}", "ok", open_path=str(d))
+        return paths
+
+    def _demo_measure(self, keys):
         from ..testdata import write_all
         d = S.data_dir() / "demo"
         paths = write_all(str(d))
-        for key in ("PPMS", "SQUID", "Raman"):
+        for key in keys:
             first = d / key / DEMO_FIRST[key]                 # v0.87：先選好一個檔，一開就有圖（以前每頁都是空的）
+            self.page(key)._auto_suggest = self.prompts       # v0.104：而且用看得出來的分析（自我測試照舊停在第一個）
             self.page(key).data.set_folder(str(d / key), select=[str(first)] if first.is_file() else None)
+        return paths
+
+    def _demo_etching(self):
         ep = self.page("Etching")
         ep.data.source_var.set("範例資料（唯讀）")
         ep.data.reload()
-        self.status(f"已產生範例資料（合成資料）：{d}", "ok", open_path=str(d))
-        return paths
 
     def open_story(self):
         """v0.101：「▶ 一顆樣品從頭到尾」：在另一個視窗用合成資料走一遍（story.py），不動這裡的樣品和設定。"""
@@ -2184,14 +2287,21 @@ class App:
         self.pend_title.configure(text=f"有新版本待發佈" + (f"：v{ver}" if ver else "") + f"　（{status}）",
                                   wraplength=wrap, justify="left")
         notes = info.get("notes") or []
-        sub = "；".join(n if len(n) <= 60 else n[:58] + "…" for n in notes[:3])
-        if len(notes) > 3:
-            sub += f"；…共 {len(notes)} 項"
-        self.pend_sub.configure(text=sub or f"pending 比 main 多 {info.get('ahead', 0)} 個修改", wraplength=wrap)
+        # v0.104：只寫一行（以前三項要三、四行，小筆電的圖被擠到只剩一半高）；滑鼠停上去看前三項
+        n_ch = max(16, int(wrap / T.px(13)) - 8)
+        sub = notes[0] if notes else ""
+        if len(sub) > n_ch:
+            sub = sub[:n_ch - 1] + "…"
+        if len(notes) > 1:
+            sub += f"　共 {len(notes)} 項"
+        self.pend_sub.configure(text=sub or f"pending 比 main 多 {info.get('ahead', 0)} 個修改", wraplength=0)
+        self.pend_sub._tip_text = "\n".join("・" + n for n in notes[:3]) + (f"\n…共 {len(notes)} 項" if len(notes) > 3 else "")
         # 通過、還在跑、還沒開始：可以按（收更新會等雲端測試跑完，通過才發佈）；沒通過、讀不到：不能按
         self.pend_btn.configure(state="normal" if state in ("success", "running", "none") else "disabled")
         if not bar.winfo_ismapped():
             bar.pack(fill="x", padx=10, pady=(8, 0), before=self.body)
+            if getattr(self, "home", None) is not None and self.home.shown:
+                tk.Misc.lift(self.home)
 
     def open_pending_review(self):
         from .. import updater as U

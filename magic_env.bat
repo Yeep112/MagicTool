@@ -93,11 +93,11 @@ echo.
 echo  ============================================================
 echo   No usable Python was found on this computer.
 echo  ============================================================
-echo   Option A: install Anaconda (recommended), then run this again:
-echo             https://www.anaconda.com/download
 where winget >nul 2>nul
-if errorlevel 1 goto failed
-echo   Option B: install Python 3.12 automatically now (1-3 minutes).
+if errorlevel 1 goto nowinget
+echo   This can install the free Python 3.12 for you now (1-3 minutes).
+echo   Prefer Anaconda? Answer N, install it, then run this again:
+echo             https://www.anaconda.com/download
 echo.
 choice /c YN /m " Install Python 3.12 now with winget"
 if errorlevel 2 goto failed
@@ -107,6 +107,14 @@ for /d %%D in ("%LOCALAPPDATA%\Programs\Python\Python3*") do (
 )
 if defined PYEXE goto found
 if defined BAREPY goto offerpip
+goto failed
+
+REM ---- no winget (older Windows): say what to install by hand ----
+:nowinget
+echo   Install Python 3.12 (keep "tcl/tk and IDLE" checked), then run this again:
+echo             https://www.python.org/downloads/windows/
+echo   or Anaconda:
+echo             https://www.anaconda.com/download
 goto failed
 
 :failed

@@ -195,6 +195,10 @@ def _meas_tours(key):
     out["重現以前的圖"] = _repro_steps(key)
     out["色盲友善配色"] = [_step("⚙ 設定", "⚙ 設定 → 外觀 →「曲線配色」：預設色盲友善（Okabe–Ito），也可以換回舊的鮮豔配色",
                                   ["⚙ 設定", "⚙"], done=_click("App", "⚙ 設定", "⚙"))]
+    out["圖上的字換成英文"] = [
+        _step("◐ 圖標題與樣式", "打開圖的樣式列", ["@right.style_btn"]),
+        _step("圖上的字", "選 English：標題、軸、圖例都換成英文，介面還是中文（存圖小視窗也可以選）", ["@right.lang_cb"],
+              done=lambda p, a: p.right.lang_var.get() == "English", before=_style_open)]
     out["期刊尺寸、結果卡片"] = [
         _step("◐ 圖標題與樣式", "打開圖的樣式列（圖的大小、字體在這裡）", ["@right.style_btn"]),
         _step("圖的大小", "選「期刊單欄 89 mm」「期刊 1.5 欄」（120 mm）「期刊雙欄 183 mm」：字自動換成 7 pt，存圖就是實際大小",

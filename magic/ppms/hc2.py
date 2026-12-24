@@ -90,7 +90,7 @@ def ppms_hc2(fig, items, p, data=None):
     ax1.set_ylabel("R (Ω)")
     ax1.set_title(f"{'R–T' if by_rt else 'R–H'}（● = {p['criterion']}）")
     if 0 < len(cs) <= 12:
-        qd.legend(ax1, fontsize=7, ncol=2)
+        qd.legend_on_top(ax1, len(cs), min(4, len(cs)))         # v0.104：不要蓋到曲線和記號
     pts = np.array(d["pts"], float).reshape(-1, 2)
     orient = "垂直" if p["orient"] == ORIENT[0] else "平行"
     lines, card = [], []

@@ -248,9 +248,7 @@ def etch_reverse(fig, items, p, data=None):
     ax.set_xlabel("紀錄（依時間）")
     ax.set_ylabel("蝕刻率 (nm/s)")
     if n > 1:                                              # 圖例好幾行會蓋到資料點：上面留一塊空的給它（v0.103）
-        lo, hi = ax.get_ylim()
-        ax.set_ylim(lo, hi + (hi - lo) * 0.13 * ((min(n, 6) + 1) // 2) + (hi - lo) * 0.04)
-        qd.legend(ax, fontsize=7, loc="upper center", ncols=2, columnspacing=1.0, handletextpad=0.3)
+        qd.legend_on_top(ax, min(n, 6), 2)
     else:
         qd.legend(ax, fontsize=7)
     ax2.axhline(p["depth"], color="#dc2626", ls=":", lw=1)

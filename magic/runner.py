@@ -90,8 +90,9 @@ def has_raw(instrument, name):
     return bool(a is not None and RV.has(a))
 
 
-def run(instrument, name, sources, fig=None, progress=None, edits=True, view=None, **params):
-    """edits：Raman 是否套用介面裡做的橡皮擦與手動背景（True = 套用，False = 用原始資料，
+def run(instrument, name, sources, fig=None, progress=None, edits=True, view=None, fig_lang=None, **params):
+    """fig_lang："English" = 圖上的字換成英文。
+    edits：Raman 是否套用介面裡做的橡皮擦與手動背景（True = 套用，False = 用原始資料，
     或直接給 {路徑: 編修} dict）。
     view：會修改原始資料的分析要畫哪一種 ——「修正後」「原始」「對比」（None = 照參數 show_raw，和介面一樣）。"""
     v = _view_key(view)
@@ -115,6 +116,9 @@ def run(instrument, name, sources, fig=None, progress=None, edits=True, view=Non
         fig = Figure(figsize=(11, 5.5), layout="constrained")
     data = a.compute(items, dict(p), progress or (lambda k, n, t="": None)) if a.compute else None
     res = a.func(fig, items, p, data)
+    if fig_lang:
+        from .core import figlang
+        figlang.apply(fig, "English" if str(fig_lang).lower().startswith("en") else "中文", protect=[it.label for it in items])
     return fig, res
 
 
