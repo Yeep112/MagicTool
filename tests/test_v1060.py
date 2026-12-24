@@ -81,11 +81,12 @@ def test_help_card_pictures_all_draw():
     except tk.TclError:
         pytest.skip("沒有畫面")
     from magic.gui import help_cards as H
+    from magic.gui import help_art as HA
     try:
         for k, (_t, cards) in H.HELP.items():
             for n, _text, draw in cards:
                 c = tk.Canvas(r, width=220, height=110)
-                draw(c, 220, 110, "#0c7ea2")
+                HA.paint(c, draw, "#0c7ea2")
                 assert c.find_all(), (k, n)
                 c.destroy()
     finally:

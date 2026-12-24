@@ -600,6 +600,8 @@ def _live_run(pg):
 
 def _live_done(pg, res, rev):
     pg._live_issues = res
+    pg._live_seen = (rev, res)
+    pg.say()
     pg.canvas.redraw_soon()
     fill_issue_list(pg)
     n_e = sum(1 for i in res if i["level"] == "error")

@@ -1,5 +1,6 @@
 """上方的「下一步」提示列、⌕ 我想要…（功能搜尋）、▶ 帶我走一次（導覽）。
 
+‧ v0.107：右邊的按鈕剩三個：指給我看、⌕ 我想要…、❏ 說明 ▾（▶ 帶我走一次、看這一步的說明、✸ 新功能 收在裡面）。
 ‧ 提示列：每一頁的基本流程（guide.STEPS），做完的打勾，寫出下一步要做什麼；「指給我看」閃一下那個按鈕。
   每秒看一次狀態（只比對幾個數值，有變才重畫），舊電腦也不會變慢；視窗窄時先收起步驟、按鈕只留圖示，字太長加「…」。
 ‧ 功能搜尋（F1 / Ctrl+K）：打幾個字找按鈕、分析、設定，點了直接帶過去閃一下。
@@ -43,14 +44,17 @@ class GuideBar(tk.Frame):
         self.find_btn = ttk.Button(inner, text="⌕ 我想要…（F1）", style=st, command=app.open_finder)
         self.find_btn._tip_label = "⌕ 我想要…"
         self.find_btn.pack(side="right", padx=(4, 0))
+        # v0.107：三個「教你怎麼用」的按鈕收進一個選單。真的按鈕還在（不排出來）：功能搜尋、導覽照字找得到，要指它時閃這一個
+        self.menu_btn = ttk.Button(inner, text="❏ 說明 ▾", style=st, command=self.open_menu)
+        self.menu_btn._tip_label = "❏ 說明"
+        self.menu_btn.pack(side="right", padx=(4, 0))
         self.tour_btn = ttk.Button(inner, text="▶ 帶我走一次", style=st, command=lambda: app.start_tour())
-        self.tour_btn._tip_label = "▶ 帶我走一次"
-        self.tour_btn.pack(side="right", padx=(4, 0))
-        # ❏ 看說明：打開這一頁的說明卡片，直接翻到下一步那一張（窄的時候只留 ❏）
         self.help_btn = ttk.Button(inner, text="❏ 看說明", style=st, command=self.open_step_help)
-        self.help_btn._tip_label = "❏ 看說明"
-        self.help_btn.pack(side="right", padx=(4, 0), before=self.tour_btn)
         self.new_btn = ttk.Button(inner, text="✸", style=st, command=lambda: app.open_finder(new=True))
+        for b in (self.tour_btn, self.help_btn, self.new_btn):
+            b._flash_proxy = self.menu_btn
+        self.nnew = 0
+        self._menu = None
         self.dots = tk.Label(inner, text="", bg=T.BG, fg=T.MUTED, font=T.font(9))
         self.badge = Pill(inner, bg=T.accent("_")["main"])
         self.badge.pack(side="left")
@@ -98,18 +102,43 @@ class GuideBar(tk.Frame):
         self.new_btn.configure(text=f"✸ {nnew}")
         self.new_btn._tip_text = ("這一頁有新功能（用過一次就不再標）：\n" +
                                   "\n".join(f"‧ {guide.norm(l)}：{d}" for _, _, l, d in new_items(self.app, key))) if nnew else ""
-        self._place_buttons(nxt is not None and bool(steps and steps[nxt][3]), nnew > 0)
+        self.nnew = nnew
+        self._place_buttons(nxt is not None and bool(steps and steps[nxt][3]))
+        self._menu_text()
         self._fit_soon()
 
-    def _place_buttons(self, can_point, has_new):
+    def _place_buttons(self, can_point):
         if can_point and not self.show_btn.winfo_manager():
-            self.show_btn.pack(side="right", padx=(4, 0), before=self.tour_btn)
+            self.show_btn.pack(side="left", padx=(4, 0), after=self.badge)   # 緊跟著「第幾步」：它指的就是這一句
         elif not can_point and self.show_btn.winfo_manager():
             self.show_btn.pack_forget()
-        if has_new and not self.new_btn.winfo_manager():
-            self.new_btn.pack(side="right", padx=(4, 0), before=self.tour_btn)
-        elif not has_new and self.new_btn.winfo_manager():
-            self.new_btn.pack_forget()
+
+    def _menu_text(self):
+        """❏ 說明 ▾；這一頁有新功能（還沒用過的）→ 換成 ✸。窄的時候只留圖示。"""
+        mark = "✸" if self.nnew else "❏"
+        t = f"{mark} ▾" if self._compact else f"{mark} 說明 ▾"
+        if self.menu_btn.cget("text") != t:
+            self.menu_btn.configure(text=t)
+
+    def menu_items(self):
+        """❏ 說明 ▾ 裡面：[(字, 做什麼)]。"""
+        out = [("帶我走一次：一步一步亮起要按的地方", self.tour_btn.invoke), ("看這一步的說明卡片", self.help_btn.invoke)]
+        if self.nnew:
+            out.append((f"這一頁的新功能（{self.nnew} 個）", self.new_btn.invoke))
+        return out
+
+    def open_menu(self):
+        m = self._menu
+        if m is None:
+            m = self._menu = tk.Menu(self, tearoff=False, font=T.font(10), bg=T.CARD, fg=T.TEXT, activebackground=T.SUBTLE, activeforeground=T.TEXT, bd=1)
+        m.delete(0, "end")
+        for t, fn in self.menu_items():
+            m.add_command(label=t, command=fn)
+        try:
+            m.tk_popup(self.menu_btn.winfo_rootx(), self.menu_btn.winfo_rooty() + self.menu_btn.winfo_height())
+        finally:
+            m.grab_release()
+        return m
 
     # ---------------------------------------------------------------- 版面：窄的時候收起來
     def _fit_soon(self):
@@ -131,8 +160,7 @@ class GuideBar(tk.Frame):
         if compact != self._compact:
             self._compact = compact
             self.find_btn.configure(text="⌕" if compact else "⌕ 我想要…（F1）")
-            self.tour_btn.configure(text="▶" if compact else "▶ 帶我走一次")
-            self.help_btn.configure(text="❏" if compact else "❏ 看說明")
+            self._menu_text()
         others = sum(w.winfo_reqwidth() + 8 for w in self.inner.pack_slaves() if w not in (self.hint, self.dots))
         free = W - others - T.px(16)
         dots_w = self.dots.winfo_reqwidth() + 12

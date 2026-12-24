@@ -13,6 +13,7 @@ import time
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
+from ..core import plain_pages as PLP
 from ..core import settings as S
 from ..fab import cad as CAD
 from ..fab import edit as E
@@ -24,6 +25,7 @@ from . import filehints as FH
 from . import skin
 from . import theme as T
 from . import samples_edit as SE
+from .plain_band import PlainBand
 from .samples_edit import _Dialog
 from .widgets import Chip, Paned, ScrollFrame, WrapRow, auto_scroll, auto_wrap, fit_label, fit_to_content, fit_window, tknum
 
@@ -107,7 +109,7 @@ def _date_text(a, b=""):
 
 VIS_FLIPS = 3           # 示意圖的寬度在同樣兩個值之間來回這麼多次就停（不然捲軸一直出現 / 消失、一直重畫）
 
-class SamplePage:
+class SamplePage(PlainBand):
     key = KEY
 
     def __init__(self, app):
@@ -203,7 +205,7 @@ class SamplePage:
         lf.pack(fill="both", expand=True)
         self.tree = ttk.Treeview(lf, columns=("label", "type", "state"), show="headings", selectmode="browse",
                                  style=f"{KEY}.Treeview", height=4)          # 高度可以縮（視窗矮時下面的按鈕不會被擠掉）
-        for c, t, w in (("label", "編號", 70), ("type", "類型", 90), ("state", "狀態", 64)):
+        for c, t, w in (("label", "編號", 70), ("type", "類型", 90), ("state", "狀態", 78)):
             self.tree.heading(c, text=t)
             self.tree.column(c, width=T.px(w), anchor="w", stretch=c == "type")
         from .widgets import tree_tools                    # v0.78：點欄位名稱排序、Ctrl+C 複製
@@ -362,6 +364,39 @@ class SamplePage:
         self._set_rv_empty(True)
         self._show_empty()
         self.set_view(self.view_mode, redraw=False)
+        self._card = card
+        self.mid.bind("<Configure>", self._band_fit, add="+")
+        self.apply_ui_mode(getattr(self.app, "ui_simple", lambda: False)())
+
+    # ------------------------------------------------------------------ 簡單模式：這顆做到哪裡了（v0.107.0）
+    KEY = KEY
+
+    def _band_place(self):
+        return self.mid, dict(fill="x", pady=(6, 0), after=self._card)
+
+    def _band_text(self):
+        s = self.sample
+        if s is None:
+            return None
+        rec = self.record(s)
+        ans, about = PLP.sample(rec, K.step_name)
+        n = len(R.open_reviews(rec))
+        if self._band_low():                                   # 視窗矮：只留那一句，地方讓給時間軸（待確認下面本來就有一欄）
+            return dict(answer=ans, about="")
+        return dict(answer=ans, about=about, warn=n, note=f"{n} 個地方要確認", more="▸ 去看" if n else "",
+                    tip="點一下跳到第一個要確認的步驟" if n else "")
+
+    def _band_low(self):
+        h = self.mid.winfo_height()
+        return 1 < h < T.px(640)
+
+    def _band_fit(self, _e=None):
+        if self.simple and self.band is not None and bool(self.band.about) == self._band_low():
+            self.say()
+
+    def _band_click(self):
+        if self.sample is not None and not self._band_low() and R.open_reviews(self.record(self.sample)):
+            self._jump_review()
 
     def _fit_root(self):
         """左欄上面那一格（v0.70 起畫在 FileHead 上）：標題後面寫使用者，第二行是樣品根目錄
@@ -559,8 +594,10 @@ class SamplePage:
             self._show_empty()
             if self.view_mode == "visual":
                 self.vis_refresh()
+            self.say()
             return
         rec = self.record(s)
+        self.say()
         st = rec.get("status") or {}
         state = st.get("state", "active")
         self._state_btn(self.hold_btn, "▶ 繼續製作" if state == "hold" else "‖ 擱置")

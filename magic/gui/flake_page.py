@@ -19,6 +19,7 @@ from tkinter import messagebox, ttk
 import numpy as np
 
 from ..core import autosave
+from ..core import plain_pages as PLP
 from ..core import settings as S
 from ..layout import electrodes as E
 from ..layout import flakes as FL
@@ -45,6 +46,7 @@ from . import hotkeys as HK
 from . import flake_fab as FF
 from . import flake_modes as FMo
 from .help_cards import help_button
+from .plain_band import PlainBand
 from .stepbuild import StepBuild
 from .widgets import Chip, Paned, ScrollFrame, WrapRow, card, fit_label, section_title, set_if_changed, tknum
 
@@ -196,7 +198,7 @@ class _MoreMenu:
         return m
 
 
-class FlakePage(StepBuild):
+class FlakePage(PlainBand, StepBuild):
     key = KEY
     full = True                       # 整頁寬（不用三欄）
 
@@ -324,9 +326,41 @@ class FlakePage(StepBuild):
         self._build_center(ci)
         yield
         self._build_right(ri)
+        self.apply_ui_mode(getattr(app, "ui_simple", lambda: False)())
         self.show_step(int(self.st.get("step", 0)) if str(self.st.get("step", 0)).isdigit() else 0)
         if self.st.get("left_hidden"):
             self.frame.after(50, lambda: self.toggle_left(False))
+
+    # ------------------------------------------------------------------ 簡單模式：做到哪裡、有沒有問題（v0.107.0）
+    KEY = KEY
+    _drc_seen = None                                       # (設計第幾版, 問題清單)：檢查之後又改過就不算
+
+    def drc_known(self):
+        """目前這個設計檢查過了嗎 → 問題清單；沒有檢查過、檢查後又改過 → None。"""
+        for seen in (self._drc_seen, getattr(self, "_live_seen", None) if self.st.get("live_drc") else None):
+            if seen is not None and seen[0] == getattr(self, "_rev", 0):
+                return seen[1]
+        return None
+
+    def _band_place(self):
+        return self._right_col, dict(fill="x", pady=(0, 8), before=self._right_top)
+
+    def _band_text(self):
+        d = self.d
+        if not d:
+            return None
+        n = sum(a["n"] for a in d["arrays"])
+        led = sum(1 for a in d["arrays"] for i in range(a["n"])
+                  if len((d["leads"].get(P.lead_key(a["id"], i)) or {}).get("pts") or ()) >= 2)
+        lvl = max([worst(P.photo_checks(ph)) for ph in d["photos"] if ph.get("affine")] or [0])
+        issues = self.drc_known() if n else None
+        ans, about = PLP.flake(self._done_steps(), n, led, photo=lvl, issues=issues)
+        return dict(answer=ans, about=about, more="▸ 檢查設計" if n and issues is None else "▸ 看問題" if issues else "",
+                    tip="點一下檢查：線有沒有太細、太近、碰到別的東西" if n else "")
+
+    def _band_click(self):
+        if sum(a["n"] for a in self.d["arrays"]) and (self.drc_known() is None or self.drc_known()):
+            self.run_drc()
 
     def left_shown(self):
         try:
@@ -1333,6 +1367,7 @@ class FlakePage(StepBuild):
         a = self.a
         row, _ = section_title(p, "選取的物件", "▣", a["main"])
         row.pack(fill="x")
+        self._right_top = row
         self.prop_host = ScrollFrame(p, bg=T.CARD)
         self.prop_host.pack(fill="both", expand=True, pady=(4, 6))
         # v0.43：即時檢查的問題清單（有問題才出現；點一下跳到那裡）
@@ -1503,6 +1538,8 @@ class FlakePage(StepBuild):
     def _paint_steps(self):
         a = self.a
         self.step_list.paint(self.step, self._done_steps(), a)
+        if self.simple:
+            self.say()
 
     def _done_steps(self):
         d = self.d
@@ -5511,6 +5548,8 @@ class FlakePage(StepBuild):
             self._hud_update()
 
     def fill_props(self):
+        if self.simple:
+            self.say()
         self._update_sel_layer()                      # v0.53：選了什麼 → 下面寫在哪一層
         host = self.prop_host.body
         sig = self._props_sig()

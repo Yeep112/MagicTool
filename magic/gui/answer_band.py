@@ -39,14 +39,20 @@ class AnswerBand(_CanvasRow):
         self.bind("<Leave>", lambda e: self._hover(False), add="+")
 
     def _hover(self, on):
+        on = on and bool(self.more)                          # 點了沒作用的時候不變色
         if on != self.hot:
             self.hot = on
             self.redraw()
 
-    def set(self, answer, about, warn=0, open_=False):
-        new = (answer, about, int(warn), "▾ 收起數字" if open_ else "▸ 詳細數字")
-        if new != (self.answer, self.about, self.warn, self.more):
-            self.answer, self.about, self.warn, self.more = new
+    note = None
+
+    def set(self, answer, about, warn=0, open_=False, more=None, note=None, tip=None):
+        """more = 右下角那幾個字（沒給 = 詳細數字；空的 = 不顯示、點了沒作用）；note = 提醒的寫法（沒給 = 「N 則提醒」）。"""
+        new = (answer, about, int(warn), ("▾ 收起數字" if open_ else "▸ 詳細數字") if more is None else more, note)
+        if tip is not None:
+            self._tip_text = tip
+        if new != (self.answer, self.about, self.warn, self.more, self.note):
+            self.answer, self.about, self.warn, self.more, self.note = new
             self.redraw()
 
     def redraw(self):
@@ -62,21 +68,23 @@ class AnswerBand(_CanvasRow):
         bg = self.create_image(0, 0, anchor="nw")
         big = self._font(15, "bold")
         if big.measure(self.answer) > w - 2 * pad:           # 大字放不下一行：小一級（不要第二行只剩兩個字）
-            big = self._font(13, "bold")
+            big = self._font(13 if w >= px(340) else 11, "bold")   # Flake 右欄很窄：再小一點，不然一句話要三行
         fm = self._font(9, "bold")
-        foot = [(self.more, a["text"])]
+        foot = [(self.more, a["text"])] if self.more else []
         if self.warn:
-            foot.insert(0, (f"⚠ {self.warn} 則提醒", T.WARNING))
+            foot.insert(0, (f"⚠ {self.note or f'{self.warn} 則提醒'}", T.WARNING))
         fw = sum(fm.measure(t) + px(14) for t, _c in foot)
         y = px(11)
         if self.answer:
             i = self.create_text(pad, y, anchor="nw", font=big, fill=a["text"],
                                  text=wrap_cjk(big.measure, self.answer, max(w - 2 * pad, 60)))
             y = self.bbox(i)[3] + px(4)
-        side = w - 2 * pad - fw >= px(220)                     # 夠寬：「詳細數字」放在說明的右邊；窄的話放下一行
-        i = self.create_text(pad, y, font=self._font(9), fill=T.TEXT if not self.answer else T.MUTED, anchor="nw",
-                             text=wrap_cjk(self._font(9).measure, self.about, max(w - 2 * pad - (fw if side else 0), 60)))
-        bottom = self.bbox(i)[3] if self.about else y
+        side = bool(self.about) and w - 2 * pad - fw >= px(220)                     # 夠寬：「詳細數字」放在說明的右邊；窄的話放下一行
+        bottom = y - px(2)
+        if self.about:
+            i = self.create_text(pad, y, font=self._font(9), fill=T.TEXT if not self.answer else T.MUTED, anchor="nw",
+                                 text=wrap_cjk(self._font(9).measure, self.about, max(w - 2 * pad - (fw if side else 0), 60)))
+            bottom = self.bbox(i)[3]
         fy = bottom if side else bottom + px(4)
         x = w - pad
         for t, c in reversed(foot):

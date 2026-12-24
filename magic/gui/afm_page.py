@@ -22,11 +22,13 @@ from ..afm import history as AH
 from ..afm import io as AIO
 from ..afm import measure as M
 from ..afm import process as PR
+from ..core import plain_pages as PLP
 from ..core import settings as S
 from . import filehints as FH
 from . import skin as K
 from . import theme as T
 from .help_cards import help_button
+from .plain_band import PlainBand
 from .stepbuild import StepBuild
 from .widgets import ScrollFrame, WrapRow, fit_label, fit_window
 
@@ -94,7 +96,7 @@ def find_gwyddion(custom=""):
     return shutil.which("gwyddion") or ""
 
 
-class AfmPage(StepBuild):
+class AfmPage(PlainBand, StepBuild):
     key = KEY
 
     def __init__(self, app, steps=False):
@@ -552,7 +554,7 @@ class AfmPage(StepBuild):
                                            justify="left"), 16)
         self._res_open = False                               # 警告那一行有字才排出來（_place_warn）
         self._show_meas_frame()
-        ob = WrapRow(pin, bg=T.CARD, padx=4)
+        ob = self._out_row = WrapRow(pin, bg=T.CARD, padx=4)
         ob.pack(fill="x", pady=(6, 0))
         ob.add_head("送到")                                         # v0.41：照功能分組（送到｜匯出）
         ob.add(ttk.Button(ob, text="✍ 寫入樣品…", style=f"{KEY}.Accent.TButton", command=self.write_sample))
@@ -669,6 +671,7 @@ class AfmPage(StepBuild):
         for k in ("Delete", "BackSpace"):
             tw.bind(f"<{k}>", lambda e: self.delete_box())
         self._empty()
+        self.apply_ui_mode(getattr(app, "ui_simple", lambda: False)())
 
     def _combo(self, parent, label, key, options):
         r = tk.Frame(parent, bg=T.CARD)
@@ -2183,6 +2186,38 @@ class AfmPage(StepBuild):
         self._set_detail(lines)
         self.res_warn.configure(text="\n".join("⚠ " + w for w in warn))
         self._place_warn()
+        self.say()
+
+    # ------------------------------------------------------------------ 簡單模式：一句話說結論（v0.107.0）
+    KEY = KEY
+    _band_open = False                                     # 點一下那一塊：打開 / 收起下面的數字卡片
+
+    def _band_place(self):
+        return self.pin, dict(fill="x", side="top", pady=(0, 6), before=self.res_box if self.res_box.winfo_manager() else self._out_row)
+
+    def _band_text(self):
+        if self.img is None or not self.result:
+            return None
+        mode = self.meas_var.get()
+        t = self.thickness()[0] if mode != "rough" else None
+        pair = None
+        if "pair" in self.result:
+            pair = (self._value_of(self.result)[0], self._value_of(self.result["pair"][1])[0])
+        ans, about = PLP.afm(mode, self.result, t, self.img.unit, pair)
+        warn = [w for w in str(self.res_warn.cget("text")).split("\n") if w]
+        return dict(answer=ans, about=about, warn=len(warn), more="▾ 收起數字" if self._band_open else "▸ 詳細數字",
+                    tip="點一下打開 / 收起下面的數字")
+
+    def _band_click(self):
+        self._band_open = not self._band_open
+        self.say()
+
+    def _band_after(self, on):
+        show = not on or self._band_open
+        if show and not self.res_box.winfo_manager():
+            self.res_box.pack(fill="x", before=self._out_row)
+        elif not show and self.res_box.winfo_manager():
+            self.res_box.pack_forget()
 
     BRIEF = 3
 

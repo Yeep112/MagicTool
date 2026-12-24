@@ -1943,6 +1943,7 @@ def run_gui(rep, timeout=90):
         _gui_v1000(app, root, pump)
         _gui_v1050(app, root, pump)
         _gui_v1060(app, root, pump)
+        _gui_v1070(app, root, pump)
         _gui_v1040(app, root, pump)
         _gui_v1030(app, root, pump)
         _gui_v1010(app, root, pump)
@@ -2884,7 +2885,7 @@ def _gui_guide(app, root, pump):
     _upd(root)
     _LAYOUT_EXTRA.extend(_layout_audit(gb, "提示列（最小視窗）"))
     assert gb.hint.winfo_width() >= gb.hint.winfo_reqwidth() - 1, (gb.hint.winfo_width(), gb.hint.winfo_reqwidth())
-    assert all(w.winfo_ismapped() for w in (gb.badge, gb.find_btn, gb.tour_btn, gb.close_btn)), "提示列的按鈕被擠掉了"
+    assert all(w.winfo_ismapped() for w in (gb.badge, gb.find_btn, gb.menu_btn, gb.close_btn)), "提示列的按鈕被擠掉了"
     gb._compact = None
     old_w = gb.inner.winfo_width
     gb.inner.winfo_width = lambda: T_px(700)          # 再窄一點（例如介面縮放 150% 的小螢幕）：按鈕只留圖示、步驟收起來
@@ -2969,7 +2970,7 @@ def _gui_guide(app, root, pump):
     assert any(l == "⌕ 我想要" for _, _, l, _ in items), items
     gb.refresh(force=True)
     _upd(root)
-    assert gb.new_btn.winfo_manager() and gb.new_btn.cget("text").startswith("✸"), gb.new_btn.cget("text")
+    assert gb.nnew and gb.menu_btn.cget("text").startswith("✸") and len(gb.menu_items()) == 3, (gb.nnew, gb.menu_btn.cget("text"))
     fd = app.open_finder(new=True)
     _upd(root)
     assert any(fd.tree.item(i, "text").startswith("✸") for i in fd.tree.get_children())
@@ -4113,6 +4114,115 @@ def _gui_v1060(app, root, pump):
     finally:
         if keep:
             app.segment.select(keep)
+
+
+def _gui_v1070(app, root, pump):
+    """v0.107：說明卡片的插圖重畫（字不超出、看得清楚）、提示列的說明收成一個選單、AFM / Flake / 樣品頁一句話說結論。"""
+    from .gui import guidebar as GB
+    from .gui.app import min_window
+    from .gui.help_cards import HELP, open_help
+    mode0, inst0, geo0 = app.state.get("ui_mode"), app.state.get("instrument"), root.winfo_geometry()
+    ap = app.page("AFM")
+    afm0 = (ap.folder, ap.st.get("file"), ap.meas_var.get())
+    tmp = TMP.mkdtemp("magic_v1070_")
+    try:
+        # 1. 每一頁的說明卡片：圖都畫好了、字在圖裡面
+        for k in HELP:
+            win = open_help(app, k)
+            assert pump(lambda: not win.pics, 40), (k, len(win.pics))
+            for (card, _lab), (title, _t, _d) in zip(win.cards, HELP[k][1]):
+                cv = next(w for w in card.winfo_children() if w.winfo_class() == "Canvas" and hasattr(w, "_art"))
+                W, H = int(_tknum(cv.cget("width"))), int(_tknum(cv.cget("height")))
+                assert abs(cv._art.width() - W) <= 1 and abs(cv._art.height() - H) <= 1, (k, title)
+                for i in cv.find_all():
+                    if cv.type(i) == "text":
+                        b = cv.bbox(i)
+                        assert b[0] >= -1 and b[1] >= -2 and b[2] <= W + 1 and b[3] <= H + 2, (k, title, cv.itemcget(i, "text"), b, (W, H))
+            win.destroy()
+        # 2. 提示列：排出來的按鈕最多四個；收起來的照樣找得到、閃得到
+        gb = app.guide_bar
+        app.switch("PPMS")
+        gb.refresh(force=True)
+        _upd(root)
+        shown = [w for w in (gb.show_btn, gb.menu_btn, gb.find_btn, gb.close_btn, gb.tour_btn, gb.help_btn, gb.new_btn) if w.winfo_manager()]
+        assert gb.menu_btn in shown and len(shown) <= 4 and gb.tour_btn not in shown, [str(w.cget("text")) for w in shown]
+        assert len(gb.menu_items()) == (3 if gb.nnew else 2)
+        assert GB._go_button(app, "App", "▶ 帶我走一次") and GB._go_button(app, "App", "❏ 看說明"), "功能搜尋要指得到收在選單裡的"
+        # 3. AFM：一句話、數字收起來；點一下打開；完整模式和以前一樣
+        app.set_ui_mode("完整")
+        app.switch("AFM")
+        from .testdata import afm_flake
+        fp_ = afm_flake(os.path.join(tmp, "AFM"))
+        ap.set_folder(os.path.dirname(fp_), select=fp_)
+        assert pump(lambda: bool(ap.result), 30)
+        ap.meas_var.set("line")
+        ap._meas_changed()
+        _upd(root)
+        assert ap.res_box.winfo_ismapped() and (ap.band is None or not ap.band.winfo_manager())
+        app.set_ui_mode("簡單")
+        _upd(root)
+        t = ap.thickness()[0]
+        assert t and f"{t:.0f} nm" in ap.band.answer and "如果是 hBN" in ap.band.answer, (t, ap.band.answer)
+        assert ap.band.winfo_ismapped() and not ap.res_box.winfo_manager()
+        ap._band_click()
+        _upd(root)
+        assert ap.res_box.winfo_ismapped() and "收起" in ap.band.more
+        ap._band_click()
+        # 4. 樣品頁：做到哪一步 = 時間軸最下面那一步
+        sp = app.page("Samples")
+        app.switch("Samples")
+        if sp.sample is not None:
+            _upd(root)
+            last = (sp.record(sp.sample).get("steps") or [None])[-1]
+            state = (sp.record(sp.sample).get("status") or {}).get("state", "active")
+            assert sp.band.winfo_ismapped() and (last is None or state == "measured" or K_step_name(last) in sp.band.answer), sp.band.answer
+        else:
+            assert sp.band is None or not sp.band.winfo_manager()
+        # 5. Flake：檢查過才說檢查過；之後又改 → 又變成還沒檢查
+        fp = app.page("Flake")
+        assert fp.band is not None and fp.band.answer
+        n = sum(a["n"] for a in fp.d["arrays"])
+        fp._drc_seen = (fp._rev, [])
+        fp.st["live_drc"], live0 = False, fp.st.get("live_drc")
+        said = fp.say()["answer"]
+        assert ("檢查過沒有問題" in said) == bool(n), (n, said)
+        fp._rev += 1
+        said = fp.say()["answer"]
+        assert "檢查過" not in said, said
+        if live0 is not None:
+            fp.st["live_drc"] = live0
+        # 6. 最小視窗：三頁都沒有被切掉；字在那一塊裡面
+        _geo(root, "%dx%d" % min_window(root.winfo_screenwidth(), root.winfo_screenheight()))
+        for k in ("AFM", "Samples"):
+            app.segment.select(k)
+            pump(lambda: False, 0.5)
+            pg = app.page(k)
+            _LAYOUT_EXTRA.extend(_layout_audit(pg.frames()[1], f"{k}（簡單模式、最小視窗）"))
+            if pg.band is not None and pg.band.winfo_ismapped():
+                for i in pg.band.find_all():
+                    b = pg.band.bbox(i)
+                    assert not b or (b[0] >= -1 and b[2] <= pg.band.winfo_width() + 2 and b[3] <= pg.band.winfo_height() + 2), (k, b)
+        app.set_ui_mode("完整")
+        _upd(root)
+        assert not ap.band.winfo_manager() and ap.res_box.winfo_manager(), "完整模式要和以前一樣"
+        assert not fp.band.winfo_manager()
+    finally:
+        app.state["ui_mode"] = mode0
+        app.apply_ui_mode()
+        _geo(root, geo0)
+        ap.meas_var.set(afm0[2])
+        if afm0[0] and os.path.isdir(afm0[0]):
+            ap.set_folder(afm0[0], select=afm0[1])
+            pump(lambda: ap.img is not None, 10)
+        if inst0:
+            app.segment.select(inst0)
+        _upd(root)
+        TMP.remove(tmp)
+
+
+def K_step_name(st):
+    from .fab import steps as K
+    return K.step_name(st)
 
 
 def _gui_v1050(app, root, pump):

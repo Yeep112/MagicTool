@@ -141,6 +141,8 @@ def run_drc(page, for_export=False, on_answer=None):
         issues = sorted(issues + FF.check(page), key=lambda r: 0 if r["level"] == "error" else 1)
     except Exception:                                      # noqa: BLE001 - 規則檢查壞掉不能擋匯出
         pass
+    page._drc_seen = (getattr(page, "_rev", 0), issues)      # v0.107：簡單模式那一句「檢查過沒有問題」用（之後又改 = 不算）
+    page.say()
     page.drc_lab.configure(text=DRC.summary(issues), fg=T.SUCCESS if not issues else
                            (T.ERROR if any(r["level"] == "error" for r in issues) else T.WARNING))
     if not issues and for_export:
