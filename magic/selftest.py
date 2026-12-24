@@ -4064,6 +4064,18 @@ def _gui_v1050(app, root, pump):
         panel, h0 = pp.panel(), pp._p_bottom.winfo_height()
         full = (list(panel.order), list(panel.adv_keys), bool(r._txtf.winfo_manager()), str(pp.p_help.cget("text")))
         assert r.band is None or not r.band.winfo_manager(), "完整模式沒有那一塊"
+        # 0. 切到簡單再切回來高度要一樣；檔案清單被拉到最小的時候也是（還原時不能另外規定最小高度）
+        vp, sash0 = pp.vpaned, pp.vpaned.get_sash(0)
+        for pos in (sash0, vp.fixed_need()):
+            vp.set_sash(0, pos)
+            pump(lambda: False, 0.3)
+            h1 = pp._p_bottom.winfo_height()
+            for m_ in ("簡單", "完整"):
+                app.set_ui_mode(m_)
+                pump(lambda: False, 0.8)
+            assert abs(pp._p_bottom.winfo_height() - h1) <= 4, (pos, h1, pp._p_bottom.winfo_height(), vp.winfo_height())
+        vp.set_sash(0, sash0)
+        _upd(root)
         # 1. 簡單：圖上面有一句話，文字結果收起來；選欄位的收進進階設定
         app.set_ui_mode("簡單")
         pump(lambda: False, 0.8)
