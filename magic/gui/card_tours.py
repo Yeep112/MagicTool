@@ -196,7 +196,7 @@ def _meas_tours(key):
     out["色盲友善配色"] = [_step("⚙ 設定", "⚙ 設定 → 外觀 →「曲線配色」：預設色盲友善（Okabe–Ito），也可以換回舊的鮮豔配色",
                                   ["⚙ 設定", "⚙"], done=_click("App", "⚙ 設定", "⚙"))]
     out["一句話說結論（簡單模式）"] = [
-        _step("☆ 簡單 / ☰ 完整", "點一下換成「☆ 簡單」：圖上面會出現一句話的結論", ["☆ 簡單", "☰ 完整", "☆", "☰"], done=lambda p, a: p.app.ui_simple()),
+        _step("☆ 簡單 / ☰ 完整", "點一下換成「☆ 簡單」：圖上面會出現一句話的結論", ["@app.mode_btn"], done=lambda p, a: p.app.ui_simple()),
         _step("▸ 詳細數字", "點結論那一塊：打開 / 收起詳細數字和提醒", ["@right.band", "@right.canvas_w"])]
     out["圖上的字換成英文"] = [
         _step("◐ 圖標題與樣式", "打開圖的樣式列", ["@right.style_btn"]),
