@@ -43,7 +43,7 @@ def raman_spectrum(fig, items, p, data=None):
             if len(items) <= 15:
                 ax_raw.legend(fontsize=8)
             return Result(text="原始檔的光譜（沒有扣背景、正規化、平移、編修）",
-                          warnings=[f"{it.label}：{n}" for it in items for n in it.data.notes])
+                          warnings=[f"{it.label}：{n}" for it in items for n in it.data.notes if "略過" not in n])
     lines, warns = [], []
     shift, drawn, prev_top, span = 0.0, 0, 0.0, 1.0
     for k, it in enumerate(items):
@@ -75,7 +75,7 @@ def raman_spectrum(fig, items, p, data=None):
         span = float(np.nanmax(ys) - np.nanmin(ys)) or 1.0
         drawn += 1
         lines.append(f"{it.label}：{x.size} 點，{x.min():.1f}–{x.max():.1f} cm⁻¹")
-        warns += [f"{it.label}：{n}" for n in it.data.notes]
+        warns += [f"{it.label}：{n}" for n in it.data.notes if "略過" not in n]      # 標題列本來就會略過，不是警告
     ax.set_xlabel("Raman shift (cm$^{-1}$)")
     ax.set_ylabel("Intensity" + ("（正規化）" if p["normalize"] != "不正規化" else "") +
                   ("（平移疊圖）" if p["stack"] != "疊在一起" else "") +

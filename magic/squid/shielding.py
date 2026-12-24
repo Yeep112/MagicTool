@@ -78,6 +78,10 @@ def _compute(items, p, progress):
 def squid_shielding(fig, items, p, data=None):
     d = data or {"rows": [], "warns": [], "N": np.nan}
     rows = d["rows"]
+    if not any(np.isfinite(s["f"]) for r in rows for s in r["segs"]):      # v0.104：以前畫兩張空的座標軸
+        why = "；".join(dict.fromkeys(d["warns"])) or "還缺樣品的體積或磁場"
+        return Result(text=f"還不能算：{why}。填在中間的參數「長、寬、高」，或在進階設定填體積、質量和密度", warnings=d["warns"],
+                      summary={"rows": [], "N": d.get("N")})
     ax1 = fig.add_subplot(1, 2, 1)
     ax2 = fig.add_subplot(1, 2, 2)
     view = RV.view(p) if np.isfinite(d.get("N", np.nan)) and d.get("N") else RV.CORRECTED   # N = 0：原始 = 修正後

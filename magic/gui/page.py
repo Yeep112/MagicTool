@@ -43,7 +43,7 @@ def _data_sig(items):
 def blank_reason(text, warnings=(), limit=120):
     """畫不出圖時要寫在圖上的原因：文字結果裡最後一段有內容的話（通常是「怎麼辦」），沒有就用第一個警告。最多 limit 個字。"""
     lines = [ln.strip() for ln in str(text or "").splitlines() if ln.strip()]
-    plain = [ln for ln in lines if not ln.startswith("⚠")]
+    plain = [ln.lstrip("✗ ") for ln in lines if not ln.startswith("⚠")]
     why = (plain[-1] if plain else (lines[0].lstrip("⚠ ") if lines else "")) or next((str(w) for w in warnings or () if str(w).strip()), "")
     return why if len(why) <= limit else why[:limit - 1] + "…"
 
@@ -719,6 +719,43 @@ class Page(StepBuild):
             pass
         return why
 
+    # ---------------------------------------------------------------- 「看起來是…」（v0.104，core/suggest.py）
+    def _suggestion(self, a, items):
+        """只選一個檔、看得出來是哪一種量測、而且現在用的不是那個分析 → 建議；不然 None。"""
+        if self.inst.source != "files" or len(items) != 1:
+            return None
+        sg = getattr(items[0].data, "_suggest", None)
+        if not sg or not any(x.name == sg["analysis"] for x in self.analyses):
+            return None
+        if sg["analysis"] == a.name:
+            panel = self.param_panels.get(a.name)
+            same = all(k not in panel.vars or panel.vars[k].get() == v for k, v in sg["params"].items()) if panel is not None else True
+            return None if same else sg
+        return sg
+
+    def _show_suggestion(self, a, items, blank):
+        """現在是「快速檢視」、或這個分析畫不出來時才提（正在用別的分析、而且畫得出來 = 他自己選的，不吵）。"""
+        sg = self._suggestion(a, items)
+        quick = bool(self.analyses) and a is self.analyses[0]
+        off = self.st.setdefault("no_suggest", [])
+        if not sg or not (blank or (quick and sg["analysis"] not in off)):
+            self.right.set_suggest("")
+            return
+        change = sg["analysis"] != a.name
+        what = f"改用「{sg['analysis']}」" if change else "改成 " + "、".join(str(v) for v in sg["params"].values())
+        self.right.set_suggest(f"這個檔：{sg['why']}", what, lambda: self.use_suggestion(sg),
+                               lambda: (off.append(sg["analysis"]), self.app.save_state_soon()))
+
+    def use_suggestion(self, sg):
+        self.right.set_suggest("")
+        self.select_analysis(sg["analysis"])
+        panel = self.param_panels.get(sg["analysis"])
+        for k, v in sg["params"].items():
+            if panel is not None and k in panel.vars and panel.vars[k].get() != v:
+                panel.vars[k].set(v)
+        self.schedule_plot(0)
+        self.app.status(f"看起來是：{sg['why']} → 用「{sg['analysis']}」（左邊可以換）", "ok")
+
     def _clear_old_result(self):
         """v0.87：現在沒有選任何資料（換了資料夾、取消選取）→ 下面的文字結果、上面的大字摘要清掉，
         不要留著上一批資料的結果（實際操作看到：換到新資料夾後還顯示舊檔名的結果）。"""
@@ -839,6 +876,9 @@ class Page(StepBuild):
                     if edits:
                         from ..raman.edits import apply_all
                         apply_all(items, edits)               # 橡皮擦、手動背景（原始檔不變）
+                if not records and len(items) == 1 and getattr(items[0].data, "_suggest", None) is None:
+                    from ..core.suggest import for_dataset
+                    items[0].data._suggest = for_dataset(items[0].data, key) or {}      # 看起來是哪一種量測（記在資料上，不重算）
                 data = None
                 if a.compute is not None:
                     data = a.compute(items, dict(p), progress)
@@ -934,6 +974,12 @@ class Page(StepBuild):
             self.last = None
             return
         self._update_columns(items)
+        sg = self._suggestion(a, items)
+        if sg and getattr(self, "_auto_suggest", False):       # 首頁選檔、範例：直接用看得出來的那個
+            self._auto_suggest = False
+            self.use_suggestion(sg)
+            return
+        self._auto_suggest = False
         self._draw(a, items, p, data, seconds)
 
     def _draw(self, a, items, p, data, seconds=0.0):
@@ -941,6 +987,7 @@ class Page(StepBuild):
         from ..core import rawview as RV
         self._view_now = RV.view(p) if RV.has(a) else RV.BOTH      # 原始 / 修正後 / 對比：圖的設定分開記
         self._view_default = RV.default_view(a)
+        self.right.names = [it.label for it in items]
         self.right.begin()
         try:
             res = a.func(self.right.fig, items, p, data)
@@ -954,7 +1001,9 @@ class Page(StepBuild):
             self.last = None
             return
         self.right.finish()
-        self._mark_blocked(a, self._blank_reason(res) if not self.right.fig.axes else "", items)
+        blank = self._blank_reason(res) if not self.right.fig.axes else ""
+        self._mark_blocked(a, blank, items)
+        self._show_suggestion(a, items, bool(blank))
         self._sync_fig_buttons(a)
         draw_t = time.perf_counter() - t0
         n = len(items) if self.inst.source == "files" else len(items[0].data.df)
@@ -967,7 +1016,8 @@ class Page(StepBuild):
         notes = []
         if self.inst.source == "files":
             for it in items:
-                notes += [f"{it.label}：{x}" for x in it.data.notes if "略過" not in x and "保留為文字" not in x]
+                notes += [f"{it.label}：{x}" for x in it.data.notes if "略過" not in x and "保留為文字" not in x
+                          and a.name not in x]                 # 已經在用那個分析了，不用再叫人去用
         self.right.set_text(res.text, list(res.warnings) + notes)
         self.right.set_card(getattr(res, "card", None))
         self.show_aux()
@@ -1741,7 +1791,7 @@ class Page(StepBuild):
     def update_start(self):
         """沒有資料夾時，圖區放「開始」卡片（選資料夾、範例、最近開過的、可以讀什麼）。回傳有沒有顯示。"""
         if self.inst.source != "files":
-            return False
+            return self._start_records()
         if self.data.folder or self.data.files:
             if self._start is not None:
                 self._start.hide()
@@ -1757,6 +1807,29 @@ class Page(StepBuild):
             self._start.show()
             self.data._empty_level = None                 # v0.71：中間的空清單改成一行提示（不要兩組一樣的按鈕）
             self.data._fit_empty()
+        return True
+
+    def _start_records(self):
+        """v0.104：Etching 還沒有任何紀錄時也放「開始」卡片（以前只有一行字，沒有按鈕）。"""
+        df = getattr(self.data, "df", None)
+        if df is None or len(df) or str(self.data.source_var.get()).startswith("範例"):
+            if self._start is not None:
+                self._start.hide()
+            self.right.set_empty(False)
+            return False
+        if self._start is None:
+            from .start_card import StartCard
+            sc = self._start = StartCard(self.right.host, self.app, self.key, lambda p: None, self.data.new_record,
+                                         self.app._demo_etching, title=f"開始：{self.inst.title}（{self.inst.sub}）", hint_key="etch_log")
+            sc.what.configure(text="每蝕刻一次記一筆（AFM 量到的高度、秒數、配方），速率自動算；累積幾筆就能反推下一次要幾秒。"
+                                   "以前的紀錄有 .csv 的話，在 ⚙ 設定 → 蝕刻紀錄 指定。")
+            sc.pick_btn.configure(text="＋ 新增紀錄")
+            b = sc.btns.add(ttk.Button(sc.btns, text="☁ 接上共用表單…", style=f"{self.key}.Ghost.TButton", command=self.app.open_team_code))
+            b._tip_text = "實驗室有共用的 Google 試算表時：貼上管理者給的團隊設定碼，紀錄就會一起同步。自己一個人用不需要"
+            sc.example.configure(text="")
+        self.right.set_empty(True)
+        if not self._start.shown:
+            self._start.show()
         return True
 
     # ================================================================== 量測中即時看

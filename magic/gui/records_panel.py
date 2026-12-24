@@ -306,7 +306,7 @@ class RecordsPanel(tk.Frame):
         self.count.set(f"{len(df)} 筆" + (f"（共 {len(self.df)}）" if len(df) != len(self.df) else ""), fg=T.MUTED)
         hint = getattr(self, "_list_hint", None)
         if hint is not None:
-            hint.set_text("沒有符合的紀錄\n（改一下上面的篩選）" if len(self.df) else "還沒有蝕刻紀錄", False)
+            hint.set_text("沒有符合的紀錄\n（改一下上面的篩選）" if len(self.df) else "還沒有紀錄", False)
             hint.refresh()
         if sel:
             self.tree.selection_set(sel)

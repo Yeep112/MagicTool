@@ -56,6 +56,11 @@ def _auto_range(m, x):
     return max(lo, float(np.min(x))), min(hi, float(np.max(x)))
 
 
+def tail(name, n):
+    """檔名太長：留後面 n 個字（通常不一樣的在後面），前面用「…」表示有省略。"""
+    return name if len(name) <= n else "…" + name[-(n - 1):]
+
+
 @analysis("Raman", "材料峰分析（選材料）", group="參數萃取", icon="M", order=15,
           params=material_params() + C.prep_params() + [
               P("x_range", "顯示範圍 (cm⁻¹)（空白 = 自動）", "", kind="range"),
@@ -165,7 +170,12 @@ def raman_material(fig, items, p, data=None):
     ax.set_ylabel("Intensity" if single else "正規化（往上平移）")
     ax.set_title(f"{p['material']}" + ("" if single else f"（{len(rows)} 條）"))
     if not single:
-        qd.legend(ax, fontsize=7, loc="upper left")
+        if len(rows) <= 6:                                     # 名字寫在每一條的左上方，不用圖例（以前圖例蓋住光譜）
+            for k, r in enumerate(rows):
+                ax.text(0.015, k * 1.15 + 0.62, tail(r["item"].label, 26), transform=ax.get_yaxis_transform(), fontsize=7,
+                        color=r["item"].color, va="center", gid="nohover")
+        else:
+            qd.legend(ax, fontsize=6, loc="upper left")
         # 右邊：每條的主要峰位（看層數、應力的趨勢）
         ax2 = fig.add_subplot(1, 2, 2)
         for j, nm in enumerate(names):
@@ -173,7 +183,7 @@ def raman_material(fig, items, p, data=None):
             if np.isfinite(pos).any():
                 ax2.plot(range(len(rows)), pos, "o-", color=PEAK_COLORS[j % len(PEAK_COLORS)], label=nm)
         ax2.set_xticks(range(len(rows)))
-        ax2.set_xticklabels([r["item"].label[-14:] for r in rows], rotation=35, ha="right", fontsize=7)
+        ax2.set_xticklabels([tail(r["item"].label, 14) for r in rows], rotation=35, ha="right", fontsize=7)
         ax2.set_ylabel("峰位 (cm⁻¹)")
         ax2.set_title("每條的峰位")
         qd.legend(ax2, fontsize=7)

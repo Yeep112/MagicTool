@@ -33,6 +33,11 @@ HINTS = {
         looks="在狀態列按右鍵 →「匯出設定…」存出來的 zip",
         example="MagicTool_設定_20261222.zip",
         cant="別的 zip、整個資料夾壓縮的檔讀不了"),
+    "any_data": Hint(
+        "PPMS / SQUID 的 .dat、Raman 的 .txt .csv .wdf、AFM 的 .tiff .spm .gwy",
+        (("量測檔", "*.dat *.txt *.csv *.wdf *.tiff *.tif *.spm *.gwy *.000 *.001 *.002 *.003"),),
+        example="901_RT_cooldown.dat",
+        cant="Excel 另存的檔、儀器的序列檔讀不了"),
     # ---------------------------------------------------------------- 量測頁
     "PPMS": Hint(
         "Quantum Design PPMS（MultiVu）存的 .dat 量測檔",

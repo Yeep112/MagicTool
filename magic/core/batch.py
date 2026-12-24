@@ -77,6 +77,8 @@ def run_file(analysis, path, params, style=None, fig_path=None, dpi=120, edits=N
         res = analysis.func(fig, items, dict(params), data)
         if style:
             apply_style(fig, style)
+        from . import figlang
+        figlang.sync(fig, protect=[items[0].label])
         if fig_path:
             fig.savefig(fig_path, dpi=dpi)
     return summary_rows(path, res), res

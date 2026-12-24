@@ -1,0 +1,9 @@
+cff-version: 1.2.0
+message: "If Magic Tool helped your work, please cite it as below."
+title: "Magic Tool: from flake to transport data for 2D-material devices"
+type: software
+authors:
+  - family-names: Huang
+    given-names: Cheng-Yuan
+license: MIT
+repository-code: "https://github.com/Yeep112/MagicTool"

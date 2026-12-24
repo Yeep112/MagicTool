@@ -236,6 +236,12 @@ def compute_map(ds, p, progress=None):
         if q is None:
             raise ValueError(f"「{p['material']}」沒有叫「{nm}」的峰（可以用的：{'、'.join(x['name'] for x in m['peaks'])}）")
         peaks.append(q)
+    out = [q["name"] for q in peaks if not w[0] < q["pos"] < w[-1]]
+    if out:                                                    # v0.104：以前是一張空白的分布圖，不知道為什麼
+        from ..core.suggest import guess_material
+        mat = guess_material(w, np.nanmean(spec, axis=0))[0]
+        raise ValueError(f"這個檔的光譜只有 {w[0]:.0f} 到 {w[-1]:.0f} cm⁻¹，沒有「{p['material']}」的 {'、'.join(out)} 峰。"
+                         + (f"看起來是 {mat}：把中間的「材料」改成 {mat}" if mat and mat != p["material"] else "請換「材料」或「峰」"))
     slow = p.get("method") == METHODS[1]
     if slow and spec.shape[0] > MAX_FIT:
         raise ValueError(f"{spec.shape[0]} 點太多（Lorentz 擬合最多 {MAX_FIT} 點）：請用「快速」")
@@ -459,11 +465,8 @@ def raman_map(fig, items, p, data=None):
         return Result(text="沒有資料")
     r = next((x for x in rows if "error" not in x), None)
     if r is None:
-        msg = rows[0]["error"]
-        ax = fig.add_subplot(1, 1, 1)
-        ax.text(0.5, 0.5, msg, ha="center", va="center", wrap=True, transform=ax.transAxes)
-        ax.set_axis_off()
-        return Result(text=msg, warnings=[msg])
+        msg = rows[0]["error"]                             # 不畫：畫面上會把原因用大字寫出來（Page._blank_reason）
+        return Result(text=msg)
     warns = [f"{x['item'].label}：{x['error']}" for x in rows if "error" in x]
     if len(rows) > 1:
         warns.append("一次只畫一個 mapping（第一個能讀的）")

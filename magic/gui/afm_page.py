@@ -142,7 +142,8 @@ class AfmPage(StepBuild):
         pass
 
     def restyle(self):
-        pass
+        if self.img is not None:                             # 圖上的字換語言：重畫就會換
+            self.canvas.draw_idle()
 
     def plot(self):
         self.reprocess()
@@ -645,6 +646,8 @@ class AfmPage(StepBuild):
         self.rightf = tk.Frame(app.right_host, bg=T.CARD)
         self.fig = Figure(figsize=(6, 7), dpi=100)
         self.canvas = FigureCanvasTkAgg(self.fig, self.rightf)
+        from ..core import figlang
+        figlang.hook(self.fig, lambda: [getattr(self, "_title_full", "")])      # 圖上的字：中文 / English
         self.canvas_w = self.canvas.get_tk_widget()           # 說明卡片的導覽要指影像
         self.canvas.get_tk_widget().pack(fill="both", expand=True)
         from .zoom import install_mpl_zoom
@@ -769,6 +772,7 @@ class AfmPage(StepBuild):
 
     def update_start(self):
         """還沒有資料夾：圖區放「開始」卡片（選資料夾、範例、最近開過的、可以讀什麼）。"""
+        self.ax_img.set_visible(bool(self.files) or self.img is not None)      # v0.104：後面的提示字會從卡片邊緣露出來
         sc = getattr(self, "_start", None)
         if self.files or self.img is not None:
             if sc is not None:
@@ -2921,6 +2925,8 @@ class AfmPage(StepBuild):
             ax.set_xlabel("x (µm)")
             ax.set_ylabel("y (µm)")
         f.suptitle(os.path.basename(img.path), fontsize=10)
+        from ..core import figlang
+        figlang.sync(f, keep=[os.path.basename(img.path)])
         f.savefig(path, dpi=dpi, **({"format": fmt} if fmt else {}))
         return path
 

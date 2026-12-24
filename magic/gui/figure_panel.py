@@ -37,6 +37,14 @@ class SmoothCanvas(FigureCanvasTkAgg):
     # ---- 排版只在需要時算：畫完一次後把子圖位置固定，之後縮放、平移重畫會快一倍
     _freeze_cid = None
 
+    def draw(self, *a, **k):
+        from ..core.qd import fit_legend_room
+        try:
+            fit_legend_room(self.figure)                      # 圖例在最上面的圖：照「現在」的圖高留空間
+        except Exception:
+            pass
+        return super().draw(*a, **k)
+
     def relayout(self):
         """下一次重畫時重新計算排版（新圖、改大小、改字體時）。"""
         fig = self.figure
@@ -453,6 +461,15 @@ class FigurePanel(tk.Frame):
         fc.pack(side="left", pady=3)
         fc.bind("<<ComboboxSelected>>", lambda e: self._preset())
         g = r1.group()
+        lab(g, "圖上的字")
+        from ..core.figlang import LANGS
+        self.lang_var = tk.StringVar(value=self.view.get("fig_lang", LANGS[0]))
+        lc = self.lang_cb = ttk.Combobox(g, textvariable=self.lang_var, values=LANGS, state="readonly", width=8)
+        lc.pack(side="left", pady=3)
+        lc.bind("<<ComboboxSelected>>", lambda e: self._style_changed())
+        from .params_panel import Tooltip as _Tip
+        _Tip(lc, "English：標題、軸、圖例都換成英文（論文、投影片用）；介面還是中文。自己打的標題、軸標籤不會被改")
+        g = r1.group()
         ttk.Button(g, text="✎ 標題與軸標籤", style=f"{self.key}.Small.TButton", command=self.edit_labels).pack(
             side="left", pady=2)
         # 圖表樣式（格線、各種字體大小）
@@ -631,7 +648,7 @@ class FigurePanel(tk.Frame):
             self._sync_journal_lab()
             return self._preset()
         new = dict(size_mode=mode, fig_w=w, fig_h=h, grid=bool(self.grid_var.get()),
-                   font=self.font_var.get(), **sizes)
+                   font=self.font_var.get(), fig_lang=self.lang_var.get(), **sizes)
         self._sync_journal_lab()
         if all(self.view.get(k) == v for k, v in new.items()):
             return
@@ -656,7 +673,7 @@ class FigurePanel(tk.Frame):
         try:
             self.w_var.set(str(self.view.get("fig_w", 1100)))
             self.h_var.set(str(self.view.get("fig_h", 650)))
-            for var, key in ((self.size_var, "size_mode"), (self.font_var, "font")):
+            for var, key in ((self.size_var, "size_mode"), (self.font_var, "font"), (self.lang_var, "fig_lang")):
                 if var.get() != self.view.get(key):
                     var.set(self.view.get(key))
             if bool(self.grid_var.get()) != bool(self.view.get("grid", True)):
@@ -879,11 +896,18 @@ class FigurePanel(tk.Frame):
         """畫完後：套樣式、排版、重畫（draw_idle：合併成一次，不會卡住）。"""
         from ..core.plotstyle import apply_style
         apply_style(self.fig, self.style_dict())
+        from ..core.qd import fit_legend_room
+        fit_legend_room(self.fig)
         try:
             self.tools.apply()
         except Exception:
             pass
         self.sync_title()
+        from ..core import figlang                          # 圖上的字：中文 / English（使用者自己打的標題、軸標籤不換）
+        try:
+            figlang.sync(self.fig, keep=self._own_words(), protect=self.names)
+        except Exception:
+            pass
         self.canvas.relayout()
         self._home = {ax: (ax.get_xlim(), ax.get_ylim()) for ax in self.fig.axes}
         self.compute_need()
@@ -893,6 +917,58 @@ class FigurePanel(tk.Frame):
             self.toolbar.update()
         except Exception:
             pass
+
+    names = ()                                # 畫的是哪些檔（檔名是中文時不翻）；頁面畫圖時給
+
+    def _own_words(self):
+        """使用者自己打的字（圖標題、軸標籤、標註）：換成英文圖時照他打的。"""
+        out = []
+
+        def walk(v):
+            if isinstance(v, dict):
+                for x in v.values():
+                    walk(x)
+            elif isinstance(v, (list, tuple)):
+                for x in v:
+                    walk(x)
+            elif isinstance(v, str):
+                out.append(v)
+        walk(self.tools.get_ov() if callable(getattr(self.tools, "get_ov", None)) else {})
+        out += [t.get_text() for t in [getattr(self.fig, "_suptitle", None)] if t is not None]
+        return out
+
+    # ---------------------------------------------------------------- 「看起來是…」建議（v0.104）
+    def set_suggest(self, text, label="", on_use=None, on_close=None):
+        """圖上面一列：「看起來是…　[改用「…」]  ✕」。text 空的 = 收起來。用到才建。"""
+        row = getattr(self, "sug_row", None)
+        if not text:
+            if row is not None and row.winfo_manager():
+                row.pack_forget()
+            return
+        if row is None:
+            a = T.accent(self.key)
+            row = self.sug_row = tk.Frame(self, bg=a["soft"] if "soft" in a else T.SUBTLE, padx=10, pady=6)
+            x = ttk.Button(row, text="✕", width=2, style=f"{self.key}.Small.TButton", command=lambda: self._sug_do(1))
+            x._tip_text = "這個分析不要再提醒"
+            x.pack(side="right")
+            self.sug_btn = ttk.Button(row, text="", style=f"{self.key}.Accent.TButton", command=lambda: self._sug_do(0))
+            self.sug_btn._tip_text = "換成這個分析（左邊隨時可以換回來）"
+            self.sug_btn.pack(side="right", padx=(8, 6))
+            self.sug_lab = tk.Label(row, bg=row.cget("bg"), fg=a["text"], font=T.font(10), anchor="w", justify="left")
+            self.sug_lab.pack(side="left", fill="x", expand=True)
+            from .widgets import fit_label
+            fit_label(self.sug_lab)
+        self._sug = (on_use, on_close)
+        self.sug_lab.configure(text=text)
+        self.sug_btn.configure(text=label)
+        if not row.winfo_manager():
+            row.pack(fill="x", pady=(4, 0), after=self._head)
+
+    def _sug_do(self, k):
+        fn = self._sug[k]
+        self.set_suggest("")
+        if fn is not None:
+            fn()
 
     def restyle(self):
         """只改了樣式（字體、格線、大小）：不重新計算。"""
