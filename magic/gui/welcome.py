@@ -114,7 +114,7 @@ class Welcome(tk.Canvas):
         blue = T.accent("PPMS")
         i = self._round(x0, y, x0 + w, y + band, px(12), fill=blue["main"], outline="", tags=("band",))
         self.boxes.append((x0, y, x0 + w, y + band, "file", i, blue["main"], T.mix_color(blue["main"], "#000000", 0.14)))
-        self._text(x0 + px(22), y + px(16), "⇱  選一個量測檔，幫我看", 15, "#ffffff", True)
+        self._text(x0 + px(22), y + px(16), "選一個量測檔，幫我看  →", 15, "#ffffff", True)
         self._text(x0 + px(22), y + px(48), "自動認出是哪一種量測、挑合適的分析、直接出圖　·　PPMS／SQUID .dat、Raman .txt .wdf、AFM .tiff .spm .gwy", 9,
                    T.mix_color("#ffffff", blue["main"], 0.15), width=w - px(44))
         y += band + px(20)
