@@ -808,6 +808,7 @@ class SamplePage(PlainBand):
                 if not show and rvf.winfo_height() > T.px(70):
                     self._rv_h = max(T.px(150), rvf.winfo_height())     # 展開時的高度：再打開回到一樣高
                 self._rv_shown = show
+                self._rv_tried = None                        # 重新收起來：上次試過的位置不算（不然第二次收不下去）
                 vp.hold_memory(not show)
                 self._rv_parts(show)
                 self._rv_title()

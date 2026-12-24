@@ -4258,7 +4258,7 @@ def _gui_v1080(app, root, pump):
             assert sp._rv_shown == sp._rv_wanted() and sp.rv_edit.winfo_ismapped() == sp._rv_shown == bool(sp.rv_list.winfo_ismapped()), size
             assert rows() >= sp.ROWS_MIN or not sp._rv_shown, (size, rows())
             _LAYOUT_EXTRA.extend(_layout_audit(sp.mid, f"樣品頁中間（待確認{'展開' if sp._rv_shown else '收起'}，{size[0]}x{size[1]}）"))
-            for want in (not sp._rv_shown, sp._rv_shown):                       # 點一下展開 / 收起，再點回來
+            for want in (not sp._rv_shown, sp._rv_shown) * 3:                   # 點一下展開 / 收起，來回三輪（第二次以後也要收得下去）
                 sp.toggle_reviews()
                 pump(lambda: False, 0.4)
                 _upd(root)
