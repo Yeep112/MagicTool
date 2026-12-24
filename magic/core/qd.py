@@ -388,6 +388,30 @@ def legend(ax, **kw):
         ax.legend(**kw)
 
 
+LEGEND_CHARS = 30
+
+
+def tidy_legends(fig):
+    """圖例的名字太長（真實的檔名常常 50 個字以上）→ 中間用「…」；座標軸裡面的圖例不參加排版。
+    以前長檔名的圖例會把座標軸擠成一條細縫（v0.105.0，拿公開的真實檔案畫才看到）。"""
+    for ax in fig.axes:
+        leg = ax.get_legend()
+        if leg is None:
+            continue
+        if getattr(leg, "_bbox_to_anchor", None) is None:          # 放在座標軸外面的照舊要留位置
+            leg.set_in_layout(False)
+        ts = leg.get_texts()
+        if len(ts) == 1 and len(ts[0].get_text()) > LEGEND_CHARS:   # 只有一條、名字又長：圖上面已經寫了檔名，不用再蓋住資料
+            leg.remove()
+            continue
+        for t in ts:
+            s = t.get_text()
+            if len(s) > LEGEND_CHARS and "\n" not in s and "$" not in s:
+                t._mt_full = s
+                k = LEGEND_CHARS // 2
+                t.set_text(s[:k].rstrip() + "…" + s[-(LEGEND_CHARS - k - 1):].lstrip())
+
+
 def legend_on_top(ax, n, ncols, fontsize=7, **kw):
     """n 條曲線的圖例放在座標軸裡面的最上面，並把 y 範圍往上加到剛好放得下：不會蓋到資料。
     圖的大小、圖例的字之後會變（視窗、樣式），fit_legend_room 用實際的大小再算一次。"""

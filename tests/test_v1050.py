@@ -163,3 +163,55 @@ def test_unknown_choice_is_an_error(tmp_path):
     f = _dat(tmp_path / "a.dat", {"Temperature (K)": T, "Bridge 1 Resistance (Ohms)": T}, "Resistivity")
     with pytest.raises(ValueError, match="沒有「打錯」這個選項"):
         run("PPMS", "R–T 與 Tc", [f], method="打錯")
+
+
+# ------------------------------------------------------------------ 白話、長檔名
+def test_every_analysis_has_plain_words():
+    """簡單模式：每個分析都要有「回答什麼問題」和「圖怎麼看」；白話裡不能只有術語。"""
+    from magic.core import plain as PL
+    from magic.runner import list_analyses
+    names = {(i, n) for i, ns in list_analyses().items() for n in ns}
+    assert names == set(PL.TEXT), names ^ set(PL.TEXT)
+    for (i, n), (q, how) in PL.TEXT.items():
+        assert 4 < len(q) <= 24 and 12 < len(how) <= 62, (n, len(q), len(how))
+        assert how.endswith("。") and not re.search(r"擬合參數|共變異|正規化|外插|梯度", q + how), n
+
+
+def test_plain_answers(tmp_path):
+    from magic.core import plain as PL
+    from magic.testdata import write_all
+    d = str(tmp_path)
+    write_all(d)
+    for inst, name, f, kw, want in (
+            ("PPMS", "R–T 與 Tc", "PPMS/synthetic_300K_2K_300K.dat", {}, "攝氏 −266 度"),
+            ("PPMS", "R–H：磁阻與 Hall", "PPMS/synthetic_xHall_RH_2K.dat", {}, "電洞"),
+            ("SQUID", "M–T 與 Tc", "SQUID/synthetic_In_MT_ZFC_FC.dat", {}, "把磁場推出去"),
+            ("Raman", "石墨烯 G / 2D 峰", "Raman/synthetic_monolayer.txt", {}, "只有一層"),
+            ("Raman", "材料峰分析（選材料）", "Raman/synthetic_tmd_MoS2_1L.txt", {"material": "MoS2"}, "1 層"),
+            ("PPMS", "曲線檢視", "PPMS/synthetic_300K_2K_300K.dat", {}, None),
+            ("PPMS", "R–T 與 Tc", "PPMS/synthetic_xHall_RH_2K.dat", {}, None)):       # 沒有 Tc：不要講
+        _fig, r = run(inst, name, [os.path.join(d, f)], **kw)
+        a = PL.answer(inst, name, r)
+        assert (want in a) if want else a == "", (name, a)
+
+
+def test_wrap_cjk():
+    from magic.gui.answer_band import wrap_cjk
+    m = lambda s: sum(1 if ord(c) < 0x2e80 else 2 for c in s)                          # noqa: E731
+    out = wrap_cjk(m, "冷到 3.41 K（攝氏 −270 度）附近，開始把磁場推出去，這是超導體的特徵。", 24).split("\n")
+    assert all(m(x) <= 26 for x in out) and not any(x[0] in "，。）" for x in out), out
+    assert "".join(out).replace(" ", "") == "冷到3.41K（攝氏−270度）附近，開始把磁場推出去，這是超導體的特徵。"
+    assert not any(x.endswith("−") or x.endswith("3.") for x in out)
+
+
+def test_long_names_do_not_squeeze_the_plot(tmp_path):
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+    from matplotlib.figure import Figure
+    b = {"Temperature (K)": T, "Magnetic Field (Oe)": 0 * T + 1000}
+    fs = [_dat(tmp_path / (f"2026-12-24_sample{k}_" + "very_long_name_" * 4 + f"{k}.dat"), {**b, "Moment (emu)": CHI * 1000 * k}) for k in (1, 2)]
+    fig = Figure(figsize=(5.2, 3.2), layout="constrained")
+    cv = FigureCanvasAgg(fig)
+    run("SQUID", "Curie–Weiss 擬合", fs, fig=fig)
+    cv.draw()
+    assert all(ax.get_position().width > 0.3 for ax in fig.axes), [ax.get_position().width for ax in fig.axes]
+    assert all(len(t.get_text()) <= 31 and t._mt_full for ax in fig.axes if ax.get_legend() for t in ax.get_legend().get_texts())

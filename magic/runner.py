@@ -128,6 +128,8 @@ def _run(a, items, params, fig, progress, fig_lang):
     data = a.compute(items, dict(p), progress or (lambda k, n, t="": None)) if a.compute else None
     res = a.func(fig, items, p, data)
     res.warnings = list(res.warnings) + col_notes
+    from .core.qd import tidy_legends
+    tidy_legends(fig)
     if fig_lang:
         from .core import figlang
         figlang.apply(fig, "English" if str(fig_lang).lower().startswith("en") else "中文", protect=[it.label for it in items])

@@ -14,6 +14,11 @@ from tkinter import ttk
 from . import theme as T
 
 
+def legend_name(t):
+    """圖例上的字 → 那條線真正的名字（v0.105：長檔名縮短、換成英文之後，點圖例還是對得到線）。"""
+    return getattr(t, "_mt_full", None) or (getattr(t, "_mt_zh", None) or (t.get_text(),))[0]
+
+
 def legend_handles(leg):
     return list(getattr(leg, "legend_handles", None) or getattr(leg, "legendHandles", []))
 
@@ -126,7 +131,7 @@ def apply_hidden(ax, hidden, rescale=True):
     leg = ax.get_legend()
     if leg is not None:
         for t, h in zip(leg.get_texts(), legend_handles(leg)):
-            off = t.get_text() in hidden
+            off = legend_name(t) in hidden
             t.set_alpha(0.35 if off else 1.0)
             try:
                 h.set_alpha(0.25 if off else 1.0)
@@ -363,7 +368,7 @@ class FigTools:
         for t, h in zip(leg.get_texts(), legend_handles(leg)):
             try:
                 if t.get_window_extent().contains(d["x"], d["y"]) or h.get_window_extent().contains(d["x"], d["y"]):
-                    label = t.get_text()
+                    label = legend_name(t)
                     break
             except Exception:
                 continue

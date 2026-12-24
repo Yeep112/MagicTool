@@ -31,6 +31,6 @@ Descriptions of other tools come from their public pages and abstracts, read on 
 ## Where Magic Tool is weaker today
 
 - The interface is in Traditional Chinese only (figures can be in English).
-- It has not been compared with Origin or Gwyddion on **real data**. The [current table](validation.en.md) uses synthetic data.
+- On **real data**, only file reading and the Curie–Weiss fit have been checked, not a comparison with software such as Origin. Most of the [table](validation.en.md) uses synthetic data.
 - It has few users and one maintainer, so unusual files and workflows are more likely to hit problems.
 - It does not find flakes automatically and does not control instruments.

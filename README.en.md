@@ -33,6 +33,7 @@ Free and open source (MIT). Your data stays on your computer, and it works offli
 2. Double-click `install.bat`. It uses the Anaconda, Miniconda or Python you already have. If there is none, it offers to install the free Python 3.12 for you.
    On a Mac, install [Anaconda](https://www.anaconda.com/download) or Python first, then type `bash` and a space in Terminal, drag `install.command` in, and press Enter.
 3. The first screen asks what you want to do. Pick a measurement file (the blue band) and it detects the instrument, chooses a suitable analysis and plots it. Or click the first card for seven steps on one synthetic sample, from Raman and AFM thickness to electrodes, etch time and Tc.
+   New users start in a simple mode that states each result in one plain sentence above the figure.
 
 ![First screen: pick a measurement file, or click a card](docs/images/home.png)
 
@@ -53,7 +54,7 @@ It reads Quantum Design `.dat`; Raman text and Renishaw `.wdf`; Park TIFF, Bruke
 ## Is it accurate?
 
 On synthetic data with known answers and added noise, Tc is within 0.05%, Hall density within 0.01%, Raman peak positions within 0.1 cm⁻¹, and the etch rate of a 100 nm line within 1.5%. See [the full table](docs/validation.en.md), which you can regenerate.
-A comparison with other software on real data has not been done yet.
+On real data, only file reading and the Curie–Weiss fit have been checked. A comparison with software such as Origin has not been done yet.
 
 ## When to use something else
 

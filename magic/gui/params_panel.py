@@ -135,6 +135,20 @@ class ParamPanel(tk.Canvas):
             self._fonts[k] = tkfont.Font(root=self, font=k)
         return self._fonts[k]
 
+    def set_simple(self, on):
+        """v0.105.0 簡單模式：選欄位的參數（溫度欄位、電阻欄位…）也收進「進階設定」：預設就會自己找對。"""
+        if self.adv_btn is None or bool(on) == getattr(self, "_simple", False):
+            return
+        self._simple = bool(on)
+        self.end_edit()
+        base = [k for k in self.order if k != "_adv"]
+        self._base_adv = getattr(self, "_base_adv", list(self.adv_keys))
+        self._base_order = getattr(self, "_base_order", base)
+        cols = [q.key for q in self.analysis.params if q.kind == "column" and q.key not in self._base_adv] if on else []
+        self.adv_keys = cols + self._base_adv
+        self.order = [k for k in self._base_order if k not in self.adv_keys] + ["_adv"] + self.adv_keys
+        self._show_adv()
+
     def visible_keys(self):
         """現在畫出來的參數（進階設定收起來時不含進階的）。"""
         return [k for k in self.order if k != "_adv" and (k not in self.adv_keys or self.adv_open)]

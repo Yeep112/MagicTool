@@ -95,11 +95,11 @@ def _qd(ds, inst):
         if m.sum() < 8:
             continue
         r = transition(xs[m], ys[m])
-        # 超導：低溫端的電阻不到正常態的 10%；磁矩從接近 0 變成負的
-        drop = abs(r["y_s"]) < 0.1 * abs(r["y_n"]) if inst == "PPMS" else (r["y_s"] < 0 and abs(r["y_n"]) < 0.2 * abs(r["y_s"]))
+        # 超導：低溫端的電阻不到正常態的 20%（真實的檔常常量到最低溫還沒完全到 0）；磁矩從接近 0 變成負的
+        drop = abs(r["y_s"]) < 0.2 * abs(r["y_n"]) if inst == "PPMS" else (r["y_s"] < 0 and abs(r["y_n"]) < 0.2 * abs(r["y_s"]))
         if r["ok"] and drop and np.isfinite(r["T50"]):
             return dict(analysis="R–T 與 Tc" if inst == "PPMS" else "M–T 與 Tc", params={},
-                        why=f"{'電阻' if inst == 'PPMS' else '磁矩'}在 {r['T50']:.3g} K 附近" + ("掉到 0" if inst == "PPMS" else "變成抗磁"))
+                        why=f"{'電阻' if inst == 'PPMS' else '磁矩'}在 {r['T50']:.3g} K 附近" + (("掉到 0" if abs(r["y_s"]) < 0.02 * abs(r["y_n"]) else "突然掉下來") if inst == "PPMS" else "變成抗磁"))
     return None
 
 

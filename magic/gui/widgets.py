@@ -1159,6 +1159,13 @@ class FeatureList(tk.Canvas):
             self._width = e.width
             self._layout()
 
+    plain = None                          # 簡單模式：分析 → 白話的一句（沒有就用原本的說明）
+
+    def set_plain(self, fn):
+        if fn is not self.plain:
+            self.plain = fn
+            self._layout()
+
     def set_blocked(self, blocked):
         """v0.85：{功能名稱: 原因}：用現在選的資料試過、畫不出來的功能 → 名稱變淡、說明那一行換成「⚠ 原因」。
         不是事先猜的：是真的跑過才標；換了資料、或後來跑得出來就拿掉。"""
@@ -1199,7 +1206,8 @@ class FeatureList(tk.Canvas):
             bar = self.create_rectangle(0, y0, bar_w, y0 + 1, fill=T.CARD, outline="")
             title = self.create_text(x_txt, y0 + pad, text=a.name, anchor="nw", width=wrap, font=f["title"], fill=T.TEXT)
             bottom = self.bbox(title)[3]
-            desc_txt = a.help.split("。")[0] if a.help else ""
+            desc_txt = self.plain(a) if self.plain is not None else ""       # v0.105：簡單模式用白話的一句
+            desc_txt = desc_txt or (a.help.split("。")[0] if a.help else "")
             why = getattr(self, "blocked", {}).get(a.name)
             if why:
                 desc_txt = "⚠ " + why

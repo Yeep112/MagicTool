@@ -1578,6 +1578,7 @@ class FlakePage(StepBuild):
         if path:
             from . import recent
             recent.add(self.app, "Flake", path)
+            self.app.note_work(path, "Flake")
 
     def open_recent(self, path):
         """◷ 最近：打開最近開過的設計檔（目前的設計沒存檔時先問）。"""

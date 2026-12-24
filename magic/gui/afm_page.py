@@ -1036,6 +1036,8 @@ class AfmPage(StepBuild):
         elif self.meas_var.get() == "boxes" and not self.boxes:
             self.suggest_boxes()
         self._refresh_hist()
+        if self.app.current is self:
+            self.app.note_work(path, "AFM")
         return img
 
     # ================================================================== 處理
