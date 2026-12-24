@@ -9,9 +9,16 @@ from ..core.panes import fit_text
 from . import theme as T
 
 
+def _bg_of(w):
+    try:
+        return str(w.cget("bg"))
+    except (tk.TclError, AttributeError):
+        return T.BG
+
+
 def card(parent, pad=12):
-    outer = tk.Frame(parent, bg=T.CARD, highlightthickness=1, highlightbackground=T.BORDER,
-                     highlightcolor=T.BORDER, bd=0)
+    from .skin import CardCanvas
+    outer = CardCanvas(parent, bg=_bg_of(parent))          # v0.106.0：圓角
     inner = tk.Frame(outer, bg=T.CARD)
     inner.pack(fill="both", expand=True, padx=pad, pady=pad)
     return outer, inner
@@ -20,7 +27,10 @@ def card(parent, pad=12):
 def section_title(parent, text, icon=None, color=None):
     row = tk.Frame(parent, bg=T.CARD)
     if icon:
-        tk.Label(row, text=icon, bg=T.CARD, fg=color or T.MUTED, font=T.font(12, "bold")).pack(side="left", padx=(0, 6))
+        from . import skin as K
+        name = K.I.split(icon)[0]
+        ic = K.icon_label(row, name, 18, color) if name else tk.Label(row, text=icon, bg=T.CARD, fg=color or T.MUTED, font=T.font(12, "bold"))
+        ic.pack(side="left", padx=(0, 6))
     lab = tk.Label(row, text=text, bg=T.CARD, fg=T.TEXT, font=T.font(11, "bold"))
     lab.pack(side="left")
     return row, lab
@@ -152,30 +162,29 @@ def set_if_changed(widget, **opts):
                 pass
 
 
-class Chip(tk.Label):
-    """小標籤（「2 個檔案」）。沒有字時看不見（不會留一個空的灰色小方塊）。"""
+class Chip(tk.Canvas):
+    """小標籤（「2 個檔案」）：兩端全圓。沒有字時看不見（不會留一個空的灰色小方塊）。"""
 
-    def __init__(self, parent, text="", fg=None, bg=None, **kw):
-        self._chip_bg = bg or T.CHIP
-        super().__init__(parent, text=text, fg=fg or T.MUTED, bg=self._chip_bg, font=T.font(9, "bold"),
-                         padx=8, pady=2, **kw)
-        self._sync_empty()
+    def __init__(self, parent, text="", fg=None, bg=None):
+        super().__init__(parent, bg=_bg_of(parent), highlightthickness=0, bd=0, width=1, height=1)
+        from tkinter import font as tkfont
+        self.text, self._fg, self._chip_bg = "", fg or T.MUTED, bg or T.CHIP
+        self._f = tkfont.Font(root=self, font=T.font(9, "bold"))
+        self.set(text)
 
     def set(self, text, fg=None, bg=None):
-        if bg:
-            self._chip_bg = bg
-        self.configure(text=text)
-        if fg:
-            self.configure(fg=fg)
-        self._sync_empty()
+        from . import skin as K
+        self.text, self._fg, self._chip_bg = str(text), fg or self._fg, bg or self._chip_bg
+        self.delete("all")
+        empty = not self.text.strip()
+        w, h = (1, 1) if empty else (self._f.measure(self.text) + T.px(18), self._f.metrics("linespace") + T.px(5))
+        self.configure(width=w, height=h)
+        if not empty:
+            K.rr(self, 0, 0, w, h, self._chip_bg, r=h // 2)
+            self.create_text(w / 2, h / 2, text=self.text, font=self._f, fill=self._fg)
 
-    def _sync_empty(self):
-        empty = not str(self.cget("text")).strip()
-        try:
-            pbg = self.master.cget("bg")
-        except (tk.TclError, AttributeError):
-            pbg = self._chip_bg
-        self.configure(bg=pbg if empty else self._chip_bg, padx=0 if empty else 8)
+    def cget(self, k):
+        return self.text if k == "text" else super().cget(k)
 
 
 def _zoom_mod(e):
@@ -1076,59 +1085,207 @@ class Segmented(tk.Frame):
         self._hover(i, False)
 
 
-class NavBar(Segmented):
+class _TabPart:
+    """分頁上的一塊字（NavBar.buttons 裡的標題 / 副標）：畫在畫布上，cget("text") 照樣拿得到。"""
+
+    def __init__(self, text):
+        self.text = text
+
+    def cget(self, k):
+        return self.text if k == "text" else ""
+
+
+class NavBar(tk.Canvas):
     """上方切換列，分組顯示：groups = [(組名, [(key, 標題, 副標), …]), …]。
-    用法和 Segmented 一樣（select(key)、buttons、active），只是每組上面有一個小標題（製程 / 量測）。"""
+    用法和 Segmented 一樣（select(key)、buttons、active），每組上面有一個小標題（製程 / 量測）。
+    v0.106.0：整條畫在一張畫布上（原本每個分頁 3 個元件，共 25 個 → 1 個）。選到的那一頁是圓角的一塊；
+    on_layout(格子)：分頁的位置變了、換頁了 → 標題列下面的干涉色帶跟著畫（FilmStrip）。"""
 
     def __init__(self, parent, groups, command, bg=None, on_menu=None):
         bg = bg or T.CHIP
-        tk.Frame.__init__(self, parent, bg=bg, padx=3, pady=2)
+        super().__init__(parent, bg=bg, highlightthickness=0, bd=0, cursor="hand2", width=10, height=10)
+        from tkinter import font as tkfont
         self.command = command
         self.on_menu = on_menu                          # v0.54：右鍵 → on_menu(key, event)（常用頁、最近用過）
-        self.buttons = []
+        self.groups = [(g, list(o)) for g, o in groups]
+        self.buttons = [(k, None, _TabPart(t), _TabPart(s_)) for _g, o in self.groups for k, t, s_ in o]
         self.active = 0
+        self.on_layout = None
         self._bg = bg
-        self._fg_off = T.HEADER_MUTED if bg == T.HEADER_2 else T.MUTED
-        self._sub_off = T.HEADER_SUB if bg == T.HEADER_2 else T.FAINT
-        col = 0
-        for gi, (gname, options) in enumerate(groups):
-            if gi:
-                tk.Frame(self, bg=self._sub_off, width=1).grid(row=0, column=col, rowspan=2, sticky="ns", padx=8, pady=4)
-                col += 1
-            tk.Label(self, text=gname, bg=bg, fg=self._sub_off, font=T.font(8, "bold"), anchor="w").grid(
-                row=0, column=col, columnspan=len(options), sticky="w", padx=(6, 0))
-            for key, title, sub in options:
-                i = len(self.buttons)
-                b = tk.Frame(self, bg=bg, cursor="hand2", padx=12, pady=4)
-                t = tk.Label(b, text=title, bg=bg, fg=self._fg_off, font=T.font(11, "bold"), cursor="hand2")
-                s_ = tk.Label(b, text=sub, bg=bg, fg=self._sub_off, font=T.font(8), cursor="hand2")
-                t.pack(anchor="w")
-                s_.pack(anchor="w")
-                b.grid(row=1, column=col, sticky="nsew", padx=1)
-                # v0.71：每一格照自己的字寬（以前 uniform 讓每格一樣寬：「AFM　PPMS　SQUID」中間空很大、「Flake 定位」「Etching」擠在一起）
-                self.columnconfigure(col, weight=1)
-                for w in (b, t, s_):
-                    w.bind("<Button-1>", lambda e, i=i: self.select(i))
-                    if on_menu is not None:
-                        for btn in ("<Button-3>", "<Button-2>" if sys.platform == "darwin" else "<Button-3>"):
-                            w.bind(btn, lambda e, k=key: self.on_menu(k, e))
-                self.buttons.append((key, b, t, s_))
-                col += 1
+        self._dark = bg == T.HEADER_2 and T.HEADER_TEXT.lower() == "#ffffff" and not T.DARK
+        self._under = T.TAB_STYLE == "underline"
+        self._f = {k: tkfont.Font(root=self, font=T.font(*v)) for k, v in {"g": (8, "bold"), "t": (11, "bold"), "s": (8,)}.items()}
         self._compact = False
-        self._setup_motion()
+        self._hov = None
+        self.boxes = []
+        self.bind("<Button-1>", self._click)
+        self.bind("<Motion>", lambda e: self._hover(self._at(e.x), True))
+        self.bind("<Leave>", lambda e: self._hover(None, False))
+        if on_menu is not None:
+            for btn in ("<Button-3>", "<Button-2>") if sys.platform == "darwin" else ("<Button-3>",):
+                self.bind(btn, self._menu)
+        self._layout()
+
+    index = Segmented.index
+    select = Segmented.select
+
+    def _at(self, x):
+        return next((i for i, b in enumerate(self.boxes) if b[0] <= x < b[2]), None)
+
+    def _click(self, e):
+        i = self._at(e.x)
+        if i is not None:
+            self.select(i)
+
+    def _menu(self, e):
+        i = self._at(e.x)
+        if i is not None:
+            self.on_menu(self.buttons[i][0], e)
+
+    def _layout(self):
+        """每一格的位置（照字寬）。"""
+        f, padx = self._f, T.px(8 if self._compact else 13)
+        top = f["g"].metrics("linespace") + T.px(3)
+        h = f["t"].metrics("linespace") + (0 if self._compact else f["s"].metrics("linespace")) + 2 * T.px(6)
+        x, i, self.boxes, self._heads, self._seps = T.px(2), 0, [], [], []
+        for gi, (g, opts) in enumerate(self.groups):
+            if gi:
+                self._seps.append(x + T.px(9))
+                x += T.px(19)
+            self._heads.append((x + padx, g))
+            for _k, t, s_ in opts:
+                w = max(f["t"].measure(t), 0 if self._compact else f["s"].measure(s_)) + 2 * padx
+                self.boxes.append((x, top, x + w, top + h))
+                x += w + T.px(2)
+                i += 1
+        self._size = (x + T.px(2), top + h + T.px(1))
+        self.configure(width=self._size[0], height=self._size[1])
+        self._build()
+        self.paint()
 
     def compact(self, on=True):
-        """窄的時候：只留標題（副標藏起來）、按鈕左右留白變小。"""
-        if bool(on) == self._compact:
+        """窄的時候：只留標題（副標藏起來）、左右留白變小。"""
+        if bool(on) != self._compact:
+            self._compact = bool(on)
+            self._layout()
+
+    def _build(self):
+        """畫一次：之後換頁、滑過只改變的那一格（切頁要快）。"""
+        f = self._f
+        sub = T.HEADER_SUB if self._bg == T.HEADER_2 else T.FAINT
+        self.delete("all")
+        for x, g in self._heads:
+            self.create_text(x, T.px(1), text=g, anchor="nw", font=f["g"], fill=sub)
+        for x in self._seps:
+            self.create_line(x, T.px(4), x, self._size[1] - T.px(6), fill=T.mix_color(sub, self._bg, 0.6))
+        self._it = []
+        for (x0, y0, x1, y1), (_k, _b, t, s_) in zip(self.boxes, self.buttons):
+            tx = x0 + T.px(8 if self._compact else 13)
+            bg = self.create_image(x0, y0, anchor="nw")
+            bar = self.create_image(x0 + T.px(10), y1 - T.px(3), anchor="nw")
+            a = self.create_text(tx, y0 + T.px(6), text=t.text, anchor="nw", font=f["t"])
+            b = None if self._compact else self.create_text(tx, y0 + T.px(6) + f["t"].metrics("linespace"), text=s_.text, anchor="nw", font=f["s"])
+            self._it.append([bg, bar, a, b, None])
+
+    def paint(self):
+        from . import skin as K
+        off = T.HEADER_MUTED if self._bg == T.HEADER_2 else T.MUTED
+        sub = T.HEADER_SUB if self._bg == T.HEADER_2 else T.FAINT
+        for i, ((x0, y0, x1, y1), (key, _b, _t, _s)) in enumerate(zip(self.boxes, self.buttons)):
+            it, state = self._it[i], (i == self.active, i == self._hov)
+            if it[4] == state:
+                continue
+            it[4] = state
+            on, hov = state
+            a = T.accent(key)
+            fill, line, ft, fs = "", "", off, sub
+            if on and not self._under:                       # 選到的：干涉色的一塊（和下面色帶那一段同一個顏色）
+                fill, ft, fs = a["main"], "#ffffff", T.mix_color("#ffffff", a["main"], 0.16)
+            elif hov:
+                fill = T.HEADER_HOVER if self._bg == T.HEADER_2 else T.HOVER
+                ft = T.HEADER_TEXT if self._bg == T.HEADER_2 else T.TEXT
+            if on and self._under:                           # 外觀 A / C：底色不變，字用主色，下面一條線
+                line = ft = a["text"] if T.DARK else a["main"]
+                fs = off
+            K.rr_set(self, it[0], x1 - x0, y1 - y0, fill, r=T.px(8))
+            K.rr_set(self, it[1], x1 - x0 - T.px(20), T.px(3), line, r=1)
+            self.itemconfigure(it[2], fill=ft)
+            if it[3] is not None:
+                self.itemconfigure(it[3], fill=fs)
+        if self.on_layout is not None:
+            self.on_layout()
+
+    def _hover(self, i, on):
+        i = i if on else None
+        if i != self._hov:
+            self._hov = i
+            self.paint()
+
+    def flash_region(self, w=None):
+        """導覽要指某一個分頁時：只閃那一格。"""
+        b = self.boxes[self.active] if self.boxes else None
+        return None if b is None else (b[0], b[1], b[2] - b[0], b[3] - b[1])
+
+
+class FilmStrip(tk.Canvas):
+    """標題列下面的干涉色帶（v0.106.0「薄膜」外觀）：顏色是 hBN 在 285 nm SiO₂/Si 上的干涉色（core/film.py 算的）。
+    每個分頁底下那一段就是那一頁的顏色（FILM_NM 的厚度），兩段之間的厚度慢慢變，兩端回到沒有薄片的基板；現在這一頁那一段最亮、比較高。"""
+
+    def __init__(self, parent, nav):
+        super().__init__(parent, bg=T.HEADER, highlightthickness=0, bd=0, height=T.px(6), width=1)
+        self.nav = nav
+        self._sig = self._geo = self._col = None
+        self._imgs = {}
+        self.bind("<Configure>", lambda e: self.redraw())
+
+    def attach(self, nav):
+        self.nav = nav
+        nav.on_layout = self.redraw
+        self.redraw()
+
+    def redraw(self):
+        w, nav = self.winfo_width(), self.nav
+        if w <= 1 or not nav.boxes:
             return
-        self._compact = bool(on)
-        for key, b, t, s_ in self.buttons:
-            if on:
-                s_.pack_forget()
-                b.configure(padx=6)
-            else:
-                s_.pack(anchor="w")
-                b.configure(padx=12)
+        x0 = nav.winfo_x()
+        cells = [(x0 + b[0], x0 + b[2], T.FILM_NM.get(nav.buttons[i][0], 0)) for i, b in enumerate(nav.boxes)]
+        geo, act = (w, tuple(cells)), min(nav.active, len(cells) - 1)
+        if (geo, act) == self._sig:
+            return
+        self._sig = (geo, act)
+        if geo != self._geo:                                 # 大小、位置變了才重算顏色
+            self._geo, self._imgs, self._col = geo, {}, None
+        if act not in self._imgs:
+            self._imgs[act] = self._make(w, cells, act)
+        self.delete("all")
+        self.create_image(0, 0, image=self._imgs[act], anchor="nw")
+
+    def _make(self, w, cells, act):
+        import numpy as np
+        from PIL import Image, ImageTk
+
+        from ..core import film
+        from .colors import to_rgb
+        x = np.arange(w)
+        if self._col is None:
+            px, nm = [0.0, max(cells[0][0] - T.px(60), 1)], [0.0, 0.0]
+            for a, b, d in cells:
+                m = (b - a) * 0.12
+                px += [a + m, b - m]
+                nm += [d, d]
+            px += [cells[-1][1] + T.px(80), max(w, cells[-1][1] + T.px(81))]
+            nm += [0.0, 0.0]
+            self._col = film.rgb(np.interp(x, px, nm)) * 255
+        col = self._col
+        a, b, _d = cells[act]
+        ink = np.array(to_rgb(T.HEADER), float)
+        on = np.clip(np.minimum(x - a + 6, b + 6 - x) / 6.0, 0, 1)[:, None]    # 現在這一頁：最亮
+        h = max(int(T.px(6)), 4)
+        thin = ink + (col - ink) * (0.78 + 0.22 * on)
+        im = np.repeat(thin[None], h, 0)
+        top = max(1, int(round(h * 0.5)))
+        im[:top] = ink + (im[:top] - ink) * on[None]                          # 其他頁那幾段比較薄
+        return ImageTk.PhotoImage(Image.fromarray(im.clip(0, 255).astype("uint8")), master=self)
 
 
 class FeatureList(tk.Canvas):
@@ -1187,23 +1344,25 @@ class FeatureList(tk.Canvas):
         if w <= 1:
             w = int(float(str(self.cget("width"))))
         self.delete("all")
+        from . import icons as I
+        from . import skin as K
         f = self._f
         acc = T.accent(self.accent)
-        pad, bar_w = T.px(6), 4
-        icon_w = f["icon"].measure("0") * 3
-        x_icon = bar_w + T.px(4)
-        x_txt = x_icon + icon_w + T.px(2)
+        pad = T.px(7)
+        tile = T.px(32)                                      # 小圖的底（圓角方塊）
+        x_icon = T.px(7)
+        x_txt = x_icon + tile + T.px(10)
         wrap = max(w - x_txt - pad, 60)
         y, group = 0, None
         for a in self.items:
             if a.group != group:
                 group = a.group
                 y += T.px(10)
-                self.create_text(2, y, text=group, anchor="nw", font=f["group"], fill=T.FAINT)
-                y += f["group"].metrics("linespace") + 3
-            y0 = y + 2
-            bg = self.create_rectangle(0, y0, w, y0 + 1, fill=T.CARD, outline="")
-            bar = self.create_rectangle(0, y0, bar_w, y0 + 1, fill=T.CARD, outline="")
+                self.create_text(T.px(7), y, text=group, anchor="nw", font=f["group"], fill=T.FAINT)
+                y += f["group"].metrics("linespace") + T.px(4)
+            y0 = y
+            bg = self.create_image(0, y0, anchor="nw")
+            tl = self.create_image(x_icon, y0, anchor="nw")
             title = self.create_text(x_txt, y0 + pad, text=a.name, anchor="nw", width=wrap, font=f["title"], fill=T.TEXT)
             bottom = self.bbox(title)[3]
             desc_txt = self.plain(a) if self.plain is not None else ""       # v0.105：簡單模式用白話的一句
@@ -1217,15 +1376,20 @@ class FeatureList(tk.Canvas):
                 desc_txt = fit_text(f["desc"].measure, desc_txt, wrap, always=True)
                 d = self.create_text(x_txt, bottom, text=desc_txt, anchor="nw", font=f["desc"], fill=T.WARNING if why else T.MUTED)
                 bottom = self.bbox(d)[3]
-            y1 = bottom + pad
-            fi = f["icon"]
-            if fi.measure(a.icon) > icon_w:                  # v0.71：Tc、Rxy、Hc2 這種字多的圖示縮小，大小看起來一樣
-                fi = self._icon_font(a.icon, icon_w)
-            self.create_text(x_icon + icon_w / 2, (y0 + y1) / 2, text=a.icon, font=fi, fill=acc["main"])
-            self.coords(bg, 0, y0, w, y1)
-            self.coords(bar, 0, y0, bar_w, y1)
-            self.cards[a.name] = {"bg": bg, "bar": bar, "title": title, "box": (y0, y1)}
-            y = y1 + 2
+            y1 = max(bottom + pad, y0 + tile + 2 * T.px(4))
+            ty = (y0 + y1 - tile) // 2
+            self.coords(tl, x_icon, ty)
+            drawn = I.mask(a.name, T.px(22)) is not None      # 每個分析自己的小圖；外掛的分析沒有 → 用它登記的字
+            if drawn:
+                ic = self.create_image(x_icon + tile // 2, ty + tile // 2)
+            else:
+                fi = f["icon"]
+                if fi.measure(a.icon) > tile - T.px(6):      # 字多的圖示縮小，大小看起來一樣
+                    fi = self._icon_font(a.icon, tile - T.px(6))
+                ic = self.create_text(x_icon + tile / 2, ty + tile / 2, text=a.icon, font=fi, fill=acc["main"])
+            self.cards[a.name] = {"bg": bg, "tile": tl, "icon": ic, "drawn": drawn, "title": title, "box": (y0, y1), "w": w}
+            y = y1 + T.px(2)
+        self._tile = tile
         h = max(int(y), 10)
         if int(float(str(self.cget("height")))) != h:
             self.configure(height=h)                  # 內容多高畫布就多高（外面的捲動區塊負責捲）
@@ -1245,15 +1409,28 @@ class FeatureList(tk.Canvas):
         return fn
 
     def _paint(self):
+        from . import icons as I
+        from . import skin as K
         acc = T.accent(self.accent)
         for n, c in self.cards.items():
             if not c:
                 continue
-            on = n == self.selected
-            bg = acc["soft"] if on else (T.HOVER if n == self.hover else T.CARD)
-            self.itemconfigure(c["bg"], fill=bg)
-            self.itemconfigure(c["bar"], fill=acc["main"] if on else bg)
+            on, hov = n == self.selected, n == self.hover
             off = n in getattr(self, "blocked", {})
+            state = (on, hov, off)
+            if c.get("state") == state:                       # 沒變的那幾列不用再換圖
+                continue
+            c["state"] = state
+            y0, y1 = c["box"]
+            row = acc["soft"] if on else (T.HOVER if hov else T.CARD)
+            tile = acc["main"] if on else (T.CHIP if off else acc["soft"])
+            K.rr_set(self, c["bg"], c["w"], y1 - y0, row if row != T.CARD else "", r=T.px(K.R_ROW))
+            K.rr_set(self, c["tile"], self._tile, self._tile, tile, r=T.px(K.R_ROW), on=row)
+            col = "#ffffff" if on else (T.FAINT if off else (acc["text"] if T.DARK else acc["main"]))
+            if c["drawn"]:
+                self.itemconfigure(c["icon"], image=I.photo(self, n, T.px(22), col, on=tile))
+            else:
+                self.itemconfigure(c["icon"], fill=col)
             self.itemconfigure(c["title"], fill=acc["text"] if on else (T.FAINT if off else T.TEXT))
 
     def name_at(self, y):
@@ -1597,10 +1774,11 @@ GAP = 8                      # 元件之間
 def prop_card(host, title, pad=None):
     """v0.40：右邊屬性欄的一張小卡片（細框 + 小標題），回傳放內容的框。內容不要再長一串，分成幾張卡片。"""
     pad = T.px(PAD if pad is None else pad)
-    outer = tk.Frame(host, bg=T.CARD, highlightthickness=1, highlightbackground=T.BORDER, highlightcolor=T.BORDER)
+    from .skin import CardCanvas
+    outer = CardCanvas(host, bg=_bg_of(host), r=9)
     outer.pack(fill="x", pady=(0, T.px(GAP)))
     tk.Label(outer, text=title, bg=T.CARD, fg=T.MUTED, font=T.font(9, "bold"), anchor="w").pack(
-        fill="x", padx=pad, pady=(T.px(6), T.px(2)))
+        fill="x", padx=pad, pady=(T.px(8), T.px(2)))
     inner = tk.Frame(outer, bg=T.CARD)
     inner.pack(fill="x", padx=pad, pady=(0, T.px(8)))
     return inner

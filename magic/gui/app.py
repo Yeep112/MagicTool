@@ -35,7 +35,7 @@ from .page import Page
 from .samples_page import COLOR as SAMPLES_COLOR
 from .samples_page import KEY as SAMPLES
 from .samples_page import SamplePage
-from .widgets import NavBar, Paned, auto_wrap, card, grab_active, tknum
+from .widgets import FilmStrip, NavBar, Paned, auto_wrap, card, grab_active, tknum
 
 # 特別的頁面（不是 INSTRUMENTS 裡的機台）：key → (標題, 副標, 主色)；頁面類別第一次用到才載入（啟動比較快）
 FLAKE, AFM = "Flake", "AFM"
@@ -358,7 +358,7 @@ class App:
 
         T.set_accents(INSTRUMENTS)
         for k, (_, _, col) in SPECIAL.items():
-            T.ACCENTS[k] = T.make_accent(col)
+            T.ACCENTS[k] = T.page_accent(k, col)
         self.style = ttk.Style(root)
         T.setup_all(self.style, list(INSTRUMENTS) + list(SPECIAL))
         from . import tips                               # 滑鼠停在按鈕上 0.5 秒：說明這個按鈕做什麼
@@ -836,8 +836,13 @@ class App:
             w_.configure(cursor="hand2")
             w_.bind("<Button-1>", lambda e: self.show_home())
             w_._tip_text = "回首頁「今天想做什麼？」：選一個檔案自動認、六件常做的事"
+        self.film = None
         self.segment = self._make_nav(h)
-        self.segment.pack(side="left", padx=10, pady=8, after=logo)
+        self.segment.pack(side="left", padx=10, pady=(8, 7), after=logo)
+        if T.FILM:                                           # 「薄膜」外觀：標題列下面一條干涉色帶
+            self.film = FilmStrip(h, self.segment)
+            self.film.pack(side="bottom", fill="x", before=logo)
+            self.film.attach(self.segment)
         self.set_btn = ttk.Button(h, text="⚙ 設定", style="Header.TButton", command=self.open_settings)
         self.set_btn.pack(side="right", padx=(6, 14))
         self.out_btn = ttk.Button(h, text="⇱ 輸出資料夾", style="Header.TButton",
@@ -976,9 +981,11 @@ class App:
         cur = self.state.get("instrument")
         old = self.segment
         new = self._make_nav(self.header)
-        new.pack(side="left", padx=10, pady=8, after=self._logo)
+        new.pack(side="left", padx=10, pady=(8, 7), after=self._logo)
         old.destroy()
         self.segment = new
+        if self.film is not None:
+            self.film.attach(new)
         if self._head_compact:
             new.compact(True)
         if cur in self.keys():
@@ -2532,7 +2539,8 @@ def prepare(root):
     except tk.TclError:
         pass
     plotstyle.apply()
-    from . import cjk_wrap, mpl_dpi
+    from . import cjk_wrap, mpl_dpi, skin
+    skin.install()                                         # v0.106.0：圓角按鈕、自己畫的圖示
     mpl_dpi.install()
     cjk_wrap.install_tk()
 

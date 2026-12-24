@@ -4,6 +4,7 @@
   1. 「選一個檔案，幫我看」：自動認出是哪一種量測、用合適的分析畫出來（core/suggest.py）。
   2. 六張卡片：每張 = 一件要做的事，小圖是用畫的；那一頁還沒有資料時會先開範例資料。
 整頁畫在一張畫布上（只有一個元件），用到才建，不影響切頁速度；放不下時可以捲動。
+v0.106.0：最上面是一張「顯微鏡下的薄片」（顏色是算出來的干涉色），卡片的插圖在 art.py。
 """
 from __future__ import annotations
 
@@ -42,6 +43,7 @@ class Welcome(tk.Canvas):
         self.hot = None
         self.boxes = []                                    # [(x0, y0, x1, y1, 要做的事)]
         self._job = None
+        self._pics, self._used = {}, {}
         self.shown = False
         self._tip_text = ""
         self.bind("<Configure>", lambda e: self._soon())
@@ -84,187 +86,124 @@ class Welcome(tk.Canvas):
             self._job = self.after(30, self._draw)
 
     def _text(self, x, y, text, size, color, bold=False, width=None, anchor="nw"):
-        if self._in_pic and self._tiny:
-            return None
         kw = {"width": width} if width else {}
         return self.create_text(x, y, text=text, font=T.font_exact(size, "bold" if bold else "normal"), fill=color, anchor=anchor,
                                 justify="left", **kw)
 
-    def _mfont(self, size):
+    def _mfont(self, size, bold=False):
         from tkinter import font as tkfont
         k = self.__dict__.setdefault("_mf", {})
-        if size not in k:
-            k[size] = tkfont.Font(root=self, font=T.font_exact(size))
-        return k[size]
+        if (size, bold) not in k:
+            k[size, bold] = tkfont.Font(root=self, font=T.font_exact(size, "bold" if bold else "normal"))
+        return k[size, bold]
 
-    def _round(self, x0, y0, x1, y1, r, **kw):
-        p = []
-        for cx, cy, a0 in ((x1 - r, y0 + r, -90), (x1 - r, y1 - r, 0), (x0 + r, y1 - r, 90), (x0 + r, y0 + r, 180)):
-            for k in range(0, 91, 15):
-                a = math.radians(a0 + k)
-                p += [cx + r * math.cos(a), cy + r * math.sin(a)]
-        return self.create_polygon(p, **kw)
+    _tall = False
 
-    _tall = _tiny = _in_pic = False
+    def _img(self, key, make):
+        """這張畫布用到的圖（留著參考；換大小就丟掉舊的）。"""
+        im = self._pics.get(key)
+        if im is None:
+            from PIL import ImageTk
+            im = ImageTk.PhotoImage(make(), master=self)
+        self._used[key] = im
+        return im
 
     def _draw(self):
         self._job = None
         if not self.shown:
             return
+        from . import art as A
+        from . import skin as K
         self.delete("all")
         self.boxes = []
+        self._pics, self._used = getattr(self, "_used", {}), {}
         hd = self.app.header
         if self.winfo_y() != hd.winfo_y() + hd.winfo_height():       # 視窗變窄，上面那一列變矮了：位置跟著改
             self._place()
         W, H, px = self.winfo_width(), self.winfo_height(), T.px
         if W < 60:
             return
-        w = min(W - px(40), px(1080))
+        w = min(W - px(40), px(1120))
         x0 = (W - w) // 2
         cols = 3 if w >= px(780) else 2
-        gap = px(14)
-        cw = (w - gap * (cols - 1)) / cols
+        gap = px(16)
+        cw = (w - gap * (cols - 1)) // cols
         rows = math.ceil(len(CARDS) / cols)
-        self._tiny = False
-        big = H >= px(620)
-        art = px(104 if big else 74)
-        ch = art + px(86)
-        head = px(84 if big else 70)
-        band = px(84)
         work = self.app.recent_work()
-        last = px(62) if work else 0
-        if work and head + band + px(20) + last + rows * ch + (rows - 1) * gap + px(46) > H:      # 矮的螢幕：小圖縮一點，不用捲
-            art, ch = px(56), px(56) + px(80)
-            self._tiny = True                              # 小圖縮小時不寫圖裡的字（放不下）
-        need = last + head + band + px(20) + rows * ch + (rows - 1) * gap + px(46)
-        y = max(px(14), (H - need) // 2 if H > need else px(14))
-        self._text(x0, y, "今天想做什麼？", 22 if big else 18, T.TEXT, True)
-        self._text(x0, y + px(46 if big else 38), "不知道要按哪個也沒關係：選一個檔案，或點一張卡片。", 10, T.MUTED)
-        y += head
-        # ---- 一個檔案就好
-        blue = T.accent("PPMS")
-        i = self._round(x0, y, x0 + w, y + band, px(12), fill=blue["main"], outline="", tags=("band",))
-        self.boxes.append((x0, y, x0 + w, y + band, "file", i, blue["main"], T.mix_color(blue["main"], "#000000", 0.14)))
-        self._text(x0 + px(22), y + px(16), "選一個量測檔，幫我看  →", 15, "#ffffff", True)
-        self._text(x0 + px(22), y + px(48), "不用知道是什麼儀器量的：自動認、自動算、用一句話告訴你結果　·　PPMS／SQUID .dat、Raman .txt .wdf、AFM .tiff .spm .gwy", 9,
-                   T.mix_color("#ffffff", blue["main"], 0.15), width=w - px(44))
-        y += band + px(20)
+        last = px(66) if work else 0
+        text_h = px(78)                                             # 卡片下半：標題＋說明
+        foot = px(40)
+        # 高度分配：先給卡片的字，剩下的大圖和插圖分（矮的螢幕插圖縮小，不用捲）
+        spare = H - (last + rows * text_h + (rows - 1) * gap + foot + px(20))
+        top = min(max(int(spare * 0.46), px(150)), px(250))
+        art = min(max(int((spare - top) / rows), px(54)), px(132))
+        ch = art + text_h
+        # ---- 大圖：顯微鏡下的薄片（顏色是算出來的干涉色）
+        hero = self.create_image(0, 0, anchor="nw", image=self._img(("hero", W, top), lambda: A.hero(W, top)))
+        self.tag_lower(hero)
+        big = top >= px(190)
+        size = 26 if big else 20
+        ty = (top - px(118 if big else 100)) // 2
+        self._text(x0, ty, "今天想做什麼？", size, "#ffffff", True)
+        ty += px(50 if big else 40)
+        self._text(x0, ty, "選一個量測檔，自動認、自動算，用一句話告訴你結果。", 10, "#eae6f7",
+                   width=min(w, px(470)) if W < px(1000) else None)
+        ty += px(30 if big else 24) + (px(16) if W < px(700) else 0)
+        f = self._mfont(12, True)
+        t = "選一個量測檔，幫我看"
+        bw, bh = f.measure(t) + px(66), px(42)
+        i = K.rr(self, x0, ty, x0 + bw, ty + bh, "#ffffff", r=px(10), on=False)
+        self.boxes.append((x0, ty, x0 + bw, ty + bh, "file", i, "#ffffff", "#e3f6fb"))
+        self.create_image(x0 + px(20), ty + bh // 2, image=K.I.photo(self, "search", px(17), A.INK, on="#ffffff"), anchor="w")
+        self.create_text(x0 + px(46), ty + bh // 2, text=t, font=f, fill=A.INK, anchor="w")
+        fx = x0 + bw + px(16)
+        if W >= px(1000):                                           # 支援哪些檔（寬的時候放按鈕右邊）
+            self._text(fx, ty + px(6), "PPMS／SQUID .dat、Raman .txt .wdf\nAFM .tiff .spm .gwy", 8, "#d9d3ee")
+        y = top + px(18)
         # ---- 接著上次（看過自己的檔之後才有）
         if work:
-            self._text(x0, y - px(6), "接著上次", 10, T.TEXT, True)
-            y += px(16)
-            bw = (w - gap * 2) / 3
+            self._text(x0, y - px(4), "接著上次", 10, T.TEXT, True)
+            y += px(18)
+            bw = (w - gap * 2) // 3
             for k, d in enumerate(work):
                 bx = x0 + k * (bw + gap)
                 a = T.accent(d["key"])
-                i = self._round(bx, y, bx + bw, y + px(32), px(8), fill=T.CARD, outline=T.BORDER, width=1)
-                self.boxes.append((bx, y, bx + bw, y + px(32), ("work", d), i, T.BORDER, a["main"]))
-                self.create_rectangle(bx + px(10), y + px(11), bx + px(20), y + px(21), fill=a["main"], outline="")
+                i = K.rr(self, bx, y, bx + bw, y + px(34), T.CARD, T.BORDER, r=px(8))
+                self.boxes.append((bx, y, bx + bw, y + px(34), ("work", d), i, T.BORDER, a["main"]))
+                K.rr(self, bx + px(10), y + px(12), bx + px(20), y + px(22), a["main"], r=px(3), on=T.CARD)
                 f9, f8 = self._mfont(9), self._mfont(8)
                 when = nice_time(d.get("t"))
                 tw = f8.measure(when)
-                self._text(bx + bw - px(10), y + px(9), when, 8, T.FAINT, anchor="ne")
-                self._text(bx + px(28), y + px(8), fit_text(f9.measure, os.path.splitext(os.path.basename(d["path"]))[0], bw - tw - px(48)), 9, T.TEXT)
-            y += last - px(16)
+                self._text(bx + bw - px(10), y + px(10), when, 8, T.MUTED, anchor="ne")
+                self._text(bx + px(28), y + px(9), fit_text(f9.measure, os.path.splitext(os.path.basename(d["path"]))[0], bw - tw - px(48)), 9, T.TEXT)
+            y += last - px(18)
         # ---- 六張卡片
+        r = px(12)
         for k, (key, title, desc, pic) in enumerate(CARDS):
             cx = x0 + (k % cols) * (cw + gap)
             cy = y + (k // cols) * (ch + gap)
             a = T.accent("Samples" if key == "story" else key)
-            i = self._round(cx, cy, cx + cw, cy + ch, px(12), fill=T.CARD, outline=T.BORDER, width=1)
-            self.boxes.append((cx, cy, cx + cw, cy + ch, key, i, T.BORDER, a["main"]))
-            self._round(cx + px(10), cy + px(10), cx + cw - px(10), cy + art, px(8), fill=T.mix_color(a["main"], T.CARD, 0.91), outline="")
-            self._in_pic = True
-            getattr(self, "_pic_" + pic)(cx + px(22), cy + px(18), cw - px(44), art - px(26), a["main"])
-            self._in_pic = False
-            self._text(cx + px(16), cy + art + px(9), title, 12, a["text"], True)
-            self._text(cx + px(16), cy + art + px(34), desc, 9, T.MUTED, width=cw - px(32))
-        y += rows * ch + (rows - 1) * gap + px(14)
-        t = self._text(x0 + w, y, "直接進軟體 →", 10, T.accent("PPMS")["text"], anchor="ne")
-        b = self.bbox(t)
-        self.boxes.append((b[0] - 8, b[1] - 6, b[2] + 8, b[3] + 6, "skip", None, None, None))
-        self._text(x0, y, "之後按左上角的 Magic Tool 圖示可以回到這裡", 9, T.FAINT)
-        end = y + px(34)
+            c = T.mix_color(a.get("bright") or a["main"], "#ffffff", 0.0 if a.get("bright") and key not in ("SQUID",) else 0.25)
+            im = self._img(("card", pic, cw, ch, art, c, T.CARD), lambda p=pic, c=c: A.card(p, cw, ch, art, r, c, T.CARD, T.BORDER))
+            i = self.create_image(cx, cy, anchor="nw", image=im)
+            hot = lambda p=pic, c=c, m=a["main"]: A.card(p, cw, ch, art, r, c, T.CARD, m, max(2, px(2)))        # noqa: E731
+            self.boxes.append((cx, cy, cx + cw, cy + ch, key, i, im, (("hot", pic, cw, ch, art, c, T.CARD), hot)))
+            self._text(cx + px(16), cy + art + px(13), title, 12, T.TEXT, True)
+            self._text(cx + px(16), cy + art + px(40), fit_text(self._mfont(9).measure, desc, cw - px(32)), 9, T.MUTED)
+        y += rows * ch + (rows - 1) * gap + px(12)
+        ft = self._mfont(10, True)
+        sw = ft.measure("直接進軟體") + px(24)
+        i = K.rr(self, x0 + w - sw - px(16), y - px(5), x0 + w, y + px(23), T.BG, r=px(7))
+        self.boxes.append((x0 + w - sw - px(16), y - px(5), x0 + w, y + px(23), "skip", i, T.BG, T.BTN_HOVER))
+        K.label(self, x0 + w - sw - px(8), y - px(5), x0 + w - px(24), y + px(23), "直接進軟體", ft, T.accent("_")["text"], on=T.BG)
+        self.create_image(x0 + w - px(8), y + px(9), image=K.I.photo(self, "right", px(14), T.accent("_")["text"], on=T.BG), anchor="e")
+        self._text(x0, y, "之後按左上角的 Magic Tool 圖示可以回到這裡", 9, T.MUTED)
+        end = y + px(30)
+        self._pics = {}
         self._tall = end > H
         self.configure(scrollregion=(0, 0, W, max(end, H)), yscrollincrement=px(24))
         if not self._tall:
             self.yview_moveto(0)
-
-    # ---- 小圖（都在 x, y, w, h 的框裡；c = 這一頁的主色）
-    def _pic_stack(self, x, y, w, h, c):
-        n = 5
-        for k, col in enumerate(("#7dd3fc", "#64748b", "#c4b5fd", "#7dd3fc")):
-            hh = h * 0.16
-            yy = y + h * 0.94 - (k + 1) * hh
-            self.create_rectangle(x + w * (0.03 + 0.02 * k), yy, x + w * (0.42 - 0.02 * k), yy + hh - 1, fill=col, outline="")
-        self.create_rectangle(x + w * 0.30, y + h * 0.12, x + w * 0.37, y + h * 0.94, fill="#fbbf24", outline="")
-        yy = y + h * 0.5
-        self.create_line(x + w * 0.52, yy, x + w, yy, fill=T.mix_color(c, T.CARD, 0.5), width=2)
-        for k in range(n):
-            xx, r = x + w * (0.52 + 0.48 * k / (n - 1)), h * (0.085 if k < n - 1 else 0.13)
-            self.create_oval(xx - r, yy - r, xx + r, yy + r, fill=c, outline=T.CARD, width=2)
-
-    def _axes(self, x, y, w, h):
-        self.create_line(x, y, x, y + h, x + w, y + h, fill=T.mix_color(T.MUTED, T.CARD, 0.4), width=1)
-
-    def _curve(self, x, y, w, h, f, c, n=120, width=2):
-        p = []
-        for k in range(n + 1):
-            u = k / n
-            p += [x + w * u, y + h * (1 - f(u))]
-        self.create_line(p, fill=c, width=T.px(width), smooth=False)
-
-    def _pic_tc(self, x, y, w, h, c):
-        self._axes(x, y, w, h)
-        f = lambda u: 0.02 + (0.42 + 0.42 * max(0, u - 0.3)) / (1 + math.exp(-(u - 0.3) * 90))    # noqa: E731
-        self._curve(x, y, w, h, f, c)
-        self.create_line(x + w * 0.3, y, x + w * 0.3, y + h, fill="#e4572e", dash=(3, 3))
-        r = T.px(5)
-        self.create_oval(x + w * 0.3 - r, y + h * (1 - f(0.3)) - r, x + w * 0.3 + r, y + h * (1 - f(0.3)) + r, fill="#e4572e", outline=T.CARD)
-        self._text(x + w * 0.3 + T.px(8), y + h * 0.66, "Tc", 11, "#e4572e", True)
-
-    def _pic_raman(self, x, y, w, h, c):
-        self._axes(x, y, w, h)
-        pk = lambda u, m, g, a: a / (1 + ((u - m) / g) ** 2)                                     # noqa: E731
-        self._curve(x, y, w, h, lambda u: 0.06 + pk(u, 0.24, 0.012, 0.36) + pk(u, 0.78, 0.018, 0.82), c, n=300)
-        self._text(x + w * 0.24 + T.px(6), y + h * 0.42, "G", 10, c, True)
-        self._text(x + w * 0.78 - T.px(8), y + h * 0.05, "2D", 10, c, True, anchor="ne")
-
-    def _pic_afm(self, x, y, w, h, c):
-        self._axes(x, y, w, h)
-        f = lambda u: 0.14 + 0.62 / (1 + math.exp(-(u - 0.3) * 80)) - 0.62 / (1 + math.exp(-(u - 0.72) * 80)) + 0.012 * math.sin(u * 160)  # noqa: E731
-        self._curve(x, y, w, h, f, c, n=240)
-        xx = x + w * 0.5
-        self.create_line(xx, y + h * 0.26, xx, y + h * 0.85, fill="#e4572e", arrow="both", width=T.px(1.5))
-        self._text(xx + T.px(7), y + h * 0.46, "48.5 nm", 10, "#e4572e", True)
-
-    def _pic_flake(self, x, y, w, h, c):
-        cx, cy = x + w * 0.5, y + h * 0.52
-        gold = "#eab308"
-        for sx in (-1, 1):
-            for k, dy in enumerate((-0.36, 0.36)):
-                xx, yy = x + (w * 0.04 if sx < 0 else w * 0.96), cy + h * dy
-                x1 = cx + sx * w * (0.10 if k == 0 else 0.05)
-                self.create_line(xx, yy, cx + sx * w * 0.26, yy, x1, cy + h * dy * 0.25, fill=gold, width=T.px(5), joinstyle="round")
-                s = h * 0.11
-                self.create_rectangle(xx - s, yy - s, xx + s, yy + s, fill=gold, outline="")
-        p = []
-        for k in range(9):
-            a = 2 * math.pi * k / 9
-            r = (1.0, 0.82, 1.08, 0.9, 1.0, 1.1, 0.86, 1.02, 0.92)[k]
-            p += [cx + w * 0.13 * r * math.cos(a), cy + h * 0.24 * r * math.sin(a)]
-        self.create_polygon(p, fill=T.mix_color(c, T.CARD, 0.25), outline=c, width=T.px(1.5), smooth=True)
-
-    def _pic_etch(self, x, y, w, h, c):
-        self._axes(x, y, w, h)
-        self._curve(x, y, w, h, lambda u: max(0.0, 0.98 * (u - 0.05)), c)
-        for u, d in ((0.25, 0.03), (0.42, -0.03), (0.62, 0.02)):
-            xx, yy, r = x + w * u, y + h * (1 - 0.98 * (u - 0.05) - d), T.px(3.5)
-            self.create_oval(xx - r, yy - r, xx + r, yy + r, fill=c, outline=T.CARD)
-        xs, ys = x + w * 0.8, y + h * (1 - 0.735)
-        self.create_line(x, ys, xs, ys, xs, y + h, fill="#0f766e", dash=(3, 3))
-        self._text(xs, ys, "★", 13, "#0f766e", True, anchor="center")
-        self._text(xs + T.px(6), y + h * 0.62, "42 秒", 10, "#0f766e", True)
 
     # ---------------------------------------------------------------- 操作
     def _at(self, e):
@@ -274,13 +213,17 @@ class Welcome(tk.Canvas):
     def _light(self, b):
         if b is self.hot:
             return
+        from . import skin as K
         for q, on in ((self.hot, False), (b, True)):
             if q is not None and q[5] is not None:
+                x0, y0, x1, y1, what, item, c0, c1 = q
                 try:
-                    if q[4] == "file":
-                        self.itemconfigure(q[5], fill=q[7] if on else q[6])
-                    else:
-                        self.itemconfigure(q[5], outline=q[7] if on else q[6], width=2 if on else 1)
+                    if what in ("file", "skip"):
+                        K.rr_set(self, item, x1 - x0, y1 - y0, c1 if on else c0, r=T.px(10 if what == "file" else 7), on=False if what == "file" else None)
+                    elif isinstance(what, tuple):
+                        K.rr_set(self, item, x1 - x0, y1 - y0, T.CARD, c1 if on else c0, r=T.px(8))
+                    else:                                    # 卡片：框變成那一頁的顏色
+                        self.itemconfigure(item, image=self._img(*c1) if on and c1[0] not in self._used else (self._used[c1[0]] if on else c0))
                 except tk.TclError:
                     pass
         self.hot = b

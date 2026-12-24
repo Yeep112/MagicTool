@@ -18,6 +18,7 @@ from tkinter import messagebox, ttk
 
 from ..fab import journal_link as JL
 from ..yeep_core import journal as J
+from . import skin
 from . import theme as T
 from .drafts import DraftMixin, key_for
 from .filehints import ask_open, attach
@@ -52,7 +53,7 @@ class JournalWindow(tk.Toplevel):
         self.find_var = tk.StringVar()
         fe = ttk.Entry(top, textvariable=self.find_var, width=14)
         fe.pack(side="right", padx=(0, 6))
-        tk.Label(top, text="⌕", bg=T.BG, fg=T.MUTED, font=T.font(11)).pack(side="right", padx=(0, 2))
+        skin.icon_label(top, "search", bg=T.BG).pack(side="right", padx=(0, 2))
         self.find_var.trace_add("write", lambda *a: self.fill())
         # ---- 第二排：樣品、期間（窄的時候自動換行）
         fl = Flow(self, bg=T.BG, padx=8, pady=2)

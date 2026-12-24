@@ -123,7 +123,7 @@ class AfmImportDialog(tk.Toplevel):
                                  props=dict(alpha=0.2, facecolor="#2563eb"))
         self.info = tk.Label(right, text="", bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w", justify="left",
                              wraplength=T.px(640))
-        self.info.pack(fill="x", pady=(4, 0))
+        self.info.pack(side="bottom", fill="x", pady=(4, 0), before=self.canvas.get_tk_widget())   # 先排說明：視窗小的時候縮的是圖
         self.mode_changed()
         self.update_summary()
         self.after(100, self._ask_first)

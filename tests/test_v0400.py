@@ -46,7 +46,7 @@ def test_theme_complete_and_readable(key):
 
 def test_unknown_theme_falls_back():
     assert T.apply_theme("Z") == "B"
-    assert [k for _, k in T.theme_choices()] == ["B", "A", "C"]
+    assert [k for _, k in T.theme_choices()] == ["D", "B", "A", "C"]
 
 
 def test_font_levels():

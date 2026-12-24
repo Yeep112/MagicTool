@@ -24,6 +24,7 @@ from ..afm import measure as M
 from ..afm import process as PR
 from ..core import settings as S
 from . import filehints as FH
+from . import skin as K
 from . import theme as T
 from .help_cards import help_button
 from .stepbuild import StepBuild
@@ -282,7 +283,7 @@ class AfmPage(StepBuild):
                         command=self.reprocess_soon).pack(anchor="w", pady=(4, 0))
         self._combo(b, "歸零", "zero", ZEROS)
         b = b_main
-        self.log_lab = fit_label(tk.Label(b, text="", bg=T.SUBTLE, fg=T.TEXT, font=T.font(9), anchor="w", justify="left",
+        self.log_lab = fit_label(tk.Label(b, text="", bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w", justify="left",
                                           padx=8, pady=4, cursor="hand2"), 16)
         self.log_lab.pack(fill="x", pady=(4, 0), after=row2)
         self.log_lab.bind("<Button-1>", lambda e: self.toggle_calib(True))
@@ -532,21 +533,22 @@ class AfmPage(StepBuild):
                                         style=f"{KEY}.TCheckbutton", command=self.measure)
         self.pair_chk.pack(anchor="w", pady=(6, 0))
         pin = self.pin
-        self.res_box = tk.Frame(pin, bg=T.SUBTLE, padx=10, pady=6)
+        self.res_box = K.CardCanvas(pin, bg=T.CARD, fill=a["soft"], line=a["soft"])
         self.res_box.pack(fill="x")
-        rb = tk.Frame(self.res_box, bg=T.SUBTLE)
-        rb.pack(fill="x")
+        soft = a["soft"]
+        rb = tk.Frame(self.res_box, bg=soft)
+        rb.pack(fill="x", padx=T.px(14), pady=(T.px(8), 0))
         self.res_more = ttk.Button(rb, text="", style=f"{KEY}.Small.TButton", command=self.toggle_result)
         self.res_more._tip_text = "結果的細節：平常只顯示前三行，按這裡看全部（再按一次收起來）"
-        self.res_big = tk.Label(rb, text="選一個 AFM 檔", bg=T.SUBTLE, fg=a["text"], font=T.font(16, "bold"),
+        self.res_big = tk.Label(rb, text="選一個 AFM 檔", bg=soft, fg=a["text"], font=T.font(16, "bold"),
                                 anchor="w")                 # 大字只放一個數字（最小視窗也放得下）；其他的在下面幾行
         self.res_big.pack(side="left", fill="x", expand=True)
-        self.res_brief = fit_label(tk.Label(self.res_box, text="", bg=T.SUBTLE, fg=T.TEXT, font=T.font(9), anchor="w",
+        self.res_brief = fit_label(tk.Label(self.res_box, text="", bg=soft, fg=T.TEXT, font=T.font(9), anchor="w",
                                             justify="left"), 16)
-        self.res_brief.pack(fill="x")
-        self.res_small = fit_label(tk.Label(self.res_box, text="", bg=T.SUBTLE, fg=T.TEXT, font=T.font(9), anchor="w",
+        self.res_brief.pack(fill="x", padx=T.px(14), pady=(0, T.px(9)))
+        self.res_small = fit_label(tk.Label(self.res_box, text="", bg=soft, fg=T.TEXT, font=T.font(9), anchor="w",
                                             justify="left"), 16)       # 全部的細節（按「全部」才顯示）
-        self.res_warn = fit_label(tk.Label(self.res_box, text="", bg=T.SUBTLE, fg=T.WARNING, font=T.font(9), anchor="w",
+        self.res_warn = fit_label(tk.Label(self.res_box, text="", bg=soft, fg=T.WARNING, font=T.font(9), anchor="w",
                                            justify="left"), 16)
         self._res_open = False                               # 警告那一行有字才排出來（_place_warn）
         self._show_meas_frame()
@@ -2201,10 +2203,10 @@ class AfmPage(StepBuild):
     def _show_detail(self):
         if self._res_open:
             self.res_brief.pack_forget()
-            self.res_small.pack(fill="x", **self._before_warn())
+            self.res_small.pack(fill="x", padx=T.px(14), pady=(0, T.px(9)), **self._before_warn())
         else:
             self.res_small.pack_forget()
-            self.res_brief.pack(fill="x", **self._before_warn())
+            self.res_brief.pack(fill="x", padx=T.px(14), pady=(0, T.px(9)), **self._before_warn())
 
     def _before_warn(self):
         return {"before": self.res_warn} if self.res_warn.winfo_manager() else {}
@@ -2213,7 +2215,7 @@ class AfmPage(StepBuild):
         """v0.97：沒有警告時那一行不排出來（切到 AFM 少畫一個空的元件）；有字才放在細節下面。"""
         if str(self.res_warn.cget("text")):
             if not self.res_warn.winfo_manager():
-                self.res_warn.pack(fill="x")
+                self.res_warn.pack(fill="x", padx=T.px(14), pady=(0, T.px(9)))
         elif self.res_warn.winfo_manager():
             self.res_warn.pack_forget()
 

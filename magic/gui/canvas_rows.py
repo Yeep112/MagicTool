@@ -11,7 +11,29 @@ import tkinter as tk
 from tkinter import font as tkfont
 
 from ..core.panes import fit_text
+from . import skin as K
 from . import theme as T
+
+
+class MFont(tkfont.Font):
+    """量過的字寬、行高記著（同一個字型、同一串字每次切頁都會再量一次；每次問 Tk 約 0.1–0.5 ms）。"""
+
+    def measure(self, text, displayof=None):
+        c = self.__dict__.setdefault("_w", {})
+        w = c.get(text)
+        if w is None:
+            if len(c) > 2000:
+                c.clear()
+            w = c[text] = super().measure(text, displayof)
+        return w
+
+    def metrics(self, *options, **kw):
+        if len(options) != 1 or kw:
+            return super().metrics(*options, **kw)
+        c = self.__dict__.setdefault("_m", {})
+        if options[0] not in c:
+            c[options[0]] = super().metrics(*options)
+        return c[options[0]]
 
 
 class _CanvasRow(tk.Canvas):
@@ -25,7 +47,7 @@ class _CanvasRow(tk.Canvas):
         k = (size, weight)
         f = self._fonts.get(k)
         if f is None:
-            f = self._fonts[k] = tkfont.Font(root=self, font=T.font(size, weight))
+            f = self._fonts[k] = MFont(root=self, font=T.font(size, weight))
         return f
 
     def _on_conf(self, e):
@@ -93,11 +115,10 @@ class StepList(_CanvasRow):
             y0 = i * (self.row_h + self.gap) + self.gap // 2
             y1, ym = y0 + self.row_h, y0 + self.row_h / 2
             bg = a["soft"] if on else T.SUBTLE
-            self.create_rectangle(0, y0, w, y1, fill=bg, outline="")
+            K.rr(self, 0, y0, w, y1, bg)
             x = self.padx
             nh = f_n.metrics("linespace")
-            self.create_rectangle(x, ym - nh / 2, x + self.num_w, ym + nh / 2, outline="",
-                                  fill=a["main"] if on else (T.SUCCESS if dn else T.BORDER))
+            K.rr(self, x, ym - nh / 2, x + self.num_w, ym + nh / 2, a["main"] if on else (T.SUCCESS if dn else T.BORDER), r=nh / 2, on=bg)
             self.create_text(x + self.num_w / 2, ym, text=str(i + 1), font=f_n,
                              fill="white" if (on or dn) else T.TEXT)
             x += self.num_w + T.px(8)
@@ -109,7 +130,7 @@ class StepList(_CanvasRow):
             if s:
                 self.create_text(x, ym, text=s, anchor="w", font=f_s, fill=T.FAINT)
             if dn:
-                self.create_text(w - self.padx, ym, text="✓", anchor="e", font=f_ok, fill=T.SUCCESS)
+                self.create_image(w - self.padx, ym, image=K.I.photo(self, "check", T.px(13), T.SUCCESS, on=bg), anchor="e")
 
 
 class TabStrip(_CanvasRow):
@@ -167,7 +188,7 @@ class TabStrip(_CanvasRow):
             fg = self.accent if on else (T.TEXT if k == self.hover else T.MUTED)
             self.create_text(x + w / 2, self.pady + f.metrics("linespace") / 2, text=t, font=f, fill=fg)
             if on:
-                self.create_rectangle(x, self.h - 2, x + w, self.h, fill=self.accent, outline="")
+                self.create_rectangle(x + self.padx, self.h - 2, x + w - self.padx, self.h, fill=self.accent, outline="")
             x += w
 
 
@@ -215,8 +236,7 @@ class ChipFlow(_CanvasRow):
             cw = f.measure(t) + 2 * self.padx + 2
             if x > 0 and x + cw > w:
                 x, y = 0, y + self.ch + self.gap
-            self.create_rectangle(x, y, x + cw - 1, y + self.ch - 1, fill=self.on_bg if on else T.CARD,
-                                  outline=T.BORDER)
+            K.rr(self, x, y, x + cw - 1, y + self.ch - 1, self.on_bg if on else "", "" if on else T.BORDER, r=self.ch / 2)
             self.create_text(x + cw / 2, y + self.ch / 2, text=t, font=f, fill=T.TEXT if on else T.FAINT)
             self.boxes.append(((x, y, x + cw, y + self.ch), name))
             x += cw + self.gap
@@ -301,7 +321,7 @@ class MenuStrip(_CanvasRow):
             if x > 0 and x + cw > w:                         # 放不下：換到下一行
                 x, y = 0, y + self.ch + self.gap
             if name == self.hover:
-                self.create_rectangle(x, y, x + cw - 1, y + self.ch - 1, fill=T.CARD, outline="")
+                K.rr(self, x, y, x + cw - 1, y + self.ch - 1, T.BTN_HOVER)
             self.create_text(x + cw / 2, y + self.ch / 2, text=name, font=f, fill=T.TEXT)
             self.boxes.append(((x, y, x + cw, y + self.ch), name))
             x += cw
@@ -327,7 +347,8 @@ class RadioFlow(_CanvasRow):
         f = self._font(10)
         self.padx, self.gap = T.px(4), T.px(8)
         self.ch = f.metrics("linespace") + T.px(6)
-        self.widths = [f.measure("◉ " + t) + 2 * self.padx for _k, t in self.options]
+        fb = self._font(10, "bold")
+        self.widths = [max(f.measure(t), fb.measure(t)) + T.px(20) + 2 * self.padx for _k, t in self.options]
         self.configure(width=min(sum(self.widths) + self.gap * len(self.widths), T.px(360)), height=self.ch)
         self._tip_text = "選一種：" + "、".join(t for _k, t in self.options)
         self.bind("<Button-1>", self._click)
@@ -397,8 +418,9 @@ class RadioFlow(_CanvasRow):
                 x, y = 0, y + self.ch
             on = k == cur
             if k == self.hover and not on:
-                self.create_rectangle(x, y + 1, x + cw, y + self.ch - 1, fill=T.SUBTLE, outline="")
-            self.create_text(x + self.padx, y + self.ch / 2, anchor="w", text=("◉ " if on else "○ ") + t,
+                K.rr(self, x, y + 1, x + cw, y + self.ch - 1, T.HOVER)
+            K.check(self, x + self.padx, y + self.ch / 2, on, self.accent, radio=True, bg=T.HOVER if k == self.hover and not on else None)
+            self.create_text(x + self.padx + T.px(20), y + self.ch / 2, anchor="w", text=t,
                              font=fb if on else f, fill=self.accent if on else T.TEXT)
             self.boxes.append(((x, y, x + cw, y + self.ch), k))
             x += cw + self.gap

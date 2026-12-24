@@ -11,6 +11,7 @@ from tkinter import filedialog, messagebox, ttk
 
 from ..core import settings as S
 from ..etching import gsync, store
+from . import skin as K
 from . import theme as T
 from .widgets import WrapRow, fit_label, fit_window, tknum
 
@@ -91,7 +92,7 @@ class RecordsPanel(tk.Frame):
 
         ff = tk.Frame(self, bg=T.CARD)
         ff.pack(fill="x", pady=(0, 4))
-        tk.Label(ff, text="⌕", bg=T.CARD, fg=T.MUTED, font=T.font(11)).pack(side="left", padx=(0, 4))
+        K.icon_label(ff, "search").pack(side="left", padx=(0, 4))
         self.filter_var = tk.StringVar()
         self.filter_entry = ttk.Entry(ff, textvariable=self.filter_var)
         self.filter_entry.pack(side="left", fill="x", expand=True)

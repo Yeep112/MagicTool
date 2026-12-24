@@ -16,6 +16,7 @@ from tkinter import ttk
 
 from ..layout import fabrules as FR
 from ..layout import project as P
+from . import skin
 from . import theme as T
 from .widgets import ScrollFrame, WrapRow, fit_label, fit_window
 
@@ -317,7 +318,7 @@ class ToolBar(tk.Frame):
                 xm = (bx0 + bx1) // 2
                 cv.create_line(xm, by0 + T.px(4), xm, by1 - T.px(4), fill=T.BORDER, width=max(1, T.px(1)), tags=(tag,))
                 continue
-            cv.create_rectangle(bx0, by0, bx1, by1, fill=T.SUBTLE, outline=T.SUBTLE, width=1, tags=(tag, "bg" + tag))
+            cv.create_image(int(bx0), int(by0), anchor="nw", tags=(tag, "bg" + tag))      # 底（圓角；_paint 換圖）
             if kind == "drop":
                 cv.create_text((bx0 + bx1) / 2, (by0 + by1) / 2, text="▾", font=self._font(), fill=T.TEXT,
                                tags=(tag, "fg" + tag))
@@ -360,9 +361,10 @@ class ToolBar(tk.Frame):
         elif self._hover == i:
             fill, line = T.CARD, T.BORDER
         else:
-            fill = line = T.SUBTLE
+            fill = line = ""
+        x0, y0, x1, y1 = self._boxes[i][3:7]
         try:
-            self.cv.itemconfigure("bg" + f"it{i}", fill=fill, outline=line)
+            skin.rr_set(self.cv, "bg" + f"it{i}", x1 - x0, y1 - y0, fill, line)
         except tk.TclError:
             pass
 

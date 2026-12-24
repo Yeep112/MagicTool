@@ -3,10 +3,11 @@ import json
 import os
 
 
-def test_default_theme_is_light():
+def test_default_theme():
+    """v0.106.0：沒選過外觀的用 D「薄膜」（使用者 2026-12-24）；A 還在，還是白色標題列。"""
     from magic.gui import theme as T
-    assert T.DEFAULT_THEME == "A" and "（預設）" in T.THEMES["A"]["label"] and "（預設）" not in T.THEMES["B"]["label"]
-    key = T.apply_theme(T.DEFAULT_THEME)
+    assert T.DEFAULT_THEME == "D" and [k for k, v in T.THEMES.items() if "（預設）" in v["label"]] == ["D"]
+    key = T.apply_theme("A")
     try:
         assert key == "A" and T.HEADER == "#ffffff"
     finally:

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import tkinter as tk
 
+from . import skin as K
 from . import theme as T
 from .canvas_rows import _CanvasRow
 
@@ -57,19 +58,21 @@ class AnswerBand(_CanvasRow):
             return
         self.delete("all")
         a = T.accent(self.key)
-        px, pad = T.px, T.px(12)
-        bg = self.create_rectangle(0, 0, w, 10, fill=T.mix_color(a["main"], T.CARD, 0.86 if self.hot else 0.91), outline="")
-        bar = self.create_rectangle(0, 0, px(4), 10, fill=a["main"], outline="")
+        px, pad = T.px, T.px(16)
+        bg = self.create_image(0, 0, anchor="nw")
+        big = self._font(15, "bold")
+        if big.measure(self.answer) > w - 2 * pad:           # 大字放不下一行：小一級（不要第二行只剩兩個字）
+            big = self._font(13, "bold")
         fm = self._font(9, "bold")
         foot = [(self.more, a["text"])]
         if self.warn:
             foot.insert(0, (f"⚠ {self.warn} 則提醒", T.WARNING))
         fw = sum(fm.measure(t) + px(14) for t, _c in foot)
-        y = px(8)
+        y = px(11)
         if self.answer:
-            i = self.create_text(pad, y, anchor="nw", font=self._font(13, "bold"), fill=a["text"],
-                                 text=wrap_cjk(self._font(13, "bold").measure, self.answer, max(w - 2 * pad, 60)))
-            y = self.bbox(i)[3] + px(3)
+            i = self.create_text(pad, y, anchor="nw", font=big, fill=a["text"],
+                                 text=wrap_cjk(big.measure, self.answer, max(w - 2 * pad, 60)))
+            y = self.bbox(i)[3] + px(4)
         side = w - 2 * pad - fw >= px(220)                     # 夠寬：「詳細數字」放在說明的右邊；窄的話放下一行
         i = self.create_text(pad, y, font=self._font(9), fill=T.TEXT if not self.answer else T.MUTED, anchor="nw",
                              text=wrap_cjk(self._font(9).measure, self.about, max(w - 2 * pad - (fw if side else 0), 60)))
@@ -80,8 +83,7 @@ class AnswerBand(_CanvasRow):
             j = self.create_text(x, fy, text=t, font=fm, fill=c, anchor="se" if side else "ne")
             x = self.bbox(j)[0] - px(14)
             bottom = max(bottom, self.bbox(j)[3])
-        h = int(bottom + px(8))
-        self.coords(bg, 0, 0, w, h)
-        self.coords(bar, 0, 0, px(4), h)
+        h = int(bottom + px(10))
+        K.rr_set(self, bg, w, h, T.mix_color(a["soft"], a["main"], 0.10) if self.hot else a["soft"], r=px(10))
         if int(float(self.cget("height"))) != h:
             self.configure(height=h)

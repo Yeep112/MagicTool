@@ -8,6 +8,7 @@ from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
 from matplotlib.figure import Figure
 
 from . import theme as T
+from .skin import CardCanvas
 from .hover import Hover
 from .navbar import CanvasToolbar
 from .widgets import Paned, focused
@@ -1019,15 +1020,15 @@ class FigurePanel(tk.Frame):
             return
         if row is None:
             a = T.accent(self.key)
-            row = self.sug_row = tk.Frame(self, bg=a["soft"] if "soft" in a else T.SUBTLE, padx=10, pady=6)
+            row = self.sug_row = CardCanvas(self, bg=T.CARD, fill=a["soft"], line=a["soft"], r=10)
             x = ttk.Button(row, text="✕", width=2, style=f"{self.key}.Small.TButton", command=lambda: self._sug_do(1))
             x._tip_text = "這個分析不要再提醒"
-            x.pack(side="right")
-            self.sug_btn = ttk.Button(row, text="", style=f"{self.key}.Accent.TButton", command=lambda: self._sug_do(0))
+            x.pack(side="right", padx=(0, T.px(10)), pady=T.px(8))
+            self.sug_btn = ttk.Button(row, text="", style=f"{self.key}.On.TButton", command=lambda: self._sug_do(0))
             self.sug_btn._tip_text = "換成這個分析（左邊隨時可以換回來）"
             self.sug_btn.pack(side="right", padx=(8, 6))
-            self.sug_lab = tk.Label(row, bg=row.cget("bg"), fg=a["text"], font=T.font(10), anchor="w", justify="left")
-            self.sug_lab.pack(side="left", fill="x", expand=True)
+            self.sug_lab = tk.Label(row, bg=row.cget("bg"), fg=a["text"], font=T.font(10, "bold"), anchor="w", justify="left")
+            self.sug_lab.pack(side="left", fill="x", expand=True, padx=(T.px(14), 0))
             from .widgets import fit_label
             fit_label(self.sug_lab)
         self._sug = (on_use, on_close)

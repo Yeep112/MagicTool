@@ -21,6 +21,7 @@ from ..fab import records as R
 from ..fab import sheet as SH
 from ..fab import steps as K
 from . import filehints as FH
+from . import skin
 from . import theme as T
 from . import samples_edit as SE
 from .samples_edit import _Dialog
@@ -186,7 +187,7 @@ class SamplePage:
         head.bind("<Configure>", lambda e: self._fit_root(), add="+")
         fr = tk.Frame(self.left, bg=T.CARD)
         fr.pack(fill="x", pady=(8, 4))
-        tk.Label(fr, text="⌕", bg=T.CARD, fg=T.MUTED, font=T.font(11)).pack(side="left", padx=(0, 4))
+        skin.icon_label(fr, "search").pack(side="left", padx=(0, 4))
         self.filter_var = tk.StringVar()
         self.filter_entry = ttk.Entry(fr, textvariable=self.filter_var, width=10)
         self.state_var = tk.StringVar(value=STATE_FILTERS[0][0])
@@ -244,21 +245,21 @@ class SamplePage:
 
         # ---------------- 中：樣品資訊 + 時間軸
         self.mid = tk.Frame(app.mid_host, bg=T.CARD)
-        card = tk.Frame(self.mid, bg=T.SUBTLE, padx=12, pady=10)
+        card = skin.CardCanvas(self.mid, bg=T.CARD, fill=T.SUBTLE, line=T.SUBTLE)
         card.pack(fill="x")
         top = tk.Frame(card, bg=T.SUBTLE)
-        top.pack(fill="x")
+        top.pack(fill="x", padx=T.px(14), pady=(T.px(10), 0))
         self.s_title = tk.Label(top, text="選一個樣品", bg=T.SUBTLE, fg=T.TEXT, font=T.font(18, "bold"), anchor="w")
         self.s_title.pack(side="left")
         self.s_state = Chip(top, "", bg=T.CARD)
         self.s_state.pack(side="left", padx=10)
         self.s_sub = tk.Label(card, text="", bg=T.SUBTLE, fg=T.MUTED, font=T.font(9), anchor="w", justify="left")
-        self.s_sub.pack(fill="x", pady=(2, 0))
+        self.s_sub.pack(fill="x", padx=T.px(14), pady=(2, 0))
         self.s_res = tk.Label(card, text="", bg=T.SUBTLE, fg=a["text"], font=T.font(10, "bold"), anchor="w",
                               justify="left")
-        self.s_res.pack(fill="x", pady=(4, 0))
+        self.s_res.pack(fill="x", padx=T.px(14), pady=(4, 0))
         cbtn = WrapRow(card, bg=T.SUBTLE, padx=4, pady=4)           # 放不下自動換行（窄螢幕時「擱置」不會被切掉）
-        cbtn.pack(fill="x", pady=(8, 0))
+        cbtn.pack(fill="x", padx=T.px(10), pady=(8, T.px(8)))
         self.cbtn = cbtn
         # v0.41：照功能分組（開啟｜輸出｜狀態）；v0.70：小標題拿掉（少 3 個元件），組和組之間空大一點
         self.open_btn = cbtn.add(ttk.Button(cbtn, text="⇱ 開啟樣品資料夾", style=f"{KEY}.Small.TButton",
@@ -312,7 +313,7 @@ class SamplePage:
             self.tl.column(c, width=T.px(w), anchor="w", stretch=c == "info")
         tree_tools(self.tl, lambda n: self.app.status(f"已複製 {n} 列（可以貼到 Excel）", "ok"))
         for cat, (zh, en, col) in K.CATEGORIES.items():
-            self.tl.tag_configure(cat, background=T.mix_color(col, "#ffffff", 0.88))
+            self.tl.tag_configure(cat, background=T.mix_color(col, T.CARD, 0.93))
         self.tl.tag_configure("sheetonly", foreground=T.MUTED)
         tsb = ttk.Scrollbar(tf, orient="vertical", command=self.tl.yview)
         self.tl.configure(yscrollcommand=auto_scroll(tsb, lambda: tsb.pack(side="right", fill="y", before=self.tl)))
@@ -730,9 +731,9 @@ class SamplePage:
             if lab is self.prev_lab:
                 lab.pack(fill="x", pady=(6, 0), before=self._mid_paned)
             elif lab is self.s_sub:
-                lab.pack(fill="x", pady=(2, 0), before=self.s_res if self.s_res.winfo_manager() else self.cbtn)
+                lab.pack(fill="x", padx=T.px(14), pady=(2, 0), before=self.s_res if self.s_res.winfo_manager() else self.cbtn)
             else:
-                lab.pack(fill="x", pady=(4, 0), before=self.cbtn)
+                lab.pack(fill="x", padx=T.px(14), pady=(4, 0), before=self.cbtn)
         except tk.TclError:
             pass
 
@@ -1632,8 +1633,8 @@ class SamplePage:
     def set_view(self, mode, redraw=True):
         self.view_mode = mode
         self.st["view"] = mode
-        self.v_detail.configure(style=f"{KEY}.Accent.TButton" if mode == "detail" else f"{KEY}.Small.TButton")
-        self.v_visual.configure(style=f"{KEY}.Accent.TButton" if mode == "visual" else f"{KEY}.Small.TButton")
+        self.v_detail.configure(style=f"{KEY}.On.TButton" if mode == "detail" else f"{KEY}.Small.TButton")
+        self.v_visual.configure(style=f"{KEY}.On.TButton" if mode == "visual" else f"{KEY}.Small.TButton")
         if mode == "visual":
             self.sf.pack_forget()
             self._build_vis()
@@ -1716,7 +1717,7 @@ class SamplePage:
 
     def _mark_zoom(self, v):
         for m, b in v["zoom"].items():
-            b.configure(style=f"{KEY}.Accent.TButton" if m == self.vis_zoom() else f"{KEY}.Small.TButton")
+            b.configure(style=f"{KEY}.On.TButton" if m == self.vis_zoom() else f"{KEY}.Small.TButton")
 
     def _vis_size(self, width):
         """圖的大小（像素）：剖面約寬的 0.45、俯視約寬的 0.6（沒有輪廓檔只留一行字的高度）；

@@ -10,6 +10,7 @@ from tkinter import ttk
 
 from ..core.panes import keep_folder
 from . import filehints as FH
+from . import skin as K
 from . import theme as T
 from .widgets import WrapRow, auto_scroll, tknum
 
@@ -51,7 +52,7 @@ class FilePanel(tk.Frame):
 
         ff = tk.Frame(self, bg=T.CARD)
         ff.pack(fill="x", pady=(0, 4))
-        tk.Label(ff, text="⌕", bg=T.CARD, fg=T.MUTED, font=T.font(11)).pack(side="left", padx=(0, 4))
+        K.icon_label(ff, "search").pack(side="left", padx=(0, 4))
         self.filter_var = tk.StringVar()
         ent = ttk.Entry(ff, textvariable=self.filter_var)
         ent.pack(side="left", fill="x", expand=True)
@@ -72,7 +73,7 @@ class FilePanel(tk.Frame):
         cols = ("name", "kind", "size", "mtime")
         self.tree = ttk.Treeview(tf, columns=cols, show="headings", selectmode="extended", style=f"{key}.Treeview")
         for c, title, w, anchor, stretch in (("name", "檔名", 190, "w", True), ("kind", "種類", 52, "center", False),
-                                             ("size", "大小", 66, "e", False), ("mtime", "修改時間", 118, "w", False)):
+                                             ("size", "大小", 66, "e", False), ("mtime", "修改時間", 128, "w", False)):
             self.tree.heading(c, text=title, command=lambda c=c: self.sort_by(c))
             self.tree.column(c, width=T.px(w), anchor=anchor, stretch=stretch)
         sb = ttk.Scrollbar(tf, orient="vertical", command=self.tree.yview)

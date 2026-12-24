@@ -16,6 +16,7 @@ from __future__ import annotations
 import tkinter as tk
 from tkinter import font as tkfont
 
+from . import skin as K
 from . import theme as T
 from .canvas_rows import _CanvasRow, _fit
 
@@ -162,12 +163,22 @@ class ButtonFlow(_CanvasRow):
         self._pending = False
         self.redraw()
 
+    def _same(self, more):
+        """和上次畫的一模一樣（寬度、每顆按鈕的字和狀態、滑到哪一顆）→ 不用重畫。切頁時常常只是「請再畫一次」。"""
+        sig = (more, self.hover, tuple((id(b), _btn_text(b), _btn_disabled(b), side, b in self.hidden, getattr(b, "_main_color", None)) for b, side in self.items))
+        if sig == getattr(self, "_drawn", None):
+            return True
+        self._drawn = sig
+        return False
+
     def redraw(self):
         try:
             w = self.winfo_width()
         except tk.TclError:
             return
         if w <= 1:                  # 還沒排版（藏著的頁面、剛建好）：先不畫，排好收到 <Configure> 再畫（不先用猜的寬度畫一次、再換行一次）
+            return
+        if self._same((w, self.label)):
             return
         self.delete("all")
         self.boxes = []
@@ -186,15 +197,12 @@ class ButtonFlow(_CanvasRow):
         rights = [b for b, s in vis if s == "right"]
 
         def width_of(b):
-            return min(f.measure(_btn_text(b)) + 2 * padx, w)
+            return min(K.measure(self, f, _btn_text(b)), w)
 
         def draw(b, bx, by):
             bw = width_of(b)
             dis = _btn_disabled(b)
-            fill = T.SUBTLE if (b is self.hover and not dis) else T.CARD
-            self.create_rectangle(bx, by + 1, bx + bw - 1, by + bh - 1, fill=fill, outline=T.BORDER)
-            self.create_text(bx + bw / 2, by + bh / 2, text=_fit(f, _btn_text(b), bw - 2 * T.px(3)), font=f,
-                             fill=T.FAINT if dis else T.TEXT)
+            K.button(self, bx, by + 1, bx + bw, by + bh, _btn_text(b), f, b is self.hover, dis)
             self.boxes.append(((bx, by, bx + bw, by + bh), b))
             return bw
 
@@ -265,15 +273,18 @@ class SectionHead(ButtonFlow):
             return
         if w <= 1:                                          # 還沒排版：排好收到 <Configure> 再畫
             return
+        if self._same((w, self.icon, self.color, self.title, self.note, self.tip, self.chip.text, self.chip.fg)):
+            return
         self.delete("all")
         self.boxes = []
         fi, ft, f, fc = self._font(12, "bold"), self._font(11, "bold"), self._font(9), self._font(9, "bold")
         gap = T.px(4)
         bh = f.metrics("linespace") + T.px(8)
         vis = [b for b, _s in self.items if b not in self.hidden]
-        widths = [min(f.measure(_btn_text(b)) + 2 * T.px(8), w) for b in vis]
+        widths = [min(K.measure(self, f, _btn_text(b)), w) for b in vis]
         bw_all = sum(widths) + gap * max(len(vis) - 1, 0)
-        x = (fi.measure(self.icon) + T.px(6)) if self.icon else 0
+        ic = (self.title if self.title in K.I.FEATURE else K.I.split(self.icon)[0]) if self.icon else ""   # 分析功能的標題：用它自己的小圖
+        x = ((T.px(20) if ic else fi.measure(self.icon)) + T.px(7)) if self.icon else 0
         chip = self.chip.text.strip()
         cw = (fc.measure(chip) + T.px(16)) if chip else 0
         tw = ft.measure(self.title)
@@ -288,19 +299,17 @@ class SectionHead(ButtonFlow):
                 rx, y2 = w, y2 + bh + T.px(2)
             dis = _btn_disabled(b)
             main = None if dis else getattr(b, "_main_color", None)      # v0.104：最主要的那顆用主色填滿
-            self.create_rectangle(rx - bw, y2 + 1, rx - 1, y2 + bh - 1, outline=main or T.BORDER,
-                                  fill=main or (T.SUBTLE if (b is self.hover and not dis) else T.CARD))
-            self.create_text(rx - bw / 2, y2 + bh / 2, text=_fit(f, _btn_text(b), bw - 2 * T.px(3)), font=f,
-                             fill=T.FAINT if dis else ("#ffffff" if main else T.TEXT))
+            K.button(self, rx - bw, y2 + 1, rx, y2 + bh, _btn_text(b), f, b is self.hover, dis, main)
             self.boxes.append(((rx - bw, y2, rx, y2 + bh), b))
             rx -= bw + gap
         right = w if two or not vis else rx - T.px(2)
         if chip:
             cx0 = max(right - cw, x + T.px(40))
-            self.create_rectangle(cx0, (h1 - bh) / 2 + 2, right, (h1 + bh) / 2 - 2, fill=T.CHIP, outline="")
-            self.create_text((cx0 + right) / 2, h1 / 2, text=_fit(fc, chip, right - cx0 - T.px(8)), font=fc, fill=self.chip.fg)
+            K.chip(self, cx0, (h1 - bh) / 2 + 2, right, (h1 + bh) / 2 - 2, _fit(fc, chip, right - cx0 - T.px(8)), fc, self.chip.fg)
             right = cx0 - T.px(6)
-        if self.icon:
+        if ic:
+            self.create_image(0, h1 / 2, image=K.I.photo(self, ic, T.px(20), self.color, on=self.bg), anchor="w")
+        elif self.icon:
             self.create_text(0, h1 / 2, text=self.icon, font=fi, fill=self.color, anchor="w")
         title = _fit(ft, self.title, right - x)
         self.create_text(x, h1 / 2, text=title, font=ft, fill=T.TEXT, anchor="w")
@@ -352,8 +361,7 @@ class HeadCanvas(_CanvasRow):
             fc = self._font(9, "bold")
             cw = min(fc.measure(self.chip) + T.px(16), max(w // 2, T.px(40)))
             ch = fc.metrics("linespace") + T.px(4)
-            self.create_rectangle(w - cw, 0, w - 1, ch, fill=T.CHIP, outline="")
-            self.create_text(w - cw / 2, ch / 2, text=_fit(fc, self.chip, cw - T.px(8)), font=fc, fill=T.MUTED)
+            K.chip(self, w - cw, 0, w, ch, _fit(fc, self.chip, cw - T.px(8)), fc)
             right = cw + T.px(6)
         tw = max(w - right, T.px(40))
         y = 0
@@ -407,7 +415,7 @@ class CardFlow(_CanvasRow):
             if x > T.px(4) and x + cw > w:
                 x, y = T.px(4), y + ch + T.px(4)
             cw = min(cw, w - x)
-            self.create_rectangle(x, y, x + cw, y + ch, fill=a["soft"], outline="")
+            K.rr(self, x, y, x + cw, y + ch, a["soft"])
             tx = x + pad
             room = x + cw - pad
             for (t, f, c), tw in zip(parts, ws):
@@ -614,8 +622,7 @@ class FormFlow(tk.Canvas):
                 self.create_text(x, cy, text=str(c.cget("text")), font=fl, fill=col, anchor="w", tags=("d",))
             elif cls in ("TEntry", "TCombobox", "TSpinbox"):
                 y0 = cy - ch / 2 + 1
-                self.create_rectangle(x, y0, x + cw - 1, y0 + ch - 2, fill=T.SUBTLE if dis else T.CARD,
-                                      outline=T.BORDER, tags=("d",))
+                K.rr(self, x, y0, x + cw, y0 + ch - 2, T.SUBTLE if dis else T.FIELD, T.BORDER if dis else T.LINE, r=T.px(K.R_FIELD), tags=("d",))
                 try:
                     val = str(c.get())
                 except tk.TclError:
@@ -623,9 +630,10 @@ class FormFlow(tk.Canvas):
                 room = cw - T.px(8) - (T.px(14) if cls != "TEntry" else 0)
                 self.create_text(x + T.px(4), cy, text=_fit(f, val, room), font=f, fill=T.FAINT if dis else T.TEXT,
                                  anchor="w", tags=("d",))
-                if cls != "TEntry":
-                    self.create_text(x + cw - T.px(4), cy, text="▾" if cls == "TCombobox" else "⇅", font=f,
-                                     fill=T.MUTED, anchor="e", tags=("d",))
+                if cls == "TCombobox":
+                    self.create_image(x + cw - T.px(5), cy, image=K.I.photo(self, "cdown", T.px(11), T.MUTED, on=T.SUBTLE if dis else T.FIELD), anchor="e", tags=("d",))
+                elif cls != "TEntry":
+                    self.create_text(x + cw - T.px(4), cy, text="⇅", font=f, fill=T.MUTED, anchor="e", tags=("d",))
             elif cls == "TCheckbutton":
                 try:
                     on = bool(int(self.getvar(str(c.cget("variable")))))
@@ -634,7 +642,8 @@ class FormFlow(tk.Canvas):
                         on = str(self.getvar(str(c.cget("variable")))).lower() in ("1", "true")
                     except tk.TclError:
                         on = False
-                self.create_text(x, cy, text=("☑ " if on else "☐ ") + str(c.cget("text")), font=f,
+                K.check(self, x, cy, on, T.CHECK_ON, disabled=dis, tags=("d",))
+                self.create_text(x + T.px(20), cy, text=str(c.cget("text")), font=f,
                                  fill=T.FAINT if dis else T.TEXT, anchor="w", tags=("d",))
             elif cls == "TButton":
                 y0 = cy - ch / 2 + 1
@@ -891,12 +900,9 @@ class FileHead(_CanvasRow):
 
     def _button(self, b, x1, y, bh, f):
         """畫一個按鈕（右邊對齊 x1）→ 左邊的 x。"""
-        bw = f.measure(_btn_text(b)) + 2 * T.px(8)
+        bw = K.measure(self, f, _btn_text(b))
         x0 = x1 - bw
-        dis = _btn_disabled(b)
-        fill = T.SUBTLE if (b is self.hover and not dis) else T.CARD
-        self.create_rectangle(x0, y + 1, x1 - 1, y + bh - 1, fill=fill, outline=T.BORDER)
-        self.create_text((x0 + x1) / 2, y + bh / 2, text=_btn_text(b), font=f, fill=T.FAINT if dis else T.TEXT)
+        K.button(self, x0, y + 1, x1, y + bh, _btn_text(b), f, b is self.hover, _btn_disabled(b))
         self.boxes.append(((x0, y, x1, y + bh), b))
         return x0
 
@@ -915,7 +921,11 @@ class FileHead(_CanvasRow):
         h1 = max(ft.metrics("linespace"), bh)
         # 第一行：標題（左）、小標籤＋按鈕（右）
         x = 0
-        if self.icon:
+        ic = K.I.split(self.icon)[0] if self.icon else ""
+        if ic:
+            self.create_image(0, h1 / 2, image=K.I.photo(self, ic, T.px(18), self.color, on=self.bg), anchor="w")
+            x = T.px(25)
+        elif self.icon:
             self.create_text(0, h1 / 2, text=self.icon, font=fi, fill=self.color, anchor="w")
             x = fi.measure(self.icon) + T.px(6)
         rx = w
@@ -925,9 +935,7 @@ class FileHead(_CanvasRow):
         if self.chip.text.strip():
             cw = fc.measure(self.chip.text) + T.px(16)
             cx0 = max(rx - cw, x + T.px(40))
-            self.create_rectangle(cx0, (h1 - bh) / 2 + 2, rx, (h1 + bh) / 2 - 2, fill=T.CHIP, outline="")
-            self.create_text((cx0 + rx) / 2, h1 / 2, text=_fit(fc, self.chip.text, rx - cx0 - T.px(8)), font=fc,
-                             fill=self.chip.fg)
+            K.chip(self, cx0, (h1 - bh) / 2 + 2, rx, (h1 + bh) / 2 - 2, _fit(fc, self.chip.text, rx - cx0 - T.px(8)), fc, self.chip.fg)
             rx = cx0 - T.px(6)
         self.create_text(x, h1 / 2, text=_fit(ft, self.title, max(rx - x, 0)), font=ft, fill=T.TEXT, anchor="w")
         # 第二行：路徑（左，依寬度從前面省略）、按鈕（右）
@@ -937,7 +945,7 @@ class FileHead(_CanvasRow):
             if line == 2 and b.winfo_exists():
                 rx = self._button(b, rx, y2, bh, f) - T.px(4)
         px0, px1 = 0, max(rx, T.px(40))
-        self.create_rectangle(px0, y2, px1, y2 + bh, fill=T.CHIP, outline="")
+        K.rr(self, px0, y2 + 1, px1, y2 + bh, T.TEXT_BG, T.BORDER, r=T.px(K.R_FIELD))
         room = px1 - px0 - 2 * T.px(8)
         text = self.path
         if room > 20 and f.measure(text) > room:

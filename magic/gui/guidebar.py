@@ -16,6 +16,7 @@ from tkinter import ttk
 from ..core.panes import fit_text
 from . import guide
 from . import theme as T
+from .skin import Pill
 from . import tips
 from .guide import DIALOG_OPEN, MEAS, PAGE_NAMES, build_index, new_items, search  # noqa: F401
 
@@ -25,7 +26,7 @@ TICK_MS = 1000
 # ---------------------------------------------------------------------------------------------- 提示列
 class GuideBar(tk.Frame):
     def __init__(self, app, parent):
-        super().__init__(parent, bg=T.SUBTLE, highlightthickness=1, highlightbackground=T.BORDER)
+        super().__init__(parent, bg=T.BG)
         self.app = app
         self._sig = None
         self._hint_full = ""
@@ -33,8 +34,8 @@ class GuideBar(tk.Frame):
         self._font = None
         self._fit_job = None
         self.key = None
-        inner = tk.Frame(self, bg=T.SUBTLE)
-        inner.pack(fill="x", padx=8, pady=2)
+        inner = tk.Frame(self, bg=T.BG)
+        inner.pack(fill="x", padx=T.px(2), pady=2)
         self.inner = inner
         st = "Neutral.Small.TButton"
         self.close_btn = ttk.Button(inner, text="✕", width=3, style=st, command=self.hide_bar)
@@ -50,10 +51,10 @@ class GuideBar(tk.Frame):
         self.help_btn._tip_label = "❏ 看說明"
         self.help_btn.pack(side="right", padx=(4, 0), before=self.tour_btn)
         self.new_btn = ttk.Button(inner, text="✸", style=st, command=lambda: app.open_finder(new=True))
-        self.dots = tk.Label(inner, text="", bg=T.SUBTLE, fg=T.MUTED, font=T.font(9))
-        self.badge = tk.Label(inner, text="", bg=T.accent("_")["main"], fg="white", font=T.font(9, "bold"), padx=6)
+        self.dots = tk.Label(inner, text="", bg=T.BG, fg=T.MUTED, font=T.font(9))
+        self.badge = Pill(inner, bg=T.accent("_")["main"])
         self.badge.pack(side="left")
-        self.hint = tk.Label(inner, text="", bg=T.SUBTLE, fg=T.TEXT, font=T.font(9), anchor="w")
+        self.hint = tk.Label(inner, text="", bg=T.BG, fg=T.TEXT, font=T.font(9), anchor="w")
         self.hint.pack(side="left", fill="x", expand=True, padx=(6, 4))
         self.show_btn = ttk.Button(inner, text="指給我看", style=st, command=self.point)
         self._compact = None

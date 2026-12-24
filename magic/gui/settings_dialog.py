@@ -255,7 +255,7 @@ class SettingsDialog(tk.Toplevel):
 
     def _look_tab(self, nb):
         body = self._tab(nb, "外觀")
-        # v0.40：外觀 A / B / C
+        # v0.40：外觀 A / B / C；v0.106.0：D 薄膜
         tk.Label(body, text="外觀", bg=T.CARD, fg=T.TEXT, font=T.font(10)).grid(row=0, column=0, sticky="w", pady=4)
         cur_t = self.app.state.get("theme", T.DEFAULT_THEME)
         tv = tk.StringVar(value=next((l for l, k in T.theme_choices() if k == cur_t), T.theme_choices()[0][0]))
@@ -271,13 +271,14 @@ class SettingsDialog(tk.Toplevel):
                 w.destroy()
             k = next((k for l, k in T.theme_choices() if l == tv.get()), "B")
             th = T.THEMES[k]
-            for c in (th["HEADER"], th["BG"], th["CARD"], th["TEXT"]):
+            from ..core import film
+            for c in (th["HEADER"], *([film.hex_at(d) for d in (0, 13, 26, 80, 114)] if k == "D" else [th["BG"], th["CARD"], th["TEXT"]])):
                 tk.Frame(sw_t, bg=c, width=T.px(14), height=T.px(14), highlightthickness=1,
                          highlightbackground=T.BORDER).pack(side="left", padx=1)
         tv.trace_add("write", theme_swatch)
         theme_swatch()
         self.vars["_theme"] = tv
-        tk.Label(body, text="A 白色標頭、多留白；B 深藍標頭（預設）；C 深色（晚上看比較不刺眼；Flake 設計圖黑底，像 KLayout；圖表維持淺色）。"
+        tk.Label(body, text="D 薄膜（預設）：顏色是 hBN 薄片在顯微鏡下的干涉色；A 白色標頭；B 深藍標頭；C 深色（晚上看比較不刺眼；Flake 設計圖黑底，像 KLayout；圖表維持淺色）。"
                             "重新開啟軟體後套用。",
                  bg=T.CARD, fg=T.MUTED, font=T.font(9), justify="left", anchor="w", wraplength=T.px(380)).grid(
             row=1, column=1, sticky="w")

@@ -6,6 +6,7 @@ import tkinter as tk
 from tkinter import ttk
 
 from . import filehints as FH
+from . import skin
 from . import theme as T
 from .widgets import ScrollFrame, WrapRow, fit_window, tknum
 
@@ -228,7 +229,7 @@ def _curve_fit_card(c, w, h, a):
     for k in range(14):
         x = box[0] + (box[2] - box[0]) * k / 13
         y = box[3] - (box[3] - box[1]) * (0.08 + 0.85 * (k / 13) ** 2) + (3 if k % 3 == 0 else -2)
-        c.create_oval(x - 2, y - 2, x + 2, y + 2, fill=a["main"], outline="")
+        c.create_oval(x - 2, y - 2, x + 2, y + 2, fill=a, outline="")
     pts = []
     for k in range(40):
         t = k / 39
@@ -239,7 +240,7 @@ def _curve_fit_card(c, w, h, a):
     for k in range(14):
         x = box[0] + (box[2] - box[0]) * k / 13
         c.create_oval(x - 1.5, y0 - 1.5 + 4 * math.sin(k * 1.7), x + 1.5, y0 + 1.5 + 4 * math.sin(k * 1.7),
-                      fill=a["main"], outline="")
+                      fill=a, outline="")
     c.create_text(w * 0.14, h * 0.07, text="y = R0 + A·T²", anchor="w", fill=T.TEXT, font=T.font_exact(8, "bold"))
 
 
@@ -932,7 +933,7 @@ HELP = {
         ("畫布變大、右鍵選單", "工具列最左邊「◧ 步驟欄」：左邊五個步驟收起來，畫布變大（會記住，再按一次打開）。"
          "選了東西按右鍵：常用的（複製一份、移到座標、旋轉、翻轉）在上面，「⌫ 刪除」（紅字）在最下面。"
          "右邊屬性欄分成幾張小卡片：摘要（範圍、總面積）、編輯、對齊與圖層。拖過的分隔線位置會記住。"
-         "外觀（A 清爽淺色 / B 深藍專業 / C 深色模式）在 ⚙ 設定 → 外觀。", _hints),
+         "外觀（D 薄膜 / A 清爽淺色 / B 深藍專業 / C 深色模式）在 ⚙ 設定 → 外觀。", _hints),
         ("工具列分頁", "畫布上面的工具列依功能分成五頁：檢視（看全部、樣品、視角、顯示哪些東西）｜畫圖（矩形、多邊形、路徑、文字、"
          "打座標、區塊、新增到哪一層、格點、路徑寬）｜編輯（拖邊 / 點、移到座標、旋轉、陣列、Boolean、步驟）｜量測（量距離、尺的種類、清尺規）｜"
          "匯出（設計規則檢查、到第 5 步匯出、用 KLayout 看）。選取、平移、復原、步驟欄、快捷鍵一直都在最前面。"
@@ -1399,11 +1400,11 @@ class HelpCard(tk.Toplevel):
         fit_window(self, T.px(900), T.px(640), T.px_min(560), T.px_min(420))
         a = T.accent(key)
         self.acc = a["main"]
-        head = tk.Frame(self, bg=a["main"], padx=16, pady=10)
+        head = tk.Frame(self, bg=T.HEADER, padx=16, pady=12)
         head.pack(fill="x")
-        tk.Label(head, text=f"？ {title}", bg=a["main"], fg=a.get("on", "white"), font=T.font(14, "bold")).pack(side="left")
+        tk.Label(head, text=title, bg=T.HEADER, fg=T.HEADER_TEXT, font=T.font(14, "bold")).pack(side="left")
         ttk.Button(head, text="關閉", style="Header.TButton", command=self.destroy).pack(side="right")
-        self.more = tk.Label(head, text="", bg=a["main"], fg=a.get("on", "white"), font=T.font(9))
+        self.more = tk.Label(head, text="", bg=T.HEADER, fg=T.HEADER_MUTED, font=T.font(9))
         self.more.pack(side="right", padx=(0, 12))        # 「還有 N 張 ↓」：下面還有卡片時提醒可以捲（滾輪、PageDown）
         self.more._no_wrap = True
         # ---- 搜尋 ＋ 目錄
@@ -1411,7 +1412,7 @@ class HelpCard(tk.Toplevel):
         bar.pack(fill="x", padx=16, pady=(8, 0))
         sr = tk.Frame(bar, bg=T.BG)
         sr.pack(fill="x")
-        tk.Label(sr, text="⌕", bg=T.BG, fg=T.MUTED, font=T.font(12)).pack(side="left", padx=(0, 4))
+        skin.icon_label(sr, "search", bg=T.BG).pack(side="left", padx=(0, 4))
         self.search_var = tk.StringVar()
         self.search = ttk.Entry(sr, textvariable=self.search_var, width=24)
         self.search.pack(side="left")
@@ -1451,7 +1452,7 @@ class HelpCard(tk.Toplevel):
             card = tk.Frame(sf.body, bg=T.CARD, highlightthickness=1, highlightbackground=T.BORDER, padx=10, pady=8)
             top = tk.Frame(card, bg=T.CARD)
             top.pack(fill="x")
-            tk.Label(top, text=str(i), bg=a["main"], fg="white", font=T.font(10, "bold"), width=2).pack(side="left")
+            skin.Pill(top, text=str(i), bg=a["main"], padx=8).pack(side="left")
             tk.Label(top, text=t, bg=T.CARD, fg=T.TEXT, font=T.font(11, "bold")).pack(side="left", padx=8)
             cw, ch = T.px(220), T.px(110)
             c = tk.Canvas(card, width=cw, height=ch, bg="#ffffff", highlightthickness=0)

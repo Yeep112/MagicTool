@@ -22,15 +22,19 @@ def short_path(p, n=46):
     return p if len(p) <= n else "…" + p[-(n - 1):]
 
 
+PIC_H = 120                     # 薄片圖的高度（100% 縮放）
+
+
 class StartCard(tk.Frame):
     def __init__(self, host, app, key, on_folder, on_pick, on_demo, title="", hint_key=None):
-        super().__init__(host, bg=T.CARD, highlightthickness=1, highlightbackground=T.BORDER, padx=18, pady=14)
+        super().__init__(host, bg=T.CARD, padx=T.px(4), pady=T.px(4))
         self.host, self.app, self.key = host, app, key
         self.on_folder = on_folder
         a = T.accent(key)
         h = FH.get(hint_key or key)
         self.title = tk.Label(self, text=title or f"開始：{key}", bg=T.CARD, fg=a["text"], font=T.font(13, "bold"),
                               anchor="w")
+        self.pic = tk.Label(self, bg=T.CARD, bd=0)           # v0.106.0：空白的頁面放一條「顯微鏡下的薄片」，不要整片空白
         self.title.pack(fill="x")
         self.what = tk.Label(self, text=f"⇱ 可以讀：{h.what}", bg=T.CARD, fg=T.TEXT, font=T.font(9), anchor="w",
                              justify="left")
@@ -60,6 +64,21 @@ class StartCard(tk.Frame):
         self._watch_job = None
         self._fitted = None
         host.bind("<Configure>", lambda e: self._fit_soon(), add="+")
+
+    def _picture(self, w, h):
+        if getattr(self, "_pic_size", None) == (w, h):
+            return
+        self._pic_size = (w, h)
+        try:
+            from PIL import Image, ImageTk
+
+            from . import art, skin
+            im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+            im.paste(art.hero(w, h), (0, 0), skin.pil_rr(w, h, T.px(12), "#ffffff").getchannel("A"))
+            self._pic_img = ImageTk.PhotoImage(im, master=self)
+            self.pic.configure(image=self._pic_img)
+        except Exception:                                    # noqa: BLE001 - 圖畫不出來就沒有圖
+            pass
 
     # ---------------------------------------------------------------- 顯示
     def refresh(self):
@@ -189,15 +208,18 @@ class StartCard(tk.Frame):
                     n += wdg.winfo_reqheight() + T.px(6)
             if has_rec and level <= 1:
                 n += self.rec_title.winfo_reqheight() + self.rec_box.winfo_reqheight() + T.px(10)
-            return n + T.px(34)
+            return n + T.px(14) + (T.px(PIC_H + 14) if level < 1 else 0)
         self.update_idletasks()
-        level = next((lv for lv in (1, 2, 3, 4) if need(lv) <= hh - T.px(12)), 4)
+        level = next((lv for lv in (0, 1, 2, 3, 4) if need(lv) <= hh - T.px(12)), 4)
         if level == self._level:
             self._place(hw, hh, w)
             return
         self._level = level
-        for wdg in (self.what, self.story_btn, self.rec_title, self.rec_box, self.example):
+        for wdg in (self.pic, self.what, self.story_btn, self.rec_title, self.rec_box, self.example):
             wdg.pack_forget()
+        if level < 1:                                # 放得下才有圖
+            self._picture(w - T.px(8), T.px(PIC_H))
+            self.pic.pack(fill="x", pady=(0, T.px(14)), before=self.title)
         if level <= 3:
             self.what.pack(fill="x", pady=(4, 0), after=self.title)
             self.story_btn.pack(anchor="w", pady=(6, 0), after=self.btns)

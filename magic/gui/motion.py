@@ -8,6 +8,7 @@ from __future__ import annotations
 import tkinter as tk
 from tkinter import ttk
 
+from . import skin as K
 from . import theme as T
 from .colors import mix
 
@@ -94,6 +95,12 @@ class ButtonFade:
 
     def _variants(self, base):
         st = self.style
+        if base in K.SPEC:                                   # v0.106.0：圓角按鈕（底是圖）：中間色也做成圖
+            names = [p + base for p in _PREFIX]
+            try:
+                return names if all(K.fade_style(st, base, n, k / 3) for k, n in enumerate(names, 1)) else None
+            except tk.TclError:
+                return None
         try:
             c0 = st.lookup(base, "background")
             c1 = st.lookup(base, "background", ("active",))

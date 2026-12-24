@@ -112,6 +112,16 @@ class StepDemo(tk.Canvas):
         return self._job is not None
 
     # ------------------------------------------------------------------ 畫
+    def _caption(self, width):
+        """說明只有一行的位置：放不下就用「…」（以前換成兩行，第二行被切掉）。"""
+        from tkinter import font as tkfont
+
+        from ..core.panes import fit_text
+        k = (self.key, int(width))
+        if getattr(self, "_cap", (None, ""))[0] != k:
+            self._cap = (k, fit_text(tkfont.Font(root=self, font=T.font_exact(8)).measure, CAPTION.get(self.key, ""), width, always=True))
+        return self._cap[1]
+
     def draw(self, t):
         self.delete("all")
         W = max(self.winfo_width(), T.px(220))
@@ -119,8 +129,8 @@ class StepDemo(tk.Canvas):
         cap_h = T.px(18)
         h = H - cap_h
         getattr(self, f"_d_{self.key}", self._d_layout)(t, W, h)
-        self.create_text(T.px(8), H - cap_h / 2, text=CAPTION.get(self.key, ""), anchor="w", fill=T.MUTED,
-                         font=T.font_exact(8), width=W - T.px(34))
+        self.create_text(T.px(8), H - cap_h / 2, text=self._caption(W - T.px(34)), anchor="w", fill=T.MUTED,
+                         font=T.font_exact(8))
         self.create_text(W - T.px(8), H - cap_h / 2, text="▶" if t >= 1.0 else "", anchor="e", fill=T.TEXT,
                          font=T.font_exact(9, "bold"))
 

@@ -10,6 +10,7 @@ import tkinter as tk
 from tkinter import ttk
 
 from ..core.panes import fit_text
+from . import skin as K
 from . import theme as T
 
 
@@ -128,6 +129,9 @@ class ParamPanel(tk.Canvas):
         self.labels[q.key] = lab
 
     # ---------------------------------------------------------------- 畫
+    def _accent(self):
+        return T.accent(self.prefix.rstrip(".") or "_")["main"]
+
     def _font(self, size=9, bold=False):
         k = T.font(size, "bold") if bold else T.font(size)     # 字級設定改了 → 不同的 key，重新量
         if k not in self._fonts:
@@ -208,8 +212,8 @@ class ParamPanel(tk.Canvas):
                 y += T.px(4)
                 bx = (0, y, w, y + rh)
                 if hov == ("adv", "_adv"):
-                    self.create_rectangle(*bx, fill=T.SUBTLE, outline="", tags=("d",))
-                self.create_text(T.px(2), y + rh / 2, text=txt, font=fb, fill=T.TEXT, anchor="w", tags=("d",))
+                    K.rr(self, *bx, T.HOVER, tags=("d",))
+                K.label(self, T.px(4), y, w - T.px(4), y + rh, txt, fb, T.TEXT, tags=("d",), anchor="w", on=T.HOVER if hov == ("adv", "_adv") else None)
                 self.boxes.append((bx, "adv", "_adv"))
                 y += rh
                 continue
@@ -220,8 +224,9 @@ class ParamPanel(tk.Canvas):
                 on = bool(self.vars[k].get())
                 bx = (0, y, w, y + rh)
                 if hov == ("row", k):
-                    self.create_rectangle(*bx, fill=T.SUBTLE, outline="", tags=("d",))
-                self.create_text(T.px(2), y + rh / 2, text=("☑ " if on else "☐ ") + q.label + (" ⓘ" if q.tip else ""),
+                    K.rr(self, *bx, T.HOVER, tags=("d",))
+                K.check(self, T.px(4), y + rh / 2, on, self._accent(), tags=("d",), bg=T.HOVER if hov == ("row", k) else None)
+                self.create_text(T.px(25), y + rh / 2, text=q.label + (" ⓘ" if q.tip else ""),
                                  font=fb if k in changed else f, fill=T.TEXT, anchor="w", tags=("d",))
                 if k in changed:
                     self._draw_reset(k, w - T.px(2), y, rh, rw, fb)
@@ -235,14 +240,14 @@ class ParamPanel(tk.Canvas):
             vx0, vx1 = labw, w - T.px(2)
             bx = (vx0, y + T.px(2), vx1, y + rh - T.px(2))
             bad = k in self.bad
-            fill = "#fdecec" if bad else (T.CARD if hov != ("row", k) else T.SUBTLE)
-            self.create_rectangle(*bx, fill=fill, outline=T.ERROR if bad else T.BORDER, tags=("d",))
+            fill = T.BAD_BG if bad else T.FIELD
+            K.rr(self, *bx, fill, T.ERROR if bad else (T.CHECK_LINE if hov == ("row", k) else T.LINE), r=T.px(K.R_FIELD), tags=("d",))
             txt = self._text_of(k)
-            room = vx1 - vx0 - T.px(8) - (T.px(14) if q.kind in ("choice", "column") else 0)
+            room = vx1 - vx0 - T.px(12) - (T.px(14) if q.kind in ("choice", "column") else 0)
             txt = fit_text(f.measure, txt, room)
-            self.create_text(vx0 + T.px(4), y + rh / 2, text=txt, font=f, fill=T.TEXT, anchor="w", tags=("d",))
+            self.create_text(vx0 + T.px(7), y + rh / 2, text=txt, font=f, fill=T.TEXT, anchor="w", tags=("d",))
             if q.kind in ("choice", "column"):
-                self.create_text(vx1 - T.px(4), y + rh / 2, text="▾", font=f, fill=T.MUTED, anchor="e", tags=("d",))
+                self.create_image(vx1 - T.px(6), y + rh / 2, image=K.I.photo(self, "cdown", T.px(11), T.MUTED, on=fill), anchor="e", tags=("d",))
             self.boxes.append((bx, "row", k))
             y += rh
         if self.editing is not None:                       # 正在打字：輸入框搬到同一格
@@ -266,12 +271,12 @@ class ParamPanel(tk.Canvas):
         """那一格的「↺」（右邊對齊 x1）：點了只把這一格還原成預設。"""
         bx = (x1 - rw, y + T.px(2), x1, y + rh - T.px(2))
         if self.hover == ("reset", key):
-            self.create_rectangle(*bx, fill=T.SUBTLE, outline="", tags=("d",))
+            K.rr(self, *bx, T.HOVER, tags=("d",))
         try:
             col = T.accent(self.prefix.rstrip("."))["text"]
         except Exception:                                  # noqa: BLE001 - 沒有那一頁的顏色就用灰色
             col = T.MUTED
-        self.create_text((bx[0] + bx[2]) / 2, y + rh / 2, text="↺", font=font, fill=col, tags=("d",))
+        self.create_image((bx[0] + bx[2]) / 2, y + rh / 2, image=K.I.photo(self, "restore", T.px(12), col, on=T.HOVER if self.hover == ("reset", key) else T.CARD), tags=("d",))
         self.boxes.insert(0, (bx, "reset", key))          # 放最前面：bool 那一列整列也是一格，先找到 ↺
 
     def is_changed(self, key):
@@ -377,17 +382,18 @@ class ParamPanel(tk.Canvas):
         try:
             w.focus_set()
             if self.defs[key].kind in ("choice", "column"):
-                w.after(30, lambda: self._open_list(w))
+                w.after(30, lambda: self._open_list(key))
             else:
                 w.icursor("end")
         except tk.TclError:
             pass
         return w
 
-    @staticmethod
-    def _open_list(w):
+    def _open_list(self, key):
+        """打開下拉清單。這 30 ms 之間那一格已經收起來了就不開：以前清單會自己留在畫面上，下一次點別的地方只會把它關掉（要點兩次）。"""
+        w = self.widgets[key]
         try:
-            if w.winfo_ismapped():
+            if self.editing is not None and self.editing[0] == key and w.winfo_ismapped():
                 w.event_generate("<Down>")
         except tk.TclError:
             pass
@@ -420,9 +426,13 @@ class ParamPanel(tk.Canvas):
     def end_edit(self):
         if self.editing is None:
             return
-        _k, wid = self.editing
+        k, wid = self.editing
         self.editing = None
         try:
+            if self.defs[k].kind in ("choice", "column"):    # 清單還開著：一起收起來
+                w = str(self.widgets[k])
+                if int(self.tk.call("winfo", "exists", w + ".popdown")) and int(self.tk.call("winfo", "ismapped", w + ".popdown")):
+                    self.tk.call("ttk::combobox::Unpost", w)
             self.delete(wid)
         except tk.TclError:
             pass

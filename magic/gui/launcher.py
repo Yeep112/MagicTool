@@ -181,32 +181,28 @@ class Splash:
             pass
         sw, sh = win.winfo_screenwidth(), win.winfo_screenheight()
         win.geometry(f"{self.W}x{self.H}+{(sw - self.W) // 2}+{(sh - self.H) // 2}")
-        c = self.c = tk.Canvas(win, width=self.W, height=self.H, highlightthickness=0, bd=0, bg="#18223d")
+        c = self.c = tk.Canvas(win, width=self.W, height=self.H, highlightthickness=0, bd=0, bg="#231d3a")
         c.pack(fill="both", expand=True)
-        # 背景：深藍 → 紫 的斜向色帶
-        for i in range(0, self.W, 4):
-            t = i / self.W
-            r = int(0x18 + (0x2b - 0x18) * t)
-            g = int(0x22 + (0x1d - 0x22) * t)
-            b = int(0x3d + (0x5c - 0x3d) * t)
-            c.create_rectangle(i, 0, i + 4, self.H, fill=f"#{r:02x}{g:02x}{b:02x}", width=0)
+        # v0.106.0：上面是顯微鏡下的薄片（和首頁同一張），下面一條深色
         self.img = None
         try:
-            self.img = tk.PhotoImage(file=os.path.join(ASSETS, "icon_128.png"))
-            c.create_image(110, 128, image=self.img)
+            from PIL import ImageTk
+
+            from . import art
+            self.img = ImageTk.PhotoImage(art.hero(self.W, 206), master=win)
+            c.create_image(0, 0, image=self.img, anchor="nw")
         except Exception:
-            c.create_text(110, 128, text="✦", fill="#5eead4", font=("Segoe UI", 60, "bold"))
+            c.create_rectangle(0, 0, self.W, 206, fill="#5b4f94", width=0)
         fam = self._font_family()
-        c.create_text(205, 98, text=APP_NAME, anchor="w", fill="white", font=(fam, 24, "bold"))
-        c.create_text(207, 136, text="PPMS · SQUID · Raman · Etching", anchor="w", fill="#9fb0d6", font=(fam, 11))
+        c.create_text(28, 128, text=APP_NAME, anchor="w", fill="white", font=(fam, 26, "bold"))
         try:
             from .. import __version__
         except Exception:
             __version__ = ""
-        c.create_text(207, 162, text=f"版本 {__version__}", anchor="w", fill="#6f80a8", font=(fam, 9))
-        self.msg = c.create_text(207, 214, text="啟動中…", anchor="w", fill="#cdd6ee", font=(fam, 10))
-        c.create_rectangle(207, 236, 520, 240, fill="#2a3760", width=0)
-        self.bar = c.create_rectangle(207, 236, 207, 240, fill="#5eead4", width=0)
+        c.create_text(30, 164, text=f"實驗分析　v{__version__}", anchor="w", fill="#e4def5", font=(fam, 10))
+        self.msg = c.create_text(28, 238, text="啟動中…", anchor="w", fill="#e4def5", font=(fam, 10))
+        c.create_rectangle(28, 262, self.W - 28, 266, fill="#40376a", width=0)
+        self.bar = c.create_rectangle(28, 262, 28, 266, fill="#3fc6ca", width=0)
         from .tkpump import pump_events
         pump_events(win, 0.3)                       # 先把載入畫面畫出來（不用 update()：Mac 偶爾停不下來）
 
@@ -223,7 +219,7 @@ class Splash:
 
     def step(self, text, frac):
         self.c.itemconfigure(self.msg, text=text)
-        self.c.coords(self.bar, 207, 236, 207 + int(313 * frac), 240)
+        self.c.coords(self.bar, 28, 262, 28 + int((self.W - 56) * frac), 266)
         from .tkpump import pump_events
         pump_events(self.win, 0.1)
 

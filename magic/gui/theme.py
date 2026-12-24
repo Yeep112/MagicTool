@@ -37,6 +37,13 @@ BAD_BG = "#fef2f2"            # 打錯的欄位
 TIP_BG = "#111827"            # 滑鼠提示
 TIP_FG = "#ffffff"
 DARK = False                  # 深色外觀
+BTN, BTN_HOVER = "#f1f4f9", "#e4e9f2"       # v0.106.0：次要按鈕的底 / 滑過（不再是白底灰框）
+LINE = "#d5dbe6"              # 輸入框的框
+CHECK_LINE = "#aab3c5"        # 沒勾的勾選框
+CHECK_ON = "#2563eb"          # 勾了（不屬於哪一頁的地方）
+SCROLL = "#c9d0dd"            # 捲軸
+FOCUS = ""                    # 正在打字的輸入框的框（空的 = 藍）
+FILM = {}                     # 「薄膜」外觀：每一頁在干涉色帶上的顏色（亮的，用在深色標題列）；其他外觀是空的
 TAB_STYLE = "pill"            # 上方分頁：pill = 選到的整塊上色；underline = 下面一條線（會滑過去）
 
 ACCENTS: dict = {}
@@ -44,13 +51,22 @@ ACCENTS: dict = {}
 # ---------------------------------------------------------------------------
 # v0.40：三種外觀（設定 → 外觀，重新開啟後套用）
 # ---------------------------------------------------------------------------
+# v0.106.0「薄膜」：每一頁 = hBN 在 285 nm SiO₂/Si 上某個厚度的干涉色（core/film.py 算的，單位 nm）。
+# 色相照以前的（PPMS 藍、SQUID 紫、樣品粉紅…），不用重新習慣。main 是同一個色相調深到白字看得清楚（≥ 4.5:1）。
+FILM_NM = {"Samples": 114, "Flake": 26, "Etching": 95, "AFM": 80, "PPMS": 13, "SQUID": 0, "Raman": 163}
+
 THEMES = {
+    "D": dict(label="D 薄膜（預設）", BG="#efeef4", CARD="#ffffff", BORDER="#e2dfeb", HEADER="#231d3a", HEADER_2="#231d3a", HEADER_TEXT="#ffffff",
+              HEADER_MUTED="#bdb5d8", HEADER_SUB="#9d94bd", HEADER_HOVER="#372e58", HEADER_PRESS="#443a69", TEXT="#231e33", MUTED="#655e7a",
+              FAINT="#8a839f", HOVER="#f5f4f9", STRIPE="#faf9fc", SUBTLE="#f7f6fa", FIELD="#ffffff", CHIP="#f1eff6", TEXT_BG="#faf9fc",
+              CANVAS="#faf9fc", TAB_STYLE="pill", DARK=False, BTN="#ecebf3", BTN_HOVER="#dedaea", LINE="#d6d1e3", CHECK_LINE="#aaa2bf",
+              SCROLL="#cdc7dc", TIP_BG="#231d3a", FOCUS="#7160c2", CHECK_ON="#4c4077"),
     "B": dict(label="B 深藍專業", BG="#f1f5f9", CARD="#ffffff", BORDER="#e2e8f0", HEADER="#0f172a",
               HEADER_2="#1e293b", HEADER_TEXT="#ffffff", HEADER_MUTED="#94a3b8", HEADER_SUB="#64748b",
               HEADER_HOVER="#334155", HEADER_PRESS="#475569", TEXT="#1e293b", MUTED="#64748b", FAINT="#94a3b8",
               HOVER="#f1f5f9", STRIPE="#f8fafc", SUBTLE="#f8fafc", FIELD="#ffffff", CHIP="#f1f5f9",
               TEXT_BG="#f8fafc", CANVAS="#f8fafc", TAB_STYLE="pill", DARK=False),
-    "A": dict(label="A 清爽淺色（預設）", BG="#f7f8fa", CARD="#ffffff", BORDER="#e5e7eb", HEADER="#ffffff",
+    "A": dict(label="A 清爽淺色", BG="#f7f8fa", CARD="#ffffff", BORDER="#e5e7eb", HEADER="#ffffff",
               HEADER_2="#ffffff", HEADER_TEXT="#111827", HEADER_MUTED="#6b7280", HEADER_SUB="#9ca3af",
               HEADER_HOVER="#f3f4f6", HEADER_PRESS="#e5e7eb", TEXT="#1f2937", MUTED="#6b7280", FAINT="#9ca3af",
               HOVER="#f3f4f6", STRIPE="#fafafa", SUBTLE="#f9fafb", FIELD="#ffffff", CHIP="#f3f4f6",
@@ -64,7 +80,7 @@ THEMES = {
               NOTE_BG="#2e2614", BAD_BG="#3b1f22", TIP_BG="#f3f4f6", TIP_FG="#111827"),
 }
 THEME = "B"
-DEFAULT_THEME = "A"      # v0.68.0（使用者 2026-12-18「介面輕一點、乾淨一些」，和 LowTempAnalysis v2.76.0 一樣）：沒選過外觀的用白色標題列
+DEFAULT_THEME = "D"      # v0.106.0（使用者 2026-12-24「一眼就覺得被專業的美術團隊打磨過」）；v0.68.0–v0.105.0 是 A。自己選過外觀的不變
 
 
 def theme_choices():
@@ -77,10 +93,20 @@ def apply_theme(key):
     key = key if key in THEMES else "B"
     g = globals()
     base = dict(SUCCESS="#16a34a", WARNING="#d97706", ERROR="#dc2626", WARN_BG="#fef3c7", WARN_FG="#92400e",
-                NOTE_BG="#fffbeb", BAD_BG="#fef2f2", TIP_BG="#111827", TIP_FG="#ffffff")
-    for k, v in {**base, **THEMES[key]}.items():
+                NOTE_BG="#fffbeb", BAD_BG="#fef2f2", TIP_BG="#111827", TIP_FG="#ffffff", FOCUS="", CHECK_ON="#2563eb")
+    t = {**base, **THEMES[key]}
+    t.setdefault("BTN", t["CHIP"])
+    t.setdefault("BTN_HOVER", mix(t["CHIP"], t["TEXT"], 0.09))
+    t.setdefault("LINE", mix(t["BORDER"], t["TEXT"], 0.10))
+    t.setdefault("CHECK_LINE", mix(t["BORDER"], t["TEXT"], 0.30))
+    t.setdefault("SCROLL", mix(t["BORDER"], t["TEXT"], 0.16))
+    for k, v in t.items():
         if k != "label":
             g[k] = v
+    FILM.clear()
+    if key == "D":
+        from ..core import film
+        FILM.update({k: film.hex_at(nm) for k, nm in FILM_NM.items()})
     THEME = key
     return key
 
@@ -99,11 +125,43 @@ def make_accent(color):
 def set_accents(instruments):
     """每台機台一個主色（registry 的 Instrument.color）。"""
     for key, inst in instruments.items():
-        ACCENTS[key] = make_accent(inst.color)
+        ACCENTS[key] = page_accent(key, inst.color)
+
+
+def page_accent(key, color):
+    """這一頁的主色：「薄膜」外觀用干涉色（調深到白字看得清楚），其他外觀用原本登記的顏色。"""
+    c = FILM.get(key)
+    if not c:
+        return make_accent(color)
+    main = _deep(c)
+    a = make_accent(main)
+    a["bright"] = c
+    a["soft"] = mix(c, CARD, 0.84)
+    return a
+
+
+def _deep(c, need=4.6):
+    """同一個色相調深到白字看得清楚；飽和度留著（不是混黑，不會變髒）。"""
+    import colorsys
+
+    from .colors import contrast, to_hex, to_rgb
+    h, li, s = colorsys.rgb_to_hls(*(v / 255 for v in to_rgb(c)))
+    s = min(max(s, 0.45), 0.86)
+    while True:
+        out = to_hex([v * 255 for v in colorsys.hls_to_rgb(h, li, s)])
+        if contrast(out, "#ffffff") >= need or li < 0.1:
+            return out
+        li -= 0.01
+
+
+def to_rgb_(c):
+    """"#rrggbb" → (r, g, b)（自我測試用）。"""
+    from .colors import to_rgb
+    return to_rgb(c)
 
 
 def accent(key):
-    return ACCENTS.get(key) or make_accent("#2563eb")
+    return ACCENTS.get(key) or make_accent(CHECK_ON)
 
 
 FONT_FAMILY = "TkDefaultFont"
@@ -230,10 +288,11 @@ def apply_scaling(root, setting="auto"):
 
 
 def setup_ttk(style, key=None, prefix=""):
-    """ttk 元件樣式（clam 主題可以自由上色）。
+    """ttk 元件樣式。v0.106.0：形狀（圓角、勾選、捲軸）是 skin.py 用小圖拼的，這裡決定顏色、字、留白。
 
     每台機台各有一組樣式（prefix = "PPMS." 等），啟動時一次設定好；
     換機台時不用重新設定樣式，介面不會因為整個重畫而卡頓。"""
+    from . import skin as K
     a = accent(key)
     if not prefix:
         if "clam" in style.theme_names():
@@ -243,75 +302,57 @@ def setup_ttk(style, key=None, prefix=""):
         style.configure("TFrame", background=CARD)
         style.configure("TLabel", background=CARD, foreground=TEXT)
         style.configure("Muted.TLabel", background=CARD, foreground=MUTED, font=font(9))
-        style.configure("TEntry", fieldbackground=FIELD, foreground=TEXT, insertcolor=TEXT, bordercolor=BORDER,
-                        lightcolor=BORDER, darkcolor=BORDER, padding=(6, 4))
-        style.map("TEntry", bordercolor=[("focus", a["main"])], lightcolor=[("focus", a["main"])])
-        style.configure("Bad.TEntry", fieldbackground=BAD_BG, bordercolor=ERROR, lightcolor=ERROR,
-                        darkcolor=ERROR)
-        style.configure("TCombobox", fieldbackground=FIELD, background=FIELD, foreground=TEXT, bordercolor=BORDER,
-                        lightcolor=BORDER, darkcolor=BORDER, arrowcolor=MUTED, padding=(6, 3))
-        style.map("TCombobox", fieldbackground=[("readonly", FIELD)], bordercolor=[("focus", a["main"])],
+        K.setup_common(style)
+        for n in ("TEntry", "Bad.TEntry"):
+            style.configure(n, fieldbackground=FIELD, foreground=TEXT, insertcolor=TEXT, padding=(6, 4), borderwidth=1)
+        style.configure("TCombobox", fieldbackground=FIELD, background=FIELD, foreground=TEXT, arrowcolor=MUTED, padding=(6, 4), borderwidth=1)
+        style.map("TCombobox", fieldbackground=[("readonly", FIELD)],
                   selectbackground=[("readonly", FIELD)], selectforeground=[("readonly", TEXT)])
-        style.configure("Header.TButton", background=HEADER_2, foreground=HEADER_TEXT, borderwidth=0,
-                        padding=(10, 6), width=0)          # v0.71：width=0 → 照字寬（以前只剩圖示時還是一格 11 個字寬，四顆散開）
-        style.map("Header.TButton", background=[("active", HEADER_HOVER), ("pressed", HEADER_PRESS)])
-        for orient in ("Vertical", "Horizontal"):
-            style.configure(f"{orient}.TScrollbar", background=BORDER, troughcolor=CARD, borderwidth=0,
-                            arrowcolor=MUTED, gripcount=0)
+        K.button_style(style, "Header.TButton", HEADER_2, HEADER_HOVER, HEADER_PRESS, HEADER_TEXT, font(10), (10, 6), bg=HEADER)
+        style.configure("Header.TButton", width=0)         # v0.71：width=0 → 照字寬（以前只剩圖示時還是一格 11 個字寬，四顆散開）
+        K.button_style(style, "TButton", BTN, BTN_HOVER, mix(BTN_HOVER, TEXT, 0.08), TEXT, font(10), (10, 6), ring=a["main"])
+        style.configure("TButton", width=-8)                # 最小寬度：太短的字（「關閉」）也好按
+        style.configure("Small.TButton", width=-4)
+        style.configure("Link.TButton", width=0)
         style.configure("TNotebook", background=BG, borderwidth=0)
-        style.configure("TNotebook.Tab", background=SUBTLE, foreground=MUTED, padding=(12, 5))
-        style.map("TNotebook.Tab", background=[("selected", CARD)], foreground=[("selected", a["text"])])
+        style.configure("TNotebook.Tab", background=BG, foreground=MUTED, padding=(px(12), px(7)), font=font(10), borderwidth=0)
+        style.map("TNotebook.Tab", background=[], foreground=[("selected", a["text"])], font=[("selected", font(10, "bold"))], expand=[], padding=[])
     p = prefix
-    style.configure(f"{p}TCheckbutton", background=CARD, foreground=TEXT)
-    style.map(f"{p}TCheckbutton", background=[("active", CARD)],
-              indicatorcolor=[("selected", a["main"]), ("!selected", FIELD)])
-    style.configure(f"{p}TRadiobutton", background=CARD, foreground=TEXT)
-    style.map(f"{p}TRadiobutton", background=[("active", CARD)],
-              indicatorcolor=[("selected", a["main"]), ("!selected", FIELD)])
-    style.configure(f"{p}Accent.TButton", background=a["main"], foreground=a.get("on", "white"), borderwidth=0,
-                    focusthickness=0, padding=(16, 8), font=font(10, "bold"))
-    style.map(f"{p}Accent.TButton", background=[("pressed", a["dark"]), ("active", a["dark"]),
-                                                ("disabled", BORDER)])
-    style.configure(f"{p}Ghost.TButton", background=CARD, foreground=a["text"], borderwidth=1, bordercolor=BORDER,
-                    lightcolor=CARD, darkcolor=CARD, padding=(10, 7))
-    style.map(f"{p}Ghost.TButton", background=[("active", a["soft"])], bordercolor=[("active", a["main"])])
-    style.configure(f"{p}Small.TButton", background=CARD, foreground=MUTED, borderwidth=1, bordercolor=BORDER,
-                    lightcolor=CARD, darkcolor=CARD, padding=(8, 3), font=font(9))
-    style.map(f"{p}Small.TButton", background=[("active", a["soft"])], foreground=[("active", a["text"])])
-    # v0.50：工具列（圖示在上、字在下，像 KLayout）：平常沒有框，滑過去白底，選著的那個淡色底 + 色框
-    style.configure(f"{p}Tool.TButton", background=SUBTLE, foreground=TEXT, borderwidth=1, bordercolor=SUBTLE,
-                    lightcolor=SUBTLE, darkcolor=SUBTLE, focusthickness=0, padding=(6, 3), font=font(9))
-    style.map(f"{p}Tool.TButton", background=[("pressed", a["soft"]), ("active", CARD)],
-              bordercolor=[("active", BORDER)], lightcolor=[("active", CARD)], darkcolor=[("active", CARD)])
-    style.configure(f"{p}ToolOn.TButton", background=a["soft"], foreground=a["text"], borderwidth=1,
-                    bordercolor=a["main"], lightcolor=a["soft"], darkcolor=a["soft"], focusthickness=0,
-                    padding=(6, 3), font=font(9, "bold"))
-    style.map(f"{p}ToolOn.TButton", background=[("active", a["soft"])])
-    # v0.40：按鈕三種——主要（Accent，實心）、次要（Ghost / Small，外框）、文字按鈕（Link）；刪除一律紅字（Danger）
-    style.configure(f"{p}Link.TButton", background=CARD, foreground=a["text"], borderwidth=0, focusthickness=0,
-                    lightcolor=CARD, darkcolor=CARD, padding=(4, 3), font=font(9))
-    style.map(f"{p}Link.TButton", background=[("active", a["soft"])], foreground=[("active", a["text"])])
-    style.configure(f"{p}Danger.TButton", background=CARD, foreground=ERROR, borderwidth=1, bordercolor=BORDER,
-                    lightcolor=CARD, darkcolor=CARD, padding=(8, 3), font=font(9))
-    style.map(f"{p}Danger.TButton", background=[("active", mix(ERROR, CARD, 0.88))],
-              bordercolor=[("active", ERROR)], foreground=[("disabled", FAINT)])
+    K.setup_checks(style, p, a["main"])
+    for cls in ("TCheckbutton", "TRadiobutton"):
+        style.configure(f"{p}{cls}", background=CARD, foreground=TEXT)
+        style.map(f"{p}{cls}", background=[("active", CARD)], foreground=[("disabled", FAINT)])
+    press = mix(BTN_HOVER, TEXT, 0.08)
+    btn = K.button_style
+    btn(style, f"{p}Accent.TButton", a["main"], a["dark"], mix(a["dark"], "#000000", 0.12), a.get("on", "white"), font(10, "bold"), (16, 8),
+        dis=BORDER, ring=TEXT)
+    btn(style, f"{p}Ghost.TButton", a["soft"], mix(a["soft"], a["main"], 0.14), mix(a["soft"], a["main"], 0.24), a["text"], font(10), (10, 7),
+        dis=BTN, ring=a["main"])
+    btn(style, f"{p}Small.TButton", BTN, BTN_HOVER, press, TEXT if not DARK else MUTED, font(9), (8, 3), ring=FOCUS or CHECK_ON)
+    btn(style, f"{p}On.TButton", a["main"], a["dark"], a["dark"], "#ffffff", font(9, "bold"), (8, 3), ring=TEXT)      # 切換鈕選到的那一顆（和旁邊的 Small 一樣高）
+    # v0.50：工具列（圖示在上、字在下，像 KLayout）：平常沒有底，滑過去白底，選著的那個淡色底 + 色框
+    btn(style, f"{p}Tool.TButton", SUBTLE, CARD, a["soft"], TEXT, font(9), (6, 3), bg=SUBTLE, hover_line=BORDER, ring=FOCUS or CHECK_ON)
+    btn(style, f"{p}ToolOn.TButton", a["soft"], a["soft"], a["soft"], a["text"], font(9, "bold"), (6, 3), bg=SUBTLE, line=a["main"], hover_line=a["main"])
+    # v0.40：按鈕三種——主要（Accent，實心）、次要（Ghost 主色淡底 / Small 灰底）、文字按鈕（Link）；刪除一律紅字（Danger）
+    btn(style, f"{p}Link.TButton", "", a["soft"], mix(a["soft"], a["main"], 0.14), a["text"], font(9), (4, 3), ring=a["main"])
+    btn(style, f"{p}Danger.TButton", BTN, mix(ERROR, CARD, 0.86), mix(ERROR, CARD, 0.78), ERROR, font(9), (8, 3), ring=ERROR)
     style.configure(f"{p}Treeview", background=CARD, fieldbackground=CARD, foreground=TEXT, rowheight=px(26),
-                    borderwidth=0, font=font(10))
+                    borderwidth=0, font=font(10), bordercolor=CARD, lightcolor=CARD, darkcolor=CARD)
     style.map(f"{p}Treeview", background=[("selected", a["soft"])], foreground=[("selected", a["text"])])
-    style.configure(f"{p}Treeview.Heading", background=SUBTLE, foreground=MUTED, relief="flat", borderwidth=0,
-                    font=font(9, "bold"), padding=(4, 5))
+    style.configure(f"{p}Treeview.Heading", background=CARD, foreground=MUTED, relief="flat", borderwidth=0,
+                    font=font(9, "bold"), padding=(4, 5), bordercolor=BORDER, lightcolor=CARD, darkcolor=CARD)
     style.map(f"{p}Treeview.Heading", background=[("active", a["soft"])])
     style.configure(f"{p}Horizontal.TProgressbar", background=a["main"], troughcolor=CHIP, borderwidth=0,
-                    lightcolor=a["main"], darkcolor=a["main"])
+                    lightcolor=a["main"], darkcolor=a["main"], bordercolor=CHIP, thickness=px(6))
     return a
 
 
 def setup_all(style, keys):
+    from . import skin as K
+    K.SPEC.clear()                                           # 同一個程式開第二個視窗（測試）：樣式、圖都要重做
     setup_ttk(style, None, "")
     setup_ttk(style, None, "Neutral.")
     for k in keys:
         setup_ttk(style, k, f"{k}.")
     # 「寫入紀錄」可以按了（必填都填好、算得出來）：綠色
-    style.configure("Ready.TButton", background=SUCCESS, foreground="white", borderwidth=0, focusthickness=0,
-                    padding=(16, 8), font=font(10, "bold"))
-    style.map("Ready.TButton", background=[("pressed", "#15803d"), ("active", "#15803d"), ("disabled", BORDER)])
+    K.button_style(style, "Ready.TButton", SUCCESS, "#15803d", "#166534", "#ffffff", font(10, "bold"), (16, 8), dis=BORDER)

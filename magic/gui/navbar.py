@@ -31,6 +31,10 @@ GLYPH = {"Home": "⌂", "Back": "◀", "Forward": "▶", "Pan": "✥", "Zoom": "
 
 def _icon(widget, image_file, size, color):
     """matplotlib 內建的圖示（黑色）改成主題的文字顏色、縮成 size；每個 Tk 視窗快取一份。讀不到 → None（改畫文字）。"""
+    from . import icons
+    name = {"home": "home", "back": "left", "forward": "right", "move": "move", "zoom_to_rect": "search", "subplots": "sliders", "filesave": "save"}.get(image_file)
+    if name:                                                 # v0.106.0：和其他按鈕同一套圖示
+        return icons.photo(widget, name, size, color)       # 底色會變（滑過、按下）：這幾個小圖保持半透明
     root = widget._root()
     cache = root.__dict__.setdefault("_navbar_icons", {})
     key = (image_file, size, color)

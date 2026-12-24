@@ -1942,6 +1942,7 @@ def run_gui(rep, timeout=90):
         _gui_v0990(app, root, pump)
         _gui_v1000(app, root, pump)
         _gui_v1050(app, root, pump)
+        _gui_v1060(app, root, pump)
         _gui_v1040(app, root, pump)
         _gui_v1030(app, root, pump)
         _gui_v1010(app, root, pump)
@@ -4038,6 +4039,80 @@ def _gui_samples_left_fit(app, root, pump):
     pump(lambda: False, 0.3)
     _upd(root)
     assert pg.head.winfo_ismapped() and pg.head.box_of(pg.recent_btn) is not None
+
+
+def _gui_v1060(app, root, pump):
+    """v0.106「薄膜」外觀：分頁列一張畫布＋干涉色帶、圓角按鈕（字照舊）、圖都是不透明的（切頁快）、表頭對齊。"""
+    import tkinter as tk
+    from tkinter import ttk
+
+    from .gui import icons as I
+    from .gui import skin as K
+    from .gui import theme as T
+    from .gui import tips as _tp
+    keep = app.state.get("instrument")
+    try:
+        # 1. 分頁列：一個元件；七頁都在；色帶在現在這一頁那一段是那一頁的顏色
+        nav = app.segment
+        assert not nav.winfo_children() and len(nav.buttons) == 7 == len(nav.boxes)
+        app.switch("PPMS")
+        nav.select("PPMS", notify=False)
+        _upd(root)
+        if T.FILM:
+            from PIL import ImageTk
+            i = nav.active
+            assert nav.buttons[i][0] == "PPMS"
+            im = ImageTk.getimage(app.film._imgs[i]).convert("RGB")
+            x = nav.winfo_x() + (nav.boxes[i][0] + nav.boxes[i][2]) // 2
+            got, want = im.getpixel((x, 0)), T.to_rgb_(T.FILM["PPMS"])
+            assert max(abs(a - b) for a, b in zip(got, want)) <= 3, (got, want)
+            assert im.size[0] == app.film.winfo_width()
+        # 2. 按鈕：程式拿到的字、樣式都照舊；畫面上的符號換成圖
+        top = tk.Toplevel(root)
+        top.configure(bg=T.BG)
+        b = ttk.Button(top, text="⇩ 存圖", style="Neutral.Small.TButton")
+        b.pack()
+        t = ttk.Button(top, text="沒有符號", style="Neutral.Small.TButton")
+        t.pack()
+        _upd(root)
+        assert b.cget("text") == "⇩ 存圖" and b.cget("style") == "Neutral.Small.TButton" and b.cget("image") == ""
+        assert str(top.tk.call(str(b), "cget", "-text")) == "存圖" and str(top.tk.call(str(b), "cget", "-image"))
+        assert abs(b.winfo_reqheight() - t.winfo_reqheight()) <= 1, "有圖示的按鈕要一樣高"
+        b.configure(text="⚙")
+        assert b.cget("text") == "⚙" and str(top.tk.call(str(b), "cget", "-text")) == ""
+        b.configure(text="關閉")
+        assert not str(top.tk.call(str(b), "cget", "-image")) and str(top.tk.call(str(b), "cget", "-text")) == "關閉"
+        # 3. 表格：欄位名稱和內容對齊
+        tv = ttk.Treeview(top, columns=("a", "b"), show="headings")
+        for c, an in (("a", "w"), ("b", "e")):
+            tv.heading(c, text=c)
+            tv.column(c, anchor=an)
+        tv.pack()
+        _upd(root)
+        assert pump(lambda: str(tv.heading("a", "anchor")) == "w" and str(tv.heading("b", "anchor")) == "e", 3)
+        top.destroy()
+        # 4. 半透明的圖每次畫都要讀回畫面混色（切頁會慢好幾倍）：按鈕、欄位、圓角方塊的圖都要是不透明的
+        from PIL import ImageTk
+        bad = [k for k, v in K._cache(root).items() if isinstance(v, ImageTk.PhotoImage) and k[0] in ("el", "rr", "ck", "cc")
+               and "A" in ImageTk.getimage(v).getbands() and ImageTk.getimage(v).getchannel("A").getextrema()[0] < 255]
+        assert len(bad) <= 6, ("這些圖要給底色（on=）", bad[:5])            # 首頁大圖上的按鈕除外
+        # 5. 點了下拉、馬上收起來：清單不能自己留在畫面上（下一次點擊會被它吃掉）
+        pan = app.page("PPMS").panel()
+        key = next((k for k in pan.visible_keys() if pan.defs[k].kind in ("choice", "column")), None)
+        assert key is not None
+        pop = str(pan.widgets[key]) + ".popdown"
+        posted = lambda: bool(int(root.tk.call("winfo", "exists", pop))) and bool(int(root.tk.call("winfo", "ismapped", pop)))     # noqa: E731
+        pan.edit(key)
+        pan.end_edit()
+        pump(lambda: False, 0.2)
+        assert not posted(), "收起來之後清單又自己打開"
+        # 6. 分析清單：每個功能一張自己的小圖
+        fl = app.page("PPMS").features
+        assert fl.cards and all(c.get("drawn") for n, c in fl.cards.items() if n in I.FEATURE)
+        assert _tp.label_of(app.set_btn).strip() == "⚙ 設定"
+    finally:
+        if keep:
+            app.segment.select(keep)
 
 
 def _gui_v1050(app, root, pump):
