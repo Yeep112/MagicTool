@@ -32,7 +32,7 @@ def nice_time(t):
     except ValueError:
         return ""
     n = (dt.date.today() - d.date()).days
-    return d.strftime("今天 %H:%M") if n <= 0 else ("昨天" if n == 1 else (f"{n} 天前" if n < 8 else f"{d.month}/{d.day}"))
+    return "今天 " + d.strftime("%H:%M") if n <= 0 else ("昨天" if n == 1 else (f"{n} 天前" if n < 8 else f"{d.month}/{d.day}"))
 
 
 class Welcome(tk.Canvas):

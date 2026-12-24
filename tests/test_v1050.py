@@ -215,3 +215,23 @@ def test_long_names_do_not_squeeze_the_plot(tmp_path):
     cv.draw()
     assert all(ax.get_position().width > 0.3 for ax in fig.axes), [ax.get_position().width for ax in fig.axes]
     assert all(len(t.get_text()) <= 31 and t._mt_full for ax in fig.axes if ax.get_legend() for t in ax.get_legend().get_texts())
+
+
+def test_no_chinese_inside_strftime():
+    """Python 3.9 的 Windows：strftime 的格式裡有中文會丟 UnicodeEncodeError（首頁「接著上次」差點當掉）。"""
+    bad = []
+    for d, _s, fs in os.walk(os.path.join(ROOT, "magic")):
+        for f in fs:
+            if f.endswith(".py"):
+                for k, line in enumerate(open(os.path.join(d, f), encoding="utf-8"), 1):
+                    if re.search(r"strftime\([^)]*[\u4e00-\u9fff]", line):
+                        bad.append(f"{f}:{k}")
+    assert not bad, bad
+
+
+def test_nice_time():
+    import datetime as dt
+    from magic.gui.welcome import nice_time
+    now = dt.datetime.now().replace(hour=9, minute=5)
+    f = lambda days: nice_time((now - dt.timedelta(days=days)).strftime("%Y-%m-%d %H:%M"))      # noqa: E731
+    assert f(0) == "今天 09:05" and f(1) == "昨天" and f(3) == "3 天前" and "/" in f(30) and nice_time("壞掉的") == ""

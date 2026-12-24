@@ -274,6 +274,16 @@ class Page(StepBuild):
             self._split_job = self.app.root.after(60, self._fit_split)
             self.app.root.after(350, self._fit_split)            # 參數是閒下來才畫的：畫好、知道多高之後再對一次
 
+    def _set_bottom(self, h):
+        """參數區剛好 h 高：分隔線本身也有寬度（跟著縮放變），先放、再照實際差多少補回來。"""
+        vp = self.vpaned
+        pos = max(T.px(160), vp.winfo_height() - h)
+        vp.set_sash(0, pos)
+        vp.update_idletasks()
+        off = h - self._p_bottom.winfo_height()
+        if off:
+            vp.set_sash(0, max(T.px(160), pos - off))
+
     def _fit_split(self):
         """簡單模式：參數變少了，參數區剛好放得下就好，多出來的高度給上面的檔案清單。切回完整：回到原本的高度。"""
         self._split_job = None
@@ -283,7 +293,7 @@ class Page(StepBuild):
                 return
             if not self.simple:
                 if getattr(self, "_split_was", None):
-                    vp.set_sash(0, max(T.px(160), H - self._split_was))
+                    self._set_bottom(self._split_was)
                     self._split_was = None
                 return
             if getattr(self, "_split_was", None) is None:
@@ -291,7 +301,7 @@ class Page(StepBuild):
             panel = self.panel()
             want = (self._p_ph.winfo_reqheight() + self.p_help.winfo_reqheight() + self._p_bf.winfo_reqheight()
                     + panel.winfo_reqheight() + T.px(78))
-            vp.set_sash(0, H - int(min(max(want, T.px(170)), self._split_was)))
+            self._set_bottom(int(min(max(want, T.px(170)), self._split_was)))
         except (tk.TclError, AttributeError):
             pass
 
