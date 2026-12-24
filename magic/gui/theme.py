@@ -331,8 +331,8 @@ def setup_ttk(style, key=None, prefix=""):
     btn(style, f"{p}Small.TButton", BTN, BTN_HOVER, press, TEXT if not DARK else MUTED, font(9), (8, 3), ring=FOCUS or CHECK_ON)
     btn(style, f"{p}On.TButton", a["main"], a["dark"], a["dark"], "#ffffff", font(9, "bold"), (8, 3), ring=TEXT)      # 切換鈕選到的那一顆（和旁邊的 Small 一樣高）
     # v0.50：工具列（圖示在上、字在下，像 KLayout）：平常沒有底，滑過去白底，選著的那個淡色底 + 色框
-    btn(style, f"{p}Tool.TButton", SUBTLE, CARD, a["soft"], TEXT, font(9), (6, 3), bg=SUBTLE, hover_line=BORDER, ring=FOCUS or CHECK_ON)
-    btn(style, f"{p}ToolOn.TButton", a["soft"], a["soft"], a["soft"], a["text"], font(9, "bold"), (6, 3), bg=SUBTLE, line=a["main"], hover_line=a["main"])
+    btn(style, f"{p}Tool.TButton", SUBTLE, CARD, a["soft"], TEXT, font(9), (6, 3), bg=SUBTLE, hover_line=BORDER, ring=FOCUS or CHECK_ON, fixed=False)
+    btn(style, f"{p}ToolOn.TButton", a["soft"], a["soft"], a["soft"], a["text"], font(9, "bold"), (6, 3), bg=SUBTLE, line=a["main"], hover_line=a["main"], fixed=False)
     # v0.40：按鈕三種——主要（Accent，實心）、次要（Ghost 主色淡底 / Small 灰底）、文字按鈕（Link）；刪除一律紅字（Danger）
     btn(style, f"{p}Link.TButton", "", a["soft"], mix(a["soft"], a["main"], 0.14), a["text"], font(9), (4, 3), ring=a["main"])
     btn(style, f"{p}Danger.TButton", BTN, mix(ERROR, CARD, 0.86), mix(ERROR, CARD, 0.78), ERROR, font(9), (8, 3), ring=ERROR)

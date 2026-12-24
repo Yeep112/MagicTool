@@ -17,6 +17,12 @@ if V=="frame":
         def __init__(self,parent,bg=None,r=12,line=None,fill=None):
             super().__init__(parent,bg=fill or T.CARD,highlightthickness=1,highlightbackground=line or T.BORDER)
     skin.CardCanvas=F
+if V=="noprop":
+    from magic.gui import widgets as W, app as A
+    o=W.card
+    def card(p,pad=12):
+        a,b=o(p,pad); a.pack_propagate(False); return a,b
+    A.card=card
 if V=="nottk":
     from magic.gui import skin
     skin._apply_button=lambda *a,**k:None
@@ -45,6 +51,6 @@ subprocess.check_call(["git", "fetch", "-q", "--depth=1", "origin", "0146905cf5d
 subprocess.check_call(["git", "worktree", "add", "-q", old, os.environ.get("OLD", "0146905cf5df32ac2a6a7ce13286b638b067ce14")], cwd=ROOT)
 p = os.path.join(ROOT, "ab_run.py")
 open(p, "w", encoding="utf-8").write(CODE)
-for k in range(2):
-    for r, v in ((old, "old"), (ROOT, "new"), (ROOT, "themeA"), (ROOT, "nofilm"), (ROOT, "frame"), (ROOT, "nottk"), (ROOT, "noicon")):
+for k in range(3):
+    for r, v in ((old, "old"), (ROOT, "new"), (ROOT, "noprop"), (ROOT, "frame"), (ROOT, "nottk")):
         subprocess.call([sys.executable, p, r, v])
