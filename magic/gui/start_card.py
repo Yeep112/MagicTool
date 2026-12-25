@@ -54,7 +54,8 @@ class StartCard(tk.Frame):
                                   anchor="w")
         self.rec_box = tk.Frame(self, bg=T.CARD)
         self.rec_btns = []
-        self.example = tk.Label(self, text=f"例如：{h.example}" if h.example else "", bg=T.CARD, fg=T.FAINT,
+        self._example = f"例如：{h.example}" if h.example else ""
+        self.example = tk.Label(self, text=self._example, bg=T.CARD, fg=T.FAINT,
                                 font=T.font(8), anchor="w", justify="left")
         for lab in (self.what, self.example):
             lab._no_wrap = True                   # 換行寬度由 _fit 依卡片寬度設定
@@ -93,6 +94,11 @@ class StartCard(tk.Frame):
             b._tip_label = "最近的資料夾"
             b.pack(fill="x", pady=1)
             self.rec_btns.append(b)
+        # v0.111：可以拖放的電腦（Windows）才寫這一句；別的電腦不寫（寫了拖不進來更糟）
+        drop = "也可以把檔案或資料夾直接拖進這個視窗" if getattr(self.app, "drop_ready", False) else ""
+        text = "\n".join(t for t in (self._example, drop) if t)
+        if str(self.example.cget("text")) != text:
+            self.example.configure(text=text)
         self._level = None
 
     def _open_recent(self, p):
@@ -212,6 +218,8 @@ class StartCard(tk.Frame):
         self.update_idletasks()
         level = next((lv for lv in (0, 1, 2, 3, 4) if need(lv) <= hh - T.px(12)), 4)
         if level == self._level:
+            if level < 1:                            # v0.111：卡片寬度變了，圖也要照新的寬度重畫（以前沿用舊的，右邊兩個圓角被切掉）
+                self._picture(w - T.px(8), T.px(PIC_H))
             self._place(hw, hh, w)
             return
         self._level = level

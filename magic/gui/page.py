@@ -19,7 +19,7 @@ from . import theme as T
 # FigurePanel（matplotlib，約 0.3 秒）用到才 import（v0.75.0）：只開樣品頁時不用等它
 from .params_panel import ParamPanel
 from .stepbuild import StepBuild
-from .widgets import set_if_changed, fit_label, FeatureList, Paned, ScrollFrame, WrapRow
+from .widgets import set_if_changed, fit_label, FeatureList, Paned, ScrollFrame, WrapRow, tknum
 
 # 這幾頁的按鈕列窄的時候只換行、不縮成圖示（Etching：和蝕刻紀錄的自動換行文字互相牽動，Mac 小螢幕切到這頁會卡住）
 NO_COMPACT = {"Etching"}
@@ -107,6 +107,7 @@ class Page(StepBuild):
         self.data.pack(fill="both", expand=True)
         # 視窗矮的時候：上面的資料區至少要放得下按鈕列、篩選列（下面的參數區往下縮，參數本來就可以捲動）
         vp.keep_first_fitting(self.data, flex_min=T.px(60), second_min=T.px(170))
+        vp.bind("<Configure>", lambda e: self._fit_split_soon() if e.widget is vp else None, add="+")
 
         yield
         from .canvas_bars import SectionHead                 # v0.99：標題、圖示、三個按鈕畫在一張畫布上（6 個元件 → 1 個）
@@ -193,6 +194,9 @@ class Page(StepBuild):
         from .figure_panel import FigurePanel
         self.right = FigurePanel(app.right_host, key, app.view, app.on_view_change)
         self.right.is_active = lambda: self.app.current is self    # 被蓋住的頁面：視窗大小改變時先不重新排版
+        self.right.toolbar.copy_cb = self.copy_figure               # v0.111：圖上面的 ⧉、⤢
+        self.right.toolbar.focus_cb = self.app.toggle_focus
+        self.right.toolbar.set_focus(getattr(self.app, "focus_on", False))
         if getattr(app, "ui_simple", None) and app.ui_simple():       # v0.68.0 簡單模式
             self.apply_ui_mode(True)
         self.right.on_view_change_light = self.app.save_state_soon
@@ -239,6 +243,12 @@ class Page(StepBuild):
         try:
             bottom, lab = self._p_bottom, self.p_help
             need = self._p_ph.winfo_reqheight() + self._p_bf.winfo_reqheight() + T.px(56)
+            if bottom.winfo_height() < T.px(300):                 # v0.111 參數區被縮小的時候：先讓參數看得到，說明收到標題的提示裡
+                try:
+                    need = max(need, self._p_ph.winfo_reqheight() + self._p_bf.winfo_reqheight()
+                               + min(self.panel().winfo_reqheight() + T.px(22), T.px(190)))
+                except (KeyError, AttributeError):
+                    pass
             tf = getattr(self, "_p_tf", None)
             if tf is not None:
                 need += tf.winfo_reqheight()
@@ -272,18 +282,63 @@ class Page(StepBuild):
     def _fit_split_soon(self):
         if getattr(self, "_split_job", None) is None:
             self._split_job = self.app.root.after(60, self._fit_split)
-            self.app.root.after(350, self._fit_split)            # 參數是閒下來才畫的：畫好、知道多高之後再對一次
+            if getattr(self, "_split_job2", None) is None:       # 參數是閒下來才畫的：畫好、知道多高之後再對一次
+                self._split_job2 = self.app.root.after(350, self._fit_split_late)
+
+    def _fit_split_late(self):
+        self._split_job2 = None
+        self._fit_split()
+
+    LIST_ROWS = 6                # v0.111 小螢幕：清單至少看得到幾列（不夠就把參數區的空白讓出來，再不夠參數區縮一點、可以捲）
+    BOTTOM_FLOOR = 220           # 參數區最少留多高
+
+    def _auto_bottom(self, H):
+        """完整模式、分隔線沒有人指定過位置：清單看不到 LIST_ROWS 列時，參數區要多高。
+        → 高度；None = 不要動（沒有清單、位置是使用者拖的或別的程式指定的、照原本的就夠）。
+        之前讓過位、現在空間夠了（視窗放大）→ 回傳原本的高度（放回去）。"""
+        vp, tree = self.vpaned, getattr(self.data, "tree", None)
+        if tree is None or vp.user_placed() or vp.touched:
+            if getattr(self.data, "short_mode", None) is not None:
+                self.data.short_mode(False)                      # 使用者自己拖過：照他的，路徑那一行放回來
+            return None
+        kids = tree.get_children()
+        if not kids or not tree.winfo_ismapped():
+            return None
+        row = int(tknum(ttk.Style(tree).lookup(str(tree.cget("style")), "rowheight") or 0)) or T.px(26)
+        box = tree.bbox(kids[0]) if tree.yview()[0] <= 0 else None
+        head = box[1] if box else row + T.px(2)
+        bar = max(0, tree.master.winfo_height() - tree.winfo_height())     # 下面那條橫向捲軸（有才算）
+        want = max(head + min(len(kids), self.LIST_ROWS) * row + T.px(6) + bar, T.px(60))
+        room = H - int(tknum(vp.cget("sashwidth"))) - (vp.fixed_need() - T.px(60))
+        default = T.px(330)
+        short = getattr(self.data, "short_mode", None)           # 蝕刻紀錄：路徑那一行可以收起來讓給表格
+        if short is not None:
+            hidden = getattr(self.data, "_short", False)
+            full = room - (self.data.path_row() if hidden else 0)   # 一律用「路徑那一行還在」的高度判斷：收了也不會馬上又放回來
+            if short(full - T.px(self.BOTTOM_FLOOR) < want):
+                room = full + (self.data.path_row() if getattr(self.data, "_short", False) else 0)
+        if room - default >= want:                               # 照原本的高度清單就夠列
+            if getattr(self, "_auto_h", None) is not None:
+                return default                                   # 之前讓過位（視窗放大了）：放回去
+            # 參數區因為別的原因比原本高（例如從簡單模式切回來）、清單反而不夠列：回到原本的高度
+            return default if room - self._p_bottom.winfo_height() < want else None
+        content = (self._p_ph.winfo_reqheight() + self._p_bf.winfo_reqheight() + self.panel().winfo_reqheight() + T.px(30)
+                   + (self.p_help.winfo_reqheight() if self.p_help.winfo_manager() else 0))
+        target = min(default, max(content, T.px(170)))           # 先把參數下面的空白讓出來
+        if room - target < want:
+            target = min(default, max(T.px(self.BOTTOM_FLOOR), room - want))
+        return int(target)
 
     def _set_bottom(self, h, top=0):
         """參數區剛好 h 高：分隔線本身也有寬度（跟著縮放變），先放、再照實際差多少補回來。
         top：上面的檔案區至少留多高（還原使用者原本拉的位置時不要給，最小高度由 fit_min 擋）。"""
         vp = self.vpaned
         pos = max(top, vp.winfo_height() - h)
-        vp.set_sash(0, pos)
+        vp.set_sash(0, pos, auto=True)
         vp.update_idletasks()
         off = h - self._p_bottom.winfo_height()
         if off:
-            vp.set_sash(0, max(top, pos - off))
+            vp.set_sash(0, max(top, pos - off), auto=True)
 
     def _fit_split(self):
         """簡單模式：參數變少了，參數區剛好放得下就好，多出來的高度給上面的檔案清單。切回完整：回到原本的高度。"""
@@ -296,6 +351,13 @@ class Page(StepBuild):
                 if getattr(self, "_split_was", None):
                     self._set_bottom(self._split_was)
                     self._split_was = None
+                    self._auto_sig = None                            # 從簡單模式回來：重新看一次清單夠不夠列
+                want = self._auto_bottom(H)
+                sig = (H, want, len(self.data.tree.get_children()) if getattr(self.data, "tree", None) is not None else 0)
+                if want is not None and abs(want - self._p_bottom.winfo_height()) > 3 and sig != getattr(self, "_auto_sig", None):
+                    self._auto_sig = sig                             # 同樣的情況只放一次（移不動就不要一直設）
+                    self._set_bottom(want, T.px(160))
+                    self._auto_h = None if want >= T.px(330) else self._p_bottom.winfo_height()
                 return
             if getattr(self, "_split_was", None) is None:
                 self._split_was = self._p_bottom.winfo_height()
@@ -650,8 +712,7 @@ class Page(StepBuild):
                 p.grid_remove()
         panel.grid()
         self.p_scroll.to_top()
-        if self.simple:
-            self._fit_split_soon()
+        self._fit_split_soon()
         self.p_head.set_icon(a.icon)
         self.p_head.set_title(a.name)
         panel.set_simple(self.simple)
@@ -1226,8 +1287,7 @@ class Page(StepBuild):
     def on_show(self):
         """切換到這頁時：被蓋住期間累積的排版（例如視窗改過大小）現在補做。"""
         self.right.on_show()
-        if self.simple:
-            self._fit_split_soon()
+        self._fit_split_soon()                                   # v0.111：完整模式也要（小螢幕時清單夠不夠列，頁面蓋著的時候量不到）
         if getattr(self, "_plot_pending", False):
             self._plot_pending = False
             self.schedule_plot(0)
@@ -1237,6 +1297,23 @@ class Page(StepBuild):
         from ..core.settings import output_root
         d = output_root(self.app.settings) / self.key
         return d
+
+    def copy_figure(self):
+        """把現在這張圖複製到剪貼簿（v0.111.0；圖上面的 ⧉、Ctrl+Shift+C）。照「存圖」的解析度，不寫檔。→ 成功沒。"""
+        if self.last is None or getattr(self.right, "_empty", False):
+            self.app.status("還沒有圖可以複製：先畫一張", "warn")
+            return False
+        from . import clip
+        try:
+            img = clip.figure_image(self.right.fig, dpi=int(self.app.settings.get("dpi", 200)))
+            ok, msg = clip.copy_image(img, hwnd=self.app.root.winfo_id())
+        except Exception as e:                               # noqa: BLE001 - 複製不了不能讓軟體停住
+            ok, msg = False, f"複製不了（{e}）：請用「存圖」"
+        self.app.status(msg, "ok" if ok else "warn")
+        if ok:
+            from . import tips
+            tips.mark_used(self.app, scope="App", label="複製圖")
+        return ok
 
     def save_figure(self, view=None, path=None):
         """存圖。v0.28：先開「存圖」小視窗（選要存的、改標題和大小，右邊看存出來的樣子）；

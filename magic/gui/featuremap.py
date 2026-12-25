@@ -180,9 +180,15 @@ def page_of(entry):
     return entry[1].split(" →")[0].strip() or "其他"
 
 
+def in_dialog(entry):
+    """這個功能是不是在小視窗裡（要先按別的按鈕才看得到）。"""
+    return len(entry) > 3 and entry[3] in guide.DIALOG_OPEN
+
+
 def groups(app, index, current=None):
     """[(組名, [entry…])]：最上面「★ 你最常用的」（有用過才有），接著目前這一頁，其他頁照原本順序。
-    每一組裡：用過的照次數排前面，其他照原本順序。"""
+    每一組裡：用過的照次數排前面；沒用過的先列主畫面上直接看得到的，要先開小視窗才有的排後面（v0.111.0：
+    以前第一次打開，最上面是「整批」小視窗裡的「開始」「停止」，這一頁的分析反而要往下找）。"""
     n = counts(app)
     by, order = {}, []
     for e in index:
@@ -211,7 +217,7 @@ def groups(app, index, current=None):
     for p in order:
         es = by[p]
         idx = {id(e): i for i, e in enumerate(es)}
-        es = sorted(es, key=lambda e: (-uses(app, e, n), idx[id(e)]))
+        es = sorted(es, key=lambda e: (-uses(app, e, n), in_dialog(e), idx[id(e)]))
         out.append((p, es))
     return out
 

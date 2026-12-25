@@ -462,6 +462,13 @@ class SettingsDialog(tk.Toplevel):
         uf.grid(row=3, column=0, columnspan=3, sticky="ew", pady=(4, 0))
         ttk.Checkbutton(uf, text="開啟時與每 30 分鐘自動檢查更新", variable=av, style="Neutral.TCheckbutton").pack(anchor="w")
         self.vars["_auto_update"] = av
+        # v0.111：穩定版。沒勾（預設）= 只收標成穩定版的那一版；還沒有標的時候和以前一樣收最新的
+        lv = tk.BooleanVar(value=self.app.state.get("update_channel") == "latest")
+        lc = ttk.Checkbutton(uf, text="也收還在試用的新版本（不等穩定版）", variable=lv, style="Neutral.TCheckbutton")
+        lc._tip_text = ("沒勾：只會收到標成「穩定版」的版本（維護的人自己用過、確定沒問題才標），比較新的先不通知你。\n"
+                        "勾了：一發佈就收到最新的。\n還沒有標穩定版的時候，兩種都一樣收最新的。每一版照舊都要先通過雲端測試才會發佈")
+        lc.pack(anchor="w", pady=(6, 0))
+        self.vars["_update_latest"] = lv
         from ..core import offline as _OF                    # 和 LowTempAnalysis 共用的開關（那邊剛切換也看得到）
         off_now = _OF.mode(fresh=True)
         ov = tk.BooleanVar(value=off_now)     # v0.63
@@ -524,6 +531,10 @@ class SettingsDialog(tk.Toplevel):
             restart_needed = True
         st["theme"] = new_theme
         st["auto_update_check"] = bool(self.vars["_auto_update"].get())
+        channel = "latest" if self.vars["_update_latest"].get() else "stable"
+        if channel != st.get("update_channel", "stable"):
+            st.pop("skip_version", None)                              # 換了頻道：之前按「稍後」跳過的版本不算
+        st["update_channel"] = channel
         off = getattr(self.app, "offline", None)
         if off is not None:
             off.set_mode(bool(self.vars["_offline"].get()))           # v0.63：馬上生效（關掉時馬上送待送的）

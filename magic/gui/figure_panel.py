@@ -168,10 +168,29 @@ class _AutoBar:
 
 
 class FitToolbar(CanvasToolbar):
-    """v0.64：改成畫在一個 Canvas 上的工具列（原本 matplotlib 的是 11 個小視窗；切換機台時每頁少重畫 10 個元件）。"""
+    """v0.64：改成畫在一個 Canvas 上的工具列（原本 matplotlib 的是 11 個小視窗；切換機台時每頁少重畫 10 個元件）。
+    v0.111：多兩個圖示（畫在同一個 Canvas 上，不多元件）：⧉ 複製圖、⤢ 只看圖。做什麼由頁面給（copy_cb、focus_cb）。"""
+    toolitems = tuple(CanvasToolbar.toolitems) + (("Copy", "", "copy", "copy_figure"), (None, None, None, None),
+                                                  ("Focus", "", "expand", "toggle_focus"))
+    focus_on = False
+    copy_cb = focus_cb = None
+
     def __init__(self, canvas, window, on_home, **kw):
         self._on_home = on_home
         super().__init__(canvas, window, **kw)
+
+    def copy_figure(self, *args):
+        return self.copy_cb() if self.copy_cb is not None else None
+
+    def toggle_focus(self, *args):
+        return self.focus_cb() if self.focus_cb is not None else None
+
+    def set_focus(self, on):
+        """⤢ 亮起來 = 現在只看圖。"""
+        self.focus_on = bool(on)
+        it = self.item("Focus")
+        if it is not None:
+            self._paint(it)
 
     def home(self, *args):
         self._on_home()
@@ -274,6 +293,8 @@ class FigurePanel(tk.Frame):
         self.text.grid(row=0, column=0, sticky="nsew")
         tf.rowconfigure(0, weight=1)
         tf.columnconfigure(0, weight=1)
+        from .widgets import tab_out
+        tab_out(self.text)                                    # v0.111：Tab 會走到下一個元件（以前進到這一格就出不去）
         self.text.tag_configure("warn", foreground=T.WARNING, wrap="word")     # v0.90：警告、錯誤很長時自動換行（其他行不換：表格要對齊）
         self.text.tag_configure("error", foreground=T.ERROR, wrap="word")
         self.message("還沒有選資料", "在中間選一個或多個檔案（可以按住 Ctrl / Shift 多選）")

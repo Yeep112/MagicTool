@@ -419,6 +419,11 @@ class App:
             root.bind(f"<{mod}-e>", lambda e: self._shortcut("匯出結果", e))
             root.bind(f"<{mod}-k>", lambda e: self.open_finder())
         root.bind("<F1>", lambda e: self.open_finder())
+        root.bind("<F11>", lambda e: self.toggle_focus())            # v0.111：只看圖
+        self.drop_ready = False
+        root.after(900, self._install_drop)                          # v0.111：把檔案拖進視窗（Windows）
+        for mod in mods:
+            root.bind(f"<{mod}-Shift-C>", lambda e: self._copy_figure(e))
         from . import hotkeys as HK                        # v0.47：自己幫按鈕加的快捷鍵（⚙ 設定 → 快捷鍵）
         HK.install(self)
         for mod in mods:                                   # 復原 / 重做：交給現在這一頁（參數、AFM 的線和框、Flake 的設計）
@@ -656,6 +661,72 @@ class App:
         page = self.page_of_event(e)
         if page is not None:
             page.plot()
+
+    def _copy_figure(self, e=None):
+        """Ctrl+Shift+C：複製現在這一頁的圖。"""
+        page = self.page_of_event(e)
+        fn = getattr(page, "copy_figure", None)
+        if fn is not None:
+            fn()
+        else:                                                 # AFM、樣品、Flake：有自己的存圖，還沒有直接複製
+            self.status("這一頁的圖還不能直接複製：請用這一頁的「存圖」", "warn")
+        return "break"
+
+    # ---------------------------------------------------------------- 只看圖（v0.111.0）
+    focus_on = False
+    _focus_sash = None
+
+    def toggle_focus(self, on=None):
+        """只看右邊那一欄（圖）：左欄、中欄收起來，圖變大；再叫一次回來（F11、圖上面的 ⤢）。切到別頁會自動回來。→ 現在是不是只看圖。"""
+        home = getattr(self, "home", None)
+        on = (not self.focus_on) if on is None else bool(on)
+        if on == self.focus_on or (on and home is not None and home.shown):
+            return self.focus_on
+        pw = self.paned
+        try:
+            panes = [self.root.nametowidget(p) for p in pw.panes()]
+            if on:
+                self._focus_sash = [pw.get_sash(0), pw.get_sash(1)]
+                for p in panes[:2]:
+                    pw.paneconfigure(p, hide=True)
+            else:
+                for p in panes[:2]:
+                    pw.paneconfigure(p, hide=False)
+                pw.update_idletasks()
+                for i, x in enumerate(self._focus_sash or ()):
+                    if x:
+                        pw.set_sash(i, x)
+        except tk.TclError:
+            return self.focus_on
+        self.focus_on = on
+        self._focus_text(on)
+        for pg in list(self.pages.values()):
+            tb = getattr(getattr(pg, "right", None), "toolbar", None)
+            if tb is not None and hasattr(tb, "set_focus"):
+                tb.set_focus(on)
+        if on:
+            self.status("只看圖：再按一次 F11（或圖上面的 ⤢）把左邊兩欄拿回來")
+            from . import tips
+            tips.mark_used(self, scope="App", label="只看圖")
+        else:
+            self.status("左邊兩欄回來了")
+        return on
+
+    def _focus_text(self, on):
+        """只看圖的時候，圖下面的「文字結果」縮到最小（留標題和一行），高度也讓給圖；回來時放回原本的高度。"""
+        vp = getattr(getattr(self.current, "right", None), "vpaned", None)
+        try:
+            if on and vp is not None and vp.winfo_ismapped():
+                self._focus_txt = (vp, vp.get_sash(0))
+                self.root.update_idletasks()
+                vp.set_sash(0, vp.winfo_height())            # 放到最下面：會停在文字結果的最小高度
+            elif not on and getattr(self, "_focus_txt", None):
+                old, pos = self._focus_txt
+                self._focus_txt = None
+                if pos:
+                    old.set_sash(0, pos)
+        except tk.TclError:
+            self._focus_txt = None
 
     def _shortcut(self, label, e=None):
         """Ctrl+S（存圖）、Ctrl+E（匯出結果）：跟按按鈕一樣，也記成用過。"""
@@ -1109,6 +1180,9 @@ class App:
         # 先給固定的大小：沒給的話藏著的視窗會跟著內容要的大小變，會換行的字（cjk_wrap）跟著變窄、再變窄…一直重排停不下來（雲端 Mac）
         fw.geometry("%dx%d" % default_window(sw, sh))
         self.flake_win = fw
+        if getattr(self, "drop_ready", False):                # v0.111：這個視窗也可以把設計檔、照片拖進來（Windows）
+            from . import dropfiles as DF
+            DF.install(fw, lambda ps: self.drop_paths(ps, flake=True))
         self._flake_geo_job = None
         # 藏著的時候 full_host 不排進視窗（和以前一樣完全不排版）：Mac 上藏著的視窗大小不固定，
         # 會換行的字（cjk_wrap）跟著變、一直重排停不下來；打開時才 pack
@@ -1324,6 +1398,8 @@ class App:
         """切換機台：只把該頁換上來（第一次才建立）。"""
         t0 = time.perf_counter()
         self.hide_home()
+        if self.focus_on and not (self.current is not None and self.current.key == key):
+            self.toggle_focus(False)                                   # 只看圖的時候切頁：左邊兩欄先拿回來（不然看不到清單）
         new = self.page(key)
         new._warmed = True                                         # 真的顯示過了，不用再暖身
         if new is self.current:
@@ -1912,7 +1988,8 @@ class App:
     def save_state(self):
         self._save_job = None
         try:
-            self.state["sash"] = [self.paned.get_sash(0), self.paned.get_sash(1)]
+            self.state["sash"] = list(self._focus_sash) if self.focus_on and self._focus_sash else \
+                [self.paned.get_sash(0), self.paned.get_sash(1)]      # 只看圖的時候關掉：記的是收起來之前的位置
         except Exception:
             pass
         try:
@@ -1992,6 +2069,69 @@ class App:
             self.segment.select(key)
             self.pages[key]._auto_suggest = True             # v0.104：直接用看得出來的那個分析（以前停在「曲線檢視」）
             self.pages[key].data.set_folder(os.path.dirname(path), select=[path])
+
+    # ---------------------------------------------------------------- 把檔案拖進視窗（v0.111.0，Windows）
+    IMAGE_EXT = (".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff")
+
+    def _install_drop(self):
+        from . import dropfiles as DF
+        if self.dead:
+            return
+        self.drop_ready = DF.install(self.root, self.drop_paths)
+        fw = getattr(self, "flake_win", None)
+        if fw is not None:
+            DF.install(fw, lambda ps: self.drop_paths(ps, flake=True))
+
+    def drop_hint(self):
+        """功能搜尋「把檔案拖進視窗」帶過來：說明怎麼用（這台電腦不能拖的話也說）。"""
+        if self.drop_ready:
+            self.status("從檔案總管把量測檔或資料夾拖進這個視窗就會打開（自動認是哪一種）；Flake 定位的視窗可以拖設計檔、照片", "ok")
+        else:
+            self.status("這台電腦還不能拖放（目前只有 Windows 可以）：請按「選資料夾」「選檔案」", "warn")
+        return self.drop_ready
+
+    def drop_paths(self, paths, flake=False):
+        """從檔案總管拖進來的檔案 / 資料夾：和自己按「選檔案」「選資料夾」一樣（自動認是哪一種量測、切到那一頁）。
+        flake=True：拖進 Flake 定位的視窗（設計檔 → 打開；照片 → 加進來）。→ 打開了幾個。"""
+        paths = [os.path.normpath(str(p)) for p in (paths or ()) if p and os.path.exists(str(p))]
+        if not paths or self.dead:
+            return 0
+        from . import tips
+        tips.mark_used(self, scope="App", label="把檔案拖進視窗")
+        if flake:
+            pg = self.pages.get(FLAKE)
+            if pg is None:
+                return 0
+            design = next((p for p in paths if p.lower().endswith(".flake.json")), None)
+            if design:
+                pg.open_design(design)
+                return 1
+            photos = [p for p in paths if p.lower().endswith(self.IMAGE_EXT)]
+            if photos:
+                pg.add_photos(photos)                          # 大的在背景讀
+            if not photos:
+                self.status("Flake 定位的視窗可以拖進來的：設計檔（.flake.json）、顯微鏡照片", "warn")
+            return len(photos)
+        first = paths[0]
+        if os.path.isdir(first):
+            from ..afm import io as AIO
+            names = [os.path.join(first, n) for n in sorted(os.listdir(first))[:30]]
+            files = [n for n in names if os.path.isfile(n)]
+            self.hide_home()
+            if files and sum(1 for n in files if AIO.is_afm(n)) * 2 > len(files):   # 大部分是 AFM 影像
+                self.segment.select(AFM)
+                self.pages[AFM].set_folder(first)
+            else:
+                self.open_path(first)
+            self.status(f"打開資料夾：{os.path.basename(first)}", "ok")
+            return 1
+        if not self.pick_any(first):                         # 看不懂的檔會說明可以讀哪些
+            return 0
+        same = [p for p in paths if os.path.isfile(p) and os.path.dirname(p) == os.path.dirname(first)]
+        data = getattr(self.current, "data", None)
+        if len(same) > 1 and data is not None and hasattr(data, "set_folder") and hasattr(data, "files"):
+            data.set_folder(os.path.dirname(first), select=same)     # 一次拖好幾個：一起選起來
+        return len(same)
 
     # ---------------------------------------------------------------- 接著上次（v0.105）
     def note_work(self, path, key, analysis=""):
@@ -2161,7 +2301,7 @@ class App:
         def work():
             from .. import updater
             try:
-                info = updater.check()
+                info = updater.check(channel=self.state.get("update_channel"))     # v0.111：穩定版 / 最新（沒設 = 穩定版）
             except Exception as e:
                 from ..yeep_core import netstate as NS
                 info = {"error": str(e), "newer": False, "offline": NS.is_offline_error(e)}
@@ -2200,7 +2340,7 @@ class App:
             return
         if not info.get("newer"):
             if manual:
-                messagebox.showinfo("檢查更新", f"已經是最新版 v{info.get('current')}", parent=self.root)
+                messagebox.showinfo("檢查更新", updater.up_to_date_text(info), parent=self.root)
             self.update_btn.pack_forget()
             return
         latest = info.get("latest")
@@ -2222,6 +2362,10 @@ class App:
         notes = info.get("since") or [(latest, "", info.get("notes", []))]
         n = len(notes)
         head = f"目前 v{info.get('current')}，GitHub 上有 v{latest}" + (f"（中間共 {n} 個版本）" if n > 1 else "")
+        if info.get("channel") == "stable":                   # v0.111：收穩定版的人
+            from .. import updater
+            head = (f"目前 v{info.get('current')}，穩定版是 v{latest}" + (f"（中間共 {n} 個版本）" if n > 1 else "")
+                    + updater.trial_text(info))
         return NotesDialog(self.root, "有新版本", head, notes,
                            buttons=(("現在更新", "yes"), ("稍後", "no")),
                            foot="設定、紀錄、量測資料都不會被覆蓋；更新完會自動重新開啟。",
@@ -2513,6 +2657,13 @@ class App:
                 subprocess.Popen([pythonw_path(), "-m", "magic", "app"], cwd=str(S.TOOL_ROOT))
             except Exception:
                 pass
+        try:                                             # v0.111：拖放接手的訊息處理還回去，再關視窗
+            from . import dropfiles as DF
+            DF.uninstall(self.root)
+            if getattr(self, "flake_win", None) is not None:
+                DF.uninstall(self.flake_win)
+        except Exception:
+            pass
         self.root.destroy()
 
 

@@ -265,23 +265,27 @@ class SamplePage(PlainBand):
         cbtn.pack(fill="x", padx=T.px(10), pady=(8, T.px(8)))
         self.cbtn = cbtn
         # v0.41：照功能分組（開啟｜輸出｜狀態）；v0.70：小標題拿掉（少 3 個元件），組和組之間空大一點
+        # v0.111：窄的時候不再只剩圖示（第一次看的人猜不出是什麼）：改成短的字「⇱ 資料夾」「⊚ Flake」…；
+        # 「擱置」「放棄」收進一個「◐ 狀態 ▾」，省下來的寬度剛好讓每個按鈕都有字
         self.open_btn = cbtn.add(ttk.Button(cbtn, text="⇱ 開啟樣品資料夾", style=f"{KEY}.Small.TButton",
-                                            command=self.open_sample_dir), compact="⇱")
+                                            command=self.open_sample_dir), compact="⇱ 資料夾")
         self.flake_btn = cbtn.add(ttk.Button(cbtn, text="⊚ Flake 定位", style=f"{KEY}.Small.TButton",
-                                             command=lambda: self.app.open_flake(self.sample)), compact="⊚")
+                                             command=lambda: self.app.open_flake(self.sample)), compact="⊚ Flake")
         self.make_btn = cbtn.add(ttk.Button(cbtn, text="建立紀錄檔", style=f"{KEY}.Small.TButton", command=self.create_record))
         cbtn.set_visible(self.make_btn, False)
         self.ppt_btn = cbtn.add(ttk.Button(cbtn, text="⇑ 做簡報", style=f"{KEY}.Small.TButton", command=self.open_export),
                                 compact="⇑ 簡報", padx=T.px(14))
         self.qr_btn = cbtn.add(ttk.Button(cbtn, text="＃ QR 標籤", style=f"{KEY}.Small.TButton",
-                                          command=self.labels_menu), compact="＃")
-        self.res_btn = cbtn.add(ttk.Button(cbtn, text="✎ 結果", style=f"{KEY}.Small.TButton", command=self.open_results),
-                                compact="✎")
-        self.hold_btn = cbtn.add(ttk.Button(cbtn, text="‖ 擱置", style=f"{KEY}.Small.TButton",
-                                            command=lambda: self.toggle_state("hold")), padx=T.px(14), compact="‖")
-        self.ab_btn = cbtn.add(ttk.Button(cbtn, text="✕ 放棄", style=f"{KEY}.Small.TButton",
-                                          command=lambda: self.toggle_state("abandoned")), compact="✕")
-        # v0.70：窄的時候「擱置 / 放棄」也只留圖示（以前「✕ 放棄」常常一個人換到第二行）
+                                          command=self.labels_menu), compact="＃ QR")
+        self.res_btn = cbtn.add(ttk.Button(cbtn, text="✎ 結果", style=f"{KEY}.Small.TButton", command=self.open_results))
+        self.state_btn = cbtn.add(ttk.Button(cbtn, text="◐ 狀態 ▾", style=f"{KEY}.Small.TButton", command=self.state_menu),
+                                  padx=T.px(14))
+        # 真的「擱置」「放棄」按鈕還在（不排出來）：功能搜尋、導覽、自我測試照字找得到、按得到；要指它時閃「◐ 狀態 ▾」
+        self.hold_btn = ttk.Button(cbtn, text="‖ 擱置", style=f"{KEY}.Small.TButton", command=lambda: self.toggle_state("hold"))
+        self.ab_btn = ttk.Button(cbtn, text="✕ 放棄", style=f"{KEY}.Small.TButton",
+                                 command=lambda: self.toggle_state("abandoned"))
+        for b in (self.hold_btn, self.ab_btn):
+            b._flash_proxy = self.state_btn
         self.prev_lab = fit_label(tk.Label(self.mid, text="", bg=T.CARD, fg=T.WARNING, font=T.font(9), anchor="w",
                                            justify="left", wraplength=T.px(440)))
         self.prev_lab.pack(fill="x", pady=(6, 0))
@@ -598,7 +602,7 @@ class SamplePage(PlainBand):
         self.rv_list.delete(0, "end")
         self.cbtn.set_visible(self.make_btn, False)
         on = ["!disabled"] if s is not None else ["disabled"]
-        for b in [self.hold_btn, self.ab_btn, self.res_btn, self.ppt_btn, self.qr_btn] + self.tl_btns:
+        for b in [self.hold_btn, self.ab_btn, self.state_btn, self.res_btn, self.ppt_btn, self.qr_btn] + self.tl_btns:
             b.state(on)
         if s is None:
             self.s_title.configure(text="選一個樣品")
@@ -2229,6 +2233,22 @@ class SamplePage(PlainBand):
     def make_labels(self, which="selected", path=None, on_done=None):
         from .sample_tools import make_labels
         return make_labels(self, which, path, on_done)
+
+    def build_state_menu(self):
+        """「◐ 狀態 ▾」的選單（自我測試直接看內容：Windows 的 tk_popup 會停住等人按）。"""
+        m = tk.Menu(self.state_btn, tearoff=0)
+        for b in (self.hold_btn, self.ab_btn):
+            m.add_command(label=str(b.cget("text")), command=b.invoke)
+        return m
+
+    def state_menu(self):
+        """「◐ 狀態 ▾」（v0.111.0）：擱置 / 放棄（已經擱置、放棄的顯示「繼續製作」「取消放棄」）。點了還會問原因，不會直接改。"""
+        m = self.build_state_menu()
+        try:
+            m.tk_popup(self.state_btn.winfo_rootx(), self.state_btn.winfo_rooty() + self.state_btn.winfo_height())
+        finally:
+            m.grab_release()
+        return m
 
     def labels_menu(self):
         n = len(self._filtered())

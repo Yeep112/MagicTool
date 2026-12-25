@@ -145,10 +145,31 @@ class RecordsPanel(tk.Frame):
             return str(self.demo_path())
         return str(self.csv_path())
 
+    def path_row(self):
+        """路徑那一行連同下面的間距佔多高（收起來的時候也回傳它本來的高度：算「放不放得下」要用固定的數字，才不會收了又放）。"""
+        return self.path_lab.winfo_reqheight() + 4
+
+    def short_mode(self, on):
+        """小螢幕、表格看不到幾筆的時候（v0.111.0）：路徑那一行收起來，把位置讓給表格；
+        完整的路徑改放在「資料來源」下拉的滑鼠提示。on=False 放回來。有變才動。"""
+        on = bool(on)
+        if on == getattr(self, "_short", False):
+            return False
+        self._short = on
+        if on:
+            self.path_lab.pack_forget()
+            self.source_cb._tip_text = "資料來源：" + "".join(self._path_parts)
+        else:
+            self.path_lab.pack(fill="x", pady=(0, 4), after=self.bar2)
+            self.source_cb._tip_text = None
+        return True
+
     def set_path(self, head, path):
         """上面那一行：「CSV：<路徑>」。一行放不下就把路徑中間縮成「…」（完整的在滑鼠提示）。"""
         self._path_parts = (str(head), str(path))
         self.path_lab._tip_text = f"{head}{path}"
+        if getattr(self, "_short", False):
+            self.source_cb._tip_text = f"資料來源：{head}{path}"
         self._elide_path()
         return self.path_lab.cget("text")
 
@@ -248,7 +269,7 @@ class RecordsPanel(tk.Frame):
         if v1:
             self.banner_lab.configure(text="這份紀錄是舊格式（20 欄）。可以照常檢視；寫入新紀錄前會先備份、"
                                            "再把新欄位加在最後面（舊欄位與 Google Sheet 對應不變）。")
-            self.banner.pack(fill="x", pady=(0, 4), after=self.path_lab)
+            self.banner.pack(fill="x", pady=(0, 4), after=self.path_lab if self.path_lab.winfo_manager() else self.bar2)
         else:
             self.banner.pack_forget()
 
@@ -303,6 +324,9 @@ class RecordsPanel(tk.Frame):
             self.tree.insert("", "end", iid=str(int(r["#"])), values=vals, tags=("through",) if state == "through" else ())
         from .widgets import tree_resort                   # v0.79：照上次點的欄位排
         tree_resort(self.tree)
+        fit = getattr(self.page, "_fit_split_soon", None)
+        if fit is not None:
+            fit()                                            # v0.111 列數變了：小螢幕時上下怎麼分要重算
         sel = [i for i in keep if self.tree.exists(i)]
         self.count.set(f"{len(df)} 筆" + (f"（共 {len(self.df)}）" if len(df) != len(self.df) else ""), fg=T.MUTED)
         hint = getattr(self, "_list_hint", None)

@@ -130,8 +130,108 @@ def _write_installed(sha, root=None):
             pass
 
 
-def check(timeout=8, url=None):
-    """回傳 {current, latest, newer, notes, repo, branch, remote}；沒設定儲存庫時 newer=False。"""
+# ---------------------------------------------------------------------------
+# 穩定版（v0.111.0）：給別人用的版本可以落後幾版，確定沒問題才往前推
+# ---------------------------------------------------------------------------
+# release.json 可以多寫一項（沒寫 = 和以前一樣，每個人都收最新的）：
+#     "stable": {"version": "0.107.0", "commit": "<main 上那一版的 commit，40 個字>"}
+# · 一般安裝的人（頻道 "stable"，預設）只會被通知、只會裝到這一版；勾了「也收還在試用的新版本」（"latest"）的人照舊收最新的。
+# · 開發用資料夾（有 .git）一律看最新的（發佈要比的是最新的版本號），本來就不會自動更新。
+# · 這裡沒有放寬任何一關：能標的只有「已經在 main 上」的 commit（發佈過 = 雲端測試全部通過 ＋ 使用者電腦收更新通過），
+#   而且安裝前還會再向 GitHub 確認一次（stable_blocked）；確認不了就不裝。
+CHANNELS = ("stable", "latest")
+
+
+def default_channel(root=None):
+    return "latest" if is_dev_folder(root) else "stable"
+
+
+def stable_of(rel):
+    """release.json 的 "stable" → (版本, commit)。沒寫、格式不對、比這份 release.json 的版本還新 → None（當作沒有）。"""
+    st = (rel or {}).get("stable")
+    if not isinstance(st, dict):
+        return None
+    ver, sha = str(st.get("version") or "").strip().lstrip("vV"), str(st.get("commit") or "").strip().lower()
+    if not ver or not _is_sha(sha):
+        return None
+    try:
+        if parse_version(ver) > parse_version((rel or {}).get("version", "0")):
+            return None
+    except Exception:
+        return None
+    return ver, sha
+
+
+def stable_blocked(repo, branch, sha, timeout=10, get_json=None, ci=None):
+    """穩定版標的那個 commit 可不可以裝。→ ""（可以）或原因（不裝）。兩件事都要成立；查不到也算不行（寧可晚一點更新）：
+    ① 它在 main 上（發佈過的版本，或它的前身）：GitHub 的 compare，main 要「領先或等於」它；
+    ② 它自己通過了雲端測試（Windows / Mac / Linux 每一台）：ci_status 要是 success。
+    只看 ① 不夠：一次發佈可能帶好幾個 commit，中間的不一定測過（v0.108.0 就有一個中間的 commit Mac 沒過）。"""
+    if not _is_sha(sha):
+        return "穩定版的標記寫錯了（不是完整的 commit），先不更新"
+    try:
+        d = (get_json or _api_json)(f"https://api.github.com/repos/{repo}/compare/{sha}...{branch}", timeout)
+        status = str((d or {}).get("status") or "")
+    except Exception as e:
+        return f"現在確認不了穩定版是不是發佈過的版本（{e}）：先不更新，晚一點再試"
+    if status not in ("ahead", "identical"):
+        return f"穩定版標的那一份（{sha[:10]}）不在發佈過的版本裡，所以不安裝。請跟維護的人說一聲"
+    state, text = (ci or ci_status)(repo, sha, timeout)
+    if state == "success":
+        return ""
+    if state in ("ratelimit", "error"):
+        return f"現在確認不了穩定版的雲端測試結果（{text}）：先不更新，晚一點再試"
+    return f"穩定版標的那一份（{sha[:10]}）沒有「雲端測試全部通過」的紀錄（{text}），所以不安裝。請跟維護的人說一聲"
+
+
+def stable_problem(rel, git, branch="main"):
+    """發佈前（開發者的電腦）：release.json 有寫 "stable" 的話，那個 commit 要已經在 GitHub 的 main 上、而且那一份的版本號要對。
+    git(*args) → 有 returncode、stdout 的結果。→ ""（沒寫或沒問題）或原因（有原因就不發佈）。"""
+    if "stable" not in (rel or {}):
+        return ""
+    st = stable_of(rel)
+    if st is None:
+        return ('release.json 的 "stable" 要寫成 {"version": "0.107.0", "commit": "40 個字的 commit"}，'
+                "而且不能比現在的版本新")
+    ver, sha = st
+    if git("merge-base", "--is-ancestor", sha, f"origin/{branch}").returncode != 0:
+        return f'"stable" 標的 commit {sha[:10]} 不在 GitHub 的 {branch} 上（只能標已經發佈過的版本）'
+    out = git("show", f"{sha}:release.json")
+    try:
+        got = str(json.loads(out.stdout).get("version"))
+    except Exception:
+        got = ""
+    if out.returncode != 0 or not got or parse_version(got) != parse_version(ver):
+        return f'"stable" 寫 v{ver}，可是 commit {sha[:10]} 那一份是 v{got or "?"}'
+    return ""
+
+
+def trial_text(info):
+    """收穩定版的人：GitHub 上還有比穩定版新的 → 「；最新的 v0.111.0 還在試用，先不給你」；沒有 → ""。"""
+    new, st = (info or {}).get("newest"), (info or {}).get("latest")
+    try:
+        if (info or {}).get("channel") == "stable" and new and parse_version(new) > parse_version(st or "0"):
+            return f"；最新的 v{new} 還在試用，確定沒問題才會給你"
+    except Exception:
+        pass
+    return ""
+
+
+def up_to_date_text(info):
+    """手動按「檢查更新」、沒有要更新的時候說的那一句。"""
+    cur = (info or {}).get("current")
+    if (info or {}).get("channel") != "stable":
+        return f"已經是最新版 v{cur}"
+    t = trial_text(info)
+    if not t:
+        return f"已經是最新版 v{cur}（也是穩定版）"
+    return (f"目前 v{cur}，穩定版是 v{info.get('latest')}：不用更新{t}。\n\n"
+            "想先用新的：⚙ 設定 →「連線與更新」勾「也收還在試用的新版本」。")
+
+
+def check(timeout=8, url=None, channel=None):
+    """回傳 {current, latest, newer, notes, repo, branch, remote}；沒設定儲存庫時 newer=False。
+    channel："stable"（預設；release.json 有標穩定版就只看那一版）/ "latest"（最新的）。開發用資料夾預設看最新的。"""
     local = read_release(os.path.join(TOOL_ROOT, "release.json"))
     repo, branch = local.get("repo", ""), local.get("branch", "main")
     info = {"current": local.get("version", "0"), "latest": None, "newer": False, "notes": [],
@@ -146,6 +246,15 @@ def check(timeout=8, url=None):
     info.update(latest=remote.get("version", "0"), notes=remote.get("notes", []), remote=remote,
                 newer=parse_version(remote.get("version", "0")) > parse_version(info["current"]))
     info["since"] = notes_since(remote, info["current"])
+    channel = channel if channel in CHANNELS else default_channel()
+    st = stable_of(remote) if channel == "stable" else None
+    if st is not None:                                 # 有標穩定版、這個人收穩定版：只看那一版（比它新的還在試用，不通知也不裝）
+        ver, sha = st
+        since = [x for x in info["since"] if parse_version(x[0]) <= parse_version(ver)]
+        info.update(channel="stable", stable={"version": ver, "commit": sha}, newest=info["latest"], latest=ver,
+                    commit=sha, since=since, notes=next((list(n) for v, _d, n in since if v == ver), []),
+                    newer=parse_version(ver) > parse_version(info["current"]))
+        return info
     # 版本號沒變、但 GitHub 上有新的修改（例如直接用 GitHub Desktop 推上去）→ 也算有更新
     if not info["newer"] and use_github and not is_dev_folder():
         sha, msg = remote_commit(repo, branch, timeout)
@@ -232,17 +341,30 @@ def zip_commit(z):
     return c.lower() if _is_sha(c) else None
 
 
-def apply_update(info=None, log=print, zip_source=None, root=TOOL_ROOT):
+def apply_update(info=None, log=print, zip_source=None, root=TOOL_ROOT, verify=None):
     """下載並安裝新版。回傳新版本號。zip_source 可以是網址或本機 zip 路徑（測試用）。
-    v0.64：記下來的 commit（.installed_commit）一定是「實際裝的那一份」：下載固定 commit 的 zip，再以 zip 本身寫的 commit 為準。"""
+    v0.64：記下來的 commit（.installed_commit）一定是「實際裝的那一份」：下載固定 commit 的 zip，再以 zip 本身寫的 commit 為準。
+    v0.111：info 是穩定版（check 回傳的 channel == "stable"）→ 只下載標的那一個 commit；下載前先確認它發佈過、
+    雲端測試通過（verify，預設 stable_blocked），下載後再核對 commit 和版本號。任何一項不對就不裝（什麼都還沒動）。"""
     if is_dev_folder(root):
         raise RuntimeError("這是開發用資料夾（有 .git），請用 git pull 更新，不會自動覆蓋")
     local = read_release(os.path.join(root, "release.json"))
     want_sha = None
+    stable = (info or {}).get("stable") if (info or {}).get("channel") == "stable" else None
+    if stable is not None and not (isinstance(stable, dict) and _is_sha(stable.get("commit")) and stable.get("version")):
+        raise RuntimeError("穩定版的標記寫錯了，先不更新")
     if zip_source is None:
         if not local.get("repo"):
             raise RuntimeError("尚未設定 GitHub 儲存庫")
-        zip_source, want_sha = pinned_zip(local["repo"], local.get("branch", "main"), info)
+        if stable is not None:
+            want_sha = str(stable["commit"]).lower()
+            log("確認穩定版是發佈過、測過的版本…")
+            why = (verify or stable_blocked)(local["repo"], local.get("branch", "main"), want_sha)
+            if why:
+                raise RuntimeError(why)
+            zip_source = f"https://github.com/{local['repo']}/archive/{want_sha}.zip"
+        else:
+            zip_source, want_sha = pinned_zip(local["repo"], local.get("branch", "main"), info)
     tmp = TMP.mkdtemp(prefix="magic_update_")
     try:
         log("下載新版本…")
@@ -261,6 +383,11 @@ def apply_update(info=None, log=print, zip_source=None, root=TOOL_ROOT):
             raise RuntimeError("下載的檔案裡找不到程式（magic\\__main__.py）")
         new_rel = read_release(os.path.join(new_root, "release.json"))
         new_ver = new_rel.get("version", "0")
+        if stable is not None:                                 # 穩定版：下載到的要真的是標的那一份（還沒動到現在裝的）
+            if want_sha and got_sha and got_sha != want_sha:
+                raise RuntimeError("下載到的不是穩定版標的那一份，沒有安裝（晚一點再試）")
+            if parse_version(new_ver) != parse_version(stable["version"]):
+                raise RuntimeError(f"穩定版寫的是 v{stable['version']}，下載到的卻是 v{new_ver}，沒有安裝。請跟維護的人說一聲")
         if not new_rel.get("repo") and local.get("repo"):
             new_rel["repo"] = local["repo"]                    # 保留更新來源
 
@@ -577,6 +704,12 @@ def publish(log=print, ask=input, root=None, test=True, ci=None, cloud=True, sle
         log("改好之後再執行一次（看不懂哪一項的話，把上面 ✗ 的訊息貼給 Claude）。")
         return False
     log(f"發佈前檢查：通過（{len(files)} 個要發佈的檔案、CLAUDE.md / docs、git email）")
+    why = stable_problem(rel, lambda *a: run(*a, check=False, quiet=True), branch)    # v0.111：穩定版只能標已經發佈過的
+    if why:
+        log("\n穩定版的標記有問題，所以沒有發佈：")
+        log(f"  ✗ {why}")
+        log("把這一行貼給 Claude 就可以修正（或把 release.json 的 \"stable\" 那一項拿掉 = 每個人都收最新的）。")
+        return False
 
 
     if remote and parse_version(local) <= parse_version(remote):

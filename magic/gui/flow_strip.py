@@ -56,10 +56,9 @@ class FlowStrip(WrapRow):
             texts = {}
         st = FL.steps([q.key for q in a.params], texts)
         self._keys = {n: k for _, n, _, k in st}
-        items, first = [], True
-        for i, name, how, _k in st:
-            items.append((("" if first else "→ ") + f"{MARKS[i - 1]} {name}：{short(how)}", bool(how), name))
-            first = False
+        items = []
+        for i, name, how, _k in st:               # v0.111：格子前面不寫「→ 」（①②③ 已經是順序）：中間欄 470 寬時三行 → 兩行
+            items.append((f"{MARKS[i - 1]} {name}：{short(how)}", bool(how), name))
         self.head.set_items(items)
         self.head._tip_text = "\n".join(f"{name}：{how or '關'}" for _i, name, how, _k in st) + "\n點一格跳到那一步的設定"
         self.set_visible(self.head, bool(st))

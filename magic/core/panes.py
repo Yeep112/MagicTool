@@ -28,6 +28,31 @@ def keep_folder(current, has_files, last_good, remembered):
     return remembered
 
 
+def fit_middle(measure, text, width, keep=0.45, mid="…"):
+    """text 太長就省略「中間」、頭尾都留著（v0.111.0，檔名用：量測檔的差別常在最後面，例如 _2K、_001、副檔名）。
+    keep = 留給開頭的比例。放得下就原樣；連「…」都放不下 → ""。量 log2(字數) 次。"""
+    text = str(text)
+    if width <= 0:
+        return ""
+    if measure(text) <= width:
+        return text
+    lo, hi = 0, len(text) - 1                      # 一共留幾個字
+    while lo < hi:
+        n = (lo + hi + 1) // 2
+        a = max(1, int(round(n * keep))) if n > 1 else n
+        b = n - a
+        cand = text[:a] + mid + (text[len(text) - b:] if b else "")
+        if measure(cand) <= width:
+            lo = n
+        else:
+            hi = n - 1
+    if lo <= 0:
+        return mid if measure(mid) <= width else ""
+    a = max(1, int(round(lo * keep))) if lo > 1 else lo
+    b = lo - a
+    return text[:a] + mid + (text[len(text) - b:] if b else "")
+
+
 def fit_text(measure, text, width, tail="…", always=False):
     """text 縮短到 width 以內，結尾加 tail；放得下就原樣。measure(字串) → 寬度（像素）。
     v0.99：二分搜尋（量 log2(字數) 次）。以前一個字一個字試，60 個字的說明要量幾十次，

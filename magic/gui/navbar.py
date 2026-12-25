@@ -25,14 +25,17 @@ TIPS = {
     "Zoom": "框選放大：左鍵框選放大、右鍵框選縮小（再按一次關掉）",
     "Subplots": "調整圖的邊界、子圖間距",
     "Save": "存圖",
+    "Copy": "複製這張圖：可以直接貼到 PowerPoint、Word、LINE（Ctrl+Shift+C）",
+    "Focus": "只看圖：把左邊兩欄收起來，圖變大（F11；再按一次回來）",
 }
-GLYPH = {"Home": "⌂", "Back": "◀", "Forward": "▶", "Pan": "✥", "Zoom": "⊕", "Subplots": "☷", "Save": "⇩"}
+GLYPH = {"Home": "⌂", "Back": "◀", "Forward": "▶", "Pan": "✥", "Zoom": "⊕", "Subplots": "☷", "Save": "⇩", "Copy": "⧉", "Focus": "⤢"}
 
 
 def _icon(widget, image_file, size, color):
     """matplotlib 內建的圖示（黑色）改成主題的文字顏色、縮成 size；每個 Tk 視窗快取一份。讀不到 → None（改畫文字）。"""
     from . import icons
-    name = {"home": "home", "back": "left", "forward": "right", "move": "move", "zoom_to_rect": "search", "subplots": "sliders", "filesave": "save"}.get(image_file)
+    name = {"home": "home", "back": "left", "forward": "right", "move": "move", "zoom_to_rect": "search", "subplots": "sliders", "filesave": "save",
+            "copy": "copy", "expand": "expand"}.get(image_file)
     if name:                                                 # v0.106.0：和其他按鈕同一套圖示
         return icons.photo(widget, name, size, color)       # 底色會變（滑過、按下）：這幾個小圖保持半透明
     root = widget._root()
@@ -127,7 +130,8 @@ class CanvasToolbar(NavigationToolbar2, tk.Canvas):
 
     def _paint(self, it):
         name = it["name"]
-        on = (name == "Pan" and str(self.mode) == "pan/zoom") or (name == "Zoom" and str(self.mode) == "zoom rect")
+        on = (name == "Pan" and str(self.mode) == "pan/zoom") or (name == "Zoom" and str(self.mode) == "zoom rect") or \
+            (name == "Focus" and getattr(self, "focus_on", False))
         enabled = self._enabled.get(name, True)
         if on:
             fill, line = self._colors["on"], self._colors["on_line"]

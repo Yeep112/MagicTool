@@ -1945,6 +1945,7 @@ def run_gui(rep, timeout=90):
         _gui_v1060(app, root, pump)
         _gui_v1070(app, root, pump)
         _gui_v1080(app, root, pump)
+        _gui_v1110(app, root, pump)
         _gui_v1040(app, root, pump)
         _gui_v1030(app, root, pump)
         _gui_v1010(app, root, pump)
@@ -4316,6 +4317,268 @@ def _gui_v1080(app, root, pump):
         if inst0:
             app.segment.select(inst0)
         _upd(root)
+
+
+def _gui_v1110(app, root, pump):
+    """v0.111：只看圖（F11、⤢）、複製圖、Tab 走得出文字結果、小螢幕清單多幾列、檔名省略中間、樣品頁按鈕都有字、
+    F1 先列主畫面的功能、把檔案拖進來、開始卡片的圖、Raman 處理流程、AFM 影像不畫格線、設定的「也收試用版」。"""
+    import shutil
+    import tkinter as tk
+
+    from .gui import clip as CL
+    from .gui import dropfiles as DF
+    from .gui import featuremap as FM
+    from .gui import theme as T
+    from .gui.app import min_window
+    from .testdata import write_all as _wa
+    tmp = TMP.mkdtemp("magic_v1110_")
+    inst0, geo0, mode0 = app.state.get("instrument"), root.winfo_geometry(), app.state.get("ui_mode")
+    used0, chan0 = list(app.state.get("used", [])), app.state.get("update_channel")
+    pp, sq, ep, sp, af = (app.page(k) for k in ("PPMS", "SQUID", "Etching", "Samples", "AFM"))
+    keep = (pp.data.folder, list(pp.data.selected_paths()), pp.current.name)
+    keep_sq = (sq.data.folder, list(sq.data.selected_paths()))
+    touched0 = {pg: pg.vpaned.touched for pg in (pp, ep)}
+    grid0 = af.st.get("img_grid")
+
+    def wait(sec=0.5):
+        pump(lambda: False, sec)
+        _upd(root)
+
+    def rows(tree):
+        h = tree.winfo_height()
+        return sum(1 for i in tree.get_children() if tree.bbox(i) and tree.bbox(i)[1] + tree.bbox(i)[3] <= h + 1)
+    try:
+        d = os.path.join(tmp, "all")
+        _wa(d)
+        rt = os.path.join(d, "PPMS", "synthetic_300K_2K_300K.dat")
+        app.set_ui_mode("完整")
+        app.switch("PPMS")
+        pp.select_analysis("R–T 與 Tc")
+        pp.data.set_folder(os.path.join(d, "PPMS"), select=[rt])
+        assert pump(lambda: pp.last is not None and pp.last["items"][0].path == rt, 30)
+        wait()
+        # 1. 只看圖：左邊兩欄收起來、圖變寬；再一次回到原本的位置；切到別頁會自己回來
+        cw = pp.right.canvas.get_tk_widget()
+        w0, sash0 = cw.winfo_width(), [app.paned.get_sash(0), app.paned.get_sash(1)]
+        ts0 = pp.right.vpaned.get_sash(0)
+        assert [t[0] for t in pp.right.toolbar.toolitems if t[0]][-2:] == ["Copy", "Focus"], "圖的工具列最後要有 ⧉ 複製、⤢ 只看圖"
+        assert app.toggle_focus() is True
+        wait()
+        assert cw.winfo_width() >= w0 + sash0[1] - T.px(60), (w0, cw.winfo_width(), sash0)
+        assert pp.right.toolbar.focus_on and not app.left_host.winfo_ismapped() and not app.mid_host.winfo_ismapped()
+        _LAYOUT_EXTRA.extend(_layout_audit(app.right_host, "只看圖"))
+        assert app.toggle_focus() is False
+        wait()
+        assert max(abs(app.paned.get_sash(i) - sash0[i]) for i in (0, 1)) <= 3 and abs(cw.winfo_width() - w0) <= 4, "左邊兩欄要回到原本的寬度"
+        assert abs(pp.right.vpaned.get_sash(0) - ts0) <= 3 and not pp.right.toolbar.focus_on, "文字結果要回到原本的高度"
+        app.toggle_focus(True)
+        wait(0.3)
+        app.switch("SQUID")
+        wait(0.4)
+        assert not app.focus_on and app.mid_host.winfo_ismapped(), "切到別頁：左邊兩欄要回來"
+        app.switch("PPMS")
+        wait(0.4)
+        # 2. 複製圖：照存圖的解析度畫得出來；真的放進剪貼簿只在雲端的 Windows 試（不動使用者的剪貼簿）
+        img = CL.figure_image(pp.right.fig, dpi=80)
+        assert img.size[0] > 100 and img.size[1] > 60 and len(CL.dib_bytes(img)) > 40
+        if sys.platform != "win32":
+            assert pp.copy_figure() is False, "不是 Windows：說清楚不能複製、請用存圖"
+        elif os.environ.get("GITHUB_ACTIONS"):
+            assert pp.copy_figure() is True and CL.has_image(), "Windows：圖要真的在剪貼簿裡"
+        # 3. Tab：走到「文字結果」要出得來
+        txt = pp.right.text
+        assert getattr(txt, "_tab_out", False)
+        txt.focus_force()
+        wait(0.2)
+        if root.focus_get() is txt:                       # 有的雲端電腦視窗拿不到鍵盤
+            txt.event_generate("<Tab>")
+            wait(0.2)
+            assert root.focus_get() is not txt, "按 Tab 還卡在文字結果裡"
+        # 4. 檔名：很長的省略中間、頭尾留著；「種類」都一樣就收起來；滑鼠停上去看得到完整的
+        d2 = os.path.join(tmp, "long")
+        os.makedirs(d2)
+        long_name = "synthetic_" + "hBN_graphene_TaS2_" * 5 + "cooldown3_RT_2K.dat"
+        shutil.copy(rt, os.path.join(d2, long_name))
+        shutil.copy(rt, os.path.join(d2, "short_RT.dat"))
+        pp.data.set_folder(d2, select=[os.path.join(d2, "short_RT.dat")])
+        t = pp.data.tree
+        assert pump(lambda: len(t.get_children()) == 2, 10)
+        wait(0.6)
+        iid = os.path.join(d2, long_name)
+        show = t.set(iid, "show")
+        assert t.set(iid, "name") == long_name, "完整的檔名要留著（別的程式照這一欄讀）"
+        assert show != long_name and "…" in show and show.startswith("synthetic_") and show.endswith("2K.dat"), show
+        assert t.set(os.path.join(d2, "short_RT.dat"), "show") == "short_RT.dat"
+        assert "kind" not in list(t.cget("displaycolumns")) and list(t.cget("displaycolumns"))[0] == "show", t.cget("displaycolumns")
+        assert t.xview() == (0.0, 1.0), "清單不能多一條橫向捲軸（會蓋住最後一列）"
+        box = t.bbox(iid)
+        if box:
+            pp.data._name_tip(type("E", (), {"x": box[0] + 5, "y": box[1] + 3})())
+            assert t._tip_text == long_name
+        pp.data.set_folder(os.path.join(d, "PPMS"), select=[rt])
+        assert pump(lambda: len(t.get_children()) > 2 and pp.last is not None and pp.last["items"][0].path == rt, 30)
+        # 5. 小螢幕：清單至少看得到 6 列（或參數區已經讓到最小）；蝕刻紀錄再把路徑那一行收起來。放大回來要復原
+        if not ep.data.tree.get_children():
+            app._demo_etching()
+            wait(0.8)
+        sw, sh = root.winfo_screenwidth(), root.winfo_screenheight()
+        small = min_window(sw, sh)
+        big = (sw - 60, sh - 80)
+        for size in (small, big):
+            _geo(root, "%dx%d" % size)
+            wait(0.8)
+            for pg in (pp, ep):
+                app.switch(pg.key)
+                pg.vpaned.touched = False                 # 前面的測試指定過位置：這裡看的是「沒人動過」的時候
+                pg._auto_sig = None
+                pg._fit_split()
+                wait(0.9)
+                tree = pg.data.tree
+                n = len(tree.get_children())
+                if pg.vpaned.user_placed() or n == 0:
+                    continue
+                at_floor = pg._p_bottom.winfo_height() <= T.px(pg.BOTTOM_FLOOR) + 8
+                assert rows(tree) >= min(n, pg.LIST_ROWS) or at_floor, \
+                    (pg.key, size, rows(tree), n, pg._p_bottom.winfo_height(), pg.vpaned.winfo_height())
+                assert pg._p_bottom.winfo_height() >= T.px(170) - 2 and pg._p_bf.winfo_ismapped(), "參數區的按鈕列不能被擠掉"
+                _LAYOUT_EXTRA.extend(_layout_audit(app.mid_host, f"{pg.key} 中間欄（清單自動讓位，{size[0]}x{size[1]}）"))
+            if getattr(ep.data, "_short", False):
+                assert not ep.data.path_lab.winfo_manager() and "資料來源：" in (ep.data.source_cb._tip_text or ""), \
+                    "路徑那一行收起來的時候，完整的路徑要在資料來源的提示裡"
+            else:
+                assert ep.data.path_lab.winfo_manager()
+        # 5b. 有人指定過分隔線的位置（使用者拖的、別的程式放的）：自動讓位就不再動它
+        app.switch("PPMS")
+        wait(0.4)
+        vp = pp.vpaned
+        vp.set_sash(0, vp.fixed_need())
+        wait(0.4)
+        h1 = pp._p_bottom.winfo_height()
+        pp._auto_sig = None
+        pp._fit_split()
+        wait(0.4)
+        assert vp.touched and abs(pp._p_bottom.winfo_height() - h1) <= 3, "指定過的位置不能被自動改掉"
+        vp.touched = False
+        pp._auto_sig = None
+        pp._fit_split()
+        wait(0.5)
+        # 6. 樣品頁：每個按鈕都有字；「擱置」「放棄」在「◐ 狀態 ▾」裡（真的按鈕還在、找得到）
+        app.switch("Samples")
+        wait(0.6)
+        for size in (small, big):
+            _geo(root, "%dx%d" % size)
+            wait(0.8)
+            for b in (sp.open_btn, sp.flake_btn, sp.ppt_btn, sp.qr_btn, sp.res_btn, sp.state_btn):
+                if b.winfo_ismapped():
+                    s_ = str(b.cget("text")).strip()
+                    assert len(s_) >= 3 and sum(1 for ch in s_ if ch.isalnum()) >= 2, f"樣品頁的按鈕只剩圖示：{s_!r}"
+            _LAYOUT_EXTRA.extend(_layout_audit(sp.cbtn, f"樣品頁按鈕列（{size[0]}x{size[1]}）"))
+        assert not sp.hold_btn.winfo_manager() and not sp.ab_btn.winfo_manager() and sp.hold_btn._flash_proxy is sp.state_btn
+        m = sp.build_state_menu()
+        assert [m.entrycget(i, "label") for i in range(m.index("end") + 1)] == [str(sp.hold_btn.cget("text")), str(sp.ab_btn.cget("text"))]
+        m.destroy()
+        # 7. F1 沒打字：最前面 10 個是主畫面上的功能（或你用過的），不是小視窗裡的
+        app.switch("PPMS")
+        wait(0.4)
+        f = app.open_finder()
+        wait(0.4)
+        g0 = f.tree.get_children()[0]
+        first = [f.rows[c] for c in f.tree.get_children(g0)[:10]]
+        cnt = FM.counts(app)
+        assert first and all(not FM.in_dialog(e) or FM.uses(app, e, cnt) > 0 for e in first), [e[0] for e in first if FM.in_dialog(e)]
+        f.var.set("只看圖")
+        wait(0.3)
+        assert any(f.rows[c][0] == "只看圖" for c in f.tree.get_children()), "F1 要找得到「只看圖」"
+        f.destroy()
+        # 8. 把檔案拖進來：和按「選檔案」一樣（自動認是哪一種、切到那一頁）。Windows 另外走一次真的拖放訊息
+        sq_dir = os.path.join(d, "SQUID")
+        sq_file = os.path.join(sq_dir, sorted(os.listdir(sq_dir))[0])
+        assert app.drop_paths([sq_file]) >= 1
+        assert pump(lambda: app.current is sq and sq_file in sq.data.selected_paths(), 20), "拖 SQUID 的檔：要切到 SQUID、選好那個檔"
+        assert app.drop_paths([os.path.join(tmp, "沒有這個檔.dat")]) == 0
+        assert app.drop_hint() == app.drop_ready
+        if sys.platform == "win32":
+            assert pump(lambda: app.drop_ready, 5), "Windows：主視窗要收得到拖進來的檔案"
+            assert DF.fake_drop(root, [rt])
+            assert pump(lambda: app.current is pp and rt in pp.data.selected_paths(), 20), "真的拖放訊息：要切到 PPMS、選好那個檔"
+        else:
+            assert not app.drop_ready
+        app.switch("PPMS")
+        wait(0.4)
+        # 9. 開始卡片：圖跟著卡片的寬度重畫（以前沿用舊的寬度，右邊兩個圓角被切掉）
+        from .gui.start_card import StartCard
+        host = tk.Toplevel(root, bg=T.CARD)
+        try:
+            host.geometry("%dx%d" % (T.px(720), T.px(560)))
+            sc = StartCard(host, app, "PPMS", lambda p_: None, lambda: None, lambda: None, title="開始：自我測試")
+            sc.show()
+            for w_ in (720, 520, 640):
+                host.geometry("%dx%d" % (T.px(w_), T.px(560)))
+                pump(lambda: False, 0.5)
+                _upd(host)
+                if sc._level == 0 and getattr(sc, "_pic_size", None):
+                    assert abs(sc._pic_size[0] - (sc.winfo_width() - T.px(8))) <= 2, (w_, sc._pic_size, sc.winfo_width())
+            assert ("拖進" in str(sc.example.cget("text"))) == bool(app.drop_ready), "可以拖放的電腦才寫那一句"
+            sc.hide()
+        finally:
+            host.destroy()
+        # 10. Raman 處理流程：格子前面不寫「→」
+        rp = app.page("Raman")
+        if rp.flow is not None and rp.flow.head.items:
+            assert not any(str(t_).startswith("→") for t_, _o, _n in rp.flow.head.items)
+        # 11. AFM 影像：預設不畫格線；打開才有，會記住
+        app.switch("AFM")
+        wait(0.5)
+        if af.z is None:
+            af.open_demo()
+            assert pump(lambda: af.z is not None, 30)
+            wait(0.8)
+
+        def grid_lines():
+            return sum(1 for ln in af.ax_img.get_xgridlines() + af.ax_img.get_ygridlines() if ln.get_visible())
+        for on in (False, True, False):
+            af.grid_var.set(on)
+            af._grid_changed()
+            wait(0.3)
+            assert (grid_lines() > 0) == on and bool(af.st.get("img_grid")) == on, (on, grid_lines())
+        # 12. 設定：「也收還在試用的新版本」
+        from .gui.settings_dialog import SettingsDialog
+        dlg = SettingsDialog(app, "連線與更新")
+        wait(0.5)
+        try:
+            assert dlg.vars["_update_latest"].get() == (app.state.get("update_channel") == "latest")
+            _audit_window(dlg, "設定（連線與更新，穩定版）", root)
+        finally:
+            dlg.destroy()
+    finally:
+        if grid0 is None:
+            af.st.pop("img_grid", None)
+        else:
+            af.st["img_grid"] = grid0
+        try:
+            af.grid_var.set(bool(grid0))
+        except Exception:                                    # noqa: BLE001
+            pass
+        if app.focus_on:
+            app.toggle_focus(False)
+        app.state["used"] = used0
+        if chan0 is None:
+            app.state.pop("update_channel", None)
+        else:
+            app.state["update_channel"] = chan0
+        app.set_ui_mode(mode0 or "完整")
+        pp.select_analysis(keep[2])
+        if keep[0]:
+            pp.data.set_folder(keep[0], select=keep[1])
+        if keep_sq[0]:
+            sq.data.set_folder(keep_sq[0], select=keep_sq[1])
+        _geo(root, geo0)
+        if inst0:
+            app.switch(inst0)
+        _upd(root)
+        for pg, v in touched0.items():
+            pg.vpaned.touched = v
+        TMP.remove(tmp)
 
 
 def K_step_name(st):

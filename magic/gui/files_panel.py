@@ -17,6 +17,15 @@ from .widgets import WrapRow, auto_scroll, tknum
 KIND_NAMES = {"PPMS": "PPMS", "SQUID": "SQUID", "QD": "QD", "Raman": "光譜", "?": "?", "": "…"}
 
 
+def _when(mtime, year=None):
+    """清單「修改時間」那一欄的字（v0.111.0）：今年的不寫年份「12-25 11:52」，往年的只寫日期「2025-03-02」；
+    省下來的寬度給檔名。完整的日期時間在滑鼠提示。"""
+    t = time.localtime(mtime)
+    if year is None:
+        year = time.localtime().tm_year
+    return time.strftime("%m-%d %H:%M", t) if t.tm_year == year else time.strftime("%Y-%m-%d", t)
+
+
 def _size(n):
     for unit in ("B", "KB", "MB", "GB"):
         if n < 1024 or unit == "GB":
@@ -70,12 +79,21 @@ class FilePanel(tk.Frame):
 
         tf = tk.Frame(self, bg=T.CARD)
         tf.pack(fill="both", expand=True)
-        cols = ("name", "kind", "size", "mtime")
+        # v0.111：畫面上的檔名是「show」那一欄（太長省略中間、留住尾巴）；「name」留著完整的檔名、不顯示（程式和測試照舊讀它）。
+        # 「種類」每一列都一樣（最常見）就收起來，位置讓給檔名；有不一樣的（例如 PPMS 資料夾裡混了 SQUID 的檔）才顯示
+        cols = ("name", "kind", "size", "mtime", "show")
         self.tree = ttk.Treeview(tf, columns=cols, show="headings", selectmode="extended", style=f"{key}.Treeview")
         for c, title, w, anchor, stretch in (("name", "檔名", 190, "w", True), ("kind", "種類", 52, "center", False),
-                                             ("size", "大小", 66, "e", False), ("mtime", "修改時間", 128, "w", False)):
+                                             ("size", "大小", 66, "e", False), ("mtime", "修改時間", 92, "w", False),
+                                             ("show", "檔名", 190, "w", True)):
             self.tree.heading(c, text=title, command=lambda c=c: self.sort_by(c))
             self.tree.column(c, width=T.px(w), anchor=anchor, stretch=stretch)
+        self._kind_shown = None
+        self._show_kind(False)
+        self._name_w = 0
+        self._name_job = None
+        self.tree.bind("<Configure>", lambda e: self._refit_soon(), add="+")
+        self.tree.bind("<Motion>", self._name_tip, add="+")
         sb = ttk.Scrollbar(tf, orient="vertical", command=self.tree.yview)
         hsb = ttk.Scrollbar(tf, orient="horizontal", command=self.tree.xview)
         # v0.71：捲軸只在放不下時出現（以前沒有檔案時中間也有一條橫向捲軸）
@@ -307,6 +325,75 @@ class FilePanel(tk.Frame):
                 other = (own in ("PPMS", "SQUID") and kind in ("PPMS", "SQUID") and kind != own) or \
                         (own == "Raman" and kind not in ("Raman", ""))
                 self.tree.item(path, tags=("other",) if other else ())
+        if batch:                                            # 種類是背景慢慢認出來的：有不一樣的才把那一欄排出來
+            shown = [self.tree.set(i, "kind") for i in self.tree.get_children()]
+            self._show_kind(len(set(shown)) > 1)
+            self._refit_soon()
+
+    # ------------------------------------------------------------------ 檔名：省略中間；「種類」都一樣就收起來（v0.111.0）
+    def _show_kind(self, show):
+        if show != self._kind_shown:
+            self._kind_shown = show
+            self.tree.configure(displaycolumns=("show", "kind", "size", "mtime") if show else ("show", "size", "mtime"))
+            self._name_w = 0
+
+    def _name_font(self):
+        f = getattr(self, "_nfont", None)
+        if f is None:
+            from tkinter import font as tkfont
+            f = self._nfont = tkfont.Font(root=self, font=ttk.Style(self).lookup(str(self.tree.cget("style")), "font") or T.font(10))
+        return f
+
+    def _refit_soon(self):
+        if self._name_job is None:
+            try:
+                self._name_job = self.after_idle(self._refit_names)
+            except tk.TclError:
+                self._name_job = None
+
+    def _refit_names(self, force=False):
+        """照「檔名」那一欄現在的寬度，把每一列顯示的檔名重新省略一次（寬度沒變就不做）。"""
+        self._name_job = None
+        try:
+            tw = self.tree.winfo_width()
+            if tw > 1:                                      # 檔名那一欄 = 剩下的寬度：放不下時是檔名省略，不是多一條橫向捲軸蓋住最後一列
+                shown = [c for c in self.tree.cget("displaycolumns") if c != "show"]
+                room = max(T.px(110), tw - sum(int(self.tree.column(c, "width")) for c in shown) - 4)   # 4：表格自己的邊框（各平台 0～2 px）
+                if abs(int(self.tree.column("show", "width")) - room) > 1:
+                    self.tree.column("show", width=room)
+            w = int(self.tree.column("show", "width"))
+            if w == self._name_w and not force:
+                return
+            self._name_w = w
+            from ..core.panes import fit_middle
+            m, room = self._name_font().measure, w - T.px(14)
+            for iid in self.tree.get_children():
+                full = self.tree.set(iid, "name")
+                show = fit_middle(m, full, room)
+                if self.tree.set(iid, "show") != show:
+                    self.tree.set(iid, "show", show)
+        except tk.TclError:
+            pass
+
+    def _name_tip(self, e):
+        """滑鼠停在被省略的檔名上：提示完整的檔名；停在修改時間上：完整的日期時間（欄位裡今年的不寫年份）。"""
+        try:
+            iid = self.tree.identify_row(e.y)
+            tip = ""
+            if iid:
+                shown = list(self.tree.cget("displaycolumns"))
+                n = int(str(self.tree.identify_column(e.x)).lstrip("#") or 0) - 1
+                col = shown[n] if 0 <= n < len(shown) else ""
+                full = self.tree.set(iid, "name")
+                if col == "mtime":
+                    f = next((f for f in self.files if f["path"] == iid), None)
+                    if f is not None:
+                        tip = "修改時間：" + time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(f["mtime"]))
+                elif full and self.tree.set(iid, "show") != full:
+                    tip = full
+            self.tree._tip_text = tip
+        except (tk.TclError, ValueError):
+            pass
 
     def visible_files(self):
         q = self.filter_var.get().strip().lower()
@@ -321,10 +408,16 @@ class FilePanel(tk.Frame):
         keep = set(select if select is not None else self.selected_paths())
         self.tree.delete(*self.tree.get_children())
         vis = self.visible_files()
+        year = time.localtime().tm_year
         for f in vis:
             self.tree.insert("", "end", iid=f["path"],
                              values=(f["name"], KIND_NAMES.get(f["kind"], f["kind"]), _size(f["size"]),
-                                     time.strftime("%Y-%m-%d %H:%M", time.localtime(f["mtime"]))))
+                                     _when(f["mtime"], year), f["name"]))
+        self._show_kind(len({f["kind"] for f in vis}) > 1)
+        self._refit_names(force=True)
+        fit = getattr(self.page, "_fit_split_soon", None)
+        if fit is not None:
+            fit()                                            # 列數變了：小螢幕時上下怎麼分要重算
         sel = [p for p in keep if self.tree.exists(p)]
         self.count.set(f"{len(vis)} 個檔案" + (f"（共 {len(self.files)}）" if len(vis) != len(self.files) else ""),
                        fg=T.MUTED)
@@ -340,7 +433,7 @@ class FilePanel(tk.Frame):
         self._filter_job = self.after(150, self.populate)
 
     def sort_by(self, col):
-        key = {"name": "name", "kind": "kind", "size": "size", "mtime": "mtime"}[col]
+        key = {"name": "name", "kind": "kind", "size": "size", "mtime": "mtime", "show": "name"}[col]
         cur, rev = self._sort
         self._sort = (key, not rev if cur == key else key in ("mtime", "size"))
         self.populate()

@@ -591,6 +591,12 @@ class AfmPage(PlainBand, StepBuild):
         rc._tip_text = ("打開 = 影像換成原始檔（還沒整平、逐行校正）；關掉 = 處理後。切換著看就能對比；"
                         "量測一律用處理後的資料。存圖時可以選存處理後、原始或左右並排的對比")
         tb.add(rc)
+        # v0.111：影像上預設不畫格線（白線會蓋在高度圖上，看形貌、量台階都礙眼；Gwyddion 等也不畫）。要的人在這裡打開
+        self.grid_var = tk.BooleanVar(value=bool(self.st.get("img_grid", False)))
+        gc_ = ttk.Checkbutton(tb, text="格線", variable=self.grid_var, style=f"{KEY}.TCheckbutton", command=self._grid_changed)
+        gc_._tip_text = ("影像上畫格線（對座標用）。預設關：線會蓋在高度圖上。打開 / 關掉會記住，存圖也照這裡的設定；"
+                         "剖面、PSD 那些曲線圖的格線不受影響")
+        tb.add(gc_)
         tb.add(ttk.Button(tb, text="↗ PSD / 自相關", style=f"{KEY}.Small.TButton", command=self.open_psd))
         tb.add(ttk.Button(tb, text="◈ 3D 高度", style=f"{KEY}.Small.TButton", command=self.open_3d))
         tb.add(ttk.Button(tb, text="▥ 整批粗糙度", style=f"{KEY}.Small.TButton", command=self.run_batch))
@@ -1190,6 +1196,7 @@ class AfmPage(PlainBand, StepBuild):
                        self.mask.astype(float), [0.5], colors=["#22d3ee"], linewidths=0.6, alpha=0.7)
         if im is not None:
             self.fig.colorbar(im, cax=self.ax_cb, label=f"高度 ({self.img.unit})" + ("（原始）" if raw else ""))
+        ax.grid(bool(self.st.get("img_grid", False)))           # v0.111：影像預設不畫格線（「顯示與其他工具」可以打開）
         ax.set_xlabel("x (µm)", fontsize=8)
         ax.set_ylabel("y (µm)", fontsize=8)
         ax.tick_params(labelsize=7)
@@ -2302,7 +2309,8 @@ class AfmPage(PlainBand, StepBuild):
                     n = len(self.htree.get_children())
                     text = f"{n} 筆" if n else ""
                 elif key == "tools":
-                    text = f"色盤 {self.cmap_var.get()}" + ("；看原始" if self.raw_var.get() else "")
+                    text = (f"色盤 {self.cmap_var.get()}" + ("；看原始" if self.raw_var.get() else "")
+                            + ("；格線" if getattr(self, "grid_var", None) is not None and self.grid_var.get() else ""))
             except (tk.TclError, AttributeError):
                 text = ""
         try:
@@ -2959,6 +2967,7 @@ class AfmPage(PlainBand, StepBuild):
             ax = f.add_subplot(1, 2, k + 1)
             lo, hi = np.percentile(z, [1, 99.5])
             im = ax.imshow(z, cmap=cmap, origin="upper", extent=ext, vmin=lo, vmax=hi, interpolation="nearest")
+            ax.grid(bool(self.st.get("img_grid", False)))
             f.colorbar(im, ax=ax, label=f"高度 ({img.unit})", shrink=0.85)
             ax.set_title(title, fontsize=9, loc="left")
             ax.set_xlabel("x (µm)")
@@ -2970,6 +2979,14 @@ class AfmPage(PlainBand, StepBuild):
         return path
 
     # ---------------------------------------------------------------- v0.17 工具
+    def _grid_changed(self):
+        """「格線」：影像上要不要畫格線（v0.111.0；預設不畫）。記住，馬上重畫。"""
+        self.st["img_grid"] = bool(self.grid_var.get())
+        self.fold_summary("tools")
+        self.app.save_state_soon()
+        if self.z is not None:
+            self.draw_image()
+
     def _cmap_changed(self):
         self.st["cmap"] = self.cmap_var.get()
         self.fold_summary("tools")
