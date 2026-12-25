@@ -13,9 +13,11 @@
 | `ghauth.py` | 1.2.0 新增：查 api.github.com 時借用這台電腦已登入 GitHub 的帳號（`git credential fill`，不跳登入視窗、只放記憶體、只加在 api.github.com）；`rate_limited` 認得查詢次數用完 |
 | `mcpconfig.py` | 1.4.0 新增：把 MCP 伺服器加進 Claude Desktop 的設定（只動自己那一項、留 .bak、寫完再讀確認）；`claude_running` 看 Claude Desktop 是不是開著（開著時它會把設定存回去、蓋掉剛加的）；`has_server` 隨時檢查還在不在；Store 版的設定位置也找 |
 | `receivemark.py` | 1.3.0 新增：收更新「正在收」「上次收」的紀錄（開發資料夾的 `.git/yeep-receive.json`）；資料夾雙擊的收更新和 Yeep Hub 的收更新互相知道，同時收會擋下來（`Busy`），收完留下誰收了哪一版、有沒有發佈；1.5.0 起 `Capture`＋`finish(tail=)` 存收更新視窗最後幾行（沒發佈時 Yeep Hub 說得出原因） |
-| `testguard.py` | 1.13.0 新增：**只給測試用**。測試只能碰暫存資料夾：`guard_receivemark(那個軟體的 receivemark)` 讓收更新紀錄碰到暫存以外就直接失敗（使用者電腦上有真的開發資料夾，讀到真的紀錄測試結果會跟著變；雲端也抓得到）；`guard(obj, name, mode="raise"／"quiet")` 包別的函式、`inside_temp`、`allowed()`、`YEEP_TEST_ROOTS` |
+| `testguard.py` | 1.13.0 新增：**只給測試用**。測試只能碰暫存資料夾：`guard_receivemark(那個軟體的 receivemark)` 讓收更新紀錄碰到暫存以外就直接失敗（使用者電腦上有真的開發資料夾，讀到真的紀錄測試結果會跟著變；雲端也抓得到）；1.14.0 `guard_shared_data(identity=, sampletags=, telegram=)`：共用的 identity.json、sample_tags.json、telegram.json 也只能在暫存裡（看函式回傳的路徑，`only_temp_result`）；`guard(obj, name, mode="raise"／"quiet")` 包別的函式、`inside_temp`、`allowed()`、`YEEP_TEST_ROOTS` |
 | `prepush.py` | 1.3.0 新增：推 pending 之前的檢查（版本號要比 main 新＝收過的版號不再推、接在最新的 pending 和 main 後面；launcher 同版號可以但 tag 在就不行）；各軟體 `tools/prepush.py` 呼叫 |
 | `hubstatus.py` | 1.1.0 新增：寫給 Yeep Hub 卡片的即時數據（`%LOCALAPPDATA%\Yeep\status\<id>.json`；`YEEPHUB_STATUS_DIR` 改位置），錯誤一律吞掉 |
+| `updategate.py` | 1.15.0 新增：收更新時用**舊版**檢查新版多了什麼（連網、叫別的程式、新網站、看不懂的程式檔、動到檢查本身）；有才停下來問，背景收的跳視窗 |
+| `netlock.py` | 1.15.0 新增：不用連網的軟體給一份專用的 Python，用 Windows 防火牆整個擋掉往外的連線（規則由使用者按一次同意） |
 | `vendor.py` | 1.0.0 新增：把這個套件（或幾個模組）複製進某個軟體、寫 `_yeep_core.json`（版本、指紋）、`verify` 檢查複製來的檔沒有被直接改 |
 
 # 共用核心模組（yeep_core）

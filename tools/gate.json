@@ -1,0 +1,25 @@
+{
+ "說明": "收更新、試用更新時，舊版照這一份檢查新版（magic/yeep_core/updategate.py）。watch：改到一定會停下來問使用者；keep：這幾行字少了要問；look：只提一行。可以加嚴，放寬要先問使用者。",
+ "watch": [
+  "tools/gate.json",
+  "收更新.bat",
+  "試用更新.bat",
+  "magic/yeep_core/updategate.py"
+ ],
+ "keep": [
+  [
+   "magic/updater.py",
+   "if not gate_check(root, old, pend, new.get(\"version\", \"?\"), log, git):"
+  ],
+  [
+   "magic/updater.py",
+   "if not gate_check(root, \"HEAD\", ref, tver, log, git):"
+  ]
+ ],
+ "look": [
+  "magic/updater.py",
+  "magic/ai/*",
+  "magic/yeep_core/telegram.py",
+  ".github/workflows/*"
+ ]
+}

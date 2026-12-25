@@ -38,6 +38,8 @@ def test_yeep_core_python39_syntax_and_utf8():
     for p in CORE.glob("*.py"):
         src = p.read_text(encoding="utf-8")
         for line in src.splitlines():
+            if "popen(" in line and "PIPE" not in line:
+                continue                                    # 只是叫起一個程式、不讀它印的字，沒有編碼的問題
             if "open(" in line and "encoding" not in line and '"rb"' not in line and "'rb'" not in line \
                     and "urlopen" not in line and "def " not in line:
                 assert False, f"{p.name}：讀寫文字檔要寫 encoding=\"utf-8\"：{line.strip()}"

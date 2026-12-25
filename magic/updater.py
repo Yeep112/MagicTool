@@ -1265,6 +1265,17 @@ def _notify(title, text, ok=True, popup=True):
     return attention(title, text, ok=ok, popup=popup)
 
 
+def gate_check(root, old, new, version, log, git="git"):
+    """用這台電腦上現在這一版檢查新版（yeep-core updategate；使用者 2026-12-25）。一定要在執行新版的任何東西（包括測試）之前。
+    多了會連網、叫別的程式的地方才會停下來問（在背景收時跳視窗）；檢查不了也不能當作沒事。沒有跳過的方法。"""
+    try:
+        from .yeep_core import updategate
+        return updategate.approve(root, old, new, "Magic Tool", version, log=log, git=git)[0]
+    except Exception as e:  # noqa: BLE001
+        log(f"✗ 檢查新版的程式跑不起來（{type(e).__name__}: {e}），先不收。把這段貼給 Claude。")
+        return False
+
+
 def _receive(log=print, ask=input, root=None, test=True, ci=ci_status, do_publish=_publish_subprocess, pr_lookup=None,
              sleep=None, clock=None, notify=None, wait=None, progress=None, state=None):
     """收更新：抓 GitHub 上的 pending 分支 → 確認雲端測試（Windows + Mac + Linux）全部通過 → 套用到 main →
@@ -1416,6 +1427,8 @@ def _receive(log=print, ask=input, root=None, test=True, ci=ci_status, do_publis
         log(f"  · {n}")
 
     old = run("rev-parse", "HEAD").stdout.strip()
+    if not gate_check(root, old, pend, new.get("version", "?"), log, git):
+        return False
     if test:                                                      # v0.54：量流暢度前，請你先關掉開著的 Magic Tool
         state["others_open"] = wait_others_closed(log=log, notify=notify, sleep=sleep, clock=clock)
     run("merge", "--ff-only", pend)
@@ -1565,6 +1578,12 @@ def try_pending(log=print, root=None, launch=True, run_app=None):
         return None
     dest = trial_dir()
     ref = f"origin/{PENDING_BRANCH}"
+    try:
+        tver = json.loads(run("show", f"{ref}:release.json").stdout).get("version", "?")
+    except Exception:
+        tver = "?"
+    if not gate_check(root, "HEAD", ref, tver, log, git):          # 試用也是在這台電腦上跑新版：一樣先看過
+        return None
     if os.path.isdir(os.path.join(dest, "magic")) and os.path.exists(os.path.join(dest, ".git")):
         run("checkout", "--detach", "--force", ref, cwd=dest)
     else:

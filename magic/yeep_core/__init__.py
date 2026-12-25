@@ -9,8 +9,8 @@
 （離線也能裝；旁邊的 _yeep_core.json 記版本和每個檔案的指紋，軟體的測試用 vendor.verify 確認沒有人直接改複製來的檔）。
 共用的程式只在這個 repo 改、發新版本號，再到各軟體重新複製。各模組：見同一個資料夾的 README.md。
 """
-__version__ = "1.14.0"
+__version__ = "1.15.0"
 
 __all__ = ["settings", "identity", "autosave", "backup", "result", "layoutcheck", "help", "gsync", "release",
            "updater_base", "journal", "numbering", "tmpfiles", "testtiming", "netstate", "sharedqueue", "helprefs",
-           "vendor", "hubstatus", "ghauth", "receivemark", "prepush", "yeepmsg", "findhelp", "sampletags", "pptx", "telegram", "testguard"]
+           "vendor", "hubstatus", "ghauth", "receivemark", "prepush", "yeepmsg", "findhelp", "sampletags", "pptx", "telegram", "testguard", "updategate", "netlock"]

@@ -51,6 +51,8 @@ def test_no_raw_mkdtemp_in_magic():
             p = os.path.join(dp, name)
             src = open(p, encoding="utf-8").read()
             for pat in ("tempfile." + "mkdtemp(", "mkstemp("):
+                if (os.path.basename(dp), name, pat) == ("yeep_core", "updategate.py", "mkstemp("):
+                    continue        # 跳視窗問的那段文字；這個檔要能單獨跑（Magpie 只複製它一個），所以自己在 finally 刪：見下一個測試
                 if pat in src:
                     bad.append(f"{os.path.relpath(p, ROOT)}：{pat}")
     assert not bad, "請改用 magic.yeep_core.tmpfiles.mkdtemp()（用完會刪）：" + "、".join(bad)
@@ -93,3 +95,23 @@ def test_pytest_temp_is_ours(tmp_path):
     跑完會刪（tmpfiles 有記下來），當掉留下的也會被 sweep_old("magic_") 清掉。"""
     parts = os.path.normpath(str(tmp_path)).split(os.sep)
     assert any(p.startswith("magic_pytest_") for p in parts), tmp_path
+
+
+@pytest.mark.parametrize("how", ["yes", "no", "crash"])
+def test_update_question_leaves_no_file(how, tmp_path, monkeypatch):
+    """收更新跳視窗問的時候會寫一個小文字檔：回答、關掉、開不起來都要刪掉。"""
+    import tempfile
+    from magic.yeep_core import updategate as UG
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    seen = []
+
+    class P:
+        def __init__(self, cmd, **k):
+            seen.append(os.path.exists(cmd[-1]))
+            if how == "crash":
+                raise OSError("x")
+
+        def wait(self, timeout=None):
+            return UG.YES if how == "yes" else 1
+    assert UG.ask_window("t", "T", popen=P) is (how == "yes")
+    assert seen == [True] and not list(tmp_path.iterdir())
