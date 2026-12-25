@@ -4358,19 +4358,23 @@ def _gui_v1110(app, root, pump):
         assert pump(lambda: pp.last is not None and pp.last["items"][0].path == rt, 30)
         wait()
         # 1. 只看圖：左邊兩欄收起來、圖變寬；再一次回到原本的位置；切到別頁會自己回來
-        cw = pp.right.canvas.get_tk_widget()
+        cw = app.right_host                              # 右邊那一欄（圖本身有最小大小，視窗小的時候比欄寬、用捲的看，不能拿來比）
         w0, sash0 = cw.winfo_width(), [app.paned.get_sash(0), app.paned.get_sash(1)]
-        ts0 = pp.right.vpaned.get_sash(0)
+        def txt_h():
+            return pp.right.vpaned.winfo_height() - pp.right.vpaned.get_sash(0)
+        ts0 = txt_h()
         assert [t[0] for t in pp.right.toolbar.toolitems if t[0]][-2:] == ["Copy", "Focus"], "圖的工具列最後要有 ⧉ 複製、⤢ 只看圖"
         assert app.toggle_focus() is True
         wait()
         assert cw.winfo_width() >= w0 + sash0[1] - T.px(60), (w0, cw.winfo_width(), sash0)
         assert pp.right.toolbar.focus_on and not app.left_host.winfo_ismapped() and not app.mid_host.winfo_ismapped()
         _LAYOUT_EXTRA.extend(_layout_audit(app.right_host, "只看圖"))
+        assert txt_h() < ts0 or ts0 <= T.px(80), "只看圖的時候文字結果要縮小、高度讓給圖"
         assert app.toggle_focus() is False
-        wait()
-        assert max(abs(app.paned.get_sash(i) - sash0[i]) for i in (0, 1)) <= 3 and abs(cw.winfo_width() - w0) <= 4, "左邊兩欄要回到原本的寬度"
-        assert abs(pp.right.vpaned.get_sash(0) - ts0) <= 3 and not pp.right.toolbar.focus_on, "文字結果要回到原本的高度"
+        wait(1.0)
+        assert max(abs(app.paned.get_sash(i) - sash0[i]) for i in (0, 1)) <= 3 and abs(cw.winfo_width() - w0) <= 4, \
+            ("左邊兩欄要回到原本的寬度", sash0, [app.paned.get_sash(0), app.paned.get_sash(1)])
+        assert abs(txt_h() - ts0) <= 4 and not pp.right.toolbar.focus_on, ("文字結果要回到原本的高度", ts0, txt_h())
         app.toggle_focus(True)
         wait(0.3)
         app.switch("SQUID")

@@ -57,6 +57,7 @@ def copy_image(img, tries=5, wait=0.05, hwnd=None):
     u, k = ctypes.WinDLL("user32"), ctypes.WinDLL("kernel32")    # 自己開一份：在共用的 ctypes.windll 上設參數型別會影響到別的程式碼
     u.OpenClipboard.argtypes = [wintypes.HWND]
     u.OpenClipboard.restype = wintypes.BOOL
+    u.OpenClipboard.argtypes = [wintypes.HWND]
     u.SetClipboardData.argtypes = [wintypes.UINT, ctypes.c_void_p]
     u.SetClipboardData.restype = ctypes.c_void_p
     k.GlobalAlloc.argtypes = [wintypes.UINT, ctypes.c_size_t]

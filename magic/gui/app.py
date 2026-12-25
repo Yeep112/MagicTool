@@ -693,9 +693,11 @@ class App:
                 for p in panes[:2]:
                     pw.paneconfigure(p, hide=False)
                 pw.update_idletasks()
-                for i, x in enumerate(self._focus_sash or ()):
-                    if x:
-                        pw.set_sash(i, x)
+                want = list(self._focus_sash or ())
+                for i in reversed(range(len(want))):          # 右邊那條先放、每放一條就排一次：先放左邊的，小視窗時會被 Tk 擠到別的位置
+                    if want[i] and abs(pw.get_sash(i) - want[i]) > 2:   # Tk 自己放回原位的就不要再動
+                        pw.set_sash(i, want[i], auto=True)
+                        pw.update_idletasks()
         except tk.TclError:
             return self.focus_on
         self.focus_on = on
@@ -717,14 +719,25 @@ class App:
         vp = getattr(getattr(self.current, "right", None), "vpaned", None)
         try:
             if on and vp is not None and vp.winfo_ismapped():
-                self._focus_txt = (vp, vp.get_sash(0))
+                # 記「文字結果有多高」，不是分隔線的位置：右欄變寬、變窄時上面的結果卡片會換行，整塊的高度跟著變
+                self._focus_txt = (vp, vp.winfo_height() - vp.get_sash(0))
                 self.root.update_idletasks()
-                vp.set_sash(0, vp.winfo_height())            # 放到最下面：會停在文字結果的最小高度
+                vp.set_sash(0, vp.winfo_height(), auto=True)  # 放到最下面：會停在文字結果的最小高度
             elif not on and getattr(self, "_focus_txt", None):
-                old, pos = self._focus_txt
+                old, h = self._focus_txt
                 self._focus_txt = None
-                if pos:
-                    old.set_sash(0, pos)
+
+                def put():
+                    try:
+                        if not self.focus_on and old.winfo_exists():
+                            pos = old.winfo_height() - h
+                            if pos > 0 and abs(old.get_sash(0) - pos) > 2:
+                                old.set_sash(0, pos, auto=True)
+                    except tk.TclError:
+                        pass
+                put()
+                for ms in (200, 600):                        # 右欄變回原本的寬度、卡片重新換行之後再對一次
+                    self.root.after(ms, put)
         except tk.TclError:
             self._focus_txt = None
 

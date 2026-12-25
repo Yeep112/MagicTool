@@ -358,7 +358,7 @@ class FilePanel(tk.Frame):
             tw = self.tree.winfo_width()
             if tw > 1:                                      # 檔名那一欄 = 剩下的寬度：放不下時是檔名省略，不是多一條橫向捲軸蓋住最後一列
                 shown = [c for c in self.tree.cget("displaycolumns") if c != "show"]
-                room = max(T.px(110), tw - sum(int(self.tree.column(c, "width")) for c in shown) - 4)   # 4：表格自己的邊框（各平台 0～2 px）
+                room = max(T.px(110), tw - sum(int(self.tree.column(c, "width")) for c in shown) - 8)   # 8：表格自己的邊框（各平台不一樣），寧可右邊空一點也不要多一條橫向捲軸
                 if abs(int(self.tree.column("show", "width")) - room) > 1:
                     self.tree.column("show", width=room)
             w = int(self.tree.column("show", "width"))
