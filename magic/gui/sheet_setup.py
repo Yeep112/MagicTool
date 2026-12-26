@@ -114,13 +114,11 @@ class ColumnsView(tk.Frame):
 
 
 def _header(win, title, sub):
-    a = T.accent(ETCH)
-    head = tk.Frame(win, bg=a["main"], padx=16, pady=8)
-    head.pack(fill="x")
-    tk.Label(head, text=title, bg=a["main"], fg="white", font=T.font(12, "bold")).pack(anchor="w")
+    from .dialog_head import DialogHead
+    DialogHead(win, title, ETCH).pack(fill="x", padx=T.px(10), pady=(T.px(10), 0))
     if sub:
-        fit_label(tk.Label(head, text=sub, bg=a["main"], fg=T.mix_color("#ffffff", a["main"], 0.25), font=T.font(9),
-                           anchor="w", justify="left")).pack(fill="x")
+        fit_label(tk.Label(win, text=sub, bg=str(win.cget("bg")), fg=T.MUTED, font=T.font(9),
+                           anchor="w", justify="left")).pack(fill="x", padx=T.px(14), pady=(T.px(6), 0))
 
 
 # ---------------------------------------------------------------------------

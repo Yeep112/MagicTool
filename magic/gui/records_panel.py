@@ -111,6 +111,10 @@ class RecordsPanel(tk.Frame):
         from .widgets import tree_tools                    # v0.79：點欄位名稱排序、Ctrl+C 複製
         tree_tools(self.tree, lambda n: self.page.app.status(f"已複製 {n} 列（可以貼到 Excel）", "ok"))
         self.tree.tag_configure("through", foreground=T.WARNING)      # v0.63：蝕穿的那幾筆（速率只是下限）
+        from .list_thumbs import ListThumbs                # v0.114：每一筆前面一條橫條 = 蝕刻速率（最快的那一筆 = 滿格）
+        self._speed = {}
+        self.thumbs = ListThumbs(self.app, self.tree, key, self._thumb, sig=lambda i: self._speed.get(i), local=True)
+        self.tree.heading("#0", text="速率")
         sb = ttk.Scrollbar(tf, orient="vertical", command=self.tree.yview)
         hsb = ttk.Scrollbar(tf, orient="horizontal", command=self.tree.xview)
         self.tree.configure(yscrollcommand=sb.set, xscrollcommand=hsb.set)
@@ -300,6 +304,7 @@ class RecordsPanel(tk.Frame):
         keep = set(self.tree.selection())
         self.tree.delete(*self.tree.get_children())
         df = self.filtered()
+        self._read_rates(df)
         if df is None:
             self.count.set("沒有紀錄", fg=T.MUTED)
             self.page.on_selection()
@@ -321,9 +326,10 @@ class RecordsPanel(tk.Frame):
                 elif isinstance(v, float):
                     v = "" if v != v else (f"{v:.4g}" if ("R_" in c or "σ" in c) else f"{v:g}")
                 vals.append(v)
-            self.tree.insert("", "end", iid=str(int(r["#"])), values=vals, tags=("through",) if state == "through" else ())
+            self.tree.insert("", "end", iid=str(int(r["#"])), image=self.thumbs.image(str(int(r["#"]))), values=vals, tags=("through",) if state == "through" else ())
         from .widgets import tree_resort                   # v0.79：照上次點的欄位排
         tree_resort(self.tree)
+        self.thumbs.changed()
         fit = getattr(self.page, "_fit_split_soon", None)
         if fit is not None:
             fit()                                            # v0.111 列數變了：小螢幕時上下怎麼分要重算
@@ -337,6 +343,32 @@ class RecordsPanel(tk.Frame):
             self.tree.selection_set(sel)
         else:
             self.page.on_selection()
+
+    def _read_rates(self, df):
+        """現在列出來的每一筆：速率 ÷ 最快的那一筆。蝕穿的只是下限（橫條右邊斷開）。"""
+        from ..etching.store import through_state
+        old, self._speed = self._speed, {}
+        if df is None or "R_hBN(nm/sec)" not in df.columns:
+            return
+        got = {}
+        for _, r in df.iterrows():
+            v = r.get("R_hBN(nm/sec)")
+            if isinstance(v, (int, float)) and v == v and v > 0:
+                got[str(int(r["#"]))] = (float(v), through_state(r) == "through")
+        top = max([v for v, _t in got.values()] or [1.0])
+        self._speed = {i: (round(v / top, 3), t) for i, (v, t) in got.items()}
+        for i, v in self._speed.items():
+            if i in old and old[i] != v:
+                self.thumbs.redo(i)                          # 最快的那一筆換了（改了篩選）：比例跟著變
+
+    def _thumb(self, iid):
+        from ..core import thumbs as TH
+        from .list_thumbs import colors, line_color
+        got = self._speed.get(iid)
+        if got is None:
+            return None
+        ink, on = colors()
+        return TH.bar_tile(got[0], self.thumbs.w, self.thumbs.h, line_color(self.key), ink, on, open_end=got[1])
 
     def _schedule_filter(self):
         if self._filter_job:

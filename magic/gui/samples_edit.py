@@ -448,8 +448,9 @@ class StateDialog(_Dialog):
         self.title(zh)
         self.configure(bg=T.CARD, padx=16, pady=14)
         self.transient(page.app.root)
-        tk.Label(self, text=f"{s['label']}：{zh}", bg=T.CARD, fg=T.TEXT, font=T.font(13, "bold"), anchor="w").grid(
-            row=0, column=0, columnspan=2, sticky="w")
+        from .dialog_head import DialogHead
+        DialogHead(self, f"{'✕' if state == 'abandoned' else '‖'} {s['label']}：{zh}", KEY).grid(
+            row=0, column=0, columnspan=2, sticky="ew", pady=(0, T.px(6)))
         tip = ("放棄的樣品會留在清單裡（變灰），之後可以按「取消放棄」恢復。" if state == "abandoned"
                else "擱置 = 暫停，之後會繼續；可以寫預定什麼時候繼續。")
         tk.Label(self, text=tip, bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w").grid(row=1, column=0, columnspan=2,
@@ -520,8 +521,8 @@ class ResultDialog(DraftMixin, _Dialog):
         self.source = (getattr(source_page, "current", None) and
                        f"{source_page.key}｜{source_page.current.name}") if source_page else ""
         r = 0
-        tk.Label(self, text="⊤ 樣品結果", bg=T.CARD, fg=T.TEXT, font=T.font(13, "bold"), anchor="w").grid(
-            row=r, column=0, columnspan=3, sticky="w")
+        from .dialog_head import DialogHead
+        DialogHead(self, "✎ 樣品結果", KEY).grid(row=r, column=0, columnspan=3, sticky="ew", pady=(0, T.px(6)))
         r += 1
         tk.Label(self, text="樣品", bg=T.CARD, fg=T.TEXT, font=T.font(10, "bold")).grid(row=r, column=0, sticky="w",
                                                                                      pady=(8, 2))
@@ -676,8 +677,8 @@ class NewSampleDialog(_Dialog):
         self.projs = ([""] + projs if root else []) + [None]
         self.v = {"label": tk.StringVar(), "type": tk.StringVar(), "start": tk.StringVar(value=time.strftime("%Y-%m-%d")),
                   "place": tk.StringVar(value=self.places[min(1, len(self.places) - 1)] if len(projs) else self.places[0])}
-        tk.Label(self, text="＋ 新樣品", bg=T.CARD, fg=T.TEXT, font=T.font(13, "bold"), anchor="w").grid(
-            row=0, column=0, columnspan=2, sticky="w")
+        from .dialog_head import DialogHead
+        DialogHead(self, "＋ 新樣品", KEY).grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, T.px(8)))
         rows = [("編號", "label", "同一個使用者底下不要重複（例如 950、al 012）"),
                 ("類型", "type", "例如 Tri-TaS2、Quad-NbSe2（剖面圖會用來猜材料）"),
                 ("開始日期", "start", "")]
@@ -731,7 +732,8 @@ class SyncDialog(_Dialog):
         self.title("更新試算表")
         self.configure(bg=T.CARD, padx=16, pady=14)
         self.transient(page.app.root)
-        tk.Label(self, text="☁ 樣品試算表", bg=T.CARD, fg=T.TEXT, font=T.font(13, "bold"), anchor="w").pack(fill="x")
+        from .dialog_head import DialogHead
+        DialogHead(self, "☁ 樣品試算表", KEY).pack(fill="x", pady=(0, T.px(6)))
         tk.Label(self, bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w", justify="left", wraplength=T.px(560),
                  text="試算表當總覽：每個樣品一列，軟體只寫 Status、Type、Start Time、Process 那一段和備註，其他欄位不動。"
                       "修改前會再確認那一列還是同一個樣品。").pack(fill="x", pady=(2, 8))
@@ -838,7 +840,8 @@ class ExportDialog(_Dialog):
         self.configure(bg=T.CARD, padx=14, pady=12)
         self.transient(page.app.root)
         fit_window(self, T.px(1000), T.px(700), T.px(720), T.px(480))
-        tk.Label(self, text="⇑ 一鍵做簡報", bg=T.CARD, fg=T.TEXT, font=T.font(13, "bold"), anchor="w").pack(fill="x")
+        from .dialog_head import DialogHead
+        DialogHead(self, "⇑ 一鍵做簡報", KEY, sub="網頁簡報，瀏覽器打開就能播放").pack(fill="x", pady=(0, T.px(6)))
         fit_label(tk.Label(self, text="做成網頁簡報：用瀏覽器打開就能播放，按 E 可以自由編輯（拖曳、改字、加圖、加頁），"
                                       "Ctrl+S 存檔。選一顆 = 單一樣品報告；選好幾顆 = 同一份裡比較（Ctrl / Shift 多選）。"
                                       "模板會存在每顆樣品的紀錄檔，下次沿用。",

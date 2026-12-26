@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import tkinter as tk
 
+from . import skin as SK
 from . import theme as T
 from .widgets import fit_label
 
@@ -17,16 +18,17 @@ class ResultCard(tk.Frame):
         self.accent = accent_text or T.TEXT
         self.tiles = {}
         for i, (k, title) in enumerate((("rate", "蝕刻率"), ("through", "有沒有蝕穿"), ("sel", "SiO2・選擇比"))):
-            f = tk.Frame(self, bg=T.SUBTLE, padx=10, pady=6)
+            f = SK.RoundCard(self, bg=T.SUBTLE, highlightbackground=T.SUBTLE, r=10)
+            pad = T.px(12)
             f.grid(row=0, column=i, sticky="nsew", padx=(0 if i == 0 else 6, 0))
             self.grid_columnconfigure(i, weight=2 if i == 0 else 1, uniform="tile")
             tl = tk.Label(f, text=title, bg=T.SUBTLE, fg=T.MUTED, font=T.font(8, "bold"), anchor="w")
-            tl.pack(anchor="w")
+            tl.pack(anchor="w", padx=pad, pady=(T.px(7), 0))
             v = tk.Label(f, text="—", bg=T.SUBTLE, fg=self.accent if k == "rate" else T.TEXT,
                          font=T.font(15 if k == "rate" else 12, "bold"), anchor="w", justify="left")
-            v.pack(anchor="w", fill="x")
+            v.pack(anchor="w", fill="x", padx=pad)
             sub = tk.Label(f, text="", bg=T.SUBTLE, fg=T.MUTED, font=T.font(9), anchor="w", justify="left")
-            sub.pack(anchor="w", fill="x")
+            sub.pack(anchor="w", fill="x", padx=pad, pady=(0, T.px(7)))
             fit_label(v, 4)
             fit_label(sub, 4)
             self.tiles[k] = (f, tl, v, sub)

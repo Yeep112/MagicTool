@@ -2004,6 +2004,7 @@ def run_gui(rep, timeout=90):
         _gui_v1080(app, root, pump)
         _gui_v1110(app, root, pump)
         _gui_v1120(app, root, pump)
+        _gui_v1140(app, root, pump)
         _gui_v1040(app, root, pump)
         _gui_v1030(app, root, pump)
         _gui_v1010(app, root, pump)
@@ -4779,6 +4780,200 @@ def _gui_v1120(app, root, pump):
 def K_step_name(st):
     from .fab import steps as K
     return K.step_name(st)
+
+
+def _gui_v1140(app, root, pump):
+    """v0.114：清單小圖（只讀看得到的、讀不懂的不重試、大檔打開過才有、可以關掉）、樣品的時間軸／剖面／看板、圖的三種樣子、小視窗標題列。"""
+    from .gui import list_thumbs as LT
+    from .gui import settings_dialog as SD
+    from .gui import theme as T
+    from .gui.dialog_head import DialogHead
+    from .testdata import write_all as _wa
+    tmp = TMP.mkdtemp("magic_v1140_")
+    inst0, used0, state0 = app.state.get("instrument"), list(app.state.get("used", [])), app.state.get("list_thumbs")
+    pp, sp = app.page("PPMS"), app.page("Samples")
+    keep = (pp.data.folder, list(pp.data.selected_paths()))
+    big0, look0, grid0, low0 = LT.BIG, app.view.get("look"), app.view.get("grid", True), app.low_power
+    th, t = pp.data.thumbs, pp.data.tree
+    read = []
+    make0 = th.make
+    th.make = lambda p: (read.append(p), make0(p))[1]
+
+    def img(tree, i):
+        v = tree.item(i, "image")
+        return str(v[0] if isinstance(v, (tuple, list)) and v else v)
+
+    def drawn(tr, i, tree):
+        return i in tr._photos and img(tree, i) == str(tr._photos[i][1])
+    try:
+        app.switch("PPMS")
+        # 1. 每個檔一張；讀不懂的留著底、不會一直重試；太大的不讀
+        _wa(os.path.join(tmp, "all"))
+        d = os.path.join(tmp, "all", "PPMS")
+        with open(os.path.join(d, "zz_broken.dat"), "w", encoding="utf-8") as fh_:
+            fh_.write("這不是量測檔")
+        LT.BIG = 100_000                                     # synthetic_300K_2K_300K.dat 約 120 KB
+        pp.data.set_folder(d)
+        assert pump(lambda: len(t.get_children()) == 7, 15), t.get_children()
+        good = [i for i in t.get_children() if "broken" not in i and "300K_2K" not in i]
+        bad = next(i for i in t.get_children() if "broken" in i)
+        large = next(i for i in t.get_children() if "300K_2K" in i)
+        assert pump(lambda: all(drawn(th, i, t) for i in good), 20), ("清單前面要有小圖", [i for i in good if not drawn(th, i, t)])
+        pump(lambda: not th._busy, 5)
+        assert img(t, bad) == str(th.blank()) and img(t, large) == str(th.blank()), "讀不懂、太大的檔：留著底"
+        assert large not in read, "太大的檔不要為了小圖去讀"
+        n = len(read)
+        for _ in range(3):
+            th.soon(1)
+            pump(lambda: False, 0.1)
+        assert len(read) == n, f"讀不懂的檔不要一直重試：{read[n:]}"
+        LT.BIG = big0
+        th.opened([large])                                   # 打開過（或不算大了）→ 補上
+        assert pump(lambda: drawn(th, large, t), 10), "大檔打開過之後要補上小圖"
+        # 正在量的檔變長了：小圖跟著換（同一個檔不會每次更新都重讀）
+        live = next(i for i in good if "BKT_RT" in i)
+        old_ph = th._photos[live][1]
+        with open(live, encoding="utf-8") as fh_:
+            rows = fh_.read().rstrip("\n").split("\n")
+        with open(live, "w", encoding="utf-8") as fh_:
+            fh_.write("\n".join(rows[:-200]) + "\n")
+        os.utime(live, (1, 1))
+        read.clear()
+        pp.data.rescan()
+        assert pump(lambda: any(f["path"] == live and f["mtime"] < 100 for f in pp.data.files), 10)
+        pump(lambda: False, 0.5)
+        assert live not in read, "剛畫過的檔不要馬上又讀一次"
+        again0, LT.AGAIN = LT.AGAIN, 0.0
+        try:
+            os.utime(live, (50, 50))
+            pp.data.rescan()
+            assert pump(lambda: live in read and th._photos[live][1] is not old_ph, 10), "檔案變了，小圖要跟著換"
+        finally:
+            LT.AGAIN = again0
+        # 2. 400 個檔：只讀看得到的那幾個；清單換掉就停
+        many = os.path.join(tmp, "many")
+        os.makedirs(many)
+        src = open(os.path.join(d, "synthetic_xBKT_RT.dat"), encoding="utf-8").read()
+        for i in range(400):
+            with open(os.path.join(many, f"run{i:03d}.dat"), "w", encoding="utf-8") as fh_:
+                fh_.write(src)
+        read.clear()
+        pp.data.set_folder(many)
+        assert pump(lambda: len(t.get_children()) == 400, 20)
+        assert pump(lambda: len(th._photos) >= 3, 15)
+        pump(lambda: not th._busy, 10)
+        see = len(th.visible())
+        assert len(set(read)) <= see + 3 < 60, f"看得到 {see} 個，卻讀了 {len(set(read))} 個"
+        # AI 連線的截圖：沒打開的檔案的小圖要塗掉（用真的那一條路拍：Windows 是 PrintWindow，座標從視窗的外框算）
+        from .gui import ai_link as AL
+        cls = next(v for v in vars(AL).values() if isinstance(v, type) and "t_screenshot" in vars(v))
+        shooter = type("Shooter", (), {"app": app, "_grab_raw": cls._grab_raw})()
+        root.lift()
+        _upd(root)
+        try:
+            raw, (ox, oy), f_ = shooter._grab_raw()
+        except Exception:                                    # noqa: BLE001（這台電腦不能拍螢幕）
+            raw = None
+        if raw is not None:
+            bx = (t.winfo_rootx() - ox + T.px(4), t.winfo_rooty() - oy + T.px(40), t.winfo_rootx() - ox + th.w, t.winfo_rooty() - oy + T.px(90))
+            bx = tuple(int(v * f_) for v in bx)
+            before = len(raw.crop(bx).getcolors(100000))
+            LT.cover(app, raw, (ox, oy), f_)
+            assert before > 3, f"拍到的位置應該要有小圖（不然座標算錯了）：{before} 種顏色"
+            assert len(raw.crop(bx).getcolors(100000)) == 1, "給 AI 的截圖不能有沒打開的檔案的小圖"
+        # 3. 關掉：整欄收起來，不讀檔；打開又回來
+        app.state["list_thumbs"] = False
+        LT.refresh_all(app)
+        read.clear()
+        _upd(root)
+        assert "tree" not in str(t.cget("show")) and not th.width, t.cget("show")
+        t.yview_moveto(0.5)
+        th.soon(1)
+        pump(lambda: False, 0.3)
+        assert not read, "關掉之後不要再為了小圖讀檔"
+        app.state["list_thumbs"] = True
+        LT.refresh_all(app)
+        assert "tree" in str(t.cget("show"))
+        app.low_power = True
+        assert not th.wanted() and sp.thumbs.wanted(), "省電模式：不為了小圖讀檔；從紀錄直接畫的（樣品、蝕刻）照舊"
+        app.low_power = low0
+        # 4. 圖的樣子：三種都換得過去、換得回來；格線跟著（期刊沒有格線）；其他頁也記得
+        pp.data.set_folder(d, select=[next(i for i in good if "BKT_RT" in i)])
+        assert pump(lambda: pp.right.fig.axes and pp.right.fig.axes[0].lines, 20)
+        rp = pp.right
+        rp.set_look("經典")
+        _upd(root)
+
+        def edges():
+            return [s.get_visible() for s in rp.fig.axes[0].spines.values()]
+        assert all(edges())
+        old = (rp.fig.axes[0].get_xlim(), len(rp.fig.axes[0].lines[0].get_xdata()))
+        rp.set_look("期刊")
+        _upd(root)
+        assert all(edges()) and app.view["look"] == "期刊" and app.view["grid"] is False and not rp.grid_var.get()
+        rp.set_look("清爽")
+        _upd(root)
+        assert edges().count(True) == 2 and app.view["grid"] is True and rp.look_var.get() == "清爽"
+        assert (rp.fig.axes[0].get_xlim(), len(rp.fig.axes[0].lines[0].get_xdata())) == old, "換樣子不能動到資料和範圍"
+        app.page("SQUID").right.sync_view()
+        assert app.page("SQUID").right.look_var.get() == "清爽"
+        # 5. 樣品頁：時間軸每一步有節點、右邊有剖面大圖、清單有小圖、看板的卡片
+        app.switch("Samples")
+        if sp.lib is None or not sp.lib.samples:
+            sp.open_demo()
+        assert pump(lambda: sp.tree.get_children(), 15)
+        sp.tree.selection_set(sp.tree.get_children()[0])
+        assert pump(lambda: sp.tl.get_children(), 10)
+        assert all(img(sp.tl, i) for i in sp.tl.get_children()), "時間軸每一步都要有節點"
+        assert not any(str(sp.tl.set(i, "step"))[:1] in "✎≡✧✚⊓△◎↗⌇Σ" for i in sp.tl.get_children()), "圖示已經是畫的，不要再放符號"
+        from .gui.sample_hero import SampleHero
+        hero = [w for w in sp.body.winfo_children() if isinstance(w, SampleHero)]
+        assert len(hero) == 1 and hero[0].mats, "右邊最上面要有這顆樣品的剖面"
+        first = sp.tree.get_children()[0]
+        assert pump(lambda: drawn(sp.thumbs, first, sp.tree), 10), "樣品清單要有剖面小圖"
+        kb = sp.open_kanban()
+        assert pump(lambda: sum(len(c._photos) for c in set(kb.cards.values())) == len(kb.cards), 20), "看板每張卡片都要有剖面"
+        _audit_window(kb, "樣品看板（v0.114）", root)
+        col = kb.cards[first]
+        y0, _y1 = col.boxes[first]
+        col.yview_moveto(0)
+        _upd(root)
+        got = []
+        col.on_pick = got.append
+        col.event_generate("<Button-1>", x=20, y=int(y0 + 10))
+        _upd(root)
+        assert got and got[0]["key"] == first, "點看板的卡片要選到那顆"
+        kb.destroy()
+        # 6. 小視窗的標題列：每個視窗同一種；很矮時自動變窄
+        dlg = SD.SettingsDialog(app)
+        _upd(root)
+        head = next(w for w in dlg.winfo_children() if isinstance(w, DialogHead))
+        assert head.winfo_height() >= T.px(30) and head.cget("text") == "⚙ 設定"
+        dlg.vars["_list_thumbs"].set(False)
+        dlg.save()
+        _upd(root)
+        assert app.state["list_thumbs"] is False and not th._shown, "設定裡關掉要馬上生效"
+    finally:
+        th.make = make0
+        LT.BIG = big0
+        app.low_power = low0
+        for w in [w for w in root.winfo_children() if isinstance(w, (SD.SettingsDialog,))]:
+            w.destroy()
+        if state0 is None:
+            app.state.pop("list_thumbs", None)
+        else:
+            app.state["list_thumbs"] = state0
+        LT.refresh_all(app)
+        pp.right.set_look(look0)
+        app.view["grid"] = grid0
+        pp.right.sync_view()
+        if keep[0]:
+            pp.data.set_folder(keep[0], select=keep[1])
+        app.state["used"] = used0
+        if inst0:
+            app.switch(inst0)
+        _upd(root)
+        TMP.remove(tmp)
 
 
 def _gui_v1050(app, root, pump):

@@ -475,6 +475,8 @@ class HotkeysDialog(tk.Toplevel):
         # 下面的按鈕先放（視窗矮的時候不會被擠掉）
         bot = tk.Frame(self, bg=T.CARD)
         bot.pack(side="bottom", fill="x", pady=(8, 0))
+        from .dialog_head import DialogHead
+        DialogHead(self, "⌨ 快捷鍵設定", self.key).pack(fill="x", pady=(0, T.px(8)))
         self.msg = fit_label(tk.Label(bot, text="", bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w",
                                       justify="left"), 6)
         self.msg.pack(side="top", fill="x", pady=(0, 6))

@@ -219,7 +219,9 @@ class AnalysisNotes(DraftMixin, tk.Toplevel):
                                 font=T.font(10, "bold"), anchor="w", justify="left")
         fit_label(self.ctx_lab)
         self.ctx_lab.pack(side="bottom", fill="x", pady=(10, 4))
-        # ---- 上：存在哪裡
+        # ---- 上：標題、存在哪裡
+        from .dialog_head import DialogHead
+        DialogHead(self, "✎ 筆記", ctx.get("key"), sub="想法、參數為什麼這樣設、下一步要量什麼").pack(fill="x", pady=(0, T.px(8)))
         head = tk.Frame(self, bg=T.CARD)
         head.pack(fill="x")
         self.open_btn = ttk.Button(head, text="✎ 用編輯器開", style=f"{st}Small.TButton", command=self.open_md)

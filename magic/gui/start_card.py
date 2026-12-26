@@ -75,7 +75,10 @@ class StartCard(tk.Frame):
 
             from . import art, skin
             im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-            im.paste(art.hero(w, h), (0, 0), skin.pil_rr(w, h, T.px(12), "#ffffff").getchannel("A"))
+            name = art.START.get(self.key)                   # v0.114：每一頁放自己會畫出來的那種圖（以前每一頁都是同一張）
+            a = T.accent(self.key)
+            pic = art.picture(name, w, h, a.get("bright") or a["main"]) if name else art.hero(w, h)
+            im.paste(pic, (0, 0), skin.pil_rr(w, h, T.px(12), "#ffffff").getchannel("A"))
             self._pic_img = ImageTk.PhotoImage(im, master=self)
             self.pic.configure(image=self._pic_img)
         except Exception:                                    # noqa: BLE001 - 圖畫不出來就沒有圖

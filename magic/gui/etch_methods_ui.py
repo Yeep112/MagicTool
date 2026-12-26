@@ -753,6 +753,8 @@ class MethodsDialog(tk.Toplevel):
         bf = tk.Frame(self, bg=T.CARD)
         bf.pack(side="bottom", fill="x", pady=(8, 0))
         ttk.Button(bf, text="關閉", style=f"{KEY}.Ghost.TButton", command=self.destroy).pack(side="right")
+        from .dialog_head import DialogHead
+        DialogHead(self, "◫ 計算過程", KEY, sub=title or "每個算法怎麼算").pack(fill="x", pady=(0, T.px(8)))
         self.view = MethodsView(self)
         self.view.pack(fill="both", expand=True)
         self.view.show(inp, res)

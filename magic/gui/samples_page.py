@@ -211,6 +211,8 @@ class SamplePage(PlainBand):
         self.tree.bind("<Configure>", self._fit_columns, add="+")
         from .widgets import tree_tools                    # v0.78：點欄位名稱排序、Ctrl+C 複製
         tree_tools(self.tree, lambda n: self.app.status(f"已複製 {n} 列（可以貼到 Excel）", "ok"))
+        from .list_thumbs import ListThumbs                # v0.114：每顆樣品前面一張剖面小圖（照紀錄畫的）
+        self.thumbs = ListThumbs(app, self.tree, KEY, self._thumb, sig=self._thumb_sig, row=28, local=True)
         for st, (zh, en, col) in K.STATES.items():
             self.tree.tag_configure(st, foreground=col if st != "abandoned" else T.FAINT)
         self.tree.tag_configure("nofolder", foreground=T.FAINT)
@@ -315,12 +317,17 @@ class SamplePage(PlainBand):
         tf.pack(fill="both", expand=True)
         self.tl = ttk.Treeview(tf, columns=("step", "date", "dirs", "info"), show="headings", selectmode="browse",
                                style=f"{KEY}.Treeview", height=5)
-        for c, t, w in (("step", "步驟", 130), ("date", "日期", 118), ("dirs", "資料夾", 62), ("info", "內容", 200)):
+        for c, t, w in (("step", "步驟", 122), ("date", "日期", 118), ("dirs", "資料夾", 62), ("info", "內容", 200)):
             self.tl.heading(c, text=t)
             self.tl.column(c, width=T.px(w), anchor="w", stretch=c == "info")
+        # v0.114：前面是畫出來的時間軸（一條連續的線 + 每一步的圖示，顏色 = 類別），整列不再鋪淡淡的底色
+        from .list_thumbs import style_for
+        self._node_w, self._node_h = T.px(30), T.px(28)
+        self.tl.configure(show="tree headings", style=style_for(KEY, 28, name="Time", pad=0))
+        self.tl.column("#0", width=self._node_w + T.px(2), minwidth=self._node_w + T.px(2), stretch=False)
         tree_tools(self.tl, lambda n: self.app.status(f"已複製 {n} 列（可以貼到 Excel）", "ok"))
         for cat, (zh, en, col) in K.CATEGORIES.items():
-            self.tl.tag_configure(cat, background=T.mix_color(col, T.CARD, 0.93))
+            self.tl.tag_configure(cat, background=T.CARD)
         self.tl.tag_configure("sheetonly", foreground=T.MUTED)
         tsb = ttk.Scrollbar(tf, orient="vertical", command=self.tl.yview)
         self.tl.configure(yscrollcommand=auto_scroll(tsb, lambda: tsb.pack(side="right", fill="y", before=self.tl)))
@@ -505,9 +512,46 @@ class SamplePage(PlainBand):
         """v0.108：左欄窄、字放大時，縮的是「類型」那一欄，「狀態」不會被切掉半個字。"""
         W = self.tree.winfo_width()
         if W > 1:
-            want = max(T.px(30), min(T.px(90), W - T.px(70) - T.px(78) - 4))
-            if want < T.px(90) and abs(int(self.tree.column("type", "width")) - want) > 2:
-                self.tree.column("type", width=want)
+            # v0.114：清單上沒有一顆有寫類型 → 那一欄收起來（以前空著一欄）；左欄很窄時先讓小圖，再讓類型
+            has = getattr(self, "_any_type", True)
+            cols = ("label", "type", "state") if has else ("label", "state")
+            if tuple(self.tree.cget("displaycolumns")) != cols:
+                self.tree.configure(displaycolumns=cols)
+            self.thumbs.show(W >= T.px(52 + 62 + 78 + (40 if has else 4)))
+            # 三欄剛好放滿：狀態固定，編號夠寫就好，剩下的都給類型（沒有類型時給編號）
+            room, st = W - self.thumbs.width - 2, T.px(78)
+            lab = min(T.px(70), max(T.px(56), room - st - T.px(86))) if has else max(T.px(50), room - st)
+            for c, w in (("state", st), ("label", lab), ("type", max(T.px(30), room - st - lab))):
+                if c in cols and abs(int(self.tree.column(c, "width")) - w) > 1:
+                    self.tree.column(c, width=w)
+
+    def _thumb_rec(self, key):
+        """畫小圖用的紀錄：有紀錄檔的用紀錄檔，沒有的用照資料夾產生的初版（只在記憶體裡；省電模式不去看資料夾）。"""
+        lib = self.lib
+        s = next((x for x in (lib.samples if lib else []) if x["key"] == key), None)
+        if s is None:
+            return None
+        rec = s.get("rec") or s.get("rec_preview")
+        if rec is None and not getattr(self.app, "low_power", False):
+            try:
+                rec = lib.preview(s)
+            except Exception:                                # noqa: BLE001（資料夾暫時讀不到：先不畫）
+                rec = None
+        return rec
+
+    def _thumb_sig(self, key):
+        from . import stepart as SA
+        rec = self._thumb_rec(key)
+        return None if rec is None else SA.signature(rec)
+
+    def _thumb(self, key):
+        from ..core import thumbs as TH
+        from ..fab.visual import color_of
+        from . import stepart as SA
+        from .list_thumbs import colors
+        sec = SA.build(self._thumb_rec(key))
+        ink, on = colors()
+        return TH.stack_tile(sec.rects(), sec.W, self.thumbs.w, self.thumbs.h, color_of, ink, on)
 
     def _fit_legend(self):
         """左欄太矮：說明那一行（灰 = 放棄…）先藏起來，清單夠高時再放回來（說明只是提示，被切一半比沒有還糟）。"""
@@ -527,16 +571,20 @@ class SamplePage(PlainBand):
     def refresh_list(self, select=None):
         items = self._filtered()
         self.tree.delete(*self.tree.get_children())
+        self._any_type = False
         for s in items:
             st = R.state_of(s)
             rec = s.get("rec") or {}
             typ = rec.get("type") or (s.get("sheet") or {}).get("type", "")
+            self._any_type = self._any_type or bool(typ)
             tags = [st] + ([] if s["has_folder"] else ["nofolder"])
             mark = ("" if s["has_folder"] else " ·") + (" ＃" if self.tags_of(s) else "")
-            self.tree.insert("", "end", iid=s["key"], values=(s["label"] + mark, typ, f"{STATE_DOT.get(st, '●')} {K.state_label(st)}"),
+            self.tree.insert("", "end", iid=s["key"], image=self.thumbs.image(s["key"]), values=(s["label"] + mark, typ, f"{STATE_DOT.get(st, '●')} {K.state_label(st)}"),
                              tags=tags)
         from .widgets import tree_resort                   # v0.78：照上次點的欄位排
         tree_resort(self.tree)
+        self._fit_columns()
+        self.thumbs.changed()
         n_all = len(self.lib.samples) if self.lib else 0
         n_dir = sum(1 for s in self.lib.samples if s["has_folder"]) if self.lib else 0
         # v0.70：小標籤只寫個數（標題「樣品 · 使用者」才不會被擠掉）；有沒有資料夾看清單的「·」和下面的說明
@@ -617,6 +665,7 @@ class SamplePage(PlainBand):
             self.say()
             return
         rec = self.record(s)
+        self.thumbs.redo(s["key"])                           # 紀錄改過：清單上的小圖跟著換
         self.say()
         st = rec.get("status") or {}
         state = st.get("state", "active")
@@ -657,7 +706,9 @@ class SamplePage(PlainBand):
             self._set_line(self.prev_lab, "")
         rv_steps = {r.get("step") for r in R.open_reviews(rec)}
         stop = st.get("stopped_at")
-        for step in rec.get("steps", []):
+        from . import stepart as SA
+        steps_ = rec.get("steps", [])
+        for k_, step in enumerate(steps_):
             name = K.label(step["kind"]) + (f" #{step.get('n', 1)}" if step["kind"] in K.GROUP_KINDS else "")
             if step["id"] in rv_steps:
                 name = "⚠ " + name
@@ -670,7 +721,9 @@ class SamplePage(PlainBand):
                 tags.append("sheetonly")
                 dirs = "—"
                 info = "（只有試算表）" + info
-            self.tl.insert("", "end", iid=step["id"], values=(f"{K.icon(step['kind'])} {name}",
+            dot = SA.node(self.tl, step["kind"], self._node_w, self._node_h, k_ == 0, k_ == len(steps_) - 1,
+                          "sheetonly" not in tags)
+            self.tl.insert("", "end", iid=step["id"], image=dot, values=(name,
                                                               _date_text(step.get("date", ""), step.get("date_end", "")),
                                                               dirs, info), tags=tags)
         self._fill_reviews(rec)
@@ -929,6 +982,19 @@ class SamplePage(PlainBand):
         from .canvas_bars import SectionHead
         self._clear()
         # v0.104：從這裡就能開始（以前只有文字，要去左下角找小按鈕）。標題和按鈕畫在一張畫布上，元件數不變
+        try:                                                 # v0.114：上面放一張圖（疊層的剖面＋時間軸），和其他頁的「開始」一樣
+            from PIL import ImageTk
+
+            from . import art
+            from . import skin as SK
+            from .icons import flat
+            w, h, a = max(T.px(240), min(T.px(560), self._wl() + T.px(10))), T.px(130), T.accent(KEY)
+            q = SK.pil_rr(w, h, T.px(12), "#ffffff").convert("RGBA")
+            q.paste(art.picture("stack", w, h, a.get("bright") or a["main"]), (0, 0), q.getchannel("A"))
+            self._imgs.append(ImageTk.PhotoImage(flat(q, T.CARD), master=self.body))
+            tk.Label(self.body, image=self._imgs[-1], bg=T.CARD, bd=0).pack(anchor="w", pady=(0, T.px(8)))
+        except Exception:                                    # noqa: BLE001 - 圖畫不出來就沒有圖
+            pass
         head = SectionHead(self.body, "製程紀錄", icon="◆", color=T.accent(KEY)["main"])
         head.pack(fill="x")
         if self.lib is None or not self.lib.samples:
@@ -1060,12 +1126,15 @@ class SamplePage(PlainBand):
 
     def _show_overview(self, s, rec):
         self._clear()
-        tk.Label(self.body, text=f"樣品 {s['label']}", bg=T.CARD, fg=T.TEXT, font=T.font(14, "bold"), anchor="w").pack(
-            fill="x")
-        tk.Label(self.body, text="在中間的時間軸點一步，看參數、照片與資料檔", bg=T.CARD, fg=T.MUTED, font=T.font(9),
-                 anchor="w").pack(fill="x")
-        self._tags_row(s)
         steps = rec.get("steps", [])
+        from . import stepart as SA
+        from .sample_hero import SampleHero
+        hero = SampleHero(self.body, SA.build(rec), f"樣品 {s['label']}", f"做了 {len(steps)} 步", rec,
+                          on_click=lambda: self.set_view("visual"))
+        hero.pack(fill="x")
+        tk.Label(self.body, text="在中間的時間軸點一步，看參數、照片與資料檔", bg=T.CARD, fg=T.MUTED, font=T.font(9),
+                 anchor="w").pack(fill="x", pady=(6, 0))
+        self._tags_row(s)
         n_img = 0
         if s["has_folder"]:
             for f in F.step_folders(s["dir"], self.cfg.get("folder_rule"), rec.get("start", "")):
@@ -1360,7 +1429,8 @@ class SamplePage(PlainBand):
         col = K.color(kind)
         head = WrapRow(self.body, bg=T.CARD, padx=8)
         head.pack(fill="x")
-        head.add(tk.Label(head, text=K.icon(kind), bg=col, fg="#ffffff", font=T.font(14, "bold"), width=2))
+        from . import stepart as SA
+        head.add(tk.Label(head, image=SA.node(head, kind, T.px(38), T.px(38), True, True), bg=T.CARD, bd=0))
         name = K.label(kind) + (f" #{step.get('n', 1)}" if kind in K.GROUP_KINDS else "")
         head.add(tk.Label(head, text=name, bg=T.CARD, fg=T.TEXT, font=T.font(15, "bold")))
         head.add(Chip(head, K.CATEGORIES[K.category(kind)][0], fg="#ffffff", bg=col))
@@ -1816,9 +1886,9 @@ class SamplePage(PlainBand):
         v["copy"]._tip_text = "把現在這張示意圖（畫到現在這一步）複製到剪貼簿，直接貼到 PowerPoint、Word（Ctrl+Shift+C；目前只有 Windows）"
         for w, short in (("cut", "✂"), ("auto_cut", "↺"), ("save", "⇩"), ("copy", "⧉")):
             ctl.add(v[w], side="right", compact=short)
-        v["scale"] = tk.Scale(fr, from_=0, to=1, orient="horizontal", showvalue=False, bg=T.CARD, highlightthickness=0,
-                              troughcolor=T.CHIP, bd=0, sliderrelief="flat", command=self._on_scale)
-        v["scale"].pack(side="bottom", fill="x")
+        v["scale"] = ttk.Scale(fr, from_=0, to=1, command=self._on_scale)        # v0.114：圓點的拉桿（以前是白方塊）
+        v["scale"].pack(side="bottom", fill="x", pady=(T.px(2), T.px(4)))
+        v["scale"].bind("<ButtonRelease-1>", lambda e: v["scale"].after_idle(lambda: self.vis_step is not None and v["scale"].set(self.vis_step)), add="+")
         v["cap"] = fit_label(tk.Label(fr, text="", bg=T.CARD, fg=T.TEXT, font=T.font(10, "bold"), anchor="w",
                                       justify="left", wraplength=self._wl()))
         v["cap"].pack(side="bottom", fill="x")
@@ -1939,7 +2009,8 @@ class SamplePage(PlainBand):
         rec = self.record() if self.sample else None
         n = len(rec.get("steps", [])) if rec else 0
         sc = self.vis["scale"]
-        sc.configure(to=max(0, n - 1), state="normal" if n > 1 else "disabled")
+        sc.configure(to=max(1, n - 1))
+        sc.state(["!disabled"] if n > 1 else ["disabled"])
         if self.vis_step is None or self.vis_step >= n:
             self.vis_step = n - 1
         self._vis_lock = True
@@ -1982,7 +2053,7 @@ class SamplePage(PlainBand):
             self.app.log(f"示意圖：{e}")
         if steps:
             st = steps[i]
-            v["cap"].configure(text=f"第 {i + 1} / {len(steps)} 步　{K.icon(st['kind'])} {K.step_name(st)}　" +
+            v["cap"].configure(text=f"第 {i + 1} / {len(steps)} 步　{K.step_name(st)}　" +
                                _date_text(st.get("date", ""), st.get("date_end", "")) + "\n" + K.summary(st))
         else:
             v["cap"].configure(text="還沒有步驟：按「＋ 新增步驟」")
@@ -2038,7 +2109,7 @@ class SamplePage(PlainBand):
     def _on_scale(self, val):
         if getattr(self, "_vis_lock", False):
             return
-        i = int(float(val))
+        i = int(round(float(val)))
         if i != self.vis_step:
             self.vis_step = i
             self._vis_draw()
@@ -2821,7 +2892,8 @@ class ImportDialog(_Dialog):
         self.configure(bg=T.CARD, padx=16, pady=14)
         self.transient(page.app.root)
         c = sample_settings(page.app.settings)
-        tk.Label(self, text="⇓ 從試算表匯入", bg=T.CARD, fg=T.TEXT, font=T.font(13, "bold"), anchor="w").pack(fill="x")
+        from .dialog_head import DialogHead
+        DialogHead(self, "⇓ 從試算表匯入", KEY).pack(fill="x", pady=(0, T.px(6)))
         tk.Label(self, bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w", justify="left", wraplength=T.px(560),
                  text="讀試算表的製程紀錄，和樣品資料夾合併，替每個樣品建立一個紀錄檔（資料夾裡的照片、試算表本身都不會被修改；"
                       "已經有紀錄檔的樣品不會動）。").pack(fill="x", pady=(2, 8))

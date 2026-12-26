@@ -330,6 +330,8 @@ class App:
             from .figure_panel import FONT_SIZES
             saved_view.update(FONT_SIZES.get(saved_view.get("font", "中"), FONT_SIZES["中"]))
         self.view = {**VIEW_DEFAULTS, **saved_view}
+        from ..core import figlook as _FL
+        _FL.set_default(self.view.get("look"))                   # v0.114：圖的樣子（清爽／期刊／經典）用的字型
         from ..core import figlang
         figlang.set_lang(self.view.get("fig_lang"))
         self.state["view"] = self.view
@@ -2716,6 +2718,10 @@ def prepare(root):
         root.option_add("*TCombobox.font", spec)
     except tk.TclError:
         pass
+    root.option_add("*highlightColor", T.FOCUS or T.CHECK_ON)      # v0.114：正在打字的框（以前是黑色的粗框）
+    for k, v in (("background", T.FIELD), ("foreground", T.TEXT), ("selectBackground", T.mix_color(T.CHECK_ON, T.CARD, 0.78)),
+                 ("selectForeground", T.TEXT), ("highlightBackground", T.BORDER)):
+        root.option_add("*Listbox." + k, v)                          # v0.114：沒有寫顏色的清單，深色外觀時以前是白底
     plotstyle.apply()
     from . import cjk_wrap, mpl_dpi, skin
     skin.install()                                         # v0.106.0：圓角按鈕、自己畫的圖示
