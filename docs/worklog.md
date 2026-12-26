@@ -11,6 +11,136 @@
 
 （多對話更新規則，見 CLAUDE.md「好幾個對話同時更新」：開工時在這裡寫一行「誰（哪個對話／主題）、佔哪個版本、改哪些檔案、開始時間」，推上 pending 後拿掉）
 
+## v0.114.0（2026-12-26，「Magic Tool 功能整理」對話）— 清單小圖、樣品時間軸與剖面、圖的三種樣子、小視窗標題列｜狀態：做完，推 pending（接在還沒收的 v0.111～0.113 後面，一起收）
+
+起因：使用者 22:03「我感覺所有介面都可以繼續美化創新」。先用合成資料把每一頁、十幾個小視窗、四種外觀都拍下來看，再決定改哪些。方向是「每一筆資料看得到長相」，不是再加裝飾。
+
+- **清單小圖**：`core/thumbs.py`（只算、只畫 PIL，不碰 Tk）＋ `gui/list_thumbs.py`（`ListThumbs`：背景、只做看得到的列、`_MADE` 最多 600 張）。
+  用在 `files_panel`（曲線）、`afm_page`（影像）、`records_panel`（速率橫條）、`samples_page`（剖面）、`flake_page` 照片清單。做法是 Treeview 的 `#0` 欄放圖，**沒有多元件**。
+  `style_for` 建 `Thumb.<頁>.Treeview`（樣式名稱的繼承是拿掉最前面一節，所以 `Thumb.` 要放最前面才會繼承到 `PPMS.Treeview`），Item 的 layout 拿掉展開箭頭。
+  不讀的情況：> 4 MB 沒打開過、連續兩個檔讀超過 1.5 秒、舊電腦模式、設定關掉、欄位太窄。正在量的檔 20 秒內只重畫一次。
+  小圖是使用者的資料畫的：**只在記憶體，不寫硬碟、不進 AI 工具**（`test_v1140.test_thumbnails_stay_in_memory` 擋；截圖見下面「隱私」）。
+  M–T、Hc2、I–V 這種一個檔掃很多次的，X 跳回去的地方要切開（`thumbs.sweeps`），不然是一堆斜線。
+- **樣品頁**：`icons.STEP`（每一種步驟一個圖示，`mask("step:rie", …)`）、`stepart.node`（時間軸的一格，線畫到格子的邊，每列接起來就是連續的）、
+  `sample_hero.SampleHero`（右欄最上面的剖面，一個元件換掉原本兩個 Label）、`sample_tools.BoardColumn`（看板一欄一張畫布，以前每張卡片 3 個元件）。
+  厚度開根號再畫，1 nm 的石墨烯才看得到，所以圖上寫「示意、不照比例」。沒有寫類型的清單，「類型」那一欄收起來。
+- **圖的樣子**：`core/figlook.py`（清爽／期刊／經典），`plotstyle.apply_style` 最後套，所以螢幕、存圖、複製、整批都一樣；`runner.run`（notebook）不套。
+  第一次套之前把原本的樣子記在 `ax._magic_look0`，換來換去回得去；分析自己藏的框、自己上色的刻度不動。存在 `view["look"]`，每一頁共用。
+  **預設換成清爽，存出來的圖會和以前不一樣**：交付時一定要講，要一樣就選「經典」。
+  字型：Arial 沒有的字在含 `$…$` 的字串裡會變方塊（matplotlib 的數學字不找備援），`math_needs_dejavu` 讓那種字串留在 DejaVu Sans。
+- **小視窗標題列**：`gui/dialog_head.DialogHead`，二十個視窗換成同一種。畫布的 `winfo_class` 回 "Frame"，排版檢查才會檢查裡面的按鈕。
+- 蝕刻精靈：`skin.RoundCard`（當 Frame 用的圓角卡片）、`skin.StageTab`、結果卡；`skin._scale` 滑桿。
+- 還沒有資料的頁面放那一頁自己的圖（`art.START`，新增 `_loop` M–H 迴線）；`EmptyHint` 有圖示；分析清單的說明放不下就用 `plain.short` 那一句。
+- 順手修的：深色外觀時沒寫顏色的 `Listbox` 是白底、打字的框是黑色粗框（`app.prepare` 用 `option_add`）；AFM 清單檔名太長時 Forward／Backward 看起來一樣。
+- 踩到的：在 Tk 元件裡用 `self._w` 會蓋掉元件的路徑名稱；`records_panel._rates` 是「速率總表」視窗，我一開始也用這個名字，整套測試的 `_gui_v0250` 抓到（改成 `_speed`）。
+- **隱私**：AI 連線的「截圖」拍的是整個視窗，清單多了小圖等於多給 AI「沒打開的檔案」的內容 → `list_thumbs.cover` 在拍好的圖上把每個清單的小圖塗掉才交出去，
+  塗不掉就不給（技術上擋住，不是叫 AI 不要看；`test_ai_screenshot_never_carries_thumbnails`、`_gui_v1140` 擋）。以後在清單放別的內容也要記得這一條。
+- 連網：沒有新的資料出口、沒有新網站、沒有多叫別的程式；AI 連線沒有新工具。和 main 比，收更新只會問 v0.113.0 那一項（動到檢查清單）。
+- 雲端工作區 12/26 22:09 換過新的：`/opt/tkvenv`（`python3.12 -m venv --system-site-packages`＋apt 的 python3-tk、xvfb、fonts-noto-cjk）、`/opt/tkpy`、`/opt/cjkpy`、`/opt/dpipy <寬x高> <dpi>` 重建了。
+- 測試：`tests/test_v1140.py`、`_gui_v1140`。
+
+## v0.113.0（2026-12-26，Yeep Hub 對話）— AI 連線認發佈私鑰，不認 `.git`｜狀態：做完，推 pending（接在還沒收的 v0.112.0 後面，一起收）
+
+起因：使用者 19:13 要求分享出去的都是使用者介面、不能回溯到擁有者；19:51 同意做這一項。這個 repo 公開，任何人 clone 都有 `.git`，他的 AI 會被當成擁有者的 AI。
+- 新檔 `magic/ai/ownerkey.py`：私鑰 → 公鑰（RFC 8032，標準函式庫），和寫在裡面的公鑰（跟 LowTempAnalysis 同一個）一樣才算；檔案沒變就不重算（算一次約 2 ms）。
+  只回答 True / False，不存、不印、不給 AI。讀不到、對不上 = 一般使用者。**換發佈金鑰時這裡的 `PUBKEY` 要一起換。**
+- `spec.is_owner` 改叫它（`mcp.py`、`ai_link.py` 照舊用 `spec.is_owner`）。`app.check_pending` 也要是擁有者才問 GitHub、才出現「收更新」那一列（在背景執行緒核對）。
+- `updater.is_dev_folder` 沒有改：它管的是「這個資料夾要用 git 更新、不要用下載覆蓋」，對別人的 clone 也對。收更新.bat 照舊，發佈本來就要 GitHub 登入。
+- `tools/gate.json` 加嚴：`ownerkey.py` 改到要問、`spec.py` 那一行要留著。**所以收這一版會問一次（動到檢查清單）**。
+- 擋得住：別人的 AI 用 clone、改設定、放同名假檔案變成擁有者。擋不住：別人自己改程式碼（他自己的電腦，碰不到使用者的東西，也發佈不了）。
+- 測試：`tests/test_owner_key.py`，全部用臨時產生的假金鑰。畫面沒有改版面（只有 AI 設定那一句少了「（開發資料夾）」）。
+
+## v0.112.0（2026-12-26，「Magic Tool 功能整理」對話）— 很多檔案時清單會卡（v0.111.0 弄壞的）、大照片背景讀、流暢度重量一次、AFM 變輕、三頁複製圖｜狀態：做完，推 pending（接在沒有發佈的 v0.111.0 後面，一起收；main = v0.110.0）
+- 共用規則：隱私那一節加「擁有者和使用者分開」（使用者 2026-12-26 19:13，Yeep Hub 對話放進來）：分享出去的一律是使用者介面，是不是擁有者看發佈私鑰、不看資料夾。只改 `CLAUDE.md`、`AGENTS.md`，程式沒有改、版本號不變。
+- （v0.113.0 做了）`magic/ai/spec.py` 的 `is_owner` 只看 `.git`，別人 clone 整個 repo 他的 AI 就能操作他自己的 Magic Tool（碰不到使用者的東西），不符合新規則；要改成認金鑰。
+
+起因：v0.111.0 12/26 15:18 收更新沒過（切 AFM 232 ms，門檻 225，電腦慢 2.8 倍），使用者貼回 4 項建議。做第 2 項時另外量到 v0.111.0 自己的問題，先修。
+
+- **v0.111.0 弄壞的（沒有發佈出去）**：`files_panel._refit_names` 每個檔名用 `font.measure` 整串試 8～9 次。這台 Linux 量一次約 1 ms → 300 個檔 1.9 秒，
+  每次 `populate`、欄寬改變都跑一次（開軟體時每個量測頁兩次）。改 `core/panes.char_measure`：每個字只問 Tk 一次、之後相加（實測和整串量的一樣）。300 個檔 → 不到 60 ms。
+  **為什麼沒抓到**：範例資料夾最多 22 個檔。現在 `_gui_v1120` 用 400 個檔量，`test_v1120` 數問了 Tk 幾次。Windows 上量一次多久沒有量過。
+  以後在清單的每一列做事，都要用幾百列試過。
+- **第 2 項「開軟體卡 4.5 秒」查到的**：那幾行是 `logs/startup.log` 的「最近一次開軟體」，**不是收更新當下量的**（我一開始看錯，已跟使用者更正）。
+  元件早就分段建了（Linux 上最後一段只要 6 ms）；重現出來是最後的 `restore()` → `open_design` → `_sync_photos` 在主執行緒把設計檔的照片全部讀進來、縮小。
+  4 張 5472×3648（兩張 JPG、兩張 TIFF）：1162 ms → 最長 120 ms 左右。使用者那次 4.5 秒是不是這個原因**沒有證實**（要看他開的是哪個設計檔，那是他的資料，沒有去看）。
+  - `flake_page`：`_big_photos`（檔案加起來 > `BG_PHOTO_BYTES` 6 MB 才走背景）、`_load_waiting`、`_waited`、`_photo_wait`、`_photo_bad`、`_wait_gen`。
+    用流水號認是不是同一次開檔，**不能用 `self.d is d` 認**：復原會把 `self.d` 換成另一份。目前那張最先讀；原尺寸留 `full_keep` 張。
+  - `startup_trace.last_summary`：「最長卡住」那一行寫清楚是哪一天、哪一版、不是這次收更新量的。`app._poll`、`app.page` 超過 60 ms 會記是哪一種訊息、哪一頁的還原（以前只看得到 `App._poll`）。
+- **第 1 項：量完才發現電腦慢 → 重量一次**（`selftest.remeasure_if_slow`、`wait_pc_better`，`run_gui` 裡的 `measure_switch`）：條件是「超過（換算後的）門檻」而且「速度基準比平常慢 1.5 倍以上」。
+  **門檻、1.5 倍上限都沒有動**；第二次直接取代第一次（不挑比較好的），只重量一次，最多等 5 分鐘。電腦不慢卻超過 = 頁面真的變重 → 不重量、照樣擋。雲端沒有「平常的速度」→ 不會走到這裡。
+  只管「切換機台」，背景停頓、動畫照舊（那兩項這次沒有出問題）。
+  這台電腦 12-22 以後速度基準多半在 195 以上，所以「平常 110」偏樂觀；等的時候「比剛剛快三成」也算恢復，不是一定要回到 1.5 倍以內。
+- **第 3 項：AFM 變輕**：`canvas_bars.GroupFlow`（分組小標題＋短的字＋主色）取代 AFM 中欄「送到／匯出」和左欄 Gwyddion 那兩排 WrapRow。元件 60 → 48，`perf_budget.json` 62 → 50。
+  代價：中間欄 450 px 時那一排變兩行（高 36 → 58 px），因為按鈕有字、又多一顆「⧉ 複製」。
+- **第 4 項：複製圖**：`clip.copy_from`（共用的狀態訊息）、`clip.png_image`。AFM、樣品示意圖用各自存圖的 `render_png`；Flake 用新的 `flake_shot.view_image`
+  （照畫布的 `_photo_jobs` 和圖層重畫，**不是擷取螢幕**：不會把別的視窗、通知拍進去；測試擋 `ImageGrab`）。Flake 畫布上的 Ctrl+Shift+C 本來就是複製座標（那裡 return "break"），照舊。
+- 隱私、連網：沒有新的資料出口、沒有新網站、沒有多叫別的程式；AI 連線沒有新工具。
+- 測試：`tests/test_v1120.py`、`_gui_v1120`。pytest 989 過；輕量 100／125／150% 都過。
+
+## v0.111.0（2026-12-25，「Magic Tool 功能整理」對話）— 只看圖、複製圖、拖放、清單多幾列、樣品頁按鈕有字、穩定版｜狀態：做完，推 pending（main = 41c900b v0.110.0：使用者 12/25 下午已經收了 v0.110.0，v0.108.0 包在裡面）
+
+使用者 11:41「1～10都做」（11:3x 那份評估過的建議清單第 1～10 項）。原本佔 v0.109.0，做到一半 Daybook 對話推了 v0.110.0，照規則接在後面、號碼往上加。
+
+- **只看圖**（`app.toggle_focus`、F11、圖上面工具列的 ⤢）：主視窗 `paned` 的前兩格 `paneconfigure(hide=True)`，圖下面文字結果的分隔線放到最下面；
+  記住原本的分隔線位置，再叫一次放回去。切頁（`switch`）自動退出；首頁開著不進。⧉、⤢ 畫在原本的工具列畫布上（`FitToolbar.toolitems`），沒有多元件。
+  量到（1366×768）：圖 550×298（視窗的 16%）→ 1326×358（45%）。
+- **複製圖**（`magic/gui/clip.py`、`page.copy_figure`、Ctrl+Shift+C）：`fig.savefig` 到記憶體 → CF_DIB → Windows 剪貼簿（ctypes，沒有新套件、不開別的程式）。
+  Mac、Linux 回傳「請用存圖」。AFM／樣品／Flake 沒有 `copy_figure`：提示用那一頁的存圖。
+- **拖放**（`magic/gui/dropfiles.py`、`app.drop_paths`）：Windows 的 WM_DROPFILES（`DragAcceptFiles`＋接手 WndProc）。主視窗 → `pick_any`／`open_path`；Flake 視窗 → 設計檔、照片。
+  - **踩到的（很重要）**：WndProc 裡**不能碰 Tk**（`win.after`、改元件都不行）。那時候 tkinter 正在 `Tcl_DoOneEvent` 裡，從裡面再叫 Tcl，回來時 tkinter 記的
+    執行緒狀態（`tcl_tstate`）會被清成空的，同一輪事件裡下一個 Python 回呼就當掉。所以 proc 只把路徑放進清單，另外每 0.3 秒 `poll` 一次拿出來叫 `on_drop`。
+    pytest `test_dropfiles_message_handler_never_touches_tk` 用 AST 擋（proc 裡不能出現 `win`、`on_drop`）。
+  - 雲端 Windows 用 `dropfiles.fake_drop`（做一份真的 HDROP、`PostMessageW`）走真的那條路；剪貼簿只在 `GITHUB_ACTIONS` 的 Windows 真的放（不動使用者的剪貼簿）。
+- **Tab**（`widgets.tab_out`）：文字結果的 Text 把 Tab／Shift+Tab 綁成移到下一個／上一個。以前 60 次 Tab 有 42 次卡在裡面。
+- **清單多幾列**（`page._auto_bottom`、`_fit_split`）：完整模式、清單看不到 `LIST_ROWS`（6）列時，參數區 = min(330, 內容高度)，還不夠再縮到 `BOTTOM_FLOOR`（220）為止。
+  蝕刻紀錄另外 `RecordsPanel.short_mode`：路徑那一行收起來（完整路徑放 `source_cb._tip_text`）。判斷一律用「路徑那一行還在」的高度，收了不會馬上又放。
+  - **誰的位置誰作主**：`Paned.set_sash(i, pos, auto=False)`：不是 `auto=True` 的呼叫會設 `touched`，之後自動讓位不再動它（使用者拖的本來就記在 `SASH_STORE` → `user_placed()`）。
+    `Paned` 自己依空間調的三個地方、`page._set_bottom` 都傳 `auto=True`。`_gui_v1050` 用 `vp.set_sash` 模擬「使用者把清單拉到最小」，靠這個才不會被自動改掉。
+  - 頁面蓋著的時候量不到列數：`on_show` 也叫 `_fit_split_soon()`（以前只有簡單模式叫）。同樣的 (高度, 目標, 列數) 只放一次（`_auto_sig`）。
+  - 量到（1366×768）：Etching 1～3 → 6 筆（共 15）、PPMS 6/6、Raman 4～5 → 6（共 22）；最小視窗 1024×700：PPMS 6、Raman 6、Etching 3、SQUID 4/4。
+- **檔案清單**（`files_panel`）：多一欄 `show`（顯示用：`core/panes.fit_middle` 省略中間）；`name` 欄留完整檔名、不顯示（程式和測試照舊 `tree.set(i, "name")`）。
+  `displaycolumns` 在每一列種類都一樣時不含 `kind`。修改時間 `_when`：今年「12-25 11:52」、往年只有日期，欄寬 128 → 92。`show` 欄寬 = 剩下的寬度（不會多一條橫向捲軸蓋住最後一列）。
+  量到（1366×768）：Raman 22 個範例檔被切掉的 15 → 0 個。
+- **樣品頁按鈕**：`WrapRow` 的 compact 從只有圖示改成短的字；「擱置」「放棄」→「◐ 狀態 ▾」（`state_menu`／`build_state_menu`），真的 `hold_btn`、`ab_btn` 還在、不排出來（`_flash_proxy`）。
+  六個按鈕一行 416 px（欄內 430 px）。
+- **F1 空白**（`featuremap.groups`）：每一組裡沒用過的，主畫面的排在小視窗（`guide.DIALOG_OPEN`）的前面。PPMS 最前面 10 個變成這一頁的分析。
+- **功能搜尋**：`EXTRA_SEARCH` 多一種動作 `("app", 方法名)`（直接做給你看）。`TIPS["App"]` 的「只看圖」「複製圖」「把檔案拖進視窗」沒有按鈕可以指（`guide.APP_ACTIONS`），
+  索引只列 EXTRA_SEARCH 那一筆；`NEW` 的標籤要在 TIPS 找得到（`tests/test_guide.py`）所以 TIPS 也要有。
+- **三個小地方**：開始卡片的圖在卡片寬度變了以後重畫（`start_card._fit`；以前沿用舊寬度，右邊圓角被切）；Raman 處理流程格子不寫「→」（3 行 → 2 行）；
+  AFM 影像 `ax.grid(st["img_grid"])` 預設關、「顯示與其他工具」多一個「格線」勾選（**會改變存出來的圖**：以前有格線，現在預設沒有；使用者同意「1～10都做」）。
+- **穩定版**（`updater.py`）：`release.json` 可以多一項 `"stable": {"version", "commit"}`。`check(channel=)`：非開發資料夾預設 "stable"（`state["update_channel"]`，
+  設定 →「連線與更新」勾「也收還在試用的新版本」= "latest"）；有標就只看那一版，不降版；沒標 = 和以前一樣。開發資料夾一律看最新的（`publish` 要比的是最新版本號）。
+  - **沒有放寬發佈的任何一關**（CLAUDE.md 第 7 點要求提出來的改動，所以寫清楚）：
+    ① `publish()` 多一關 `stable_problem`：標的 commit 要是 `origin/main` 的祖先、那一份 `release.json` 的版本號要一樣，不對就不發佈；
+    ② `apply_update` 安裝穩定版之前 `stable_blocked`：GitHub compare（main 領先或等於它）＋ `ci_status == success`（它自己雲端測試全過），查不到也不裝；
+    ③ 只下載 `archive/<commit>.zip`，zip 自己寫的 commit、裡面的版本號和標的不一樣就不裝（還沒動到現在裝的）。
+    只看「在 main 上」不夠：一次發佈帶好幾個 commit，中間的不一定測過（v0.108.0 的 ae0a0c5 Mac 沒過）。
+  - 現在**沒有標**任何一版（行為和以前一樣）。要標的時候 Claude 在雲端的 clone 找 commit（步驟寫在 `發佈與更新.md`「穩定版」），寫進 `release.json`。
+    v0.108.0 是和 v0.110.0 一起收的（沒有單獨在使用者電腦上跑過），不要標；標使用者自己用過幾天的那一版。
+  - 原本寫了 `updater.mark_stable`（在開發資料夾跑 git 找 commit）＋ `python -m magic mark-stable`，**拿掉了**：會多一個「叫別的程式」的地方，
+    v0.110.0 的舊版檢查新版會為了它停下來問，而這件事 Claude 自己在雲端做就可以（CLAUDE.md「不要讓它常常問」）。
+- **舊版檢查新版會問什麼**：用 `updategate.compare` 拿這一版和 `origin/pending`（v0.110.0）比：要問 0 項、只提一下 `magic/updater.py`。
+  使用者電腦上現在是 v0.110.0，所以這一版是**第一次**被舊版檢查：預期不會停下來問，只會提一行「更新程式有改」。
+  ctypes 的剪貼簿、拖放不在它的清單裡（不是連網、不是叫別的程式、沒有新網站）。
+- **隱私**：沒有多給任何資料出口。複製圖是使用者自己按才放進這台電腦的剪貼簿、軟體不讀剪貼簿；拖放只打開拖進來的那些檔（和按「選檔案」一樣，路徑照舊只記在這台電腦的「接著上次」）；
+  穩定版多問 GitHub 的兩個網址都在原本就在用的 `api.github.com`，不帶任何使用者的資料。AI 連線沒有新工具。這個 repo 還沒有 `docs/隱私.md`，所以寫在這裡。
+- 測試：`tests/test_v1110.py`（18 項）、`magic/selftest.py` `_gui_v1110`（12 段：三種視窗大小的排版也在這裡量）。本機 pytest、輕量自我測試 100／125／150%、整套介面測試見下面「本機結果」。
+- **本機結果**（Linux，xvfb 1920×1080）：pytest 全部通過；`selftest --release --light` 100／125／150% 都通過
+  （切換最慢 66／116／110 ms、背景計算時停頓 445／485／482 ms、元件數都在上限內：Samples 53/58、Etching 54/57、AFM 60/62、PPMS 51/52、SQUID 52/52、Raman 57/58）；
+  整套介面測試（`tools/gui_func_check.py`，10 分鐘）只剩兩項這個環境本來就不會過的（`macOS 支援`：這台沒有裝好套件的系統 Python，還沒改之前也不過；`_gui_fail_shot`）。
+  停頓那個數字在這台機器上很飄（同一份程式 125% 跑三次：656、377、317 ms），以雲端和使用者電腦的為準。
+  順手修：`flake_modes._fit` 工具列重建後留在視窗上的舊綁定會一直印 `bad window path name`（不影響功能，v0.106 起就有）。
+- **雲端第一輪（a7a9d99）5 台沒過，都是 `_gui_v1110` 第 1 段**，抓到兩個小視窗才會出現的真問題（本機 1920×1080 看不到），第二個 commit 修：
+  - 只看圖回來時左邊的分隔線沒回原位（1024 寬：207 → 261）：放回兩格之後 Tk 自己已經放對，再照「先左後右」設一次反而被擠掉。
+    改成「右邊那條先放、每放一條排一次、位置已經對的不動」。
+  - 文字結果的高度回不來：右欄變寬時上面的結果卡片換行數會變，整塊高度跟著變，記分隔線的「位置」沒有用。改成記文字結果的「高度」，回來時再對兩次（200、600 ms，等卡片重新換行）。
+  - 測試原本拿圖的畫布寬度比：小視窗時圖有最小大小（比欄寬、用捲的看），不能比；改比右欄的寬度。之後在 7 種螢幕（1024×768～1920×1080、100／125／150%）各跑一次都過。
+- 暫存：`/tmp/rv`（我自己的量測腳本、截圖、log）推之前刪掉。
+- 還沒做／接手的人要知道：
+  - 拖放、複製圖在 Mac／Linux 還沒有（沒有不加套件的做法；Mac 要 pyobjc 或 tkdnd）。
+  - `Paned.touched` 是整個執行期間有效（測試用 `set_sash` 之後那一頁不再自動讓位）；真的使用者只會經過拖曳（`SASH_STORE`）。
+  - AFM、樣品、Flake 頁還沒有「複製圖」。
+
 ## v0.110.0（2026-12-25，Daybook 對話）— 收更新時由現在這一版檢查新版｜狀態：推 pending（接在還沒收的 v0.108.0 後面）
 
 使用者 2026-12-25 要「舊版檢查新版」，所有軟體都要有（11:30 貼回清單）。原因：軟體和檢查都是 AI 寫的，同一次更新可以兩個一起改。

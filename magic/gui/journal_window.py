@@ -39,9 +39,10 @@ class JournalWindow(tk.Toplevel):
         fit_window(self, T.px(1000), T.px(640), T.px_min(600), T.px_min(380))
         self.items = {}
         # ---- 上：標題、篩選
+        from .dialog_head import DialogHead
+        DialogHead(self, "≣ 研究日誌", "Samples", sub="所有樣品的製程、蝕刻、結果，照日期排").pack(fill="x", pady=(0, T.px(8)))
         top = tk.Frame(self, bg=T.BG)
         top.pack(fill="x")
-        tk.Label(top, text="≣ 研究日誌", bg=T.BG, fg=T.TEXT, font=T.font(13, "bold")).pack(side="left")
         self.view_var = tk.StringVar(value=VIEWS[0][0])
         cb = ttk.Combobox(top, textvariable=self.view_var, values=[v[0] for v in VIEWS], state="readonly", width=10)
         cb.pack(side="right")

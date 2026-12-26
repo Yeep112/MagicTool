@@ -4,7 +4,8 @@
   "tools/gate.json",
   "收更新.bat",
   "試用更新.bat",
-  "magic/yeep_core/updategate.py"
+  "magic/yeep_core/updategate.py",
+  "magic/ai/ownerkey.py"
  ],
  "keep": [
   [
@@ -14,6 +15,10 @@
   [
    "magic/updater.py",
    "if not gate_check(root, \"HEAD\", ref, tver, log, git):"
+  ],
+  [
+   "magic/ai/spec.py",
+   "return ownerkey.verified() is True"
   ]
  ],
  "look": [

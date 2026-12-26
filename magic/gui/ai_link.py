@@ -1,7 +1,7 @@
 """✱ AI 連線（介面這一端）：開關、權限、同意視窗、狀態列的「■ 停止 AI」、每個工具實際做的事、接上 Claude Desktop。
 
 權限（定案）：
-‧ 擁有者的電腦（開發資料夾，有 .git；發佈也只有這台能做）：可以看、可以操作，也能讀雲端測試結果、收到的審查建議、診斷紀錄。
+‧ 擁有者的電腦（發佈私鑰對得上；發佈也只有這台能做）：可以看、可以操作，也能讀雲端測試結果、收到的審查建議、診斷紀錄。
 ‧ 其他人的電腦：只能看（畫面、自己的參數、結果和資料），用來回答問題、給建議；不能改任何東西。
 
 連線的執行緒不碰 Tk：要看畫面、改參數的部分用 app.post(("call", …)) 送回主執行緒做，做完再回覆 AI。
@@ -403,13 +403,21 @@ class AILink:
         return base64.b64encode(buf.getvalue()).decode("ascii")
 
     def _grab(self):
+        """拍主視窗。清單前面的小圖（沒打開的檔案的內容）一律塗掉才交出去；塗不掉就不給（v0.114）。"""
+        from .list_thumbs import cover
+        im, origin, scale = self._grab_raw()
+        return cover(self.app, im, origin, scale)
+
+    def _grab_raw(self):
+        """→ (圖, 圖的左上角在螢幕上的位置, 圖的 pixel ÷ 螢幕的 pixel)"""
         root = self.app.root
         if str(root.state()) == "iconic":
             raise RuntimeError("Magic Tool 縮到工作列了，看不到畫面")
         root.update_idletasks()
         if sys.platform.startswith("win"):
             try:
-                return grab_windows(root)                 # 視窗被別的程式擋住也拍得到（不用跳到最上面）
+                im = grab_windows(root)                   # 視窗被別的程式擋住也拍得到（不用跳到最上面）
+                return im, im.info["origin"], 1.0
             except Exception:
                 pass
         from PIL import ImageGrab
@@ -418,7 +426,8 @@ class AILink:
             root.attributes("-topmost", True)            # 被擋住會拍到別的視窗：拍的那一下放到最上面
             from .tkpump import pump_events
             pump_events(root, 0.3)
-            return ImageGrab.grab(bbox=(x, y, x + w, y + h))
+            im = ImageGrab.grab(bbox=(x, y, x + w, y + h)).convert("RGB")
+            return im, (x, y), im.width / max(w, 1)
         finally:
             try:
                 root.attributes("-topmost", False)
@@ -888,7 +897,9 @@ def grab_windows(root):
     img = Image.frombuffer("RGB", (w, h), buf, "raw", "BGRX", 0, 1)
     if img.getextrema() == ((0, 0), (0, 0), (0, 0)):
         raise OSError("拍到全黑")
-    return img.copy()
+    img = img.copy()
+    img.info["origin"] = (rect.left, rect.top)               # 這張圖的左上角在螢幕上的位置（含視窗邊框）
+    return img
 
 
 LEVEL_HELP = {
@@ -1047,7 +1058,7 @@ def build_settings_tab(dlg, body):
         return lab
     para("讓 Claude 等支援 MCP 的 AI 程式（Claude Desktop、Claude Code…）連進 Magic Tool：看畫面、參數和結果，"
          "回答問題、給建議。預設關閉；AI 做的每件事都記在操作紀錄裡。", pady=(0, 0))
-    para("這台是擁有者的電腦（開發資料夾）：可以讓 AI 修改，AI 也能讀雲端測試結果、收到的審查建議和診斷紀錄。"
+    para("這台是擁有者的電腦：可以讓 AI 修改，AI 也能讀雲端測試結果、收到的審查建議和診斷紀錄。"
          "發佈更新還是只有你按「收更新」才會發生。" if owner else
          "這台的 AI 只能看、回答問題、給建議，不能操作或修改任何東西（只有擁有者的電腦可以）。",
          fg=T.MUTED)

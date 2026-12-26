@@ -229,6 +229,70 @@ class ButtonFlow(_CanvasRow):
             self.configure(height=h)
 
 
+class GroupFlow(ButtonFlow):
+    """v0.112：分組的按鈕列（「送到 [✍ 寫入樣品…] [→ 蝕刻精靈…]　匯出 [⧉ 複製] …」）畫在一張畫布上，取代 WrapRow：
+    add_head(字) = 下一顆按鈕前面的小標題（換行時跟著那顆按鈕）；add(按鈕, compact=短的字)：一行放不下就全部換短的字，
+    還是放不下才換行；按鈕有 _main_color 就用主色填滿。"""
+
+    def __init__(self, parent, **kw):
+        super().__init__(parent, **kw)
+        self._heads, self._short, self._next = {}, {}, None
+
+    def add_head(self, text):
+        self._next = text
+
+    def add(self, b, side="left", compact=None, **_kw):
+        if compact:
+            self._short[b] = compact
+        if self._next:
+            self._heads[b], self._next = self._next, None
+        return super().add(b, side)
+
+    def redraw(self):
+        try:
+            w = self.winfo_width()
+        except tk.TclError:
+            return
+        if w <= 1 or self._same((w, "group")):
+            return
+        self.delete("all")
+        self.boxes = []
+        f, fh = self._font(9), self._font(8)
+        bh, gap, sep = f.metrics("linespace") + T.px(9), T.px(4), T.px(10)
+        vis = [b for b, _s in self.items if b not in self.hidden]
+
+        def sizes(short):
+            """[(按鈕, 字, 按鈕寬, 小標題, 小標題寬（含間距）)]"""
+            out = []
+            for b in vis:
+                t = self._short.get(b, _btn_text(b)) if short else _btn_text(b)
+                head = self._heads.get(b, "")
+                out.append((b, t, min(K.measure(self, f, t), w), head, fh.measure(head) + gap if head else 0))
+            return out
+
+        def one_line(sz):
+            return sum(bw + hw + (sep if hd and i else gap if i else 0) for i, (_b, _t, bw, hd, hw) in enumerate(sz))
+        sz = sizes(False)
+        if one_line(sz) > w:
+            sz = sizes(True)
+        x = y = 0
+        for i, (b, t, bw, head, hw) in enumerate(sz):
+            if i:
+                x += sep if head else gap
+            if x > 0 and x + hw + bw > w:
+                x, y = 0, y + bh + T.px(3)
+            if head and x + hw + bw <= w:
+                self.create_text(x, y + bh / 2, text=head, font=fh, fill=T.FAINT, anchor="w")
+                x += hw
+            dis = _btn_disabled(b)
+            K.button(self, x, y + 1, x + bw, y + bh, t, f, b is self.hover, dis, None if dis else getattr(b, "_main_color", None))
+            self.boxes.append(((x, y, x + bw, y + bh), b))
+            x += bw
+        h = int(y + bh + 1)
+        if int(float(self.cget("height"))) != h:
+            self.configure(height=h)
+
+
 class SectionHead(ButtonFlow):
     """v0.97：一段的標題列（圖示＋粗體標題＋小字備註＋右邊的按鈕）畫在一張畫布上。
     原本用 section_title 是外框、圖示、標題、備註、按鈕各一個元件；AFM 中欄 4 段就佔 17 個。
@@ -647,9 +711,7 @@ class FormFlow(tk.Canvas):
                                  fill=T.FAINT if dis else T.TEXT, anchor="w", tags=("d",))
             elif cls == "TButton":
                 y0 = cy - ch / 2 + 1
-                self.create_rectangle(x, y0, x + cw - 1, y0 + ch - 2, fill=T.CARD, outline=T.BORDER, tags=("d",))
-                self.create_text(x + cw / 2, cy, text=_fit(f, str(c.cget("text")), cw - T.px(6)), font=f,
-                                 fill=T.FAINT if dis else T.TEXT, tags=("d",))
+                K.button(self, x, y0, x + cw, y0 + ch - 2, str(c.cget("text")), f, disabled=dis, tags=("d",))
             x += cw + px[1]
 
     # ------------------------------------------------------------------ 換成真的元件

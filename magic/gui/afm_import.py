@@ -48,13 +48,9 @@ class AfmImportDialog(tk.Toplevel):
         fit_window(self, T.px(1080), T.px(700), T.px_min(820), T.px_min(520))
         self.profiles = []          # [dict(profile, result, use, manual=(lo, hi))]
         self.cur = None
-        a = T.accent(self.k)
-        head = tk.Frame(self, bg=a["main"], padx=14, pady=7)
-        head.pack(fill="x")
-        tk.Label(head, text=f"↗ {label or key}", bg=a["main"], fg="white", font=T.font(12, "bold")).pack(side="left")
         lo, hi = WHAT.get(key, ("低的平台", "高的平台"))
-        tk.Label(head, text=f"　低 = {lo}；高 = {hi}", bg=a["main"], fg=T.mix_color("#ffffff", a["main"], 0.2),
-                 font=T.font(9)).pack(side="left")
+        from .dialog_head import DialogHead
+        DialogHead(self, f"∿ {label or key}", self.k, sub=f"低 = {lo}；高 = {hi}").pack(fill="x", padx=T.px(10), pady=(T.px(10), 0))
 
         bottom = tk.Frame(self, bg=T.SUBTLE, highlightthickness=1, highlightbackground=T.BORDER)
         bottom.pack(side="bottom", fill="x")

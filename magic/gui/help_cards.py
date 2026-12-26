@@ -14,7 +14,7 @@ from .widgets import ScrollFrame, WrapRow, fit_window, tknum
 
 # 小圖在 help_pics.py（v0.107.0 全部重畫，畫法見 help_art.py）
 AI_CARD = ("✱ AI 連線", "⚙ 設定 → AI 連線：讓 Claude 等支援 MCP 的 AI 程式（Claude Desktop、Claude Code…）看畫面、參數和結果，"
-           "回答問題、給建議。預設關閉，第一次會先問你、說明會分享什麼。擁有者的電腦（開發資料夾）可以讓 AI 修改（改參數、繪圖、"
+           "回答問題、給建議。預設關閉，第一次會先問你、說明會分享什麼。擁有者的電腦可以讓 AI 修改（改參數、繪圖、"
            "匯出、寫分析筆記；可以選「每次先問我」，Ctrl+Z 可以退回），也能讀雲端測試、審查建議和診斷紀錄；其他人的電腦只能看、不能改。狀態列「■ 停止 AI」隨時關掉，"
            "AI 做的每件事都記在「≋ AI 操作紀錄」。", P._ai)
 
@@ -359,6 +359,7 @@ HELP = {
          "圖上面會有一列「這個檔：…」，按「改用…」就換；按 ✕ 之後不再提。", P._journal),
         ("期刊尺寸、結果卡片", "圖的樣式 →「圖的大小」選「期刊單欄 89 mm」「期刊 1.5 欄」（120 mm）「期刊雙欄 183 mm」：字自動換成 7 pt，"
          "存圖就是那個實際大小（600 dpi 以上、不裁邊），放進論文不用再縮放、字也不會變小。"
+         "「圖表樣式」選「期刊」：四邊有框、刻度朝內、沒有格線；「清爽」只留兩條軸；「經典」是 v0.113 以前的樣子。"
          "圖上面的結果卡片列出這次最重要的幾個數字（Tc、n、μ、ξ…），不用往下找結果文字（圖區太矮時先收起來，數字在下面的文字結果也有）。", P._journal),
         ("R–H：磁阻與 Hall", "選「R–H：磁阻與 Hall」：來回掃的 R–H 自動對稱化（Rxx）、反對稱化（Rxy），算 MR (%)、"
          "Hall 斜率 → 載子濃度 n、電子或電洞；填通道寬 W、長 L 還會算遷移率 μ。有磁滯時選「上升 / 下降支分開」。", P._rh),
@@ -402,6 +403,7 @@ HELP = {
          "圖上面會有一列「這個檔：…」，按「改用…」就換；按 ✕ 之後不再提。", P._journal),
         ("期刊尺寸、結果卡片", "圖的樣式 →「圖的大小」選「期刊單欄 89 mm」「期刊 1.5 欄」（120 mm）「期刊雙欄 183 mm」：字自動換成 7 pt，"
          "存圖就是那個實際大小（600 dpi 以上、不裁邊），放進論文不用再縮放、字也不會變小。"
+         "「圖表樣式」選「期刊」：四邊有框、刻度朝內、沒有格線；「清爽」只留兩條軸；「經典」是 v0.113 以前的樣子。"
          "圖上面的結果卡片列出這次最重要的幾個數字（Tc、n、μ、ξ…），不用往下找結果文字（圖區太矮時先收起來，數字在下面的文字結果也有）。", P._journal),
         ("換算 emu/g、χ", "M–T、M–H 的「換算」選 emu/g、emu/cm³ 或 χ：質量自動從 .dat 檔頭讀（MPMS3 的 SAMPLE_MASS），"
          "沒有就自己填；體積換算填 mm³。結果會寫用了多少質量，不會不知不覺用錯。", P._norm),
@@ -444,6 +446,7 @@ HELP = {
          "圖上面會有一列「這個檔：…」，按「改用…」就換；按 ✕ 之後不再提。", P._journal),
         ("期刊尺寸、結果卡片", "圖的樣式 →「圖的大小」選「期刊單欄 89 mm」「期刊 1.5 欄」（120 mm）「期刊雙欄 183 mm」：字自動換成 7 pt，"
          "存圖就是那個實際大小（600 dpi 以上、不裁邊），放進論文不用再縮放、字也不會變小。"
+         "「圖表樣式」選「期刊」：四邊有框、刻度朝內、沒有格線；「清爽」只留兩條軸；「經典」是 v0.113 以前的樣子。"
          "圖上面的結果卡片列出這次最重要的幾個數字（Tc、n、μ、ξ…），不用往下找結果文字（圖區太矮時先收起來，數字在下面的文字結果也有）。", P._journal),
         ("前處理：校正、去宇宙射線", "找峰、G / 2D 峰、背景扣除的參數：勾「自動去除宇宙射線」去掉只有一兩點的尖刺（結果會寫刪了幾個）；"
          "勾「用 Si 520.7 cm⁻¹ 校正位移」用同一條光譜裡基板的 Si 峰把整條平移到 520.7 cm⁻¹（儀器漂移、不同天量的才比得了）。", P._raman_prep),
@@ -634,11 +637,11 @@ class HelpCard(tk.Toplevel):
         fit_window(self, T.px(900), T.px(640), T.px_min(560), T.px_min(420))
         a = T.accent(key)
         self.acc = a["main"]
-        head = tk.Frame(self, bg=T.HEADER, padx=16, pady=12)
-        head.pack(fill="x")
-        tk.Label(head, text=title, bg=T.HEADER, fg=T.HEADER_TEXT, font=T.font(14, "bold")).pack(side="left")
-        ttk.Button(head, text="關閉", style="Header.TButton", command=self.destroy).pack(side="right")
-        self.more = tk.Label(head, text="", bg=T.HEADER, fg=T.HEADER_MUTED, font=T.font(9))
+        from .dialog_head import DialogHead
+        head = DialogHead(self, f"❏ {title}", key)
+        head.pack(fill="x", padx=T.px(10), pady=(T.px(10), 0))
+        ttk.Button(head, text="關閉", style="Header.TButton", command=self.destroy).pack(side="right", padx=T.px(8))
+        self.more = tk.Label(head, text="", bg=head._ink, fg=T.ART_MUTED, font=T.font(9))
         self.more.pack(side="right", padx=(0, 12))        # 「還有 N 張 ↓」：下面還有卡片時提醒可以捲（滾輪、PageDown）
         self.more._no_wrap = True
         # ---- 搜尋 ＋ 目錄

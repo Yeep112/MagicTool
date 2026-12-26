@@ -111,6 +111,10 @@ class RecordsPanel(tk.Frame):
         from .widgets import tree_tools                    # v0.79：點欄位名稱排序、Ctrl+C 複製
         tree_tools(self.tree, lambda n: self.page.app.status(f"已複製 {n} 列（可以貼到 Excel）", "ok"))
         self.tree.tag_configure("through", foreground=T.WARNING)      # v0.63：蝕穿的那幾筆（速率只是下限）
+        from .list_thumbs import ListThumbs                # v0.114：每一筆前面一條橫條 = 蝕刻速率（最快的那一筆 = 滿格）
+        self._speed = {}
+        self.thumbs = ListThumbs(self.app, self.tree, key, self._thumb, sig=lambda i: self._speed.get(i), local=True)
+        self.tree.heading("#0", text="速率")
         sb = ttk.Scrollbar(tf, orient="vertical", command=self.tree.yview)
         hsb = ttk.Scrollbar(tf, orient="horizontal", command=self.tree.xview)
         self.tree.configure(yscrollcommand=sb.set, xscrollcommand=hsb.set)
@@ -145,10 +149,31 @@ class RecordsPanel(tk.Frame):
             return str(self.demo_path())
         return str(self.csv_path())
 
+    def path_row(self):
+        """路徑那一行連同下面的間距佔多高（收起來的時候也回傳它本來的高度：算「放不放得下」要用固定的數字，才不會收了又放）。"""
+        return self.path_lab.winfo_reqheight() + 4
+
+    def short_mode(self, on):
+        """小螢幕、表格看不到幾筆的時候（v0.111.0）：路徑那一行收起來，把位置讓給表格；
+        完整的路徑改放在「資料來源」下拉的滑鼠提示。on=False 放回來。有變才動。"""
+        on = bool(on)
+        if on == getattr(self, "_short", False):
+            return False
+        self._short = on
+        if on:
+            self.path_lab.pack_forget()
+            self.source_cb._tip_text = "資料來源：" + "".join(self._path_parts)
+        else:
+            self.path_lab.pack(fill="x", pady=(0, 4), after=self.bar2)
+            self.source_cb._tip_text = None
+        return True
+
     def set_path(self, head, path):
         """上面那一行：「CSV：<路徑>」。一行放不下就把路徑中間縮成「…」（完整的在滑鼠提示）。"""
         self._path_parts = (str(head), str(path))
         self.path_lab._tip_text = f"{head}{path}"
+        if getattr(self, "_short", False):
+            self.source_cb._tip_text = f"資料來源：{head}{path}"
         self._elide_path()
         return self.path_lab.cget("text")
 
@@ -248,7 +273,7 @@ class RecordsPanel(tk.Frame):
         if v1:
             self.banner_lab.configure(text="這份紀錄是舊格式（20 欄）。可以照常檢視；寫入新紀錄前會先備份、"
                                            "再把新欄位加在最後面（舊欄位與 Google Sheet 對應不變）。")
-            self.banner.pack(fill="x", pady=(0, 4), after=self.path_lab)
+            self.banner.pack(fill="x", pady=(0, 4), after=self.path_lab if self.path_lab.winfo_manager() else self.bar2)
         else:
             self.banner.pack_forget()
 
@@ -279,6 +304,7 @@ class RecordsPanel(tk.Frame):
         keep = set(self.tree.selection())
         self.tree.delete(*self.tree.get_children())
         df = self.filtered()
+        self._read_rates(df)
         if df is None:
             self.count.set("沒有紀錄", fg=T.MUTED)
             self.page.on_selection()
@@ -300,9 +326,13 @@ class RecordsPanel(tk.Frame):
                 elif isinstance(v, float):
                     v = "" if v != v else (f"{v:.4g}" if ("R_" in c or "σ" in c) else f"{v:g}")
                 vals.append(v)
-            self.tree.insert("", "end", iid=str(int(r["#"])), values=vals, tags=("through",) if state == "through" else ())
+            self.tree.insert("", "end", iid=str(int(r["#"])), image=self.thumbs.image(str(int(r["#"]))), values=vals, tags=("through",) if state == "through" else ())
         from .widgets import tree_resort                   # v0.79：照上次點的欄位排
         tree_resort(self.tree)
+        self.thumbs.changed()
+        fit = getattr(self.page, "_fit_split_soon", None)
+        if fit is not None:
+            fit()                                            # v0.111 列數變了：小螢幕時上下怎麼分要重算
         sel = [i for i in keep if self.tree.exists(i)]
         self.count.set(f"{len(df)} 筆" + (f"（共 {len(self.df)}）" if len(df) != len(self.df) else ""), fg=T.MUTED)
         hint = getattr(self, "_list_hint", None)
@@ -313,6 +343,32 @@ class RecordsPanel(tk.Frame):
             self.tree.selection_set(sel)
         else:
             self.page.on_selection()
+
+    def _read_rates(self, df):
+        """現在列出來的每一筆：速率 ÷ 最快的那一筆。蝕穿的只是下限（橫條右邊斷開）。"""
+        from ..etching.store import through_state
+        old, self._speed = self._speed, {}
+        if df is None or "R_hBN(nm/sec)" not in df.columns:
+            return
+        got = {}
+        for _, r in df.iterrows():
+            v = r.get("R_hBN(nm/sec)")
+            if isinstance(v, (int, float)) and v == v and v > 0:
+                got[str(int(r["#"]))] = (float(v), through_state(r) == "through")
+        top = max([v for v, _t in got.values()] or [1.0])
+        self._speed = {i: (round(v / top, 3), t) for i, (v, t) in got.items()}
+        for i, v in self._speed.items():
+            if i in old and old[i] != v:
+                self.thumbs.redo(i)                          # 最快的那一筆換了（改了篩選）：比例跟著變
+
+    def _thumb(self, iid):
+        from ..core import thumbs as TH
+        from .list_thumbs import colors, line_color
+        got = self._speed.get(iid)
+        if got is None:
+            return None
+        ink, on = colors()
+        return TH.bar_tile(got[0], self.thumbs.w, self.thumbs.h, line_color(self.key), ink, on, open_end=got[1])
 
     def _schedule_filter(self):
         if self._filter_job:

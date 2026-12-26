@@ -191,6 +191,12 @@ class AfmPage(PlainBand, StepBuild):
         self.tree.heading("info", text="通道")
         self.tree.column("name", width=T.px(150), anchor="w", stretch=True)
         self.tree.column("info", width=T.px(90), anchor="w")
+        from .list_thumbs import ListThumbs                # v0.114：每個檔前面一張影像小圖（背景讀，只讀看得到的）
+        self.thumbs = ListThumbs(app, self.tree, KEY, self._thumb, size=(34, 30), row=34,
+                                 sig=lambda p: (ListThumbs._file_sig(p) or (0, 0)) + (self.st.get("cmap", "afmhot"),))
+        self.tree.bind("<Configure>", lambda e: self._fit_list(e.width), add="+")
+        self._names = {}
+        self.thumbs.names("name", lambda i: self._names.get(i, ""), keep=0.2)      # 檔名太長：省略中間（方向、編號在後面，多留一點）
         from .widgets import EmptyHint                     # v0.40：空的時候給一句引導
         self._list_hint = EmptyHint(self.tree, "還沒有選資料夾", "選資料夾", self.pick_folder,
                                     style=f"{KEY}.Link.TButton")
@@ -201,7 +207,8 @@ class AfmPage(PlainBand, StepBuild):
         self.tree.bind("<<TreeviewSelect>>", lambda e: self._on_pick())
         self.info_lab = fit_label(tk.Label(self.left, text="", bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w",
                                            justify="left"), 16)
-        gb = WrapRow(self.left, bg=T.CARD, padx=4)
+        from .canvas_bars import GroupFlow                  # v0.112：畫在一張畫布上（4 個元件 → 1 個）
+        gb = GroupFlow(self.left, bg=T.CARD)
         gb.pack(side="bottom", fill="x", pady=(6, 0), before=lf)      # 視窗矮時縮檔案清單（可以捲），按鈕不會被切掉
         self.info_lab.pack(side="bottom", fill="x", pady=(6, 0), before=lf)
         gb.add(ttk.Button(gb, text="在 Gwyddion 開啟", style=f"{KEY}.Ghost.TButton", command=self.open_gwyddion))
@@ -554,16 +561,21 @@ class AfmPage(PlainBand, StepBuild):
                                            justify="left"), 16)
         self._res_open = False                               # 警告那一行有字才排出來（_place_warn）
         self._show_meas_frame()
-        ob = self._out_row = WrapRow(pin, bg=T.CARD, padx=4)
+        # v0.112：畫在一張畫布上（原本外框、2 個小標題、7 顆按鈕共 10 個元件 → 1 個；切到 AFM 就是這一欄最花時間）
+        from .canvas_bars import GroupFlow
+        ob = self._out_row = GroupFlow(pin, bg=T.CARD)
         ob.pack(fill="x", pady=(6, 0))
         ob.add_head("送到")                                         # v0.41：照功能分組（送到｜匯出）
-        ob.add(ttk.Button(ob, text="✍ 寫入樣品…", style=f"{KEY}.Accent.TButton", command=self.write_sample))
-        self.send_btn = ob.add(ttk.Button(ob, text="→ 蝕刻精靈…", style=f"{KEY}.Ghost.TButton", command=self.send_etching))
+        w_ = ob.add(ttk.Button(ob, text="✍ 寫入樣品…", style=f"{KEY}.Accent.TButton", command=self.write_sample), compact="✍ 樣品…")
+        w_._main_color = a["main"]
+        self.send_btn = ob.add(ttk.Button(ob, text="→ 蝕刻精靈…", style=f"{KEY}.Ghost.TButton", command=self.send_etching), compact="→ 蝕刻…")
         ob.add_head("匯出")
+        cb_ = ob.add(ttk.Button(ob, text="⧉ 複製", style=f"{KEY}.Small.TButton", command=self.copy_figure))
+        cb_._tip_text = "把現在這張 AFM 圖（影像＋profile）複製到剪貼簿，直接貼到 PowerPoint、Word（Ctrl+Shift+C；目前只有 Windows）"
         self.png_btn = ob.add(ttk.Button(ob, text="▨ 匯出 PNG", style=f"{KEY}.Small.TButton", command=self.export_png),
-                              compact="▨")
-        ob.add(ttk.Button(ob, text="≣ 論文用圖", style=f"{KEY}.Small.TButton", command=self.export_paper), compact="≣")
-        ob.add(ttk.Button(ob, text="▦ 匯出 CSV", style=f"{KEY}.Small.TButton", command=self.export_csv), compact="▦")
+                              compact="▨ PNG")
+        ob.add(ttk.Button(ob, text="≣ 論文用圖", style=f"{KEY}.Small.TButton", command=self.export_paper), compact="≣ 論文")
+        ob.add(ttk.Button(ob, text="▦ 匯出 CSV", style=f"{KEY}.Small.TButton", command=self.export_csv), compact="▦ CSV")
         self.undo_btn = ob.add(ttk.Button(ob, text="↶", width=3, style=f"{KEY}.Small.TButton", command=self.undo))
         self.undo_btn._tip_text = "復原上一次的線、框、範圍（Ctrl+Z；Ctrl+Y 重做）"
         # ---- v0.17：色盤、PSD / 自相關、3D、整批（放在可以捲動的中間欄：左欄在小視窗放不下）
@@ -591,6 +603,12 @@ class AfmPage(PlainBand, StepBuild):
         rc._tip_text = ("打開 = 影像換成原始檔（還沒整平、逐行校正）；關掉 = 處理後。切換著看就能對比；"
                         "量測一律用處理後的資料。存圖時可以選存處理後、原始或左右並排的對比")
         tb.add(rc)
+        # v0.111：影像上預設不畫格線（白線會蓋在高度圖上，看形貌、量台階都礙眼；Gwyddion 等也不畫）。要的人在這裡打開
+        self.grid_var = tk.BooleanVar(value=bool(self.st.get("img_grid", False)))
+        gc_ = ttk.Checkbutton(tb, text="格線", variable=self.grid_var, style=f"{KEY}.TCheckbutton", command=self._grid_changed)
+        gc_._tip_text = ("影像上畫格線（對座標用）。預設關：線會蓋在高度圖上。打開 / 關掉會記住，存圖也照這裡的設定；"
+                         "剖面、PSD 那些曲線圖的格線不受影響")
+        tb.add(gc_)
         tb.add(ttk.Button(tb, text="↗ PSD / 自相關", style=f"{KEY}.Small.TButton", command=self.open_psd))
         tb.add(ttk.Button(tb, text="◈ 3D 高度", style=f"{KEY}.Small.TButton", command=self.open_3d))
         tb.add(ttk.Button(tb, text="▥ 整批粗糙度", style=f"{KEY}.Small.TButton", command=self.run_batch))
@@ -892,6 +910,29 @@ class AfmPage(PlainBand, StepBuild):
         self.update_start()
         self.app.save_state_soon()
 
+    def _fit_list(self, W):
+        """清單兩欄剛好放滿：很窄時先收起「通道」（檔名裡就有），不會被切掉半個字。"""
+        self.thumbs.show(W >= T.px(180))
+        room = W - self.thumbs.width
+        cols = ("name", "info") if room >= T.px(180) else ("name",)
+        if tuple(self.tree.cget("displaycolumns")) != cols:
+            self.tree.configure(displaycolumns=cols)
+        w = max(T.px(80), room - (T.px(84) if len(cols) > 1 else 0) - 2)
+        if abs(int(self.tree.column("name", "width")) - w) > 1:
+            self.tree.column("info", width=T.px(84), stretch=False)
+            self.tree.column("name", width=w)
+        self.thumbs.fit_names()
+
+    def _thumb(self, path):
+        """這個檔的影像小圖（在背景叫）：去掉傾斜、裁成方的；顏色 = 這一頁現在的色盤。"""
+        import numpy as np
+        from matplotlib import colormaps
+
+        from ..core import thumbs as TH
+        img = AIO.read(path)
+        lut = (np.asarray(colormaps.get_cmap(self.st.get("cmap", "afmhot"))(np.arange(256)))[:, :3] * 255).astype("uint8")
+        return TH.image_tile(img.data, self.thumbs.w, self.thumbs.h, T.CARD, lut)
+
     def refresh_list(self, select=None):
         self.st["only_height"] = bool(self.only_h.get())
         t = self.tree
@@ -901,8 +942,11 @@ class AfmPage(PlainBand, StepBuild):
             ch = f["channel"].lower()
             if self.only_h.get() and not (("height" in ch or "topo" in ch) or AIO.is_multi(f["path"])):
                 continue
-            t.insert("", "end", iid=f["path"], values=(f["name"], f["channel"] + (" " + f["info"]["dir"][:1] if f["info"]["dir"] else "")))
+            t.insert("", "end", iid=f["path"], image=self.thumbs.image(f["path"]), values=(f["name"], f["channel"] + (" " + f["info"]["dir"][:1] if f["info"]["dir"] else "")))
             shown += 1
+        self._names = {f["path"]: f["name"] for f in self.files}
+        self.thumbs.fit_names(force=True)
+        self.thumbs.changed()
         self.count.configure(text=f"{shown} 個")
         hint = getattr(self, "_list_hint", None)
         if hint is not None:
@@ -1190,6 +1234,7 @@ class AfmPage(PlainBand, StepBuild):
                        self.mask.astype(float), [0.5], colors=["#22d3ee"], linewidths=0.6, alpha=0.7)
         if im is not None:
             self.fig.colorbar(im, cax=self.ax_cb, label=f"高度 ({self.img.unit})" + ("（原始）" if raw else ""))
+        ax.grid(bool(self.st.get("img_grid", False)))           # v0.111：影像預設不畫格線（「顯示與其他工具」可以打開）
         ax.set_xlabel("x (µm)", fontsize=8)
         ax.set_ylabel("y (µm)", fontsize=8)
         ax.tick_params(labelsize=7)
@@ -1893,6 +1938,8 @@ class AfmPage(PlainBand, StepBuild):
         else:
             self._draw_marks()
         self._draw_bottom()
+        from ..core import figlook                           # v0.114：下面那張圖和其他頁同一種樣子
+        figlook.dress(self.fig, self.app.view.get("look"), self.app.view.get("grid", True), only=[self.ax_pr])
         self._show_result()
         self.canvas.draw_idle()
         self._remember()
@@ -2302,7 +2349,8 @@ class AfmPage(PlainBand, StepBuild):
                     n = len(self.htree.get_children())
                     text = f"{n} 筆" if n else ""
                 elif key == "tools":
-                    text = f"色盤 {self.cmap_var.get()}" + ("；看原始" if self.raw_var.get() else "")
+                    text = (f"色盤 {self.cmap_var.get()}" + ("；看原始" if self.raw_var.get() else "")
+                            + ("；格線" if getattr(self, "grid_var", None) is not None and self.grid_var.get() else ""))
             except (tk.TclError, AttributeError):
                 text = ""
         try:
@@ -2900,6 +2948,18 @@ class AfmPage(PlainBand, StepBuild):
         self.app.status(f"已存圖（{RV.NAMES[view]}）：{path}", "ok", open_path=os.path.dirname(path))
         return path
 
+    def copy_figure(self):
+        """「⧉ 複製」、Ctrl+Shift+C（v0.112）：現在看到的這張（影像＋profile）放進剪貼簿，和「匯出 PNG」同樣的畫法。→ 成功沒。"""
+        from . import clip
+        from ..core import rawview as RV
+        self.settle()
+
+        def make():
+            if self.img is None:
+                return None
+            return clip.png_image(lambda fp: self.render_png(fp, RV.RAW if self.showing_raw() else RV.CORRECTED, fmt="png"))
+        return clip.copy_from(self.app, make, "請用「匯出 PNG」")
+
     def render_png(self, fp, view, part=None, dpi=200, fmt=None):
         """把「存圖」會存的東西畫進 fp（檔名或 BytesIO）；存圖和預覽小視窗共用，所以預覽 = 存出來的樣子。"""
         from ..core import rawview as RV
@@ -2959,6 +3019,7 @@ class AfmPage(PlainBand, StepBuild):
             ax = f.add_subplot(1, 2, k + 1)
             lo, hi = np.percentile(z, [1, 99.5])
             im = ax.imshow(z, cmap=cmap, origin="upper", extent=ext, vmin=lo, vmax=hi, interpolation="nearest")
+            ax.grid(bool(self.st.get("img_grid", False)))
             f.colorbar(im, ax=ax, label=f"高度 ({img.unit})", shrink=0.85)
             ax.set_title(title, fontsize=9, loc="left")
             ax.set_xlabel("x (µm)")
@@ -2970,8 +3031,18 @@ class AfmPage(PlainBand, StepBuild):
         return path
 
     # ---------------------------------------------------------------- v0.17 工具
+    def _grid_changed(self):
+        """「格線」：影像上要不要畫格線（v0.111.0；預設不畫）。記住，馬上重畫。"""
+        self.st["img_grid"] = bool(self.grid_var.get())
+        self.fold_summary("tools")
+        self.app.save_state_soon()
+        if self.z is not None:
+            self.draw_image()
+
     def _cmap_changed(self):
         self.st["cmap"] = self.cmap_var.get()
+        for i in self.tree.get_children():
+            self.thumbs.redo(i)                              # 清單上的小圖也換成這個色盤
         self.fold_summary("tools")
         self.app.save_state_soon()
         if self.z is not None:

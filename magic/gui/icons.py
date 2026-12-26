@@ -637,6 +637,124 @@ FEATURE = {
     "反推蝕刻時間": _f_inverse, "線寬比較": _f_width, "多時間線性擬合": _f_fit, "蝕刻速率趨勢": _f_trend,
 }
 
+# ------------------------------------------------------------------------------------------------ 製程步驟的圖示（v0.114.0）
+# 每一種步驟一個樣子，畫的是那一步真的在做的事（下面那條橫線 = 基板）。時間軸、步驟的細節用。
+def _s_base(p, y=19.4, x0=3.4, x1=20.6):
+    p.line((x0, y), (x1, y))
+
+
+def _s_transfer(p):
+    p.poly((12, 3.6), (20, 7.6), (12, 11.6), (4, 7.6))
+    p.line((4, 12), (12, 16), (20, 12))
+    p.line((4, 16.2), (12, 20.2), (20, 16.2))
+
+
+def _s_cover(p):
+    p.solid(3.4, 6.2, 20.6, 10.6, 1.6)
+    p.box(6.6, 13.2, 17.4, 16.6, 1.0)
+    _s_base(p, 20.0)
+
+
+def _s_marker(p):
+    p.line((12, 5.6), (12, 18.4), w=3.2)
+    p.line((5.6, 12), (18.4, 12), w=3.2)
+    for x, y in ((3.6, 3.6), (20.4, 3.6), (3.6, 20.4), (20.4, 20.4)):
+        p.dot(x, y, 1.5)
+
+
+def _s_contact(p):
+    p.solid(2.8, 7.4, 8.4, 16.6, 1.2)
+    p.solid(15.6, 7.4, 21.2, 16.6, 1.2)
+    p.line((8.4, 12), (15.6, 12), w=2.4)
+
+
+def _s_gate(p):
+    p.solid(6.6, 4.2, 17.4, 8.6, 1.2)
+    p.line((12, 8.6), (12, 13.4))
+    p.line((3.6, 14.4), (20.4, 14.4))
+    _s_base(p, 19.2)
+
+
+def _s_litho(p):
+    p.solid(3.4, 4.0, 9.0, 6.8, 0.8)
+    p.solid(15.0, 4.0, 20.6, 6.8, 0.8)
+    p.line((12, 4.2), (12, 13.6))
+    p.line((9.0, 10.8), (12, 13.8), (15.0, 10.8))
+    _s_base(p)
+
+
+def _s_plasma(p):
+    p.ring(12, 12, 4.2)
+    for k in range(8):
+        a = math.radians(45 * k)
+        p.line((12 + 7.2 * math.cos(a), 12 + 7.2 * math.sin(a)), (12 + 9.6 * math.cos(a), 12 + 9.6 * math.sin(a)))
+
+
+def _s_etch(p):
+    p.line((12, 3.4), (12, 13.6))
+    p.line((8.8, 10.4), (12, 13.8), (15.2, 10.4))
+    p.line((3.0, 13.4), (6.2, 13.4), (6.2, 19.6), (17.8, 19.6), (17.8, 13.4), (21.0, 13.4))
+
+
+def _s_mill(p):
+    for x in (4.6, 10.0, 15.4):
+        p.line((x, 4.0), (x + 3.4, 12.4))
+        p.line((x + 0.4, 11.2), (x + 3.5, 12.8), (x + 4.6, 9.4))
+    _s_base(p)
+
+
+def _s_deposit(p):
+    for x, y in ((6.4, 4.8), (12, 7.4), (17.6, 4.8), (8.8, 10.8), (15.2, 10.8)):
+        p.dot(x, y, 1.5)
+    p.solid(3.4, 14.8, 20.6, 19.8, 1.4)
+
+
+def _s_lift(p):
+    p.line((12, 14.0), (12, 3.8))
+    p.line((8.4, 7.4), (12, 3.8), (15.6, 7.4))
+    p.solid(3.4, 16.0, 8.6, 19.8, 0.8)
+    p.solid(15.4, 16.0, 20.6, 19.8, 0.8)
+
+
+def _s_afm(p):
+    p.line((3.6, 5.0), (15.4, 5.0), w=2.4)
+    p.fill((11.6, 5.0), (18.0, 5.0), (14.8, 12.8))
+    p.line((3.4, 18.6), (8.4, 18.6), (10.0, 15.6), (18.0, 15.6), (19.4, 18.6), (20.8, 18.6))
+
+
+def _s_raman(p):
+    p.curve(lambda u: _lor(u, 0.34, 0.05, 0.55) + _lor(u, 0.70, 0.05, 1.0))
+
+
+def _s_measure(p):
+    p.line((4.0, 3.8), (4.0, 20.0), (20.6, 20.0))
+    p.line((7.0, 16.6), (10.4, 16.6), (12.4, 9.0), (20.0, 5.4))
+
+
+def _s_bond(p):
+    p.solid(2.8, 16.2, 8.6, 20.0, 0.8)
+    p.solid(15.4, 12.6, 21.2, 20.0, 0.8)
+    p.line((5.8, 15.6), (6.6, 8.4), (10.6, 4.8), (15.6, 6.4), (18.2, 12.0))
+
+
+def _s_bars(p):
+    p.solid(3.8, 12.6, 7.8, 20.0, 0.8)
+    p.solid(10.0, 7.6, 14.0, 20.0, 0.8)
+    p.solid(16.2, 4.0, 20.2, 20.0, 0.8)
+
+
+def _s_other(p):
+    p.dot(12, 12, 3.6)
+
+
+STEP = {
+    "design": _pencil, "transfer": _s_transfer, "cover": _s_cover, "cleaning": _spark, "marker": _s_marker, "contact": _s_contact,
+    "top_gate": _s_gate, "litho_group": _s_litho, "lithography": _s_litho, "plasma": _s_plasma, "rie": _s_etch, "icp": _s_etch,
+    "ion_mill": _s_mill, "deposit": _s_deposit, "liftoff": _s_lift, "afm": _s_afm, "raman": _s_raman, "inspection": _eye,
+    "measurement": _s_measure, "bonding": _s_bond, "analysis": _s_bars, "other": _s_other,
+}
+
+
 _MASK = {}
 
 
@@ -644,7 +762,7 @@ def mask(name, size):
     """→ 單色遮罩（L，size × size）。沒有這個圖 → None。"""
     k = (name, int(size))
     if k not in _MASK:
-        fn = ACTIONS.get(name) or FEATURE.get(name)
+        fn = STEP.get(name[5:], _s_other) if name.startswith("step:") else ACTIONS.get(name) or FEATURE.get(name)
         if fn is None:
             return None
         from PIL import Image

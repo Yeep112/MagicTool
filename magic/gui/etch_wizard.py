@@ -16,6 +16,7 @@ from tkinter import messagebox, ttk
 from ..etching import methods as MT
 from ..etching import store
 from ..etching.model import EtchInput, EtchInputError, compute, parse_steps, parse_values
+from . import skin as SK
 from . import theme as T
 from .etch_methods_ui import (FIELD_ARROW, STACK_STAGES, MethodAnimDialog, MethodsDialog, StackAnim,
                               StackDiagram, TestMethodAnimDialog)
@@ -76,16 +77,12 @@ class EtchWizard(EtchFormMixin, DraftMixin, tk.Toplevel):
         a = T.accent(self.key)
         self.acc = a
 
-        head = tk.Frame(self, bg=a["main"], padx=16, pady=8)
-        head.pack(fill="x")
+        from .dialog_head import DialogHead
+        head = DialogHead(self, f"✎ 修改紀錄 #{edit['n']}" if edit else "＋ 新增蝕刻紀錄", self.key,
+                          sub="改好後按「儲存修改」；修改前的值會留在修改歷史" if edit else "① 選樣品種類 → ② 選怎麼量 → ③ 只填紅色的格子")
+        head.pack(fill="x", padx=T.px(10), pady=(T.px(10), 0))
         self.tour_btn = ttk.Button(head, text="▶ 帶我走一次", style="Neutral.Small.TButton", command=self.start_tour)
-        self.tour_btn.pack(side="right")
-        tk.Label(head, text=f"修改紀錄 #{edit['n']}" if edit else "新增蝕刻紀錄", bg=a["main"], fg="white",
-                 font=T.font(13, "bold")).pack(side="left")
-        fit_label(tk.Label(head, text="　改好後按「儲存修改」；修改前的值會留在修改歷史，可以還原" if edit else
-                           "　① 選樣品種類 → ② 選怎麼量 → ③ 只填紅色的格子；下面即時算出蝕刻率",
-                           bg=a["main"], fg=T.mix_color("#ffffff", a["main"], 0.25), font=T.font(9), anchor="w",
-                           justify="left")).pack(side="left", fill="x", expand=True, padx=(0, 8))
+        self.tour_btn.pack(side="right", padx=T.px(8))
 
         self._build_bottom()
         body = Paned(self, orient="horizontal", bg=T.CARD)
@@ -151,8 +148,8 @@ class EtchWizard(EtchFormMixin, DraftMixin, tk.Toplevel):
         self.stage_btns = []
         self._stage_full = []
         for i, (num, name, _) in enumerate(STAGES):
-            b = tk.Label(tl, text=f"{num} {name}", bg=T.CHIP, fg=T.MUTED, font=T.font(9, "bold"), padx=8, pady=5,
-                         cursor="hand2")
+            b = SK.StageTab(tl, text=f"{num} {name}", bg=T.CHIP, fg=T.MUTED, padx=8)
+            b.configure(cursor="hand2")
             self._stage_full.append((b, f"{num} {name}", num))
             b.grid(row=0, column=2 * i, sticky="ew")
             b.bind("<Button-1>", lambda e, i=i: self.select_stage(i))
@@ -204,8 +201,8 @@ class EtchWizard(EtchFormMixin, DraftMixin, tk.Toplevel):
         tl.pack(fill="x")
         self.sstage_btns = []
         for i, (num, name, _) in enumerate(STACK_STAGES):
-            b = tk.Label(tl, text=f"{num} {name}", bg=T.CHIP, fg=T.MUTED, font=T.font(9, "bold"), padx=6, pady=5,
-                         cursor="hand2")
+            b = SK.StageTab(tl, text=f"{num} {name}", bg=T.CHIP, fg=T.MUTED, padx=6)
+            b.configure(cursor="hand2")
             b.grid(row=0, column=2 * i, sticky="ew")
             b.bind("<Button-1>", lambda e, i=i: self.select_sstage(i))
             tl.columnconfigure(2 * i, weight=1)
@@ -653,8 +650,8 @@ class EtchWizard(EtchFormMixin, DraftMixin, tk.Toplevel):
         """流程分頁放不下時只顯示編號（①②③…），滑鼠停上去看名稱；變寬再顯示完整名稱。"""
         import tkinter.font as tkfont
         try:
-            f = tkfont.Font(root=self, font=self._stage_full[0][0].cget("font"))
-            pad = 2 * int(float(str(self._stage_full[0][0].cget("padx")))) + 4
+            f = tkfont.Font(root=self, font=T.font(9, "bold"))
+            pad = 2 * self._stage_full[0][0]._padx + 4
             arrows = sum(w.winfo_reqwidth() for w in self._stage_full[0][0].master.winfo_children()
                          if w not in [b for b, *_ in self._stage_full])
         except (tk.TclError, ValueError, IndexError):

@@ -563,7 +563,7 @@ class ToolBar(tk.Frame):
         try:
             h = self.winfo_toplevel().winfo_height()
         except tk.TclError:
-            h = 0
+            return                               # v0.111：這一排已經不在了（工具列重建過）：留在視窗上的綁定不用再做事
         if h > 1:
             short = h < T.px(790 if self._short else 760)      # 有一點遲滯：不要在邊界來回跳
             if short != self._short:

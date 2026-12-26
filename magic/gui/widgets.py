@@ -1373,6 +1373,11 @@ class FeatureList(tk.Canvas):
             if desc_txt:
                 # v0.71：說明只放一行（放不下結尾「…」）；完整的說明滑鼠停上去看、F1 看（以前 3–5 行公式，一頁只看得到 4 個功能）
                 desc_txt = " ".join(desc_txt.split())
+                if not why and self.plain is None and f["desc"].measure(desc_txt) > wrap:
+                    from ..core import plain as PL          # v0.114：放不下就用白話的那一句（完整），不要切一半的長句子
+                    say = PL.short(self.accent, a.name)
+                    if say and f["desc"].measure(say) <= wrap:
+                        desc_txt = say
                 desc_txt = fit_text(f["desc"].measure, desc_txt, wrap, always=True)
                 d = self.create_text(x_txt, bottom, text=desc_txt, anchor="nw", font=f["desc"], fill=T.WARNING if why else T.MUTED)
                 bottom = self.bbox(d)[3]
@@ -1524,7 +1529,7 @@ class Paned(tk.PanedWindow):
             total = self.winfo_width() if self._horizontal else self.winfo_height()
             for i, p in enumerate(pos):
                 if p and 40 < int(p) < total - 40:              # 視窗變小了放不下：不要硬放
-                    self.set_sash(i, int(p))
+                    self.set_sash(i, int(p), auto=True)
         except (tk.TclError, ValueError, TypeError):
             pass
         if getattr(self, "_fit2", None) is not None:            # v0.44：記住的位置讓下面放不下 → 再調一次
@@ -1586,7 +1591,7 @@ class Paned(tk.PanedWindow):
             # 重排又收到 <Configure> 再來一次 → 一直停不下來（v0.64 雲端 Mac 1024×680 的中欄）
             if target > sash + 1 and tried != getattr(self, "_fit_tried", None):
                 self._fit_tried = tried
-                self.set_sash(0, target)
+                self.set_sash(0, target, auto=True)
 
     def keep_second_fitting(self, first, second, flex_min=24, first_flex=40):
         """v0.44 上下分割：下面那一格（標題列 + 按鈕）一定放得下。視窗矮、字比較大、或記住的分隔位置太低時，
@@ -1628,9 +1633,13 @@ class Paned(tk.PanedWindow):
                 tried = (sash, target, H)
                 if target < sash - 1 and tried != getattr(self, "_fit2_tried", None):   # 移不動就不要一直設（見 _fit_first）
                     self._fit2_tried = tried
-                    self.set_sash(0, target)
+                    self.set_sash(0, target, auto=True)
         except tk.TclError:
             pass
+
+    def user_placed(self):
+        """使用者自己拖過這條分隔線嗎（拖過的位置會記住；自動調整的不算）。"""
+        return bool(self._name and SASH_STORE is not None and self._name in SASH_STORE)
 
     def hold_memory(self, on):
         """暫時不記、不還原分隔線的位置（v0.108：樣品頁「待確認」收起來的時候，那個位置不是使用者拖的）。"""
@@ -1646,7 +1655,12 @@ class Paned(tk.PanedWindow):
         except (tk.TclError, TypeError, ValueError):
             return None
 
-    def set_sash(self, i, pos):
+    touched = False              # v0.111：有人指定過分隔線的位置（set_sash）→ 自動讓位（頁面的清單 / 參數）就不再動它
+
+    def set_sash(self, i, pos, auto=False):
+        """auto=True：程式自己依空間調的（放不下時的最小高度、小螢幕讓位…）；沒給 = 指定的位置，之後自動調整不再改它。"""
+        if not auto:
+            self.touched = True
         try:
             x, y = self.sash_coord(i)
             if self._horizontal:
@@ -1743,12 +1757,33 @@ class EmptyHint:
         self.tree = tree
         self.box = tk.Frame(tree, bg=T.CARD)
         self.lab = tk.Label(self.box, text=text, bg=T.CARD, fg=T.MUTED, font=T.font(9), justify="center")
+        self._icon(command is not None)
         self.lab.pack()
         self.btn = None
         if btn_text and command:
             self.btn = ttk.Button(self.box, text=btn_text, style=style, command=command)
             self.btn.pack(pady=(2, 0))
         tree.bind("<Map>", lambda e: self.refresh(), add="+")
+
+    def _icon(self, folder):
+        """v0.114：字的上面一個淡淡的圖示（圓底），空白的地方不再只有一行小字。"""
+        try:
+            from PIL import Image, ImageTk
+
+            from . import icons as I
+            from . import skin as K
+            from .colors import to_rgb
+            n = T.px(44)
+            soft = T.mix_color(T.FAINT, T.CARD, 0.82)
+            im = Image.new("RGB", (n, n + T.px(6)), to_rgb(T.CARD))
+            q = K.pil_rr(n, n, n // 2, soft, "")
+            im.paste(q, (0, 0), q)
+            ic = I.image("folder" if folder else "list", T.px(20), T.mix_color(T.FAINT, T.CARD, 0.15))
+            im.paste(ic, ((n - ic.width) // 2, (n - ic.height) // 2), ic)
+            self._img = ImageTk.PhotoImage(im, master=self.box)
+            self.lab.configure(image=self._img, compound="top")
+        except Exception:                                    # noqa: BLE001（只是裝飾）
+            pass
 
     def set_text(self, text, button=True):
         """換引導的字（例如「還沒有選資料夾」→「沒有符合的」）；button=False 不顯示按鈕。"""
@@ -1845,6 +1880,28 @@ def tree_copy_text(tree):
     lines = ["\t".join(head.get(c, c) for c in cols)]
     lines += ["\t".join(str(tree.set(i, c)).replace("\t", " ").replace("\n", " ") for c in cols) for i in rows]
     return "\n".join(lines)
+
+
+def tab_out(w):
+    """文字框（tk.Text）預設 Tab 是打一個 Tab 字元、焦點留在裡面：只用鍵盤的人走到這一格就出不去。
+    改成 Tab 到下一個元件、Shift+Tab 回上一個（v0.111.0；給「顯示用」的文字框，要打字縮排的不要套）。"""
+    def go(nxt):
+        try:
+            t = w.tk_focusNext() if nxt else w.tk_focusPrev()
+            if t is not None:
+                t.focus_set()
+        except tk.TclError:
+            pass
+        return "break"
+
+    w.bind("<Tab>", lambda e: go(True))
+    w.bind("<Shift-Tab>", lambda e: go(False))
+    try:
+        w.bind("<ISO_Left_Tab>", lambda e: go(False))         # Linux 的 Shift+Tab
+    except tk.TclError:
+        pass
+    w._tab_out = True
+    return w
 
 
 def tree_tools(tree, on_copy=None):

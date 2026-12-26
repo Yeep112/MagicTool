@@ -217,7 +217,7 @@ def clear_page(app, key):
 
 
 # ---------------------------------------------------------------------------------------------- 已經有用途的鍵
-APP_KEYS = {"Ctrl+S": "存圖", "Ctrl+E": "匯出結果", "Ctrl+K": "找功能", "F1": "找功能", "F5": "重畫",
+APP_KEYS = {"Ctrl+S": "存圖", "Ctrl+E": "匯出結果", "Ctrl+K": "找功能", "F1": "找功能", "F5": "重畫", "F11": "只看圖", "Ctrl+Shift+C": "複製圖",
             "Ctrl+Z": "復原", "Ctrl+Y": "重做", "Ctrl+Shift+Z": "重做", "Ctrl+C": "複製", "Ctrl+V": "貼上",
             "Ctrl+X": "剪下", "Ctrl+A": "全選", "Alt+F4": "關閉視窗"}
 
@@ -475,6 +475,8 @@ class HotkeysDialog(tk.Toplevel):
         # 下面的按鈕先放（視窗矮的時候不會被擠掉）
         bot = tk.Frame(self, bg=T.CARD)
         bot.pack(side="bottom", fill="x", pady=(8, 0))
+        from .dialog_head import DialogHead
+        DialogHead(self, "⌨ 快捷鍵設定", self.key).pack(fill="x", pady=(0, T.px(8)))
         self.msg = fit_label(tk.Label(bot, text="", bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w",
                                       justify="left"), 6)
         self.msg.pack(side="top", fill="x", pady=(0, 6))

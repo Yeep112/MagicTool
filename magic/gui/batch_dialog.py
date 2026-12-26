@@ -29,12 +29,10 @@ class BatchDialog(tk.Toplevel):
         self.configure(bg=T.BG)
         self.transient(self.app.root)
         fit_window(self, T.px(760), T.px(560), T.px_min(520), T.px_min(420))
-        acc = T.accent(key)
-        head = tk.Frame(self, bg=acc["main"], padx=16, pady=10)
-        head.pack(fill="x")
-        tk.Label(head, text=f"▥ 整批跑：{a.name}", bg=acc["main"], fg=acc.get("on", "white"),
-                 font=T.font(13, "bold")).pack(side="left")
-        ttk.Button(head, text="關閉", style="Header.TButton", command=self.close).pack(side="right")
+        from .dialog_head import DialogHead
+        head = DialogHead(self, f"▥ 整批跑：{a.name}", key)
+        head.pack(fill="x", padx=T.px(10), pady=(T.px(10), 0))
+        ttk.Button(head, text="關閉", style="Header.TButton", command=self.close).pack(side="right", padx=T.px(8))
         body = tk.Frame(self, bg=T.BG, padx=16, pady=10)
         body.pack(fill="both", expand=True)
         ch = page.panel().changed_texts()

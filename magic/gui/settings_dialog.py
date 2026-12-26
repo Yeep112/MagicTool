@@ -37,6 +37,8 @@ class SettingsDialog(tk.Toplevel):
         fit_window(self, T.px(720), T.px(560), T.px(560), T.px(380))
         bf = tk.Frame(self, bg=T.CARD)                              # 按鈕先放在最下面（視窗矮時不會被擠掉）
         bf.pack(side="bottom", fill="x", padx=12, pady=(0, 12))
+        from .dialog_head import DialogHead
+        DialogHead(self, "⚙ 設定").pack(fill="x", padx=T.px(10), pady=(T.px(10), 0))
         nb = ttk.Notebook(self)
         nb.pack(fill="both", expand=True, padx=10, pady=10)
         self.nb = nb
@@ -317,6 +319,12 @@ class SettingsDialog(tk.Toplevel):
         pv.trace_add("write", swatch)
         swatch()
         self.vars["_palette"] = pv
+        tb = tk.BooleanVar(value=self.app.state.get("list_thumbs", True) is not False)       # v0.114
+        ttk.Checkbutton(body, text="清單前面放小圖（曲線、影像、樣品的剖面）", variable=tb, style="Neutral.TCheckbutton").grid(
+            row=8, column=1, sticky="w", pady=(12, 0))
+        tk.Label(body, text="在背景讀，只讀看得到的那幾個；大檔打開過才有。舊電腦模式不會為了小圖去讀檔。", bg=T.CARD, fg=T.MUTED, font=T.font(8),
+                 justify="left", anchor="w").grid(row=9, column=1, sticky="w", padx=(T.px(22), 0))
+        self.vars["_list_thumbs"] = tb
         tk.Label(body, text="好幾條曲線疊在一起時的顏色；色盲友善的配色紅綠色盲也分得出來（印成黑白也比較好認）。",
                  bg=T.CARD, fg=T.MUTED, font=T.font(8), justify="left", anchor="w").grid(row=7, column=1, sticky="w")
 
@@ -462,6 +470,13 @@ class SettingsDialog(tk.Toplevel):
         uf.grid(row=3, column=0, columnspan=3, sticky="ew", pady=(4, 0))
         ttk.Checkbutton(uf, text="開啟時與每 30 分鐘自動檢查更新", variable=av, style="Neutral.TCheckbutton").pack(anchor="w")
         self.vars["_auto_update"] = av
+        # v0.111：穩定版。沒勾（預設）= 只收標成穩定版的那一版；還沒有標的時候和以前一樣收最新的
+        lv = tk.BooleanVar(value=self.app.state.get("update_channel") == "latest")
+        lc = ttk.Checkbutton(uf, text="也收還在試用的新版本（不等穩定版）", variable=lv, style="Neutral.TCheckbutton")
+        lc._tip_text = ("沒勾：只會收到標成「穩定版」的版本（維護的人自己用過、確定沒問題才標），比較新的先不通知你。\n"
+                        "勾了：一發佈就收到最新的。\n還沒有標穩定版的時候，兩種都一樣收最新的。每一版照舊都要先通過雲端測試才會發佈")
+        lc.pack(anchor="w", pady=(6, 0))
+        self.vars["_update_latest"] = lv
         from ..core import offline as _OF                    # 和 LowTempAnalysis 共用的開關（那邊剛切換也看得到）
         off_now = _OF.mode(fresh=True)
         ov = tk.BooleanVar(value=off_now)     # v0.63
@@ -524,6 +539,10 @@ class SettingsDialog(tk.Toplevel):
             restart_needed = True
         st["theme"] = new_theme
         st["auto_update_check"] = bool(self.vars["_auto_update"].get())
+        channel = "latest" if self.vars["_update_latest"].get() else "stable"
+        if channel != st.get("update_channel", "stable"):
+            st.pop("skip_version", None)                              # 換了頻道：之前按「稍後」跳過的版本不算
+        st["update_channel"] = channel
         off = getattr(self.app, "offline", None)
         if off is not None:
             off.set_mode(bool(self.vars["_offline"].get()))           # v0.63：馬上生效（關掉時馬上送待送的）
@@ -542,6 +561,9 @@ class SettingsDialog(tk.Toplevel):
             cur = getattr(self.app, "current", None)
             if cur is not None and hasattr(cur, "schedule_plot") and getattr(cur, "last", None) is not None:
                 cur.schedule_plot(0)                       # 換配色：目前的圖重畫一次
+        st["list_thumbs"] = bool(self.vars["_list_thumbs"].get())
+        from .list_thumbs import refresh_all
+        refresh_all(self.app)
         st["save_preview"] = bool(self.vars["_save_preview"].get())
         st["export_ask"] = bool(self.vars["_export_ask"].get())       # v0.49
         self.app.show_guide_bar(bool(self.vars["_guide_bar"].get()))

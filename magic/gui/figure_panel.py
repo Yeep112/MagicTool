@@ -168,10 +168,29 @@ class _AutoBar:
 
 
 class FitToolbar(CanvasToolbar):
-    """v0.64：改成畫在一個 Canvas 上的工具列（原本 matplotlib 的是 11 個小視窗；切換機台時每頁少重畫 10 個元件）。"""
+    """v0.64：改成畫在一個 Canvas 上的工具列（原本 matplotlib 的是 11 個小視窗；切換機台時每頁少重畫 10 個元件）。
+    v0.111：多兩個圖示（畫在同一個 Canvas 上，不多元件）：⧉ 複製圖、⤢ 只看圖。做什麼由頁面給（copy_cb、focus_cb）。"""
+    toolitems = tuple(CanvasToolbar.toolitems) + (("Copy", "", "copy", "copy_figure"), (None, None, None, None),
+                                                  ("Focus", "", "expand", "toggle_focus"))
+    focus_on = False
+    copy_cb = focus_cb = None
+
     def __init__(self, canvas, window, on_home, **kw):
         self._on_home = on_home
         super().__init__(canvas, window, **kw)
+
+    def copy_figure(self, *args):
+        return self.copy_cb() if self.copy_cb is not None else None
+
+    def toggle_focus(self, *args):
+        return self.focus_cb() if self.focus_cb is not None else None
+
+    def set_focus(self, on):
+        """⤢ 亮起來 = 現在只看圖。"""
+        self.focus_on = bool(on)
+        it = self.item("Focus")
+        if it is not None:
+            self._paint(it)
 
     def home(self, *args):
         self._on_home()
@@ -274,6 +293,8 @@ class FigurePanel(tk.Frame):
         self.text.grid(row=0, column=0, sticky="nsew")
         tf.rowconfigure(0, weight=1)
         tf.columnconfigure(0, weight=1)
+        from .widgets import tab_out
+        tab_out(self.text)                                    # v0.111：Tab 會走到下一個元件（以前進到這一格就出不去）
         self.text.tag_configure("warn", foreground=T.WARNING, wrap="word")     # v0.90：警告、錯誤很長時自動換行（其他行不換：表格要對齊）
         self.text.tag_configure("error", foreground=T.ERROR, wrap="word")
         self.message("還沒有選資料", "在中間選一個或多個檔案（可以按住 Ctrl / Shift 多選）")
@@ -547,6 +568,12 @@ class FigurePanel(tk.Frame):
         # 圖表樣式（格線、各種字體大小）
         g = r2.group()
         lab(g, "圖表樣式", True, (2, 6))
+        from ..core import figlook                             # v0.114：清爽／期刊／經典（每一頁共用，存出來的圖一樣）
+        self.look_var = tk.StringVar(value=figlook.norm(self.view.get("look")))
+        kc = self.look_cb = ttk.Combobox(g, textvariable=self.look_var, values=figlook.LOOKS, state="readonly", width=5)
+        kc.pack(side="left", pady=3, padx=(0, 8))
+        kc.bind("<<ComboboxSelected>>", lambda e: self.set_look(self.look_var.get()))
+        _Tip(kc, "圖的樣子（每一頁共用，存出來的圖也一樣）\n清爽：只留左、下兩條軸，淡格線\n期刊：四邊有框、刻度朝內、沒有格線\n經典：v0.113 以前的樣子")
         self.grid_var = tk.BooleanVar(value=bool(self.view.get("grid", True)))
         ttk.Checkbutton(g, text="格線", variable=self.grid_var, style=f"{self.key}.TCheckbutton").pack(side="left",
                                                                                                      pady=3)
@@ -727,6 +754,22 @@ class FigurePanel(tk.Frame):
         self.view.update(new)
         self.on_view_change()
 
+    def set_look(self, look):
+        """換圖的樣子（清爽／期刊／經典）。期刊沒有格線：換過去時關掉，換回來時打開（之後自己還可以改）。"""
+        from ..core import figlook
+        look, was = figlook.norm(look), figlook.norm(self.view.get("look"))
+        self.look_var.set(look)
+        if look == was:
+            return
+        self.view["look"] = look
+        figlook.set_default(look)
+        if (look == "期刊") != (was == "期刊"):
+            self._syncing = True
+            self.grid_var.set(look != "期刊")
+            self._syncing = False
+            self.view["grid"] = look != "期刊"
+        self.on_view_change()
+
     def _sync_journal_lab(self):
         mm = JOURNAL.get(self.size_var.get())
         try:
@@ -745,6 +788,9 @@ class FigurePanel(tk.Frame):
         try:
             self.w_var.set(str(self.view.get("fig_w", 1100)))
             self.h_var.set(str(self.view.get("fig_h", 650)))
+            from ..core import figlook
+            if self.look_var.get() != figlook.norm(self.view.get("look")):
+                self.look_var.set(figlook.norm(self.view.get("look")))
             for var, key in ((self.size_var, "size_mode"), (self.font_var, "font"), (self.lang_var, "fig_lang")):
                 if var.get() != self.view.get(key):
                     var.set(self.view.get(key))
@@ -765,7 +811,7 @@ class FigurePanel(tk.Frame):
     def style_dict(self):
         base = FONT_SIZES.get(self.view.get("font", "中"), FONT_SIZES["中"])
         return {**base, **{k: self.view[k] for k in base if k in self.view}, "grid": self.view.get("grid", True),
-                "suptitle_bold": self.view.get("suptitle_bold", True)}
+                "suptitle_bold": self.view.get("suptitle_bold", True), "look": self.view.get("look")}
 
     def edit_labels(self):
         self.tools.edit_labels(self.winfo_toplevel(), self.key, self.restyle)

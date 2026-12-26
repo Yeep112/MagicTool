@@ -290,6 +290,11 @@ def go(app, entry):
     if kind == "story":                               # v0.101：一顆樣品從頭到尾（另一個視窗）
         app.open_story()
         return desc
+    if kind == "app":                                 # v0.111：直接做給你看（只看圖、複製圖…）：App 的那個方法
+        fn = getattr(app, str(arg), None)
+        if callable(fn):
+            fn()
+        return desc
     if kind == "status_log":                          # v0.64：狀態列的最近 30 則訊息
         app.open_status_log()
         return desc

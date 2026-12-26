@@ -577,9 +577,8 @@ class PreviewSaveDialog(tk.Toplevel):
         self.fmt_var = tk.StringVar(value=provider.fmt_default)
         self.pref_var = tk.BooleanVar(value=bool(self.app.state.get("save_preview", True)))
         # ---- 標題列
-        head = tk.Frame(self, bg=a["main"], padx=14, pady=8)
-        head.pack(fill="x")
-        tk.Label(head, text="⇩ 存圖：先看存出來的樣子", bg=a["main"], fg="white", font=T.font(12, "bold")).pack(side="left")
+        from .dialog_head import DialogHead
+        DialogHead(self, "⇩ 存圖", self.key, sub="右邊就是存出來的樣子").pack(fill="x", padx=T.px(10), pady=T.px(10))
         # ---- 下面
         bot = tk.Frame(self, bg=T.SUBTLE, padx=12, pady=8)
         bot.pack(side="bottom", fill="x")
@@ -694,7 +693,7 @@ class PreviewSaveDialog(tk.Toplevel):
         tk.Label(right, text="存出來的樣子", bg=T.SUBTLE, fg=T.TEXT, font=T.font(10, "bold"), anchor="w").pack(fill="x")
         self.prev_host = tk.Frame(right, bg=T.SUBTLE)
         self.prev_host.pack(fill="both", expand=True, pady=(6, 6))
-        self.prev = tk.Label(self.prev_host, bg="#ffffff", bd=1, relief="solid", text="畫預覽中…", fg=T.MUTED)
+        self.prev = tk.Label(self.prev_host, bg="#ffffff", bd=0, highlightthickness=1, highlightbackground=T.BORDER, text="畫預覽中…", fg=T.MUTED)
         self.prev.place(relx=0.5, rely=0.5, anchor="center")
         self.info = fit_label(tk.Label(right, text="", bg=T.SUBTLE, fg=T.TEXT, font=T.font(9), anchor="w", justify="left"), 6)
         self.info.pack(fill="x")

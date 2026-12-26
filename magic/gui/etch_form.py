@@ -11,6 +11,7 @@ from tkinter import ttk
 from ..etching import methods as MT
 from ..etching import plans as PL
 from ..etching.model import GASES, INSTRUMENTS, MAT_METHODS, MATERIALS, RESISTS, SIO2_METHODS
+from . import skin as SK
 from . import theme as T
 from .params_panel import Tooltip
 from .widgets import ScrollFrame, WrapRow, fit_label, set_if_changed
@@ -74,16 +75,15 @@ class EtchFormMixin:
         self.kind_box = kb
         self.kind_cards = {}
         for i, (k, d) in enumerate(PL.KINDS.items()):
-            card = tk.Frame(kb, bg=T.CHIP, padx=10, pady=8, cursor="hand2", highlightthickness=2,
-                            highlightbackground=T.BORDER)
+            card = SK.RoundCard(kb, bg=T.CHIP, cursor="hand2", highlightbackground=T.BORDER, r=11)
             card.grid(row=0, column=i, sticky="nsew", padx=(0, 6) if i == 0 else (0, 0))
             kb.columnconfigure(i, weight=1, uniform="kind")
             t = tk.Label(card, text=f"{d['icon']} {d['title']}", bg=T.CHIP, font=T.font(12, "bold"), anchor="w")
-            t.pack(fill="x")
+            t.pack(fill="x", padx=T.px(12), pady=(T.px(10), 0))
             s = fit_label(tk.Label(card, text=d["sub"], bg=T.CHIP, font=T.font(9, "bold"), anchor="w", justify="left"))
-            s.pack(fill="x")
+            s.pack(fill="x", padx=T.px(12))
             n = fit_label(tk.Label(card, text=d["note"], bg=T.CHIP, font=T.font(9), anchor="w", justify="left"))
-            n.pack(fill="x")
+            n.pack(fill="x", padx=T.px(12), pady=(0, T.px(10)))
             for w in (card, t, s, n):
                 w.bind("<Button-1>", lambda e, k=k: self.choose_kind(k))
             card._tip_text = f"{d['title']}：{d['sub']}，{d['note']}"
@@ -104,17 +104,16 @@ class EtchFormMixin:
             for c in range(2):
                 g.columnconfigure(c, weight=1, uniform=f"p{kind}")
             for i, (key, p) in enumerate(plans.items()):
-                chip = tk.Frame(g, bg=T.CHIP, padx=8, pady=4, cursor="hand2", highlightthickness=1,
-                                highlightbackground=T.BORDER)
+                chip = SK.RoundCard(g, bg=T.CHIP, cursor="hand2", highlightbackground=T.BORDER)
                 chip.grid(row=i // 2, column=i % 2, sticky="nsew", padx=(0, 4), pady=(0, 4))
                 tl = fit_label(tk.Label(chip, text=p["title"], bg=T.CHIP, font=T.font(9, "bold"), anchor="w",
                                         justify="left"))
-                tl.pack(fill="x")
+                tl.pack(fill="x", padx=T.px(10), pady=(T.px(6), 0))
                 sl = fit_label(tk.Label(chip, text=p["tag"], bg=T.CHIP, fg=T.MUTED, font=T.font(8), anchor="w",
                                         justify="left"))
-                sl.pack(fill="x")
+                sl.pack(fill="x", padx=T.px(10))
                 st = tk.Label(chip, text="", bg=T.CHIP, fg=T.MUTED, font=T.font(8, "bold"), anchor="w")
-                st.pack(fill="x")                       # ✓ 可以算 / 缺幾格（實際樣品還有 ★ 現在用）
+                st.pack(fill="x", padx=T.px(10), pady=(0, T.px(6)))      # ✓ 可以算 / 缺幾格（實際樣品還有 ★ 現在用）
                 if kind == "stack":
                     self.method_chips[key] = st
                 else:
@@ -487,8 +486,8 @@ class EtchFormMixin:
         self.need_row.add(lab, padx=0)
         keys = self._spec["req"] if not self._spec["main"] else self._spec["req"]
         for k in keys:
-            c = tk.Label(self.need_row, text=PL.symbol(k, kind), bg=T.CHIP, font=T.font(9, "bold"), padx=6, pady=1,
-                         cursor="hand2")
+            c = SK.Pill(self.need_row, text=PL.symbol(k, kind), bg=T.CHIP, fg=T.TEXT, padx=7)
+            c.configure(cursor="hand2")
             c.bind("<Button-1>", lambda e, k=k: self.focus_field(k))
             Tooltip(c, PL.label(k, kind, phase=True))
             self.need_row.add(c, padx=4)

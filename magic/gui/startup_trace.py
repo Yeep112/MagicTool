@@ -252,13 +252,17 @@ def last_summary(path):
             days = 0
         if days >= 2:
             keep[0] += f"　⚠ 這是 {days:.0f} 天前的紀錄（之後開軟體都沒有記到），不能代表現在的版本"
-    keep += [ln.strip() for ln in block[1:] if re.match(r"\s*\[\s*\d+ ms\]", ln) or "最長卡住" in ln]
+    # v0.112：每一行都看得出是哪一次開軟體（收更新視窗只貼最後幾行時，標題那一行常被切掉，會被當成收更新當下量的）
+    v_ = re.search(r"v[\d.]+", block[0])
+    tag = f"　〔{m.group(1)[5:16] if m else '?'} 你平常開軟體時記的，{v_.group(0) if v_ else 'v?'}；不是這次收更新量的〕"
+    keep += [ln.strip() + (tag if "最長卡住" in ln else "") for ln in block[1:]
+             if re.match(r"\s*\[\s*\d+ ms\]", ln) or "最長卡住" in ln]
     rows = []
     for ln in block:
         m = re.match(r"\s*([\d.]+) s\s+(\d+) ms  (.*)$", ln)
         if m:
             rows.append((int(m.group(2)), f"{m.group(1)} s　{m.group(2)} ms　{m.group(3).strip()}"))
     if rows:
-        keep.append("最慢的幾件事：")
+        keep.append("最慢的幾件事（那一次開軟體）：")
         keep += ["  " + t for _, t in sorted(rows, key=lambda r: -r[0])[:5]]
     return keep
