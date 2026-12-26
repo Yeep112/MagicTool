@@ -20,7 +20,4 @@ jobs:
       - run: python -m pip install numpy scipy pandas matplotlib openpyxl pillow
       - shell: bash
         run: |
-          git worktree add ../v110 origin/main
-          git worktree add ../newer HEAD
-          for i in 1 2; do python tools/ab_lib.py one 0.001; python tools/ab_lib.py one 0.005; done
-          bash tools/ab_startup_run.sh ../v110 ../newer
+          python tools/ab_gil.py "$(cygpath -w $(pwd))" 2>/dev/null
