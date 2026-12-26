@@ -18,13 +18,14 @@ from . import theme as T
 from .canvas_rows import MFont
 from .guide import DIALOG_OPEN, MEAS, PAGE_NAMES, build_index, new_items
 
-EXAMPLES = "例如：厚度、Tc、DXF、存圖、快捷鍵"
+EXAMPLES = "例如：厚度、Tc、DXF、存圖；樣品編號、檔名也可以"
 # 按鈕自己沒有圖示時，用那一頁的
 PAGE_ICON = {"PPMS": "R–T 與 Tc", "SQUID": "M–H 迴線", "Raman": "光譜檢視", "Etching": "蝕刻速率趨勢", "AFM": "ruler", "Samples": "layers",
              "Flake": "target", "App": "gear", "_meas": "曲線檢視"}
 LABEL_ICON = {"只看圖": "expand", "複製圖": "copy", "把檔案拖進視窗": "down"}
 KIND_ICON = {"settings": "gear", "help": "book", "home": "home", "story": "play", "status_log": "list"}
 NAME_KEY = {v: k for k, v in PAGE_NAMES.items()}
+DATA = "樣品與檔案"
 
 
 def page_key(entry):
@@ -35,6 +36,8 @@ def page_key(entry):
 
 def icon_of(entry):
     kind, arg = entry[4]
+    if kind in ("sample", "file"):                           # v0.118：找到的樣品、檔案
+        return "layers" if kind == "sample" else PAGE_ICON.get(entry[3], "file")
     if kind == "analysis" and I.mask(str(arg), 16) is not None:
         return str(arg)
     if entry[0] in LABEL_ICON:
@@ -390,6 +393,7 @@ class Preview(tk.Canvas):
     def __init__(self, parent, app):
         super().__init__(parent, bg=T.CARD, highlightthickness=0, bd=0, width=T.px(270), height=T.px(200))
         self.app, self.entry, self._job, self._pic = app, None, None, None
+        self._got, self._asked = {}, set()                    # 樣品、檔案的圖（只在這個視窗開著的時候記著）
         self._f = {k: MFont(root=self, font=T.font(*v)) for k, v in {"t": (12, "bold"), "d": (10,), "k": (9,)}.items()}
         self.bind("<Configure>", lambda e: self._soon(), add="+")
 
@@ -402,8 +406,38 @@ class Preview(tk.Canvas):
         if self._job is None:
             self._job = self.after(30, self.paint)              # 一路按 ↓ 時不用每一個都畫
 
+    def _data(self, e, w):
+        """樣品、檔案：背景讀好了 → (圖, [說明…])；還沒 → None（讀好會自己重畫）。"""
+        key = (e[4], w)
+        got = self._got.get(key)
+        if got is None and key not in self._asked:
+            self._asked.add(key)
+
+            def work():
+                from . import datafind
+                try:
+                    r = datafind.picture(self.app, e, w, int(w * 0.5))
+                except Exception:                              # noqa: BLE001（讀不懂的檔：留那一頁的圖）
+                    r = (None, [])
+                self.app.post(("call", lambda: self._put(key, r)))
+            self.app.submit(work)
+        return got
+
+    def _put(self, key, r):
+        self._got[key] = r
+        try:
+            if self.winfo_exists():
+                self._soon()
+        except tk.TclError:
+            pass
+
     def picture(self, e, w):
         """→ (PIL 圖, [圖上的字…])"""
+        if e[4][0] in ("sample", "file"):
+            got = self._data(e, w)
+            if got is not None and got[0] is not None:
+                return got[0], []
+            return feature_art(icon_of(e), w, int(w / 2), colors_of(page_key(e))[0]), []
         from . import help_art
         from .help_cards import HELP, card_for_entry
         r = card_for_entry(self.app, e) if e[4][0] != "analysis" or I.mask(str(e[4][1]), 16) is None else None
@@ -452,6 +486,14 @@ class Preview(tk.Canvas):
             y = self.bbox(it)[3] + gap
         put(e[1].replace(" →", "　›　"), self._f["k"], text, T.px(3))
         put(e[0], self._f["t"], T.TEXT, T.px(8))
+        if e[4][0] in ("sample", "file"):
+            got = self._data(e, pw)
+            for s in (got[1] if got is not None else ["讀取中…"]):
+                put(s, self._f["d"], T.TEXT, T.px(4))
+            y += T.px(6)
+            put(e[2], self._f["k"], T.MUTED, T.px(10))
+            put("Enter 直接打開", self._f["k"], T.MUTED, 0)
+            return
         put(e[2].split("　")[0], self._f["d"], T.TEXT, T.px(12))
         keys = featuremap.keys_of(e)
         extra = "　".join(s for s in (f"快捷鍵 {keys}" if keys else "", f"你用過 {n} 次" if n else "") if s)
@@ -472,7 +514,7 @@ class Finder(tk.Toplevel):
         fit_window(self, T.px(880), T.px(580), T.px_min(460), T.px_min(340))
         self.index = build_index(app)
         self.new_titles = {t for t, _s in {(guide.norm(label), s) for _, s, label, _ in new_items(app)}}
-        self.only_new, self.page = new, None
+        self.only_new, self.page, self.data_rows = new, None, []
         self._build_head()
         bf = tk.Frame(self, bg=T.CARD)
         bf.pack(side="bottom", fill="x", padx=T.px(14), pady=(T.px(6), T.px(12)))
@@ -566,7 +608,9 @@ class Finder(tk.Toplevel):
     def results(self):
         from . import featuremap
         q = self.var.get().strip()
-        res = featuremap.search(self.app, self.index, q)
+        from . import datafind
+        # 找到樣品、檔案了：不用再列「最接近的功能」；打的像編號、檔名：找不到也不記（那是資料，不是缺少的功能）
+        res = featuremap.search(self.app, self.index, q, guess=not self.data_rows, log=not datafind.looks_like_data(q))
         if self.only_new and not q:
             res = [e for e in self.index if e[0] in self.new_titles] or res
         new = [e for e in res if e[0] in self.new_titles]
@@ -582,8 +626,10 @@ class Finder(tk.Toplevel):
         self.entry.focus_set()
 
     def fill(self):
-        from . import featuremap
+        from . import datafind, featuremap
         self._ghost()
+        q = self.var.get().strip()
+        self.data_rows = datafind.search(self.app, q) if q else []      # v0.118：樣品、檔案也找得到
         n = featuremap.counts(self.app)
         self.rows, self.groups = {}, {}
 
@@ -611,16 +657,25 @@ class Finder(tk.Toplevel):
             by = {}
             for e in res:
                 by[featuremap.page_of(e)] = by.get(featuremap.page_of(e), 0) + 1
-            chips = [(None, len(res))] + sorted(by.items(), key=lambda kv: -kv[1])
-            if self.page is not None and self.page not in by:
+            dr = self.data_rows
+            chips = [(None, len(res) + len(dr))] + ([(DATA, len(dr))] if dr else []) + sorted(by.items(), key=lambda kv: -kv[1])
+            if self.page is not None and self.page not in by and not (self.page == DATA and dr):
                 chips.append((self.page, 0))
             es = [e for e in res if self.page is None or featuremap.page_of(e) == self.page]
-            self.tree.fill([], [row(str(i), e) for i, e in enumerate(es)], self.var.get().strip())
-            first = "0" if es else None
-            if getattr(self.app, "_finder_nearest", False):     # 找不到：列的是最接近的（字也記下來了）
+            if self.page == DATA:
+                es = []
+            groups = []
+            if dr and self.page in (None, DATA):
+                # 打的是編號、檔名，或功能裡沒有這個字（只是同義字、差一個字的）：先選資料；不然先選功能，資料那一組收著
+                first_data = datafind.looks_like_data(q) or not any(datafind.literal(e, q) for e in es)
+                self.groups["data"] = DATA
+                groups = [("data", DATA, first_data, [row(f"d{i}", e) for i, e in enumerate(dr)])]
+            self.tree.fill(groups, [row(str(i), e) for i, e in enumerate(es)], q)
+            first = "d0" if groups and groups[0][2] else "0" if es else None
+            if getattr(self.app, "_finder_nearest", False) and not dr:     # 找不到：列的是最接近的（字也記下來了）
                 self.app.status(f"找不到「{self.var.get().strip()}」，列出最接近的 {len(es)} 個", "info")
         self.chips.set(chips, self.page)
-        near = getattr(self.app, "_finder_nearest", False) and not self.map_mode()
+        near = getattr(self.app, "_finder_nearest", False) and not self.map_mode() and not self.data_rows
         self.hint.configure(text=f"找不到「{self.var.get().strip()}」，這幾個最接近" if near else "↑↓ 選　Enter 帶過去　Esc 關閉")
         if first:
             self.tree.selection_set(first)
@@ -668,7 +723,7 @@ class Finder(tk.Toplevel):
         from .help_cards import card_for_entry
         sel = self.tree.selection()
         e = self.rows.get(sel[0]) if sel else None
-        if e is None:
+        if e is None or e[4][0] in ("sample", "file"):
             return None
         r = card_for_entry(self.app, e)
         return r if r is not None and r[1] is not None else None
@@ -712,7 +767,8 @@ class Finder(tk.Toplevel):
         if e is None:
             return None
         tips.mark_used(self.app, scope="App", label="⌕ 我想要")
-        return go(self.app, e)
+        from . import datafind
+        return datafind.go(self.app, e) if datafind.is_data(e) else go(self.app, e)
 
 
 __all__ = ["Finder", "ResultList", "MEAS"]

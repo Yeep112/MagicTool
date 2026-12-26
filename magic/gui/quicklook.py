@@ -182,8 +182,16 @@ class QuickLook:
         self._job = None
         if getattr(self.app, "dead", False):
             return
+        if not self.tree.exists(iid):                        # 等的時候清單換了（換資料夾、篩選）：那一列不在了
+            self.hide()
+            return
         if pinned is not None:
             self.pinned = pinned
+        if self.pinned:                                      # v0.118：打開著時換到清單外面的那一列：先捲過去（以前預覽會自己收起來）
+            try:
+                self.tree.see(iid)
+            except tk.TclError:
+                pass
         self.path = iid
         self._gen += 1
         gen, key, w, h = self._gen, self.t.key, T.px(W), T.px(H)

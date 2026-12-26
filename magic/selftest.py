@@ -2022,6 +2022,7 @@ def run_gui(rep, timeout=90):
         _gui_v1150(app, root, pump)
         _gui_v1160(app, root, pump)
         _gui_v1170(app, root, pump)
+        _gui_v1180(app, root, pump)
         _gui_v1040(app, root, pump)
         _gui_v1030(app, root, pump)
         _gui_v1010(app, root, pump)
@@ -4803,6 +4804,123 @@ def K_step_name(st):
     return K.step_name(st)
 
 
+def _gui_v1180(app, root, pump):
+    """v0.118：⌕ 我想要… 也找得到樣品和檔案（編號、檔名），右邊有那筆資料的圖，Enter 直接打開；打的編號不會被記下來；AI 的截圖要塗掉。"""
+    from .gui import datafind as DF
+    from .gui import featuremap as FM
+    from .gui import list_thumbs as LT
+    from .gui import theme as T
+    from .testdata import write_all as _wa
+    tmp = TMP.mkdtemp("magic_v1180_")
+    pp, sp = app.page("PPMS"), app.page("Samples")
+    keep = (pp.data.folder, list(pp.data.selected_paths()), pp.current.name)
+    inst0, used0, work0, filt0, st0 = app.state.get("instrument"), list(app.state.get("used", [])), app.state.get("recent_work"), sp.filter_var.get(), sp.state_var.get()
+    f = None
+    try:
+        app.state["recent_work"] = []
+        _wa(os.path.join(tmp, "all"))
+        app.switch("PPMS")
+        pp.data.set_folder(os.path.join(tmp, "all", "PPMS"))
+        assert pump(lambda: _listed(pp.data, os.path.join(tmp, "all", "PPMS")), 15)
+        if sp.lib is None or not sp.lib.samples:
+            sp.open_demo()
+        assert pump(lambda: sp.lib is not None and sp.lib.samples, 15)
+        label, key = sp.lib.samples[-1]["label"], sp.lib.samples[-1]["key"]
+        miss0 = [x["q"] for x in FM.misses(app).list()]
+        f = app.open_finder()
+        _upd(root)
+        # 1. 檔名：列出來、先選它、右邊有那筆資料的圖和說明
+        f.var.set("300k_2k")
+        _upd(root)
+        assert f.data_rows and f.tree.selection() == ("d0",) and f.rows["d0"][4] == ("file", os.path.normpath(
+            next(i for i in pp.data.tree.get_children() if "300K_2K" in i))), (f.data_rows, f.tree.selection())
+        _LAYOUT_EXTRA.extend(_layout_audit(f, "⌕ 我想要…（找到檔案）"))
+        if f.preview.winfo_manager():
+            assert pump(lambda: any("7.2 K" in f.preview.itemcget(i, "text").replace("\u00a0", " ") for i in f.preview.find_all() if f.preview.type(i) == "text"), 15), "右邊要有這個檔的說明"
+        # 給 AI 的截圖：整個視窗塗掉
+        from PIL import Image
+        im = Image.new("RGB", (400, 300), "#ff0000")
+        LT.cover(app, im, (f.winfo_rootx() - 50, f.winfo_rooty() - 50), 1.0)
+        assert im.getpixel((60, 60)) != (255, 0, 0) and im.getpixel((10, 10)) == (255, 0, 0), "AI 的截圖不能有找到的檔名和圖"
+        # 2. 功能的字照舊先選功能；兩種都有時，資料那一組收著、點一下打開
+        f.var.set("hall")
+        _upd(root)
+        assert f.data_rows and f.tree.selection() == ("0",) and not f.tree.item("data", "open")
+        f.toggle_group("data")
+        _upd(root)
+        assert f.tree.item("data", "open") and "d0" in f.tree.visible()
+        f.pick_page("樣品與檔案")
+        _upd(root)
+        assert all(DF.is_data(e) for e in f.rows.values()) and f.rows, "只看樣品與檔案"
+        f.pick_page("樣品與檔案")
+        # 3. 樣品編號：Enter 到那一顆（被篩選濾掉了也找得到）；打的編號不記
+        f.var.set("沒有這個編號_12345")
+        _upd(root)
+        assert not f.data_rows
+        assert [x["q"] for x in FM.misses(app).list()] == miss0, "打的編號、檔名不要記下來"
+        sp.filter_var.set("完全不會有的字")
+        _upd(root)
+        f.var.set(label)
+        _upd(root)
+        assert f.rows[f.tree.selection()[0]][4] == ("sample", key), (label, f.tree.selection(), f.rows)
+        f.go()
+        f = None
+        assert pump(lambda: app.current is sp and sp.sample is not None and sp.sample["key"] == key, 10), "Enter 要到那顆樣品"
+        # 4. 檔案：Enter 打開它，用看得出來的那個分析
+        f = app.open_finder()
+        f.var.set("xhall")
+        _upd(root)
+        assert f.rows[f.tree.selection()[0]][4][0] == "file"
+        f.go()
+        f = None
+        assert pump(lambda: app.current is pp and pp.busy is None and pp.last is not None and "xHall" in pp.last["items"][0].path, 20), "Enter 要打開那個檔"
+        # 5. 樣品：點時間軸的一步，看得到這一步改了剖面的哪裡；按「下一步」到下一步
+        from .gui.sample_hero import StepBand
+        app.switch("Samples")
+        sp.filter_var.set("")
+        assert pump(lambda: sp.tree.get_children(), 10)
+        sp.tree.selection_set(sp.tree.get_children()[0])
+        assert pump(lambda: sp.sample is not None and len(sp.tl.get_children()) >= 3, 10)
+
+        def band():
+            return next((w for w in _walk(sp.body) if isinstance(w, StepBand) and w.boxes), None)
+        ids = sp.tl.get_children()
+        sp.select_step(ids[1])
+        assert pump(lambda: band() is not None and band().i == 1, 10), "點了一步要有這一步的剖面"
+        b = band()
+        assert [x[4] for x in b.boxes] == [0, 2] and b.says(), (b.boxes, b.says())
+        _LAYOUT_EXTRA.extend(_layout_audit(sp, "樣品（一步的剖面）"))
+        x0, y0, x1, y1 = b.boxes[1][:4]
+        b.event_generate("<Motion>", x=(x0 + x1) // 2, y=(y0 + y1) // 2)
+        b.event_generate("<Button-1>", x=(x0 + x1) // 2, y=(y0 + y1) // 2)
+        assert pump(lambda: band() is not None and band().i == 2 and sp.tl.selection() == (ids[2],), 10), "按下一步要到下一步"
+        assert T.px(1) >= 1
+    finally:
+        if f is not None:
+            f.destroy()
+        sp.filter_var.set(filt0)
+        sp.state_var.set(st0)
+        if work0 is None:
+            app.state.pop("recent_work", None)
+        else:
+            app.state["recent_work"] = work0
+        pp.select_analysis(keep[2])
+        if keep[0]:
+            pp.data.set_folder(keep[0], select=keep[1])
+        app.state["used"] = used0
+        if inst0:
+            app.switch(inst0)
+        _upd(root)
+        TMP.remove(tmp)
+
+
+def _listed(data, d, least=5):
+    """清單真的是資料夾 d 的了嗎（v0.118）。只等「有五列」不夠：電腦慢的時候，等到的是上一個資料夾的清單，
+    從裡面挑的檔等新的清單來了就不見（v0.117.0 雲端的 Mac、Windows 3.9 各有一項這樣沒過）。"""
+    ch, d = data.tree.get_children(), os.path.normpath(d)
+    return len(ch) >= least and all(str(i).startswith(d) for i in ch)
+
+
 def _gui_v1170(app, root, pump):
     """v0.117：最重要的數字放在標題右邊（放不下才用另外一列、點一格複製）、長說明只留第一句、處理流程變矮時下面不留空。"""
     import tkinter as tk
@@ -4821,7 +4939,7 @@ def _gui_v1170(app, root, pump):
         app.switch("PPMS")
         d = os.path.join(tmp, "all", "PPMS")
         pp.data.set_folder(d)
-        assert pump(lambda: len(pp.data.tree.get_children()) >= 5, 15)
+        assert pump(lambda: _listed(pp.data, d), 15)
         tc = next(i for i in pp.data.tree.get_children() if "300K_2K" in i)
         pp.data.tree.selection_set(tc)
         pp.select_analysis("R–T 與 Tc")
@@ -4933,7 +5051,7 @@ def _gui_v1160(app, root, pump):
         d = os.path.join(tmp, "all", "PPMS")
         app.switch("PPMS")
         pp.data.set_folder(d)
-        assert pump(lambda: len(t.get_children()) >= 5, 15)
+        assert pump(lambda: _listed(pp.data, d), 15)
         pump(lambda: pp.busy is None, 10)
         tc = next(i for i in t.get_children() if "300K_2K" in i)
         t.see(tc)
@@ -4971,8 +5089,12 @@ def _gui_v1160(app, root, pump):
         _upd(root)
         assert q.shown, "空白鍵打開的，滑鼠移開不收"
         other = next(i for i in t.get_children() if i != tc)
+        fill = [t.insert("", "end", iid=f"_fill{k}") for k in range(60)]     # 那一列捲到看不到的地方也要跟著換（v0.117.0 雲端 125%：清單很短，預覽自己收起來）
+        t.see(fill[-1])
+        assert not t.bbox(other) and q.shown
         t.selection_set(other)
-        assert pump(lambda: q.path == other, 5), "換了選的檔，預覽要跟著換"
+        assert pump(lambda: q.path == other and q.shown, 5), "換了選的檔，預覽要跟著換"
+        t.delete(*fill)
         t.event_generate("<space>")
         _upd(root)
         assert not q.shown and not q.pinned

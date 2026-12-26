@@ -309,7 +309,7 @@ class StepEditor(DraftMixin, _Dialog):
                     tk.Label(fr, text="照片放在對應的資料夾（下面「資料夾」勾選）", bg=bg, fg=T.FAINT,
                              font=T.font(8)).grid(row=0, column=1, sticky="w")
                 if sub and sub.get("folders"):
-                    tk.Label(fr, text="◙ " + "、".join(sub["folders"]), bg=bg, fg=T.MUTED, font=T.font(8)).grid(
+                    tk.Label(fr, text="資料夾 " + "、".join(sub["folders"]), bg=bg, fg=T.MUTED, font=T.font(8)).grid(
                         row=2, column=1, columnspan=5, sticky="w")
                 self.subrows.append({"kind": k, "on": on, "fs": fs, "orig": sub})
         # 資料夾

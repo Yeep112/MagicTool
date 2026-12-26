@@ -149,9 +149,10 @@ def _literal_first(res, query):
     return sorted(res, key=rank)          # sorted 是穩定的：同一級照 findhelp 原本的分數
 
 
-def search(app, index, query, limit=80):
+def search(app, index, query, limit=80, guess=True, log=True):
     """每個字（或同義字、打錯一個字）都要出現；分數：標題 3、在哪裡 2、說明 1，再加用過的次數。
-    找不到 → 記下這個字，回傳最接近的 3 個（app._finder_nearest = True）。"""
+    找不到 → 記下這個字，回傳最接近的 3 個（app._finder_nearest = True）。
+    guess=False：找不到就算了（v0.118：已經找到樣品、檔案）；log=False：不記（打的是樣品編號、檔名，那是資料，不是「缺少的功能」）。"""
     q = str(query or "").strip()
     try:
         app._finder_nearest = False
@@ -165,7 +166,10 @@ def search(app, index, query, limit=80):
                     uses=lambda e: uses(app, e, n), limit=limit)
     if res:
         return _literal_first(res, q)
-    misses(app).add(q)
+    if not guess:
+        return []
+    if log:
+        misses(app).add(q)
     near = FH.nearest(index, q, fields=lambda e: (e[0], e[1], e[2]), synonyms=syn, k=3)
     try:
         app._finder_nearest = bool(near)

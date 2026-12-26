@@ -78,6 +78,8 @@ def cover(app, im, origin, scale=1.0):
         d.rectangle(box, fill=T.CARD)
     from . import quicklook
     quicklook.cover(app, d, origin, scale)
+    from . import datafind
+    datafind.cover(app, d, origin, scale)
     home = getattr(app, "home", None)                        # 首頁「接著上次」的圖
     if home is not None and home.shown:
         home.cover(d, origin, scale)

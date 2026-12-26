@@ -1442,6 +1442,10 @@ class SamplePage(PlainBand):
         dt = _date_text(step.get("date", ""), step.get("date_end", ""))
         tk.Label(self.body, text="　".join(x for x in (dt or "（照片檔名沒有日期）", srct) if x), bg=T.CARD, fg=T.MUTED,
                  font=T.font(9), anchor="w").pack(fill="x", pady=(4, 0))
+        i = next((k for k, x in enumerate(rec.get("steps", [])) if x is step or x.get("id") == step.get("id")), None)
+        if i is not None:                                    # v0.118：這一步改了剖面的哪裡；右邊可以直接看上一步、下一步
+            from .sample_hero import StepBand
+            StepBand(self.body, rec, i, on_step=lambda st: self.select_step(st.get("id"))).pack(fill="x", pady=(8, 0))
         msgs = [r["msg"] for r in R.open_reviews(rec) if r.get("step") == step["id"]]
         for m in msgs:
             wr = tk.Frame(self.body, bg=T.NOTE_BG)
@@ -1513,7 +1517,7 @@ class SamplePage(PlainBand):
         if sub:
             txt = "　".join(f"{a} {b}" for a, b in K.params_text(k, sub.get("params")))
             if sub.get("folders"):
-                txt = (txt + "　" if txt else "") + "◙ " + "、".join(sub["folders"])
+                txt = (txt + "　" if txt else "") + "資料夾 " + "、".join(sub["folders"])      # v0.118：以前是 ◙，看不懂
             tk.Label(r, text=txt or "（有做，沒有記參數）", bg=r.cget("bg"), fg=T.TEXT if txt else T.MUTED, font=T.font(9),
                      anchor="w", justify="left", wraplength=self._wl(T.px(190))).pack(side="left", fill="x", expand=True)
         else:

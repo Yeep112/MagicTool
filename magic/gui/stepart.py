@@ -132,3 +132,90 @@ def section_image(sec, w, h, ink, scale=2):
             c = to_rgb(color_of(m))
             d.rectangle([a, base - y1 * k, max(a, b), base - y0 * k], fill=c)
     return im.resize((w, h), getattr(getattr(Image, "Resampling", Image), "LANCZOS"))
+
+
+# ---------------------------------------------------------------------------------------------- 這一步改了什麼（v0.118.0）
+def change(rec, i):
+    """第 i 步（從 0 算）改了什麼 → dict(before 剖面, after 剖面, added [(材料, 顏色)], removed 有沒有東西被蝕刻掉)。"""
+    from ..fab import visual as V
+    from ..fab.visual import color_of
+
+    def at(k):
+        if k < 0:
+            return V.Section()
+        try:
+            return V.build_section(rec, upto=k)
+        except Exception:                                    # noqa: BLE001（只是圖）
+            return V.Section()
+    a, b = at(i - 1), at(i)
+    top = {}
+    for _x0, _x1, _y0, y1, m, s in b.rects():
+        if s == i:
+            top[m] = max(top.get(m, 0), y1)
+    removed = any(sum(t for _m, t, s in cb if s != i) < sum(t for _m, t, _s in ca) - 1e-6 for ca, cb in zip(a.cols, b.cols))
+    return dict(before=a, after=b, added=[("樣品材料" if m == "sample" else m, color_of(m)) for m in sorted(top, key=lambda m: -top[m])], removed=removed)
+
+
+def _columns(sec):
+    """每個 x 一疊：[(x0, x1, y0, y1, 材料, 步驟)]，厚度開根號（和 section_image 同一種畫法）。"""
+    rects = sec.rects()
+    xs = sorted({r[0] for r in rects} | {r[1] for r in rects})
+    out = []
+    for a, b in zip(xs[:-1], xs[1:]):
+        y = 0.0
+        for r in sorted((r for r in rects if r[0] <= a + 1e-9 and r[1] >= b - 1e-9), key=lambda r: r[2]):
+            t = max(r[3] - r[2], 0.0) ** 0.5 + 0.8
+            out.append((a, b, y, y + t, r[4], r[5]))
+            y += t
+    return out
+
+
+def step_image(ch, i, w, h, ink, scale=2):
+    """這一步的剖面：這一步加上去的照原本的顏色，以前就有的變淡，被蝕刻掉的畫虛線框。"""
+    from PIL import Image, ImageDraw
+
+    from ..core import thumbs as TH
+    from ..fab.visual import color_of
+    from .colors import to_rgb
+    X, Y = w * scale, h * scale
+    paper = to_rgb(ink)
+    im = Image.new("RGB", (X, Y), paper)
+    d = ImageDraw.Draw(im)
+    base = Y * 0.84
+    d.rectangle([0, base, X, Y], fill=TH._mix(paper, to_rgb("#8574c4"), 0.75))
+    now, old = _columns(ch["after"]), _columns(ch["before"])
+    if now or old:
+        k = min((base - Y * 0.10) / max(r[3] for r in now + old), Y * 0.05)
+        W = ch["after"].W
+        fresh = bool(ch["added"]) or ch["removed"]
+        for x0, x1, y0, y1, m, s in now:
+            c = to_rgb(color_of(m))
+            d.rectangle([x0 / W * X, base - y1 * k, x1 / W * X, base - y0 * k], fill=c if s == i or not fresh else TH._mix(paper, c, 0.42))
+        if ch["removed"]:
+            red, dash = to_rgb("#ff8f7d"), 4 * scale
+            for x0, x1, top, y in _gone(old, [r for r in now if r[5] != i]):
+                a, b = x0 / W * X, x1 / W * X
+                t, u = base - max(top, y + 1.6) * k, base - y * k         # 只蝕刻一兩 nm 也要看得到
+                for q in range(int(a), int(b), dash * 2):                 # 上緣、兩側的虛線
+                    d.line([q, t, min(q + dash, b), t], fill=red, width=scale)
+                for q in range(int(t), int(u), dash * 2):
+                    d.line([a, q, a, min(q + dash, u)], fill=red, width=scale)
+                    d.line([b, q, b, min(q + dash, u)], fill=red, width=scale)
+    return im.resize((w, h), getattr(getattr(Image, "Resampling", Image), "LANCZOS"))
+
+
+def _gone(old, now):
+    """哪一段變矮了 → [(x0, x1, 以前的高度, 現在的高度)]，兩邊都一樣高的接起來。"""
+    def top(cols, x):
+        return max((r[3] for r in cols if r[0] <= x < r[1]), default=0.0)
+    xs = sorted({x for r in old + now for x in r[:2]})
+    out = []
+    for a, b in zip(xs[:-1], xs[1:]):
+        t, y = top(old, (a + b) / 2), top(now, (a + b) / 2)
+        if t <= y + 1e-6:
+            continue
+        if out and abs(out[-1][1] - a) < 1e-6 and abs(out[-1][2] - t) < 1e-6 and abs(out[-1][3] - y) < 1e-6:
+            out[-1] = (out[-1][0], b, t, y)
+        else:
+            out.append((a, b, t, y))
+    return out

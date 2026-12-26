@@ -157,3 +157,78 @@ class SampleHero(tk.Canvas):
             return self.on_step(t[5])
         if self.on_click:
             self.on_click()
+
+
+# ---------------------------------------------------------------------------------------------- 點了一步：這一步改了什麼（v0.118.0）
+class StepBand(tk.Canvas):
+    """這一步的剖面（新加的照原色、以前的變淡、蝕刻掉的畫虛線）＋一句話，右邊可以直接看上一步、下一步。"""
+    H = 112
+
+    def __init__(self, parent, rec, i, on_step=None):
+        super().__init__(parent, bg=T.CARD, highlightthickness=0, bd=0, height=T.px(self.H), width=T.px(200), takefocus=0)
+        self.steps, self.i, self.on_step = (rec or {}).get("steps") or [], i, on_step
+        self.ch = SA.change(rec, i)
+        self.boxes, self._hot, self._drawn = [], None, None
+        self._tip_text = self._tip0 = "這一步之後的剖面（照紀錄畫的示意圖，不照比例）：亮的是這一步加的，淡的是以前就有的，虛線是這一步蝕刻掉的"
+        self.bind("<Configure>", self._draw, add="+")
+        self.bind("<Motion>", lambda e: self._light(self._at(e)))
+        self.bind("<Leave>", lambda e: self._light(None))
+        self.bind("<Button-1>", self._click)
+
+    def says(self):
+        """一句話：這一步對剖面做了什麼。"""
+        add = "、".join(m for m, _c in self.ch["added"])
+        if add and self.ch["removed"]:
+            return f"蝕刻掉一部分，再加上 {add}"
+        return f"加上 {add}" if add else "蝕刻掉一部分" if self.ch["removed"] else "剖面沒有變"
+
+    def _draw(self, e=None):
+        from PIL import ImageTk
+        W, H = self.winfo_width(), T.px(self.H)
+        if W == self._drawn or W < T.px(120):
+            return
+        self._drawn = W
+        ink = T.mix_color(T.CARD, "#ffffff", 0.07) if T.DARK else T.INK_ART
+        self.delete("all")
+        self.boxes, self._hot = [], None
+        K.rr(self, 0, 0, W, H, ink, r=T.px(10))
+        art = int(min(W * 0.5, T.px(300)))
+        self._img = ImageTk.PhotoImage(SA.step_image(self.ch, self.i, art - T.px(12), H - T.px(12), ink), master=self)
+        self.create_image(T.px(6), T.px(6), image=self._img, anchor="nw")
+        from tkinter import font as tkfont
+        fb, f = tkfont.Font(root=self, font=T.font(11, "bold")), tkfont.Font(root=self, font=T.font(9))
+        self._fonts = (fb, f)
+        mb, m = char_measure(fb.measure), char_measure(f.measure)
+        x, room, y = art + T.px(10), W - art - T.px(22), T.px(14)
+        self.create_text(x, y, text=fit_text(m, f"第 {self.i + 1} 步，共 {len(self.steps)} 步", room), font=f, fill=T.ART_MUTED, anchor="nw")
+        y += f.metrics("linespace") + T.px(3)
+        self.create_text(x, y, text=fit_text(mb, self.says(), room), font=fb, fill="#ffffff", anchor="nw")
+        y = H - T.px(12) - f.metrics("linespace") - T.px(6)
+        bh, half = f.metrics("linespace") + T.px(8), (room - T.px(8)) // 2
+        named = half >= T.px(80)                              # 很窄就只有箭頭（停上去有名字）
+        for k, (j, icon) in enumerate(((self.i - 1, "left"), (self.i + 1, "right"))):
+            if not 0 <= j < len(self.steps):
+                continue
+            t = fit_text(m, SA.K.step_name(self.steps[j]), half - T.px(34)) if named else ""
+            bw = m(t) + T.px(34 if t else 26)
+            x0 = x if k == 0 else x + T.px(8) + (self.boxes[0][2] - self.boxes[0][0] if self.boxes else 0)
+            fill = T.mix_color(ink, "#ffffff", 0.13)
+            box = K.rr(self, x0, y, x0 + bw, y + bh, fill, r=T.px(6), on=ink)
+            self.create_image(x0 + (T.px(13) if k == 0 else bw - T.px(13)), y + bh // 2, image=I.photo(self, icon, T.px(13), "#ffffff", on=fill))
+            if t:
+                self.create_text(x0 + (T.px(24) if k == 0 else T.px(10)), y + bh // 2, text=t, font=f, fill="#ffffff", anchor="w")
+            self.boxes.append((x0, y, x0 + bw, y + bh, j, box, fill))
+
+    def _at(self, e):
+        return next((b for b in self.boxes if b[0] <= e.x <= b[2] and b[1] <= e.y <= b[3]), None)
+
+    def _light(self, b):
+        if b is not self._hot:
+            self._hot = b
+            self.configure(cursor="hand2" if b else "")
+            self._tip_text = self._tip0 if b is None else f"到第 {b[4] + 1} 步：{SA.K.step_name(self.steps[b[4]])}"
+
+    def _click(self, e):
+        b = self._at(e)
+        if b is not None and self.on_step:
+            self.on_step(self.steps[b[4]])
