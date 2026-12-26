@@ -22,6 +22,5 @@ jobs:
         run: |
           git worktree add ../v115 34acc72
           git worktree add ../v114 6548ae3
-          cp tools/ab_trace.py ../v115/tools/; cp tools/ab_trace.py ../v114/tools/
-          python tools/ab_trace.py "$(cygpath -w $(realpath ../v115))" 2>/dev/null | grep -a "@@\|介面流暢度\|✗" | cut -c1-900 || true
-          python tools/ab_trace.py "$(cygpath -w $(pwd))" 2>/dev/null | grep -a "@@\|介面流暢度\|✗" | cut -c1-900 || true
+          export MAGIC_PERF_FACTOR=4 MAGIC_LIGHT_ON_CI=1
+          for r in 1 2 3; do for d in ../v114 ../v115 .; do (cd $d; echo "@@ $d $(python -m magic selftest --release --light 2>/dev/null | grep -a '介面流暢度　\|再量一次' | cut -c1-260)"); done; done

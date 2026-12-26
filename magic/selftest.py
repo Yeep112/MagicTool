@@ -1530,6 +1530,11 @@ LIGHT_NOTE = ("［輕量：這台電腦只把每個功能畫一次、量流暢�
               "（雲端全部通過才會走到這裡；使用者 2026-12-23 決定）。要整套跑：收更新.bat full］")
 
 
+def _cloud_win():
+    """雲端的 Windows 測試機（和使用者的電腦同一種系統，核心也夠）。"""
+    return bool(os.environ.get("GITHUB_ACTIONS")) and sys.platform.startswith("win")
+
+
 def run_gui(rep, timeout=90):
     wait_other_receives(rep.log)                     # v0.64：別的軟體正在收更新（也在跑測試）→ 先等它收完，流暢度才準
     try:
@@ -1772,14 +1777,23 @@ def run_gui(rep, timeout=90):
         # 背景計算時畫面不能卡住：選很多 Raman 檔一次算
         page = app.pages["Raman"]
         app.segment.select("Raman")
-        page.features.select("多檔峰值總表")
-        page.data.select_all()
-        gaps.clear()
-        last[0] = time.perf_counter()
-        gen0 = page.gen
-        page.plot()
-        pump(lambda: page.gen > gen0 and page.busy is None, 30)
-        bg_gaps = sorted(gaps)
+
+        def bg_measure():
+            page.features.select("多檔峰值總表")
+            page.data.select_all()
+            gaps.clear()
+            last[0] = time.perf_counter()
+            gen0_ = page.gen
+            page.plot()
+            pump(lambda: page.gen > gen0_ and page.busy is None, 30)
+            return sorted(gaps)
+        bg_gaps = bg_measure()
+        if _cloud_win() and bg_gaps and bg_gaps[-1] * 1000 > 600:   # v0.117：雲端 Windows 改用和使用者電腦一樣的 600 ms；雲端偶爾會頓一下，超過就再量一次
+            page.features.select("光譜檢視")
+            pump(lambda: page.busy is None, 15)
+            again = bg_measure()
+            rep.log(f"    （背景計算時最長停頓 {bg_gaps[-1] * 1000:.0f} ms，再量一次 {(again or [0])[-1] * 1000:.0f} ms：兩次都超過 600 ms 才算沒過）")
+            bg_gaps = min(bg_gaps, again or bg_gaps, key=lambda g_: g_[-1])
         # 圖的大小：固定大小時要出現捲軸、圖不被壓縮
         app.view.update(size_mode="固定大小", fig_w=2400, fig_h=1400)
         app.on_view_change()
@@ -2056,6 +2070,10 @@ def run_gui(rep, timeout=90):
 
     k = perf_factor()
     lim_sw, lim_bg, lim_anim = 150 * k, 600 * k, 100 * k
+    if _cloud_win():
+        # v0.117：這一項雲端 Windows 不放寬。v0.114.0 第一次推的（+40%）、v0.115.0（280 → 1170 ms）雲端都是「全過」，收更新才會擋下來；
+        # 雲端 Windows 平常 180～440 ms，600 ms 綽綽有餘。
+        lim_bg = 600
     busy_f, busy_ref = 1.0, None
     if _PERF_BASE.get("dir") is not None and k == 1.0 and not os.environ.get("GITHUB_ACTIONS"):
         try:                                             # v0.80：你電腦這次本身比較慢 → 切換門檻照比例換算（最多 1.5 倍）
@@ -2129,7 +2147,7 @@ def run_gui(rep, timeout=90):
         if meds_:                                            # v0.64：各頁切換的中位數（和雲端逐頁對照、校正換算倍數）
             rep.log("    各頁切換中位數：" + "、".join(f"{k_} {v_:.0f}" for k_, v_ in meds_) + " ms")
         if k != 1:
-            rep.log(f"    （雲端測試機：門檻放寬 {k:g} 倍；真正的流暢度門檻在你電腦上的 publish / 收更新 檢查）")
+            rep.log(f"    （雲端測試機：切換、動畫的門檻放寬 {k:g} 倍，真正的門檻在你電腦上的 publish / 收更新 檢查；背景計算時的停頓在 Windows 上不放寬）")
             if sys.platform.startswith("win"):          # v0.64：雲端 Windows 的數字換算成你電腦的速度（只提醒）
                 ratio, why = user_pc_ratio(stats.get("bench"))
                 for ln in user_pc_estimate(moves_ms(), stats.get("panes"), ratio=ratio, why=why):
