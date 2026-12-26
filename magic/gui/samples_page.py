@@ -517,11 +517,13 @@ class SamplePage(PlainBand):
             cols = ("label", "type", "state") if has else ("label", "state")
             if tuple(self.tree.cget("displaycolumns")) != cols:
                 self.tree.configure(displaycolumns=cols)
-                self.tree.column("label", stretch=not has)
-            self.thumbs.show(W >= T.px(52 + 70 + 78 + (34 if has else 4)))
-            want = max(T.px(30), min(T.px(90), W - self.thumbs.width - T.px(70) - T.px(78) - 4))
-            if want < T.px(90) and abs(int(self.tree.column("type", "width")) - want) > 2:
-                self.tree.column("type", width=want)
+            self.thumbs.show(W >= T.px(52 + 62 + 78 + (40 if has else 4)))
+            # 三欄剛好放滿：狀態固定，編號夠寫就好，剩下的都給類型（沒有類型時給編號）
+            room, st = W - self.thumbs.width - 2, T.px(78)
+            lab = min(T.px(70), max(T.px(56), room - st - T.px(86))) if has else max(T.px(50), room - st)
+            for c, w in (("state", st), ("label", lab), ("type", max(T.px(30), room - st - lab))):
+                if c in cols and abs(int(self.tree.column(c, "width")) - w) > 1:
+                    self.tree.column(c, width=w)
 
     def _thumb_rec(self, key):
         """畫小圖用的紀錄：有紀錄檔的用紀錄檔，沒有的用照資料夾產生的初版（只在記憶體裡；省電模式不去看資料夾）。"""
@@ -1884,9 +1886,9 @@ class SamplePage(PlainBand):
         v["copy"]._tip_text = "把現在這張示意圖（畫到現在這一步）複製到剪貼簿，直接貼到 PowerPoint、Word（Ctrl+Shift+C；目前只有 Windows）"
         for w, short in (("cut", "✂"), ("auto_cut", "↺"), ("save", "⇩"), ("copy", "⧉")):
             ctl.add(v[w], side="right", compact=short)
-        v["scale"] = tk.Scale(fr, from_=0, to=1, orient="horizontal", showvalue=False, bg=T.CARD, highlightthickness=0,
-                              troughcolor=T.CHIP, bd=0, sliderrelief="flat", command=self._on_scale)
-        v["scale"].pack(side="bottom", fill="x")
+        v["scale"] = ttk.Scale(fr, from_=0, to=1, command=self._on_scale)        # v0.114：圓點的拉桿（以前是白方塊）
+        v["scale"].pack(side="bottom", fill="x", pady=(T.px(2), T.px(4)))
+        v["scale"].bind("<ButtonRelease-1>", lambda e: v["scale"].after_idle(lambda: self.vis_step is not None and v["scale"].set(self.vis_step)), add="+")
         v["cap"] = fit_label(tk.Label(fr, text="", bg=T.CARD, fg=T.TEXT, font=T.font(10, "bold"), anchor="w",
                                       justify="left", wraplength=self._wl()))
         v["cap"].pack(side="bottom", fill="x")
@@ -2007,7 +2009,8 @@ class SamplePage(PlainBand):
         rec = self.record() if self.sample else None
         n = len(rec.get("steps", [])) if rec else 0
         sc = self.vis["scale"]
-        sc.configure(to=max(0, n - 1), state="normal" if n > 1 else "disabled")
+        sc.configure(to=max(1, n - 1))
+        sc.state(["!disabled"] if n > 1 else ["disabled"])
         if self.vis_step is None or self.vis_step >= n:
             self.vis_step = n - 1
         self._vis_lock = True
@@ -2050,7 +2053,7 @@ class SamplePage(PlainBand):
             self.app.log(f"示意圖：{e}")
         if steps:
             st = steps[i]
-            v["cap"].configure(text=f"第 {i + 1} / {len(steps)} 步　{K.icon(st['kind'])} {K.step_name(st)}　" +
+            v["cap"].configure(text=f"第 {i + 1} / {len(steps)} 步　{K.step_name(st)}　" +
                                _date_text(st.get("date", ""), st.get("date_end", "")) + "\n" + K.summary(st))
         else:
             v["cap"].configure(text="還沒有步驟：按「＋ 新增步驟」")
@@ -2106,7 +2109,7 @@ class SamplePage(PlainBand):
     def _on_scale(self, val):
         if getattr(self, "_vis_lock", False):
             return
-        i = int(float(val))
+        i = int(round(float(val)))
         if i != self.vis_step:
             self.vis_step = i
             self._vis_draw()
