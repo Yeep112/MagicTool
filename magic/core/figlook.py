@@ -278,36 +278,3 @@ def _texts(fig):
             if any("$" in str(s) for s in getattr(axis.get_major_formatter(), "seq", None) or ()):
                 out += axis.get_ticklabels()
     return [t for t in out if t is not None]
-
-
-def install_font_cache():
-    """matplotlib 量每一個字之前，都把整串備援字型重新查一次路徑（22 個光譜的總表一張圖查 1100 次）→ 同樣的字型只查一次。
-    字型清單變了（addfont）、用到通用名稱（sans-serif，會跟著 rcParams 變）就照原本的。重複呼叫沒有影響。"""
-    from matplotlib import font_manager as FM
-    cls = FM.FontManager
-    orig = getattr(cls, "_find_fonts_by_props", None)
-    if orig is None or getattr(orig, "_magic_cache", False):
-        return False
-    generic = {"serif", "sans-serif", "sans serif", "sans", "cursive", "fantasy", "monospace"}
-    got = {}
-
-    @functools.wraps(orig)
-    def find(self, prop, *args, **kwargs):
-        try:
-            if args or kwargs or prop.get_file() is not None:
-                return orig(self, prop, *args, **kwargs)
-            fam = tuple(prop.get_family())
-            key = (id(self), len(self.ttflist), fam, prop.get_slant(), prop.get_variant(), prop.get_weight(), prop.get_stretch())
-            hit = got.get(key)
-        except (AttributeError, TypeError):                 # 傳進來的不是 FontProperties、或這版的寫法不一樣
-            return orig(self, prop, *args, **kwargs)
-        if hit is None:
-            hit = orig(self, prop)
-            if not generic.intersection(str(f).lower() for f in fam):
-                if len(got) > 200:
-                    got.clear()
-                got[key] = hit = tuple(hit)
-        return list(hit)
-    find._magic_cache = True
-    cls._find_fonts_by_props = find
-    return True

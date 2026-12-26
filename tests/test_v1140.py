@@ -329,25 +329,6 @@ def test_styling_a_figure_stays_cheap(rc_back, monkeypatch):
     assert len(walks) == 1, "只改大小：不用再找一次"
 
 
-def test_font_lookup_is_remembered_and_unchanged():
-    """量每一個字之前 matplotlib 都重新查一次整串字型：記起來要和原本查到的一樣，字型清單變了要重查。"""
-    from matplotlib import font_manager as FM
-    cls = FM.FontManager
-    now = cls._find_fonts_by_props
-    orig = getattr(now, "__wrapped__", now)
-    FL.install_font_cache()
-    fm = FM.fontManager
-    for kw in ({}, {"weight": "bold"}, {"style": "italic"}, {"size": 20}, {"family": FL.fonts("清爽")}, {"family": FL.fonts("經典"), "weight": "bold"},
-               {"family": ["sans-serif"]}):
-        p = FM.FontProperties(**kw)
-        want = list(orig(fm, p))
-        assert fm._find_fonts_by_props(p) == want and fm._find_fonts_by_props(p) == want, kw
-    got = fm._find_fonts_by_props(FM.FontProperties())
-    got.append("亂加的")                                      # 拿到的是自己的一份，改了不會影響下一次
-    assert "亂加的" not in fm._find_fonts_by_props(FM.FontProperties())
-    assert not FL.install_font_cache(), "裝第二次不要再包一層"
-
-
 def test_other_windows_are_not_affected_by_the_look(rc_back):
     """外框、刻度、格線不放進全域設定：AFM 剖面、蝕刻速率那些小視窗自己的圖不會跟著變（邊緣的字才不會被切到）。"""
     import magic.core.plotstyle as PS

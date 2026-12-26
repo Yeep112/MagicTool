@@ -20,4 +20,14 @@ jobs:
       - run: python -m pip install numpy scipy pandas matplotlib openpyxl pillow
       - shell: bash
         run: |
-          python tools/ab_font.py 2>/dev/null
+          git worktree add ../v113 df50cb0
+          git worktree add ../v114 b1b4959
+          git worktree add ../fixed HEAD
+          for r in 1 2 3 4; do
+            python tools/ab_stall.py "$(cygpath -w $(realpath ../v113))" 6 2>/dev/null | grep "@@AB" || true
+            python tools/ab_stall.py "$(cygpath -w $(realpath ../fixed))" 6 2>/dev/null | grep "@@AB" || true
+            python tools/ab_stall.py "$(cygpath -w $(realpath ../fixed))" 6 look 2>/dev/null | grep "@@AB" || true
+          done
+          python tools/ab_stall.py "$(cygpath -w $(realpath ../v114))" 6 2>/dev/null | grep "@@AB" || true
+          cp tools/ab_text.py ../fixed/tools/ 2>/dev/null || true
+          for m in off on off on; do python tools/ab_text.py $m 2>/dev/null || true; done
