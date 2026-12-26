@@ -76,16 +76,12 @@ class EtchWizard(EtchFormMixin, DraftMixin, tk.Toplevel):
         a = T.accent(self.key)
         self.acc = a
 
-        head = tk.Frame(self, bg=a["main"], padx=16, pady=8)
-        head.pack(fill="x")
+        from .dialog_head import DialogHead
+        head = DialogHead(self, f"✎ 修改紀錄 #{edit['n']}" if edit else "＋ 新增蝕刻紀錄", self.key,
+                          sub="改好後按「儲存修改」；修改前的值會留在修改歷史" if edit else "① 選樣品種類 → ② 選怎麼量 → ③ 只填紅色的格子")
+        head.pack(fill="x", padx=T.px(10), pady=(T.px(10), 0))
         self.tour_btn = ttk.Button(head, text="▶ 帶我走一次", style="Neutral.Small.TButton", command=self.start_tour)
-        self.tour_btn.pack(side="right")
-        tk.Label(head, text=f"修改紀錄 #{edit['n']}" if edit else "新增蝕刻紀錄", bg=a["main"], fg="white",
-                 font=T.font(13, "bold")).pack(side="left")
-        fit_label(tk.Label(head, text="　改好後按「儲存修改」；修改前的值會留在修改歷史，可以還原" if edit else
-                           "　① 選樣品種類 → ② 選怎麼量 → ③ 只填紅色的格子；下面即時算出蝕刻率",
-                           bg=a["main"], fg=T.mix_color("#ffffff", a["main"], 0.25), font=T.font(9), anchor="w",
-                           justify="left")).pack(side="left", fill="x", expand=True, padx=(0, 8))
+        self.tour_btn.pack(side="right", padx=T.px(8))
 
         self._build_bottom()
         body = Paned(self, orient="horizontal", bg=T.CARD)

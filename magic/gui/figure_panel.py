@@ -568,6 +568,12 @@ class FigurePanel(tk.Frame):
         # 圖表樣式（格線、各種字體大小）
         g = r2.group()
         lab(g, "圖表樣式", True, (2, 6))
+        from ..core import figlook                             # v0.114：清爽／期刊／經典（每一頁共用，存出來的圖一樣）
+        self.look_var = tk.StringVar(value=figlook.norm(self.view.get("look")))
+        kc = self.look_cb = ttk.Combobox(g, textvariable=self.look_var, values=figlook.LOOKS, state="readonly", width=5)
+        kc.pack(side="left", pady=3, padx=(0, 8))
+        kc.bind("<<ComboboxSelected>>", lambda e: self.set_look(self.look_var.get()))
+        _Tip(kc, "圖的樣子（每一頁共用，存出來的圖也一樣）\n清爽：只留左、下兩條軸，淡格線\n期刊：四邊有框、刻度朝內、沒有格線\n經典：v0.113 以前的樣子")
         self.grid_var = tk.BooleanVar(value=bool(self.view.get("grid", True)))
         ttk.Checkbutton(g, text="格線", variable=self.grid_var, style=f"{self.key}.TCheckbutton").pack(side="left",
                                                                                                      pady=3)
@@ -748,6 +754,22 @@ class FigurePanel(tk.Frame):
         self.view.update(new)
         self.on_view_change()
 
+    def set_look(self, look):
+        """換圖的樣子（清爽／期刊／經典）。期刊沒有格線：換過去時關掉，換回來時打開（之後自己還可以改）。"""
+        from ..core import figlook
+        look, was = figlook.norm(look), figlook.norm(self.view.get("look"))
+        self.look_var.set(look)
+        if look == was:
+            return
+        self.view["look"] = look
+        figlook.set_default(look)
+        if (look == "期刊") != (was == "期刊"):
+            self._syncing = True
+            self.grid_var.set(look != "期刊")
+            self._syncing = False
+            self.view["grid"] = look != "期刊"
+        self.on_view_change()
+
     def _sync_journal_lab(self):
         mm = JOURNAL.get(self.size_var.get())
         try:
@@ -766,6 +788,9 @@ class FigurePanel(tk.Frame):
         try:
             self.w_var.set(str(self.view.get("fig_w", 1100)))
             self.h_var.set(str(self.view.get("fig_h", 650)))
+            from ..core import figlook
+            if self.look_var.get() != figlook.norm(self.view.get("look")):
+                self.look_var.set(figlook.norm(self.view.get("look")))
             for var, key in ((self.size_var, "size_mode"), (self.font_var, "font"), (self.lang_var, "fig_lang")):
                 if var.get() != self.view.get(key):
                     var.set(self.view.get(key))
@@ -786,7 +811,7 @@ class FigurePanel(tk.Frame):
     def style_dict(self):
         base = FONT_SIZES.get(self.view.get("font", "中"), FONT_SIZES["中"])
         return {**base, **{k: self.view[k] for k in base if k in self.view}, "grid": self.view.get("grid", True),
-                "suptitle_bold": self.view.get("suptitle_bold", True)}
+                "suptitle_bold": self.view.get("suptitle_bold", True), "look": self.view.get("look")}
 
     def edit_labels(self):
         self.tools.edit_labels(self.winfo_toplevel(), self.key, self.restyle)

@@ -330,6 +330,8 @@ class App:
             from .figure_panel import FONT_SIZES
             saved_view.update(FONT_SIZES.get(saved_view.get("font", "中"), FONT_SIZES["中"]))
         self.view = {**VIEW_DEFAULTS, **saved_view}
+        from ..core import figlook as _FL
+        _FL.set_default(self.view.get("look"))                   # v0.114：圖的樣子（清爽／期刊／經典）用的字型
         from ..core import figlang
         figlang.set_lang(self.view.get("fig_lang"))
         self.state["view"] = self.view

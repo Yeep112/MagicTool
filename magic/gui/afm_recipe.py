@@ -49,8 +49,8 @@ class RecipeDialog(tk.Toplevel):
         self.rows = []
         self.busy = False
         self.out_dir = None
-        tk.Label(self, text="☰ 處理紀錄：整平 → 去刮痕 → 量台階", bg=T.CARD, fg=T.TEXT, font=T.font(13, "bold"),
-                 anchor="w").pack(fill="x")
+        from .dialog_head import DialogHead
+        DialogHead(self, "☰ 處理紀錄", "AFM", sub="整平 → 去刮痕 → 量台階").pack(fill="x", pady=(0, T.px(6)))
         fit_label(tk.Label(self, text="把這張影像的處理步驟記下來，一鍵套到整個資料夾（每個高度檔量一次台階，結果一張表）；"
                                       "也可以存成檔案給同學，讀進來就是同樣的處理。", bg=T.CARD, fg=T.MUTED, font=T.font(9),
                            anchor="w", justify="left")).pack(fill="x", pady=(2, 6))

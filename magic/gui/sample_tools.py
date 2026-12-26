@@ -246,6 +246,8 @@ class KanbanDialog(tk.Toplevel):
         fit_label(tk.Label(bf, text="點一張卡片：在樣品頁選那顆。小方塊 = 做過的每一步。搜尋框的條件（例如 hbn<20、有:afm）也會套用到看板。",
                            bg=T.BG, fg=T.MUTED, font=T.font(9), anchor="w", justify="left")).pack(side="left", fill="x",
                                                                                            expand=True)
+        from .dialog_head import DialogHead
+        DialogHead(self, "☰ 樣品看板", KEY, sub="照狀態分欄").pack(fill="x", pady=(0, T.px(8)))
         self.cols = tk.Frame(self, bg=T.BG)
         self.cols.pack(fill="both", expand=True)
         self.cards = {}

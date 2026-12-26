@@ -37,6 +37,8 @@ class SettingsDialog(tk.Toplevel):
         fit_window(self, T.px(720), T.px(560), T.px(560), T.px(380))
         bf = tk.Frame(self, bg=T.CARD)                              # 按鈕先放在最下面（視窗矮時不會被擠掉）
         bf.pack(side="bottom", fill="x", padx=12, pady=(0, 12))
+        from .dialog_head import DialogHead
+        DialogHead(self, "⚙ 設定").pack(fill="x", padx=T.px(10), pady=(T.px(10), 0))
         nb = ttk.Notebook(self)
         nb.pack(fill="both", expand=True, padx=10, pady=10)
         self.nb = nb

@@ -153,6 +153,8 @@ class StatusLogDialog(tk.Toplevel):
         ttk.Button(bot, text="關閉", style="Neutral.Ghost.TButton", command=self.destroy).pack(side="right")
         self.copy_btn = ttk.Button(bot, text="⧉ 複製全部", style="Neutral.Small.TButton", command=self.copy)
         self.copy_btn.pack(side="right", padx=(0, 6))
+        from .dialog_head import DialogHead
+        DialogHead(self, "☰ 最近的訊息").pack(fill="x", pady=(0, T.px(8)))
         self.head = tk.Label(self, text="", bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w", justify="left")
         self.head.pack(fill="x")
         tf = tk.Frame(self, bg=T.CARD)

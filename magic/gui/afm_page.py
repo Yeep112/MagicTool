@@ -1925,6 +1925,8 @@ class AfmPage(PlainBand, StepBuild):
         else:
             self._draw_marks()
         self._draw_bottom()
+        from ..core import figlook                           # v0.114：下面那張圖和其他頁同一種樣子
+        figlook.dress(self.fig, self.app.view.get("look"), self.app.view.get("grid", True), only=[self.ax_pr])
         self._show_result()
         self.canvas.draw_idle()
         self._remember()

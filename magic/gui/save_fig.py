@@ -577,9 +577,8 @@ class PreviewSaveDialog(tk.Toplevel):
         self.fmt_var = tk.StringVar(value=provider.fmt_default)
         self.pref_var = tk.BooleanVar(value=bool(self.app.state.get("save_preview", True)))
         # ---- 標題列
-        head = tk.Frame(self, bg=a["main"], padx=14, pady=8)
-        head.pack(fill="x")
-        tk.Label(head, text="⇩ 存圖：先看存出來的樣子", bg=a["main"], fg="white", font=T.font(12, "bold")).pack(side="left")
+        from .dialog_head import DialogHead
+        DialogHead(self, "⇩ 存圖", self.key, sub="右邊就是存出來的樣子").pack(fill="x", padx=T.px(10), pady=T.px(10))
         # ---- 下面
         bot = tk.Frame(self, bg=T.SUBTLE, padx=12, pady=8)
         bot.pack(side="bottom", fill="x")

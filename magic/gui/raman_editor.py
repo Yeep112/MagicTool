@@ -32,7 +32,7 @@ from ..raman.spikes import find_spikes
 from ..readers import load
 from ..readers.raman_txt import xy
 from . import theme as T
-from .widgets import Paned, WrapRow, fit_label, keep_figure_fit
+from .widgets import Paned, WrapRow, keep_figure_fit
 
 MODES = [("view", "⌕ 縮放 / 平移"), ("brush", "⌫ 橡皮擦（點 / 塗抹）"), ("erase", "⬚ 橡皮擦（框選）"),
          ("restore", "↺ 還原筆（框選）"), ("anchor", "✚ 背景錨點")]
@@ -72,14 +72,9 @@ class RamanEditor(tk.Toplevel):
         self.spikes = None                    # ⌕ 找到、還沒擦掉的尖峰（True = 尖峰的點）
         self._bg = None                       # 筆刷圓圈用：沒有圓圈時的畫面（blit 才不用整張重畫）
         self.changed = False
-        a = T.accent(self.key)
-        head = tk.Frame(self, bg=a["main"], padx=16, pady=8)
-        head.pack(fill="x")
-        tk.Label(head, text="✎ 編修光譜", bg=a["main"], fg="white", font=T.font(13, "bold")).pack(side="left")
-        sub = tk.Label(head, text="　擦掉雜訊點、手動定義背景；只影響顯示與分析，原始檔不會被修改，隨時可以復原",
-                       bg=a["main"], fg=T.mix_color("#ffffff", a["main"], 0.25), font=T.font(9), justify="left")
-        sub.pack(side="left", fill="x", expand=True)
-        fit_label(sub)
+        from .dialog_head import DialogHead
+        DialogHead(self, "✎ 編修光譜", self.key, sub="擦掉雜訊點、手動定義背景；原始檔不會被修改").pack(
+            fill="x", padx=T.px(10), pady=(T.px(10), 0))
 
         bottom = tk.Frame(self, bg=T.SUBTLE, highlightthickness=1, highlightbackground=T.BORDER)
         bottom.pack(side="bottom", fill="x")

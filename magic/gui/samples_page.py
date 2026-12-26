@@ -2867,7 +2867,8 @@ class ImportDialog(_Dialog):
         self.configure(bg=T.CARD, padx=16, pady=14)
         self.transient(page.app.root)
         c = sample_settings(page.app.settings)
-        tk.Label(self, text="⇓ 從試算表匯入", bg=T.CARD, fg=T.TEXT, font=T.font(13, "bold"), anchor="w").pack(fill="x")
+        from .dialog_head import DialogHead
+        DialogHead(self, "⇓ 從試算表匯入", KEY).pack(fill="x", pady=(0, T.px(6)))
         tk.Label(self, bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w", justify="left", wraplength=T.px(560),
                  text="讀試算表的製程紀錄，和樣品資料夾合併，替每個樣品建立一個紀錄檔（資料夾裡的照片、試算表本身都不會被修改；"
                       "已經有紀錄檔的樣品不會動）。").pack(fill="x", pady=(2, 8))

@@ -711,9 +711,7 @@ class FormFlow(tk.Canvas):
                                  fill=T.FAINT if dis else T.TEXT, anchor="w", tags=("d",))
             elif cls == "TButton":
                 y0 = cy - ch / 2 + 1
-                self.create_rectangle(x, y0, x + cw - 1, y0 + ch - 2, fill=T.CARD, outline=T.BORDER, tags=("d",))
-                self.create_text(x + cw / 2, cy, text=_fit(f, str(c.cget("text")), cw - T.px(6)), font=f,
-                                 fill=T.FAINT if dis else T.TEXT, tags=("d",))
+                K.button(self, x, y0, x + cw, y0 + ch - 2, str(c.cget("text")), f, disabled=dis, tags=("d",))
             x += cw + px[1]
 
     # ------------------------------------------------------------------ 換成真的元件

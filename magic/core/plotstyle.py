@@ -166,6 +166,8 @@ def colorbar_axes(fig):
 def apply_style(fig, st=None):
     """把格線、各種字體大小套到圖上（畫完之後套用，改設定時不必重新計算）。"""
     st = {**DEFAULT_STYLE, **(st or {})}
+    from .figlook import dress
+    dress(fig, st.get("look"), bool(st["grid"]))             # v0.114.0：外框、刻度、格線、字型（清爽／期刊／經典）
     cbars = colorbar_axes(fig)
     for ax in fig.axes:
         if ax in cbars:
@@ -175,7 +177,8 @@ def apply_style(fig, st=None):
             continue
         if not ax.axison:
             continue
-        ax.grid(bool(st["grid"]))
+        if ax.name != "rectilinear":                       # 極座標之類：dress 不碰外框，格線在這裡開關
+            ax.grid(bool(st["grid"]))
         ax.xaxis.label.set_size(st["xlabel"])
         ax.yaxis.label.set_size(st["ylabel"])
         ax.tick_params(labelsize=st["ticks"])

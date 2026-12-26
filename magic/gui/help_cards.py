@@ -634,11 +634,11 @@ class HelpCard(tk.Toplevel):
         fit_window(self, T.px(900), T.px(640), T.px_min(560), T.px_min(420))
         a = T.accent(key)
         self.acc = a["main"]
-        head = tk.Frame(self, bg=T.HEADER, padx=16, pady=12)
-        head.pack(fill="x")
-        tk.Label(head, text=title, bg=T.HEADER, fg=T.HEADER_TEXT, font=T.font(14, "bold")).pack(side="left")
-        ttk.Button(head, text="關閉", style="Header.TButton", command=self.destroy).pack(side="right")
-        self.more = tk.Label(head, text="", bg=T.HEADER, fg=T.HEADER_MUTED, font=T.font(9))
+        from .dialog_head import DialogHead
+        head = DialogHead(self, f"❏ {title}", key)
+        head.pack(fill="x", padx=T.px(10), pady=(T.px(10), 0))
+        ttk.Button(head, text="關閉", style="Header.TButton", command=self.destroy).pack(side="right", padx=T.px(8))
+        self.more = tk.Label(head, text="", bg=head._ink, fg=T.ART_MUTED, font=T.font(9))
         self.more.pack(side="right", padx=(0, 12))        # 「還有 N 張 ↓」：下面還有卡片時提醒可以捲（滾輪、PageDown）
         self.more._no_wrap = True
         # ---- 搜尋 ＋ 目錄

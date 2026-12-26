@@ -32,7 +32,8 @@ class RatesWindow(tk.Toplevel):
         self.cur = None                     # (配方, 材料)
         top = tk.Frame(self, bg=T.CARD)
         top.pack(fill="x")
-        tk.Label(top, text="▮ 配方速率總表", bg=T.CARD, fg=T.TEXT, font=T.font(13, "bold")).pack(side="left")
+        from .dialog_head import DialogHead
+        DialogHead(top, "▤ 配方速率總表", KEY).pack(fill="x", pady=(0, T.px(4)))
         fit_label(tk.Label(self, text="每一列一個配方（機台、氣體、功率、壓力都一樣），每一欄一種材料；格子 = 最近幾筆的平均蝕刻率"
                                       "（括號是全部筆數），⚠ = 最近一筆超出管制界線或連續偏一邊；≥ = 只有蝕穿的紀錄（只知道下限，"
                                       "有 SiO2 的話會估計真正的速率），記得補一筆沒蝕穿的。點一格看歷史和管制圖。",

@@ -46,14 +46,8 @@ class PeakLabelDialog(tk.Toplevel):
         fit_window(self, T.px(720), T.px(600), T.px_min(560), T.px_min(420))
         self._job = None
         self._loading = False
-        a = T.accent(self.key)
-        head = tk.Frame(self, bg=a["main"], padx=14, pady=7)
-        head.pack(fill="x")
-        tk.Label(head, text="＃ 峰標註", bg=a["main"], fg="white", font=T.font(12, "bold")).pack(side="left")
-        sub = tk.Label(head, text="　每個峰代表什麼；改了馬上套用到圖上。圖上的標註可以直接拖曳", bg=a["main"],
-                       fg=T.mix_color("#ffffff", a["main"], 0.25), font=T.font(9), justify="left")
-        sub.pack(side="left", fill="x", expand=True)
-        fit_label(sub)
+        from .dialog_head import DialogHead
+        DialogHead(self, "＃ 峰標註", self.key, sub="改了馬上套用；圖上的標註可以直接拖").pack(fill="x", padx=T.px(10), pady=T.px(10))
 
         bar = WrapRow(self, bg=T.CARD, padx=6)
         bar.pack(fill="x", padx=12, pady=(8, 4))
