@@ -2023,6 +2023,7 @@ def run_gui(rep, timeout=90):
         _gui_v1160(app, root, pump)
         _gui_v1170(app, root, pump)
         _gui_v1180(app, root, pump)
+        _gui_v1190(app, root, pump)
         _gui_v1040(app, root, pump)
         _gui_v1030(app, root, pump)
         _gui_v1010(app, root, pump)
@@ -2630,12 +2631,48 @@ def _layout_audit(widget, where=""):
     回傳 ["位置：說明", …]；找到的話截一張畫面（紅框標出來）、記下是哪個測試找到的。"""
     from .yeep_core import layoutcheck as LC
     out, rects = LC.audit(widget, where)
+    o2, r2 = _side_clipped(widget, where)
+    out, rects = out + o2, rects + r2
     if out:
         src = _caller_gui()
         if src:
             _FAIL_SRC.add(src)
         _fail_shot(widget, out[0] + (f"（等 {len(out)} 處）" if len(out) > 1 else ""), rects)
     return out
+
+
+def _side_clipped(widget, where=""):
+    """v0.119：只能上下捲的區塊（ScrollFrame）裡，右邊被切掉的字、按鈕、輸入框。
+    共用的檢查（layoutcheck）把「在捲動區塊裡」的都當成捲得到，但左右捲不到：⚙ 樣品設定的說明、輸入框右邊一直被切掉都沒發現。"""
+    from .gui.widgets import ScrollFrame
+    from .yeep_core.layoutcheck import TEXTY
+    out, rects = [], []
+
+    def walk(w, edge):
+        try:
+            if not w.winfo_ismapped():
+                return
+            if isinstance(w, ScrollFrame):
+                e = w.canvas.winfo_rootx() + w.canvas.winfo_width()
+                edge = e if edge is None else min(edge, e)
+            cls = w.winfo_class()
+            if edge is not None and (cls in TEXTY or cls in ("TEntry", "TCombobox", "Entry", "Text")):
+                x, ww = w.winfo_rootx(), w.winfo_width()
+                if ww > 1 and x + ww > edge + 3:
+                    try:
+                        t = str(w.cget("text") or "")
+                    except Exception:                        # noqa: BLE001（輸入框沒有 text）
+                        t = ""
+                    if t.strip() or cls not in TEXTY:
+                        t = t.replace("\n", " ")[:24] or "輸入框"
+                        out.append(f"{where}：「{t}」右邊被切掉（超出捲動區塊 {x + ww - edge}，左右不能捲）")
+                        rects.append((x, w.winfo_rooty(), max(ww, 1), max(w.winfo_height(), 1)))
+            for c in w.winfo_children():
+                walk(c, edge)
+        except Exception:                                    # noqa: BLE001
+            pass
+    walk(widget, None)
+    return out, rects
 
 
 def _figure_problem(out, canvas):
@@ -4914,6 +4951,139 @@ def _gui_v1180(app, root, pump):
         TMP.remove(tmp)
 
 
+def _gui_v1190(app, root, pump):
+    """v0.119：外觀、配色用看的選（換了就有「儲存並重新開啟」）、樣品設定的「選…」看得到、待確認同一種放一起、照片格照寬度排、日誌空的時候說怎麼開始、輸入框和介面同一種字。"""
+    import tkinter as tk
+    from tkinter import messagebox
+    from tkinter import ttk
+
+    from .core import plotstyle as PS
+    from .gui import samples_page as SP
+    from .gui import theme as T
+    from .gui.photo_grid import PhotoGrid
+    from .gui.settings_dialog import SettingsDialog
+    from .gui.widgets import ScrollFrame
+    sp = app.page("Samples")
+    inst0, used0, jf0 = app.state.get("instrument"), list(app.state.get("used", [])), app.state.get("journal_filters")
+    wins, ask0, many0 = [], messagebox.askyesno, sp.resolve_many
+    try:
+        # 1. 排版檢查：只能上下捲的區塊裡，右邊被切掉的要抓得到（⚙ 樣品設定以前就是這樣沒抓到）
+        w = tk.Toplevel(root)
+        wins.append(w)
+        w.geometry(f"{T.px(240)}x{T.px(120)}+40+40")
+        sf = ScrollFrame(w)
+        sf.pack(fill="both", expand=True)
+        tk.Label(sf.body, text="這一句話比視窗寬很多，右邊看不到也不能左右捲", font=T.font(10)).grid(row=0, column=0)
+        e = ttk.Entry(sf.body, width=70)
+        e.grid(row=1, column=0)
+        _upd(root)
+        got = _side_clipped(w, "測試")[0]
+        assert len(got) == 2 and all("右邊被切掉" in x for x in got), got
+        w.geometry(f"{T.px(900)}x{T.px(120)}")
+        assert pump(lambda: not _side_clipped(w, "測試")[0], 5), "夠寬就不算"
+        for c in (e, ttk.Combobox(sf.body)):
+            assert T.FONT_FAMILY in str(c.cget("font")), c.cget("font")
+        # 2. 照片格：寬度多少排幾欄；點一張打開那一張
+        hit = []
+        g = PhotoGrid(w, [(f"0{k} 資料夾", os.path.join("x", f"photo_{k}.png")) for k in range(5)], (100, 70), lambda p, f: hit.append((p, f)), "Samples")
+        for width, cols in ((330, 3), (120, 1), (1000, 5)):
+            g.place(x=0, y=0, width=width)
+            _upd(root)
+            assert g.cols == cols and all(g.bbox(i)[2] <= width + 2 for i in g.find_all()), (width, g.cols)
+        p2 = g.items[2][1]
+        g.cells[p2].configure(text="（無法預覽）")
+        assert "無法" in g.cells[p2].cget("text")
+        x, y = g.at[p2]
+        g.event_generate("<Motion>", x=x + 9, y=y + 9)
+        assert "photo_2" in g._tip_text
+        g.event_generate("<Button-1>", x=x + 9, y=y + 9)
+        assert hit == [(p2, "02 資料夾")], hit
+        w.destroy()
+        # 3. 設定 → 外觀：點一張就選；和現在用的不一樣才有「儲存並重新開啟」
+        d = SettingsDialog(app, "外觀")
+        wins.append(d)
+        _upd(root)
+        cards, was = d.theme_cards, d.vars["_theme"].get()
+        assert not d.restart_btn.winfo_manager()
+        for value, name, _n in cards.items:
+            k = [x[0] for x in cards.items].index(value)
+            x, y = cards.place(k)
+            cards.event_generate("<Button-1>", x=x + 12, y=y + 12)
+            _upd(root)
+            assert d.vars["_theme"].get() == value and bool(d.restart_btn.winfo_manager()) == (value != was), (value, was)
+        cards.focus_force()
+        cards.event_generate("<Left>")
+        assert d.vars["_theme"].get() == cards.items[-2][0], "方向鍵也可以換"
+        d.vars["_theme"].set(was)
+        _upd(root)
+        assert not d.restart_btn.winfo_manager(), "換回原本的：不用重新開啟"
+        pc = d.palette_cards
+        x, y = pc.place(1)
+        pc.event_generate("<Button-1>", x=x + 9, y=y + 9)
+        assert d.vars["_palette"].get() == list(PS.PALETTES)[1]
+        _audit_window(d, "設定（外觀，用看的選）", root)
+        d.destroy()
+        # 4. 樣品設定：一打開每個「選…」都在看得到的寬度裡
+        d = SP.SampleSettings(sp)
+        wins.append(d)
+        _upd(root)
+        right = d.sf.canvas.winfo_rootx() + d.sf.canvas.winfo_width()
+        picks = [b for b in _walk(d.sf.body) if b.winfo_class() == "TButton" and "選" in str(b.cget("text"))]
+        assert len(picks) >= 5 and all(b.winfo_rootx() + b.winfo_width() <= right + 1 for b in picks), "「選…」在視窗外面"
+        _audit_window(d, "樣品設定（v0.119）", root)
+        d.destroy()
+        # 5. 待確認：同一種放一起；選那一種的標題 = 裡面全部，先問再寫
+        app.switch("Samples")
+        if sp.lib is None or not sp.lib.reviews():
+            sp.open_demo()
+        assert pump(lambda: sp.lib is not None and sp.lib.reviews(), 15)
+        rd = SP.ReviewDialog(sp)
+        wins.append(rd)
+        _upd(root)
+        assert not rd.picked() and rd.b_ok.instate(["disabled"])
+        kind = rd.tree.get_children()[0]
+        kids = rd.tree.get_children(kind)
+        rd.tree.selection_set(kind)
+        _upd(root)
+        assert rd.picked() == list(kids) and (len(kids) < 2 or str(len(kids)) in str(rd.b_ok.cget("text")))
+        told, asked = [], []
+        sp.resolve_many = lambda pairs: told.extend(pairs) or len(pairs)
+        messagebox.askyesno = lambda *a, **k: asked.append(a) or True
+        rd.resolve()
+        assert len(told) == len(kids) and len(asked) == (1 if len(kids) > 1 else 0), (told, asked)
+        _audit_window(rd, "待確認（同一種放一起）", root)
+        rd.destroy()
+        # 6. 日誌：空的時候說怎麼開始；有紀錄但篩掉了：說可以清掉
+        jw = sp.open_journal()
+        wins.append(jw)
+        _upd(root)
+        jw.find_var.set("完全不會有的字_12345")
+        _upd(root)
+        assert not jw.items and jw._empty is not None and jw._empty.winfo_ismapped()
+        jw.clear_filters()
+        _upd(root)
+        assert (jw._empty is None) == bool(jw.items)
+        _audit_window(jw, "研究日誌（v0.119）", root)
+        jw.destroy()
+    finally:
+        messagebox.askyesno = ask0
+        sp.__dict__.pop("resolve_many", None)
+        assert sp.resolve_many == many0
+        for w in wins:
+            try:
+                w.destroy()
+            except tk.TclError:
+                pass
+        if jf0 is None:
+            app.state.pop("journal_filters", None)
+        else:
+            app.state["journal_filters"] = jf0
+        app.state["used"] = used0
+        if inst0:
+            app.switch(inst0)
+        _upd(root)
+
+
 def _listed(data, d, least=5):
     """清單真的是資料夾 d 的了嗎（v0.118）。只等「有五列」不夠：電腦慢的時候，等到的是上一個資料夾的清單，
     從裡面挑的檔等新的清單來了就不見（v0.117.0 雲端的 Mac、Windows 3.9 各有一項這樣沒過）。"""
@@ -5041,6 +5211,8 @@ def _gui_v1160(app, root, pump):
     t, q = pp.data.tree, pp.data.look
 
     def hover(i, x=None):
+        t.see(i)                                             # 清單很短的時候（125%）：先捲到看得到
+        _upd(root)
         b = t.bbox(i)
         t.event_generate("<Motion>", x=T.px(10) if x is None else x, y=int(b[1] + b[3] // 2))
     try:
@@ -5266,7 +5438,7 @@ def _gui_v1150(app, root, pump):
         for k in keys * 2:
             t = time.perf_counter()
             app.switch(k)
-            _upd(root)
+            _upd(root, 60)                                   # 故意讓背景一直算：偶爾一次超過 8 秒不算卡死（v0.118.0 雲端 Windows 3.9），看的是中位數
             out.append((time.perf_counter() - t) * 1000)
             pump(lambda: False, 0.02)
         return statistics.median(out)

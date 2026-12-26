@@ -1548,18 +1548,12 @@ class SamplePage(PlainBand):
 
     # ---- 照片縮圖：背景讀檔縮小，主執行緒建立 PhotoImage
     def _thumb_grid(self, items):
-        g = tk.Frame(self.body, bg=T.CARD)
+        from .photo_grid import PhotoGrid                    # v0.119：寬度多少排幾欄（以前固定三欄，視窗窄時第三張在外面、捲不到）
+        g = PhotoGrid(self.body, items, (T.px(THUMB[0]), T.px(THUMB[1])), self.show_photo, KEY)
         g.pack(fill="x")
-        cols = 3
         todo = []
-        for i, (fname, path) in enumerate(items):
-            cell = tk.Frame(g, bg=T.CARD)
-            cell.grid(row=i // cols, column=i % cols, sticky="nw", padx=(0, 8), pady=(0, 6))
-            lab = tk.Label(cell, text="…", bg=T.SUBTLE, fg=T.FAINT, width=T.px(THUMB[0]) // 8, height=5, cursor="hand2")
-            lab.pack()
-            tk.Label(cell, text=os.path.basename(path)[:22], bg=T.CARD, fg=T.MUTED, font=T.font(8)).pack(anchor="w")
-            lab.bind("<Button-1>", lambda e, p=path, f=fname: self.show_photo(p, f))
-            self._thumb_labels[path] = lab
+        self._thumb_labels.update(g.cells)
+        for _fname, path in items:
             if path in self._thumb_cache:
                 self._set_thumb(path, self._thumb_cache[path])
             else:
@@ -1569,7 +1563,7 @@ class SamplePage(PlainBand):
 
     def _load_thumbs(self, paths):
         try:
-            from PIL import Image
+            from PIL import Image, ImageOps
         except ImportError:
             return
         size = (T.px(THUMB[0]), T.px(THUMB[1]))
@@ -1581,9 +1575,7 @@ class SamplePage(PlainBand):
             try:
                 with Image.open(p) as im:
                     im.draft("RGB", size)
-                    im = im.convert("RGB")
-                    im.thumbnail(size)
-                    img = im.copy()
+                    img = ImageOps.fit(im.convert("RGB"), size)        # 每張一樣大、填滿（點開是整張）
             except Exception:
                 img = False
             self.app.post(("call", lambda p=p, img=img: self._got_thumb(p, img)))
@@ -1613,7 +1605,7 @@ class SamplePage(PlainBand):
             lab.configure(text="（無法預覽）")
             return
         self._imgs.append(ph)
-        lab.configure(image=ph, text="", width=0, height=0)
+        lab.configure(image=ph, text="")
 
     def show_photo(self, path, title=""):
         if self._thumb_cache.get(path) == "cloud" or F.is_cloud_only(path):
@@ -1727,21 +1719,31 @@ class SamplePage(PlainBand):
 
     def resolve(self, s, rid):
         """標記已確認：寫進紀錄檔（還沒有紀錄檔的樣品會順便建立）。"""
-        rec = self.lib.preview(s)
-        for r in rec.get("review", []):
-            if r["id"] == rid:
-                r["resolved"] = True
-                r["resolved_at"] = time.strftime("%Y-%m-%d %H:%M")
-        try:
-            R.save(rec, s["path"])
-        except OSError as e:
-            messagebox.showerror("待確認", f"寫不進紀錄檔：{e}", parent=self.app.root)
-            return
-        s["rec"] = rec
-        s.pop("rec_preview", None)
-        if self.sample and self.sample["key"] == s["key"]:
-            self._show_sample(s, keep_step=True)
+        return self.resolve_many([(s, rid)])
+
+    def resolve_many(self, pairs):
+        """好幾個一起算已確認：一顆樣品只寫一次紀錄檔、畫面最後才更新一次。→ 寫成功幾個"""
+        by, n = {}, 0
+        for s, rid in pairs:
+            by.setdefault(s["key"], (s, set()))[1].add(rid)
+        for s, rids in by.values():
+            rec = self.lib.preview(s)
+            for r in rec.get("review", []):
+                if r["id"] in rids:
+                    r["resolved"] = True
+                    r["resolved_at"] = time.strftime("%Y-%m-%d %H:%M")
+            try:
+                R.save(rec, s["path"])
+            except OSError as e:
+                messagebox.showerror("待確認", f"{s['label']}：寫不進紀錄檔：{e}", parent=self.app.root)
+                break
+            s["rec"] = rec
+            s.pop("rec_preview", None)
+            n += len(rids)
+        if self.sample and self.sample["key"] in by:
+            self._show_sample(self.sample, keep_step=True)
         self._update_review_btn()
+        return n
 
     def edit_review_step(self, rid=None):
         """待確認的那一步（例如推測的種類）→ 跳過去並打開步驟編輯。"""
@@ -2751,21 +2753,27 @@ class SamplePage(PlainBand):
 
 
 class SampleSettings(_Dialog):
-    """⚙ 樣品設定：使用者、根目錄、紀錄檔名稱、資料夾命名規則、試算表。"""
+    """⚙ 樣品設定：使用者、根目錄、紀錄檔名稱、資料夾命名規則、試算表。
+    v0.119：一組一組排（gui/form.py），欄位跟著視窗變寬。以前視窗打開只有 420 點寬，右邊的「選…」和說明都在外面、捲不到。"""
 
     def __init__(self, page):
         super().__init__(page.app.root)
+        from .dialog_head import DialogHead
+        from .form import Form
         self.page = page
         self.title("樣品設定")
         self.configure(bg=T.CARD, padx=16, pady=14)
         self.transient(page.app.root)
+        fit_window(self, T.px(680), T.px(620), T.px(460), T.px(320))
+        DialogHead(self, "⚙ 樣品設定", KEY, sub="你的樣品放在哪裡、要不要寫進試算表").pack(fill="x", pady=(0, T.px(10)))
         bf = tk.Frame(self, bg=T.CARD)                           # 按鈕固定在下面；內容多的時候上面可以捲動
         bf.pack(side="bottom", fill="x", pady=(10, 0))
         ttk.Button(bf, text="取消", style=f"{KEY}.Ghost.TButton", command=self.destroy).pack(side="right")
         ttk.Button(bf, text="儲存", style=f"{KEY}.Accent.TButton", command=self.save).pack(side="right", padx=(0, 6))
+        self.msg = fit_label(tk.Label(bf, text="", bg=T.CARD, fg=T.MUTED, font=T.font(8), anchor="w", justify="left"))
+        self.msg.pack(side="left", fill="x", expand=True, padx=(0, T.px(8)))
         self.sf = ScrollFrame(self)
         self.sf.pack(fill="both", expand=True)
-        g = self.sf.body
         c = sample_settings(page.app.settings)
         self.vars = {k: tk.StringVar(value=str(c.get(k, ""))) for k in ("user", "root", "record_name", "sheet",
                                                                         "service_account", "sheet_script_url",
@@ -2784,56 +2792,36 @@ class SampleSettings(_Dialog):
         preset = next((n for n, r in F.RULE_PRESETS if r == rule), "自訂（正規表示式）")
         self.rule_choice = tk.StringVar(value=preset)
         self.rule_var = tk.StringVar(value=rule)
-        rows = [("使用者名稱", "user", "每個人的樣品分開記；編號只要在同一個人底下不重複就好"),
-                ("樣品根目錄", "root", "例如 …\\SynologyDrive\\00 Users\\01 Yeep\\00 Samples（底下可以有專案資料夾）"),
-                ("紀錄檔名稱", "record_name", "{folder} = 樣品資料夾名稱，例如「{folder}.json」「{folder}_製程.json」"),
-                ("試算表", "sheet", "Google Sheet 網址，或下載的 .xlsx / .csv 檔"),
-                ("服務帳號金鑰", "service_account", "空白 = 和蝕刻紀錄共用（secrets\\service_account.json）"),
-                ("Apps Script 網址", "sheet_script_url", "裝在「樣品試算表」裡的 Apps Script（…/exec）；和蝕刻紀錄的是不同一份"),
-                ("通行碼", "sheet_token", "Apps Script 執行 setupToken 後顯示的通行碼（只存在這台電腦）"),
-                ("KLayout 位置", "klayout_path", "空白 = 自動找（Windows：…\\KLayout\\klayout_app.exe）"),
-                ("AutoCAD 位置", "autocad_path", "空白 = 自動找（C:\\Program Files\\Autodesk\\AutoCAD 20xx\\acad.exe）")]
-        for r, (lab, key, hint) in enumerate(rows):
-            tk.Label(g, text=lab, bg=T.CARD, fg=T.TEXT, font=T.font(10, "bold")).grid(row=2 * r, column=0, sticky="w",
-                                                                                       pady=(6, 0))
-            ttk.Entry(g, textvariable=self.vars[key], width=58).grid(row=2 * r, column=1, sticky="we", pady=(6, 0))
+        f = Form(self.sf.body, KEY)
+
+        def pick(key):
             if key == "root":
-                FH.attach(ttk.Button(g, text="選…", style=f"{KEY}.Small.TButton", command=self._pick_root),
-                          "samples_root", folder=True).grid(row=2 * r, column=2, padx=(4, 0), pady=(6, 0))
-            if key in self.FILE_KEYS:
-                FH.attach(ttk.Button(g, text="選…", style=f"{KEY}.Small.TButton", command=lambda k=key: self._pick_file(k)),
-                          self.FILE_KEYS[key]).grid(row=2 * r, column=2, padx=(4, 0), pady=(6, 0))
-            tk.Label(g, text=hint, bg=T.CARD, fg=T.MUTED, font=T.font(8)).grid(row=2 * r + 1, column=1, sticky="w")
-        r = 2 * len(rows)
-        tk.Label(g, text="資料夾命名規則", bg=T.CARD, fg=T.TEXT, font=T.font(10, "bold")).grid(row=r, column=0,
-                                                                                           sticky="w", pady=(6, 0))
-        cb = ttk.Combobox(g, textvariable=self.rule_choice, state="readonly", width=40,
-                          values=[n for n, _ in F.RULE_PRESETS] + ["自訂（正規表示式）"])
-        cb.grid(row=r, column=1, sticky="w", pady=(6, 0))
+                return FH.attach(ttk.Button(f.box, text="選…", style=f"{KEY}.Small.TButton", command=self._pick_root), "samples_root", folder=True)
+            return FH.attach(ttk.Button(f.box, text="選…", style=f"{KEY}.Small.TButton", command=lambda: self._pick_file(key)), self.FILE_KEYS[key])
+
+        def entry(label, key, hint, choose=False):
+            f.entry(label, self.vars[key], hint, pick(key) if choose else None)
+        f.group("⇱ 樣品放在哪裡")
+        entry("使用者名稱", "user", "每個人的樣品分開記；編號只要在同一個人底下不重複就好")
+        entry("樣品根目錄", "root", "例如 …\\SynologyDrive\\00 Users\\你的名字\\00 Samples（底下可以有專案資料夾）", True)
+        cb = f.add(ttk.Combobox(f.box, textvariable=self.rule_choice, state="readonly", width=40, values=[n for n, _ in F.RULE_PRESETS] + ["自訂（正規表示式）"]),
+                   "資料夾命名規則")
         cb.bind("<<ComboboxSelected>>", lambda e: self._preset())
-        ttk.Entry(g, textvariable=self.rule_var, width=58).grid(row=r + 1, column=1, sticky="we")
-        tk.Label(g, text="自訂：第一組 = 編號、第二組 = 名稱（或用 (?P<no>…)、(?P<name>…)）", bg=T.CARD, fg=T.MUTED,
-                 font=T.font(8)).grid(row=r + 2, column=1, sticky="w")
-        sf = tk.Frame(g, bg=T.CARD)
-        sf.grid(row=r + 3, column=1, columnspan=2, sticky="w", pady=(10, 0))
-        ttk.Checkbutton(sf, text="自動更新試算表（新增 / 修改步驟、狀態、結果時寫進試算表）", variable=self.sync,
-                        style=f"{KEY}.TCheckbutton").pack(side="left")
-        ttk.Button(sf, text="☰ 複製 Apps Script 程式碼", style=f"{KEY}.Small.TButton", command=self._copy_script).pack(
-            side="left", padx=(8, 0))
-        cf = tk.Frame(g, bg=T.CARD)
-        cf.grid(row=r + 6, column=1, columnspan=2, sticky="w", pady=(6, 0))
-        tk.Label(cf, text="DXF / GDS 預設用", bg=T.CARD, fg=T.TEXT, font=T.font(10)).pack(side="left")
-        ttk.Combobox(cf, textvariable=self.cad, values=["KLayout", "AutoCAD"], state="readonly", width=10).pack(
-            side="left", padx=(6, 0))
-        tk.Label(cf, text="（另一個程式的按鈕也會一直在旁邊；DWG 一律用 AutoCAD）", bg=T.CARD, fg=T.MUTED, font=T.font(8)).pack(
-            side="left", padx=(6, 0))
-        self.msg = tk.Label(g, text="", bg=T.CARD, fg=T.MUTED, font=T.font(8), anchor="w")
-        self.msg.grid(row=r + 4, column=1, columnspan=2, sticky="w")
-        bf = tk.Frame(g, bg=T.CARD)
-        bf.grid(row=r + 7, column=0, columnspan=3, sticky="e", pady=(14, 0))
-        ttk.Button(bf, text="取消", style=f"{KEY}.Ghost.TButton", command=self.destroy).pack(side="right")
-        ttk.Button(bf, text="儲存", style=f"{KEY}.Accent.TButton", command=self.save).pack(side="right", padx=(0, 6))
-        self.columnconfigure(1, weight=1)
+        f.entry("", self.rule_var, "自訂：第一組 = 編號、第二組 = 名稱（或用 (?P<no>…)、(?P<name>…)）")
+        entry("紀錄檔名稱", "record_name", "{folder} = 樣品資料夾名稱，例如「{folder}.json」「{folder}_製程.json」")
+        f.group("☁ 樣品試算表", "選用：不用也可以，紀錄都在樣品資料夾裡")
+        entry("試算表", "sheet", "Google Sheet 網址，或下載的 .xlsx / .csv 檔", True)
+        f.check("自動更新試算表", self.sync, "新增 / 修改步驟、狀態、結果時寫進試算表", style=f"{KEY}.TCheckbutton")
+        entry("Apps Script 網址", "sheet_script_url", "裝在「樣品試算表」裡的 Apps Script（…/exec）；和蝕刻紀錄的是不同一份")
+        entry("通行碼", "sheet_token", "Apps Script 執行 setupToken 後顯示的通行碼（只存在這台電腦）")
+        f.add(ttk.Button(f.box, text="☰ 複製 Apps Script 程式碼", style=f"{KEY}.Small.TButton", command=self._copy_script))
+        entry("服務帳號金鑰", "service_account", "另一種寫入方式；空白 = 和蝕刻紀錄共用（secrets\\service_account.json）", True)
+        f.group("⬚ 用哪個程式開 DXF / GDS")
+        f.add(ttk.Combobox(f.box, textvariable=self.cad, values=["KLayout", "AutoCAD"], state="readonly", width=12), "預設用",
+              "另一個程式的按鈕也會一直在旁邊；DWG 一律用 AutoCAD")
+        entry("KLayout 位置", "klayout_path", "空白 = 自動找（Windows：…\\KLayout\\klayout_app.exe）", True)
+        entry("AutoCAD 位置", "autocad_path", "空白 = 自動找（C:\\Program Files\\Autodesk\\AutoCAD 20xx\\acad.exe）", True)
+        self.bind("<Escape>", lambda e: self.destroy())
 
     def _copy_script(self):
         from ..etching import gsync
@@ -2912,16 +2900,17 @@ class ImportDialog(_Dialog):
                  text=("Google Sheet：貼網址。試算表要共用給服務帳號（和蝕刻紀錄同一個金鑰），或「知道連結的人可以檢視」。"
                        "也可以在 Google Sheet 選「檔案 → 下載 → .xlsx」，再按「選檔案」。").replace(" ", "\u00a0")).pack(
             fill="x", pady=(4, 0))
-        self.info = tk.Label(self, text="", bg=T.SUBTLE, fg=T.TEXT, font=T.font(10), anchor="w", justify="left",
-                             wraplength=T.px(560), padx=10, pady=8)
-        self.info.pack(fill="x", pady=(10, 0))
         bf = tk.Frame(self, bg=T.CARD)
-        bf.pack(fill="x", pady=(12, 0))
+        bf.pack(side="bottom", fill="x", pady=(12, 0))
         ttk.Button(bf, text="關閉", style=f"{KEY}.Ghost.TButton", command=self.destroy).pack(side="right")
         self.go = ttk.Button(bf, text="建立紀錄檔", style=f"{KEY}.Accent.TButton", command=self.create)
         self.go.pack(side="right", padx=(0, 6))
         self.go.state(["disabled"])
-        fit_to_content(self, 0, T.px(120))
+        # v0.119：預覽的框一開始就這麼大（以前是細細一條灰的、下面空一塊，讀完才長出來）
+        self.info = tk.Label(self, text="按「讀取」：先列出會建立什麼、哪些不會動，看過再按「建立紀錄檔」才會寫。", bg=T.SUBTLE, fg=T.MUTED, font=T.font(10), anchor="nw", justify="left",
+                             wraplength=T.px(540), padx=12, pady=10, height=8)
+        self.info.pack(fill="both", expand=True, pady=(10, 0))
+        fit_to_content(self)
 
     def _pick(self):
         p = FH.ask_open("samples_sheet", self, "選試算表", multiple=False)
@@ -2993,43 +2982,66 @@ class ImportDialog(_Dialog):
         self.page.app.status(f"匯入完成：建立 {len(made)} 個紀錄檔", "ok" if not failed else "warn")
 
 
+def review_parts(msg):
+    """一則待確認 → (哪一種, 細節)：同一種的放在一起看。"""
+    m = str(msg or "")
+    if "種類是推測的" in m:
+        return "種類是推測的（試算表沒有對應的步驟）", m.split("）在試算表")[0] + "）" if "）在試算表" in m else m
+    if m.startswith("試算表有、資料夾裡找不到"):
+        return "試算表有，資料夾裡找不到", m.split("：", 1)[-1].split("（可能")[0]
+    return "其他", m
+
+
 class ReviewDialog(_Dialog):
-    """⚠ 待確認：所有樣品對不起來的地方。雙擊跳到那個樣品 / 步驟；「已確認」寫進紀錄檔。"""
+    """⚠ 待確認：所有樣品對不起來的地方。雙擊跳到那個樣品 / 步驟；「已確認」寫進紀錄檔。
+    v0.119：同一種的放在一起（以前十幾列一樣的字）；選那一種的標題 = 選裡面全部，一次確認。"""
 
     def __init__(self, page):
         super().__init__(page.app.root)
+        from .dialog_head import DialogHead
+        from .form import button_row
         self.page = page
         self.title("待確認")
-        self.configure(bg=T.CARD, padx=12, pady=12)
+        self.configure(bg=T.CARD, padx=14, pady=12)
         self.transient(page.app.root)
-        fit_window(self, T.px(860), T.px(520), T.px(520), T.px(300))
-        self.head = tk.Label(self, text="", bg=T.CARD, fg=T.TEXT, font=T.font(12, "bold"), anchor="w")
-        self.head.pack(fill="x")
-        tk.Label(self, text="雙擊一列跳到那個樣品；沒問題就按「已確認」；種類推錯、參數要補 → 「✎ 修改這一步」（改完自動算已確認）。",
-                 bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w").pack(fill="x")
-        f = tk.Frame(self, bg=T.CARD)
+        fit_window(self, T.px(860), T.px(560), T.px(520), T.px(320))
+        self.head = DialogHead(self, "⚠ 待確認", KEY, sub="")
+        self.head.pack(fill="x", pady=(0, T.px(8)))
+        br, self.b_ok, _t = button_row(self, self.destroy, ("✓ 已確認", self.resolve), [("跳到樣品", self.jump), ("✎ 修改這一步", self.edit)], prefix=f"{KEY}.")
+        br.pack(side="bottom", fill="x", pady=(10, 0))
+        fit_label(tk.Label(self, text="沒問題就按「已確認」（選一種的標題 = 裡面全部）；種類推錯、參數要補 → 「✎ 修改這一步」，改完自動算已確認。雙擊一列跳到那個樣品。",
+                           bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w", justify="left")).pack(fill="x")
+        f = self._box = tk.Frame(self, bg=T.CARD)
         f.pack(fill="both", expand=True, pady=(8, 0))
-        self.tree = ttk.Treeview(f, columns=("sample", "msg"), show="headings", style=f"{KEY}.Treeview")
-        self.tree.heading("sample", text="樣品")
-        self.tree.heading("msg", text="需要確認的地方")
-        self.tree.column("sample", width=T.px(80), stretch=False)
-        self.tree.column("msg", width=T.px(700))
+        self.tree = ttk.Treeview(f, columns=("msg",), show="tree headings", style=f"{KEY}.Treeview")
+        self.tree.heading("#0", text="樣品", anchor="w")
+        self.tree.heading("msg", text="需要確認的地方", anchor="w")
+        self.tree.column("#0", width=T.px(170), stretch=False)
+        self.tree.column("msg", width=T.px(560))
+        self.tree.tag_configure("kind", font=T.font(10, "bold"), foreground=T.accent(KEY)["text"])
         sb = ttk.Scrollbar(f, orient="vertical", command=self.tree.yview)
-        self.tree.configure(yscrollcommand=sb.set)
+        self.tree.configure(yscrollcommand=auto_scroll(sb, lambda: sb.pack(side="right", fill="y", before=self.tree)))
         self.tree.pack(side="left", fill="both", expand=True)
-        sb.pack(side="right", fill="y")
         self.tree.bind("<Double-Button-1>", lambda e: self.jump())
-        bf = tk.Frame(self, bg=T.CARD)
-        bf.pack(fill="x", pady=(8, 0))
-        ttk.Button(bf, text="關閉", style=f"{KEY}.Ghost.TButton", command=self.destroy).pack(side="right")
-        ttk.Button(bf, text="✓ 已確認", style=f"{KEY}.Accent.TButton", command=self.resolve).pack(side="right", padx=(0, 6))
-        ttk.Button(bf, text="跳到樣品", style=f"{KEY}.Small.TButton", command=self.jump).pack(side="left")
-        ttk.Button(bf, text="✎ 修改這一步", style=f"{KEY}.Small.TButton", command=self.edit).pack(side="left", padx=(6, 0))
+        self.tree.bind("<<TreeviewSelect>>", lambda e: self._count(), add="+")
+        self._empty = None
         self.fill()
+
+    def picked(self):
+        """選到的 → [iid]（選了一種的標題 = 裡面全部）。"""
+        out = []
+        for iid in self.tree.selection():
+            out += [i for i in ([iid] if iid in self.items else self.tree.get_children(iid)) if i not in out]
+        return out
+
+    def _count(self):
+        n = len(self.picked())
+        self.b_ok.configure(text=f"✓ 已確認（{n}）" if n > 1 else "✓ 已確認")
+        self.b_ok.state(["!disabled"] if n else ["disabled"])
 
     def edit(self):
         """跳到那個樣品並打開那一步的編輯（改完自動算已確認）。"""
-        sel = self.tree.selection()
+        sel = self.picked()
         if not sel:
             return None
         s, r = self.items[sel[0]]
@@ -3041,16 +3053,35 @@ class ReviewDialog(_Dialog):
         return self.page.open_step_editor(s, rec, step) if step else None
 
     def fill(self):
+        from . import stepart as SA
         self.items = {}
         self.tree.delete(*self.tree.get_children())
-        for i, (s, r) in enumerate(self.page.lib.reviews()):
-            iid = f"r{i}"
-            self.items[iid] = (s, r)
-            self.tree.insert("", "end", iid=iid, values=(s["label"], r["msg"]))
-        self.head.configure(text=f"⚠ 待確認（{len(self.items)}）" if self.items else "✓ 沒有待確認的地方")
+        kinds = {}
+        for s, r in self.page.lib.reviews():
+            kinds.setdefault(review_parts(r["msg"])[0], []).append((s, r))
+        i, side = 0, T.px(22)
+        for k, (kind, rows) in enumerate(sorted(kinds.items(), key=lambda x: (x[0] == "其他", -len(x[1])))):
+            g = self.tree.insert("", "end", iid=f"k{k}", text=f"{len(rows)} 個", values=(kind,), open=True, tags=("kind",))
+            for s, r in rows:
+                iid = f"r{i}"
+                i += 1
+                self.items[iid] = (s, r)
+                st = next((x for x in (s.get("rec") or s.get("rec_preview") or {}).get("steps", []) if x.get("id") == r.get("step")), None)
+                self.tree.insert(g, "end", iid=iid, text=" " + s["label"], image=SA.node(self.tree, st["kind"], side, side, True, True) if st else "",
+                                 values=(review_parts(r["msg"])[1],))
+        n = len(self.items)
+        self.head.configure(sub=f"{n} 個地方，{len({s['key'] for s, _r in self.items.values()})} 顆樣品" if n else "都確認過了")
+        if self._empty is not None:
+            self._empty.destroy()
+            self._empty = None
+        if not n:
+            from .form import EmptyNote
+            self._empty = EmptyNote(self._box, "check", "沒有待確認的地方", "資料夾和試算表都對得起來。", KEY)
+            self._empty.place(relx=0.5, rely=0.45, anchor="center")
+        self._count()
 
     def jump(self):
-        sel = self.tree.selection()
+        sel = self.picked()
         if not sel:
             return
         s, r = self.items[sel[0]]
@@ -3063,7 +3094,8 @@ class ReviewDialog(_Dialog):
             p.select_step(r["step"])
 
     def resolve(self):
-        for iid in self.tree.selection():
-            s, r = self.items[iid]
-            self.page.resolve(s, r["id"])
+        pk = [self.items[i] for i in self.picked()]
+        if not pk or (len(pk) > 1 and not messagebox.askyesno("待確認", f"這 {len(pk)} 個都算已確認？（寫進 {len({s['key'] for s, _r in pk})} 顆樣品的紀錄檔）", parent=self)):
+            return
+        self.page.resolve_many([(s, r["id"]) for s, r in pk])
         self.fill()

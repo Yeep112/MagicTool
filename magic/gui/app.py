@@ -2770,8 +2770,8 @@ def prepare(root):
     fs = look.get("font_scale")
     if fs and abs(float(fs) - 1.0) > 1e-6:                 # 共用的字大小：乘在自己的介面大小上
         T.apply_scaling(root, round(T.UI_FACTOR * float(fs), 3))
-    try:                                                   # v0.40：輸入框的數字用等寬字（座標、µm 上下對齊）
-        spec = "{%s} %d" % (T.MONO_FAMILY, T.level(9))   # 和原本的輸入框差不多大，版面不會被撐開
+    try:                                                   # v0.119：輸入框、下拉選單和介面用同一種字（v0.40～0.118 是等寬字：中文會換成另一種字型，
+        spec = "{%s} %d" % (T.FONT_FAMILY, T.level(9))   # 整個畫面看起來像兩個軟體）。介面字型的數字本來就一樣寬，座標、µm 照樣上下對齊
         root.option_add("*TEntry.font", spec)
         root.option_add("*TCombobox.font", spec)
     except tk.TclError:

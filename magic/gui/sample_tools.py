@@ -269,7 +269,7 @@ class KanbanDialog(tk.Toplevel):
             box.columnconfigure(0, weight=1)
             c = BoardColumn(box, zh, col, by.get(st, []), self.pick)
             c.grid(row=0, column=0, sticky="nsew")
-            c.with_bar(ttk.Scrollbar(box, orient="vertical"))
+            c.with_bar(ttk.Scrollbar(box, orient="vertical", style="Page.Vertical.TScrollbar"))
             for s in by.get(st, []):
                 self.cards[s["key"]] = c
         todo = [s["key"] for ss in by.values() for s in ss]

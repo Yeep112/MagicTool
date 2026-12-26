@@ -734,26 +734,18 @@ class SyncDialog(_Dialog):
         self.transient(page.app.root)
         from .dialog_head import DialogHead
         DialogHead(self, "☁ 樣品試算表", KEY).pack(fill="x", pady=(0, T.px(6)))
-        tk.Label(self, bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w", justify="left", wraplength=T.px(560),
-                 text="試算表當總覽：每個樣品一列，軟體只寫 Status、Type、Start Time、Process 那一段和備註，其他欄位不動。"
-                      "修改前會再確認那一列還是同一個樣品。").pack(fill="x", pady=(2, 8))
-        self.info = tk.Label(self, text="", bg=T.SUBTLE, fg=T.TEXT, font=T.font(10), anchor="w", justify="left",
-                             wraplength=T.px(560), padx=10, pady=8)
-        self.info.pack(fill="x")
-        bf = tk.Frame(self, bg=T.CARD)
-        bf.pack(fill="x", pady=(12, 0))
-        ttk.Button(bf, text="關閉", style=f"{KEY}.Ghost.TButton", command=self.destroy).pack(side="right")
-        self.b_all = ttk.Button(bf, text="全部樣品重新寫入", style=f"{KEY}.Small.TButton", command=self.push_all)
-        self.b_all.pack(side="left")
-        ttk.Button(bf, text="測試連線", style=f"{KEY}.Small.TButton", command=self.test).pack(side="left", padx=(6, 0))
-        self.b_go = ttk.Button(bf, text="↑ 更新待更新的樣品", style=f"{KEY}.Accent.TButton", command=self.push_pending)
-        self.b_go.pack(side="right", padx=(0, 6))
-        bc = tk.Frame(self, bg=T.CARD)                           # v0.54：試算表被別人改過的樣品
-        bc.pack(fill="x", pady=(6, 0))
-        self.b_conf = ttk.Button(bc, text="⚠ 被別人改過的（0）", style=f"{KEY}.Small.TButton", command=self.show_conflicts)
-        self.b_conf.pack(side="left")
+        fit_label(tk.Label(self, bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w", justify="left",
+                           text="試算表當總覽：每個樣品一列，軟體只寫 Status、Type、Start Time、Process 那一段和備註，其他欄位不動。"
+                                "修改前會再確認那一列還是同一個樣品。")).pack(fill="x", pady=(2, 8))
+        from .form import button_row
+        br, self.b_go, (self.b_conf, _t, self.b_all) = button_row(self, self.destroy, ("↑ 更新待更新的樣品", self.push_pending), [
+            ("⚠ 被別人改過的（0）", self.show_conflicts),             # v0.54：試算表被別人改過的樣品
+            ("測試連線", self.test), ("全部樣品重新寫入", self.push_all)], prefix=f"{KEY}.")
+        br.pack(side="bottom", fill="x", pady=(12, 0))
+        self.info = fit_label(tk.Label(self, text="", bg=T.SUBTLE, fg=T.TEXT, font=T.font(10), anchor="nw", justify="left", padx=12, pady=10))
+        self.info.pack(fill="both", expand=True)
+        fit_window(self, T.px(720), T.px(380), T.px(460), T.px(300))
         self.refresh()
-        fit_to_content(self, 0, T.px(60))
 
     def refresh(self, extra=""):
         pend = self.page.pending_sync()
@@ -763,7 +755,7 @@ class SyncDialog(_Dialog):
         txt = (f"自動更新：{'開' if cfg.get('sheet_sync') else '關'}　寫入方式：{how}\n"
                f"待更新：{len(pend)} 個樣品" + (f"（{'、'.join(x['label'] for x in pend[:12])}" +
                                             ("…" if len(pend) > 12 else "") + "）" if pend else "") +
-               "\n只寫你自己的樣品；試算表那一列被別人手動改過時不會覆蓋，先列在「⚠ 被別人改過的」讓你決定。")
+               "\n只寫你自己的樣品；試算表那一列被別人手動改過時不會覆蓋，先列在「被別人改過的」讓你決定。")
         self.info.configure(text=txt + ("\n\n" + extra if extra else ""), fg=T.TEXT)
         self.b_go.state(["!disabled"] if pend and self.page.can_sync() else ["disabled"])
         self.b_conf.configure(text=f"⚠ 被別人改過的（{len(conf)}）")

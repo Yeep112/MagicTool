@@ -798,7 +798,7 @@ class EtchWizard(EtchFormMixin, DraftMixin, tk.Toplevel):
                 continue
             try:
                 m = parse_values(self.vars[key].get(), key)
-                st.configure(text="" if m is None else ("單點" if m.n == 1 else f"{m.mean:.2f} ± {m.std:.2f}（{m.n}）"),
+                st.configure(text="" if m is None else ("單點" if m.n == 1 else f"{m.mean:.2f} ± {m.std:.2f}"),       # 幾個點左邊看得到；以前後面的「（3）」被切掉一半
                              fg=T.MUTED)
             except EtchInputError:
                 st.configure(text="看不懂", fg=T.ERROR)

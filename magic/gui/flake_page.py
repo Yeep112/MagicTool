@@ -6540,7 +6540,7 @@ class FlakePage(PlainBand, StepBuild):
             w2v = self._field(fm3, "終點寬（錐形）", "" if g["path"].get("w2") is None else f"{float(g['path']['w2']):g}", 7,
                               lambda: set_path(w2=self.num(w2v.get()) if w2v.get().strip() else None)
                               if (self.num(w2v.get()) if w2v.get().strip() else None) != g["path"].get("w2") else None,
-                              "µm（空白 = 一樣寬）")
+                              "µm（空白 = 同寬）")
             rv_ = self._field(fm3, "轉角圓角", f"{float(g['path'].get('r') or 0):g}", 7,
                               lambda: set_path(r=self.num(rv_.get(), 0.0) or None)
                               if (self.num(rv_.get(), 0.0) or None) != g["path"].get("r") else None, "µm")

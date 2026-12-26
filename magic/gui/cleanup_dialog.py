@@ -35,13 +35,16 @@ def in_use_paths(app):
 class CleanupDialog(tk.Toplevel):
     def __init__(self, app):
         super().__init__(app.root)
-        from .widgets import WrapRow, fit_label, fit_window
+        from .dialog_head import DialogHead
+        from .form import button_row
+        from .widgets import fit_label, fit_window
         self.app = app
         self.title("清理暫存")
         self.configure(bg=T.CARD, padx=12, pady=10)
         self.transient(app.root)
-        fit_window(self, T.px(560), T.px(400), T.px_min(420), T.px_min(320))
-        self.minsize(T.px_min(420), T.px_min(320))
+        fit_window(self, T.px(600), T.px(480), T.px_min(420), T.px_min(340))
+        self.minsize(T.px_min(420), T.px_min(340))
+        DialogHead(self, "⌧ 清理暫存", sub="先看多大，勾了再清").pack(fill="x", pady=(0, T.px(8)))
         self.groups = []
         self.vars = {}
         self._done = ""
@@ -50,13 +53,9 @@ class CleanupDialog(tk.Toplevel):
         self.msg = fit_label(tk.Label(bot, text="算大小中…", bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w",
                                       justify="left"), 6)
         self.msg.pack(side="top", fill="x", pady=(0, 6))
-        br = WrapRow(bot, bg=T.CARD, padx=4)
-        br.pack(side="right")
-        self.go_btn = br.add(ttk.Button(br, text="⌧ 清除勾的", style="Neutral.Accent.TButton", command=self.clean))
-        br.add(ttk.Button(br, text="↻ 重新算", style="Neutral.Ghost.TButton", command=self.rescan))
-        br.add(ttk.Button(br, text="▢ 開啟 logs 資料夾", style="Neutral.Ghost.TButton",
-                          command=lambda: app.open_folder(str(S.log_dir()))))
-        br.add(ttk.Button(br, text="關閉", style="Neutral.Ghost.TButton", command=self.destroy))
+        br, self.go_btn, _t = button_row(bot, self.destroy, ("⌧ 清除勾的", self.clean),
+                                         [("↻ 重新算", self.rescan), ("▢ 開啟 logs 資料夾", lambda: app.open_folder(str(S.log_dir())))])
+        br.pack(fill="x")
         self.go_btn.state(["disabled"])
         fit_label(tk.Label(self, text="這些都可以放心刪：刪了軟體會重新產生，或本來就只是除錯用。"
                                       "超過 90 天的錯誤紀錄、舊版本備份預設不勾，看過清單再自己勾。"
@@ -131,7 +130,7 @@ class CleanupDialog(tk.Toplevel):
         if not any(g["n"] for g in self.groups):
             self.msg.configure(text=pre + "沒有可以清的東西")
         else:
-            self.msg.configure(text=pre + (f"勾的這些一共 {CL.human(b)}；按「⌧ 清除勾的」就刪掉。" if pk else "勾要清的項目"))
+            self.msg.configure(text=pre + (f"勾的這些一共 {CL.human(b)}；按「清除勾的」就刪掉。" if pk else "勾要清的項目"))
         self.go_btn.state(["!disabled"] if pk else ["disabled"])
 
     # ------------------------------------------------------------------ 清

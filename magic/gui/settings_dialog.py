@@ -34,7 +34,7 @@ class SettingsDialog(tk.Toplevel):
         self.title("設定")
         self.configure(bg=T.CARD)
         self.transient(app.root)
-        fit_window(self, T.px(720), T.px(560), T.px(560), T.px(380))
+        fit_window(self, T.px(720), T.px(620), T.px(560), T.px(380))
         bf = tk.Frame(self, bg=T.CARD)                              # 按鈕先放在最下面（視窗矮時不會被擠掉）
         bf.pack(side="bottom", fill="x", padx=12, pady=(0, 12))
         from .dialog_head import DialogHead
@@ -54,7 +54,9 @@ class SettingsDialog(tk.Toplevel):
         for old_t, new_t in TAB_ALIAS.items():               # 舊的分頁名稱（說明、搜尋裡寫的）一樣打得開
             self._tabs.setdefault(old_t, self._tabs[new_t])
         tab = TAB_ALIAS.get(tab, tab)
-        ttk.Button(bf, text="儲存", style="Neutral.Accent.TButton", command=self.save).pack(side="right")
+        self.save_btn = ttk.Button(bf, text="儲存", style="Neutral.Accent.TButton", command=self.save)
+        self.save_btn.pack(side="right")
+        self.restart_btn = ttk.Button(bf, text="↻ 儲存並重新開啟", style="Neutral.TButton", command=lambda: self.save(restart=True))
         ttk.Button(bf, text="取消", style="Neutral.Ghost.TButton", command=self.destroy).pack(side="right", padx=6)
         fit_label(tk.Label(bf, text=f"設定檔：{S.settings_path()}", bg=T.CARD, fg=T.FAINT, font=T.font(8), anchor="w",
                            justify="left")).pack(side="left", fill="x", expand=True)
@@ -257,76 +259,47 @@ class SettingsDialog(tk.Toplevel):
 
     def _look_tab(self, nb):
         body = self._tab(nb, "外觀")
-        # v0.40：外觀 A / B / C；v0.106.0：D 薄膜
-        tk.Label(body, text="外觀", bg=T.CARD, fg=T.TEXT, font=T.font(10)).grid(row=0, column=0, sticky="w", pady=4)
-        cur_t = self.app.state.get("theme", T.DEFAULT_THEME)
-        tv = tk.StringVar(value=next((l for l, k in T.theme_choices() if k == cur_t), T.theme_choices()[0][0]))
-        tf = tk.Frame(body, bg=T.CARD)
-        tf.grid(row=0, column=1, sticky="w")
-        ttk.Combobox(tf, textvariable=tv, values=[l for l, _ in T.theme_choices()], state="readonly", width=20).pack(
-            side="left")
-        sw_t = tk.Frame(tf, bg=T.CARD)
-        sw_t.pack(side="left", padx=(8, 0))
-
-        def theme_swatch(*_):
-            for w in sw_t.winfo_children():
-                w.destroy()
-            k = next((k for l, k in T.theme_choices() if l == tv.get()), "B")
-            th = T.THEMES[k]
-            from ..core import film
-            for c in (th["HEADER"], *([film.hex_at(d) for d in (0, 13, 26, 80, 114)] if k == "D" else [th["BG"], th["CARD"], th["TEXT"]])):
-                tk.Frame(sw_t, bg=c, width=T.px(14), height=T.px(14), highlightthickness=1,
-                         highlightbackground=T.BORDER).pack(side="left", padx=1)
-        tv.trace_add("write", theme_swatch)
-        theme_swatch()
-        self.vars["_theme"] = tv
-        tk.Label(body, text="D 薄膜（預設）：顏色是 hBN 薄片在顯微鏡下的干涉色；A 白色標頭；B 深藍標頭；C 深色（晚上看比較不刺眼；Flake 設計圖黑底，像 KLayout；圖表維持淺色）。"
-                            "重新開啟軟體後套用。",
-                 bg=T.CARD, fg=T.MUTED, font=T.font(9), justify="left", anchor="w", wraplength=T.px(380)).grid(
-            row=1, column=1, sticky="w")
-        tk.Label(body, text="介面大小", bg=T.CARD, fg=T.TEXT, font=T.font(10)).grid(row=2, column=0, sticky="w", pady=4)
-        cur = self.app.state.get("ui_scale", "auto")
-        label = next((l for l, v in T.SCALE_CHOICES if v == cur), T.SCALE_CHOICES[0][0])
-        sv = tk.StringVar(value=label)
-        ttk.Combobox(body, textvariable=sv, values=[l for l, _ in T.SCALE_CHOICES], state="readonly", width=20).grid(
-            row=2, column=1, sticky="w")
-        self.vars["_ui_scale"] = sv
-        tk.Label(body, text="重新開啟軟體後套用。", bg=T.CARD, fg=T.MUTED, font=T.font(9)).grid(row=3, column=1, sticky="w")
-        gv = tk.BooleanVar(value=self.app.state.get("guide_bar", True))
-        gf = tk.Frame(body, bg=T.CARD)                       # 勾選框的字不會換行：說明另外放一行（小視窗才不會被切掉）
-        gf.grid(row=4, column=1, sticky="ew", pady=(12, 0))
-        ttk.Checkbutton(gf, text="顯示上方的「下一步」提示列", variable=gv, style="Neutral.TCheckbutton").pack(anchor="w")
-        tk.Label(gf, text="每一頁的流程、⌕ 我想要…、▶ 帶我走一次", bg=T.CARD, fg=T.MUTED, font=T.font(8), justify="left",
-                 anchor="w").pack(anchor="w", fill="x", padx=(T.px(22), 0))
-        self.vars["_guide_bar"] = gv
-        # 多條曲線的配色（預設色盲友善）
+        # v0.40：外觀 A / B / C；v0.106.0：D 薄膜；v0.119：用看的選（look_cards），以前是文字下拉選單
         from ..core import plotstyle as PS
-        tk.Label(body, text="曲線配色", bg=T.CARD, fg=T.TEXT, font=T.font(10)).grid(row=6, column=0, sticky="w",
-                                                                                 pady=(12, 0))
-        pf = tk.Frame(body, bg=T.CARD)
-        pf.grid(row=6, column=1, sticky="w", pady=(12, 0))
-        pv = tk.StringVar(value=self.app.state.get("palette") or PS.DEFAULT_PALETTE)
-        self.palette_cb = ttk.Combobox(pf, textvariable=pv, values=list(PS.PALETTES), state="readonly", width=20)
-        self.palette_cb.pack(side="left")
-        sw = tk.Frame(pf, bg=T.CARD)
-        sw.pack(side="left", padx=(8, 0))
+        from .form import Form
+        from .look_cards import PaletteCards, ThemeCards
+        f = Form(body)
 
-        def swatch(*_):
-            for w in sw.winfo_children():
-                w.destroy()
-            for c in PS.PALETTES.get(pv.get(), [])[:8]:
-                tk.Frame(sw, bg=c, width=T.px(12), height=T.px(12)).pack(side="left", padx=1)
-        pv.trace_add("write", swatch)
-        swatch()
-        self.vars["_palette"] = pv
-        tb = tk.BooleanVar(value=self.app.state.get("list_thumbs", True) is not False)       # v0.114
-        ttk.Checkbutton(body, text="清單前面放小圖（曲線、影像、樣品的剖面）", variable=tb, style="Neutral.TCheckbutton").grid(
-            row=8, column=1, sticky="w", pady=(12, 0))
-        tk.Label(body, text="在背景讀，只讀看得到的那幾個；大檔打開過才有。舊電腦模式不會為了小圖去讀檔。", bg=T.CARD, fg=T.MUTED, font=T.font(8),
-                 justify="left", anchor="w").grid(row=9, column=1, sticky="w", padx=(T.px(22), 0))
-        self.vars["_list_thumbs"] = tb
-        tk.Label(body, text="好幾條曲線疊在一起時的顏色；色盲友善的配色紅綠色盲也分得出來（印成黑白也比較好認）。",
-                 bg=T.CARD, fg=T.MUTED, font=T.font(8), justify="left", anchor="w").grid(row=7, column=1, sticky="w")
+        def cards(w):
+            w.grid(row=f.r, column=0, columnspan=3, sticky="ew", pady=(T.px(4), 0))
+            f.r += 1
+            return w
+        f.group("◐ 整個軟體的樣子")
+        cur_t = self.app.state.get("theme", T.DEFAULT_THEME)
+        tv = self.vars["_theme"] = tk.StringVar(value=next((l for l, k in T.theme_choices() if k == cur_t), T.theme_choices()[0][0]))
+        self.theme_cards = cards(ThemeCards(body, tv))
+        if T.THEME != cur_t:                                 # Yeep Hub 的「其他軟體跟著 Yeep Hub 的外觀」開著：這裡選的先不會用到
+            f.hint(f"現在用的是「{T.THEMES[T.THEME]['label']}」：跟著 Yeep Hub 的外觀。那邊的「其他軟體跟著」關掉後，才用這裡選的。", fg=T.WARNING).grid_configure(column=0, columnspan=3)
+        f.group("∿ 曲線配色", "好幾條曲線疊在一起時的顏色；色盲友善的印成黑白也比較好認")
+        pv = self.vars["_palette"] = tk.StringVar(value=self.app.state.get("palette") or PS.DEFAULT_PALETTE)
+        self.palette_cards = cards(PaletteCards(body, pv, PS.PALETTES))
+        f.group("⤢ 大小和提示")
+        cur = self.app.state.get("ui_scale", "auto")
+        sv = self.vars["_ui_scale"] = tk.StringVar(value=next((l for l, v in T.SCALE_CHOICES if v == cur), T.SCALE_CHOICES[0][0]))
+        f.add(ttk.Combobox(body, textvariable=sv, values=[l for l, _ in T.SCALE_CHOICES], state="readonly", width=20), "介面大小")
+        gv = self.vars["_guide_bar"] = tk.BooleanVar(value=self.app.state.get("guide_bar", True))
+        f.check("顯示上方的「下一步」提示列", gv, "每一頁的流程、⌕ 我想要…、▶ 帶我走一次")
+        tb = self.vars["_list_thumbs"] = tk.BooleanVar(value=self.app.state.get("list_thumbs", True) is not False)       # v0.114
+        f.check("清單前面放小圖（曲線、影像、樣品的剖面）", tb, "在背景讀，只讀看得到的那幾個；大檔打開過才有。舊電腦模式不會為了小圖去讀檔。")
+        self._was = (tv.get(), sv.get())
+        for v in (tv, sv):
+            v.trace_add("write", lambda *a: self._restart_hint())
+
+    def _restart_hint(self):
+        """外觀、介面大小和現在用的不一樣：下面多一個「儲存並重新開啟」（以前只寫「重新開啟後套用」，要自己關掉再打開）。"""
+        try:
+            need = (self.vars["_theme"].get(), self.vars["_ui_scale"].get()) != self._was
+            if need and not self.restart_btn.winfo_manager():
+                self.restart_btn.pack(side="right", padx=(0, 6), after=self.save_btn)
+            elif not need and self.restart_btn.winfo_manager():
+                self.restart_btn.pack_forget()
+        except tk.TclError:
+            pass
 
     def _perf_tab(self, nb):
         """v0.66：舊電腦模式、快取、清理暫存（原本在「外觀」裡）。"""
@@ -527,7 +500,7 @@ class SettingsDialog(tk.Toplevel):
         cfg["update_backups"] = updater.backups_to_keep(cfg)              # v0.60：1 ～ 10 份
         return cfg
 
-    def save(self):
+    def save(self, restart=False):
         cfg = self.collect()
         st = self.app.state
         label = self.vars["_ui_scale"].get()
@@ -571,6 +544,8 @@ class SettingsDialog(tk.Toplevel):
         self.app.apply_settings(cfg)
         self.destroy()
         self.app.status("設定已儲存" + ("（外觀、介面大小、舊電腦模式重新開啟後套用）" if restart_needed else ""), "ok")
+        if restart:
+            self.app.restart()                             # 沒存檔的工作照平常關掉的流程暫存，打開時可以放回來
 
     def test_sheet(self):
         from .sheet_setup import run_check

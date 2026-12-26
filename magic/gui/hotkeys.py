@@ -13,6 +13,7 @@ import tkinter as tk
 from tkinter import ttk
 
 from . import guide
+from . import icons as I
 from . import theme as T
 
 STATE_KEY = "hotkeys"
@@ -455,12 +456,13 @@ class HotkeysDialog(tk.Toplevel):
 
     def __init__(self, app, key=None):
         super().__init__(app.root)
-        from .widgets import WrapRow, fit_label, fit_window
+        from .form import button_row
+        from .widgets import fit_label, fit_window
         self.app = app
         self.title("快捷鍵設定")
         self.configure(bg=T.CARD, padx=12, pady=10)
         self.transient(app.root)
-        fit_window(self, T.px(620), T.px(560), T.px_min(420), T.px_min(380))
+        fit_window(self, T.px(700), T.px(580), T.px_min(420), T.px_min(380))
         self.minsize(T.px_min(420), T.px_min(380))
         self.capturing = None
         names = guide.PAGE_NAMES
@@ -480,18 +482,12 @@ class HotkeysDialog(tk.Toplevel):
         self.msg = fit_label(tk.Label(bot, text="", bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w",
                                       justify="left"), 6)
         self.msg.pack(side="top", fill="x", pady=(0, 6))
-        br = WrapRow(bot, bg=T.CARD, padx=4)
-        br.pack(side="right")
-        br.add(ttk.Button(br, text="⌨ 設定快捷鍵…", style="Neutral.Accent.TButton", command=self.start_capture))
-        br.add(ttk.Button(br, text="✕ 拿掉", style="Neutral.Ghost.TButton", command=self.clear_one))
-        br.add(ttk.Button(br, text="↺ 這一頁全部拿掉", style="Neutral.Ghost.TButton", command=self.clear_all))
-        self.letters_btn = ttk.Button(br, text="✎ Flake 畫圖的單一字母…", style="Neutral.Ghost.TButton",
-                                      command=self.open_letters)
-        br.add(self.letters_btn)
-        br.add(ttk.Button(br, text="關閉", style="Neutral.Ghost.TButton", command=self.destroy))
+        br, _m, (_a, _b, self.letters_btn) = button_row(bot, self.destroy, ("⌨ 設定快捷鍵…", self.start_capture), [
+            ("✕ 拿掉", self.clear_one), ("↺ 這一頁全部拿掉", self.clear_all), ("✎ Flake 畫圖的單一字母…", self.open_letters)])
+        br.pack(fill="x")
         top = tk.Frame(self, bg=T.CARD)
         top.pack(side="top", fill="x")
-        fit_label(tk.Label(top, text="幫常用的按鈕加快捷鍵：選一頁 → 點一個按鈕 → 按「⌨ 設定快捷鍵…」（或雙擊）→ 按下想要的鍵。"
+        fit_label(tk.Label(top, text="幫常用的按鈕加快捷鍵：選一頁 → 點一個按鈕 → 按「設定快捷鍵…」（或雙擊）→ 按下想要的鍵。"
                                      "建議用 Ctrl / Alt + 字母，或 F2～F12；單一字母只在不打字的時候有效。",
                            bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w", justify="left"), 6).pack(fill="x")
         row = tk.Frame(top, bg=T.CARD)
@@ -584,7 +580,10 @@ class HotkeysDialog(tk.Toplevel):
                 tip = "（這一頁現在找不到這個按鈕）"
             if q and q not in lab.lower() and q not in tip.lower() and q not in s.lower():
                 continue
-            iid = tr.insert("", "end", text=lab, values=(s or "—", tip.replace("\n", " ")))
+            name, rest = I.split(lab)                            # v0.119：符號換成和按鈕上一樣的圖示；只有圖示的按鈕寫它做什麼
+            im = I.photo(tr, name, T.px(15), T.TEXT) if name else ""     # 選到的那一列底色會變：這裡用透明的（只有這個小視窗的幾十列）
+            short = rest if name else lab
+            iid = tr.insert("", "end", text=" " + (short or re.split(r"[（。；，:：]", tip)[0][:14]), image=im or "", values=(s or "—", tip.replace("\n", " ")))
             self.rows[iid] = lab
             if sel and guide.norm(sel) == n:
                 tr.selection_set(iid)

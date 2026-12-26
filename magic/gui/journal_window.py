@@ -41,24 +41,23 @@ class JournalWindow(tk.Toplevel):
         # ---- 上：標題、篩選
         from .dialog_head import DialogHead
         DialogHead(self, "≣ 研究日誌", "Samples", sub="所有樣品的製程、蝕刻、結果，照日期排").pack(fill="x", pady=(0, T.px(8)))
-        top = tk.Frame(self, bg=T.BG)
-        top.pack(fill="x")
-        self.view_var = tk.StringVar(value=VIEWS[0][0])
-        cb = ttk.Combobox(top, textvariable=self.view_var, values=[v[0] for v in VIEWS], state="readonly", width=10)
-        cb.pack(side="right")
-        cb.bind("<<ComboboxSelected>>", lambda e: self.fill())
-        self.kind_var = tk.StringVar(value=KINDS[0][0])
-        kb = ttk.Combobox(top, textvariable=self.kind_var, values=[v[0] for v in KINDS], state="readonly", width=10)
-        kb.pack(side="right", padx=(0, 6))
-        kb.bind("<<ComboboxSelected>>", lambda e: self.fill())
+        # 篩選全部一排（v0.119；窄的時候自動換行）。以前找、種類靠右一排，樣品、期間靠左另外一排
+        fl = Flow(self, bg=T.BG, padx=10, pady=2)
+        fl.pack(fill="x")
+        g = fl.group()
+        skin.icon_label(g, "search", bg=T.BG).pack(side="left", padx=(0, 3))
         self.find_var = tk.StringVar()
-        fe = ttk.Entry(top, textvariable=self.find_var, width=14)
-        fe.pack(side="right", padx=(0, 6))
-        skin.icon_label(top, "search", bg=T.BG).pack(side="right", padx=(0, 2))
+        ttk.Entry(g, textvariable=self.find_var, width=16).pack(side="left")
         self.find_var.trace_add("write", lambda *a: self.fill())
-        # ---- 第二排：樣品、期間（窄的時候自動換行）
-        fl = Flow(self, bg=T.BG, padx=8, pady=2)
-        fl.pack(fill="x", pady=(4, 0))
+        g = fl.group()
+        self.kind_var = tk.StringVar(value=KINDS[0][0])
+        kb = ttk.Combobox(g, textvariable=self.kind_var, values=[v[0] for v in KINDS], state="readonly", width=10)
+        kb.pack(side="left")
+        kb.bind("<<ComboboxSelected>>", lambda e: self.fill())
+        self.view_var = tk.StringVar(value=VIEWS[0][0])
+        cb = ttk.Combobox(g, textvariable=self.view_var, values=[v[0] for v in VIEWS], state="readonly", width=10)
+        cb.pack(side="left", padx=(6, 0))
+        cb.bind("<<ComboboxSelected>>", lambda e: self.fill())
         g = fl.group()
         tk.Label(g, text="樣品", bg=T.BG, fg=T.TEXT, font=T.font(9)).pack(side="left", padx=(0, 4))
         self.sample_var = tk.StringVar()
@@ -76,7 +75,7 @@ class JournalWindow(tk.Toplevel):
         tk.Label(g, text="～", bg=T.BG, fg=T.MUTED).pack(side="left", padx=2)
         ttk.Entry(g, textvariable=self.to_var, width=10).pack(side="left")
         g = fl.group()
-        self.b_clear = ttk.Button(g, text="清除篩選", style=f"{KEY}.Ghost.TButton", command=self.clear_filters)
+        self.b_clear = ttk.Button(g, text="✕ 清除篩選", style=f"{KEY}.Small.TButton", command=self.clear_filters)
         self.b_clear.pack(side="left")
         self._period_lock = False
         self.sample_var.trace_add("write", lambda *a: self.fill())
@@ -84,7 +83,7 @@ class JournalWindow(tk.Toplevel):
             v.trace_add("write", lambda *a: self._dates_typed())
         fit_label(tk.Label(self, text="每一步、狀態、結果都會自動記一筆（時間、誰記的），存在 Sample Tracking 的「日誌」分頁；"
                                       "沒網路時先存在這台電腦，下次再送。雙擊一筆：到樣品頁的那一步；雙擊筆記：修改。"
-                                      "「✎ 寫筆記…」：想法、組會、文獻。",
+                                      "「寫筆記…」：想法、組會、文獻。",
                            bg=T.BG, fg=T.MUTED, font=T.font(9), anchor="w", justify="left")).pack(fill="x", pady=(4, 6))
         # ---- 下：狀態、按鈕（先排：視窗矮時不會被擠掉）
         bf = tk.Frame(self, bg=T.BG)
@@ -126,6 +125,7 @@ class JournalWindow(tk.Toplevel):
         self.tree.grid(row=0, column=0, sticky="nsew")
         ys.grid(row=0, column=1, sticky="ns")
         xs.grid(row=1, column=0, sticky="ew")
+        self._mid, self._empty = mid, None
         self.tree.tag_configure("day", font=T.font(10, "bold"))
         self.tree.tag_configure("draft", foreground=T.MUTED)
         self.tree.bind("<Double-1>", self.jump)
@@ -277,6 +277,7 @@ class JournalWindow(tk.Toplevel):
                 self.items[iid] = e
         from .widgets import tree_resort                   # v0.79：照上次點的欄位排
         tree_resort(self.tree)
+        self._show_empty(not days)
         labels = sorted({str(x) for e in self.page.journal.all() for x in e.get("samples") or []}, key=str.lower)
         if list(self.sample_cb.cget("values") or ()) != labels:
             self.sample_cb.configure(values=labels)
@@ -288,10 +289,23 @@ class JournalWindow(tk.Toplevel):
         if jr.last_sync:
             bits.append(f"上次同步 {jr.last_sync}")
         if not self.page.can_sync():
-            bits.append("還沒有設定試算表寫入方式（⚙ 樣品設定），先存在這台電腦")
+            bits.append("還沒有設定試算表的寫入方式，先存在這台電腦（樣品設定 → 樣品試算表）")
         if getattr(self, "_bad_date", False):
             bits.append("日期看不懂（例如 2026-12-01），先不限那一邊")
         self.info.configure(text="　·　".join(bits) + (f"\n{msg}" if msg else ""))
+
+    def _show_empty(self, on):
+        """一筆都沒有：說怎麼開始（以前是一大片空白）；有紀錄、只是篩選太嚴：說可以清掉篩選。"""
+        if self._empty is not None:
+            self._empty.destroy()
+            self._empty = None
+        if on:
+            from .form import EmptyNote
+            some = bool(self.page.journal.all())
+            self._empty = EmptyNote(self._mid, "search" if some else "journal", "沒有符合篩選的紀錄" if some else "還沒有紀錄",
+                                    "放寬上面的條件，或按「清除篩選」" if some else
+                                    "在樣品頁新增步驟、改狀態、存結果，都會自動記一筆；想法、組會、文獻按「寫筆記…」", KEY)
+            self._empty.place(relx=0.5, rely=0.5, anchor="center")
 
     # ------------------------------------------------------------------ 動作
     def sync(self):
@@ -300,7 +314,7 @@ class JournalWindow(tk.Toplevel):
         self.info.configure(text="同步中…")
         ok = self.page.sync_journal(done=lambda m: self.winfo_exists() and self.fill(m))
         if not ok:
-            self.fill("還沒有設定試算表的寫入方式：日誌先存在這台電腦（⚙ 樣品設定 → 自動更新試算表）")
+            self.fill()                                      # 上面那一行已經寫了還沒設定、存在哪裡（以前同一句話寫兩次）
         return ok
 
     def jump(self, event=None):

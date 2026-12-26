@@ -64,16 +64,17 @@ class MaterialDBDialog(DraftMixin, tk.Toplevel):
         fit_label(tk.Label(right, text="每一行一個峰：名稱 位置 找峰半寬 說明（例如「A1g 406 9 面外」）。"
                                        "主峰 = 和 Si 算強度比、mapping 預設畫的那一個。", bg=T.CARD, fg=T.MUTED,
                            font=T.font(9), anchor="w", justify="left")).pack(fill="x", pady=(8, 2))
-        self.txt = tk.Text(right, height=8, wrap="none", font=(T.MONO_FAMILY, 10), undo=True)
-        self.txt.pack(fill="both", expand=True)
-        tk.Label(right, text="說明", bg=T.CARD, font=T.font(9), anchor="w").pack(fill="x", pady=(8, 0))
-        self.note_var = tk.StringVar()
-        ttk.Entry(right, textvariable=self.note_var).pack(fill="x")
+        # 下面幾列先排（從下往上）：視窗矮的時候變矮的是峰表，不是把最下面的字切掉
+        self.msg = fit_label(tk.Label(right, text="", bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w", justify="left"))
+        self.msg.pack(side="bottom", fill="x", pady=(4, 0))
         self.rule_lab = fit_label(tk.Label(right, text="", bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w",
                                            justify="left"))
-        self.rule_lab.pack(fill="x", pady=(6, 0))
-        self.msg = fit_label(tk.Label(right, text="", bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w", justify="left"))
-        self.msg.pack(fill="x", pady=(4, 0))
+        self.rule_lab.pack(side="bottom", fill="x", pady=(6, 0))
+        self.note_var = tk.StringVar()
+        ttk.Entry(right, textvariable=self.note_var).pack(side="bottom", fill="x")
+        tk.Label(right, text="說明", bg=T.CARD, fg=T.TEXT, font=T.font(9), anchor="w").pack(side="bottom", fill="x", pady=(8, 0))
+        self.txt = tk.Text(right, height=8, wrap="none", font=(T.MONO_FAMILY, 10), undo=True)
+        self.txt.pack(fill="both", expand=True)
         self.protocol("WM_DELETE_WINDOW", self.close)
         self.fill()
         self.start_draft(self.app, draft_kind)

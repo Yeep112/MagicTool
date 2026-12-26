@@ -531,7 +531,8 @@ def setup_common(style):
         _element(style, nm + ".field", [((), *a), (("disabled",), *c), (("focus",), *b), (("active",), *fld(fill, T.mix_color(nor, T.TEXT, 0.25)))], border=r + 1, width=2 * r + 2, height=2 * r + 2)
     s = T.px(14)
     arrow = _element(style, "SkinCombo.arrow", [((), ("ar", s, T.MUTED), lambda: I.flat(I.image("cdown", T.px(11), T.MUTED, height=s), T.FIELD)),
-                                               (("disabled",), ("ar", s, T.FAINT), lambda: I.flat(I.image("cdown", T.px(11), T.FAINT, height=s), T.SUBTLE))], border=0, sticky="")
+                                               (("disabled",), ("ar", s, T.FAINT), lambda: I.flat(I.image("cdown", T.px(11), T.FAINT, height=s), T.SUBTLE))], border=0, sticky="w",
+                     width=T.px(11) + T.px(6))                # v0.119：右邊留空，以前箭頭的底蓋住右邊框，看起來像缺一角
     for st, f in (("TEntry", "SkinField.field"), ("Bad.TEntry", "SkinFieldBad.field")):
         style.layout(st, [(f, {"sticky": "nswe", "border": "1", "children": [("Entry.padding", {"sticky": "nswe", "children": [("Entry.textarea", {"sticky": "nswe"})]})]})])
     style.layout("TCombobox", [("SkinField.field", {"sticky": "nswe", "children": [
@@ -553,21 +554,22 @@ def setup_common(style):
     w, q = T.px(11), T.px(3)
     col, hot = T.SCROLL, T.mix_color(T.SCROLL, T.TEXT, 0.35)
 
-    def bar(c, vert):
+    def bar(c, vert, on):
         def make():
             from PIL import Image
             ln = T.px(200)
             im = Image.new("RGBA", (w, ln) if vert else (ln, w), (0, 0, 0, 0))
             p = pil_rr(w - 2 * q, ln - 2, (w - 2 * q) // 2, c) if vert else pil_rr(ln - 2, w - 2 * q, (w - 2 * q) // 2, c)
             im.paste(p, (q, 1) if vert else (1, q))
-            return I.flat(im, T.CARD)
-        return ("sb", w, c, vert), make
-    for o, vert in (("Vertical", True), ("Horizontal", False)):
-        el = _element(style, f"Skin{o}.Scrollbar.thumb", [((), *bar(col, vert)), (("disabled",), ("sbx", w, vert), lambda v=vert: _blank(w, T.px(30), v)),
-                                                         (("pressed",), *bar(hot, vert)), (("active",), *bar(hot, vert))],
+            return I.flat(im, on)
+        return ("sb", w, c, vert, on), make
+    # 「Page.」（v0.119）：放在頁面灰底上的捲軸（樣品看板）；以前是白底，旁邊看起來多一條白的
+    for pre, o, vert, on in (("", "Vertical", True, T.CARD), ("", "Horizontal", False, T.CARD), ("Page.", "Vertical", True, T.BG)):
+        el = _element(style, f"Skin{pre}{o}.Scrollbar.thumb", [((), *bar(col, vert, on)), (("disabled",), ("sbx", w, vert, on), lambda v=vert, c=on: _blank(w, T.px(30), v, c)),
+                                                              (("pressed",), *bar(hot, vert, on)), (("active",), *bar(hot, vert, on))],
                       border=(0, T.px(8)) if vert else (T.px(8), 0), width=w if vert else T.px(24), height=T.px(24) if vert else w)
-        style.layout(f"{o}.TScrollbar", [(f"{o}.Scrollbar.trough", {"sticky": "ns" if vert else "we", "children": [(el, {"expand": "1", "sticky": "nswe"})]})])
-        style.configure(f"{o}.TScrollbar", troughcolor=T.CARD, background=T.CARD, bordercolor=T.CARD, lightcolor=T.CARD, darkcolor=T.CARD, borderwidth=0, relief="flat", arrowsize=w)
+        style.layout(f"{pre}{o}.TScrollbar", [(f"{o}.Scrollbar.trough", {"sticky": "ns" if vert else "we", "children": [(el, {"expand": "1", "sticky": "nswe"})]})])
+        style.configure(f"{pre}{o}.TScrollbar", troughcolor=on, background=on, bordercolor=on, lightcolor=on, darkcolor=on, borderwidth=0, relief="flat", arrowsize=w)
 
 
 def _tab_img(n, fill):
@@ -576,9 +578,9 @@ def _tab_img(n, fill):
     return I.flat(im.crop((0, 0, n, n)), T.BG)
 
 
-def _blank(w, ln, vert):
+def _blank(w, ln, vert, on=None):
     from PIL import Image
-    return I.flat(Image.new("RGBA", (w, ln) if vert else (ln, w), (0, 0, 0, 0)), T.CARD)
+    return I.flat(Image.new("RGBA", (w, ln) if vert else (ln, w), (0, 0, 0, 0)), on or T.CARD)
 
 
 def setup_checks(style, prefix, main):
