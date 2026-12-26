@@ -20,4 +20,4 @@ jobs:
       - run: python -m pip install numpy scipy pandas matplotlib openpyxl pillow
       - shell: bash
         run: |
-          python tools/ab_tp.py 2>/dev/null
+          python tools/ab_mix.py "$(cygpath -w $(pwd))" 2>/dev/null
