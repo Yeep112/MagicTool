@@ -4917,6 +4917,26 @@ def _gui_v1140(app, root, pump):
         assert (rp.fig.axes[0].get_xlim(), len(rp.fig.axes[0].lines[0].get_xdata())) == old, "換樣子不能動到資料和範圍"
         app.page("SQUID").right.sync_view()
         assert app.page("SQUID").right.look_var.get() == "清爽"
+        # AFM 頁自己畫圖：在別頁換了樣子，切回來時已經畫好的剖面和字也要換（不用重量一次）
+        from .core import figlook as FL
+        from .testdata import afm_flake
+        ap = app.page("AFM")
+        keep_afm = (ap.folder, ap.st.get("file"))
+        try:
+            fp_ = afm_flake(os.path.join(tmp, "afm"))
+            app.switch("AFM")
+            ap.set_folder(os.path.dirname(fp_), select=fp_)
+            assert pump(lambda: ap.img is not None and ap.result is not None and ap.ax_pr.lines, 20), "AFM 檔沒有打開"
+            for look, sides in (("經典", 4), ("清爽", 2)):
+                app.switch("PPMS")
+                rp.set_look(look)
+                app.switch("AFM")
+                assert pump(lambda: sum(s.get_visible() for s in ap.ax_pr.spines.values()) == sides, 5), f"AFM 的剖面沒有換成「{look}」"
+                assert ap.ax_pr.xaxis.label.get_fontfamily() == FL.fonts(look) == ap.ax_img.xaxis.label.get_fontfamily(), look
+        finally:
+            if keep_afm[0]:
+                ap.set_folder(keep_afm[0], select=keep_afm[1])
+            app.switch("PPMS")
         # 5. 樣品頁：時間軸每一步有節點、右邊有剖面大圖、清單有小圖、看板的卡片
         app.switch("Samples")
         if sp.lib is None or not sp.lib.samples:

@@ -146,7 +146,16 @@ class AfmPage(PlainBand, StepBuild):
 
     def restyle(self):
         if self.img is not None:                             # 圖上的字換語言：重畫就會換
+            if self.result is not None:
+                self._dress()                                # 在別頁換了圖的樣子：這頁已經畫好的也要換
             self.canvas.draw_idle()
+
+    def _dress(self):
+        """v0.114：下面那張圖和其他頁同一種樣子（清爽／期刊／經典），整張圖的字用同一組字型。"""
+        from ..core import figlook
+        look = self.app.view.get("look")
+        figlook.dress(self.fig, look, self.app.view.get("grid", True), only=[self.ax_pr])
+        figlook.words(self.fig, look)
 
     def plot(self):
         self.reprocess()
@@ -1938,8 +1947,7 @@ class AfmPage(PlainBand, StepBuild):
         else:
             self._draw_marks()
         self._draw_bottom()
-        from ..core import figlook                           # v0.114：下面那張圖和其他頁同一種樣子
-        figlook.dress(self.fig, self.app.view.get("look"), self.app.view.get("grid", True), only=[self.ax_pr])
+        self._dress()
         self._show_result()
         self.canvas.draw_idle()
         self._remember()
