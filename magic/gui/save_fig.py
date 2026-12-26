@@ -580,10 +580,12 @@ class PreviewSaveDialog(tk.Toplevel):
         from .dialog_head import DialogHead
         DialogHead(self, "⇩ 存圖", self.key, sub="右邊就是存出來的樣子").pack(fill="x", padx=T.px(10), pady=T.px(10))
         # ---- 下面
-        bot = tk.Frame(self, bg=T.SUBTLE, padx=12, pady=8)
+        bot = tk.Frame(self, bg=T.CARD, padx=12, pady=8)          # v0.121：和別的小視窗一樣白底（以前灰底，左邊的勾選是一塊白的）
         bot.pack(side="bottom", fill="x")
-        br = WrapRow(bot, bg=T.SUBTLE, padx=4)
+        br = WrapRow(bot, bg=T.CARD, padx=4)
         br.pack(side="right", fill="x", expand=True)            # 給滿寬度才量得準（以前照「一開始的寬度」排，取消被擠到第二行）
+        if hasattr(page, "card_info"):                          # v0.121：圖＋重點數字
+            self.card_btn = br.add(ttk.Button(br, text="▣ 圖卡…", style=f"{self.key}.Small.TButton", command=self.share_card), side="right")
         self.direct_btn = br.add(ttk.Button(br, text="⇩ 直接存", style=f"{self.key}.Small.TButton",
                                             command=lambda: self.save(direct=True)), side="right")
         self.save_btn = br.add(ttk.Button(br, text="⇩ 存檔…", style=f"{self.key}.Accent.TButton", command=self.save), side="right")
@@ -700,6 +702,13 @@ class PreviewSaveDialog(tk.Toplevel):
         self.prev_host.bind("<Configure>", lambda e: self.refresh_soon(150))
         self.bind("<Destroy>", lambda e: self.stop_batch() if e.widget is self else None, add="+")
         self.after(60, self.refresh)
+
+    def share_card(self):
+        """改做圖卡（這個小視窗關掉）。→ 圖卡的視窗"""
+        from .share_card import open_card
+        page = self.page
+        self.destroy()
+        return open_card(page)
 
     # 舊的名字（v0.28 的自我測試、程式用）
     @property

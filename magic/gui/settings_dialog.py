@@ -411,6 +411,9 @@ class SettingsDialog(tk.Toplevel):
         fit_label(tk.Label(body, text="\n".join(lines) if lines else "還沒有設任何自訂快捷鍵",
                            bg=T.CARD, fg=T.TEXT, font=T.font(9), anchor="w", justify="left"), 6).grid(
             row=2, column=0, columnspan=2, sticky="ew", pady=(8, 0))
+        self._group(body, 3, "⌨ 本來就有的", "每一頁都可以用")
+        self.key_sheet = HK.KeySheet(body, HK.sheet_items())
+        self.key_sheet.grid(row=4, column=0, columnspan=3, sticky="ew", pady=(T.px(4), 0))
 
     def _ai_tab(self, nb):
         """✱ AI 連線：權限（馬上生效）、操作紀錄、接上 Claude Desktop / Claude Code。"""

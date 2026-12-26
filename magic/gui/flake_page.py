@@ -6540,10 +6540,11 @@ class FlakePage(PlainBand, StepBuild):
             w2v = self._field(fm3, "終點寬（錐形）", "" if g["path"].get("w2") is None else f"{float(g['path']['w2']):g}", 7,
                               lambda: set_path(w2=self.num(w2v.get()) if w2v.get().strip() else None)
                               if (self.num(w2v.get()) if w2v.get().strip() else None) != g["path"].get("w2") else None,
-                              "µm（空白 = 同寬）")
+                              "µm")
             rv_ = self._field(fm3, "轉角圓角", f"{float(g['path'].get('r') or 0):g}", 7,
                               lambda: set_path(r=self.num(rv_.get(), 0.0) or None)
                               if (self.num(rv_.get(), 0.0) or None) != g["path"].get("r") else None, "µm")
+            self._hint(host, "終點寬空白 = 整條一樣寬。")          # v0.121：以前寫在欄位右邊，Windows 的字比較寬、會被切掉
             self._path_w2, self._path_r = w2v, rv_
             pr = WrapRow(host, bg=T.CARD, padx=4)
             pr.pack(fill="x", pady=(2, 0))

@@ -20,6 +20,14 @@ def _click(scope, *labels):
     return lambda p, a: _used(a, scope, *labels)
 
 
+def _alive(w):
+    """小視窗開著沒。"""
+    try:
+        return w is not None and bool(w.winfo_exists())
+    except Exception:                                        # noqa: BLE001（關掉了）
+        return False
+
+
 def _step(title, hint, targets, done=_never, before=None):
     return (title, hint, done, list(targets), before)
 
@@ -202,6 +210,10 @@ def _meas_tours(key):
         _step("◐ 圖標題與樣式", "打開圖的樣式列", ["@right.style_btn"]),
         _step("圖上的字", "選 English：標題、軸、圖例都換成英文，介面還是中文（存圖小視窗也可以選）", ["@right.lang_cb"],
               done=lambda p, a: p.right.lang_var.get() == "English", before=_style_open)]
+    out["圖卡（貼到 LINE、投影片）"] = [
+        _step("⇩ 結果 ▾", "打開選單，選「▣ 圖卡…」", ["⇩ 結果 ▾", "⇩ ▾"], done=lambda p, a: _alive(getattr(p, "_card_dlg", None))),
+        _step("形狀、字", "左邊選直的（LINE）或橫的 16:9（投影片），標題和一句話可以改；右邊就是做出來的樣子", ["⇩ 結果 ▾", "⇩ ▾"]),
+        _step("⧉ 複製 / ⇩ 存成 PNG…", "Windows 按「⧉ 複製」直接貼上；或存成 PNG", ["⇩ 結果 ▾", "⇩ ▾"])]
     out["期刊尺寸、結果卡片"] = [
         _step("◐ 圖標題與樣式", "打開圖的樣式列（圖的大小、字體在這裡）", ["@right.style_btn"]),
         _step("圖的大小", "選「期刊單欄 89 mm」「期刊 1.5 欄」（120 mm）「期刊雙欄 183 mm」：字自動換成 7 pt，存圖就是實際大小",

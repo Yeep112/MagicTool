@@ -290,6 +290,9 @@ class ThicknessCalDialog(tk.Toplevel):
         self.tree.configure(yscrollcommand=sb.set)
         self.tree.pack(side="left", fill="both", expand=True)
         sb.pack(side="right", fill="y")
+        from .form import EmptyNote
+        self.empty = EmptyNote(tf, "ruler", "還沒有校正點", "選一條 AFM 量過厚度的光譜，按下面的「用選的光譜加一點」", KEY, width=420)
+        tf.bind("<Configure>", lambda e: self._show_empty(), add="+")
         pw.add_pane(top, minsize=T.px(130))
         pw.add_pane(tf, minsize=T.px(80))
         self.checks = {}
@@ -316,6 +319,14 @@ class ThicknessCalDialog(tk.Toplevel):
                 gs.append((mat, setup))
         return gs
 
+    def _show_empty(self):
+        """一點都還沒有：清單那裡寫怎麼開始（以前是一大片空白）。太矮放不下就不寫。"""
+        n = self.empty
+        if not self.tree.get_children() and n.master.winfo_height() >= int(n.cget("height")) + T.px(34):
+            n.place(relx=0.5, y=T.px(32), anchor="n")
+        else:
+            n.place_forget()
+
     def current_group(self):
         i = self.grp_cb.current()
         return self._grps[i] if 0 <= i < len(self._grps) else None
@@ -334,6 +345,7 @@ class ThicknessCalDialog(tk.Toplevel):
             self.tree.insert("", "end", iid=str(i), tags=("bad",) if c.get("flag") else (),
                              values=(q["material"], q.get("setup") or "預設", f"{q['t_nm']:g}", f"{q['ratio']:.4g}", dtxt,
                                      q.get("source", ""), q.get("time", "")))
+        self._show_empty()
         rs = self.rows()
         self._rows = rs
         self.src_cb.configure(values=[f"{a}（{b}，比值 {r:.4g}）" for a, b, _, r in rs])

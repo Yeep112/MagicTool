@@ -2025,6 +2025,7 @@ def run_gui(rep, timeout=90):
         _gui_v1180(app, root, pump)
         _gui_v1190(app, root, pump)
         _gui_v1200(app, root, pump)
+        _gui_v1210(app, root, pump)
         _gui_v1040(app, root, pump)
         _gui_v1030(app, root, pump)
         _gui_v1010(app, root, pump)
@@ -2633,6 +2634,14 @@ def _layout_audit(widget, where=""):
     from .yeep_core import layoutcheck as LC
     out, rects = LC.audit(widget, where)
     o2, r2 = _side_clipped(widget, where)
+    t0 = time.perf_counter()
+    while o2 and time.perf_counter() - t0 < 2.0:             # 剛改大小：長文字晚一點點才照新的寬度換行（auto_wrap）。等一下再看，真的切掉的還是會在
+        try:
+            widget.update()
+        except Exception:                                    # noqa: BLE001（視窗關了）
+            break
+        time.sleep(0.02)
+        o2, r2 = _side_clipped(widget, where)
     out, rects = out + o2, rects + r2
     if out:
         src = _caller_gui()
@@ -4952,6 +4961,109 @@ def _gui_v1180(app, root, pump):
         TMP.remove(tmp)
 
 
+def _gui_v1210(app, root, pump):
+    """v0.121：圖卡（圖＋重點數字）：量測、AFM、樣品都做得出來；換形狀、改字會重排；存成 PNG；畫面上的圖不會動。"""
+    from PIL import Image
+
+    from .gui import share_card as RC
+    from .gui.save_fig import SaveFigDialog
+    from .testdata import write_all as _wa
+    tmp = TMP.mkdtemp("magic_v1210_")
+    inst0, used0, card0 = app.state.get("instrument"), list(app.state.get("used", [])), app.state.get("share_card")
+    pp, af, sp = (app.page(k) for k in ("PPMS", "AFM", "Samples"))
+    keep, work0 = (pp.data.folder, list(pp.data.selected_paths()), pp.current.name), app.state.get("recent_work")
+    dlgs = []
+    try:
+        _wa(os.path.join(tmp, "all"))
+        d = os.path.join(tmp, "all", "PPMS")
+        rt = os.path.join(d, "synthetic_300K_2K_300K.dat")
+        app.state["share_card"] = None
+        app.switch("PPMS")
+        pp.select_analysis("R–T 與 Tc")
+        pp.data.set_folder(d, select=[rt])
+        assert pump(lambda: pp.last is not None and pp.last["items"][0].path == rt and pp.busy is None, 30)
+        pump(lambda: False, 0.4)
+        fig = pp.right.fig
+
+        def where():
+            return [tuple(round(float(v), 3) for v in a.get_position().bounds) for a in fig.axes], [round(float(v), 3) for v in fig.get_size_inches()]
+        was = where()
+        dlg = pp.share_card()
+        dlgs.append(dlg)
+        _upd(root)
+        assert isinstance(dlg, RC.ShareCardDialog) and dlg.image.width == RC.W, dlg
+        assert any("K" in v for _n, v, *_r in dlg.now()["nums"]) and dlg.v["sub"].get().startswith("synthetic_300K")
+        # 換成橫的：1600 × 900；畫面上那張圖的大小、每個軸的位置都不變
+        dlg.shape.set("wide")
+        assert pump(lambda: dlg.image.size == (1600, 900), 10), dlg.image.size
+        assert pump(lambda: where() == was, 10), ("畫面上的圖被動到了", was, where())
+        # 改字：停一下就重排；不要數字、不要一句話：圖變寬
+        a = dlg.image
+        dlg.v["title"].set("我的 Tc")
+        assert pump(lambda: dlg.image is not a and dlg.now()["title"] == "我的 Tc", 10)
+        n = len(dlg._pics)
+        for k in ("nums", "say"):
+            dlg.on[k].set(False)
+        assert pump(lambda: len(dlg._pics) > n, 10), "沒有字的時候圖要用整個寬度"
+        _audit_window(dlg, "圖卡", root)                       # 排版＋每個按鈕都有說明
+        w0, h0 = dlg.minsize()
+        dlg.geometry(f"{w0}x{h0}")
+        _upd(root)
+        _LAYOUT_EXTRA.extend(_layout_audit(dlg, "圖卡（最小）"))
+        out = dlg.save(os.path.join(tmp, "card.png"))
+        with Image.open(out) as im:
+            assert im.size == dlg.image.size
+        assert app.state["share_card"]["shape"] == "wide", "記住上次選的形狀"
+        assert pp.share_card() is dlg and dlg.v["title"].get() != "我的 Tc", "再按一次：同一個視窗，換成現在的圖和字"
+        dlg.destroy()
+        # 存圖小視窗裡也有
+        s = SaveFigDialog(pp)
+        dlgs.append(s)
+        _audit_window(s, "存圖（有圖卡）", root)
+        c = s.share_card()
+        dlgs.append(c)
+        assert isinstance(c, RC.ShareCardDialog) and not s.winfo_exists() and c.shape.get() == "wide"
+        c.destroy()
+        # AFM（影像在左、曲線在右）、樣品（示意圖）
+        app.switch("AFM")
+        if af.img is None:
+            af.open_demo()
+            assert pump(lambda: af.img is not None and af.result is not None, 30)
+        for shape in ("tall", "wide"):
+            info, draw = af.card_info()
+            size = RC.room(info, shape)
+            pic = draw(*size)
+            assert info["title"].startswith("AFM") and info["nums"] and RC.compose(info, pic, shape).width == RC.W
+            assert shape == "tall" or pic.size == tuple(int(v) for v in size), (pic.size, size)
+        rec = dict(steps=[dict(id="s1", kind="transfer", params={"layers": [{"material": "hBN", "t_nm": 20}]})], results={"tc_k": 3.2})
+        sam0, rec0 = sp.sample, sp.__dict__.get("record")
+        try:
+            sp.sample, sp.record = dict(label="t121", key="t121", has_folder=False), lambda s=None: rec
+            info, draw = sp.card_info()
+            assert info["title"] == "樣品 t121" and [v for _n, v, _x in info["nums"]] == ["1 步", "3.2 K"]
+            assert RC.compose(info, draw(*RC.room(info, "wide")), "wide").size == (1600, 900)
+            sp.record = lambda s=None: None
+            assert sp.card_info() is None
+        finally:
+            sp.sample = sam0
+            sp.__dict__.pop("record", None)
+            if rec0 is not None:
+                sp.record = rec0
+    finally:
+        for w in dlgs:
+            try:
+                w.destroy()
+            except Exception:                                # noqa: BLE001（已經關了）
+                pass
+        pp.select_analysis(keep[2])
+        if keep[0]:
+            pp.data.set_folder(keep[0], select=keep[1])
+        app.state.update(used=used0, recent_work=work0, share_card=card0)
+        app.switch(inst0 or "PPMS")
+        pump(lambda: pp.busy is None, 10)
+        TMP.remove(tmp)
+
+
 def _gui_v1200(app, root, pump):
     """v0.120：小視窗的按鈕放得下就在同一行、數字調整框和輸入框一樣高、標題列可以指定圖示、欄位名稱和格子不分家。"""
     import tkinter as tk
@@ -4971,7 +5083,9 @@ def _gui_v1200(app, root, pump):
         r = WrapRow(bot, bg=T.CARD, padx=4)
         r.pack(side="right")
         bs = [r.add(ttk.Button(r, text=t, style=f"Flake.{s}.TButton")) for t, s in (("✓ 套用", "Accent"), ("套用，繼續轉", "Small"), ("取消", "Ghost"))]
-        assert pump(lambda: len({b.winfo_rooty() + b.winfo_height() // 2 for b in bs}) == 1, 5), f"放得下就要在同一行：{r._plan}"
+        def mid():
+            return [b.winfo_rooty() + b.winfo_height() / 2 for b in bs]
+        assert pump(lambda: len(r._plan[0]) == 1 and max(mid()) - min(mid()) <= 2, 5), f"放得下就要在同一行：{r._plan} {mid()}"      # 高度不一樣的按鈕置中會差 1 點（Mac）
         assert r.winfo_width() == r.winfo_reqwidth() and bs[-1].winfo_rootx() + bs[-1].winfo_width() <= w.winfo_rootx() + w.winfo_width()
         w.geometry(f"{T.px(190)}x{T.px(240)}")
         assert pump(lambda: len(r._plan[0]) >= 2, 5), "真的放不下才換行"
@@ -5398,10 +5512,10 @@ def _gui_v1160(app, root, pump):
         _upd(root)
         h = app.show_home()
         _upd(root)
-        tall = bool(h._work)                                 # 這台螢幕夠高才有圖（矮的只有一行字）
-        if h.winfo_height() >= T.px(690):
+        if h.winfo_height() >= T.px(690):                    # 這台螢幕夠高才有圖（矮的只有一行字）
             # 看「這兩個檔有沒有圖」，不要數有幾張：慢的電腦上，前面還在算的那一個算完會多一張卡片（v0.119.0 雲端 125%）
-            assert tall and pump(lambda: {tc, rm} <= {k[1] for k in h._real}, 20), \
+            # 視窗剛改大小，首頁停一下才照新的大小重畫：要等，不能只看當下有沒有圖（v0.120.0 雲端 125%）
+            assert pump(lambda: h._work and {tc, rm} <= {k[1] for k in h._real}, 20), \
                 f"「接著上次」要有那筆資料自己的圖（{len(h._work)} 張卡片，問過 {len(h._asked)} 個，有圖的：{sorted(os.path.basename(k[1]) for k in h._real)}）"
             from PIL import Image
             im = Image.new("RGB", (root.winfo_width(), root.winfo_height()), "#ff0000")

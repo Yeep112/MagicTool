@@ -223,6 +223,50 @@ APP_KEYS = {"Ctrl+S": "存圖", "Ctrl+E": "匯出結果", "Ctrl+K": "找功能",
             "Ctrl+X": "剪下", "Ctrl+A": "全選", "Alt+F4": "關閉視窗"}
 
 
+class KeySheet(tk.Canvas):
+    """快捷鍵小抄（v0.121，⚙ 設定 → 快捷鍵）：畫成一顆一顆鍵帽＋做什麼，照寬度排幾欄。一張畫布。"""
+
+    def __init__(self, parent, items, col=200):
+        from .canvas_rows import MFont
+        super().__init__(parent, bg=str(parent.cget("bg")), highlightthickness=0, bd=0, width=T.px(200), height=10)
+        self.items, self.col, self._w0 = list(items), T.px(col), 0
+        self._f, self._fk = MFont(root=self, font=T.font(10)), MFont(root=self, font=T.font(9, "bold"))
+        self.bind("<Configure>", lambda e: self._draw(), add="+")
+
+    def texts(self):
+        return [f"{k} {t}" for k, t in self.items]
+
+    def _draw(self):
+        from . import skin as K
+        w = self.winfo_width()
+        if w == self._w0 or w < T.px(120):
+            return
+        self._w0 = w
+        self.delete("all")
+        cols = max(1, min(4, w // self.col))
+        rows, line, cap, cw = -(-len(self.items) // cols), T.px(30), T.px(21), w / cols
+        self.configure(height=rows * line)
+        for n, (keys, what) in enumerate(self.items):
+            x, y = int((n // rows) * cw), (n % rows) * line + T.px(4)
+            for k in keys.split("+"):
+                kw = max(cap, self._fk.measure(k) + T.px(12))
+                K.rr(self, x, y + T.px(2), x + kw, y + cap + T.px(2), T.LINE, r=T.px(5))           # 鍵帽下面那一條邊
+                K.rr(self, x, y, x + kw, y + cap, T.CARD, T.LINE, r=T.px(5))
+                self.create_text(x + kw / 2, y + cap / 2, text=k, font=self._fk, fill=T.TEXT)
+                x += kw + T.px(4)
+            self.create_text(x + T.px(5), y + cap / 2, text=what, font=self._f, fill=T.TEXT, anchor="w")
+
+
+def sheet_items():
+    """小抄上的：同一件事只留第一個鍵；Alt+F4 這種系統的不列。"""
+    out, seen = [], set()
+    for k, what in APP_KEYS.items():
+        if what not in seen and what not in ("關閉視窗", "剪下", "全選", "複製", "貼上"):
+            seen.add(what)
+            out.append((k.replace("Ctrl", "⌘") if _aqua() and k != "Ctrl+Shift+Z" else k, what))
+    return out
+
+
 def _walk(w):
     st = [w]
     while st:

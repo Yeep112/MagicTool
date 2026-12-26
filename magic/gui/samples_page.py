@@ -2174,6 +2174,24 @@ class SamplePage(PlainBand):
         return clip.copy_from(self.app, lambda: clip.png_image(lambda fp: V.render_png(
             fp, self.record(), self.outlines(self.sample), self.vis_step, size=(9, 5.4), fmt="png")))
 
+    def card_info(self):
+        """圖卡（v0.121）：樣品編號、做了幾步、量到的 Tc／電阻、示意圖（畫到現在這一步）。還沒有紀錄 → None"""
+        rec = self.record() if self.sample else None
+        steps = (rec or {}).get("steps") or []
+        if not steps:
+            return None
+        from . import clip
+        from ..fab import visual as V
+        r, outlines, upto = rec.get("results") or {}, self.outlines(self.sample), self.vis_step
+        nums = [("做了", f"{len(steps)} 步", f"最後一步：{K.step_name(steps[-1])}")]
+        nums += [(n, f"{r[k]:g} {u}", "") for n, k, u in (("Tc", "tc_k", "K"), ("低溫電阻", "r_ohm", "Ω")) if isinstance(r.get(k), (int, float))]
+
+        def draw(w, h=0):
+            size = (9.0, 9.0 * h / w if h else 5.4)
+            return clip.png_image(lambda fp: V.render_png(fp, rec, outlines, upto, what="both" if outlines else "section", size=size,
+                                                          dpi=w / 9.0, fmt="png"))      # 沒有輪廓檔：只放剖面（俯視是空的）
+        return dict(title=f"樣品 {self.sample['label']}", sub="", say=PLP.sample(rec, K.step_name)[0], nums=nums, key=KEY, icon="layers"), draw
+
     def save_visual(self, path=None):
         """存示意圖。沒給檔名（按鈕）：v0.29 起先開「存圖」預覽小視窗（剖面 / 俯視、標題、簡報 / 期刊大小）；
         取消「每次存圖都先看預覽」的話直接選檔名。"""

@@ -2976,6 +2976,45 @@ class AfmPage(PlainBand, StepBuild):
             return clip.png_image(lambda fp: self.render_png(fp, RV.RAW if self.showing_raw() else RV.CORRECTED, fmt="png"))
         return clip.copy_from(self.app, make, "請用「匯出 PNG」")
 
+    def card_info(self):
+        """圖卡（v0.121）：檔名、量到的數字、一句話、現在這張影像。還沒有影像 → None"""
+        self.settle()
+        if self.img is None:
+            return None
+        from . import clip
+        from ..core import rawview as RV
+        img, u, nums = self.img, self.img.unit, []
+        t, how = self.thickness()
+        ro = (self.result or {}).get("rough") or {}
+        if t is not None:
+            nums.append(("厚度", f"{t:.2f} {u}", how))
+        if ro.get("n"):
+            nums += [(k, f"{ro[k]:.3f} {u}", x) for k, x in (("Sq", "均方根粗糙度"), ("Sa", "平均粗糙度")) if ro.get(k) is not None]
+        nums.append(("掃描範圍", f"{img.xreal:g} × {img.yreal:g} µm", f"{img.shape[1]} × {img.shape[0]} pixel"))
+        view = RV.RAW if self.showing_raw() else RV.CORRECTED
+
+        def png(part=None, dpi=200):
+            return clip.png_image(lambda fp: self.render_png(fp, view, part, dpi, fmt="png"))
+
+        def draw(w, h=0):
+            if not h:
+                return png(dpi=w / self.fig.get_size_inches()[0])
+            from PIL import Image                               # 橫的：影像在左、曲線在右（疊著放會變成窄窄一條）
+            a, b = png("image", 220), png("bottom", 220)
+            k = min(h / a.height, 0.5 * w / a.width)
+            a = a.resize((int(a.width * k), int(a.height * k)), Image.LANCZOS)
+            k = min((w - a.width - 30) / b.width, h / b.height)
+            b = b.resize((int(b.width * k), int(b.height * k)), Image.LANCZOS)
+            out = Image.new("RGB", (int(w), int(h)), "#ffffff")
+            for im, x in ((a, 0), (b, int(w) - b.width)):
+                out.paste(im, (x, (int(h) - im.height) // 2), im if im.mode == "RGBA" else None)
+            return out
+        title = {"line": "台階高度", "boxes": "高度差", "map": "厚度分布", "rect": "高度分布", "rough": "粗糙度"}.get(self.meas_var.get(), "影像")
+        return (dict(title=f"AFM {title}", sub=os.path.basename(str(getattr(img, "path", "") or "")),
+                     say=(self._band_text() or {}).get("answer", ""), nums=nums, key=KEY,
+                     icon={"line": "ruler", "boxes": "rect", "map": "heat", "rect": "bars", "rough": "wave"}.get(self.meas_var.get(), "ruler")),
+                draw)
+
     def render_png(self, fp, view, part=None, dpi=200, fmt=None):
         """把「存圖」會存的東西畫進 fp（檔名或 BytesIO）；存圖和預覽小視窗共用，所以預覽 = 存出來的樣子。"""
         from ..core import rawview as RV

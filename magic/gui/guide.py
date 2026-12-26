@@ -110,8 +110,9 @@ TIPS = {
         "先用範例資料試試看": "產生一份範例資料（程式合成的，不是真的量測）讓你先試每個功能",
         "▶ 繪圖": "用勾選的檔案和下面的參數畫圖（勾了「自動重畫」時改參數會自己重畫）",
         "匯出結果": "把分析結果（數值、擬合參數）存成 CSV / Excel（Ctrl+E）",
-        "⇩ 結果 ▾": "結果：存圖（Ctrl+S）、匯出結果（Ctrl+E）、寫到樣品",
-        "⇩ ▾": "結果：存圖（Ctrl+S）、匯出結果（Ctrl+E）、寫到樣品",
+        "▣ 圖卡…": "這張圖＋重點數字＋一句話，排成一張好看的圖：貼到 LINE（直的）或投影片（橫的 16:9）。畫面上的圖不會動",
+        "⇩ 結果 ▾": "結果：存圖（Ctrl+S）、匯出結果（Ctrl+E）、圖卡（圖＋重點數字，貼到 LINE、投影片）、寫到樣品",
+        "⇩ ▾": "結果：存圖（Ctrl+S）、匯出結果（Ctrl+E）、圖卡、寫到樣品",
         "↻ 重做 ▾": "重做：↻ 重現（選以前的 result.json 重畫同一張圖）、▥ 整批（同一個分析套到資料夾裡每個檔案）",
         "↻ ▾": "重做：重現、整批",
         "⊤ 寫到樣品": "把 Tc、低溫電阻等結果寫進樣品紀錄的「結果」",
@@ -734,7 +735,14 @@ TIPS = {
                     "⇱ 匯入 .lyp": "讀 KLayout 的圖層樣式檔：每一層的顏色、花紋、線型、群組、順序、顯示與否",
                     "◫ 樣式預設 ▾": "整份圖層的樣子（顏色、花紋、線型、群組、順序）存成預設，之後一鍵套用；也可以刪掉",
                     "⇩ 匯出 .lyp": "存成 KLayout 的圖層樣式檔（KLayout：File → Load Layer Properties 就是一樣的顏色）"},
+    "ShareCardDialog": {
+        "⧉ 複製": "把右邊這張卡片放進剪貼簿，到 LINE、PowerPoint 按 Ctrl+V（目前只有 Windows）",
+        "⇩ 存成 PNG…": "右邊看到的樣子存成 PNG（1600 點寬）",
+        "↻ 更新": "主畫面的圖改過以後，重新拿一次圖和數字（在這裡改過的字會換回來）",
+        "關閉": "關掉這個視窗（卡片沒有存的話就不留）",
+    },
     "SaveFigDialog": {
+        "▣ 圖卡…": "改成做一張圖卡：圖＋重點數字＋一句話排在一起，貼到 LINE 或投影片",
         "⇩ 存檔…": "選檔名存起來（就是右邊預覽的樣子：同樣的標題、大小、dpi）；這次的選擇下次打開會記得",
         "↺ 回到預設": "不用上次存圖的選擇，全部回到預設（要存的、範圍、格式…）",
         "⇩ 直接存": "不開存檔視窗：存到「存到」選的資料夾、用那個檔名（同名就自動加 _2，不會蓋掉）；一批圖存在一起很快",
@@ -914,7 +922,7 @@ PARENT = {"PPMS": "_meas", "SQUID": "_meas", "Raman": "_meas", "Etching": "_meas
           "RoundDialog": "Flake", "ScaleDialog": "Flake", "BooleanDialog": "Flake", "ShortcutDialog": "Flake",
           "VarDialog": "Flake", "OffsetDialog": "Flake", "RulesDialog": "Flake", "ScriptDialog": "Flake",
           "KeysEditDialog": "Flake", "SectionView": "Flake", "View3D": "Flake", "SecondView": "Flake",
-          "HotkeysDialog": "App", "ReferenceViewer": "Flake", "TouchWarnDialog": "Flake", "ToolbarDialog": "Flake", "ParamDiffDialog": "_meas",
+          "HotkeysDialog": "App", "ShareCardDialog": "_meas", "ReferenceViewer": "Flake", "TouchWarnDialog": "Flake", "ToolbarDialog": "Flake", "ParamDiffDialog": "_meas",
           "MoveByDialog": "Flake", "ShapePropsDialog": "Flake", "GateDialog": "Samples"}
 
 # v0.52：找說明的方法（去掉圖示比對、由內而外找範圍、正規表示式）在 magic/yeep_core/help.py；這裡是 Magic Tool 的內容
@@ -1169,6 +1177,8 @@ def progress(key, page, app):
 EXTRA_SEARCH = [
     ("今天想做什麼？（首頁）", "App", "選一個量測檔，自動認出是哪一種、直接畫出來；或點一張卡片開始。左上角的 Magic Tool 圖示也會打開",
      "首頁 開始 不知道 自動 認檔案 home welcome 第一次", ("home", "")),
+    ("▣ 圖卡（圖＋重點數字，貼到 LINE、投影片）", "PPMS", "「⇩ 結果 ▾」裡面；AFM、樣品的示意圖在「存圖」小視窗裡：把圖、Tc 這些數字和一句話排成一張圖",
+     "分享 LINE 貼 投影片 簡報 卡片 截圖 結果 圖片 傳給老師 組會 card share", ("button", "▣ 圖卡…")),
     ("用白話說結論（給沒有背景的人看）", "App", "標題列的「☆ 簡單 / ☰ 完整」換成簡單：圖上面會有一句話的結論，清單和說明都是白話",
      "白話 簡單 看不懂 新手 教學 結論 解釋 意思", ("help", "PPMS")),
     ("圖上的字換成英文", "App", "標題、軸、圖例換成英文（論文、投影片用），介面還是中文：圖的樣式列「圖上的字」，或存圖小視窗",
@@ -1334,6 +1344,9 @@ EXTRA_SEARCH = [
 # ---------------------------------------------------------------------------------------------- 新功能
 # 版本 → [(頁面, 按鈕文字或功能標題, 一句話)]；更新後這些在提示列、搜尋結果標「新」，用過（按過）一次就不再標
 NEW = {
+    "0.121.0": [
+        ("PPMS", "▣ 圖卡…", "圖＋重點數字排成一張好看的圖：直的貼 LINE、橫的 16:9 放投影片。在「⇩ 結果 ▾」裡；AFM、樣品在「存圖」裡"),
+    ],
     "0.120.0": [
         ("Raman", "✎ 光譜工具 ▾", "編修視窗的工具列和其他頁一樣；材料資料庫、厚度校正也有標題列了"),
         ("Flake", "ƒ 變數…", "小視窗都有標題列；「套用」和「取消」回到同一行"),
@@ -1933,7 +1946,7 @@ DIALOG_OPEN = {"ExportDialog": ("Samples", "⇑ 做簡報"), "SampleSettings": (
                "ReferenceViewer": ("Flake", "◩ 參考圖…"), "TouchWarnDialog": ("Flake", "⇢ 換圖層…"),
                "ToolbarDialog": ("Flake", "⚙ 自訂工具列…"), "ParamDiffDialog": ("PPMS", "↻ 重現…"),
                "MoveByDialog": ("Flake", "↦ 移動距離…"), "ShapePropsDialog": ("Flake", "↖ 選取"),
-               "OutboxDialog": ("App", "☁ 待送"), "PickEtchDialog": ("Samples", "≣ 日誌"),
+               "ShareCardDialog": ("PPMS", "▣ 圖卡…"), "OutboxDialog": ("App", "☁ 待送"), "PickEtchDialog": ("Samples", "≣ 日誌"),
                # v0.104：以前漏了這幾個，功能搜尋（F1）的分組直接顯示程式內部的名字
                "MethodAnimDialog": ("Etching", "＋ 新增紀錄"), "MethodsDialog": ("Etching", "∑ 計算過程"),
                "CleanupDialog": ("App", "⚙ 設定"), "StatusLogDialog": ("App", "⚙ 設定"), "AIConsentDialog": ("App", "⚙ 設定"),

@@ -148,7 +148,8 @@ class Page(StepBuild):
                             self.res_menu_btn)
         self.res_btns = [self.save_btn,
                          hid(ttk.Button(gh, text="匯出結果", style=f"{key}.Ghost.TButton", command=self.export),
-                             self.res_menu_btn)]
+                             self.res_menu_btn),
+                         hid(ttk.Button(gh, text="▣ 圖卡…", style=f"{key}.Ghost.TButton", command=self.share_card), self.res_menu_btn)]
         if key in ("PPMS", "SQUID"):
             self.res_btns.append(hid(ttk.Button(gh, text="⊤ 寫到樣品", style=f"{key}.Ghost.TButton",
                                                 command=self.write_to_sample), self.res_menu_btn))
@@ -1315,6 +1316,37 @@ class Page(StepBuild):
                 return None
             return clip.figure_image(self.right.fig, dpi=int(self.app.settings.get("dpi", 200)))
         return clip.copy_from(self.app, make)
+
+    def card_info(self):
+        """圖卡（v0.121）：畫面上的標題、重點數字、結論，和一個「照寬度畫圖」的函式。還沒有圖 → None"""
+        if self.last is None or getattr(self.right, "_empty", False):
+            return None
+        h = self.right.head_cv
+        return (dict(title=h.title, sub=h.sub, say=self.right._ans[0], nums=list(self.right._card_items or []), key=self.key, icon=self.current.name),
+                self._card_fig)
+
+    def _card_fig(self, w, h=0):
+        """現在這張圖畫成 w 點寬 → PIL。h = 要多高（圖暫時換成那個比例、畫完換回來）；0 = 照畫面的比例。"""
+        from . import clip
+        fig = self.right.fig
+        old = [float(v) for v in fig.get_size_inches()]
+        if not h:
+            return clip.figure_image(fig, dpi=w / old[0])
+        from ..core.qd import fit_legend_room
+        try:
+            wide = min(max(old[0], 6.4), 8.4)                # 英寸：太大字會變小、太小刻度會擠在一起
+            fig.set_size_inches(wide, wide * h / w, forward=False)
+            fig.set_layout_engine("constrained")             # 平常畫完就把位置固定住（縮放比較快）：換比例要重排，不然下面的軸標籤會被切掉
+            fit_legend_room(fig)
+            return clip.figure_image(fig, dpi=w / wide)
+        finally:
+            fig.set_size_inches(*old, forward=False)
+            self.right.canvas.relayout()                     # 畫面上這張照原本的大小重排一次
+            self.right.canvas.draw_idle()
+
+    def share_card(self):
+        from .share_card import open_card
+        return open_card(self)
 
     def save_figure(self, view=None, path=None):
         """存圖。v0.28：先開「存圖」小視窗（選要存的、改標題和大小，右邊看存出來的樣子）；
