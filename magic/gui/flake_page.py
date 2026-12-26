@@ -919,13 +919,15 @@ class FlakePage(PlainBand, StepBuild):
             self.taper_vars[kw], self.taper_vars[kd] = vw, vd
         self._hint(f, "contact 本身的寬度（flake 上 1–3 µm）往外漸寬；預設 60 µm 外約 7 µm、200 µm 外 12 µm。")
         tk.Label(f, text="U 形（包住外圍引線的尖端）", bg=T.CARD, font=T.font(9, "bold"), anchor="w").pack(fill="x", pady=(6, 0))
-        g2 = tk.Frame(f, bg=T.CARD)
+        g2 = WrapRow(f, bg=T.CARD, padx=4)                    # 欄位窄、字比較寬的時候第二組換到下一行（v0.121.0 雲端 Mac：「邊框寬」的框被切掉）
         g2.pack(fill="x")
         self.land_vars = {}
-        for i, (k, t) in enumerate((("L", "沿引線包多長 µm"), ("b", "邊框寬 µm"))):
-            tk.Label(g2, text=t, bg=T.CARD, font=T.font(9)).grid(row=0, column=2 * i, sticky="w")
+        for k, t in (("L", "沿引線包多長 µm"), ("b", "邊框寬 µm")):
+            lab = tk.Label(g2, text=t, bg=T.CARD, font=T.font(9))
+            lab._wrap_head = True                             # 名稱和它的框一起換行
+            g2.add(lab)
             v = tk.StringVar(value=f"{self.d['landing'][k]:g}")
-            ttk.Entry(g2, textvariable=v, width=6).grid(row=0, column=2 * i + 1, padx=3)
+            g2.add(ttk.Entry(g2, textvariable=v, width=6))
             self.land_vars[k] = v
         g3 = tk.Frame(f, bg=T.CARD)                       # v0.49：接法（U 形包住 / 直接疊上去）
         g3.pack(fill="x", pady=(2, 0))
