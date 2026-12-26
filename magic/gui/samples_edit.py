@@ -974,6 +974,8 @@ class ExportDialog(_Dialog):
         self.story = tk.Text(t2, height=2, font=T.font(10), bd=0, highlightthickness=1, highlightbackground=T.BORDER,
                              wrap="word")
         self.story.pack(fill="x")
+        fit_label(tk.Label(t2, text="「目前結果」空白 = 用結果欄位（電阻、超導、Tc）；「下一步」空白 = 用樣品狀態裡的下一步", bg=T.CARD,
+                           fg=T.FAINT, font=T.font(8), anchor="w", justify="left")).pack(side="bottom", fill="x", pady=(4, 0))      # 先排：矮的時候縮的是上面三欄
         cols = tk.Frame(t2, bg=T.CARD)
         cols.pack(fill="both", expand=True, pady=(8, 0))
         self.lists = {}
@@ -987,8 +989,6 @@ class ExportDialog(_Dialog):
             w.pack(fill="both", expand=True)
             self.lists[key] = w
         cols.rowconfigure(0, weight=1)
-        tk.Label(t2, text="「目前結果」空白 = 用結果欄位（電阻、超導、Tc）；「下一步」空白 = 用樣品狀態裡的下一步", bg=T.CARD,
-                 fg=T.FAINT, font=T.font(8), anchor="w").pack(fill="x", pady=(4, 0))
         self._build_html_tab(nb)
         self.cur = None
         self.tpl = None

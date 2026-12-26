@@ -6000,7 +6000,7 @@ class FlakePage(PlainBand, StepBuild):
                 e2.bind("<FocusOut>", lambda ev: self._apply_array_fields())
                 v["widths"].append(vw)
         # v0.36：每條自己轉幾度（相對整組；0 = 和整組一樣）
-        tk.Label(host, text="每條的角度（°，相對整組、逆時針為正）", bg=T.CARD, fg=T.TEXT, font=T.font(9, "bold"),
+        tk.Label(host, text="每條的角度（°，逆時針為正）", bg=T.CARD, fg=T.TEXT, font=T.font(9, "bold"),
                  anchor="w").pack(fill="x", pady=(6, 0))
         tr = WrapRow(host, bg=T.CARD, padx=6)
         tr.pack(fill="x")

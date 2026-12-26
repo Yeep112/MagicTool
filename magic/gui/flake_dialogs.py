@@ -447,9 +447,9 @@ class RoutePreview(tk.Toplevel):
         self.canvas = FigureCanvasTkAgg(self.fig, left)
         from .zoom import install_mpl_zoom
         install_mpl_zoom(self.canvas)
-        self.canvas.get_tk_widget().pack(fill="both", expand=True)
         vb = WrapRow(left, bg=T.CARD, padx=4)
-        vb.pack(fill="x")
+        vb.pack(side="bottom", fill="x")                         # 先排下面這一排：視窗矮的時候縮的是圖，按鈕不會被擠掉
+        self.canvas.get_tk_widget().pack(fill="both", expand=True)
         self.view_var = tk.StringVar(value="全部")
         for t in ("全部", "flake 附近"):
             vb.add(ttk.Radiobutton(vb, text=t, value=t, variable=self.view_var, style=f"{KEY}.TRadiobutton",

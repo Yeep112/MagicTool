@@ -554,7 +554,7 @@ class AfmPage(PlainBand, StepBuild):
         yield
         # ---- 共同
         self.pair_var = tk.BooleanVar(value=bool(self.st.get("pair", True)))
-        self.pair_chk = ttk.Checkbutton(b, text="同時量另一個方向（Forward / Backward）取平均", variable=self.pair_var,
+        self.pair_chk = ttk.Checkbutton(b, text="Forward / Backward 都量，取平均", variable=self.pair_var,
                                         style=f"{KEY}.TCheckbutton", command=self.measure)
         self.pair_chk.pack(anchor="w", pady=(6, 0))
         pin = self.pin

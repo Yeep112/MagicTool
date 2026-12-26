@@ -14760,7 +14760,7 @@ def _gui_v0410(app, root, pump, pg, tmp):
         app.segment.select("PPMS")
         _upd(root)
         m_ = mp.group_menu("res", popup=False)
-        assert [m_.entrycget(i, "label") for i in range(m_.index("end") + 1)] == ["存圖", "匯出結果", "⊤ 寫到樣品"]
+        assert [m_.entrycget(i, "label") for i in range(m_.index("end") + 1)] == ["存圖", "匯出結果", "▣ 圖卡…", "⊤ 寫到樣品"]
         m2_ = mp.group_menu("redo", popup=False)
         assert m2_.entrycget(0, "label") == "↻ 重現…" and m2_.index("end") == 1
         assert mp.res_menu_btn.winfo_ismapped() and not mp.save_btn.winfo_ismapped()

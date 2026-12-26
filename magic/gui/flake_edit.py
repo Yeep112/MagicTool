@@ -467,12 +467,11 @@ class ScaleDialog(_EditDialog):
         self._build(page)
         self._grid([("f", "倍率", f"{float(st.get('f', 2)):g}", "×（0.5 = 縮成一半）")])
         self.pivot = tk.StringVar(value=st.get("pivot", "center"))
-        pr = tk.Frame(self.body, bg=T.CARD)
+        pr = WrapRow(self.body, bg=T.CARD, padx=8)               # 視窗窄時換行（以前「左下角」會被切掉一點）
         pr.pack(fill="x", pady=(4, 0))
-        tk.Label(pr, text="中心", bg=T.CARD, fg=T.TEXT, font=T.font(10)).pack(side="left")
+        pr.add(tk.Label(pr, text="中心", bg=T.CARD, fg=T.TEXT, font=T.font(10)))
         for k, t in (("center", "選取的中心"), ("ll", "選取的左下角")):
-            ttk.Radiobutton(pr, text=t, value=k, variable=self.pivot, style=f"{KEY}.TRadiobutton",
-                            command=self.update_preview).pack(side="left", padx=(8, 0))
+            pr.add(ttk.Radiobutton(pr, text=t, value=k, variable=self.pivot, style=f"{KEY}.TRadiobutton", command=self.update_preview))
         self._info()
         fit_label(tk.Label(self.body, text="contact 組：數量不變，寬、間距、長度跟著變；文字：字高跟著變；區塊只移位置（裡面的形狀"
                                            "大小不變）；範本形狀、照片不會縮放。",

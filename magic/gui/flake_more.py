@@ -1768,8 +1768,8 @@ class KeysEditDialog(tk.Toplevel):
         self.title("改快捷鍵")
         self.configure(bg=T.CARD, padx=12, pady=10)
         self.transient(pg.app.root)
-        fit_window(self, T.px(380), T.px(460), T.px_min(300), T.px_min(320))
-        self.minsize(T.px_min(300), T.px_min(320))
+        fit_window(self, T.px(400), T.px(460), T.px_min(330), T.px_min(320))
+        self.minsize(T.px_min(330), T.px_min(320))
         from .dialog_head import add_head
         add_head(self, "⌨ 改快捷鍵", KEY, sub="畫布上的單一字母")
         bot = tk.Frame(self, bg=T.CARD)

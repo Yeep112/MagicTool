@@ -142,7 +142,7 @@ class TextDialog(tk.Toplevel):
         self.anchor_var = tk.StringVar(value=next((t for k, t in ANCHORS if k == an), ANCHORS[0][1]))
         ttk.Combobox(g, textvariable=self.anchor_var, values=[t for _, t in ANCHORS], state="readonly",
                      width=12).grid(row=r, column=1, sticky="we", padx=(8, 4))
-        tk.Label(g, text="（位置是哪一點）", bg=T.CARD, fg=T.MUTED, font=T.font(9)).grid(row=r, column=2, sticky="w")
+        tk.Label(g, text="（哪一點）", bg=T.CARD, fg=T.MUTED, font=T.font(9)).grid(row=r, column=2, sticky="w")
         r += 1
         tk.Label(g, text="放在", bg=T.CARD, fg=T.TEXT, font=T.font(10)).grid(row=r, column=0, sticky="w", pady=1)
         self.choices = FS.layer_choices(page)

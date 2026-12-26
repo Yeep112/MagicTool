@@ -1568,7 +1568,7 @@ class MoveToDialog(_Dialog):
         g.columnconfigure(2, weight=1)
         g.columnconfigure(4, weight=1)
         self.rel = tk.BooleanVar(value=False)
-        ttk.Checkbutton(body, text="相對位移（「移到」打的是 dx, dy）", variable=self.rel, style=f"{KEY}.TCheckbutton",
+        ttk.Checkbutton(body, text="相對位移（打的是 dx、dy）", variable=self.rel, style=f"{KEY}.TCheckbutton",
                         command=self._rel_changed).pack(anchor="w", pady=(6, 0))
         self.info = fit_label(tk.Label(body, text="", bg=T.CARD, fg=T.TEXT, font=T.font(9), anchor="w",
                                        justify="left"), 6)

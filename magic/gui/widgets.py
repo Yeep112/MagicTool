@@ -965,7 +965,7 @@ def fit_window(win, w, h, minw=None, minh=None, center=True):
         x, y = max(0, min(x, sw - w - 10)), max(0, min(y, sh - h - 60))
         geo += f"+{x}+{y}"
     win.geometry(geo)
-    win.minsize(min(int(minw or 300), w), min(int(minh or 200), h))
+    win.minsize(min(int(minw or T.px(300)), w), min(int(minh or T.px(200)), h))      # v0.121：沒指定的也照螢幕縮放（150% 時以前可以縮到只剩一點點、字被切掉）
 
 
 def fit_to_content(win, extra_w=0, extra_h=0, minw=None, minh=None):
