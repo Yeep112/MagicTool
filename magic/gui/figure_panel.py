@@ -1006,7 +1006,9 @@ class FigurePanel(tk.Frame):
     # ------------------------------------------------------------------ 畫圖
     def begin(self):
         """重畫前：清空圖。"""
+        from ..core import figlook
         self.fig.clear()
+        figlook.mark(self.fig)                               # 接下來建的字已經是這組字型：畫完不用整張再找一遍
         self.hover.reset()
         self.canvas.relayout()
 
@@ -1027,6 +1029,8 @@ class FigurePanel(tk.Frame):
             figlang.sync(self.fig, keep=self._own_words(), protect=self.names)
         except Exception:
             pass
+        from ..core import figlook                          # 自己打的標籤、換成英文之後：有數學式的字串要用「整串字都有」的字型
+        figlook.words(self.fig, self.view.get("look"))
         self.canvas.relayout()
         self._home = {ax: (ax.get_xlim(), ax.get_ylim()) for ax in self.fig.axes}
         self.compute_need()

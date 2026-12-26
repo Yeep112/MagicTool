@@ -117,7 +117,7 @@ def raman_strain_doping(fig, items, p, data=None):
     ax2.axvline(0, color="#9ca3af", lw=0.8)
     ax2.axhline(0, color="#9ca3af", lw=0.8)
     ax2.set_xlabel("應變 ε (%)（> 0 = 拉伸）")
-    ax2.set_ylabel("電洞摻雜 n (10$^{12}$ cm$^{-2}$)")
+    ax2.set_ylabel("電洞摻雜 n (10¹² cm⁻²)")           # 不用 $…$：和中文寫在同一串時中文會變方塊
     ax2.set_title("換算結果")
     card = []
     if pts:
