@@ -26,27 +26,27 @@ class BatchDialog(tk.Toplevel):
         key = self.key = page.key
         a = self.analysis = page.current
         self.title(f"整批跑 — {key}")
-        self.configure(bg=T.BG)
+        self.configure(bg=T.CARD)
         self.transient(self.app.root)
         fit_window(self, T.px(760), T.px(560), T.px_min(520), T.px_min(420))
         from .dialog_head import DialogHead
         head = DialogHead(self, f"▥ 整批跑：{a.name}", key)
         head.pack(fill="x", padx=T.px(10), pady=(T.px(10), 0))
         ttk.Button(head, text="關閉", style="Header.TButton", command=self.close).pack(side="right", padx=T.px(8))
-        body = tk.Frame(self, bg=T.BG, padx=16, pady=10)
+        body = tk.Frame(self, bg=T.CARD, padx=16, pady=10)
         body.pack(fill="both", expand=True)
         ch = page.panel().changed_texts()
         labels = {q.key: q.label for q in a.params}
         ptxt = "、".join(f"{labels.get(k, k)} = {v}" for k, v in ch.items()) or "全部用預設值"
         fit_label(tk.Label(body, text=f"同一組參數（{ptxt}）套到每一個檔案，每個檔案分開算；"
                                       "結果表接成一張摘要表，存在輸出資料夾（也會附上方法.txt）。",
-                           bg=T.BG, fg=T.TEXT, font=T.font(9), anchor="w", justify="left"), 16).pack(fill="x")
+                           bg=T.CARD, fg=T.TEXT, font=T.font(9), anchor="w", justify="left"), 16).pack(fill="x")
         allf = [f for f in page.data.visible_files() if not other_kind(key, f.get("kind", ""))]
         sel = page.data.selected_paths()
         self.all_paths = [f["path"] for f in allf]
         self.sel_paths = list(sel)
         self.scope = tk.StringVar(value="all" if len(self.sel_paths) <= 1 else "sel")
-        sr = WrapRow(body, bg=T.BG, padx=8)
+        sr = WrapRow(body, bg=T.CARD, padx=8)
         sr.pack(fill="x", pady=(8, 0))
         sr.add(ttk.Radiobutton(sr, text=f"資料夾裡全部（{len(self.all_paths)} 個）", value="all", variable=self.scope,
                                style=f"{key}.TRadiobutton"))
@@ -54,7 +54,7 @@ class BatchDialog(tk.Toplevel):
                                style=f"{key}.TRadiobutton"))
         self.figs = tk.BooleanVar(value=bool(page.st.get("batch_figs", True)))
         sr.add(ttk.Checkbutton(sr, text="每個檔案存一張圖", variable=self.figs, style=f"{key}.TCheckbutton"))
-        br = WrapRow(body, bg=T.BG, padx=6)
+        br = WrapRow(body, bg=T.CARD, padx=6)
         br.pack(fill="x", pady=(8, 0))
         self.go_btn = br.add(ttk.Button(br, text="▶ 開始", style=f"{key}.Accent.TButton", command=self.start))
         self.stop_btn = br.add(ttk.Button(br, text="■ 停止", style=f"{key}.Ghost.TButton", command=self.stop,
@@ -63,10 +63,10 @@ class BatchDialog(tk.Toplevel):
                                           command=self.open_out, state="disabled"))
         self.pb = ttk.Progressbar(body, mode="determinate", maximum=1)
         self.pb.pack(fill="x", pady=(10, 2))
-        self.msg = fit_label(tk.Label(body, text="按「▶ 開始」", bg=T.BG, fg=T.MUTED, font=T.font(9), anchor="w",
+        self.msg = fit_label(tk.Label(body, text="按「▶ 開始」", bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w",
                                       justify="left"), 16)
         self.msg.pack(fill="x")
-        tf = tk.Frame(body, bg=T.BG)
+        tf = tk.Frame(body, bg=T.CARD)
         tf.pack(fill="both", expand=True, pady=(6, 0))
         self.tree = ttk.Treeview(tf, show="headings", style=f"{key}.Treeview")
         ys = ttk.Scrollbar(tf, orient="vertical", command=self.tree.yview)

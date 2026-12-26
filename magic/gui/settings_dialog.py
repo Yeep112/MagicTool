@@ -109,18 +109,22 @@ class SettingsDialog(tk.Toplevel):
         self.vars[key] = var
         return var
 
+    @staticmethod
+    def _group(body, r, text, note=""):
+        """一組的標題（和樣品設定、外觀同一種；v0.120 以前是淡灰色的小字，看不出哪裡是一組）。"""
+        from .form import GroupHead
+        GroupHead(body, text, None, note).grid(row=r, column=0, columnspan=3, sticky="ew", pady=(T.px(16) if r not in (0, 8) else 0, T.px(4)))
+
     # ------------------------------------------------------------------ 分頁
     def _folders_tab(self, nb):
         body = self._tab(nb, "資料夾")
         r = 0
-        tk.Label(body, text="每台機台第一次開啟時的資料夾（之後會記住上次用的）", bg=T.CARD, fg=T.FAINT,
-                 font=T.font(9, "bold")).grid(row=r, column=0, columnspan=3, sticky="w", pady=(0, 6))
+        self._group(body, r, "⇱ 量測檔放在哪裡", "每台機台第一次開啟時的資料夾；之後記住上次用的")
         r += 1
         for key in ("PPMS", "SQUID", "Raman"):
             self._row_path(body, r, f"{key} 資料夾", f"folders.{key}", self.cfg["folders"].get(key, ""), fh=key)
             r += 1
-        tk.Label(body, text="分析結果", bg=T.CARD, fg=T.FAINT, font=T.font(9, "bold")).grid(
-            row=r, column=0, columnspan=3, sticky="w", pady=(14, 6))
+        self._group(body, r, "⇩ 分析結果存到哪裡")
         r += 1
         self._row_path(body, r, "輸出資料夾", "output_root", self.cfg.get("output_root", ""),
                        hint=f"「存圖」「匯出結果」存放的位置（每台機台一個子資料夾）。空白 = {S.output_root({})}\n"
@@ -151,8 +155,7 @@ class SettingsDialog(tk.Toplevel):
                            bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w", justify="left")).grid(
             row=r, column=0, columnspan=3, sticky="ew", padx=(22, 0), pady=(0, 4))
         r += 1
-        tk.Label(body, text="私人分析功能（不會上傳 GitHub）放在：", bg=T.CARD, fg=T.MUTED, font=T.font(9)).grid(
-            row=r, column=0, columnspan=3, sticky="w", pady=(16, 0))
+        self._group(body, r, "＋ 私人分析功能", "自己寫的分析放在這裡；不會上傳 GitHub")
         r += 1
         from ..core.registry import plugin_dir
         pd = plugin_dir()
@@ -167,6 +170,8 @@ class SettingsDialog(tk.Toplevel):
         body = self._tab(nb, "蝕刻紀錄")
         et = self.cfg.get("etching", {})
         r = 0
+        self._group(body, r, "≣ 這台電腦的紀錄檔")
+        r += 1
         self._row_path(body, r, "紀錄 CSV", "etching.csv_path", et.get("csv_path", ""), folder=False, save=True,
                        filetypes=[("CSV", "*.csv")], fh="etch_log",
                        hint=f"可以指向原本的 etch_rate_log.csv：舊格式會在第一次寫入前先備份、再把新欄位加在最後面。"
@@ -177,8 +182,7 @@ class SettingsDialog(tk.Toplevel):
             row=r, column=1, sticky="w", pady=4)
         self.vars["etching.xlsx_mirror"] = xv
         r += 1
-        tk.Label(body, text="Google Sheet（團隊共用紀錄，選用）", bg=T.CARD, fg=T.FAINT, font=T.font(9, "bold")).grid(
-            row=r, column=0, columnspan=3, sticky="w", pady=(14, 2))
+        self._group(body, r, "☁ Google Sheet", "團隊共用紀錄，選用")
         r += 1
         tk.Label(body, text=("同事接上的方法：MagicTool 資料夾裡有團隊設定檔（管理者按「⇩ 存成團隊設定檔」產生）就會自動接上；"
                       "或按「⇓ 貼上團隊設定碼」（管理者按「☰ 複製」產生）。").replace(
@@ -215,8 +219,7 @@ class SettingsDialog(tk.Toplevel):
         ttk.Entry(body, textvariable=wv, width=20).grid(row=r, column=1, sticky="w", pady=4)
         self.vars["etching.gsheet_worksheet"] = wv
         r += 1
-        tk.Label(body, text="寫入 ①　Apps Script（推薦：同事不需要金鑰）", bg=T.CARD, fg=T.FAINT,
-                 font=T.font(9, "bold")).grid(row=r, column=0, columnspan=3, sticky="w", pady=(12, 2))
+        self._group(body, r, "寫入 ①　Apps Script", "推薦：同事不需要金鑰")
         r += 1
         tk.Label(body, text="Apps Script 網址", bg=T.CARD, fg=T.TEXT, font=T.font(10)).grid(row=r, column=0, sticky="w",
                                                                                          pady=4)
@@ -236,8 +239,7 @@ class SettingsDialog(tk.Toplevel):
                            command=self.copy_script))
         self.vars["etching.gsheet_token"] = tv
         r += 1
-        tk.Label(body, text="寫入 ②　服務帳號金鑰（沒有填 Apps Script 時才用）", bg=T.CARD, fg=T.FAINT,
-                 font=T.font(9, "bold")).grid(row=r, column=0, columnspan=3, sticky="w", pady=(12, 2))
+        self._group(body, r, "寫入 ②　服務帳號金鑰", "沒有填 Apps Script 時才用")
         r += 1
         self._row_path(body, r, "金鑰檔", "etching.service_account", et.get("service_account", ""), folder=False,
                        filetypes=[("JSON", "*.json")], fh="service_account",
@@ -304,8 +306,7 @@ class SettingsDialog(tk.Toplevel):
     def _perf_tab(self, nb):
         """v0.66：舊電腦模式、快取、清理暫存（原本在「外觀」裡）。"""
         body = self._tab(nb, "效能與清理")
-        tk.Label(body, text="效能", bg=T.CARD, fg=T.FAINT, font=T.font(9, "bold")).grid(
-            row=8, column=0, columnspan=2, sticky="w", pady=(0, 4))
+        self._group(body, 8, "◷ 效能")
         from ..core import machine
         inf = machine.info()
         why = machine.is_old_pc(inf, getattr(self.app, "last_switch_ms", None))
@@ -470,7 +471,7 @@ class SettingsDialog(tk.Toplevel):
                             (f"（最常在 {top}）" if top else "") + "；打包時會一起帶上。") if n else
                  "卡頓紀錄：最近 30 天沒有畫面停住超過 1 秒的情況。",
                  bg=T.WARN_BG, fg=T.WARN_FG, font=T.font(8), justify="left", anchor="w").pack(anchor="w", pady=(6, 0))
-        txt = tk.Text(body, height=16, wrap="word", font=T.font(9), bg=T.TEXT_BG, bd=0, highlightthickness=1,
+        txt = tk.Text(body, height=16, wrap="char", font=T.font(9), bg=T.TEXT_BG, bd=0, highlightthickness=1,
                       highlightbackground=T.BORDER)
         txt.grid(row=3, column=0, columnspan=3, sticky="nsew")
         for v, d, notes in updater.all_notes(rel):

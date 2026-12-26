@@ -31,13 +31,17 @@ class _FigWindow(tk.Toplevel):
 
     def __init__(self, page, title, w=760, h=520):
         super().__init__(page.app.root)
-        from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg, NavigationToolbar2Tk
+        from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
         from matplotlib.figure import Figure
+
+        from .dialog_head import add_head
+        from .navbar import CanvasToolbar
         self.page = page
         self.title(title)
         self.configure(bg=T.CARD, padx=10, pady=8)
         self.transient(page.app.root)
         fit_window(self, T.px(w), T.px(h), T.px_min(420), T.px_min(320))
+        add_head(self, title.split("：")[0], KEY, sub=title.split("：", 1)[1] if "：" in title else "", icon="wave")
         bf = tk.Frame(self, bg=T.CARD)
         bf.pack(side="bottom", fill="x", pady=(6, 0))
         ttk.Button(bf, text="關閉", style=f"{KEY}.Ghost.TButton", command=self.destroy).pack(side="right")
@@ -45,7 +49,7 @@ class _FigWindow(tk.Toplevel):
         self.note.pack(side="left", fill="x", expand=True)
         self.fig = Figure(figsize=(6, 4), layout="constrained")
         self.canvas = FigureCanvasTkAgg(self.fig, self)
-        tb = NavigationToolbar2Tk(self.canvas, self, pack_toolbar=False)
+        tb = CanvasToolbar(self.canvas, self, pack_toolbar=False, accent=T.accent(KEY))
         tb.pack(side="bottom", fill="x")
         self.canvas.get_tk_widget().pack(fill="both", expand=True)
 

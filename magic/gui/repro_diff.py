@@ -5,10 +5,9 @@
 from __future__ import annotations
 
 import tkinter as tk
-from tkinter import ttk
 
 from . import theme as T
-from .widgets import ScrollFrame, WrapRow, fit_label, fit_window
+from .widgets import ScrollFrame, fit_label, fit_window
 
 WHAT = {"changed": "改過", "removed": "這版沒有了", "added": "當時沒有（用預設）"}
 
@@ -43,6 +42,11 @@ class ParamDiffDialog(tk.Toplevel):
         self.title("重現：參數和現在的預設不一樣的地方")
         self.configure(bg=T.CARD)
         self.transient(app.root)
+        from .dialog_head import DialogHead
+        DialogHead(self, "⇄ 參數和現在的預設不一樣", key).pack(fill="x", padx=T.px(12), pady=(T.px(10), 0))
+        from .form import button_row
+        r_, _m, _t = button_row(self, self.destroy, tools=[("⧉ 複製差異", self.copy)], prefix=f"{key}.")
+        r_.pack(side="bottom", fill="x", padx=12, pady=(4, 10))
         sf = ScrollFrame(self, bg=T.CARD)
         sf.pack(fill="both", expand=True)
         b = tk.Frame(sf.body, bg=T.CARD, padx=12, pady=10)
@@ -63,10 +67,6 @@ class ParamDiffDialog(tk.Toplevel):
                 lab.grid(row=i, column=j, sticky="ew")
         for j in range(4):
             g.grid_columnconfigure(j, weight=1)
-        r_ = WrapRow(b, bg=T.CARD, padx=4)
-        r_.pack(fill="x", pady=(10, 0))
-        r_.add(ttk.Button(r_, text="⧉ 複製差異", style=f"{key}.Small.TButton", command=self.copy))
-        r_.add(ttk.Button(r_, text="關閉", style=f"{key}.Ghost.TButton", command=self.destroy))
         self.bind("<Escape>", lambda e: self.destroy())
         fit_window(self, T.px(560), T.px(360), minw=T.px(440), minh=T.px(220))   # v0.71：縮到最小時四欄標題還放得下
 

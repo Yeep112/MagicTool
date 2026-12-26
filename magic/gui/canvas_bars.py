@@ -779,7 +779,8 @@ class FormFlow(tk.Canvas):
                 if cls == "TCombobox":
                     self.create_image(x + cw - T.px(5), cy, image=K.I.photo(self, "cdown", T.px(11), T.MUTED, on=T.SUBTLE if dis else T.FIELD), anchor="e", tags=("d",))
                 elif cls != "TEntry":
-                    self.create_text(x + cw - T.px(4), cy, text="⇅", font=f, fill=T.MUTED, anchor="e", tags=("d",))
+                    for icon, up in (("cup", -1), ("cdown", 1)):
+                        self.create_image(x + cw - T.px(12), cy + up * T.px(4), image=K.I.photo(self, icon, T.px(9), T.MUTED, on=T.SUBTLE if dis else T.FIELD), tags=("d",))
             elif cls == "TCheckbutton":
                 try:
                     on = bool(int(self.getvar(str(c.cget("variable")))))

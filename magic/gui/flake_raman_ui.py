@@ -235,6 +235,8 @@ class RamanOverlayDialog(tk.Toplevel):
         self.configure(bg=T.CARD, padx=14, pady=12)
         self.transient(page.app.root)
         fit_window(self, T.px(520), T.px(470), T.px_min(380), T.px_min(320))
+        from .dialog_head import add_head
+        add_head(self, "◫ 疊 Raman mapping", KEY, sub="分布圖放到照片上")
         bf = tk.Frame(self, bg=T.CARD)
         bf.pack(side="bottom", fill="x", pady=(8, 0))
         ttk.Button(bf, text="關閉", style=f"{KEY}.Ghost.TButton", command=self.destroy).pack(side="right")

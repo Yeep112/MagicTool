@@ -141,6 +141,8 @@ class StepEditor(DraftMixin, _Dialog):
         self.configure(bg=T.CARD, padx=14, pady=12)
         self.transient(page.app.root)
         fit_window(self, T.px(900), T.px(640), T.px(600), T.px(380))
+        from .dialog_head import add_head
+        add_head(self, "＋ 新增步驟" if self.new else f"✎ 編輯：{K.step_name(step)}", KEY, sub=str(s.get("label") or ""))
         self.prev_afm = self._prev_afm()
         top = tk.Frame(self, bg=T.CARD)
         top.pack(fill="x")

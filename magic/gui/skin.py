@@ -99,7 +99,7 @@ def _photo(widget, key, make):
 # ------------------------------------------------------------------------------------------------ 畫布
 def _on(cv, on):
     """底下的顏色；on=False = 底下是照片，保持半透明（只有首頁大圖上的按鈕用）。"""
-    return None if on is False else (on or str(cv.cget("bg")))
+    return None if on is False else I.hexof(cv, on or cv.cget("bg"))
 
 
 def rr(cv, x0, y0, x1, y1, fill, outline="", r=None, width=1, tags=(), on=None):
@@ -538,6 +538,24 @@ def setup_common(style):
     style.layout("TCombobox", [("SkinField.field", {"sticky": "nswe", "children": [
         (arrow, {"side": "right", "sticky": ""}),
         ("Combobox.padding", {"sticky": "nswe", "children": [("Combobox.textarea", {"sticky": "nswe"})]})]})])
+    # 數字調整框（v0.120）：和輸入框同一種圓角框，右邊上下兩個小箭頭（以前是方角、灰色的 3D 按鈕）
+    sw, sh = T.px(11), T.px(9)
+
+    def spin(name, up):
+        def im(c, on):
+            q = I.image(name, T.px(9), c)
+            half = T.px(1) if up else -T.px(1)
+            from PIL import Image
+            o = Image.new("RGBA", (sw, sh), (0, 0, 0, 0))
+            o.paste(q, ((sw - q.width) // 2, (sh - q.height) // 2 + half), q)
+            return I.flat(o, on)
+        return [((), ("spn", name, sw, sh, T.MUTED), lambda: im(T.MUTED, T.FIELD)), (("disabled",), ("spn", name, sw, sh, T.FAINT, 0), lambda: im(T.FAINT, T.SUBTLE)),
+                (("pressed",), ("spn", name, sw, sh, T.TEXT), lambda: im(T.TEXT, T.FIELD)), (("active",), ("spn", name, sw, sh, T.TEXT, 1), lambda: im(T.TEXT, T.FIELD))]
+    for nm, icon, up in (("SkinSpin.uparrow", "cup", True), ("SkinSpin.downarrow", "cdown", False)):
+        _element(style, nm, spin(icon, up), border=0, sticky="w", width=sw + T.px(6))       # 右邊留空，不要蓋住框（和下拉選單一樣）
+    style.layout("TSpinbox", [("SkinField.field", {"sticky": "nswe", "children": [
+        ("null", {"side": "right", "sticky": "", "children": [("SkinSpin.uparrow", {"side": "top", "sticky": ""}), ("SkinSpin.downarrow", {"side": "bottom", "sticky": ""})]}),
+        ("Spinbox.padding", {"sticky": "nswe", "children": [("Spinbox.textarea", {"sticky": "nswe"})]})]})])
     # 分頁（設定、做簡報）：選到的是白色圓角的一塊，其他只有字
     k = 2 * T.px(8) + 6
     tab = _element(style, "SkinNotebook.tab", [((), ("tb", k, ""), lambda: I.flat(pil_rr(k, k, T.px(8), ""), T.BG)), (("selected",), ("tb", k, T.CARD), lambda: _tab_img(k, T.CARD)),

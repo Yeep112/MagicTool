@@ -161,7 +161,7 @@ class StatusLogDialog(tk.Toplevel):
         tf.pack(fill="both", expand=True, pady=(6, 0))
         sb = ttk.Scrollbar(tf, orient="vertical")
         sb.pack(side="right", fill="y")
-        self.text = tk.Text(tf, height=8, wrap="word", bg=T.CARD, fg=T.TEXT, font=T.font(9), relief="flat",
+        self.text = tk.Text(tf, height=8, wrap="char", bg=T.CARD, fg=T.TEXT, font=T.font(9), relief="flat",
                             highlightthickness=0, yscrollcommand=sb.set)
         self.text.pack(side="left", fill="both", expand=True)
         sb.configure(command=self.text.yview)

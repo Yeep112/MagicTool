@@ -33,6 +33,8 @@ class MaterialDBDialog(DraftMixin, tk.Toplevel):
         self.configure(bg=T.CARD, padx=14, pady=12)
         self.transient(page.app.root)
         fit_window(self, T.px(820), T.px(560), T.px_min(560), T.px_min(380))
+        from .dialog_head import add_head
+        add_head(self, "▤ Raman 材料資料庫", KEY, sub="峰位、層數規則；可以加自己的")
         bf = tk.Frame(self, bg=T.CARD)
         bf.pack(side="bottom", fill="x", pady=(8, 0))
         ttk.Button(bf, text="關閉", style=f"{KEY}.Ghost.TButton", command=self.close).pack(side="right")
@@ -239,6 +241,8 @@ class ThicknessCalDialog(tk.Toplevel):
         self.configure(bg=T.CARD, padx=14, pady=12)
         self.transient(page.app.root)
         fit_window(self, T.px(760), T.px(660), T.px_min(520), T.px_min(440))
+        from .dialog_head import add_head
+        add_head(self, "⟷ 厚度校正", KEY, sub="主峰 / Si 強度比對 AFM 厚度")
         bf = tk.Frame(self, bg=T.CARD)
         bf.pack(side="bottom", fill="x", pady=(8, 0))
         ttk.Button(bf, text="關閉", style=f"{KEY}.Ghost.TButton", command=self.destroy).pack(side="right")
@@ -275,7 +279,7 @@ class ThicknessCalDialog(tk.Toplevel):
         self.canvas.mpl_connect("pick_event", self._picked)
         tf = tk.Frame(pw, bg=T.CARD)
         cols = (("material", "材料", 100), ("setup", "設定", 80), ("t", "厚度 nm", 64), ("ratio", "強度比", 72),
-                ("dev", "和其他點比", 86), ("source", "來源", 150), ("time", "時間", 116))
+                ("dev", "和其他點比", 86), ("source", "來源", 140), ("time", "時間", 134))      # 134：「2026-12-27 04:32」要整個看得到
         self.tree = ttk.Treeview(tf, columns=[c for c, _, _ in cols], show="headings", height=5, style=f"{KEY}.Treeview")
         for c, t, w in cols:
             self.tree.heading(c, text=t)

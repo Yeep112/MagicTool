@@ -21,7 +21,7 @@ import tkinter as tk
 from tkinter import ttk
 
 import numpy as np
-from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg, NavigationToolbar2Tk
+from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
 from matplotlib.figure import Figure
 from matplotlib.patches import Circle
 from matplotlib.transforms import IdentityTransform
@@ -132,8 +132,8 @@ class RamanEditor(tk.Toplevel):
         self.tree = ttk.Treeview(f, columns=("name", "ed"), show="headings", selectmode="browse")
         self.tree.heading("name", text="檔名")
         self.tree.heading("ed", text="編修")
-        self.tree.column("name", width=T.px(150), stretch=True)
-        self.tree.column("ed", width=T.px(100), stretch=False, anchor="center")
+        self.tree.column("name", width=T.px(190), stretch=True)
+        self.tree.column("ed", width=T.px(64), stretch=False, anchor="center")
         sb = ttk.Scrollbar(f, orient="vertical", command=self.tree.yview)
         self.tree.configure(yscrollcommand=sb.set)
         self.tree.pack(side="left", fill="both", expand=True)
@@ -240,7 +240,8 @@ class RamanEditor(tk.Toplevel):
         self.canvas = FigureCanvasTkAgg(self.fig, master=holder)
         from .zoom import install_mpl_zoom
         install_mpl_zoom(self.canvas)                 # Ctrl + 滾輪：以滑鼠為中心放大縮小
-        self.toolbar = NavigationToolbar2Tk(self.canvas, holder, pack_toolbar=False)
+        from .navbar import CanvasToolbar
+        self.toolbar = CanvasToolbar(self.canvas, holder, pack_toolbar=False, accent=T.accent("Raman"))     # v0.120：和其他頁的圖同一種工具列（以前是 matplotlib 灰色的那一條）
         self.toolbar.update()
         self.toolbar.pack(side="bottom", fill="x")
         self.canvas.get_tk_widget().pack(fill="both", expand=True)

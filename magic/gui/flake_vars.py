@@ -24,7 +24,6 @@ class VarDialog(tk.Toplevel):
         self.transient(page.app.root)
         fit_window(self, T.px(460), T.px(440), T.px_min(340), T.px_min(320))
         self.minsize(T.px_min(340), T.px_min(320))
-        a = T.accent(KEY)
         self.table = dict(page.d.get("vars") or {})
         bot = tk.Frame(self, bg=T.CARD)
         bot.pack(side="bottom", fill="x", pady=(8, 0))
@@ -32,7 +31,8 @@ class VarDialog(tk.Toplevel):
         br.pack(side="right")
         self.ok_btn = br.add(ttk.Button(br, text="✓ 套用（重新產生）", style=f"{KEY}.Accent.TButton", command=self.apply))
         br.add(ttk.Button(br, text="關閉", style=f"{KEY}.Ghost.TButton", command=self.destroy))
-        tk.Label(self, text="ƒ 變數", bg=T.CARD, fg=a["text"], font=T.font(11, "bold"), anchor="w").pack(fill="x")
+        from .dialog_head import add_head
+        add_head(self, "變數", KEY, sub="欄位可以打公式", icon="fx")
         fit_label(tk.Label(self, text="名稱 = 公式（可以用其他變數、+ - * / ** ( )、sqrt sin cos min max…；角度用度）。"
                                       "欄位打 W*2、gap+0.5 就會用這裡的值；按「✓ 套用」用參數做的形狀全部跟著改。",
                            bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w", justify="left"), 6).pack(fill="x", pady=(2, 6))

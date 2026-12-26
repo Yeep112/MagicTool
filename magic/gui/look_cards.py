@@ -149,13 +149,13 @@ class _Cards(tk.Canvas):
     def cget(self, k):
         return "、".join(x[1] for x in self.items) if k == "text" else super().cget(k)
 
-    def place(self, k):
+    def spot(self, k):
         c = max(self._cols, 1)
         return T.px(2) + (k % c) * (self.w + self.gap), T.px(2) + (k // c) * self.cell
 
     def at(self, x, y):
         for k, it in enumerate(self.items):
-            x0, y0 = self.place(k)
+            x0, y0 = self.spot(k)
             if x0 <= x <= x0 + self.w and y0 <= y <= y0 + self.cell - T.px(8):
                 return it[0]
         return None
@@ -184,7 +184,7 @@ class _Cards(tk.Canvas):
         except (KeyError, tk.TclError):
             focus = False
         for k, (value, name, note) in enumerate(self.items):
-            x, y = self.place(k)
+            x, y = self.spot(k)
             on, hot = value == cur, value == self._hot
             b = T.px(2) if on else 1
             rr(self, x - b, y - b, x + self.w + b, y + self.h + b, T.CHECK_ON if on else (T.MUTED if hot or (focus and on) else T.BORDER), r=T.px(7), on=bg)

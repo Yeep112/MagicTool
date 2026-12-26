@@ -97,9 +97,10 @@ class PeakLabelDialog(tk.Toplevel):
 
     # ================================================================== 編輯區
     def _build_editor(self):
-        box = tk.LabelFrame(self, text=" 選到的標註 ", bg=T.CARD, fg=T.MUTED, font=T.font(9, "bold"), bd=1,
-                            relief="solid", highlightthickness=0)
+        from .form import GroupHead
+        box = tk.Frame(self, bg=T.CARD)
         box.pack(side="bottom", fill="x", padx=12, pady=8)
+        GroupHead(box, "選到的標註", self.key).pack(fill="x", padx=8)
         self.v = {k: tk.StringVar() for k in ("text", "x", "follow", "size", "font", "color")}
         self.b = {k: tk.BooleanVar() for k in ("show", "pos", "bold", "italic", "always")}
         C = T.CARD
@@ -129,7 +130,7 @@ class PeakLabelDialog(tk.Toplevel):
 
         r = row()
         cf = group(r, "顏色")
-        self.swatch = tk.Label(cf, text="　　", bg="#374151", relief="solid", bd=1, cursor="hand2")
+        self.swatch = tk.Label(cf, text="　　", bg="#374151", relief="flat", bd=0, highlightthickness=1, highlightbackground=T.LINE, cursor="hand2")
         self.swatch.pack(side="left")
         self.swatch.bind("<Button-1>", lambda e: self.choose_color())
         for c in QUICK_COLORS:

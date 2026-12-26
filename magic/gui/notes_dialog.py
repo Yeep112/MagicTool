@@ -10,6 +10,8 @@ from tkinter import ttk
 from . import theme as T
 from .widgets import fit_label, fit_window
 
+ICONS = {"舊電腦模式": "bulb", "復原沒存檔的工作": "restore", "有新版本": "save", "這版新增了什麼": "spark"}     # 標題列的圖示（v0.120）
+
 
 class NotesDialog(tk.Toplevel):
     """entries = [(版本, 日期, [說明…])]；buttons = [(文字, 結果)]，第一個是主要按鈕。
@@ -24,6 +26,8 @@ class NotesDialog(tk.Toplevel):
         self.result = None
         self._default = buttons[-1][1] if buttons else None
         fit_window(self, T.px(640), T.px(520), T.px_min(420), T.px_min(300))
+        from .dialog_head import add_head
+        add_head(self, title, icon=ICONS.get(title, "spark"))
         # ---- 下：按鈕（先放：視窗再矮也看得到）
         bf = tk.Frame(self, bg=T.CARD)
         bf.pack(side="bottom", fill="x", pady=(10, 0))

@@ -32,6 +32,11 @@ class GateDialog(_Dialog):
         self.title(f"樣品 {label}：閘極與幾何")
         self.configure(bg=T.CARD)
         self.transient(master)
+        from .dialog_head import DialogHead
+        from .form import button_row
+        DialogHead(self, "閘極與幾何", KEY, sub=f"樣品 {label}", icon="layers").pack(fill="x", padx=T.px(12), pady=(T.px(10), 0))
+        row, _m, _t = button_row(self, self.destroy, ("✓ 存", self.save), prefix=f"{KEY}.", close_text="取消")
+        row.pack(side="bottom", fill="x", padx=12, pady=(4, 10))
         sf = ScrollFrame(self, bg=T.CARD)
         sf.pack(fill="both", expand=True)
         b = tk.Frame(sf.body, bg=T.CARD, padx=12, pady=10)
@@ -83,14 +88,10 @@ class GateDialog(_Dialog):
         self.geo_out.pack(fill="x", pady=(6, 0))
         self.err = tk.Label(b, text="", bg=T.CARD, fg=T.ERROR, font=T.font(9), anchor="w")
         self.err.pack(fill="x")
-        row = WrapRow(b, bg=T.CARD, padx=4)
-        row.pack(fill="x", pady=(10, 0))
-        row.add(ttk.Button(row, text="✓ 存", style=f"{KEY}.Accent.TButton", command=self.save))
-        row.add(ttk.Button(row, text="取消", style=f"{KEY}.Ghost.TButton", command=self.destroy))
         self.bind("<Escape>", lambda e: self.destroy())
         self.bind("<Return>", lambda e: self.save())
         self.update_calc()
-        fit_window(self, T.px(500), T.px(420), minw=T.px(360), minh=T.px(240))
+        fit_window(self, T.px(520), T.px(440), minw=T.px(360), minh=T.px(260))
 
     def _mat_picked(self, side):
         e = G.eps_of(self.v[side]["material"].get())

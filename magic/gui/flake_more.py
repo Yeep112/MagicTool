@@ -682,11 +682,11 @@ class RulesDialog(tk.Toplevel):
         br.pack(side="right")
         br.add(ttk.Button(br, text="⌕ 現在檢查", style=f"{KEY}.Accent.TButton", command=pg.run_drc))
         br.add(ttk.Button(br, text="關閉", style=f"{KEY}.Ghost.TButton", command=self.destroy))
+        from .dialog_head import add_head
+        add_head(self, "⌕ 每一層的規則", KEY)
         sf = ScrollFrame(self, bg=T.CARD)                     # 視窗縮小時可以捲動
         sf.pack(fill="both", expand=True)
         body = sf.body
-        tk.Label(body, text="⌕ 每一層的規則", bg=T.CARD, fg=T.accent(KEY)["text"], font=T.font(11, "bold"),
-                 anchor="w").pack(fill="x")
         fit_label(tk.Label(body, text="沒設的圖層用第 5 步的預設（最小線寬 / 間距）。勾「即時檢查」後，畫的時候就標出違規的地方。",
                            bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w", justify="left"), 6).pack(fill="x", pady=(2, 6))
         sets = WrapRow(body, bg=T.CARD, padx=4)
@@ -1535,8 +1535,8 @@ class ScriptDialog(tk.Toplevel):
         br.add(ttk.Button(br, text="☆ 存起來", style=f"{KEY}.Ghost.TButton", command=self.save))
         br.add(ttk.Button(br, text="⌨ 綁數字鍵…", style=f"{KEY}.Ghost.TButton", command=self.bind_key))
         br.add(ttk.Button(br, text="關閉", style=f"{KEY}.Ghost.TButton", command=self.destroy), side="right")
-        tk.Label(self, text="⌨ 腳本與巨集", bg=T.CARD, fg=T.accent(KEY)["text"], font=T.font(11, "bold"),
-                 anchor="w").pack(fill="x")
+        from .dialog_head import add_head
+        add_head(self, "⌨ 腳本與巨集", KEY)
         fit_label(tk.Label(self, text="可以用 rect、poly、path、text、pcell、flakes()、V（變數）、math、np。整段是一步，"
                                       "Ctrl+Z 復原。「● 錄製」= 之後畫的形狀變成腳本，下次改 ox, oy 就能放到別的地方。",
                            bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w", justify="left"), 6).pack(fill="x", pady=(2, 4))
@@ -1554,7 +1554,7 @@ class ScriptDialog(tk.Toplevel):
         self.keys_lab = sr.add(tk.Label(sr, text=self._keys_text(), bg=T.CARD, fg=T.FAINT, font=T.font(8)))
         self.msg = fit_label(tk.Label(self, text="", bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w", justify="left"), 6)
         self.msg.pack(side="bottom", fill="x")
-        self.text = tk.Text(self, height=14, font=(T.MONO_FAMILY, 9), wrap="none", relief="solid", bd=1, undo=True)
+        self.text = tk.Text(self, height=14, font=(T.MONO_FAMILY, 9), wrap="none", bg=T.FIELD, fg=T.TEXT, insertbackground=T.TEXT, relief="flat", bd=0, highlightthickness=1, highlightbackground=T.LINE, padx=6, pady=4, undo=True)
         self.text.pack(fill="both", expand=True, pady=(4, 0))
         self.text.insert("1.0", pg.st.get("script_last") or EXAMPLE)
 
@@ -1770,6 +1770,8 @@ class KeysEditDialog(tk.Toplevel):
         self.transient(pg.app.root)
         fit_window(self, T.px(380), T.px(460), T.px_min(300), T.px_min(320))
         self.minsize(T.px_min(300), T.px_min(320))
+        from .dialog_head import add_head
+        add_head(self, "⌨ 改快捷鍵", KEY, sub="畫布上的單一字母")
         bot = tk.Frame(self, bg=T.CARD)
         bot.pack(side="bottom", fill="x", pady=(8, 0))
         br = WrapRow(bot, bg=T.CARD, padx=4)

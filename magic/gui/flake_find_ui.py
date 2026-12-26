@@ -75,6 +75,8 @@ class StitchDialog(tk.Toplevel):
         self.configure(bg=T.CARD, padx=14, pady=12)
         self.transient(page.app.root)
         fit_window(self, T.px(720), T.px(560), T.px_min(440), T.px_min(340))
+        from .dialog_head import add_head
+        add_head(self, "拼接照片", KEY, sub="同一個倍率、互相有重疊", icon="stitch")
         bf = tk.Frame(self, bg=T.CARD)
         bf.pack(side="bottom", fill="x", pady=(8, 0))
         ttk.Button(bf, text="關閉", style=f"{KEY}.Ghost.TButton", command=self.destroy).pack(side="right")
@@ -278,6 +280,8 @@ class FindFlakeDialog(tk.Toplevel):
         self.configure(bg=T.CARD, padx=14, pady=12)
         self.transient(page.app.root)
         fit_window(self, T.px(540), T.px(500), T.px_min(380), T.px_min(320))
+        from .dialog_head import add_head
+        add_head(self, "⌕ 框選找到的 flake", KEY)
         bf = tk.Frame(self, bg=T.CARD)
         bf.pack(side="bottom", fill="x", pady=(8, 0))
         ttk.Button(bf, text="關閉", style=f"{KEY}.Ghost.TButton", command=self.close).pack(side="right")

@@ -315,6 +315,19 @@ def _hash(p):
     p.line((4, 15), (19.4, 15))
 
 
+def _text(p):
+    p.line((5, 5.2), (19, 5.2), w=2.0)
+    p.line((12, 5.2), (12, 19.5), w=2.0)
+    p.line((9, 19.5), (15, 19.5))
+
+
+def _fx(p):
+    p.line((16.8, 4.6), (14.4, 3.9), (12.6, 5.4), (9.6, 18.4), (7.8, 20.2), (5.4, 19.6))
+    p.line((7.6, 10.6), (15.2, 10.6))
+    p.line((15.6, 14), (20, 19))
+    p.line((20, 14), (15.6, 19))
+
+
 def _first(p):
     p.line((5.2, 5), (5.2, 19), w=2.1)
     p.line((18.5, 6), (12, 12), (18.5, 18), w=2.1)
@@ -622,7 +635,7 @@ ACTIONS = {
     "starfill": _starfill, "target": _target, "trash": _trash, "book": _book, "spark": _spark, "gear": _gear, "clock": _clock,
     "play": _play, "prev": _prev, "swap": _swap, "right": _arrow(1, 0), "left": _arrow(-1, 0), "up": _arrow(0, -1), "down": _arrow(0, 1),
     "cright": _chev(1, 0), "cdown": _chev(0, 1), "cup": _chev(0, -1), "expand": _expand, "dots": _dots, "plus": _plus,
-    "contrast": _contrast, "pause": _pause, "help": _help, "hash": _hash, "first": _first, "last": _last, "image": _image,
+    "contrast": _contrast, "pause": _pause, "help": _help, "hash": _hash, "text": _text, "fx": _fx, "first": _first, "last": _last, "image": _image,
     "layers": _layers, "ruler": _ruler, "wave": _wave, "journal": _table2, "node": _node, "home": _home, "move": _move, "sliders": _sliders,
     "panel": _panel, "eye": _eye, "flask": _flask, "updown": _updown,
     "dashbox": _dashbox, "cube": _cube, "cursor": _cursor, "union": _union, "subtract": _subtract, "intersect": _intersect, "auto": _auto,
@@ -1024,11 +1037,23 @@ def flat(im, on):
     return base
 
 
+def hexof(widget, c):
+    """系統的顏色名稱（Windows 沒有設底色的視窗是 SystemButtonFace）→ #rrggbb：圖示、圓角方塊要先和底色混好（v0.120：以前這種視窗會出錯）。"""
+    c = str(c or "")
+    if c and not c.startswith("#"):
+        try:
+            return "#%02x%02x%02x" % tuple(v >> 8 for v in widget.winfo_rgb(c))
+        except Exception:                                    # noqa: BLE001（不認得就照原樣）
+            pass
+    return c
+
+
 def photo(widget, name, size, color, height=None, on=None):
     """→ 圖（每個 Tk 視窗快取一份；沒有這個圖 → None）。
     on = 底下是什麼顏色：先混好、變成不透明的圖。知道底色就要給：半透明的圖 Tk 每次都要把畫面讀回來混色，切頁會慢好幾倍。"""
     root = widget._root()
     cache = root.__dict__.setdefault("_magic_icons", {})
+    on = hexof(widget, on) if on else on
     k = (name, int(size), color, height, on)
     if k not in cache:
         im = image(name, size, color, height)

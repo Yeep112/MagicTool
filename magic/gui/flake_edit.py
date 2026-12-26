@@ -91,7 +91,7 @@ def _targets(pg):
 class _EditDialog(tk.Toplevel):
     """預覽（紫色虛線）→ ✓ 套用 / 關閉；中間可以捲，按鈕在最下面。"""
 
-    TITLE = ""
+    TITLE = ICON = ""
     W, H = 400, 420
 
     def _build(self, page):
@@ -108,11 +108,11 @@ class _EditDialog(tk.Toplevel):
         self.btns.pack(side="right")
         self.ok_btn = self.btns.add(ttk.Button(self.btns, text="✓ 套用", style=f"{KEY}.Accent.TButton", command=self.apply))
         self.btns.add(ttk.Button(self.btns, text="關閉", style=f"{KEY}.Ghost.TButton", command=self.close))
+        from .dialog_head import add_head
+        add_head(self, self.TITLE, KEY, icon=self.ICON)
         sf = ScrollFrame(self, bg=T.CARD)
         sf.pack(fill="both", expand=True)
         self.body = sf.body
-        tk.Label(self.body, text=self.TITLE, bg=T.CARD, fg=T.accent(KEY)["text"], font=T.font(11, "bold"),
-                 anchor="w").pack(fill="x")
         self.vars = {}
         self.bind("<Escape>", lambda e: self.close())
         self.protocol("WM_DELETE_WINDOW", self.close)
@@ -217,6 +217,7 @@ class SizeDialog(_EditDialog):
     """⤢ 長大 / 縮小：每條邊往外（正）/ 往內（負）平移；直角或圓角；可以另外加一份、放到別層。"""
 
     TITLE = "長大 / 縮小（Size）"
+    ICON = "offset"
 
     def __init__(self, page):
         super().__init__(page.app.root)
@@ -384,6 +385,7 @@ class SizeDialog(_EditDialog):
 # ================================================================== 圓角
 class RoundDialog(_EditDialog):
     TITLE = "尖角變圓角"
+    ICON = "round"
 
     def __init__(self, page):
         super().__init__(page.app.root)
@@ -457,6 +459,7 @@ class RoundDialog(_EditDialog):
 # ================================================================== 放大縮小
 class ScaleDialog(_EditDialog):
     TITLE = "放大縮小（Scale）"
+    ICON = "expand"
 
     def __init__(self, page):
         super().__init__(page.app.root)
@@ -1578,7 +1581,6 @@ class BooleanDialog(tk.Toplevel):
         self.transient(page.app.root)
         fit_window(self, T.px(460), T.px(560), T.px_min(340), T.px_min(320))
         self.minsize(T.px_min(340), T.px_min(320))
-        a = T.accent(KEY)
         bot = tk.Frame(self, bg=T.CARD)
         bot.pack(side="bottom", fill="x", pady=(8, 0))
         br = WrapRow(bot, bg=T.CARD, padx=4)
@@ -1586,10 +1588,11 @@ class BooleanDialog(tk.Toplevel):
         self.ok_btn = br.add(ttk.Button(br, text="✓ 套用", style=f"{KEY}.Accent.TButton", command=self.apply))
         self.pv_btn = br.add(ttk.Button(br, text="預覽", style=f"{KEY}.Small.TButton", command=self.preview))
         br.add(ttk.Button(br, text="關閉", style=f"{KEY}.Ghost.TButton", command=self.close))
+        from .dialog_head import add_head
+        add_head(self, "⊕ 整層 Boolean", KEY)
         sf = ScrollFrame(self, bg=T.CARD)
         sf.pack(fill="both", expand=True)
         body = sf.body
-        tk.Label(body, text="⊕ 整層 Boolean", bg=T.CARD, fg=a["text"], font=T.font(11, "bold"), anchor="w").pack(fill="x")
         pr = tk.Frame(body, bg=T.CARD)
         pr.pack(fill="x", pady=(6, 0))
         tk.Label(pr, text="常用", bg=T.CARD, fg=T.TEXT, font=T.font(10)).pack(side="left")
@@ -1905,13 +1908,13 @@ class ShortcutDialog(tk.Toplevel):
         self.transient(page.app.root)
         fit_window(self, T.px(520), T.px(560), T.px_min(360), T.px_min(320))
         self.minsize(T.px_min(360), T.px_min(320))
+        from .dialog_head import add_head
+        add_head(self, "⌨ Flake 頁的快捷鍵", KEY, sub="單一字母只在畫布上有效，打字時不會誤觸")
         bot = tk.Frame(self, bg=T.CARD)
         bot.pack(side="bottom", fill="x", pady=(8, 0))
         ttk.Button(bot, text="關閉", style=f"{KEY}.Ghost.TButton", command=self.destroy).pack(side="right")
         ttk.Button(bot, text="⌨ 自己加快捷鍵…", style=f"{KEY}.Ghost.TButton",          # v0.47
                    command=lambda: HK.open_dialog(page.app, "Flake")).pack(side="right", padx=(0, 6))
-        tk.Label(self, text="⌘ Flake 頁的快捷鍵（單一字母只在畫布上有效，打字時不會誤觸）", bg=T.CARD, fg=T.accent(KEY)["text"],
-                 font=T.font(10, "bold"), anchor="w", justify="left", wraplength=T.px(460)).pack(fill="x")
         sr = tk.Frame(self, bg=T.CARD)
         sr.pack(fill="x", pady=(6, 4))
         tk.Label(sr, text="找", bg=T.CARD, fg=T.TEXT, font=T.font(10)).pack(side="left")

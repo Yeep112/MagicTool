@@ -2024,6 +2024,7 @@ def run_gui(rep, timeout=90):
         _gui_v1170(app, root, pump)
         _gui_v1180(app, root, pump)
         _gui_v1190(app, root, pump)
+        _gui_v1200(app, root, pump)
         _gui_v1040(app, root, pump)
         _gui_v1030(app, root, pump)
         _gui_v1010(app, root, pump)
@@ -4951,6 +4952,97 @@ def _gui_v1180(app, root, pump):
         TMP.remove(tmp)
 
 
+def _gui_v1200(app, root, pump):
+    """v0.120：小視窗的按鈕放得下就在同一行、數字調整框和輸入框一樣高、標題列可以指定圖示、欄位名稱和格子不分家。"""
+    import tkinter as tk
+    from tkinter import ttk
+
+    from .gui import theme as T
+    from .gui.dialog_head import DialogHead, add_head
+    from .gui.widgets import WrapRow
+    w = tk.Toplevel(root, bg=T.CARD, padx=12, pady=10)
+    try:
+        w.geometry(f"{T.px(360)}x{T.px(240)}+60+60")
+        body = tk.Frame(w, bg=T.CARD)
+        body.pack(fill="both", expand=True)
+        head = add_head(w, "加文字", "Flake", sub="樣品編號", icon="text", before=body)
+        bot = tk.Frame(w, bg=T.CARD)
+        bot.pack(side="bottom", fill="x")
+        r = WrapRow(bot, bg=T.CARD, padx=4)
+        r.pack(side="right")
+        bs = [r.add(ttk.Button(r, text=t, style=f"Flake.{s}.TButton")) for t, s in (("✓ 套用", "Accent"), ("套用，繼續轉", "Small"), ("取消", "Ghost"))]
+        assert pump(lambda: len({b.winfo_rooty() + b.winfo_height() // 2 for b in bs}) == 1, 5), f"放得下就要在同一行：{r._plan}"
+        assert r.winfo_width() == r.winfo_reqwidth() and bs[-1].winfo_rootx() + bs[-1].winfo_width() <= w.winfo_rootx() + w.winfo_width()
+        w.geometry(f"{T.px(190)}x{T.px(240)}")
+        assert pump(lambda: len(r._plan[0]) >= 2, 5), "真的放不下才換行"
+        w.geometry(f"{T.px(360)}x{T.px(240)}")
+        assert pump(lambda: len(r._plan[0]) == 1, 5)
+        # 標題列：指定的圖示、之後改字、讀得到字
+        assert isinstance(head, DialogHead) and head.cget("text") == "加文字" and head.winfo_y() < body.winfo_y()
+        head.configure(text="改文字")
+        _upd(root)
+        assert any(head.itemcget(i, "text") == "改文字" for i in head.find_all() if head.type(i) == "text")
+        # 數字調整框：和輸入框、下拉選單一樣高；上下箭頭都按得到
+        v = tk.StringVar(value="5")
+        sp = ttk.Spinbox(body, from_=0, to=9, textvariable=v, width=6)
+        en, cb = ttk.Entry(body, width=6), ttk.Combobox(body, width=6)
+        for x in (sp, en, cb):
+            x.pack(anchor="w", pady=2)
+        _upd(root)
+        assert sp.winfo_reqheight() == en.winfo_reqheight() == cb.winfo_reqheight(), (sp.winfo_reqheight(), en.winfo_reqheight(), cb.winfo_reqheight())
+        x, h = sp.winfo_width() - T.px(11), sp.winfo_height()
+        for dy, want in ((-T.px(4), "6"), (T.px(4), "5")):
+            sp.event_generate("<ButtonPress-1>", x=x, y=h // 2 + dy)
+            sp.event_generate("<ButtonRelease-1>", x=x, y=h // 2 + dy)
+            _upd(root)
+            assert v.get() == want, (v.get(), want, sp.identify(x, h // 2 + dy))
+        # 名稱（_wrap_head）和它的格子一起換行
+        r2 = WrapRow(body, bg=T.CARD, padx=4)
+        r2.pack(fill="x")
+        for k in range(5):
+            lab = tk.Label(r2, text=f"欄位名稱 {k}", bg=T.CARD, font=T.font(10))
+            lab._wrap_head = True
+            r2.add(lab)
+            r2.add(ttk.Entry(r2, width=7))
+        _upd(root)
+        assert len(r2._plan[0]) >= 2 and all(r2._items[row[-1]][0].winfo_class() == "TEntry" for row in r2._plan[0]), r2._plan
+        # 沒有設底色的視窗（Windows 是「SystemButtonFace」這種名稱，不是 #rrggbb）：圓角方塊、圖示、空白說明照樣畫得出來（v0.119.0 雲端 Windows）
+        from .gui import icons as I
+        from .gui import skin as K
+        from .gui.form import EmptyNote, GroupHead
+        w2 = tk.Toplevel(root, bg="gray85")
+        try:
+            assert I.hexof(w2, "gray85") == "#d9d9d9" and I.hexof(w2, "#123456") == "#123456" and I.hexof(w2, "") == ""
+            g, n = GroupHead(w2, "⇱ 測試"), EmptyNote(w2, "journal", "沒有東西", "一句話")
+            c = tk.Canvas(w2, bg="gray85", width=80, height=40)
+            for x in (g, n, c):
+                x.pack(fill="x")
+            _upd(root)
+            K.rr(c, 4, 4, 60, 30, T.CARD, T.BORDER)
+            assert g.find_all() and n.find_all() and c.find_all()
+        finally:
+            w2.destroy()
+        # 清單按空白鍵打開的預覽：小視窗跳出來的那一下焦點閃一下（離開又馬上回來），不能自己收起來；真的換到別的地方才收
+        q = app.page("PPMS").data.look
+        keep_, q.pinned, got = q.hide, True, []
+        try:
+            q.hide = lambda: got.append(1)
+            for where, want in ((q.tree, 0), (None, 1)):
+                q.tree.focus_displayof, back = (lambda where=where: where), q.tree.__dict__.get("focus_displayof")
+                try:
+                    q._focus_gone()
+                finally:
+                    if back is None:
+                        del q.tree.focus_displayof
+                assert len(got) == want, (where, got)
+        finally:
+            q.hide, q.pinned = keep_, False
+            q.__dict__.pop("hide", None)
+    finally:
+        w.destroy()
+        _upd(root)
+
+
 def _gui_v1190(app, root, pump):
     """v0.119：外觀、配色用看的選（換了就有「儲存並重新開啟」）、樣品設定的「選…」看得到、待確認同一種放一起、照片格照寬度排、日誌空的時候說怎麼開始、輸入框和介面同一種字。"""
     import tkinter as tk
@@ -5007,7 +5099,7 @@ def _gui_v1190(app, root, pump):
         assert not d.restart_btn.winfo_manager()
         for value, name, _n in cards.items:
             k = [x[0] for x in cards.items].index(value)
-            x, y = cards.place(k)
+            x, y = cards.spot(k)
             cards.event_generate("<Button-1>", x=x + 12, y=y + 12)
             _upd(root)
             assert d.vars["_theme"].get() == value and bool(d.restart_btn.winfo_manager()) == (value != was), (value, was)
@@ -5018,7 +5110,7 @@ def _gui_v1190(app, root, pump):
         _upd(root)
         assert not d.restart_btn.winfo_manager(), "換回原本的：不用重新開啟"
         pc = d.palette_cards
-        x, y = pc.place(1)
+        x, y = pc.spot(1)
         pc.event_generate("<Button-1>", x=x + 9, y=y + 9)
         assert d.vars["_palette"].get() == list(PS.PALETTES)[1]
         _audit_window(d, "設定（外觀，用看的選）", root)
@@ -5216,6 +5308,7 @@ def _gui_v1160(app, root, pump):
         b = t.bbox(i)
         t.event_generate("<Motion>", x=T.px(10) if x is None else x, y=int(b[1] + b[3] // 2))
     try:
+        root.event_generate("<Motion>", warp=True, x=3, y=3)     # 滑鼠先移到角落：雲端沒有視窗管理員，預覽剛好跳在滑鼠底下時焦點會跑掉（1500×900、125%）
         app.low_power = False
         app.state["list_thumbs"] = True
         LT.refresh_all(app)
@@ -5307,7 +5400,9 @@ def _gui_v1160(app, root, pump):
         _upd(root)
         tall = bool(h._work)                                 # 這台螢幕夠高才有圖（矮的只有一行字）
         if h.winfo_height() >= T.px(690):
-            assert tall and pump(lambda: len(h._real) == 2, 15), "「接著上次」要有那筆資料自己的圖"
+            # 看「這兩個檔有沒有圖」，不要數有幾張：慢的電腦上，前面還在算的那一個算完會多一張卡片（v0.119.0 雲端 125%）
+            assert tall and pump(lambda: {tc, rm} <= {k[1] for k in h._real}, 20), \
+                f"「接著上次」要有那筆資料自己的圖（{len(h._work)} 張卡片，問過 {len(h._asked)} 個，有圖的：{sorted(os.path.basename(k[1]) for k in h._real)}）"
             from PIL import Image
             im = Image.new("RGB", (root.winfo_width(), root.winfo_height()), "#ff0000")
             LT.cover(app, im, (root.winfo_rootx(), root.winfo_rooty()), 1.0)

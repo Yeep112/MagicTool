@@ -299,8 +299,8 @@ class FigurePanel(tk.Frame):
         tf.columnconfigure(0, weight=1)
         from .widgets import tab_out
         tab_out(self.text)                                    # v0.111：Tab 會走到下一個元件（以前進到這一格就出不去）
-        self.text.tag_configure("warn", foreground=T.WARNING, wrap="word")     # v0.90：警告、錯誤很長時自動換行（其他行不換：表格要對齊）
-        self.text.tag_configure("error", foreground=T.ERROR, wrap="word")
+        self.text.tag_configure("warn", foreground=T.WARNING, wrap="char")     # v0.90：警告、錯誤很長時自動換行（其他行不換：表格要對齊）
+        self.text.tag_configure("error", foreground=T.ERROR, wrap="char")
         self.message("還沒有選資料", "在中間選一個或多個檔案（可以按住 Ctrl / Shift 多選）")
 
     def set_card(self, items):

@@ -743,7 +743,7 @@ class PreviewSaveDialog(tk.Toplevel):
         lf = tk.Frame(b, bg=T.CARD)
         lf.pack(fill="x", pady=(2, 0))
         self.batch_list = tk.Listbox(lf, height=6, selectmode="extended", exportselection=False, font=T.font(9),
-                                     activestyle="none", relief="solid", bd=1, highlightthickness=0)
+                                     activestyle="none", relief="flat", bd=0, highlightthickness=1, highlightbackground=T.LINE)
         sb = ttk.Scrollbar(lf, orient="vertical", command=self.batch_list.yview)
         self.batch_list.configure(yscrollcommand=sb.set)
         sb.pack(side="right", fill="y")

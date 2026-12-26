@@ -2774,12 +2774,20 @@ def prepare(root):
         spec = "{%s} %d" % (T.FONT_FAMILY, T.level(9))   # 整個畫面看起來像兩個軟體）。介面字型的數字本來就一樣寬，座標、µm 照樣上下對齊
         root.option_add("*TEntry.font", spec)
         root.option_add("*TCombobox.font", spec)
+        root.option_add("*TSpinbox.font", spec)
     except tk.TclError:
         pass
     root.option_add("*highlightColor", T.FOCUS or T.CHECK_ON)      # v0.114：正在打字的框（以前是黑色的粗框）
     for k, v in (("background", T.FIELD), ("foreground", T.TEXT), ("selectBackground", T.mix_color(T.CHECK_ON, T.CARD, 0.78)),
                  ("selectForeground", T.TEXT), ("highlightBackground", T.BORDER)):
         root.option_add("*Listbox." + k, v)                          # v0.114：沒有寫顏色的清單，深色外觀時以前是白底
+        if k.startswith("select"):
+            root.option_add("*Text." + k, v)                         # v0.120：大的文字框反白也一樣
+    for c in ("Text", "Listbox"):                                    # v0.120：沒寫外框的，Tk 預設是凹下去的灰框 → 淡的細框
+        for k, v in (("relief", "flat"), ("borderWidth", 0), ("highlightThickness", 1), ("highlightBackground", T.LINE)):
+            root.option_add(f"*{c}.{k}", v)
+    for k, v in (("background", T.FIELD), ("foreground", T.TEXT), ("insertBackground", T.TEXT), ("padX", T.px(6)), ("padY", T.px(4))):   # 字不貼著框
+        root.option_add("*Text." + k, v)
     gilshare.install()                                      # v0.115.0：背景在算東西時，切頁、打字不用等
     plotstyle.apply()
     from ..core import mpltext

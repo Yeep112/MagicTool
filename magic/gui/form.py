@@ -17,13 +17,13 @@ from . import theme as T
 from .widgets import WrapRow, fit_label
 
 
-def button_row(parent, close, main=None, tools=(), prefix="Neutral."):
+def button_row(parent, close, main=None, tools=(), prefix="Neutral.", close_text="關閉"):
     """小視窗最下面那一排（v0.119）：不常用的靠左，主要的和「關閉」靠右；視窗窄時換行，不會剩「關閉」自己掉在第二行中間。
     main / tools = (文字, 指令)。→ (那一排, 主要的按鈕, [工具的按鈕])"""
     row = WrapRow(parent, bg=str(parent.cget("bg")), padx=T.px(6), pady=T.px(4))
     ts = [row.add(ttk.Button(row, text=t, style=f"{prefix}Small.TButton", command=c)) for t, c in tools]
     m = row.add(ttk.Button(row, text=main[0], style=f"{prefix}Accent.TButton", command=main[1]), side="right") if main else None
-    row.add(ttk.Button(row, text="關閉", style=f"{prefix}Ghost.TButton", command=close), side="right")
+    row.add(ttk.Button(row, text=close_text, style=f"{prefix}Ghost.TButton", command=close), side="right")
     return row, m, ts
 
 
@@ -32,7 +32,7 @@ class EmptyNote(tk.Canvas):
 
     def __init__(self, parent, icon, title, text, key=None, width=380):
         from tkinter import font as tkfont
-        bg = str(parent.cget("bg"))
+        bg = I.hexof(parent, parent.cget("bg"))
         w, s = T.px(width), T.px(54)
         super().__init__(parent, bg=bg, highlightthickness=0, bd=0, width=w, height=10)
         from .skin import rr

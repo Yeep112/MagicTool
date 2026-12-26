@@ -1508,6 +1508,8 @@ class _Dialog(tk.Toplevel):
         bot.pack(side="bottom", fill="x", pady=(8, 0))
         self.btns = WrapRow(bot, bg=T.CARD, padx=4)
         self.btns.pack(side="right")
+        from .dialog_head import add_head
+        self.head = add_head(self, title, KEY)
         sf = ScrollFrame(self, bg=T.CARD)
         sf.pack(fill="both", expand=True)
         self.bind("<Return>", lambda e: self.apply())
@@ -1542,11 +1544,8 @@ class MoveToDialog(_Dialog):
     def __init__(self, gs):
         super().__init__(gs.pg.app.root)
         body = self._frame(gs, "移到座標", 420, 340)
-        a = T.accent(KEY)
         bx, by = gs.base
-        self.head = fit_label(tk.Label(body, text=f"⌖ 把選的 {len(gs.items)} 個移到…", bg=T.CARD, fg=a["text"],
-                                       font=T.font(11, "bold"), anchor="w", justify="left"), 6)
-        self.head.pack(fill="x")
+        self.head.configure(text=f"⌖ 把選的 {len(gs.items)} 個移到…")
         self.ok_btn = self.btns.add(ttk.Button(self.btns, text="✓ 套用", style=f"{KEY}.Accent.TButton",
                                                command=self.apply))
         self.btns.add(ttk.Button(self.btns, text="取消", style=f"{KEY}.Ghost.TButton", command=self.cancel))
@@ -1644,10 +1643,7 @@ class MoveByDialog(_Dialog):  # 「↦ 移動距離…」
     def __init__(self, gs):
         super().__init__(gs.pg.app.root)
         body = self._frame(gs, "移動距離", 400, 320)
-        a = T.accent(KEY)
-        self.head = fit_label(tk.Label(body, text=f"↦ 把選的 {len(gs.items)} 個移動指定距離", bg=T.CARD, fg=a["text"],
-                                       font=T.font(11, "bold"), anchor="w", justify="left"), 6)
-        self.head.pack(fill="x")
+        self.head.configure(text=f"↦ 把選的 {len(gs.items)} 個移動指定距離")
         self.ok_btn = self.btns.add(ttk.Button(self.btns, text="✓ 套用", style=f"{KEY}.Accent.TButton",
                                                command=self.apply))
         self.again_btn = self.btns.add(ttk.Button(self.btns, text="套用，繼續移", style=f"{KEY}.Small.TButton",
@@ -1744,15 +1740,13 @@ class RotateDialog(_Dialog):
     def __init__(self, gs):
         super().__init__(gs.pg.app.root)
         body = self._frame(gs, "旋轉", 430, 440)
-        a = T.accent(KEY)
         cnt = {}
         for k, _ in gs.items:
             cnt[k] = cnt.get(k, 0) + 1
         phs = gs.photos_selected()
         what = (f"「{phs[0]['name']}」" if len(phs) == 1 and len(gs.items) == 1 else
                 "、".join(f"{NAMES[k]} {n}" for k, n in cnt.items()))
-        fit_label(tk.Label(body, text=f"⟲ 旋轉 {what}", bg=T.CARD, fg=a["text"], font=T.font(11, "bold"),
-                           anchor="w", justify="left"), 6).pack(fill="x")
+        self.head.configure(text=f"⟲ 旋轉 {what}")
         self.ok_btn = self.btns.add(ttk.Button(self.btns, text="✓ 套用", style=f"{KEY}.Accent.TButton",
                                                command=self.apply))
         self.again_btn = self.btns.add(ttk.Button(self.btns, text="套用，繼續轉", style=f"{KEY}.Small.TButton",
@@ -1892,11 +1886,9 @@ class ArrayDialog(_Dialog):
     def __init__(self, gs):
         super().__init__(gs.pg.app.root)
         body = self._frame(gs, "複製成陣列", 440, 470)
-        a = T.accent(KEY)
         src = gs.copyable()
         st = gs.pg.st.get("copy_array") or {}
-        fit_label(tk.Label(body, text=f"⊞ 把選的 {len(src)} 個複製成陣列", bg=T.CARD, fg=a["text"],
-                           font=T.font(11, "bold"), anchor="w", justify="left"), 6).pack(fill="x")
+        self.head.configure(text=f"⊞ 把選的 {len(src)} 個複製成陣列")
         self.ok_btn = self.btns.add(ttk.Button(self.btns, text="✓ 套用", style=f"{KEY}.Accent.TButton",
                                                command=self.apply))
         self.btns.add(ttk.Button(self.btns, text="取消", style=f"{KEY}.Ghost.TButton", command=self.cancel))

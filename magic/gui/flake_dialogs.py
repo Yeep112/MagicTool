@@ -56,7 +56,7 @@ class StageDialog(tk.Toplevel):
                                       "會自己找 X、Y 那兩欄），或直接打「名稱 x y」：No1 = 晶片最左下角（當 0, 0），"
                                       "No2 = 樣品", bg=T.CARD, fg=T.MUTED,
                            font=T.font(9), anchor="w", justify="left"), 12).pack(fill="x")
-        self.text = tk.Text(body, height=5, font=(T.MONO_FAMILY, 10), relief="solid", bd=1, wrap="none")
+        self.text = tk.Text(body, height=5, font=(T.MONO_FAMILY, 10), bg=T.FIELD, fg=T.TEXT, insertbackground=T.TEXT, relief="flat", bd=0, highlightthickness=1, highlightbackground=T.LINE, padx=6, pady=4, wrap="none")
         self.text.pack(fill="x", pady=(4, 6))
         self.text.insert("1.0", st.get("text") or "晶片左下角\t0\t0\n樣品\t0\t0\n")
         self.text.bind("<<Modified>>", self._modified)
@@ -227,7 +227,7 @@ class LayerDialog(tk.Toplevel):
         ed.add(ttk.Combobox(ed, textvariable=self.v_pat, values=list(FST.PATTERNS.values()), state="readonly", width=8))
         # v0.41：顏色、外框線寬 / 線型、群組
         self.v_color = tk.StringVar(value="")
-        self.color_btn = tk.Label(ed, text="　　", bg=T.CARD, relief="solid", bd=1, cursor="hand2")
+        self.color_btn = tk.Label(ed, text="　　", bg=T.CARD, relief="flat", bd=0, highlightthickness=1, highlightbackground=T.LINE, cursor="hand2")
         self.color_btn.bind("<Button-1>", lambda e: self.pick_color())
         ed.add(tk.Label(ed, text="顏色", bg=T.CARD))
         ed.add(self.color_btn)
@@ -248,6 +248,9 @@ class LayerDialog(tk.Toplevel):
         ed.add(em)
         ed.add(tk.Label(ed, text="厚度 nm", bg=T.CARD))
         ed.add(ttk.Entry(ed, textvariable=self.v_thick, width=5))
+        for w, *_ in ed._items:                              # v0.120：名稱和它的格子一起換行（以前「花紋」在行尾、格子在下一行）
+            if w.winfo_class() == "Label" and w is not self.color_btn:
+                w._wrap_head = True
         self.tree = ttk.Treeview(body, columns=("ly", "name", "role", "style", "group"), show="headings", height=4,
                                  style=f"{KEY}.Treeview")
         for c, t, w in (("ly", "編號", 64), ("name", "名稱", 110), ("role", "用途", 84), ("style", "填色", 100),
@@ -660,7 +663,7 @@ class TemplateDialog(tk.Toplevel):
         if k == "custom":
             tk.Label(self.pf, text="存下來的樣板（目前選的 contact 陣列可以存成樣板）：", bg=T.CARD, fg=T.MUTED,
                      font=T.font(9), anchor="w").pack(fill="x")
-            self.lb = tk.Listbox(self.pf, height=7, relief="solid", bd=1, font=T.font(10))
+            self.lb = tk.Listbox(self.pf, height=7, relief="flat", bd=0, highlightthickness=1, highlightbackground=T.LINE, font=T.font(10))
             self.lb.pack(fill="both", expand=True, pady=4)
             for t in self.page.custom_templates():
                 self.lb.insert("end", t.get("name", "樣板"))

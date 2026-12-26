@@ -526,7 +526,6 @@ class LayerAskDialog(tk.Toplevel):
         self.transient(page.app.root)
         fit_window(self, T.px(380), T.px(380), T.px_min(300), T.px_min(260))
         self.minsize(T.px_min(300), T.px_min(260))
-        a = T.accent(KEY)
         bot = tk.Frame(self, bg=T.CARD)
         bot.pack(side="bottom", fill="x", pady=(8, 0))
         br = WrapRow(bot, bg=T.CARD, padx=4)
@@ -536,8 +535,8 @@ class LayerAskDialog(tk.Toplevel):
         self.remember = tk.BooleanVar(value=False)
         ttk.Checkbutton(bot, text="之後新增都用這一層", variable=self.remember,          # 自己一列（小視窗時不會被按鈕擠掉）
                         style=f"{KEY}.TCheckbutton").pack(side="top", anchor="w", pady=(0, 4))
-        fit_label(tk.Label(self, text=f"這個{what}要放在哪一層？", bg=T.CARD, fg=a["text"], font=T.font(11, "bold"),
-                           anchor="w", justify="left"), 6).pack(fill="x")
+        from .dialog_head import add_head
+        add_head(self, f"◫ 這個{what}要放在哪一層？", KEY)
         fit_label(tk.Label(self, text="（工具列的「新增到」先選好圖層，以後就不會問）", bg=T.CARD, fg=T.FAINT, font=T.font(8),
                            anchor="w", justify="left"), 6).pack(fill="x")
         self.choices = layer_choices(page, electrode_first)
@@ -863,17 +862,17 @@ class ShapeDialog(tk.Toplevel):
         self.transient(page.app.root)
         fit_window(self, T.px(440), T.px(520), T.px_min(320), T.px_min(300))
         self.minsize(T.px_min(320), T.px_min(300))
-        a = T.accent(KEY)
         bot = tk.Frame(self, bg=T.CARD)
         bot.pack(side="bottom", fill="x", pady=(8, 0))
         br = WrapRow(bot, bg=T.CARD, padx=4)
         br.pack(side="right")
         self.ok_btn = br.add(ttk.Button(br, text="✓ 加上去", style=f"{KEY}.Accent.TButton", command=self.add))
         br.add(ttk.Button(br, text="關閉", style=f"{KEY}.Ghost.TButton", command=self.close))
+        from .dialog_head import add_head
+        add_head(self, "⌨ 打座標加形狀", KEY)
         sf = ScrollFrame(self, bg=T.CARD)
         sf.pack(fill="both", expand=True)
         body = sf.body
-        tk.Label(body, text="⌨ 打座標加形狀", bg=T.CARD, fg=a["text"], font=T.font(11, "bold"), anchor="w").pack(fill="x")
         st = page.st.get("shape_dlg") or {}
         # v0.41：存過的樣板（右邊屬性欄「存成樣板」）：選一個 = 填好欄位，只要再給位置
         tl = shape_templates(page.app)
@@ -942,7 +941,7 @@ class ShapeDialog(tk.Toplevel):
         f3 = tk.Frame(body, bg=T.CARD)
         fit_label(tk.Label(f3, text="一行一個點：x, y（µm；Tab、空白、分號分開都可以，可以從 Excel 複製兩欄貼上；有標題列沒關係）",
                            bg=T.CARD, fg=T.MUTED, font=T.font(8), anchor="w", justify="left"), 6).pack(fill="x")
-        self.text = tk.Text(f3, height=7, width=30, font=(T.MONO_FAMILY, 9), wrap="none", relief="solid", bd=1)
+        self.text = tk.Text(f3, height=7, width=30, font=(T.MONO_FAMILY, 9), wrap="none", bg=T.FIELD, fg=T.TEXT, insertbackground=T.TEXT, relief="flat", bd=0, highlightthickness=1, highlightbackground=T.LINE, padx=6, pady=4)
         self.text.pack(fill="both", expand=True, pady=(2, 0))
         self.text.insert("1.0", st.get("poly", ""))
         self.text.bind("<<Modified>>", self._text_changed)

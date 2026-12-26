@@ -716,8 +716,10 @@ class WrapRow(tk.Frame):
                 pass
 
     def _total(self):
+        """排成一行要多寬（第一個前面不留空，和 _request_size 要的寬度一樣）。"""
         hidden = getattr(self, "_hidden", set())
-        return sum(w.winfo_reqwidth() + px for w, _, _, px in self._items if w not in hidden)
+        its = [(w, px) for w, _, _, px in self._items if w not in hidden]
+        return sum(w.winfo_reqwidth() + px for w, px in its) - (its[0][1] if its else 0)
 
     def _total_full(self):
         """全部顯示完整文字時的總寬度（只顯示圖示中：用之前量到的寬度，不用真的換回去量）。量不到 → None。"""
@@ -769,7 +771,9 @@ class WrapRow(tk.Frame):
         for i, (w, side, exp, px) in enumerate(items):
             if w in hidden:
                 continue
-            need = w.winfo_reqwidth() + px
+            # v0.120：一行的第一個前面不留空。以前連第一個都算進去，pack(side="right") 剛好給到需要的寬度時永遠差 4 點 → 每次都換行
+            #（Flake 的十幾個小視窗：「套用」一行、「取消」自己在下一行）
+            need = w.winfo_reqwidth() + (px if rows[-1] else 0)
             if getattr(w, "_wrap_head", False):           # 小標題：和後面那一個一起換行（不會孤零零留在行尾）
                 nxt = next((it for it in items[i + 1:] if it[0] not in hidden), None)
                 if nxt is not None:
@@ -782,7 +786,7 @@ class WrapRow(tk.Frame):
                 continue
             if rows[-1] and used + need > width:
                 rows.append([])
-                used = 0
+                used, need = 0, w.winfo_reqwidth()
             rows[-1].append(i)
             used += need
         plan = (tuple(tuple(r) for r in rows), getattr(self, "_is_compact", False))

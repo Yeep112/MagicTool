@@ -1003,7 +1003,8 @@ class AIConsentDialog(tk.Toplevel):
                 continue
             fit_label(tk.Label(body, text=text, bg=T.CARD, fg=T.TEXT, font=T.font(9), anchor="w", justify="left"),
                       28).pack(fill="x", pady=(6, 0))
-        tk.Label(body, text="權限", bg=T.CARD, fg=T.FAINT, font=T.font(9, "bold"), anchor="w").pack(fill="x", pady=(12, 2))
+        from .form import GroupHead
+        GroupHead(body, "權限").pack(fill="x", pady=(12, 2))
         self.level = tk.StringVar(value=spec.cap(level, owner) if level != spec.OFF else spec.READ)
         row = WrapRow(body, bg=T.CARD, padx=10)
         row.pack(fill="x")
@@ -1062,7 +1063,11 @@ def build_settings_tab(dlg, body):
          "發佈更新還是只有你按「收更新」才會發生。" if owner else
          "這台的 AI 只能看、回答問題、給建議，不能操作或修改任何東西（只有擁有者的電腦可以）。",
          fg=T.MUTED)
-    para("權限", fg=T.FAINT, bold=True, pady=(12, 2))
+    from .form import GroupHead
+
+    def head(text, note=""):
+        GroupHead(box, text, None, note).pack(fill="x", pady=(T.px(16), T.px(2)))
+    head("◉ 權限")
     var = tk.StringVar(value=ai.level)
     dlg.ai_level_var = var
     choices = spec.levels_for(owner)
@@ -1096,7 +1101,7 @@ def build_settings_tab(dlg, body):
         app.save_state_soon()
     ttk.Checkbutton(box, text="下次開軟體時自動打開（不勾：只有這次開著的時候）", variable=auto,
                     style="Neutral.TCheckbutton", command=set_auto).pack(anchor="w", pady=(6, 0))
-    para("AI 做過的動作（這次開軟體以來，最新的在上面）", fg=T.FAINT, bold=True, pady=(12, 2))
+    head("☰ AI 做過的動作", "這次開軟體以來，最新的在上面")
     hist = fit_label(tk.Label(box, text="", bg=T.SUBTLE, fg=T.TEXT, font=T.font(8), anchor="w", justify="left",
                               padx=8, pady=6), 20)
     hist.pack(fill="x")
@@ -1108,7 +1113,7 @@ def build_settings_tab(dlg, body):
                            command=lambda: _open_log(app)), padx=0)
     b._tip_text = "打開 logs\\ai.log：AI 什麼時候做了什麼（看了哪一頁、改了哪個參數）"
 
-    para("接上 Claude Desktop", fg=T.FAINT, bold=True, pady=(14, 2))
+    head("⊠ 接上 Claude Desktop")
     para("按「＋ 加到 Claude Desktop」，再把 Claude Desktop 完全關掉重開；對話框的工具（＋ 或 ⌁）裡會出現 magic-tool。"
          "Magic Tool 要開著、這裡的權限要打開，AI 才連得上。")
     r2 = WrapRow(box, bg=T.CARD, padx=6)
@@ -1119,7 +1124,7 @@ def build_settings_tab(dlg, body):
     b2 = r2.add(ttk.Button(r2, text="☰ 複製設定（JSON）", style="Neutral.Small.TButton",
                            command=lambda: _copy(dlg, desktop_snippet(), "已複製 Claude Desktop 的設定")))
     b2._tip_text = "複製設定，自己貼進 claude_desktop_config.json 的 mcpServers"
-    para("Claude Code 或其他 AI 程式", fg=T.FAINT, bold=True, pady=(14, 2))
+    head("⊠ Claude Code 或其他 AI 程式")
     para("Claude Code：在命令列貼上「☰ 複製指令」的內容。其他支援 MCP 的程式：指令是 python -m magic mcp，"
          f"環境變數 PYTHONPATH = {S.TOOL_ROOT}。")
     r3 = WrapRow(box, bg=T.CARD, padx=6)

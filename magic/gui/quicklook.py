@@ -128,7 +128,7 @@ class QuickLook:
         on("<<TreeviewSelect>>", lambda e: self._follow())
         for ev in ("<ButtonPress>", "<MouseWheel>", "<Button-4>", "<Button-5>", "<Unmap>", "<Destroy>"):
             on(ev, lambda e: self.hide())
-        on("<FocusOut>", lambda e: self.pinned and self.hide())
+        on("<FocusOut>", lambda e: self.pinned and tr.after(80, self._focus_gone))
 
     @property
     def shown(self):
@@ -149,6 +149,14 @@ class QuickLook:
 
     def _leave(self):
         if not self.pinned:
+            self.hide()
+
+    def _focus_gone(self):
+        """空白鍵打開的：真的換到別的地方才收（v0.120）。小視窗跳出來的那一下，系統會先說「離開」又馬上「回來」，以前預覽就自己收掉了。"""
+        try:
+            if self.pinned and self.tree.focus_displayof() is not self.tree:
+                self.hide()
+        except (tk.TclError, KeyError):                      # KeyError：焦點在 ttk 下拉選單的清單裡（Tk 的老問題）
             self.hide()
 
     def _later(self, iid, ms):

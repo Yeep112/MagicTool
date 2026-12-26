@@ -850,6 +850,8 @@ class SampleDialog(tk.Toplevel):
         self.title("填樣品編號")
         self.configure(bg=T.CARD, padx=16, pady=14)
         self.transient(panel.winfo_toplevel())
+        from .dialog_head import add_head
+        add_head(self, "填樣品編號", key, icon="node")
         nums = "、".join(f"#{n}" for n, _r in rows[:8]) + ("…" if len(rows) > 8 else "")
         fit_label(tk.Label(self, text=f"選了 {len(rows)} 筆：{nums}", bg=T.CARD, fg=T.TEXT, font=T.font(10, "bold"), anchor="w",
                            justify="left", wraplength=T.px(380))).pack(fill="x")

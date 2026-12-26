@@ -461,6 +461,8 @@ class PickEtchDialog(tk.Toplevel):
         self.configure(bg=T.CARD, padx=14, pady=12)
         self.transient(win)
         fit_window(self, T.px(720), T.px(460), T.px_min(480), T.px_min(340))
+        from .dialog_head import add_head
+        add_head(self, "⇣ 貼上蝕刻結果", KEY)
         labels = [x["label"] for x in self.page.lib.samples]
         cur = win.sample_var.get().strip()
         if cur not in labels:
@@ -547,6 +549,8 @@ class EtchResultView(tk.Toplevel):
         self.configure(bg=T.CARD, padx=12, pady=10)
         self.transient(win)
         fit_window(self, T.px(620), T.px(520), T.px_min(420), T.px_min(320))
+        from .dialog_head import add_head
+        add_head(self, "⚗ 蝕刻結果", KEY, sub="、".join(e.get("samples") or []))
         self.text_ = str(e.get("note") or e.get("raw") or "")
         bf = tk.Frame(self, bg=T.CARD)
         bf.pack(side="bottom", fill="x", pady=(8, 0))
@@ -579,7 +583,8 @@ class PickSample(tk.Toplevel):
         self.title("記一筆：選樣品")
         self.configure(bg=T.CARD, padx=16, pady=14)
         self.transient(win)
-        tk.Label(self, text="要記哪一顆樣品？", bg=T.CARD, fg=T.TEXT, font=T.font(11, "bold"), anchor="w").pack(fill="x")
+        from .dialog_head import add_head
+        add_head(self, "＋ 記一筆", KEY, sub="哪一顆樣品？")
         self.var = tk.StringVar(value=labels[-1] if labels else "")
         self.cb = ttk.Combobox(self, textvariable=self.var, values=labels, width=18)
         self.cb.pack(fill="x", pady=(6, 10))
@@ -605,7 +610,9 @@ class NoteDialog(DraftMixin, tk.Toplevel):
         self.title("寫筆記" if old is None else "修改筆記")
         self.configure(bg=T.CARD, padx=14, pady=12)
         self.transient(win)
-        fit_window(self, T.px(620), T.px(520), T.px_min(440), T.px_min(380))
+        fit_window(self, T.px(620), T.px(560), T.px_min(440), T.px_min(440))      # v0.120：多了標題列，最小高度跟著加
+        from .dialog_head import add_head
+        add_head(self, "✎ 寫筆記" if old is None else "✎ 修改筆記", KEY, sub="想法、組會、文獻")
         names = [J.FREE_KINDS[k] for k in JL.NOTE_KINDS]
         k0 = (old or {}).get("kind") or kind
         self.kind_var = tk.StringVar(value=J.FREE_KINDS.get(k0, names[0]))
@@ -649,7 +656,7 @@ class NoteDialog(DraftMixin, tk.Toplevel):
         ff.grid(row=4, column=1, sticky="ew", pady=2)
         ff.columnconfigure(0, weight=1)
         self.files = list((old or {}).get("files") or [])
-        self.file_list = tk.Listbox(ff, height=2, activestyle="none", font=T.font(9), relief="solid", bd=1,
+        self.file_list = tk.Listbox(ff, height=2, activestyle="none", font=T.font(9), relief="flat", bd=0, highlightthickness=1, highlightbackground=T.LINE,
                                     exportselection=False)
         fs = ttk.Scrollbar(ff, orient="vertical", command=self.file_list.yview)
         self.file_list.configure(yscrollcommand=fs.set)
@@ -658,7 +665,7 @@ class NoteDialog(DraftMixin, tk.Toplevel):
         self.b_attach = ttk.Button(ff, text="＋ 附加檔案…", style=f"{KEY}.Small.TButton", command=self.add_files)
         self.b_attach.grid(row=0, column=2, sticky="ew", padx=(6, 0))
         attach(self.b_attach, "journal_files")
-        self.b_unattach = ttk.Button(ff, text="移除檔案", style=f"{KEY}.Ghost.TButton", command=self.remove_file)
+        self.b_unattach = ttk.Button(ff, text="移除檔案", style=f"{KEY}.Small.TButton", command=self.remove_file)
         self.b_unattach.grid(row=1, column=2, sticky="ew", padx=(6, 0))
         self.file_list.bind("<Double-1>", lambda e: self.open_file())
         self._fill_files()
@@ -669,7 +676,7 @@ class NoteDialog(DraftMixin, tk.Toplevel):
         mid.pack(fill="both", expand=True)
         mid.rowconfigure(0, weight=1)
         mid.columnconfigure(0, weight=1)
-        self.text = tk.Text(mid, height=4, wrap="word", font=T.font(10), relief="solid", bd=1, undo=True)
+        self.text = tk.Text(mid, height=4, wrap="word", font=T.font(10), bg=T.FIELD, fg=T.TEXT, insertbackground=T.TEXT, relief="flat", bd=0, highlightthickness=1, highlightbackground=T.LINE, padx=6, pady=4, undo=True)
         ys = ttk.Scrollbar(mid, orient="vertical", command=self.text.yview)
         self.text.configure(yscrollcommand=ys.set)
         self.text.grid(row=0, column=0, sticky="nsew")

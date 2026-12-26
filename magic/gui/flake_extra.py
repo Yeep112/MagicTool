@@ -98,7 +98,6 @@ class TextDialog(tk.Toplevel):
         self.transient(page.app.root)
         fit_window(self, T.px(420), T.px(500), T.px_min(320), T.px_min(300))
         self.minsize(T.px_min(320), T.px_min(300))
-        a = T.accent(KEY)
         bot = tk.Frame(self, bg=T.CARD)
         bot.pack(side="bottom", fill="x", pady=(8, 0))
         br = WrapRow(bot, bg=T.CARD, padx=4)
@@ -106,11 +105,11 @@ class TextDialog(tk.Toplevel):
         self.ok_btn = br.add(ttk.Button(br, text="✓ 套用" if t0 else "✓ 加上去", style=f"{KEY}.Accent.TButton",
                                         command=self.ok))
         br.add(ttk.Button(br, text="關閉", style=f"{KEY}.Ghost.TButton", command=self.close))
+        from .dialog_head import add_head
+        add_head(self, "改文字" if t0 else "加文字", KEY, sub="" if t0 else "樣品編號、pad 編號", icon="text")
         sf = ScrollFrame(self, bg=T.CARD)
         sf.pack(fill="both", expand=True)
         body = sf.body
-        tk.Label(body, text="A " + ("改文字" if t0 else "加文字（樣品編號、pad 編號）"), bg=T.CARD, fg=a["text"],
-                 font=T.font(11, "bold"), anchor="w").pack(fill="x")
         g = tk.Frame(body, bg=T.CARD)
         g.pack(fill="x", pady=(6, 0))
         g.columnconfigure(1, weight=1)
@@ -1104,7 +1103,6 @@ class CellDialog(tk.Toplevel):
         self.transient(page.app.root)
         fit_window(self, T.px(460), T.px(520), T.px_min(340), T.px_min(320))
         self.minsize(T.px_min(340), T.px_min(320))
-        a = T.accent(KEY)
         bot = tk.Frame(self, bg=T.CARD)
         bot.pack(side="bottom", fill="x", pady=(8, 0))
         br = WrapRow(bot, bg=T.CARD, padx=4)
@@ -1112,10 +1110,11 @@ class CellDialog(tk.Toplevel):
         self.place_btn = br.add(ttk.Button(br, text="✓ 放在打的座標", style=f"{KEY}.Accent.TButton",
                                            command=self.place_typed))
         br.add(ttk.Button(br, text="關閉", style=f"{KEY}.Ghost.TButton", command=self.close))
+        from .dialog_head import add_head
+        add_head(self, "區塊", KEY, sub="重複使用的一組圖形", icon="package")
         sf = ScrollFrame(self, bg=T.CARD)
         sf.pack(fill="both", expand=True)
         body = sf.body
-        tk.Label(body, text="▣ 區塊", bg=T.CARD, fg=a["text"], font=T.font(11, "bold"), anchor="w").pack(fill="x")
         fit_label(tk.Label(body, text="同一組圖形（例如 Hall bar 加引線）放在好幾個地方：改區塊一次，放好的每一個都跟著改。"
                                       "選一些矩形 / 多邊形 / 文字按「＋ 用選的建立」。",
                            bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w", justify="left"), 6).pack(fill="x")

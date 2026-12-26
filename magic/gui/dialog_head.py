@@ -43,9 +43,16 @@ def _band(w, h, color, outer, art_w, r):
     return _ART[k]
 
 
+def add_head(win, text, key=None, sub="", icon="", before=None):
+    """在小視窗最上面加標題列（v0.120：Flake 的小視窗也統一）。before = 已經排好的內容（標題要排在它前面）。→ 標題"""
+    h = DialogHead(win, text, key, sub=sub, icon=icon)
+    h.pack(side="top", fill="x", pady=(0, T.px(8)), **({"before": before} if before is not None else {}))
+    return h
+
+
 class DialogHead(tk.Canvas):
-    def __init__(self, parent, text, key=None, sub="", outer=None):
-        self._ink = ink()
+    def __init__(self, parent, text, key=None, sub="", outer=None, icon=""):
+        self._ink, self.icon = ink(), icon
         super().__init__(parent, bg=self._ink, highlightthickness=0, bd=0, height=T.px(TALL), width=T.px(120))
         self.pack_propagate(False)
         self.text, self.sub, self.key = text, sub, key
@@ -104,7 +111,7 @@ class DialogHead(tk.Canvas):
         aw = aw if aw > T.px(60) and not used else 0
         self._im = ImageTk.PhotoImage(_band(w, h, self._ink, self._out, aw, T.px(10)), master=self)
         self.create_image(0, 0, image=self._im, anchor="nw")
-        name, rest = I.split(self.text)
+        name, rest = (self.icon, self.text) if self.icon else I.split(self.text)
         x, s = T.px(10), h - T.px(18)
         if name:
             main = T.accent(self.key)["main"] if self.key else T.CHECK_ON

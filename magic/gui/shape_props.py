@@ -67,15 +67,14 @@ class ShapePropsDialog(tk.Toplevel):
         sf = ScrollFrame(self, bg=T.CARD)
         sf.pack(fill="both", expand=True)
         body = sf.body
-        a = T.accent(KEY)
         ly = ob.get("layer") if isinstance(ob, dict) else None
         if kind == "tpl":
             sh = pg.pe._tpl().get(oid)
             ly = [int(sh[0].layer), int(sh[0].datatype), sh[0].name or ""] if sh is not None else None
         lay = f"{ly[0]}/{ly[1]} {ly[2] if len(ly) > 2 else ''}".strip() if ly else ""
         name = ob.get("name", "") if kind == "flake" else ""
-        fit_label(tk.Label(body, text=f"{KIND_NAME.get(kind, kind)} {name}　圖層 {lay}".strip(), bg=T.CARD, fg=a["text"],
-                           font=T.font(11, "bold"), anchor="w", justify="left"), 6).pack(fill="x")
+        from .dialog_head import add_head
+        add_head(self, f"{KIND_NAME.get(kind, kind)} {name}".strip(), KEY, sub=f"圖層 {lay}" if lay else "", icon="polygon", before=sf)
         note = ("路徑：這裡是外框的點（只能看）；改中心線、寬度在右邊的屬性欄" if self.path else
                 "範本形狀：改了按「✓ 確定」會轉成自己畫的形狀（範本原本那個匯出時拿掉，Ctrl+Z 退回）" if kind == "tpl" else
                 "每行一個點：x、y（µm，Tab 或空白分開；可以直接貼 Excel 的兩欄）")
@@ -84,7 +83,7 @@ class ShapePropsDialog(tk.Toplevel):
         tf = tk.Frame(body, bg=T.CARD)
         tf.pack(fill="both", expand=True)
         self.text = tk.Text(tf, height=12, width=30, font=T.mono(10), wrap="none", undo=True,
-                            bg=T.FIELD, fg=T.TEXT, relief="solid", bd=1)
+                            bg=T.FIELD, fg=T.TEXT, insertbackground=T.TEXT, relief="flat", bd=0, highlightthickness=1, highlightbackground=T.LINE, padx=6, pady=4)
         ys = ttk.Scrollbar(tf, orient="vertical", command=self.text.yview)
         self.text.configure(yscrollcommand=ys.set)
         ys.pack(side="right", fill="y")

@@ -3233,14 +3233,14 @@ class WriteSampleDialog(tk.Toplevel):
         self.configure(bg=T.CARD, padx=14, pady=12)
         self.transient(app.root)
         fit_window(self, T.px(480), T.px(380), T.px_min(400), T.px_min(320))
+        from .dialog_head import add_head
+        add_head(self, "✎ 寫進樣品紀錄", KEY, sub="AFM 那一步")
         n = AIO.parse_name(page.img.path)
         t, how = page.thickness()
         sp = app.page("Samples")
         self.sp = sp
         samples = [s for s in (sp.lib.samples if sp.lib else [])]
         self.samples = samples
-        tk.Label(self, text="把量到的厚度寫進樣品紀錄（AFM 那一步）", bg=T.CARD, fg=T.TEXT, font=T.font(11, "bold"),
-                 anchor="w").pack(fill="x")
         g = tk.Frame(self, bg=T.CARD)
         g.pack(fill="x", pady=8)
         labels = [s["label"] for s in samples]
@@ -3322,9 +3322,10 @@ class SendEtchDialog(tk.Toplevel):
         self.configure(bg=T.CARD, padx=14, pady=12)
         self.transient(page.app.root)
         fit_window(self, T.px(520), T.px(420), T.px_min(420), T.px_min(340))
-        tk.Label(self, text="要填進哪個欄位？", bg=T.CARD, fg=T.TEXT, font=T.font(11, "bold"), anchor="w").pack(fill="x")
+        from .dialog_head import add_head
+        add_head(self, "→ 送到蝕刻精靈", KEY, sub="要填進哪個欄位？")
         self.keys = list(WHAT)
-        self.lb = tk.Listbox(self, height=8, relief="solid", bd=1, font=T.font(10), exportselection=False)
+        self.lb = tk.Listbox(self, height=8, relief="flat", bd=0, highlightthickness=1, highlightbackground=T.LINE, font=T.font(10), exportselection=False)
         names = {"sio2_step": "SiO2 台階", "mat_step": "材料台階", "mat_out": "材料（蝕刻後，對外面的 SiO2）",
                  "mat_before": "材料厚度（蝕刻前）", "marker_before": "marker 高度（蝕刻前）", "marker_out": "marker（蝕刻後）",
                  "marker_after_own": "marker（蝕刻後，對自己旁邊）", "resist_thickness": "光阻厚度（蝕刻前）",

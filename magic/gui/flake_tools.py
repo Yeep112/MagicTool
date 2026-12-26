@@ -170,8 +170,9 @@ class DrcDialog(tk.Toplevel):
         else:
             ttk.Button(bf, text="關閉", style=f"{KEY}.Ghost.TButton", command=lambda: self.answer(None)).pack(side="right")
         ne = sum(1 for r in issues if r["level"] == "error")
-        head = (f"{ne} 個錯誤、{len(issues) - ne} 個提醒" if issues else "沒有問題 ✓") + \
-            f"（最小線寬 {w:g} µm、最小間距 {s:g} µm；在「匯出」那一步可以改）"
+        from .dialog_head import add_head
+        add_head(self, "⌕ 設計規則檢查", KEY, sub=f"最小線寬 {w:g} µm、最小間距 {s:g} µm")
+        head = (f"{ne} 個錯誤、{len(issues) - ne} 個提醒" if issues else "沒有問題 ✓") + "（規則在「匯出」那一步可以改）"
         fit_label(tk.Label(self, text=head, bg=T.CARD, fg=T.TEXT, font=T.font(11, "bold"), anchor="w",
                            justify="left")).pack(fill="x")
         self.issues = list(issues[:500])

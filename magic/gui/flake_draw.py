@@ -260,10 +260,11 @@ class OffsetDialog:
         br.pack(side="right")
         self.ok_btn = br.add(ttk.Button(br, text="✓ 套用", style=f"{KEY}.Accent.TButton", command=self.apply))
         br.add(ttk.Button(br, text="關閉", style=f"{KEY}.Ghost.TButton", command=self.close))
+        from .dialog_head import add_head
+        add_head(w, "⫽ 偏移", KEY)
         sf = ScrollFrame(w, bg=T.CARD)                     # 視窗縮小時可以捲動（不會被切掉）
         sf.pack(fill="both", expand=True)
         w_outer, w = w, sf.body
-        tk.Label(w, text="⫽ 偏移", bg=T.CARD, fg=T.accent(KEY)["text"], font=T.font(11, "bold"), anchor="w").pack(fill="x")
         fit_label(tk.Label(w, text="路徑 → 旁邊等距的平行路徑（寬度、端點一樣）；多邊形 → 往外 / 往內等距的外框。"
                                    "距離可以打公式、用變數。", bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w",
                            justify="left"), 6).pack(fill="x", pady=(2, 6))

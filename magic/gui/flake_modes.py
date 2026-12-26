@@ -666,6 +666,8 @@ class ToolbarDialog(tk.Toplevel):
         self.configure(bg=T.CARD)
         self.transient(pg.app.root)
         self.keys = tool_keys(pg)
+        from .dialog_head import DialogHead
+        DialogHead(self, "▦ 自訂工具列", KEY, sub="左邊 = 工具列上的").pack(fill="x", padx=T.px(12), pady=(T.px(10), 0))
         sf = ScrollFrame(self, bg=T.CARD)
         sf.pack(fill="both", expand=True)
         b = tk.Frame(sf.body, bg=T.CARD, padx=12, pady=10)
@@ -1107,12 +1109,12 @@ class TouchWarnDialog(tk.Toplevel):
         self.title("碰到另一次曝光")
         self.configure(bg=T.CARD)
         self.transient(pg.app.root)
+        from .dialog_head import DialogHead
+        DialogHead(self, "⚠ 碰到另一次曝光的形狀", KEY).pack(fill="x", padx=T.px(12), pady=(T.px(10), 0))
         sf = ScrollFrame(self, bg=T.CARD)                     # 視窗很小時可以捲動
         sf.pack(fill="both", expand=True)
-        b = tk.Frame(sf.body, bg=T.CARD, padx=12, pady=10)
+        b = tk.Frame(sf.body, bg=T.CARD, padx=12, pady=8)
         b.pack(fill="both", expand=True)
-        fit_label(tk.Label(b, text="⚠ 換了圖層之後，碰到另一次曝光的形狀", bg=T.CARD, fg=T.ERROR, font=T.font(11, "bold"),
-                           anchor="w", justify="left"), 6).pack(fill="x")
         fit_label(tk.Label(b, text="不同次曝光鍍的是不同金屬，碰在一起會 short。如果是刻意要接在一起（例如兩種金屬要導通），"
                                    "按「故意連在一起」：之後檢查就不會再把這幾對算成錯。",
                            bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w", justify="left"), 6).pack(fill="x", pady=(4, 6))
@@ -1128,7 +1130,7 @@ class TouchWarnDialog(tk.Toplevel):
         r.add(ttk.Button(r, text="⌖ 看在哪裡", style=f"{KEY}.Ghost.TButton", command=self.show))
         r.add(ttk.Button(r, text="先這樣", style=f"{KEY}.Ghost.TButton", command=self.destroy))
         self.bind("<Escape>", lambda e: self.destroy())
-        fit_window(self, T.px(440), T.px(260))
+        fit_window(self, T.px(460), T.px(290))
 
     def undo(self):
         self.pg.undo()

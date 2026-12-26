@@ -301,6 +301,9 @@ def setup_ttk(style, key=None, prefix=""):
             style.theme_use("clam")
         style.configure(".", background=CARD, foreground=TEXT, font=font(10), bordercolor=BORDER,
                         focuscolor=a["main"])
+        pick = mix_color(FOCUS or CHECK_ON, CARD, 0.72)      # v0.120：反白的字用這個外觀的顏色（clam 預設是暗藍灰配白字）
+        style.configure(".", selectbackground=pick, selectforeground=TEXT)
+        style.map(".", selectbackground=[("!focus", mix_color(TEXT, CARD, 0.86))], selectforeground=[("!focus", TEXT)])
         style.configure("TFrame", background=CARD)
         style.configure("TLabel", background=CARD, foreground=TEXT)
         style.configure("Muted.TLabel", background=CARD, foreground=MUTED, font=font(9))
@@ -308,6 +311,7 @@ def setup_ttk(style, key=None, prefix=""):
         for n in ("TEntry", "Bad.TEntry"):
             style.configure(n, fieldbackground=FIELD, foreground=TEXT, insertcolor=TEXT, padding=(6, 4), borderwidth=1)
         style.configure("TCombobox", fieldbackground=FIELD, background=FIELD, foreground=TEXT, arrowcolor=MUTED, padding=(6, 4), borderwidth=1)
+        style.configure("TSpinbox", fieldbackground=FIELD, background=FIELD, foreground=TEXT, arrowcolor=MUTED, padding=(6, 4), borderwidth=1)
         style.map("TCombobox", fieldbackground=[("readonly", FIELD)],
                   selectbackground=[("readonly", FIELD)], selectforeground=[("readonly", TEXT)])
         K.button_style(style, "Header.TButton", HEADER_2, HEADER_HOVER, HEADER_PRESS, HEADER_TEXT, font(10), (10, 6), bg=HEADER)
