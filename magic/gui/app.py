@@ -298,7 +298,7 @@ def _offline_mode():
 class App:
     UPDATE_INTERVAL_MS = 30 * 60 * 1000
 
-    def __init__(self, root, open_path=None, check_updates=True, start=None):
+    def __init__(self, root, open_path=None, check_updates=True, start=None, hold=False):
         _install_safe_variable_del()
         _install_safe_destroy()
         from . import mpl_dpi                         # 螢幕縮放 125%、150%：圖跟畫布一樣大（不會右邊、下面被切掉）
@@ -316,6 +316,11 @@ class App:
         from . import caret                           # v0.64：點進輸入框時游標放在最後（全部的輸入框一次套用）
         caret.install(root)
         self.dead = False
+        # v0.115.0：hold = 啟動程式：視窗畫出來之前背景工作先排隊（不跟畫面搶），畫好後 start_background() 才開始
+        self._go = threading.Event()
+        self._libs = "" if hold else "done"          # 背景載入 scipy：""（還沒）→ "loading" → "done"
+        if not hold:
+            self._go.set()
         self.settings = S.load_settings()
         self.state = S.load_gui_state()
         if self.state.get("ui_mode") not in ("簡單", "完整"):     # v0.68.0：第一次用 → ☆ 簡單；原本在用、自我測試 → ☰ 完整
@@ -362,7 +367,7 @@ class App:
         for k, (_, _, col) in SPECIAL.items():
             T.ACCENTS[k] = T.page_accent(k, col)
         self.style = ttk.Style(root)
-        T.setup_all(self.style, list(INSTRUMENTS) + list(SPECIAL))
+        T.setup_all(self.style, list(INSTRUMENTS) + list(SPECIAL), first=self._first_page())   # 其他頁的樣式等建那一頁時再做
         from . import tips                               # 滑鼠停在按鈕上 0.5 秒：說明這個按鈕做什麼
         tips.install(root, self)
         from . import widgets as _W                      # v0.40：記住每一頁的分隔位置
@@ -400,9 +405,7 @@ class App:
         root.bind("<FocusIn>", lambda e: e.widget is root and self._check_inbox(), add="+")
         root.bind("<FocusIn>", lambda e: e.widget is root and self.root.after_idle(self._refresh_guide), add="+")   # v0.87：回到主視窗 → 提示列講主視窗這一頁
         keys = self.keys()
-        key = self.state.get("instrument") if self.state.get("instrument") in keys else next(iter(INSTRUMENTS))
-        if self._light:
-            key = SAMPLES
+        key = self._first_page()
         if key == FLAKE:                                   # v0.64：Flake 在自己的視窗：主視窗先放上次的機台頁
             mk = self.state.get("main_instrument")
             self.switch(mk if mk in keys and mk != FLAKE else next(iter(INSTRUMENTS)))
@@ -1387,7 +1390,13 @@ class App:
             except tk.TclError:
                 pass
 
+    def _first_page(self):
+        """開軟體時先顯示哪一頁：上次那一頁（研究日誌模式 = 樣品）。"""
+        key = self.state.get("instrument")
+        return SAMPLES if self._light else key if key in self.keys() else next(iter(INSTRUMENTS))
+
     def _new_page(self, key, **kw):
+        T.need_style(key)
         cls = page_class(key)
         return cls(self, **kw) if cls is not None else Page(self, INSTRUMENTS[key], self.analyses.get(key, []), **kw)
 
@@ -1549,9 +1558,56 @@ class App:
         self._sheet_prompted = True
         return TeamCodePrompt(self)
 
+    def start_background(self):
+        """視窗第一次畫出來之後（啟動程式叫）：背景工作開始做；第一張圖畫好之後在背景載入 scipy，載入完才預先建其他頁。
+        （scipy 載入要 0.8 秒，慢的電腦 2 秒以上；以前在開視窗之前載入。這段時間要用到的話，Python 自己會等它載完。）"""
+        import gc
+        gc.enable()
+        self._go.set()
+        t0 = time.perf_counter()
+
+        def ready():
+            """第一頁的檔案讀完、圖也真的畫好了（或等了 4 秒）。兩件事一起做，那張圖會被拖到 1 秒以上才出來。"""
+            p, sec = self.main_page, time.perf_counter() - t0
+            cv = getattr(getattr(p, "right", None), "canvas", None)
+            job = getattr(p, "_plot_job", None) is not None or getattr(p, "busy", None) is not None \
+                or getattr(cv, "_idle_draw_id", None) is not None or not self.queue.empty()
+            quiet[0] = 0.0 if job else quiet[0] or sec
+            return sec > 4.0 or (not job and sec > 0.6 and sec - quiet[0] > 0.25)
+        quiet = [0.0]
+
+        def load():
+            import importlib
+            old = sys.getswitchinterval()
+            sys.setswitchinterval(0.001)                         # 載入時畫面要用 Python 就很快輪得到（平常 5 ms）
+            t1 = time.perf_counter()
+            try:
+                for m in ("pandas", "scipy.signal", "scipy.optimize", "scipy.ndimage"):
+                    importlib.import_module(m)
+            except Exception:
+                import traceback
+                self.log(traceback.format_exc())
+            finally:
+                sys.setswitchinterval(old)
+                self._libs = "done"
+                _trace_note("在背景載入 scipy（畫面可以用）", time.perf_counter() - t1)
+
+        def tick():
+            if self.dead or self._libs:
+                return
+            if not ready():
+                self.root.after(50, tick)
+                return
+            self._libs = "loading"
+            threading.Thread(target=load, name="magic-libs", daemon=True).start()
+        tick()
+
     def _prebuild(self):
         """啟動後在空檔把其他機台的頁面先建好，之後切換不用等。"""
         if self.dead:
+            return
+        if self._libs != "done":                                 # 背景還在載入 scipy：兩邊一起做會互相拖慢
+            self.root.after(60, self._prebuild)
             return
         for key in list(INSTRUMENTS) + [k for k in self.keys() if k not in INSTRUMENTS]:
             if key not in self.pages:
@@ -1700,6 +1756,7 @@ class App:
 
     def submit(self, fn):
         def wrapped():
+            self._go.wait(10)                                    # 開軟體：等視窗畫出來（最多 10 秒，不會一直卡著）
             try:
                 fn()
             except Exception:

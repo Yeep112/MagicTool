@@ -1,6 +1,6 @@
 """PPMS：R–H 磁阻與 Hall（對稱化 / 反對稱化、MR%、載子濃度、遷移率）。"""
 import numpy as np
-import pandas as pd
+from ..core.lazy import pd
 
 from ..core import qd
 from ..core import rawview as RV

@@ -5,7 +5,7 @@
 from __future__ import annotations
 
 import numpy as np
-import pandas as pd
+from ..core.lazy import pd
 
 from ._common import R_MAT, R_SIO2, SIG, recipe_groups, recipe_label
 from .control import RULES, _order, control_limits, we_rules

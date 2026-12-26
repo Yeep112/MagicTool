@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import numpy as np
-import pandas as pd
+from ..core.lazy import pd
 
 from ..core.registry import P, Result, analysis
 from . import materials as M

@@ -9,7 +9,7 @@
 反推時間：同一配方的紀錄 → 蝕刻率（加權平均，或深度對時間擬合的斜率與延遲）→ 目標深度要蝕刻多久（含不確定度）。
 """
 import numpy as np
-import pandas as pd
+from ..core.lazy import pd
 
 from ..core import qd
 from ..core.registry import P, Result, analysis

@@ -11,7 +11,7 @@
 import math
 
 import numpy as np
-import pandas as pd
+from ..core.lazy import pd
 
 from ..core.registry import P, Result, analysis
 from ._common import PALETTE, material_name, recipe_groups, recipe_tag, recipe_title

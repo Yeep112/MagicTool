@@ -21,5 +21,6 @@ jobs:
       - shell: bash
         run: |
           git worktree add ../v110 origin/main
-          git worktree add ../v114 6548ae3
-          bash tools/ab_startup_run.sh ../v110 ../v114
+          git worktree add ../newer HEAD
+          for i in 1 2; do python tools/ab_lib.py one 0.001; python tools/ab_lib.py one 0.005; done
+          bash tools/ab_startup_run.sh ../v110 ../newer

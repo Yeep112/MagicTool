@@ -7,7 +7,7 @@
 所以換雷射時原點的 ω2D 要跟著改。電子摻雜的軌跡是彎的，這個方法只適用電洞摻雜（或摻雜很小時）。
 """
 import numpy as np
-import pandas as pd
+from ..core.lazy import pd
 
 from ..core import qd
 from ..core.registry import P, Result, analysis

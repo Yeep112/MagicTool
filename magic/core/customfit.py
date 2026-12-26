@@ -29,15 +29,15 @@ _OPS = (ast.Add, ast.Sub, ast.Mult, ast.Div, ast.Pow, ast.Mod)
 FIX_WORDS = ("固定", "fix", "fixed")
 
 
-def _erf():
+def _erf(v):
     try:
-        from scipy.special import erf
-        return erf
+        from scipy.special import erf               # 真的用到 erf 才載入 scipy（開軟體時不用等）
     except Exception:                               # pragma: no cover
-        return np.vectorize(math.erf)
+        erf = np.vectorize(math.erf)
+    return erf(v)
 
 
-FUNCS["erf"] = _erf()
+FUNCS["erf"] = _erf
 
 
 class FormulaError(ValueError):

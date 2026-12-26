@@ -10,7 +10,7 @@
 比每筆 d / t 的平均更準。
 """
 import numpy as np
-import pandas as pd
+from ..core.lazy import pd
 
 from ..core.registry import P, Result, analysis
 from ._common import (PALETTE, R_MAT, R_SIO2, SIG, different_columns, material_name, recipe_groups, recipe_tag,
