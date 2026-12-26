@@ -1127,6 +1127,11 @@ class Page(StepBuild):
         self._draw(a, items, p, data, seconds)
 
     def _draw(self, a, items, p, data, seconds=0.0):
+        from ..core import gilshare
+        with gilshare.drawing():
+            self._draw_now(a, items, p, data, seconds)
+
+    def _draw_now(self, a, items, p, data, seconds=0.0):
         t0 = time.perf_counter()
         from ..core import rawview as RV
         self._view_now = RV.view(p) if RV.has(a) else RV.BOTH      # 原始 / 修正後 / 對比：圖的設定分開記

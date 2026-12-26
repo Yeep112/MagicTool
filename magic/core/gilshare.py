@@ -23,7 +23,10 @@ SOLO = 0.0005                       # 背景最多一件事
 MANY = 0.001 if os.name == "nt" else 0.0005          # 兩件以上（Linux、Mac 沒有上面說的問題）
 _lock = threading.Lock()
 _n = 0
+_main = 0                           # 主執行緒正在畫圖（大量 Python 計算）的層數
 _on = False
+_free = threading.Event()           # 主執行緒沒有在畫圖：小圖、預覽這種不急的可以做
+_free.set()
 
 
 def install():
@@ -57,7 +60,34 @@ def uninstall():
 
 def _apply():
     if _on:
-        sys.setswitchinterval(SOLO if _n <= 1 else MANY)
+        sys.setswitchinterval(SOLO if _n <= 1 and not _main else MANY)
+
+
+@contextlib.contextmanager
+def drawing():
+    """主執行緒要畫圖了（建圖、matplotlib 畫，幾百 ms 都在算 Python）：這時候最短的間隔會和背景那一條互相換手，
+    Windows 上 250 ms 的圖要畫 1.2 秒（v0.115.0 第一次推的，雲端量到的）→ 改用 1 ms；不急的背景工作先停一下（give_way）。"""
+    global _main
+    if threading.current_thread() is not threading.main_thread():
+        yield
+        return
+    with _lock:
+        _main += 1
+        _free.clear()
+        _apply()
+    try:
+        yield
+    finally:
+        with _lock:
+            _main -= 1
+            if not _main:
+                _free.set()
+            _apply()
+
+
+def give_way(limit=2.0):
+    """不急的背景工作（一個檔一個檔做的小圖）：每做一個之前叫一次，主執行緒在畫圖就等它畫完。"""
+    _free.wait(limit)
 
 
 @contextlib.contextmanager

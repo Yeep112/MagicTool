@@ -39,12 +39,14 @@ class SmoothCanvas(FigureCanvasTkAgg):
     _freeze_cid = None
 
     def draw(self, *a, **k):
+        from ..core import gilshare
         from ..core.qd import fit_legend_room
-        try:
-            fit_legend_room(self.figure)                      # 圖例在最上面的圖：照「現在」的圖高留空間
-        except Exception:
-            pass
-        return super().draw(*a, **k)
+        with gilshare.drawing():                              # 背景剛好在算的時候也不要互相拖慢
+            try:
+                fit_legend_room(self.figure)                  # 圖例在最上面的圖：照「現在」的圖高留空間
+            except Exception:
+                pass
+            return super().draw(*a, **k)
 
     def relayout(self):
         """下一次重畫時重新計算排版（新圖、改大小、改字體時）。"""

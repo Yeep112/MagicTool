@@ -228,11 +228,13 @@ class ListThumbs:
         base = (self.key, self.w, self.h, line_color(self.key)) + colors()
 
         redo = [i for i in todo if i in self._photos]
+        from ..core import gilshare
 
         def work():
             got, left = [], set(redo)
             try:
                 for iid in todo:
+                    gilshare.give_way()                      # 主執行緒在畫圖：等它畫完（小圖不急）
                     if gen != self._gen or getattr(self.app, "dead", False):
                         break
                     left.discard(iid)
