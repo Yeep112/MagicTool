@@ -56,4 +56,12 @@ def etch_compare(fig, items, p, data=None):
     lines = notes + [f"{lab}：R_{mat} {r.R_材料_平均:.4g} ± {0 if pd.isna(r.R_材料_標準差) else r.R_材料_標準差:.2g}，"
                      f"R_SiO2 {r.R_SiO2_平均:.4g}，選擇比 {r.選擇比_平均:.3g}（{r.筆數} 筆）"
                      for lab, r in zip(labels, table.itertuples())]
-    return Result(text="\n".join(lines), tables={"etch_compare": table}, summary={"groups": len(table)})
+    card = []
+    r, s = table["R_材料_平均"].to_numpy(float), table["選擇比_平均"].to_numpy(float)
+    if np.isfinite(r).sum() > 1:                              # 只有一組就沒有得比
+        i = int(np.nanargmax(r))
+        card.append(("最快", f"{r[i]:.3g} nm/s", labels[i][:24]))
+    if np.isfinite(s).sum() > 1:
+        i = int(np.nanargmax(s))
+        card.append(("選擇比最高", f"{s[i]:.3g}", labels[i][:24]))
+    return Result(text="\n".join(lines), tables={"etch_compare": table}, summary={"groups": len(table)}, card=card)

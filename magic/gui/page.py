@@ -207,6 +207,7 @@ class Page(StepBuild):
         tools.status = self.app.status
         self.right.redraw_request = self.redraw
         self.right.method_cb = self.copy_method
+        self.right.status_cb = lambda t, kind: self.app.status(t, kind)
         tools.title_raw = lambda: self.title_effective(raw=True)[0]
         tools.title_hidden = lambda: bool(self._ov().get("hide_title"))
         self.right.raw_cb = self.toggle_raw
@@ -373,7 +374,8 @@ class Page(StepBuild):
 
     def _set_help(self, a):
         from ..core import plain as PL
-        self.p_help.configure(text=(self.simple and PL.short(self.key, a.name)) or a.help)
+        from .widgets import fold_hint
+        fold_hint(self.p_help, (self.simple and PL.short(self.key, a.name)) or a.help, self.app.state)      # v0.117：平常只留第一句
         self._fit_help_soon()
 
     def write_to_sample(self):
@@ -1125,6 +1127,11 @@ class Page(StepBuild):
         self._draw(a, items, p, data, seconds)
 
     def _draw(self, a, items, p, data, seconds=0.0):
+        from ..core import gilshare
+        with gilshare.drawing():
+            self._draw_now(a, items, p, data, seconds)
+
+    def _draw_now(self, a, items, p, data, seconds=0.0):
         t0 = time.perf_counter()
         from ..core import rawview as RV
         self._view_now = RV.view(p) if RV.has(a) else RV.BOTH      # 原始 / 修正後 / 對比：圖的設定分開記

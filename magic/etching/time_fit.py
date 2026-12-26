@@ -101,6 +101,11 @@ def linfit(x, y, s=None, origin=False):
     return out
 
 
+def rate_card(short, fit, note):
+    err = f" ± {fit['s_slope']:.2g}" if np.isfinite(fit["s_slope"]) else ""
+    return (short if short != "全部" else "蝕刻率", f"{fit['slope']:.3g}{err} nm/s", note)
+
+
 @analysis("Etching", "多時間線性擬合", group="參數萃取", icon="⟋", order=10,
           params=[
               P("y", "擬合哪個深度", "材料蝕刻深度", choices=list(Y)),
@@ -123,7 +128,7 @@ def etch_time_fit(fig, items, p, data=None):
         return Result(text=f"選到的紀錄沒有「{ycol}」或時間")
     ax = fig.add_subplot()
     rows, lines, warns = [], [], []
-    k = 0
+    k, card = 0, []
     groups = list(recipe_groups(df))
     for gi, (label, mask) in enumerate(groups):
         tag = recipe_tag(gi, len(groups))
@@ -176,6 +181,7 @@ def etch_time_fit(fig, items, p, data=None):
                              "排除（蝕穿）": int(thr.sum())})
                 st = "" if not np.isfinite(fit["s_slope"]) else f" ± {fit['s_slope']:.3g}"
                 dl = "" if not np.isfinite(fit["s_t0"]) else f" ± {fit['s_t0']:.2g}"
+                card.append(rate_card(short, fit, f"每段延遲 {fit['t0']:.2g} s"))
                 lines.append(f"{name}：r = {fit['slope']:.4g}{st} nm/s，每段延遲 t₀ = {fit['t0']:.2f}{dl} s"
                              f"（{fit['n']} 點，分段數 {', '.join(map(str, nvals))}，R² = {fit['r2']:.3f}）")
                 if len(nvals) == 1:
@@ -192,6 +198,7 @@ def etch_time_fit(fig, items, p, data=None):
                          "排除（蝕穿）": int(thr.sum())})
             st = "" if not np.isfinite(fit["s_slope"]) else f" ± {fit['s_slope']:.3g}"
             dl = "" if not np.isfinite(delay) else f"，起始延遲 {delay:.2f} s"
+            card.append(rate_card(short, fit, f"{fit['n']} 點"))
             lines.append(f"{name}：r = {fit['slope']:.4g}{st} nm/s（{fit['n']} 點，R² = {fit['r2']:.3f}{dl}）")
             if fit["n"] == 2:
                 warns.append(f"{name}：只有 2 點，直線一定通過，無法判斷線性好不好")
@@ -206,6 +213,6 @@ def etch_time_fit(fig, items, p, data=None):
                      "做過 2 個以上不同的蝕刻時間")
     hint = ("每段延遲模型：○ 1 段、□ 2 段、◇ 3 段…；實線 = 1 段、虛線 = 2 段、點線 = 3 段的擬合線"
             if p.get("model", MODELS[0]) == MODELS[1] else "")
-    return Result(text="\n".join(lines), tables={"time_fit": pd.DataFrame(rows)}, warnings=warns, hint=hint,
+    return Result(text="\n".join(lines), tables={"time_fit": pd.DataFrame(rows)}, warnings=warns, hint=hint, card=card[:4],
                   summary={r["配方"] + (f"｜{r['線寬 (nm)']:g}" if isinstance(r["線寬 (nm)"], float)
                                        and r["線寬 (nm)"] == r["線寬 (nm)"] else ""): r["蝕刻率 (nm/s)"] for r in rows})

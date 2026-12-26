@@ -570,9 +570,10 @@ class FlakePage(PlainBand, StepBuild):
                 self.toggle_fold(s_, states[s_["title"]], save=False)
 
     def _hint(self, parent, text):
+        from .widgets import fold_hint
         lab = fit_label(tk.Label(parent, text=text, bg=T.CARD, fg=T.FAINT, font=T.font(8), anchor="w", justify="left"), 14)
         lab.pack(fill="x", pady=(1, 2))
-        return lab
+        return fold_hint(lab, text)                           # v0.117：平常只留第一句，點一下看全部
 
     def _xy_row(self, parent, label, vx, vy, unit="µm", width=10):
         r = tk.Frame(parent, bg=T.CARD)

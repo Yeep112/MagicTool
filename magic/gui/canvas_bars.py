@@ -404,18 +404,64 @@ class HeadCanvas(_CanvasRow):
         self.configure(cursor="")
         self.key = key
         self.title, self.sub, self.hint, self.chip = "尚未繪圖", "", "", ""
-        self._tip_text = ""
+        self.cards = []                                      # v0.117：這次最重要的幾個數字，放得下就放在標題右邊的空白
+        self.cards_shown, self.on_cards = False, None        # on_cards()：放得下 ↔ 放不下（FigurePanel 用另外一列）
+        self.on_copy, self._card_boxes = None, []            # 點一格數字 = 複製
+        self._tip_text = self._base_tip = ""
+        self.bind("<Motion>", self._over_card, add="+")
+        self.bind("<Button-1>", self._click_card, add="+")
+
+    def _card_at(self, e):
+        return next((t for x0, y0, x1, y1, t in self._card_boxes if x0 <= e.x <= x1 and y0 <= e.y <= y1), None)
+
+    def _over_card(self, e):
+        t = self._card_at(e)
+        self.configure(cursor="hand2" if t else "")
+        self._tip_text = f"{t}（點一下複製）" if t else self._base_tip
+
+    def _click_card(self, e):
+        t = self._card_at(e)
+        if t and self.on_copy is not None:
+            self.on_copy(t)
+
+    def set_cards(self, items):
+        items = [tuple(str(v) for v in it) + ("",) * (3 - len(it)) for it in (items or [])]
+        if items != self.cards:
+            self.cards = items
+            self.redraw()
+
+    def _place_cards(self, w, right):
+        """數字放在標題右邊（一格 = 上面大字的數值、下面小字的名稱）→ [(x0, x1, 名稱, 數值, 補充, 完整的補充)]；放不下 → []。"""
+        if not self.cards:
+            return []
+        fv, fn = self._font(13, "bold"), self._font(8)
+        pad, gap, sep = T.px(9), T.px(6), T.px(6)
+        from ..core.panes import fit_middle
+        left = max(fv.measure(self.title), min(self._font(9).measure(self.sub), int(w * 0.34))) + T.px(16)
+        for most in (None, T.px(66)):                         # 放不下：補充的字（配方、檔名）縮短再試一次（停在上面看得到完整的）
+            cells = []
+            for name, value, note in self.cards:
+                small = note if most is None else fit_middle(fn.measure, note, max(most, fv.measure(value) - fn.measure(name) - sep), 0.4)
+                cells.append((max(fv.measure(value), fn.measure(name) + (sep + fn.measure(small) if small else 0)) + 2 * pad, name, value, small, note))
+            need = sum(c[0] for c in cells) + gap * (len(cells) - 1)
+            if left + need <= w - right:
+                x, out = w - right - need, []
+                for cw, name, value, small, note in cells:
+                    out.append((x, x + cw, name, value, small, note))
+                    x += cw + gap
+                return out
+        return []
 
     def set(self, title, sub="", hint="", chip=""):
         new = (str(title or ""), str(sub or ""), str(hint or ""), str(chip or ""))
         if new == (self.title, self.sub, self.hint, self.chip):
             return
         self.title, self.sub, self.hint, self.chip = new
-        self._tip_text = "\n".join(t for t in new[:3] if t)
+        self._tip_text = self._base_tip = "\n".join(t for t in new[:3] if t)
         self.redraw()
 
     def texts(self):
-        return [t for t in (self.title, self.sub, self.hint, self.chip) if t]
+        return [t for t in (self.title, self.sub, self.hint, self.chip) if t] + ([t for it in self.cards for t in it if t] if self.cards_shown else [])
 
     def redraw(self):
         try:
@@ -432,15 +478,39 @@ class HeadCanvas(_CanvasRow):
             ch = fc.metrics("linespace") + T.px(4)
             K.chip(self, w - cw, 0, w, ch, _fit(fc, self.chip, cw - T.px(8)), fc)
             right = cw + T.px(6)
+        cards = self._place_cards(w, right + (T.px(4) if right else 0))
+        self._card_boxes = []
+        if cards:
+            fv, fn, a = self._font(13, "bold"), self._font(8), T.accent(self.key)
+            ch = fv.metrics("linespace") + fn.metrics("linespace") + T.px(5)
+            for x0, x1, name, value, note, full in cards:
+                K.rr(self, x0, 0, x1, ch, a["soft"], r=T.px(7))
+                self._card_boxes.append((x0, 0, x1, ch, f"{name} = {value}" + (f"（{full}）" if full else "")))
+                self.create_text(x0 + T.px(9), T.px(1), text=value, font=fv, fill=a["text"], anchor="nw")
+                self.create_text(x0 + T.px(9), T.px(1) + fv.metrics("linespace"), text=name, font=fn, fill=T.MUTED, anchor="nw")
+                if note:
+                    self.create_text(x0 + T.px(9) + fn.measure(name) + T.px(6), T.px(1) + fv.metrics("linespace"), text=note, font=fn, fill=T.FAINT, anchor="nw")
+            right = w - cards[0][0] + T.px(10)
+        if bool(cards) != self.cards_shown:
+            self.cards_shown = bool(cards)
+            if self.on_cards is not None:
+                self.after_idle(self.on_cards)
         tw = max(w - right, T.px(40))
         y = 0
         for text, font, color in ((self.title, self._font(13, "bold"), T.TEXT), (self.sub, self._font(9), T.MUTED),
                                   (self.hint, self._font(9), T.accent(self.key)["text"])):
             if not text:
                 continue
+            if text is self.hint and cards:                    # 提示在數字下面，整列都可以用
+                y, tw = max(y, ch + T.px(3)), w
+            elif text is self.sub and cards:                   # 檔名留一行：太長、好幾個檔時省略中間（停在上面看得到完整的）
+                from ..core.panes import fit_middle
+                text = fit_middle(font.measure, text, tw)
             item = self.create_text(0, y, text=text, font=font, fill=color, anchor="nw", width=tw)
             bb = self.bbox(item)
             y = (bb[3] if bb else y + font.metrics("linespace")) + 1
+        if cards:
+            y = max(y, ch + 1)
         h = max(int(y), T.px(10))
         if int(float(self.cget("height"))) != h:
             self.configure(height=h)

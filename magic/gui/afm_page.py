@@ -1382,7 +1382,8 @@ class AfmPage(PlainBand, StepBuild):
         lab = fit_label(tk.Label(parent, text=text, bg=bg or T.CARD, fg=T.FAINT, font=T.font(8), anchor="w",
                                  justify="left"), 14)
         lab.pack(fill="x", pady=(1, 2))
-        return lab
+        from .widgets import fold_hint
+        return fold_hint(lab, text)                          # v0.117：平常只留第一句，點一下看全部
 
     def reveal_for(self, w):
         """要指的按鈕在別的量法面板裡（例如自動框在「平台框選」）→ 先切到那個量法；在收起來的校正裡 → 先展開；

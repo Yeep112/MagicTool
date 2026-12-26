@@ -1530,6 +1530,11 @@ LIGHT_NOTE = ("［輕量：這台電腦只把每個功能畫一次、量流暢�
               "（雲端全部通過才會走到這裡；使用者 2026-12-23 決定）。要整套跑：收更新.bat full］")
 
 
+def _cloud_win():
+    """雲端的 Windows 測試機（和使用者的電腦同一種系統，核心也夠）。"""
+    return bool(os.environ.get("GITHUB_ACTIONS")) and sys.platform.startswith("win")
+
+
 def run_gui(rep, timeout=90):
     wait_other_receives(rep.log)                     # v0.64：別的軟體正在收更新（也在跑測試）→ 先等它收完，流暢度才準
     try:
@@ -1772,14 +1777,23 @@ def run_gui(rep, timeout=90):
         # 背景計算時畫面不能卡住：選很多 Raman 檔一次算
         page = app.pages["Raman"]
         app.segment.select("Raman")
-        page.features.select("多檔峰值總表")
-        page.data.select_all()
-        gaps.clear()
-        last[0] = time.perf_counter()
-        gen0 = page.gen
-        page.plot()
-        pump(lambda: page.gen > gen0 and page.busy is None, 30)
-        bg_gaps = sorted(gaps)
+
+        def bg_measure():
+            page.features.select("多檔峰值總表")
+            page.data.select_all()
+            gaps.clear()
+            last[0] = time.perf_counter()
+            gen0_ = page.gen
+            page.plot()
+            pump(lambda: page.gen > gen0_ and page.busy is None, 30)
+            return sorted(gaps)
+        bg_gaps = bg_measure()
+        if _cloud_win() and bg_gaps and bg_gaps[-1] * 1000 > 600:   # v0.117：雲端 Windows 改用和使用者電腦一樣的 600 ms；雲端偶爾會頓一下，超過就再量一次
+            page.features.select("光譜檢視")
+            pump(lambda: page.busy is None, 15)
+            again = bg_measure()
+            rep.log(f"    （背景計算時最長停頓 {bg_gaps[-1] * 1000:.0f} ms，再量一次 {(again or [0])[-1] * 1000:.0f} ms：兩次都超過 600 ms 才算沒過）")
+            bg_gaps = min(bg_gaps, again or bg_gaps, key=lambda g_: g_[-1])
         # 圖的大小：固定大小時要出現捲軸、圖不被壓縮
         app.view.update(size_mode="固定大小", fig_w=2400, fig_h=1400)
         app.on_view_change()
@@ -2007,6 +2021,7 @@ def run_gui(rep, timeout=90):
         _gui_v1140(app, root, pump)
         _gui_v1150(app, root, pump)
         _gui_v1160(app, root, pump)
+        _gui_v1170(app, root, pump)
         _gui_v1040(app, root, pump)
         _gui_v1030(app, root, pump)
         _gui_v1010(app, root, pump)
@@ -2055,6 +2070,10 @@ def run_gui(rep, timeout=90):
 
     k = perf_factor()
     lim_sw, lim_bg, lim_anim = 150 * k, 600 * k, 100 * k
+    if _cloud_win():
+        # v0.117：這一項雲端 Windows 不放寬。v0.114.0 第一次推的（+40%）、v0.115.0（280 → 1170 ms）雲端都是「全過」，收更新才會擋下來；
+        # 雲端 Windows 平常 180～440 ms，600 ms 綽綽有餘。
+        lim_bg = 600
     busy_f, busy_ref = 1.0, None
     if _PERF_BASE.get("dir") is not None and k == 1.0 and not os.environ.get("GITHUB_ACTIONS"):
         try:                                             # v0.80：你電腦這次本身比較慢 → 切換門檻照比例換算（最多 1.5 倍）
@@ -2128,7 +2147,7 @@ def run_gui(rep, timeout=90):
         if meds_:                                            # v0.64：各頁切換的中位數（和雲端逐頁對照、校正換算倍數）
             rep.log("    各頁切換中位數：" + "、".join(f"{k_} {v_:.0f}" for k_, v_ in meds_) + " ms")
         if k != 1:
-            rep.log(f"    （雲端測試機：門檻放寬 {k:g} 倍；真正的流暢度門檻在你電腦上的 publish / 收更新 檢查）")
+            rep.log(f"    （雲端測試機：切換、動畫的門檻放寬 {k:g} 倍，真正的門檻在你電腦上的 publish / 收更新 檢查；背景計算時的停頓在 Windows 上不放寬）")
             if sys.platform.startswith("win"):          # v0.64：雲端 Windows 的數字換算成你電腦的速度（只提醒）
                 ratio, why = user_pc_ratio(stats.get("bench"))
                 for ln in user_pc_estimate(moves_ms(), stats.get("panes"), ratio=ratio, why=why):
@@ -4784,6 +4803,110 @@ def K_step_name(st):
     return K.step_name(st)
 
 
+def _gui_v1170(app, root, pump):
+    """v0.117：最重要的數字放在標題右邊（放不下才用另外一列、點一格複製）、長說明只留第一句、處理流程變矮時下面不留空。"""
+    import tkinter as tk
+
+    from .gui import theme as T
+    from .gui.canvas_rows import ChipFlow
+    from .testdata import write_all as _wa
+    tmp = TMP.mkdtemp("magic_v1170_")
+    pp, rp = app.page("PPMS"), app.page("Raman")
+    keep = [(p, p.data.folder, list(p.data.selected_paths()), p.current.name) for p in (pp, rp)]
+    inst0, geo0, used0, long0 = app.state.get("instrument"), root.geometry(), list(app.state.get("used", [])), app.state.get("long_help")
+    r, h = pp.right, pp.right.head_cv
+    try:
+        app.state["long_help"] = False
+        _wa(os.path.join(tmp, "all"))
+        app.switch("PPMS")
+        d = os.path.join(tmp, "all", "PPMS")
+        pp.data.set_folder(d)
+        assert pump(lambda: len(pp.data.tree.get_children()) >= 5, 15)
+        tc = next(i for i in pp.data.tree.get_children() if "300K_2K" in i)
+        pp.data.tree.selection_set(tc)
+        pp.select_analysis("R–T 與 Tc")
+        assert pump(lambda: pp.busy is None and pp.last is not None and pp.last["analysis"].name == "R–T 與 Tc" and pp.last["items"][0].path == tc, 20)
+        _upd(root)
+        # 1. 標題右邊放得下：數字在那裡、另外那一列收著；放不下：反過來。兩種都看得到（或圖區太矮時收起來），不會兩邊都有
+        assert r._card_items and r._card_items[0][1].startswith("7.2"), r._card_items
+
+        def ok():
+            shown, row = h.cards_shown, bool(r.card_row.winfo_manager())
+            return not (shown and row) and (shown or row or getattr(r, "_card_squeezed", False))
+        assert ok(), (h.cards_shown, r.card_row.winfo_manager())
+        h._place_cards = lambda w, right: []                 # 當作放不下：換成另外那一列；放得下了再換回來
+        h.redraw()
+        assert pump(lambda: not h.cards_shown and ok(), 5), (h.cards_shown, r.card_row.winfo_manager())
+        del h._place_cards
+        h.redraw()
+        assert pump(ok, 5), (h.cards_shown, r.card_row.winfo_manager())
+        from .gui.canvas_bars import HeadCanvas
+        win = tk.Toplevel(root)                               # 不管這台螢幕多大：直接給它寬、窄的寬度
+        try:
+            win.geometry(f"{T.px(1000)}x{T.px(120)}+10+10")
+            hc = HeadCanvas(win, "PPMS")
+            hc.set(h.title, h.sub, "一行提示：在圖上點一下", h.chip)
+            hc.set_cards(r._card_items)
+            hc.on_copy = r._copy_number
+            for w in (T.px(1000), T.px(230), T.px(1000)):
+                hc.place(x=0, y=0, width=w)
+                _upd(root)
+                assert hc.cards_shown == (w > T.px(500)), (w, hc.cards_shown)
+                for i in hc.find_all():
+                    b = hc.bbox(i)
+                    assert b is None or (b[0] >= -2 and b[2] <= w + 2 and b[3] <= int(float(hc.cget("height"))) + 2), f"標題列（寬 {w}）有東西超出去：{b}"
+                assert not hc.cards_shown or max(hc.bbox(i)[2] for i in hc.find_all() if hc.type(i) == "text" and hc.itemcget(i, "text") in (
+                    hc.title, hc.sub)) < min(b[0] for b in hc._card_boxes), "數字蓋到標題了"
+            x0, y0, x1, y1, text = hc._card_boxes[0]
+            hc.event_generate("<Motion>", x=int(x0 + 9), y=int(y0 + 9))
+            assert "複製" in hc._tip_text
+            hc.event_generate("<Button-1>", x=int(x0 + 9), y=int(y0 + 9))
+            _upd(root)
+            assert root.clipboard_get() == text and "7.2" in text
+        finally:
+            win.destroy()
+        # 2. 長說明只留第一句；點一下看全部，記住；再點收起來
+        full = pp.current.help
+        assert str(pp.p_help.cget("text")).endswith("⋯") and full.startswith(str(pp.p_help.cget("text"))[:20]) and pp.p_help._tip_text == full
+        pp.p_help._fold_click()
+        _upd(root)
+        assert str(pp.p_help.cget("text")) == full and app.state["long_help"] is True
+        pp.select_analysis("BKT 轉變（2D 超導）")
+        _upd(root)
+        assert str(pp.p_help.cget("text")) == pp.current.help, "打開過全部的說明：換分析還是打開"
+        pp.p_help._fold_click()
+        assert str(pp.p_help.cget("text")).endswith("⋯") and app.state["long_help"] is False
+        # 3. Raman 處理流程：格子變少（變矮）之後，下面不能留一塊空的
+        app.switch("Raman")
+        _upd(root)
+        flows = [w for w in _walk_all(root) if isinstance(w, ChipFlow)]
+        assert flows
+        f = flows[0]
+        items0 = list(f.items)
+        f.set_items([(f"① 很長很長的名稱 {k}", True, f"n{k}") for k in range(9)])
+        _upd(root)
+        tall = f.master.winfo_reqheight()
+        f.set_items(items0[:2])
+        assert pump(lambda: f.master.winfo_reqheight() < tall and f.master.winfo_reqheight() <= max(f.winfo_reqheight(), T.px(40)) + T.px(12), 5), \
+            (tall, f.master.winfo_reqheight(), f.winfo_reqheight())
+        f.set_items(items0)
+    finally:
+        if long0 is None:
+            app.state.pop("long_help", None)
+        else:
+            app.state["long_help"] = long0
+        root.geometry(geo0)
+        for p, folder, sel, an in keep:
+            p.select_analysis(an)
+            if folder:
+                p.data.set_folder(folder, select=sel)
+        app.state["used"] = used0
+        if inst0:
+            app.switch(inst0)
+        _upd(root)
+        TMP.remove(tmp)
+
+
 def _gui_v1160(app, root, pump):
     """v0.116：清單的快速預覽、首頁「接著上次」的圖、⌕ 我想要…（新的樣子）、樣品「怎麼長出來的」、Flake 右欄的四格、圖表樣式的小圖、拖捲軸也補小圖。"""
     from .core import figlook as FL
@@ -4817,7 +4940,13 @@ def _gui_v1160(app, root, pump):
         _upd(root)
         # 1. 滑鼠停在小圖上 → 大圖＋一句話；移到檔名上、移開就收
         shown, sel0 = pp.right.fig, list(pp.data.selected_paths())
-        hover(tc)
+        if pp.data.thumbs.width:
+            hover(tc)
+        else:                                                # 清單太窄（125%、150%）：小圖那一欄收起來了，只能按空白鍵
+            hover(tc)
+            pump(lambda: False, 0.5)
+            assert not q.shown
+            q.show(tc)
         assert pump(lambda: q.shown and q.path == tc, 5), "停在小圖上沒有跳出預覽"
         assert pump(lambda: any("掉到 0" in q.cv.itemcget(i, "text") for i in q.cv.find_all() if q.cv.type(i) == "text"), 10), "預覽要用一句話說這是什麼"
         words = [q.cv.itemcget(i, "text") for i in q.cv.find_all() if q.cv.type(i) == "text"]
@@ -4826,9 +4955,12 @@ def _gui_v1160(app, root, pump):
             b = q.cv.bbox(i)
             assert b[0] >= 0 and b[1] >= 0 and b[2] <= q.cv.winfo_width() and b[3] <= q.cv.winfo_height(), f"預覽裡有東西被切掉：{b}"
         assert pp.right.fig is shown and pp.data.selected_paths() == sel0, "預覽不能動到現在選的檔、畫的圖"
-        hover(tc, x=T.px(120))
+        if pp.data.thumbs.width:
+            hover(tc, x=T.px(120))
+        else:
+            t.event_generate("<Leave>")
         _upd(root)
-        assert not q.shown, "滑到檔名上要收起來"
+        assert not q.shown, "滑到檔名上、移開要收起來"
         # 2. 選了檔按空白鍵：打開、↑↓ 跟著換、再按一次收
         t.focus_force()
         t.selection_set(tc)
@@ -5036,7 +5168,9 @@ def _gui_v1150(app, root, pump):
             for j in jobs:
                 j.result(20)
             msg += f"、{n} 件事在算 {ms:.0f} ms"
-            assert ms < (600, 1500)[n - 1] + 4 * idle, f"背景在算東西時切頁太慢：{msg}（gilshare 沒有作用？以前是 1–11 秒）"
+            # 這裡只看「gilshare 有沒有作用」：沒有作用時雲端 Windows 是 2100–2700、7300–11000 ms，有作用是 60、600–1750 ms（Mac 660、1630）。
+            # v0.115.0 第一次寫的 600、1500 太貼近平常的數字，v0.116.0 有兩台剛好超過一點點
+            assert ms < (1200, 3500)[n - 1] + 4 * idle, f"背景在算東西時切頁太慢：{msg}（gilshare 沒有作用？以前是 2–11 秒）"
         print(f"    {msg}")
         assert pump(lambda: G.running() == 0, 10)
         # 2. 開軟體：視窗畫出來之前背景工作先等；之後開始做，並在背景載入 scipy，載完才預先建頁
@@ -6452,11 +6586,12 @@ def _gui_v0170(app, root, pump):
     pp = app.pages["PPMS"]
     res = plot_with(pp, "R–H：磁阻與 Hall", lambda n: "xhall" in n)
     assert res.card and res.card[0][0] == "n", res.card
-    assert pp.right._card_items and (pp.right.card_row.winfo_manager() or getattr(pp.right, "_card_squeezed", False)), \
+    assert pp.right._card_items and (pp.right.card_row.winfo_manager() or pp.right.head_cv.cards_shown or getattr(pp.right, "_card_squeezed", False)), \
         "結果卡片沒有出現（圖區夠高時要顯示）"
     txt = "\n".join(pp.right.card_row.texts())               # v0.64：結果卡片畫在 Canvas 上
     assert "5.00×10¹²" in txt, txt
     _LAYOUT_EXTRA.extend(_layout_audit(pp.right.card_row, "PPMS 結果卡片"))
+    _LAYOUT_EXTRA.extend(_layout_audit(pp.right.head_cv, "PPMS 標題右邊的重點數字"))
     res = plot_with(pp, "R–T 與 Tc", lambda n: not any(k in n for k in ("xhall", "xhc2", "xbkt")))
     assert pp.right._card_items, "R–T 與 Tc 也要有結果卡片"
     # ---- 期刊尺寸：圖的大小 = mm / 25.4 × dpi；字自動換成 7 pt；存圖 600 dpi 不裁邊

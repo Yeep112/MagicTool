@@ -91,7 +91,7 @@ def _analysis_steps(name, hint, param_hint, params_target="@p_scroll"):
     done, before = _pick(name)
     return [_step(name, hint, [f"@features.cards.{name}.frame", "@features"], done=done),
             _step("參數", param_hint, [params_target], before=before),
-            _step("看結果", "圖上面的結果卡片是最重要的幾個數字；下面的結果文字有細節、警告", ["@right.card_row", "@right.canvas_w"],
+            _step("看結果", "圖上面的結果卡片是最重要的幾個數字；下面的結果文字有細節、警告", ["@right.card_row", "@right.head_cv"],
                   before=before)]
 
 
@@ -206,7 +206,7 @@ def _meas_tours(key):
         _step("◐ 圖標題與樣式", "打開圖的樣式列（圖的大小、字體在這裡）", ["@right.style_btn"]),
         _step("圖的大小", "選「期刊單欄 89 mm」「期刊 1.5 欄」（120 mm）「期刊雙欄 183 mm」：字自動換成 7 pt，存圖就是實際大小",
               ["@right.size_cb"], done=lambda p, a: p.right.journal() is not None, before=_style_open),
-        _step("結果卡片", "圖上面列出這次最重要的幾個數字（畫好圖才會出現）", ["@right.card_row", "@right.canvas_w"])]
+        _step("結果卡片", "圖上面列出這次最重要的幾個數字（畫好圖才會出現）", ["@right.card_row", "@right.head_cv"])]
     out.update(_extra_meas(key))
     return out
 
@@ -297,7 +297,7 @@ def _extra_meas(key):
                 _step("石墨烯 G / 2D 峰", "左邊選「石墨烯 G / 2D 峰」", ["@features.cards.石墨烯 G / 2D 峰.frame", "@features"],
                       done=_pick("石墨烯 G / 2D 峰")[0]),
                 _step("峰形", "「峰形」選 Voigt（pseudo-Voigt）", ["@p_scroll"], before=_pick("石墨烯 G / 2D 峰")[1]),
-                _step("層數參考", "結果卡片、結果文字附層數參考（只是參考）", ["@right.card_row", "@right.canvas_w"],
+                _step("層數參考", "結果卡片、結果文字附層數參考（只是參考）", ["@right.card_row", "@right.head_cv"],
                       before=_pick("石墨烯 G / 2D 峰")[1])],
         }
     return {}

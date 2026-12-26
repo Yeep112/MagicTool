@@ -33,6 +33,13 @@ def _compute(items, p, progress):
     return dict(rows=out, warns=warns)
 
 
+def tendency(theta, err=float("nan")):
+    """θ 的正負代表什麼；誤差比數值還大時正負都不確定，不下結論（v0.117.0：以前 −1.5 ± 19000 K 也會寫「反鐵磁傾向」）。"""
+    if np.isfinite(err) and err > 1 and abs(theta) < 2 * err:
+        return "誤差太大，看不出正負"
+    return "反鐵磁傾向" if theta < -1 else ("鐵磁傾向" if theta > 1 else "接近 0")
+
+
 @analysis("SQUID", "Curie–Weiss 擬合", group="參數萃取", icon="1/χ", order=50,
           params=[
               P("x", "溫度欄位", "Temperature (K)", kind="column"),
@@ -74,8 +81,7 @@ def squid_cw(fig, items, p, data=None):
         recs.append({"檔案": it.label, f"C ({cu})": fit["C"], "C 誤差": fit["C_err"], "θ (K)": fit["theta"], "θ 誤差 (K)": fit["theta_err"],
                      f"χ0 ({r['unit']})": fit["chi0"], "R²": fit["r2"], "μ_eff (μB)": mu})
         if len(card) < 4:
-            card.append(("θ", f"{fit['theta']:.3g}{pm} K", it.label if len(d["rows"]) > 1 else
-                         ("反鐵磁傾向" if fit["theta"] < -1 else ("鐵磁傾向" if fit["theta"] > 1 else "接近 0"))))
+            card.append(("θ", f"{fit['theta']:.3g}{pm} K", it.label if len(d["rows"]) > 1 else tendency(fit["theta"], fit["theta_err"])))
             card.append(("C", f"{qd.nice(fit['C'], 3)}", cu))
             if np.isfinite(mu):
                 card.append(("μ_eff", f"{mu:.3g} μ_B", ""))

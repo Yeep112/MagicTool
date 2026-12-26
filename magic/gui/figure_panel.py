@@ -39,12 +39,14 @@ class SmoothCanvas(FigureCanvasTkAgg):
     _freeze_cid = None
 
     def draw(self, *a, **k):
+        from ..core import gilshare
         from ..core.qd import fit_legend_room
-        try:
-            fit_legend_room(self.figure)                      # 圖例在最上面的圖：照「現在」的圖高留空間
-        except Exception:
-            pass
-        return super().draw(*a, **k)
+        with gilshare.drawing():                              # 背景剛好在算的時候也不要互相拖慢
+            try:
+                fit_legend_room(self.figure)                  # 圖例在最上面的圖：照「現在」的圖高留空間
+            except Exception:
+                pass
+            return super().draw(*a, **k)
 
     def relayout(self):
         """下一次重畫時重新計算排版（新圖、改大小、改字體時）。"""
@@ -219,6 +221,8 @@ class FigurePanel(tk.Frame):
         # 結果卡片：Tc、n、μ、ξ… 大字放在圖的上面（窄的時候自動換行）
         self.card_row = CardFlow(self, key)
         self._card_items = []
+        head.on_copy = self._copy_number
+        head.on_cards = self._show_card                     # v0.117：標題右邊放得下 → 放那裡（圖多 30 點高）；放不下才用這一列
         # v0.67.0「輔助：」：圖上另外加的標記、自動找的東西（預設都不畫，按一下加上；使用者 2026-12-17）
         self.aux_row = ButtonFlow(self, label="輔助：",
                                   tip="圖上另外加的標記、比對線、自動找的值：預設都不畫（只看原始的圖），需要時按一下加上，再按一下拿掉")
@@ -307,6 +311,7 @@ class FigurePanel(tk.Frame):
             return
         self._card_items = items
         self.card_row.set_items(items)                  # 一張卡片一行（名稱 數值 補充）：小視窗不會把圖擠得太矮
+        self.head_cv.set_cards([] if self._empty or self._cards_said() else items)
         if not items or self._empty:
             self.card_row.pack_forget()                 # 還沒有圖：先收著（有圖了 _show_card 再排出來）
             return
@@ -419,11 +424,27 @@ class FigurePanel(tk.Frame):
         except tk.TclError:
             pass
 
-    def _show_card(self):
-        """有卡片、也有圖時才顯示（還沒有圖的畫面收起來）。"""
+    def _copy_number(self, text):
         try:
-            on = bool(self._card_items) and not self._empty and not getattr(self, "_card_squeezed", False) and not (
-                self.simple and self.band is not None and self.band.winfo_manager())     # 簡單模式：數字已經寫在結論那一塊
+            self.clipboard_clear()
+            self.clipboard_append(text)
+        except tk.TclError:
+            return
+        if self.status_cb is not None:
+            self.status_cb(f"已複製：{text}", "ok")
+
+    status_cb = None                                         # 頁面給：寫到狀態列
+
+    def _cards_said(self):
+        """簡單模式：數字已經寫在結論那一塊，不用再寫一次。"""
+        return bool(self.simple and self.band is not None and self.band.winfo_manager())
+
+    def _show_card(self):
+        """有卡片、也有圖時才顯示（還沒有圖的畫面收起來）。標題右邊放得下就放那裡，這一列收著。"""
+        try:
+            want = bool(self._card_items) and not self._empty and not self._cards_said()
+            self.head_cv.set_cards(self._card_items if want else [])
+            on = want and not self.head_cv.cards_shown and not getattr(self, "_card_squeezed", False)
             if on and not self.card_row.winfo_manager():
                 self.card_row.pack(fill="x", pady=(4, 0), after=self._head)
             elif not on and self.card_row.winfo_manager():
@@ -443,6 +464,7 @@ class FigurePanel(tk.Frame):
         self._empty = empty
         try:
             if empty:
+                self.head_cv.set_cards([])
                 self.card_row.pack_forget()
                 self.aux_row.pack_forget()
                 self.style_head.pack_forget()
@@ -922,7 +944,7 @@ class FigurePanel(tk.Frame):
         if (aw < 20 or ah < 20) and not self.fixed():
             return                                    # 固定 / 期刊尺寸：圖區再小也要把圖設成那個大小（用捲的看）
         nw, nh = self.need
-        if self._card_items and not self._empty:
+        if self._card_items and not self._empty and not self.head_cv.cards_shown:
             # 結果卡片佔掉的高度會讓圖變矮：圖區不夠放最小大小時先收起卡片（數字在下面的文字結果裡也有）。
             # 收起後要「加回卡片的高度也放得下」才再顯示，不會一直開開關關。固定大小、期刊尺寸的圖本來就用捲的，不用收。
             ch = self.card_row.winfo_reqheight() + 4          # pack 的 pady=(4, 0)

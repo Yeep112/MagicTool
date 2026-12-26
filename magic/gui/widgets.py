@@ -24,6 +24,46 @@ def card(parent, pad=12):
     return outer, inner
 
 
+def first_part(text, least=10, rest=12):
+    """長的說明 → 第一句（到第一個「。」或「；」為止，括號裡面的不算）；後面剩不多、或只有一句 → 照原樣。"""
+    t = str(text or "").strip()
+    deep = 0
+    for i, c in enumerate(t):
+        deep += (c in "（(「") - (c in "）)」")
+        if c in "。；\n" and deep <= 0 and i >= least:
+            return t[:i] if len(t) - i - 1 > rest else t
+    return t
+
+
+def fold_hint(lab, text, state=None, key="long_help"):
+    """v0.117.0：長的說明平常只顯示第一句，後面接「⋯」，點一下看全部、再點一下收起來。
+    state = 記住「平常就要顯示全部」的 dict（分析的說明用；沒給 = 只管這一個標籤）。"""
+    lab._long, lab._short = str(text or "").strip(), first_part(text)
+    if state is not None:
+        lab._open = bool(state.get(key, False))
+    if not hasattr(lab, "_open"):
+        lab._open = False
+
+    def show():
+        two = lab._long != lab._short
+        lab.configure(text=lab._long if lab._open or not two else lab._short + "　⋯", cursor="hand2" if two else "")
+        lab._tip_text = "" if not two else ("點一下收起來，只留第一句" if lab._open else lab._long)
+
+    def click(e=None):
+        if lab._long != lab._short:
+            lab._open = not lab._open
+            if state is not None:
+                state[key] = lab._open
+            show()
+    if not getattr(lab, "_fold_bound", False):
+        lab._fold_bound = True
+        lab._fold_click = click
+        lab.bind("<Button-1>", lambda e: lab._fold_click(), add="+")
+    lab._fold_click = click
+    show()
+    return lab
+
+
 def iconize(lab, size=14, color=None):
     """v0.116.0：文字標籤（tk.Label）最前面的符號字換成自己畫的圖示（按鈕本來就會自動換）。沒有對應的圖 → 照原樣。"""
     from . import icons as I
@@ -579,7 +619,8 @@ class WrapRow(tk.Frame):
                     if isinstance(cnf, dict):
                         cnf = {k: v for k, v in cnf.items() if k != "text"}
             r = orig(cnf, **kw)
-            wrap = "wraplength" in kw or (isinstance(cnf, dict) and "wraplength" in cnf)   # 折行變了，高度也要跟著
+            now = {**(cnf if isinstance(cnf, dict) else {}), **kw}
+            wrap = "wraplength" in now or "height" in now                  # 折行變了、畫布自己變高變矮（v0.117：處理流程三行 → 兩行，下面空一塊）：這一排的高度也要跟著
             if (text is not None or wrap) and not getattr(row, "_internal", False):
                 row._schedule()
             return r
