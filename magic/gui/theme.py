@@ -349,12 +349,28 @@ def setup_ttk(style, key=None, prefix=""):
     return a
 
 
-def setup_all(style, keys):
+LATER = {}                                                   # 還沒做的頁面樣式 {頁: ttk.Style}
+
+
+def setup_all(style, keys, first=None):
+    """first = 只先做這一頁的樣式（開軟體時，v0.115.0：一頁的樣式要做十幾張小圖，七頁一次做完要 0.4 秒，慢的電腦 1 秒以上）；
+    其他頁等到要建那一頁、或有元件用到時再做（need_style）。"""
     from . import skin as K
-    K.SPEC.clear()                                           # 同一個程式開第二個視窗（測試）：樣式、圖都要重做
+    K.reset(style.master)                                    # 同一個程式開第二個視窗（測試）：樣式、圖都要重做
+    LATER.clear()
     setup_ttk(style, None, "")
     setup_ttk(style, None, "Neutral.")
     for k in keys:
-        setup_ttk(style, k, f"{k}.")
+        if first is None or k == first:
+            setup_ttk(style, k, f"{k}.")
+        else:
+            LATER[k] = style
     # 「寫入紀錄」可以按了（必填都填好、算得出來）：綠色
     K.button_style(style, "Ready.TButton", SUCCESS, "#15803d", "#166534", "#ffffff", font(10, "bold"), (16, 8), dis=BORDER)
+
+
+def need_style(key):
+    """這一頁的按鈕、勾選、清單的樣式還沒做 → 現在做。"""
+    st = LATER.pop(key, None)
+    if st is not None:
+        setup_ttk(st, key, f"{key}.")

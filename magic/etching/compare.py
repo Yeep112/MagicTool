@@ -1,6 +1,6 @@
 """Etching 批次比較：依條件分組，比較平均蝕刻速率（± 標準差）與選擇比。"""
 import numpy as np
-import pandas as pd
+from ..core.lazy import pd
 
 from ..core.registry import P, Result, analysis
 from ._common import GROUPS, PALETTE, R_MAT, R_SIO2, fmt_group, material_name

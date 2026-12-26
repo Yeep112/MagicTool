@@ -1,6 +1,6 @@
 """SQUID：超導體積分率（ZFC 屏蔽、FC Meissner），含退磁因子修正。"""
 import numpy as np
-import pandas as pd
+from ..core.lazy import pd
 
 from ..core import qd
 from ..core import rawview as RV

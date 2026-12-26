@@ -1,6 +1,6 @@
 """PPMS：兩種載子模型（ρxx、ρxy 一起擬合 → 兩組 n、μ）。v0.73.0"""
 import numpy as np
-import pandas as pd
+from ..core.lazy import pd
 
 from ..core import qd
 from ..core import quantum as Q

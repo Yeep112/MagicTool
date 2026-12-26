@@ -3651,8 +3651,10 @@ class FlakePage(PlainBand, StepBuild):
         box = {}
 
         def run():
+            from ..core import gilshare
             try:
-                box["res"] = work()
+                with gilshare.working():
+                    box["res"] = work()
             except Exception as e:          # pragma: no cover - 顯示給使用者
                 box["err"] = e
 

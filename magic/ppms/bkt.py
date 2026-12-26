@@ -1,6 +1,6 @@
 """PPMS：2D 超導的 BKT 轉變（Halperin–Nelson 擬合 R(T)、I–V 的 V ∝ I^α，α = 3 → T_BKT）。"""
 import numpy as np
-import pandas as pd
+from ..core.lazy import pd
 
 from ..core import qd
 from ..core import transport as TR

@@ -1,6 +1,6 @@
 """PPMS：SdH 量子振盪（扣背景 → 1/B 的 FFT → 頻率、載子濃度；好幾個溫度 → Lifshitz–Kosevich 有效質量）。v0.73.0"""
 import numpy as np
-import pandas as pd
+from ..core.lazy import pd
 
 from ..core import qd
 from ..core import quantum as Q

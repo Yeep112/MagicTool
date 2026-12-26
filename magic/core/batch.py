@@ -14,7 +14,7 @@ import time
 import traceback
 from pathlib import Path
 
-import pandas as pd
+from .lazy import pd
 
 from .registry import Item
 

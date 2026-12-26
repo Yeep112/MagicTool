@@ -1,6 +1,6 @@
 """SQUID：M–H 迴線（依磁場掃描方向分段、可扣除線性背景、找 |M| 最大處與回到 10% 的磁場）。"""
 import numpy as np
-import pandas as pd
+from ..core.lazy import pd
 
 from ..core import qd
 from ..core import rawview as RV

@@ -1,6 +1,6 @@
 """SQUID：Curie–Weiss 擬合 χ = C/(T − θ) + χ0（順磁、反鐵磁的 θ、有效磁矩 μ_eff）。"""
 import numpy as np
-import pandas as pd
+from ..core.lazy import pd
 
 from ..core import qd
 from ..core.magnet import NORMS, curie_weiss, mu_eff, norm_params, normalize

@@ -3,7 +3,7 @@ import os
 import re
 
 import numpy as np
-import pandas as pd
+from ..core.lazy import pd
 
 from ..core import qd
 from ..core import transport as TR

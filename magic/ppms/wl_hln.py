@@ -1,6 +1,6 @@
 """PPMS：弱局域化 / 反弱局域化（低磁場的磁電導 → HLN 擬合 → 相位相干長度 lφ、α）。v0.73.0"""
 import numpy as np
-import pandas as pd
+from ..core.lazy import pd
 
 from ..core import qd
 from ..core import quantum as Q

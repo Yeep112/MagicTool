@@ -1,6 +1,6 @@
 """Raman：背景扣除比較（多項式只用無峰區 / ALS / 指數），可匯出扣背景後的光譜。"""
 import numpy as np
-import pandas as pd
+from ..core.lazy import pd
 
 from ..core import rawview as RV
 from ..core.peaks import BASELINES, MANUAL, baseline

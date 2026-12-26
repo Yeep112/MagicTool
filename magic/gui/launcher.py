@@ -162,6 +162,30 @@ def fatal(msg):
         pass
 
 
+def _load_matplotlib():
+    """matplotlib 載入時會替每一個圖形類別產生一大段說明文字（給 help() 看的），佔載入的四分之一：軟體用不到，先跳過。"""
+    import matplotlib
+    import matplotlib.artist as A
+    keep = getattr(A, "kwdoc", None)
+    try:
+        if keep is not None:
+            A.kwdoc = lambda *a, **k: ""
+        matplotlib.use("TkAgg")
+        import matplotlib.figure  # noqa: F401
+        from matplotlib.backends import backend_tkagg  # noqa: F401
+    finally:
+        if keep is not None:
+            A.kwdoc = keep
+
+
+def _check_packages():
+    """scipy、pandas 晚一點才載入，可是沒裝的話還是要在開軟體時就說（以前也是這樣）。只看有沒有，不載入。"""
+    from importlib.util import find_spec
+    for name in ("scipy", "pandas"):
+        if find_spec(name) is None:
+            raise ModuleNotFoundError(f"No module named '{name}'")
+
+
 class Splash:
     """啟動載入畫面。"""
     W, H = 560, 300
@@ -257,31 +281,30 @@ def main(open_path=None, check_updates=True, start=None):
     t0 = time.time()
     from . import startup_trace
     trace = startup_trace.start(root, os.path.join(log_dir(), "startup.log"), t_process=_T_PROCESS)
+    import gc
+    gc.disable()                         # v0.115：載入時會產生幾十萬個不會丟掉的物件，一邊載入一邊回收只是浪費時間（視窗出來後打開）
     try:
+        # v0.115.0：只載入「看到視窗」需要的。scipy（佔載入時間的一半以上）、pandas 等視窗出來之後在背景載入（App.start_background）
         tp = time.perf_counter()
-        splash.step("載入數值計算（numpy、scipy）…", 0.15)
+        splash.step("載入繪圖（numpy、matplotlib）…", 0.15)
         import numpy  # noqa: F401
-        import scipy.signal  # noqa: F401
-        trace.phase("載入 numpy、scipy", tp)
+        trace.phase("載入 numpy", tp)
         tp = time.perf_counter()
-        splash.step("載入繪圖（matplotlib）…", 0.40)
-        import matplotlib
-        matplotlib.use("TkAgg")
-        from matplotlib.backends import backend_tkagg  # noqa: F401
-        register_paths()                 # 套件都載入成功才記下這個 Python
+        _load_matplotlib()
         trace.phase("載入 matplotlib", tp)
         tp = time.perf_counter()
-        splash.step("載入分析功能…", 0.65)
+        splash.step("載入分析功能…", 0.55)
+        _check_packages()
+        register_paths()                 # 套件都在才記下這個 Python
         from .app import App, prepare
         prepare(root)
         trace.phase("載入分析功能", tp)
         tp = time.perf_counter()
-        splash.step("建立視窗…", 0.85)
-        app = App(root, open_path, check_updates=check_updates, start=start)
+        splash.step("建立視窗…", 0.75)
+        app = App(root, open_path, check_updates=check_updates, start=start, hold=True)
         trace.phase("建立主視窗（第一頁）", tp)
-        splash.step("完成", 1.0)
-        # 載入畫面至少停留一下，避免一閃而過
-        remain = 0.6 - (time.time() - t0)
+        # 載入畫面至少停留一下，避免一閃而過（v0.115：不再多停下來畫一次「完成」，那 0.1 秒直接給主視窗）
+        remain = 0.5 - (time.time() - t0)
         if remain > 0:
             time.sleep(remain)
     except Exception:
@@ -300,6 +323,7 @@ def main(open_path=None, check_updates=True, start=None):
             _offer_report(None)
         root.destroy()
         return 1
+    tp = time.perf_counter()
     splash.close()
     root.deiconify()
     root.lift()
@@ -327,7 +351,9 @@ def main(open_path=None, check_updates=True, start=None):
     if start == "story":                        # v0.101：一顆樣品從頭到尾（視窗放好之後才開始）
         from .story import begin
         root.after(1200, lambda: begin(app))
+    trace.phase("打開視窗", tp)
     trace.mainloop_started()                    # 記下視窗第一次排版、畫完花多久（logs/startup.log）
+    root.after_idle(app.start_background)       # 視窗畫好了：背景工作開始做、載入 scipy
     root.mainloop()
     return 0
 

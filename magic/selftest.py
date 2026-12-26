@@ -2005,6 +2005,7 @@ def run_gui(rep, timeout=90):
         _gui_v1110(app, root, pump)
         _gui_v1120(app, root, pump)
         _gui_v1140(app, root, pump)
+        _gui_v1150(app, root, pump)
         _gui_v1040(app, root, pump)
         _gui_v1030(app, root, pump)
         _gui_v1010(app, root, pump)
@@ -4780,6 +4781,75 @@ def _gui_v1120(app, root, pump):
 def K_step_name(st):
     from .fab import steps as K
     return K.step_name(st)
+
+
+def _gui_v1150(app, root, pump):
+    """v0.115：背景在算東西時切頁不用等、開軟體時背景工作等視窗出來才開始、別頁的按鈕樣式用到才做。"""
+    import statistics
+    import threading
+    from tkinter import ttk
+
+    from .core import gilshare as G
+    from .gui import theme as T
+    keys = [k for k in ("PPMS", "SQUID", "Raman", "AFM", "Samples") if k in app.pages]
+    pump(lambda: all(p.busy is None for p in app.pages.values()), 20)
+
+    def switching():
+        out = []
+        for k in keys * 2:
+            t = time.perf_counter()
+            app.switch(k)
+            _upd(root)
+            out.append((time.perf_counter() - t) * 1000)
+            pump(lambda: False, 0.02)
+        return statistics.median(out)
+    stop = threading.Event()
+
+    def burn():
+        x = 0
+        while not stop.is_set():
+            for i in range(2000):
+                x = (x * 31 + i) % 1000003
+    try:
+        # 1. 背景有一件、兩件事在算：切頁還是很快（以前一件事 1–2 秒、兩件事 2–11 秒）
+        idle = switching()
+        msg = f"切頁：背景沒事 {idle:.0f} ms"
+        for n in (1, 2) if G._on else ():
+            stop.clear()
+            jobs = [app.submit(burn) for _ in range(n)]
+            pump(lambda: G.running() >= n, 5)
+            ms = switching()
+            stop.set()
+            for j in jobs:
+                j.result(20)
+            msg += f"、{n} 件事在算 {ms:.0f} ms"
+            assert ms < (600, 1500)[n - 1] + 4 * idle, f"背景在算東西時切頁太慢：{msg}（gilshare 沒有作用？以前是 1–11 秒）"
+        print(f"    {msg}")
+        assert pump(lambda: G.running() == 0, 10)
+        # 2. 開軟體：視窗畫出來之前背景工作先等；之後開始做，並在背景載入 scipy，載完才預先建頁
+        done, libs = [], app._libs
+        app._go.clear()
+        app._libs = ""
+        fut = app.submit(lambda: done.append(1))
+        pump(lambda: False, 0.3)
+        assert not done, "視窗還沒畫出來，背景工作不要開始"
+        app.start_background()
+        assert pump(lambda: done, 5), "視窗出來之後背景工作要開始"
+        assert pump(lambda: app._libs == "done", 20), "背景載入 scipy 沒有做完"
+        fut.result(5)
+        assert libs == "done"
+        # 3. 別頁的樣式還沒做就用到（開軟體的前幾秒）：當場做好
+        T.LATER["SQUID"] = app.style
+        b = ttk.Button(root, text="⟳ 試試看", style="SQUID.Accent.TButton")
+        assert "SQUID" not in T.LATER and str(b.cget("style")) == "SQUID.Accent.TButton"
+        b.destroy()
+    finally:
+        stop.set()
+        app._go.set()
+        app._libs = "done"
+        T.LATER.pop("SQUID", None)
+        app.switch("PPMS")
+        _upd(root)
 
 
 def _gui_v1140(app, root, pump):

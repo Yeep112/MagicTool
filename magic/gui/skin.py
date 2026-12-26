@@ -403,8 +403,12 @@ class CardCanvas(tk.Canvas):
 def _element(style, name, specs, border, pad=0, sticky="nswe", **kw):
     """specs = [(狀態…, PIL 圖的 key, 做圖的函式)]；第一個是平常的樣子。已經有這個 element 就不再建。→ 名稱"""
     root = style.master
-    if name in style.element_names():
+    have = getattr(root, "_skin_elements", None)            # 有哪些 element 自己記著（以前每一種樣式都問 Tk 一次整張清單）
+    if have is None:
+        have = root._skin_elements = set(style.element_names())
+    if name in have:
         return name
+    have.add(name)
     args = []
     for st, key, make in specs:
         im = _photo(root, ("el",) + key, make)
@@ -427,13 +431,28 @@ def _btn_images(sp, r):
     return out
 
 
+def reset(root):
+    """重新做全部的樣式之前（開軟體、測試開第二個視窗）。"""
+    SPEC.clear()
+    root._skin_elements = None
+    root._skin_lines = {}
+
+
+def _linespace(root, font):
+    """這種字一行多高（問 Tk 一次 1.5 ms，七十幾種按鈕只有三種字）。"""
+    got = root.__dict__.setdefault("_skin_lines", {})
+    if font not in got:
+        from tkinter import font as tkfont
+        got[font] = tkfont.Font(root=root, font=font).metrics("linespace")
+    return got[font]
+
+
 def button_style(style, name, fill, hover, press, fg, font, padding, bg=None, dis=None, line="", r=R_BTN, fg_map=(), ring=None, fixed=True, **more):
     """一種按鈕樣式：圓角底圖 + 字。fixed=False：圖示在上、字在下的工具列按鈕（高度不一定）。"""
     bg = bg or T.CARD
     # 按鈕固定一種高度（字高 + 上下留白）：圖就做那麼高，只有左右要拼 → 每顆畫 3 塊，不是 9 塊（Windows 上切一次頁差約 5 ms）
     if fixed:
-        from tkinter import font as tkfont
-        more["h"] = tkfont.Font(root=style.master, font=font).metrics("linespace") + 2 * padding[1]
+        more["h"] = _linespace(style.master, font) + 2 * padding[1]
     sp = dict(bg=bg, fill=fill, hover=hover, press=press, dis=dis if dis is not None else fill, line=line, r=r, ring=ring, **more)
     SPEC[name] = sp
     _apply_button(style, name, sp)
@@ -601,6 +620,8 @@ class SkinButton(_Button):
         """→ 真的要給 ttk 的 text / image / compound / width / style。w：拿來查樣式的元件（自己還沒建好時用上一層）。"""
         s, c, out = self._sk, _cache(w), {}
         style = str(s["style"] or "TButton")
+        if T.LATER and style.split(".", 1)[0] in T.LATER:         # 別頁的樣式還沒做（開軟體的前幾秒）
+            T.need_style(style.split(".", 1)[0])
         if style_too:
             try:
                 bg = str(w.cget("bg")) if w is not self else str(self.master.cget("bg"))
