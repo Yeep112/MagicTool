@@ -219,6 +219,8 @@ class FigurePanel(tk.Frame):
         # 結果卡片：Tc、n、μ、ξ… 大字放在圖的上面（窄的時候自動換行）
         self.card_row = CardFlow(self, key)
         self._card_items = []
+        head.on_copy = self._copy_number
+        head.on_cards = self._show_card                     # v0.117：標題右邊放得下 → 放那裡（圖多 30 點高）；放不下才用這一列
         # v0.67.0「輔助：」：圖上另外加的標記、自動找的東西（預設都不畫，按一下加上；使用者 2026-12-17）
         self.aux_row = ButtonFlow(self, label="輔助：",
                                   tip="圖上另外加的標記、比對線、自動找的值：預設都不畫（只看原始的圖），需要時按一下加上，再按一下拿掉")
@@ -307,6 +309,7 @@ class FigurePanel(tk.Frame):
             return
         self._card_items = items
         self.card_row.set_items(items)                  # 一張卡片一行（名稱 數值 補充）：小視窗不會把圖擠得太矮
+        self.head_cv.set_cards([] if self._empty or self._cards_said() else items)
         if not items or self._empty:
             self.card_row.pack_forget()                 # 還沒有圖：先收著（有圖了 _show_card 再排出來）
             return
@@ -419,11 +422,27 @@ class FigurePanel(tk.Frame):
         except tk.TclError:
             pass
 
-    def _show_card(self):
-        """有卡片、也有圖時才顯示（還沒有圖的畫面收起來）。"""
+    def _copy_number(self, text):
         try:
-            on = bool(self._card_items) and not self._empty and not getattr(self, "_card_squeezed", False) and not (
-                self.simple and self.band is not None and self.band.winfo_manager())     # 簡單模式：數字已經寫在結論那一塊
+            self.clipboard_clear()
+            self.clipboard_append(text)
+        except tk.TclError:
+            return
+        if self.status_cb is not None:
+            self.status_cb(f"已複製：{text}", "ok")
+
+    status_cb = None                                         # 頁面給：寫到狀態列
+
+    def _cards_said(self):
+        """簡單模式：數字已經寫在結論那一塊，不用再寫一次。"""
+        return bool(self.simple and self.band is not None and self.band.winfo_manager())
+
+    def _show_card(self):
+        """有卡片、也有圖時才顯示（還沒有圖的畫面收起來）。標題右邊放得下就放那裡，這一列收著。"""
+        try:
+            want = bool(self._card_items) and not self._empty and not self._cards_said()
+            self.head_cv.set_cards(self._card_items if want else [])
+            on = want and not self.head_cv.cards_shown and not getattr(self, "_card_squeezed", False)
             if on and not self.card_row.winfo_manager():
                 self.card_row.pack(fill="x", pady=(4, 0), after=self._head)
             elif not on and self.card_row.winfo_manager():
@@ -443,6 +462,7 @@ class FigurePanel(tk.Frame):
         self._empty = empty
         try:
             if empty:
+                self.head_cv.set_cards([])
                 self.card_row.pack_forget()
                 self.aux_row.pack_forget()
                 self.style_head.pack_forget()
@@ -518,6 +538,8 @@ class FigurePanel(tk.Frame):
         # v0.64：三列畫在一張畫布上（FormFlow）：滑鼠移到哪一組才把那一組真的元件放上去（一次 3–6 個，不是 55 個）
         from .canvas_bars import FormFlow
         bar = FormFlow(self, bg=T.SUBTLE)
+        ttk.Style(self).configure(f"Bar.{self.key}.TCheckbutton", background=T.SUBTLE)      # 滑過去時勾選框的底和這一列一樣（以前是一塊白的）
+        ttk.Style(self).map(f"Bar.{self.key}.TCheckbutton", background=[("active", T.SUBTLE)])
         self.style_bar = bar
         r0, r1, r2 = (bar.row() for _ in range(3))     # 三列：圖標題 / 圖的大小 / 圖表樣式；窄視窗時每列自動換行
 
@@ -570,12 +592,11 @@ class FigurePanel(tk.Frame):
         lab(g, "圖表樣式", True, (2, 6))
         from ..core import figlook                             # v0.114：清爽／期刊／經典（每一頁共用，存出來的圖一樣）
         self.look_var = tk.StringVar(value=figlook.norm(self.view.get("look")))
-        kc = self.look_cb = ttk.Combobox(g, textvariable=self.look_var, values=figlook.LOOKS, state="readonly", width=5)
-        kc.pack(side="left", pady=3, padx=(0, 8))
-        kc.bind("<<ComboboxSelected>>", lambda e: self.set_look(self.look_var.get()))
-        _Tip(kc, "圖的樣子（每一頁共用，存出來的圖也一樣）\n清爽：只留左、下兩條軸，淡格線\n期刊：四邊有框、刻度朝內、沒有格線\n經典：v0.113 以前的樣子")
+        from .look_picker import LookPicker                    # v0.116：一種樣子一張小圖（以前是文字下拉選單）
+        self.look_cb = LookPicker(g, figlook.LOOKS, self.look_var, self.set_look, self.key, T.SUBTLE)
+        self.look_cb.pack(side="left", pady=3, padx=(0, 10))
         self.grid_var = tk.BooleanVar(value=bool(self.view.get("grid", True)))
-        ttk.Checkbutton(g, text="格線", variable=self.grid_var, style=f"{self.key}.TCheckbutton").pack(side="left",
+        ttk.Checkbutton(g, text="格線", variable=self.grid_var, style=f"Bar.{self.key}.TCheckbutton").pack(side="left",
                                                                                                      pady=3)
         self.size_vars = {}
         base = FONT_SIZES["中"]
@@ -650,7 +671,7 @@ class FigurePanel(tk.Frame):
         sp.bind("<FocusOut>", lambda e: self._style_changed())
         self._title_size_var = var
         self.bold_var = tk.BooleanVar(value=bool(self.view.get("suptitle_bold", True)))
-        ttk.Checkbutton(g, text="粗體", variable=self.bold_var, style=f"{self.key}.TCheckbutton",
+        ttk.Checkbutton(g, text="粗體", variable=self.bold_var, style=f"Bar.{self.key}.TCheckbutton",
                         command=self._style_changed).pack(side="left", padx=(6, 0))
         g = row.group()
         rm = ttk.Button(g, text="✕ 移除", width=6, style=f"{self.key}.Small.TButton", command=self.remove_title)
@@ -921,7 +942,7 @@ class FigurePanel(tk.Frame):
         if (aw < 20 or ah < 20) and not self.fixed():
             return                                    # 固定 / 期刊尺寸：圖區再小也要把圖設成那個大小（用捲的看）
         nw, nh = self.need
-        if self._card_items and not self._empty:
+        if self._card_items and not self._empty and not self.head_cv.cards_shown:
             # 結果卡片佔掉的高度會讓圖變矮：圖區不夠放最小大小時先收起卡片（數字在下面的文字結果裡也有）。
             # 收起後要「加回卡片的高度也放得下」才再顯示，不會一直開開關關。固定大小、期刊尺寸的圖本來就用捲的，不用收。
             ch = self.card_row.winfo_reqheight() + 4          # pack 的 pady=(4, 0)

@@ -90,6 +90,8 @@ class FilePanel(tk.Frame):
             self.tree.column(c, width=T.px(w), anchor=anchor, stretch=stretch)
         from .list_thumbs import ListThumbs                  # v0.114：每個檔前面一張這筆資料的小圖（背景讀，只讀看得到的）
         self.thumbs = ListThumbs(self.app, self.tree, key, self._thumb)
+        from .quicklook import QuickLook                       # v0.116：停在小圖上、按空白鍵 → 大圖和一句話
+        self.look = QuickLook(self.thumbs)
         self._kind_shown = None
         self._show_kind(False)
         self._name_w = 0

@@ -162,8 +162,9 @@ class Page(StepBuild):
             self.redo_btns.append(bt)
         self.live_var = tk.BooleanVar(value=bool(self.st.get("live", False)))
         if key in ("PPMS", "SQUID"):
-            self.live_chk = bf.add(ttk.Checkbutton(bf, text="≈ 即時更新", variable=self.live_var,
+            self.live_chk = bf.add(ttk.Checkbutton(bf, text="即時更新", variable=self.live_var,
                                                    style=f"{key}.TCheckbutton", command=self.toggle_live), side="right")
+            self.live_chk._tip_label = "≈ 即時更新"
         self.auto_var = tk.BooleanVar(value=self.st.get("auto", True))
         bf.add(ttk.Checkbutton(bf, text="自動重畫", variable=self.auto_var, style=f"{key}.TCheckbutton",
                                command=lambda: self.remember(auto=bool(self.auto_var.get()))), side="right")
@@ -206,6 +207,7 @@ class Page(StepBuild):
         tools.status = self.app.status
         self.right.redraw_request = self.redraw
         self.right.method_cb = self.copy_method
+        self.right.status_cb = lambda t, kind: self.app.status(t, kind)
         tools.title_raw = lambda: self.title_effective(raw=True)[0]
         tools.title_hidden = lambda: bool(self._ov().get("hide_title"))
         self.right.raw_cb = self.toggle_raw
@@ -372,7 +374,8 @@ class Page(StepBuild):
 
     def _set_help(self, a):
         from ..core import plain as PL
-        self.p_help.configure(text=(self.simple and PL.short(self.key, a.name)) or a.help)
+        from .widgets import fold_hint
+        fold_hint(self.p_help, (self.simple and PL.short(self.key, a.name)) or a.help, self.app.state)      # v0.117：平常只留第一句
         self._fit_help_soon()
 
     def write_to_sample(self):

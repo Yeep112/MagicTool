@@ -1130,7 +1130,7 @@ class SamplePage(PlainBand):
         from . import stepart as SA
         from .sample_hero import SampleHero
         hero = SampleHero(self.body, SA.build(rec), f"樣品 {s['label']}", f"做了 {len(steps)} 步", rec,
-                          on_click=lambda: self.set_view("visual"))
+                          on_click=lambda: self.set_view("visual"), on_step=lambda st: self.select_step(st.get("id")))
         hero.pack(fill="x")
         tk.Label(self.body, text="在中間的時間軸點一步，看參數、照片與資料檔", bg=T.CARD, fg=T.MUTED, font=T.font(9),
                  anchor="w").pack(fill="x", pady=(6, 0))

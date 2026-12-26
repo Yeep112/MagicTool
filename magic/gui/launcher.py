@@ -303,9 +303,8 @@ def main(open_path=None, check_updates=True, start=None):
         splash.step("建立視窗…", 0.75)
         app = App(root, open_path, check_updates=check_updates, start=start, hold=True)
         trace.phase("建立主視窗（第一頁）", tp)
-        splash.step("完成", 1.0)
-        # 載入畫面至少停留一下，避免一閃而過
-        remain = 0.6 - (time.time() - t0)
+        # 載入畫面至少停留一下，避免一閃而過（v0.115：不再多停下來畫一次「完成」，那 0.1 秒直接給主視窗）
+        remain = 0.5 - (time.time() - t0)
         if remain > 0:
             time.sleep(remain)
     except Exception:

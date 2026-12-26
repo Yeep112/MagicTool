@@ -44,9 +44,11 @@ class Welcome(tk.Canvas):
         self.boxes = []                                    # [(x0, y0, x1, y1, 要做的事)]
         self._job = None
         self._pics, self._used = {}, {}
+        self._real, self._asked, self._work_items, self._work = {}, set(), {}, []      # 「接著上次」每個檔自己的圖
         self.shown = False
         self._tip_text = ""
         self.bind("<Configure>", lambda e: self._soon())
+        app.header.bind("<Configure>", lambda e: self._soon(), add="+")      # v0.116：視窗變窄 → 上面那一列變矮，這裡要跟著往上
         self.bind("<Motion>", self._move)
         self.bind("<Leave>", lambda e: self._light(None))
         self.bind("<Button-1>", self._click)
@@ -57,6 +59,7 @@ class Welcome(tk.Canvas):
     # ---------------------------------------------------------------- 顯示
     def show(self):
         self.shown = True
+        self._real, self._asked = {}, set()                # 檔案可能改過了：重新拿（讀過的有快取，很快）
         self._place()
         tk.Misc.lift(self)
         self.focus_set()
@@ -116,6 +119,7 @@ class Welcome(tk.Canvas):
         from . import skin as K
         self.delete("all")
         self.boxes = []
+        self._work_items = {}
         self._pics, self._used = getattr(self, "_used", {}), {}
         hd = self.app.header
         if self.winfo_y() != hd.winfo_y() + hd.winfo_height():       # 視窗變窄，上面那一列變矮了：位置跟著改
@@ -129,8 +133,10 @@ class Welcome(tk.Canvas):
         gap = px(16)
         cw = (w - gap * (cols - 1)) // cols
         rows = math.ceil(len(CARDS) / cols)
-        work = self.app.recent_work()
-        last = px(66) if work else 0
+        work = self.app.recent_work(4 if w >= px(1000) else 3)
+        ph = px(74) if H >= px(690) and cols == 3 else 0            # 「接著上次」每張卡片的圖多高（矮的螢幕只留一行字）
+        last = (px(66) if not ph else ph + px(92)) if work else 0
+        self._work = []
         text_h = px(78)                                             # 卡片下半：標題＋說明
         foot = px(40)
         # 高度分配：先給卡片的字，剩下的大圖和插圖分（矮的螢幕插圖縮小，不用捲）
@@ -164,10 +170,14 @@ class Welcome(tk.Canvas):
         if work:
             self._text(x0, y - px(4), "接著上次", 10, T.TEXT, True)
             y += px(18)
-            bw = (w - gap * 2) // 3
+            n = max(len(work), 4 if w >= px(1000) else 3)
+            bw = (w - gap * (n - 1)) // n
             for k, d in enumerate(work):
                 bx = x0 + k * (bw + gap)
                 a = T.accent(d["key"])
+                if ph:
+                    self._work_card(d, bx, y, bw, ph, a)
+                    continue
                 i = K.rr(self, bx, y, bx + bw, y + px(34), T.CARD, T.BORDER, r=px(8))
                 self.boxes.append((bx, y, bx + bw, y + px(34), ("work", d), i, T.BORDER, a["main"]))
                 K.rr(self, bx + px(10), y + px(12), bx + px(20), y + px(22), a["main"], r=px(3), on=T.CARD)
@@ -204,6 +214,59 @@ class Welcome(tk.Canvas):
         self.configure(scrollregion=(0, 0, W, max(end, H)), yscrollincrement=px(24))
         if not self._tall:
             self.yview_moveto(0)
+
+    def _work_card(self, d, x, y, w, ph, a):
+        """v0.116：「接著上次」的一張卡片：這筆資料自己的圖、檔名、上次用的分析、什麼時候。圖在背景讀，先放那一頁的圖。"""
+        from . import art as A
+        from . import quicklook as QL
+        from . import skin as K
+        px = T.px
+        pad, h = px(6), ph + px(56)
+        i = K.rr(self, x, y, x + w, y + h, T.CARD, T.BORDER, r=px(8))
+        self.boxes.append((x, y, x + w, y + h, ("work", d), i, T.BORDER, a["main"]))
+        key, path, pw = d["key"], d["path"], w - 2 * pad
+        k = ("work", path, pw, ph)
+        have = self._real.get(k)
+        c = T.mix_color(a.get("bright") or a["main"], "#ffffff", 0.1)
+        im = have or self._img(("workart", key, pw, ph, c), lambda: A.picture(A.START.get(key, "stack"), pw, ph, c))
+        it = self.create_image(x + pad, y + pad, anchor="nw", image=im)
+        self._work.append((x + pad, y + pad, pw, ph))
+        read = self.app.state.get("list_thumbs", True) is not False and not getattr(self.app, "low_power", False)
+        if have is None and read and k not in self._asked and key in ("PPMS", "SQUID", "Raman", "AFM"):
+            self._asked.add(k)
+
+            def work():
+                pic = QL.get(self.app, key, path, pw, ph, big=QL.HOME_BIG)[0]
+                if pic is not None:
+                    self.app.post(("call", lambda: self._got(k, pic)))
+            self.app.submit(work)
+        self._work_items[k] = it
+        f10, f8 = self._mfont(10, True), self._mfont(8)
+        when = nice_time(d.get("t"))
+        name = os.path.splitext(os.path.basename(path))[0]
+        self._text(x + pad + px(4), y + pad + ph + px(7), fit_text(f10.measure, name, w - px(20)), 10, T.TEXT, True)
+        y2 = y + pad + ph + px(28)
+        self._text(x + w - pad - px(4), y2, when, 8, T.MUTED, anchor="ne")
+        what = d.get("analysis") or {"AFM": "AFM 影像", "Flake": "Flake 設計"}.get(key, key)
+        self._text(x + pad + px(4), y2, fit_text(f8.measure, what, w - f8.measure(when) - px(30)), 8, a["text"])
+
+    def _got(self, k, pic):
+        """背景讀好了：換上那筆資料自己的圖。"""
+        from PIL import ImageTk
+        try:
+            if not self.winfo_exists():
+                return
+            self._real[k] = ImageTk.PhotoImage(pic, master=self)
+            if self.shown and k in self._work_items:
+                self.itemconfigure(self._work_items[k], image=self._real[k])
+        except tk.TclError:
+            pass
+
+    def cover(self, d, origin, scale):
+        """AI 連線的截圖：「接著上次」的圖塗掉（現在沒有打開的檔案，AI 不該看到內容）。"""
+        x0, y0 = self.winfo_rootx() - origin[0] - self.canvasx(0), self.winfo_rooty() - origin[1] - self.canvasy(0)
+        for x, y, w, h in getattr(self, "_work", []):
+            d.rectangle([(x0 + x) * scale, (y0 + y) * scale, (x0 + x + w) * scale, (y0 + y + h) * scale], fill=T.CARD)
 
     # ---------------------------------------------------------------- 操作
     def _at(self, e):

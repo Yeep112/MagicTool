@@ -314,6 +314,18 @@ def tc_card(rows, method_name, rrr=False):
     return out
 
 
+def best_card(rows):
+    """好幾個樣品比較：Tc 最高、最低的是哪一個（同一個樣品有好幾段就取平均）。不到兩個樣品有 Tc → []。"""
+    by = {}
+    for r in rows:
+        if r["res"]["ok"] and np.isfinite(r["tc"]):
+            by.setdefault(id(r["item"]), (r["item"].label, []))[1].append(r["tc"])
+    got = sorted(((float(np.mean(v)), lab) for lab, v in by.values()), reverse=True)
+    if len(got) < 2:
+        return []
+    return [("最高 Tc", f"{got[0][0]:.4g} K", _short(got[0][1], 18)), ("最低 Tc", f"{got[-1][0]:.4g} K", _short(got[-1][1], 18))]
+
+
 NORMALIZE = ["除以正常態數值", "除以低溫端數值的絕對值", "不正規化"]
 
 

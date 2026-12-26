@@ -1,8 +1,25 @@
 """Etching 快速檢視：蝕刻速率趨勢（誤差棒 = 多點量測的標準差；▲ = 蝕穿，只是下限）。"""
 import numpy as np
 
+from ..core.lazy import pd
 from ..core.registry import P, Result, analysis
 from ._common import GROUPS, PALETTE, X_CHOICES, Y_CHOICES, groups, material_name, x_values, y_series
+
+
+def trend_card(df, series, through):
+    """最重要的數字：最近一筆多少、這幾筆的範圍。不給平均：選到的紀錄常常是好幾個配方，平均沒有意義。"""
+    y = np.asarray(series[0][1], float)
+    ok = np.flatnonzero(np.isfinite(y))
+    if not ok.size:
+        return []
+    when = pd.to_datetime(df["DateTime_parsed"], errors="coerce").to_numpy() if "DateTime_parsed" in df else None
+    i = ok[-1]
+    if when is not None and not np.isnat(when[ok]).all():
+        i = max(ok, key=lambda k: (not np.isnat(when[k]), when[k] if not np.isnat(when[k]) else np.datetime64(0, "ns"), k))
+    out = [("最近一筆", f"{'≥ ' if through[i] else ''}{y[i]:.3g} nm/s", f"#{df['#'].iloc[i]}" + ("（蝕穿，下限）" if through[i] else ""))]
+    if ok.size > 1:
+        out.append(("範圍", f"{y[ok].min():.3g}–{y[ok].max():.3g} nm/s", f"{ok.size} 筆"))
+    return out
 
 
 @analysis("Etching", "蝕刻速率趨勢", group="快速檢視", icon="↘", order=10,
@@ -69,7 +86,7 @@ def etch_trend(fig, items, p, data=None):
     if p.get("show_calc", True):
         lines += calc_lines(df)
     return Result(text="\n".join(lines), tables={"records": df.drop(columns=["DateTime_parsed"], errors="ignore")},
-                  summary={"records": int(len(df)), "material": material_name(df)})
+                  summary={"records": int(len(df)), "material": material_name(df)}, card=trend_card(df, series, through))
 
 
 def calc_lines(df, limit=15):

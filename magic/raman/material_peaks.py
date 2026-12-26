@@ -190,7 +190,7 @@ def raman_material(fig, items, p, data=None):
     r0 = rows[0]
     tag = (r0["layer"] or ("", ""))[0].split("（")[0].strip()
     if tag:
-        card.append(("層數參考", tag, r0["layer"][1][:28]))
+        card.append(("層數參考", tag, r0["layer"][1].split("（")[0][:28]))
     rule = m.get("layer") or {}
     if rule.get("kind") == "diff":
         a, b = r0["fits"].get(rule["a"]), r0["fits"].get(rule["b"])

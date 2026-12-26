@@ -17,4 +17,4 @@ def squid_compare(fig, items, p, data=None):
     rows = data or []
     warns = qd.draw_compare(fig, rows, p, "M")
     return Result(text=qd.tc_text(rows, p["method"]), tables={"Tc_compare": qd.tc_table(rows, p["method"], "M")},
-                  summary={f"{r['item'].label}｜{r['name']}": r["tc"] for r in rows}, warnings=warns)
+                  summary={f"{r['item'].label}｜{r['name']}": r["tc"] for r in rows}, warnings=warns, card=qd.best_card(rows))

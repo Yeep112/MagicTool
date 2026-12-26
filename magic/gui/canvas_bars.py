@@ -189,9 +189,14 @@ class ButtonFlow(_CanvasRow):
         x, y = 0, 0
         if self.label:
             fb = self._font(9, "bold")
-            lw = min(fb.measure(self.label), max(w - T.px(4), 0))
-            self.create_text(0, y + bh / 2, text=_fit(fb, self.label, lw), font=fb, fill=T.MUTED, anchor="w")
-            x = lw + T.px(8)
+            icon, text = K.I.split(self.label)                    # v0.116：小標題最前面的符號也用同一套圖示
+            ix = 0
+            if icon:
+                ix = T.px(19)
+                self.create_image(0, y + bh / 2, image=K.I.photo(self, icon, T.px(14), T.MUTED, on=str(self.cget("bg"))), anchor="w")
+            lw = min(fb.measure(text), max(w - T.px(4) - ix, 0))
+            self.create_text(ix, y + bh / 2, text=_fit(fb, text, lw), font=fb, fill=T.MUTED, anchor="w")
+            x = ix + lw + T.px(8)
         vis = [(b, s) for b, s in self.items if b not in self.hidden]
         lefts = [b for b, s in vis if s != "right"]
         rights = [b for b, s in vis if s == "right"]
@@ -399,18 +404,61 @@ class HeadCanvas(_CanvasRow):
         self.configure(cursor="")
         self.key = key
         self.title, self.sub, self.hint, self.chip = "尚未繪圖", "", "", ""
-        self._tip_text = ""
+        self.cards = []                                      # v0.117：這次最重要的幾個數字，放得下就放在標題右邊的空白
+        self.cards_shown, self.on_cards = False, None        # on_cards()：放得下 ↔ 放不下（FigurePanel 用另外一列）
+        self.on_copy, self._card_boxes = None, []            # 點一格數字 = 複製
+        self._tip_text = self._base_tip = ""
+        self.bind("<Motion>", self._over_card, add="+")
+        self.bind("<Button-1>", self._click_card, add="+")
+
+    def _card_at(self, e):
+        return next((t for x0, y0, x1, y1, t in self._card_boxes if x0 <= e.x <= x1 and y0 <= e.y <= y1), None)
+
+    def _over_card(self, e):
+        t = self._card_at(e)
+        self.configure(cursor="hand2" if t else "")
+        self._tip_text = f"{t}（點一下複製）" if t else self._base_tip
+
+    def _click_card(self, e):
+        t = self._card_at(e)
+        if t and self.on_copy is not None:
+            self.on_copy(t)
+
+    def set_cards(self, items):
+        items = [tuple(str(v) for v in it) + ("",) * (3 - len(it)) for it in (items or [])]
+        if items != self.cards:
+            self.cards = items
+            self.redraw()
+
+    def _place_cards(self, w, right):
+        """數字放在標題右邊（一格 = 上面大字的數值、下面小字的名稱）→ [(x0, x1, 名稱, 數值, 補充)]；放不下 → []。"""
+        if not self.cards:
+            return []
+        fv, fn = self._font(13, "bold"), self._font(8)
+        pad, gap = T.px(9), T.px(6)
+        sizes = []
+        for name, value, note in self.cards:
+            sizes.append(max(fv.measure(value), fn.measure(name + ("　" + note if note else ""))) + 2 * pad)
+        need = sum(sizes) + gap * (len(sizes) - 1)
+        left = max(self._font(13, "bold").measure(self.title), min(self._font(9).measure(self.sub), int(w * 0.34))) + T.px(16)
+        if left + need > w - right:
+            return []
+        x, out = w - right - need, []
+        for (name, value, note), cw in zip(self.cards, sizes):
+            out.append((x, x + cw, name, value, note))
+            x += cw + gap
+        return out
 
     def set(self, title, sub="", hint="", chip=""):
         new = (str(title or ""), str(sub or ""), str(hint or ""), str(chip or ""))
         if new == (self.title, self.sub, self.hint, self.chip):
             return
         self.title, self.sub, self.hint, self.chip = new
-        self._tip_text = "\n".join(t for t in new[:3] if t)
+        self._tip_text = self._base_tip = "\n".join(t for t in new[:3] if t)
         self.redraw()
 
     def texts(self):
-        return [t for t in (self.title, self.sub, self.hint, self.chip) if t]
+        return [t for t in (self.title, self.sub, self.hint, self.chip) if t] + ([t for it in self.cards for t in it if t] if self.cards_shown else [])
 
     def redraw(self):
         try:
@@ -427,15 +475,36 @@ class HeadCanvas(_CanvasRow):
             ch = fc.metrics("linespace") + T.px(4)
             K.chip(self, w - cw, 0, w, ch, _fit(fc, self.chip, cw - T.px(8)), fc)
             right = cw + T.px(6)
+        cards = self._place_cards(w, right + (T.px(4) if right else 0))
+        self._card_boxes = []
+        if cards:
+            fv, fn, a = self._font(13, "bold"), self._font(8), T.accent(self.key)
+            ch = fv.metrics("linespace") + fn.metrics("linespace") + T.px(5)
+            for x0, x1, name, value, note in cards:
+                K.rr(self, x0, 0, x1, ch, a["soft"], r=T.px(7))
+                self._card_boxes.append((x0, 0, x1, ch, f"{name} = {value}" + (f"（{note}）" if note else "")))
+                self.create_text(x0 + T.px(9), T.px(1), text=value, font=fv, fill=a["text"], anchor="nw")
+                it = self.create_text(x0 + T.px(9), T.px(1) + fv.metrics("linespace"), text=name, font=fn, fill=T.MUTED, anchor="nw")
+                if note:
+                    self.create_text(self.bbox(it)[2] + T.px(6), T.px(1) + fv.metrics("linespace"), text=note, font=fn, fill=T.FAINT, anchor="nw")
+            right = w - cards[0][0] + T.px(10)
+        if bool(cards) != self.cards_shown:
+            self.cards_shown = bool(cards)
+            if self.on_cards is not None:
+                self.after_idle(self.on_cards)
         tw = max(w - right, T.px(40))
         y = 0
         for text, font, color in ((self.title, self._font(13, "bold"), T.TEXT), (self.sub, self._font(9), T.MUTED),
                                   (self.hint, self._font(9), T.accent(self.key)["text"])):
             if not text:
                 continue
+            if text is self.hint and cards:                    # 提示在數字下面，整列都可以用
+                y, tw = max(y, ch + T.px(3)), w
             item = self.create_text(0, y, text=text, font=font, fill=color, anchor="nw", width=tw)
             bb = self.bbox(item)
             y = (bb[3] if bb else y + font.metrics("linespace")) + 1
+        if cards:
+            y = max(y, ch + 1)
         h = max(int(y), T.px(10))
         if int(float(self.cget("height"))) != h:
             self.configure(height=h)
@@ -630,19 +699,17 @@ class FormFlow(tk.Canvas):
         gap, pady = T.px(6), T.px(2)
         y = T.px(2)
         for r in self.rows:
-            x, line_h = T.px(4), 0
+            x, line = T.px(4), []
             for g in r.groups:
                 gw, gh = self._size_of(g)
                 if gw <= 0:
                     continue
-                if x > T.px(4) and x + gw > W - T.px(4):
-                    x, y = T.px(4), y + line_h + pady
-                    line_h = 0
-                self._draw_group(g, x, y, gh)
-                self.boxes.append(((x, y, x + gw, y + gh), g))
+                if line and x + gw > W - T.px(4):
+                    y += self._draw_line(line, y) + pady
+                    x, line = T.px(4), []
+                line.append((x, g, gw, gh))
                 x += gw + gap
-                line_h = max(line_h, gh)
-            y += line_h + pady
+            y += self._draw_line(line, y) + pady
         if self.active is not None:                         # 正在用的那一組：搬到新的位置
             b = self.box_of_group(self.active[0])
             if b is None:
@@ -659,6 +726,15 @@ class FormFlow(tk.Canvas):
                 self.configure(height=h)
         except tk.TclError:
             pass
+
+    def _draw_line(self, line, y):
+        """畫一行（高矮不一樣的上下置中，v0.116）→ 這一行多高。"""
+        h = max((gh for _x, _g, _w, gh in line), default=0)
+        for x, g, gw, gh in line:
+            y0 = y + (h - gh) // 2
+            self._draw_group(g, x, y0, gh)
+            self.boxes.append(((x, y0, x + gw, y0 + gh), g))
+        return h
 
     def _draw_group(self, g, x, y, gh):
         for c in self._children(g):
@@ -706,12 +782,15 @@ class FormFlow(tk.Canvas):
                         on = str(self.getvar(str(c.cget("variable")))).lower() in ("1", "true")
                     except tk.TclError:
                         on = False
-                K.check(self, x, cy, on, T.CHECK_ON, disabled=dis, tags=("d",))
+                page = next((p for p in str(c.cget("style")).split(".") if p in T.ACCENTS), "")      # 勾起來的顏色和滑過去之後真的那個一樣
+                K.check(self, x, cy, on, T.accent(page)["main"] if page else T.CHECK_ON, disabled=dis, tags=("d",))
                 self.create_text(x + T.px(20), cy, text=str(c.cget("text")), font=f,
                                  fill=T.FAINT if dis else T.TEXT, anchor="w", tags=("d",))
             elif cls == "TButton":
                 y0 = cy - ch / 2 + 1
                 K.button(self, x, y0, x + cw, y0 + ch - 2, str(c.cget("text")), f, disabled=dis, tags=("d",))
+            elif hasattr(c, "paint"):                          # 自己畫的（圖表樣式的小圖）：同一段程式畫在這裡
+                c.paint(self, x, cy - ch / 2, tags=("d",))
             x += cw + px[1]
 
     # ------------------------------------------------------------------ 換成真的元件

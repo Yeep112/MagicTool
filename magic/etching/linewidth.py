@@ -88,7 +88,7 @@ def etch_linewidth(fig, items, p, data=None):
         notes.append("選到的紀錄裡這些參數不同，已依配方分組（每組各一條線）：" + "；".join(diff))
     ax = fig.add_subplot()
     rows, lines, fits = [], [], []
-    k = 0
+    k, card = 0, []
     plottable = []
     for label, mask in recipe_groups(df):
         widths = sorted(set(df[mask]["Line width (nm)"]))
@@ -164,6 +164,8 @@ def etch_linewidth(fig, items, p, data=None):
             else:
                 notes.append(f"「{label}」r(w) 擬合：{mf['reason']}")
         drop = (1 - ys[np.argmin(xs)] / ys[np.argmax(xs)]) * 100 if ys[np.argmax(xs)] else np.nan
+        if np.isfinite(drop):
+            card.append((recipe_tag(k - 1, len(plottable)) or "線寬效應", f"{'慢' if drop >= 0 else '快'} {abs(drop):.0f}%", f"{xs.min():g} nm 比 {xs.max():g} nm"))
         lines.append(f"{label}：線寬 {xs.min():g} → {xs.max():g} nm，蝕刻率 {ys[np.argmin(xs)]:.4g} → "
                      f"{ys[np.argmax(xs)]:.4g}{'（相對值）' if p['normalize'] else ' nm/s'}"
                      + (f"；最窄的比最寬的慢 {drop:.0f}%" if np.isfinite(drop) else ""))
@@ -182,4 +184,4 @@ def etch_linewidth(fig, items, p, data=None):
     if fits:
         tables["linewidth_fit"] = pd.DataFrame(fits)
     return Result(text="\n".join(lines), tables=tables, warnings=notes,
-                  summary={"groups": k}, hint="▲ = 含蝕穿的紀錄（只是下限）；虛線 = r(w) 擬合、點線 = r∞")
+                  summary={"groups": k}, card=card[:4], hint="▲ = 含蝕穿的紀錄（只是下限）；虛線 = r(w) 擬合、點線 = r∞")

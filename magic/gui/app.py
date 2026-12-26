@@ -28,6 +28,7 @@ from concurrent.futures import ThreadPoolExecutor
 from tkinter import messagebox, ttk
 
 from .. import __version__
+from ..core import gilshare
 from ..core import settings as S
 from ..core.registry import INSTRUMENTS, LOAD_ERRORS, load_analyses
 from . import theme as T
@@ -526,7 +527,7 @@ class App:
 
     def open_finder(self, new=False):
         """⌕ 我想要…（F1 / Ctrl+K）：打幾個字找功能。"""
-        from .guidebar import Finder
+        from .finder import Finder
         old = getattr(self, "_finder", None)
         try:
             if old is not None and old.winfo_exists():
@@ -1577,18 +1578,17 @@ class App:
         quiet = [0.0]
 
         def load():
-            import importlib
-            old = sys.getswitchinterval()
-            sys.setswitchinterval(0.001)                         # 載入時畫面要用 Python 就很快輪得到（平常 5 ms）
             t1 = time.perf_counter()
             try:
-                for m in ("pandas", "scipy.signal", "scipy.optimize", "scipy.ndimage"):
-                    importlib.import_module(m)
+                with gilshare.working():
+                    import pandas  # noqa: F401
+                    import scipy.ndimage
+                    import scipy.optimize
+                    import scipy.signal  # noqa: F401
             except Exception:
                 import traceback
                 self.log(traceback.format_exc())
             finally:
-                sys.setswitchinterval(old)
                 self._libs = "done"
                 _trace_note("在背景載入 scipy（畫面可以用）", time.perf_counter() - t1)
 
@@ -1758,7 +1758,8 @@ class App:
         def wrapped():
             self._go.wait(10)                                    # 開軟體：等視窗畫出來（最多 10 秒，不會一直卡著）
             try:
-                fn()
+                with gilshare.working():                         # v0.115.0：背景在算的時候畫面照樣順
+                    fn()
             except Exception:
                 import traceback
                 self.log(traceback.format_exc())
@@ -2779,6 +2780,7 @@ def prepare(root):
     for k, v in (("background", T.FIELD), ("foreground", T.TEXT), ("selectBackground", T.mix_color(T.CHECK_ON, T.CARD, 0.78)),
                  ("selectForeground", T.TEXT), ("highlightBackground", T.BORDER)):
         root.option_add("*Listbox." + k, v)                          # v0.114：沒有寫顏色的清單，深色外觀時以前是白底
+    gilshare.install()                                      # v0.115.0：背景在算東西時，切頁、打字不用等
     plotstyle.apply()
     from ..core import mpltext
     mpltext.install()                                       # v0.114：圖上同樣的字只排一次（畫圖、平移、改大小快一點；結果一樣）

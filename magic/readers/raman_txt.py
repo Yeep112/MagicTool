@@ -44,6 +44,12 @@ def looks_like_spectrum(text, need=5):
     return False
 
 
+def starts_like_map(text):
+    """檔案開頭就是一長串數字（mapping 的第一行 = 全部的波數，常常超過 8 KB）→ 值得多讀一點再判斷。"""
+    line = next((ln for ln in text.splitlines() if ln.strip()), "")
+    return sum(_isnum(t) for t in _toks(line)) >= 20
+
+
 def read_spectrum(fp):
     import pandas as pd
     from . import Dataset
