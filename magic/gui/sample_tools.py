@@ -11,7 +11,7 @@ from ..fab import query as Q
 from ..fab import records as R
 from ..fab import steps as K
 from . import theme as T
-from .widgets import ScrollFrame, fit_label, fit_window
+from .widgets import fit_label, fit_window
 
 KEY = "Samples"
 
@@ -66,6 +66,170 @@ def make_labels(page, which="selected", path=None, on_done=None):
 
 
 # ============================================================================================ 看板
+class BoardColumn(tk.Canvas):
+    """看板的一欄（v0.114.0：整欄畫在一張畫布上，以前每張卡片 3 個元件）：標題、一張張卡片。
+    卡片 = 這顆樣品的剖面圖 + 編號 + 做了哪些步驟（一格一步，顏色 = 類別）。"""
+    ART, PAD, GAP = 52, 8, 8
+
+    def __init__(self, parent, name, color, samples, on_pick):
+        super().__init__(parent, bg=T.BG, highlightthickness=0, bd=0, width=T.px(150), height=T.px(200))
+        self.name, self.color, self.samples, self.on_pick = name, color, samples, on_pick
+        self.boxes = {}                                      # key → (y0, y1)
+        self.art = {}                                        # key → PIL 圖（背景做好的）
+        self._photos, self._size, self._hot = {}, None, None
+        self.bind("<Configure>", self._layout, add="+")
+        self.bind("<Button-1>", self._click)
+        self.bind("<Motion>", self._move)
+        self.bind("<Leave>", lambda e: self._light(None))
+        for ev, d in (("<MouseWheel>", None), ("<Button-4>", -1), ("<Button-5>", 1)):
+            self.bind(ev, lambda e, d=d: self._wheel(d if d is not None else (-1 if e.delta > 0 else 1)))
+
+    def _wheel(self, d):
+        if self._total > self.winfo_height():
+            self.yview_scroll(d * 3, "units")
+        return "break"
+
+    def with_bar(self, bar):
+        """接上捲軸（放得下時不顯示）；捲動時標題留在最上面。"""
+        from .widgets import auto_scroll
+        put = auto_scroll(bar, lambda: bar.grid(row=0, column=1, sticky="ns"))
+
+        def moved(a, b):
+            put(a, b)
+            self._hold_head()
+        self.configure(yscrollcommand=moved)
+        bar.configure(command=self.yview)
+
+    def _layout(self, e=None):
+        from tkinter import font as tkfont
+
+        from ..core.panes import char_measure, fit_text
+        from . import skin as SK
+        w, h = self.winfo_width(), self.winfo_height()
+        if (w, h) == self._size or w < 20 or h < 20:
+            return
+        self._size = (w, h)
+        self.delete("all")
+        self.boxes = {}
+        px, pad = T.px, T.px(self.PAD)
+        f1 = self._f1 = tkfont.Font(root=self, font=T.font(10, "bold"))
+        f2 = self._f2 = tkfont.Font(root=self, font=T.font(8))
+        m1, m2 = char_measure(f1.measure), char_measure(f2.measure)
+        lh1, lh2 = f1.metrics("linespace"), f2.metrics("linespace")
+        self._head_h = lh1 + px(18)
+        y = self._head_h
+        art = px(self.ART)
+        card_h = art + px(6) + lh1 + px(1) + lh2 + px(8) + px(6) + px(8)
+        fill = T.CARD
+        for s in self.samples:
+            rec = s.get("rec") or s.get("rec_preview") or {}
+            key = s["key"]
+            tag = "c:" + str(len(self.boxes))
+            SK.rr(self, 0, y, w, y + card_h, fill, outline=T.BORDER, r=px(9), tags=(tag, "card"), on=T.BG)
+            ink = T.mix_color(T.CARD, "#ffffff", 0.07) if T.DARK else T.INK_ART
+            SK.rr(self, px(4), y + px(4), w - px(4), y + px(4) + art, ink, r=px(6), tags=(tag,), on=fill)
+            self.boxes[key] = (y, y + card_h)
+            ty = y + px(4) + art + px(6)
+            self.create_text(pad, ty, text=fit_text(m1, s["label"], w - 2 * pad), font=f1, fill=T.TEXT, anchor="nw", tags=(tag,))
+            sub = " · ".join(x for x in (rec.get("type") or "", (rec.get("start") or "").replace("-", "/")) if x)
+            n = len(rec.get("steps") or [])
+            ty += lh1 + px(1)
+            self.create_text(pad, ty, text=fit_text(m2, sub or (f"做了 {n} 步" if n else "還沒有紀錄"), w - 2 * pad), font=f2, fill=T.MUTED, anchor="nw",
+                             tags=(tag,))
+            self._ribbon(rec, pad, ty + lh2 + px(6), w - 2 * pad, tag)
+            y += card_h + px(self.GAP)
+        if not self.samples:
+            self.create_text(w / 2, y + px(26), text="沒有", font=f2, fill=T.FAINT)
+        self._total = y
+        self._head_y = 0.0
+        self.yview_moveto(0)
+        self.configure(scrollregion=(0, 0, w, max(y, h)), yscrollincrement=px(12))
+        self._head(f1, m1, fit_text, w)
+        self._place_art()
+
+    _total = 0
+    _head_y = 0.0                                            # 標題現在放在多高（捲動時跟著走）
+
+    def _head(self, f1, m1, fit_text, w):
+        """這一欄的標題（捲動時留在上面）。"""
+        from . import skin as SK
+        px = T.px
+        hh = self._head_h
+        self.create_rectangle(0, 0, w, hh, fill=T.BG, outline="", tags="head")
+        n = str(len(self.samples))
+        nw = max(px(20), m1(n) + px(12))
+        SK.rr(self, 0, px(2), w, hh - px(8), T.mix_color(self.color, T.BG, 0.86), r=px(8), tags="head", on=T.BG)
+        cy = (px(2) + hh - px(8)) / 2
+        SK.rr(self, px(10), cy - px(4), px(18), cy + px(4), self.color, r=px(4), tags="head", on=T.mix_color(self.color, T.BG, 0.86))
+        self.create_text(px(25), cy, text=fit_text(m1, self.name, w - px(25) - nw - px(6)), font=f1, anchor="w", tags="head",
+                         fill=T.mix_color(self.color, "#ffffff" if T.DARK else "#000000", 0.35))
+        self.create_text(w - px(10), cy, text=n, font=f1, anchor="e", tags="head", fill=T.mix_color(self.color, "#ffffff" if T.DARK else "#000000", 0.35))
+
+    def _hold_head(self):
+        y = self.canvasy(0)
+        if y != self._head_y and self.find_withtag("head"):
+            self.move("head", 0, y - self._head_y)
+            self._head_y = y
+            self.tag_raise("head")
+
+    def _ribbon(self, rec, x, y, w, tag):
+        steps = rec.get("steps") or []
+        if not steps:
+            return
+        gap = 1 if len(steps) * T.px(7) > w else T.px(2)
+        cw = min(T.px(12), (w + gap) / len(steps) - gap)
+        for i, st in enumerate(steps):
+            a = x + i * (cw + gap)
+            self.create_rectangle(a, y, a + max(1, cw), y + T.px(5), fill=K.color(st.get("kind")), outline="", tags=(tag,))
+
+    def set_art(self, key, im):
+        """背景做好的剖面圖（PIL）。"""
+        self.art[key] = im
+        self._place_art()
+
+    def _place_art(self):
+        from PIL import ImageTk
+        w = self.winfo_width()
+        for i, (key, (y0, _y1)) in enumerate(self.boxes.items()):
+            im = self.art.get(key)
+            if im is None:
+                continue
+            aw, ah = w - T.px(12), T.px(self.ART) - T.px(4)
+            got = self._photos.get(key)
+            if got is None or got[0] != (aw, ah):
+                q = im if im.size == (aw, ah) else im.resize((max(4, aw), max(4, ah)))
+                got = self._photos[key] = ((aw, ah), ImageTk.PhotoImage(q, master=self))
+            self.delete(f"art{i}")
+            self.create_image(T.px(6), y0 + T.px(6), image=got[1], anchor="nw", tags=(f"art{i}", f"c:{i}"))
+        self.tag_raise("head")
+
+    def _at(self, e):
+        y = self.canvasy(e.y)
+        if e.y <= self._head_h:
+            return None
+        return next((k for k, (a, b) in self.boxes.items() if a <= y <= b), None)
+
+    def _move(self, e):
+        self._light(self._at(e))
+
+    def _light(self, key):
+        if key == self._hot:
+            return
+        self._hot = key
+        self.delete("hot")
+        self.configure(cursor="hand2" if key else "")
+        if key:
+            from . import skin as SK
+            a, b = self.boxes[key]
+            SK.rr(self, 0, a, self.winfo_width(), b, "", outline=T.accent(KEY)["main"], r=T.px(9), width=max(2, T.px(2)), tags="hot", on=False)
+            self.tag_raise("head")
+
+    def _click(self, e):
+        key = self._at(e)
+        if key:
+            self.on_pick(next(s for s in self.samples if s["key"] == key))
+
+
 class KanbanDialog(tk.Toplevel):
     """依狀態分欄（製作中 / 擱置 / 量測中 / 已量測 / 放棄）；點一張卡片 = 在樣品頁選那顆。"""
 
@@ -79,7 +243,7 @@ class KanbanDialog(tk.Toplevel):
         bf = tk.Frame(self, bg=T.BG)
         bf.pack(side="bottom", fill="x", pady=(8, 0))
         ttk.Button(bf, text="關閉", style=f"{KEY}.Ghost.TButton", command=self.destroy).pack(side="right")
-        fit_label(tk.Label(bf, text="點一張卡片：在樣品頁選那顆。搜尋框的條件（例如 hbn<20、有:afm）也會套用到看板。",
+        fit_label(tk.Label(bf, text="點一張卡片：在樣品頁選那顆。小方塊 = 做過的每一步。搜尋框的條件（例如 hbn<20、有:afm）也會套用到看板。",
                            bg=T.BG, fg=T.MUTED, font=T.font(9), anchor="w", justify="left")).pack(side="left", fill="x",
                                                                                            expand=True)
         self.cols = tk.Frame(self, bg=T.BG)
@@ -90,34 +254,47 @@ class KanbanDialog(tk.Toplevel):
     def fill(self):
         for w in self.cols.winfo_children():
             w.destroy()
-        self.cards = {}
-        ss = self.page._filtered()
+        self.cards = {}                                      # key → 那一欄
         by = {k: [] for k in K.STATES}
-        for s in ss:
+        for s in self.page._filtered():
             by.setdefault(R.state_of(s), []).append(s)
         for i, (st, (zh, en, col)) in enumerate(K.STATES.items()):
             self.cols.columnconfigure(i, weight=1, uniform="k")
-            box = tk.Frame(self.cols, bg=T.CARD, highlightthickness=1, highlightbackground=T.BORDER)
-            box.grid(row=0, column=i, sticky="nsew", padx=3)
             self.cols.rowconfigure(0, weight=1)
-            fit_label(tk.Label(box, text=f"{zh}（{len(by.get(st, []))}）", bg=col, fg="white", font=T.font(10, "bold"),
-                               anchor="w", justify="left", padx=6, pady=4)).pack(fill="x")      # 窄的時候換行
-            sf = ScrollFrame(box, bg=T.CARD)
-            sf.pack(fill="both", expand=True)
+            box = tk.Frame(self.cols, bg=T.BG)
+            box.grid(row=0, column=i, sticky="nsew", padx=T.px(4))
+            box.rowconfigure(0, weight=1)
+            box.columnconfigure(0, weight=1)
+            c = BoardColumn(box, zh, col, by.get(st, []), self.pick)
+            c.grid(row=0, column=0, sticky="nsew")
+            c.with_bar(ttk.Scrollbar(box, orient="vertical"))
             for s in by.get(st, []):
-                rec = s.get("rec") or s.get("rec_preview") or {}
-                c = tk.Frame(sf.body, bg=T.SUBTLE, padx=6, pady=4, cursor="hand2")
-                c.pack(fill="x", padx=4, pady=3)
-                t1 = fit_label(tk.Label(c, text=s["label"], bg=T.SUBTLE, fg=T.TEXT, font=T.font(10, "bold"), anchor="w",
-                                        justify="left"))
-                t1.pack(fill="x")
-                sub = " · ".join(x for x in (rec.get("type") or "", (rec.get("start") or "").replace("-", "/")) if x)
-                t2 = fit_label(tk.Label(c, text=sub or " ", bg=T.SUBTLE, fg=T.MUTED, font=T.font(8), anchor="w",
-                                        justify="left"))
-                t2.pack(fill="x")
-                for w in (c, t1, t2):
-                    w.bind("<Button-1>", lambda e, s=s: self.pick(s))
                 self.cards[s["key"]] = c
+        todo = [s["key"] for ss in by.values() for s in ss]
+        size = (T.px(180), T.px(BoardColumn.ART - 4))
+        ink = T.mix_color(T.CARD, "#ffffff", 0.07) if T.DARK else T.INK_ART
+        cols = dict(self.cards)
+
+        def work():
+            from . import stepart as SA
+            for key in todo:                                 # 剖面圖在背景一張一張畫，畫好就放上去
+                if getattr(self.page.app, "dead", False) or not cols:
+                    return
+                try:
+                    im = SA.section_image(SA.build(self.page._thumb_rec(key)), size[0], size[1], ink)
+                except Exception:                            # noqa: BLE001
+                    continue
+                self.page.app.post(("call", lambda k=key, im=im: self._got_art(cols, k, im)))
+        self.bind("<Destroy>", lambda e: cols.clear() if e.widget is self else None, add="+")
+        self.page.app.submit(work)
+
+    def _got_art(self, cols, key, im):
+        c = cols.get(key)
+        try:
+            if c is not None and c.winfo_exists():
+                c.set_art(key, im)
+        except tk.TclError:
+            pass
 
     def pick(self, s):
         p = self.page

@@ -191,6 +191,12 @@ class AfmPage(PlainBand, StepBuild):
         self.tree.heading("info", text="通道")
         self.tree.column("name", width=T.px(150), anchor="w", stretch=True)
         self.tree.column("info", width=T.px(90), anchor="w")
+        from .list_thumbs import ListThumbs                # v0.114：每個檔前面一張影像小圖（背景讀，只讀看得到的）
+        self.thumbs = ListThumbs(app, self.tree, KEY, self._thumb, size=(34, 30), row=34,
+                                 sig=lambda p: (ListThumbs._file_sig(p) or (0, 0)) + (self.st.get("cmap", "afmhot"),))
+        self.tree.bind("<Configure>", lambda e: self.thumbs.show(e.width >= T.px(200)), add="+")
+        self._names = {}
+        self.thumbs.names("name", lambda i: self._names.get(i, ""))      # 檔名太長：省略中間（差別常在最後的編號）
         from .widgets import EmptyHint                     # v0.40：空的時候給一句引導
         self._list_hint = EmptyHint(self.tree, "還沒有選資料夾", "選資料夾", self.pick_folder,
                                     style=f"{KEY}.Link.TButton")
@@ -904,6 +910,16 @@ class AfmPage(PlainBand, StepBuild):
         self.update_start()
         self.app.save_state_soon()
 
+    def _thumb(self, path):
+        """這個檔的影像小圖（在背景叫）：去掉傾斜、裁成方的；顏色 = 這一頁現在的色盤。"""
+        import numpy as np
+        from matplotlib import colormaps
+
+        from ..core import thumbs as TH
+        img = AIO.read(path)
+        lut = (np.asarray(colormaps.get_cmap(self.st.get("cmap", "afmhot"))(np.arange(256)))[:, :3] * 255).astype("uint8")
+        return TH.image_tile(img.data, self.thumbs.w, self.thumbs.h, T.CARD, lut)
+
     def refresh_list(self, select=None):
         self.st["only_height"] = bool(self.only_h.get())
         t = self.tree
@@ -913,8 +929,11 @@ class AfmPage(PlainBand, StepBuild):
             ch = f["channel"].lower()
             if self.only_h.get() and not (("height" in ch or "topo" in ch) or AIO.is_multi(f["path"])):
                 continue
-            t.insert("", "end", iid=f["path"], values=(f["name"], f["channel"] + (" " + f["info"]["dir"][:1] if f["info"]["dir"] else "")))
+            t.insert("", "end", iid=f["path"], image=self.thumbs.image(f["path"]), values=(f["name"], f["channel"] + (" " + f["info"]["dir"][:1] if f["info"]["dir"] else "")))
             shown += 1
+        self._names = {f["path"]: f["name"] for f in self.files}
+        self.thumbs.fit_names(force=True)
+        self.thumbs.changed()
         self.count.configure(text=f"{shown} 個")
         hint = getattr(self, "_list_hint", None)
         if hint is not None:
@@ -3007,6 +3026,8 @@ class AfmPage(PlainBand, StepBuild):
 
     def _cmap_changed(self):
         self.st["cmap"] = self.cmap_var.get()
+        for i in self.tree.get_children():
+            self.thumbs.redo(i)                              # 清單上的小圖也換成這個色盤
         self.fold_summary("tools")
         self.app.save_state_soon()
         if self.z is not None:

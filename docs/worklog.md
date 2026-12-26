@@ -11,6 +11,8 @@
 
 （多對話更新規則，見 CLAUDE.md「好幾個對話同時更新」：開工時在這裡寫一行「誰（哪個對話／主題）、佔哪個版本、改哪些檔案、開始時間」，推上 pending 後拿掉）
 
+- 「Magic Tool 功能整理」對話｜v0.114.0｜所有介面再美化（清單小圖、樣品時間軸、圖的樣式、小視窗標題）：`core/thumbs.py`、`gui/list_thumbs.py`（新）、`files_panel`、`afm_page`、`samples_page`、`records_panel`、`sample_tools`、`plotstyle`、`icons`、`theme`｜2026-12-26 22:10
+
 ## v0.113.0（2026-12-26，Yeep Hub 對話）— AI 連線認發佈私鑰，不認 `.git`｜狀態：做完，推 pending（接在還沒收的 v0.112.0 後面，一起收）
 
 起因：使用者 19:13 要求分享出去的都是使用者介面、不能回溯到擁有者；19:51 同意做這一項。這個 repo 公開，任何人 clone 都有 `.git`，他的 AI 會被當成擁有者的 AI。

@@ -88,6 +88,8 @@ class FilePanel(tk.Frame):
                                              ("show", "檔名", 190, "w", True)):
             self.tree.heading(c, text=title, command=lambda c=c: self.sort_by(c))
             self.tree.column(c, width=T.px(w), anchor=anchor, stretch=stretch)
+        from .list_thumbs import ListThumbs                  # v0.114：每個檔前面一張這筆資料的小圖（背景讀，只讀看得到的）
+        self.thumbs = ListThumbs(self.app, self.tree, key, self._thumb)
         self._kind_shown = None
         self._show_kind(False)
         self._name_w = 0
@@ -331,6 +333,17 @@ class FilePanel(tk.Frame):
             self._refit_soon()
 
     # ------------------------------------------------------------------ 檔名：省略中間；「種類」都一樣就收起來（v0.111.0）
+    def _thumb(self, path):
+        """這個檔的小圖（在背景叫）。讀過的留在讀檔快取：之後點它就不用再讀。"""
+        from ..core import thumbs as TH
+        from ..readers import load
+        from .list_thumbs import colors, line_color
+        xy = TH.curve(load(path))
+        if xy is None:
+            return None
+        ink, on = colors()
+        return TH.line_tile(xy[0], xy[1], self.thumbs.w, self.thumbs.h, line_color(self.key), ink, on)
+
     def _show_kind(self, show):
         if show != self._kind_shown:
             self._kind_shown = show
@@ -360,7 +373,8 @@ class FilePanel(tk.Frame):
             tw = self.tree.winfo_width()
             if tw > 1:                                      # 檔名那一欄 = 剩下的寬度：放不下時是檔名省略，不是多一條橫向捲軸蓋住最後一列
                 shown = [c for c in self.tree.cget("displaycolumns") if c != "show"]
-                room = max(T.px(110), tw - sum(int(self.tree.column(c, "width")) for c in shown) - 8)   # 8：表格自己的邊框（各平台不一樣），寧可右邊空一點也不要多一條橫向捲軸
+                self.thumbs.show(tw >= T.px(330))              # 很窄的時候不放小圖，位置給檔名
+                room = max(T.px(110), tw - self.thumbs.width - sum(int(self.tree.column(c, "width")) for c in shown) - 8)   # 8：表格自己的邊框（各平台不一樣），寧可右邊空一點也不要多一條橫向捲軸
                 if abs(int(self.tree.column("show", "width")) - room) > 1:
                     self.tree.column("show", width=room)
             w = int(self.tree.column("show", "width"))
@@ -413,11 +427,12 @@ class FilePanel(tk.Frame):
         vis = self.visible_files()
         year = time.localtime().tm_year
         for f in vis:
-            self.tree.insert("", "end", iid=f["path"],
+            self.tree.insert("", "end", iid=f["path"], image=self.thumbs.image(f["path"]),
                              values=(f["name"], KIND_NAMES.get(f["kind"], f["kind"]), _size(f["size"]),
                                      _when(f["mtime"], year), f["name"]))
         self._show_kind(len({f["kind"] for f in vis}) > 1)
         self._refit_names(force=True)
+        self.thumbs.changed()
         fit = getattr(self.page, "_fit_split_soon", None)
         if fit is not None:
             fit()                                            # 列數變了：小螢幕時上下怎麼分要重算
