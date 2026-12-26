@@ -450,7 +450,8 @@ class FlakePage(PlainBand, StepBuild):
             self.demos.append(demo)
 
     def _sec(self, parent, text, top=10):
-        lab = tk.Label(parent, text=text, bg=T.CARD, fg=self.a["text"], font=T.font(10, "bold"), anchor="w")
+        from .widgets import iconize
+        lab = iconize(tk.Label(parent, text=text, bg=T.CARD, fg=self.a["text"], font=T.font(10, "bold"), anchor="w"), 15)
         lab.pack(fill="x", pady=(top, 2))
         lab._fold_title = text                                # v0.64：可以收起來的一段的小標題（_make_folds）
         return lab
@@ -5715,29 +5716,35 @@ class FlakePage(PlainBand, StepBuild):
             self._fill_layer_tree()
 
     def _props_none(self, host):
-        d = self.d
-        n_t = sum(1 for f in d["flakes"] if f.get("role") == "target")
-        n_o = sum(1 for f in d["flakes"] if f.get("role") == "other")
-        n_c = sum(a["n"] for a in d["arrays"])
-        lines = [f"範本：{os.path.basename(d['template']['path']) if d['template'].get('path') else '—'}",
-                 f"照片：{len(d['photos'])} 張（已對位 {sum(1 for p in d['photos'] if p.get('affine'))}）",
-                 f"flake：目標 {n_t}、上下層 {sum(1 for f in d['flakes'] if f.get('role') == 'stack')}、外面的 {n_o}",
-                 f"contact：{n_c} 條（{len(d['arrays'])} 組），已有路線 {len(d['leads'])} 條"]
-        lab = tk.Label(host, text="\n".join(lines), bg=T.CARD, fg=T.TEXT, font=T.font(9), anchor="w", justify="left")
-        lab.pack(fill="x")
+        """還沒選東西：這張設計做到哪裡（v0.116：四格數字，點一格 = 到那一步；以前是四行小字）。"""
+        from .canvas_rows import StatTiles
+        where = ("align", "trace", "electrode", "electrode")
+        tiles = StatTiles(host, self.a["main"], self.a["soft"],
+                          on_click=lambda k: self.show_step([s[0] for s in STEPS].index(where[k])))
+        tiles._tip_text = "這張設計現在有什麼。點一格：到那一步（照片 → 對位、flake → 描 flake、contact 和引線 → 電極）"
+        tiles.pack(fill="x")
+        tiles.set_items(*self._design_stats())
         self._hint(host, "在畫布上點一個物件（flake、contact、引線）就可以在這裡改它。")
 
         def retarget(_sel):                                # v0.46：沒選東西的摘要：只換數字
-            d2 = self.d
-            n_t2 = sum(1 for f in d2["flakes"] if f.get("role") == "target")
-            n_o2 = sum(1 for f in d2["flakes"] if f.get("role") == "other")
-            lab.configure(text="\n".join([
-                f"範本：{os.path.basename(d2['template']['path']) if d2['template'].get('path') else '—'}",
-                f"照片：{len(d2['photos'])} 張（已對位 {sum(1 for p in d2['photos'] if p.get('affine'))}）",
-                f"flake：目標 {n_t2}、上下層 {sum(1 for f in d2['flakes'] if f.get('role') == 'stack')}、外面的 {n_o2}",
-                f"contact：{sum(a['n'] for a in d2['arrays'])} 條（{len(d2['arrays'])} 組），已有路線 {len(d2['leads'])} 條"]))
-            return lab.winfo_exists()
+            tiles.set_items(*self._design_stats())
+            return tiles.winfo_exists()
         self._retarget_fn, self._props_sig_shown = retarget, ("none",)
+
+    def _design_stats(self):
+        """→ ([(圖示, 名稱, 數字, 說明, 狀態)], 範本的檔名)（StatTiles 用）。"""
+        d = self.d
+        role = {r: sum(1 for f in d["flakes"] if f.get("role") == r) for r in ("target", "stack", "other")}
+        n_p, ok = len(d["photos"]), sum(1 for p in d["photos"] if p.get("affine"))
+        n_c, n_l = sum(a["n"] for a in d["arrays"]), len(d["leads"])
+        path = d["template"].get("path")
+        return [("image", "照片", str(n_p), ("都對位了" if ok == n_p else f"還有 {n_p - ok} 張沒對位") if n_p else "還沒有照片",
+                 ("ok" if ok == n_p else "todo") if n_p else ""),
+                ("polygon", "flake", str(sum(role.values())),
+                 "・".join(f"{t} {role[r]}" for r, t in (("target", "目標"), ("stack", "上下"), ("other", "外面")) if role[r]) or "還沒有描", ""),
+                ("rect", "contact", str(n_c), f"{len(d['arrays'])} 組" if n_c else "還沒有電極", ""),
+                ("route", "引線", str(n_l), ("都有路線了" if n_l >= n_c else f"還有 {n_c - n_l} 條沒繞") if n_c else "放了 contact 再繞",
+                 ("ok" if n_l >= n_c else "todo") if n_c else "")], f"範本：{os.path.basename(path) if path else '—'}"
 
     def _props_param(self, outer, gid, pm):
         """參數卡片：每個欄位改完按 Enter（或離開欄位）就重新產生；「存成樣板」之後在「打座標加形狀」選得到。

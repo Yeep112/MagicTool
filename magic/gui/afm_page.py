@@ -155,6 +155,11 @@ class AfmPage(PlainBand, StepBuild):
         from ..core import figlook
         look = self.app.view.get("look")
         figlook.dress(self.fig, look, self.app.view.get("grid", True), only=[self.ax_pr])
+        if self.ax_cb.get_visible():                         # v0.116：色條的字和 x、y 軸一樣大（以前是兩倍大）；「經典」照舊
+            from matplotlib import rcParams
+            old = figlook.norm(look) == "經典"
+            self.ax_cb.tick_params(labelsize=rcParams["ytick.labelsize"] if old else 7)
+            self.ax_cb.yaxis.label.set_size(rcParams["axes.labelsize"] if old else 8)
         figlook.words(self.fig, look)
 
     def plot(self):
@@ -206,6 +211,8 @@ class AfmPage(PlainBand, StepBuild):
         self.tree.bind("<Configure>", lambda e: self._fit_list(e.width), add="+")
         self._names = {}
         self.thumbs.names("name", lambda i: self._names.get(i, ""), keep=0.2)      # 檔名太長：省略中間（方向、編號在後面，多留一點）
+        from .quicklook import QuickLook                   # v0.116：停在小圖上、按空白鍵 → 大圖
+        self.look = QuickLook(self.thumbs)
         from .widgets import EmptyHint                     # v0.40：空的時候給一句引導
         self._list_hint = EmptyHint(self.tree, "還沒有選資料夾", "選資料夾", self.pick_folder,
                                     style=f"{KEY}.Link.TButton")

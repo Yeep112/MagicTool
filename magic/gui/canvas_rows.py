@@ -133,6 +133,75 @@ class StepList(_CanvasRow):
                 self.create_image(w - self.padx, ym, image=K.I.photo(self, "check", T.px(13), T.SUCCESS, on=bg), anchor="e")
 
 
+class StatTiles(_CanvasRow):
+    """v0.116.0：幾格「圖示＋大數字＋一句話」（Flake 右欄還沒選東西時的摘要；以前是四行小字）。
+    set_items([(圖示, 名稱, 數字, 說明, 狀態)])：狀態 "ok" = 說明前面打勾、"todo" = 橘色、"" = 灰。on_click(第幾格)。"""
+
+    def __init__(self, parent, accent, soft, on_click=None, title="", bg=None):
+        super().__init__(parent, bg=bg or T.CARD)
+        self.accent, self.soft, self.on_click = accent, soft, on_click
+        self.items, self.title, self.boxes, self._hot = [], title, [], None
+        self.f_n, self.f_t, self.f_s = self._font(17, "bold"), self._font(9, "bold"), self._font(8)
+        self.tile_h = T.px(10) + self.f_n.metrics("linespace") + self.f_s.metrics("linespace") + T.px(12)
+        self.configure(width=T.px(200), height=10)
+        self.bind("<Button-1>", self._click)
+        self.bind("<Motion>", lambda e: self._light(self._at(e)))
+        self.bind("<Leave>", lambda e: self._light(None))
+
+    def set_items(self, items, title=None):
+        self.items = list(items)
+        if title is not None:
+            self.title = title
+        self.redraw()
+
+    def redraw(self):
+        W = max(self.winfo_width(), T.px(120))
+        self.delete("all")
+        self.boxes, self._hot = [], None
+        y, gap = 0, T.px(6)
+        if self.title:
+            self.create_text(1, 0, text=fit_text(self.f_t.measure, self.title, W - 2), font=self.f_t, fill=T.TEXT, anchor="nw")
+            y = self.f_t.metrics("linespace") + T.px(5)
+        cols = 2 if W >= T.px(210) else 1
+        tw, s = (W - gap * (cols - 1)) // cols, T.px(24)
+        for k, (icon, name, num, sub, state) in enumerate(self.items):
+            x0, y0 = (k % cols) * (tw + gap), y + (k // cols) * (self.tile_h + gap)
+            card = K.rr(self, x0, y0, x0 + tw, y0 + self.tile_h, T.SUBTLE, r=T.px(8))
+            self.boxes.append((x0, y0, x0 + tw, y0 + self.tile_h, card))
+            K.rr(self, x0 + T.px(8), y0 + T.px(9), x0 + T.px(8) + s, y0 + T.px(9) + s, self.soft, r=T.px(6), on=T.SUBTLE)
+            self.create_image(x0 + T.px(8) + s // 2, y0 + T.px(9) + s // 2, image=K.I.photo(self, icon, T.px(14), self.accent, on=self.soft))
+            self.create_text(x0 + T.px(16) + s, y0 + T.px(9) + s // 2, text=fit_text(self.f_t.measure, name, tw - s - T.px(26) - self.f_n.measure(num)),
+                             font=self.f_t, fill=T.MUTED, anchor="w")
+            self.create_text(x0 + tw - T.px(10), y0 + T.px(9) + s // 2, text=num, font=self.f_n, fill=T.TEXT if num != "0" else T.FAINT, anchor="e")
+            col = {"ok": T.SUCCESS, "todo": T.WARNING}.get(state, T.FAINT)
+            sx, sy = x0 + T.px(10), y0 + self.tile_h - T.px(6) - self.f_s.metrics("linespace") // 2
+            if state == "ok":
+                self.create_image(sx, sy, image=K.I.photo(self, "check", T.px(11), col, on=T.SUBTLE), anchor="w")
+                sx += T.px(14)
+            self.create_text(sx, sy, text=fit_text(self.f_s.measure, sub, x0 + tw - T.px(6) - sx), font=self.f_s, fill=col, anchor="w")
+        rows = -(-len(self.items) // cols)
+        h = y + rows * (self.tile_h + gap) - gap if rows else y
+        if h != int(float(self.cget("height"))):
+            self.configure(height=max(1, h))
+
+    def _at(self, e):
+        return next((k for k, b in enumerate(self.boxes) if b[0] <= e.x <= b[2] and b[1] <= e.y <= b[3]), None)
+
+    def _light(self, k):
+        if k == self._hot:
+            return
+        for i, on in ((self._hot, False), (k, True)):
+            if i is not None and i < len(self.boxes):
+                b = self.boxes[i]
+                K.rr_set(self, b[4], b[2] - b[0], b[3] - b[1], T.SUBTLE, self.accent if on and self.on_click else "", r=T.px(8))
+        self._hot = k
+
+    def _click(self, e):
+        k = self._at(e)
+        if k is not None and self.on_click:
+            self.on_click(k)
+
+
 class TabStrip(_CanvasRow):
     """工具列的分頁名稱。tabs：[(key, 名稱, 說明)]；on_select(key)。set_active(key)。"""
 

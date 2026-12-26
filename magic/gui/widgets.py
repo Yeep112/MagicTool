@@ -24,6 +24,16 @@ def card(parent, pad=12):
     return outer, inner
 
 
+def iconize(lab, size=14, color=None):
+    """v0.116.0：文字標籤（tk.Label）最前面的符號字換成自己畫的圖示（按鈕本來就會自動換）。沒有對應的圖 → 照原樣。"""
+    from . import icons as I
+    name, rest = I.split(lab.cget("text"))
+    if name:
+        lab._icon = I.photo(lab, name, T.px(size), color or str(lab.cget("fg")), on=str(lab.cget("bg")))
+        lab.configure(text=" " + rest, image=lab._icon, compound="left")
+    return lab
+
+
 def section_title(parent, text, icon=None, color=None):
     row = tk.Frame(parent, bg=T.CARD)
     if icon:

@@ -518,6 +518,8 @@ class FigurePanel(tk.Frame):
         # v0.64：三列畫在一張畫布上（FormFlow）：滑鼠移到哪一組才把那一組真的元件放上去（一次 3–6 個，不是 55 個）
         from .canvas_bars import FormFlow
         bar = FormFlow(self, bg=T.SUBTLE)
+        ttk.Style(self).configure(f"Bar.{self.key}.TCheckbutton", background=T.SUBTLE)      # 滑過去時勾選框的底和這一列一樣（以前是一塊白的）
+        ttk.Style(self).map(f"Bar.{self.key}.TCheckbutton", background=[("active", T.SUBTLE)])
         self.style_bar = bar
         r0, r1, r2 = (bar.row() for _ in range(3))     # 三列：圖標題 / 圖的大小 / 圖表樣式；窄視窗時每列自動換行
 
@@ -570,12 +572,11 @@ class FigurePanel(tk.Frame):
         lab(g, "圖表樣式", True, (2, 6))
         from ..core import figlook                             # v0.114：清爽／期刊／經典（每一頁共用，存出來的圖一樣）
         self.look_var = tk.StringVar(value=figlook.norm(self.view.get("look")))
-        kc = self.look_cb = ttk.Combobox(g, textvariable=self.look_var, values=figlook.LOOKS, state="readonly", width=5)
-        kc.pack(side="left", pady=3, padx=(0, 8))
-        kc.bind("<<ComboboxSelected>>", lambda e: self.set_look(self.look_var.get()))
-        _Tip(kc, "圖的樣子（每一頁共用，存出來的圖也一樣）\n清爽：只留左、下兩條軸，淡格線\n期刊：四邊有框、刻度朝內、沒有格線\n經典：v0.113 以前的樣子")
+        from .look_picker import LookPicker                    # v0.116：一種樣子一張小圖（以前是文字下拉選單）
+        self.look_cb = LookPicker(g, figlook.LOOKS, self.look_var, self.set_look, self.key, T.SUBTLE)
+        self.look_cb.pack(side="left", pady=3, padx=(0, 10))
         self.grid_var = tk.BooleanVar(value=bool(self.view.get("grid", True)))
-        ttk.Checkbutton(g, text="格線", variable=self.grid_var, style=f"{self.key}.TCheckbutton").pack(side="left",
+        ttk.Checkbutton(g, text="格線", variable=self.grid_var, style=f"Bar.{self.key}.TCheckbutton").pack(side="left",
                                                                                                      pady=3)
         self.size_vars = {}
         base = FONT_SIZES["中"]
@@ -650,7 +651,7 @@ class FigurePanel(tk.Frame):
         sp.bind("<FocusOut>", lambda e: self._style_changed())
         self._title_size_var = var
         self.bold_var = tk.BooleanVar(value=bool(self.view.get("suptitle_bold", True)))
-        ttk.Checkbutton(g, text="粗體", variable=self.bold_var, style=f"{self.key}.TCheckbutton",
+        ttk.Checkbutton(g, text="粗體", variable=self.bold_var, style=f"Bar.{self.key}.TCheckbutton",
                         command=self._style_changed).pack(side="left", padx=(6, 0))
         g = row.group()
         rm = ttk.Button(g, text="✕ 移除", width=6, style=f"{self.key}.Small.TButton", command=self.remove_title)

@@ -12,7 +12,7 @@ from tkinter import ttk
 from . import filehints as FH
 from . import recent as R
 from . import theme as T
-from .widgets import WrapRow
+from .widgets import WrapRow, iconize
 
 N_RECENT = 5
 
@@ -38,6 +38,7 @@ class StartCard(tk.Frame):
         self.title.pack(fill="x")
         self.what = tk.Label(self, text=f"⇱ 可以讀：{h.what}", bg=T.CARD, fg=T.TEXT, font=T.font(9), anchor="w",
                              justify="left")
+        iconize(self.what)
         self.what.pack(fill="x", pady=(4, 0))
         self.btns = WrapRow(self, bg=T.CARD, padx=6)
         self.btns.pack(fill="x", pady=(10, 0))
@@ -50,8 +51,8 @@ class StartCard(tk.Frame):
         self.story_btn._tip_text = ("用一顆合成樣品，從 Raman、AFM、電極、蝕刻一路看到 Tc（7 步）；"
                                     "開在另一個視窗，不動你的資料")
         self.story_btn.pack(anchor="w", pady=(6, 0))
-        self.rec_title = tk.Label(self, text="◷ 最近開過的資料夾（點一下就開）", bg=T.CARD, fg=T.MUTED, font=T.font(9),
-                                  anchor="w")
+        self.rec_title = iconize(tk.Label(self, text="◷ 最近開過的資料夾（點一下就開）", bg=T.CARD, fg=T.MUTED, font=T.font(9),
+                                          anchor="w"))
         self.rec_box = tk.Frame(self, bg=T.CARD)
         self.rec_btns = []
         self._example = f"例如：{h.example}" if h.example else ""

@@ -49,7 +49,7 @@ class RecordsPanel(tk.Frame):
         bar.add(ttk.Button(bar, text="＋ 新增紀錄", style=f"{key}.Accent.TButton", command=self.new_record))
         bar.add(ttk.Button(bar, text="↻", width=3, style=f"{key}.Small.TButton", command=self.reload))
         self.source_var = tk.StringVar(value=SOURCES[0])
-        cb = ttk.Combobox(bar, textvariable=self.source_var, values=SOURCES, state="readonly", width=10)
+        cb = ttk.Combobox(bar, textvariable=self.source_var, values=SOURCES, state="readonly", width=15)      # v0.116：放得下「範例資料（唯讀）」
         self.source_cb = cb                                   # 說明卡片的「帶我走一次」要指這個
         bar.add(cb)
         cb.bind("<<ComboboxSelected>>", lambda e: self.reload())

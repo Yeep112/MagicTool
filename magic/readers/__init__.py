@@ -52,8 +52,16 @@ def detect(path, head_bytes=8192):
     if "[header]" in low or "[data]" in low:
         from .qd_dat import guess_kind
         return guess_kind(low, low)
-    from .raman_txt import looks_like_spectrum
-    return "Raman" if looks_like_spectrum(text) else "?"
+    from .raman_txt import looks_like_spectrum, sniff_map, starts_like_map
+    if looks_like_spectrum(text):
+        return "Raman"
+    if len(raw) >= head_bytes and starts_like_map(text):      # v0.116：mapping 的第一行就比 head_bytes 長
+        try:
+            with open(path, "rb") as f:
+                return "Raman" if sniff_map(f.read(400_000).decode("utf-8", errors="replace")) else "?"
+        except OSError:
+            return "?"
+    return "?"
 
 
 # 讀過的檔案快取（每一頁共用：PPMS、SQUID、Raman 開同一個檔不會重讀；檔案改過就重讀）。

@@ -527,7 +527,7 @@ class App:
 
     def open_finder(self, new=False):
         """⌕ 我想要…（F1 / Ctrl+K）：打幾個字找功能。"""
-        from .guidebar import Finder
+        from .finder import Finder
         old = getattr(self, "_finder", None)
         try:
             if old is not None and old.winfo_exists():

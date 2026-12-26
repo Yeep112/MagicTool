@@ -76,6 +76,11 @@ def cover(app, im, origin, scale=1.0):
         x, y = t.tree.winfo_rootx() - origin[0], t.tree.winfo_rooty() - origin[1]
         box = [x * scale, y * scale, (x + t.col + T.px(2)) * scale, (y + t.tree.winfo_height()) * scale]
         d.rectangle(box, fill=T.CARD)
+    from . import quicklook
+    quicklook.cover(app, d, origin, scale)
+    home = getattr(app, "home", None)                        # 首頁「接著上次」的圖
+    if home is not None and home.shown:
+        home.cover(d, origin, scale)
     return im
 
 
@@ -100,10 +105,25 @@ class ListThumbs:
         tree.heading("#0", text="")
         tree.column("#0", width=self.col, minwidth=self.col, stretch=False, anchor="w")
         self.show(self.wanted())
-        tree.bind("<Map>", lambda e: self.soon(), add="+")
+        self._hooked = False
+        tree.bind("<Map>", lambda e: (self._hook_scroll(), self.soon()), add="+")
         tree.bind("<Configure>", lambda e: self.soon(), add="+")
         for ev in ("<MouseWheel>", "<Button-4>", "<Button-5>", "<KeyRelease>", "<ButtonRelease-1>"):
             tree.bind(ev, lambda e: self.soon(), add="+")
+
+    def _hook_scroll(self):
+        """v0.116：拖捲軸、程式捲動清單時也補畫新露出來的列（以前只有滾輪、按鍵才會補，拖捲軸會看到一排空的）。"""
+        if self._hooked:
+            return
+        self._hooked = True
+        t = self.tree
+        old = str(t.cget("yscrollcommand"))
+
+        def setter(lo, hi):
+            if old:
+                t.tk.call(old, lo, hi)
+            self.soon()
+        t.configure(yscrollcommand=setter)
 
     # ------------------------------------------------------------------ 要不要顯示
     def wanted(self):

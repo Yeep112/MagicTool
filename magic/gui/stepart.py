@@ -62,6 +62,31 @@ def build(rec):
         return V.Section()
 
 
+def stages(rec):
+    """樣品是怎麼長出來的：剖面有變化的每一步 → [(第幾步, 步驟, 做到那一步的剖面)]（清潔、AFM 這種看起來沒變的不算）。"""
+    from ..fab import visual as V
+    out, last = [], None
+    for i, st in enumerate((rec or {}).get("steps") or []):
+        try:
+            sec = V.build_section(rec, upto=i)
+        except Exception:                                    # noqa: BLE001（只是圖）
+            break
+        now = tuple(tuple((m, round(t, 3)) for m, t, _s in c) for c in sec.cols)
+        if any(now) and now != last:
+            out.append((i, st, sec))
+        last = now
+    return out
+
+
+def pick(items, n):
+    """太多時平均挑 n 個：第一個和最後一個一定在。"""
+    if len(items) <= n:
+        return list(items)
+    if n < 2:
+        return items[-1:]
+    return [items[round(k * (len(items) - 1) / (n - 1))] for k in range(n)]
+
+
 def signature(rec):
     """紀錄裡會影響剖面的部分（改了就重畫小圖）。"""
     import hashlib

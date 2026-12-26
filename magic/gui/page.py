@@ -162,8 +162,9 @@ class Page(StepBuild):
             self.redo_btns.append(bt)
         self.live_var = tk.BooleanVar(value=bool(self.st.get("live", False)))
         if key in ("PPMS", "SQUID"):
-            self.live_chk = bf.add(ttk.Checkbutton(bf, text="≈ 即時更新", variable=self.live_var,
+            self.live_chk = bf.add(ttk.Checkbutton(bf, text="即時更新", variable=self.live_var,
                                                    style=f"{key}.TCheckbutton", command=self.toggle_live), side="right")
+            self.live_chk._tip_label = "≈ 即時更新"
         self.auto_var = tk.BooleanVar(value=self.st.get("auto", True))
         bf.add(ttk.Checkbutton(bf, text="自動重畫", variable=self.auto_var, style=f"{key}.TCheckbutton",
                                command=lambda: self.remember(auto=bool(self.auto_var.get()))), side="right")

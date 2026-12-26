@@ -13,6 +13,7 @@ from __future__ import annotations
 import tkinter as tk
 from tkinter import font as tkfont
 
+from . import skin as K
 from . import theme as T
 
 BTN_TEXT = ("⊙ 在照片上點選", "從設計圖", "從對好的照片")
@@ -116,7 +117,7 @@ class PointTable(tk.Canvas):
             bh = lh + T.px(6)
             for j, b in enumerate(r["btns"]):
                 t = str(b.cget("text"))
-                bw = f.measure(t) + T.px(14)
+                bw = K.measure(self, f, t)
                 if x > pad and x + bw > w - pad:             # 放不下：換行（不會被切掉）
                     x, yy = pad, yy + bh + gap
                 items.append(("btn", x, yy, x + bw, yy + bh, t, i, j))
@@ -147,13 +148,11 @@ class PointTable(tk.Canvas):
                 elif it[0] == "btn":
                     _k, x0, y0_, x1, y1, t, ii, jj = it
                     hov = self.hover == ("btn", ii, jj)
-                    self.create_rectangle(x0, y0_, x1, y1, fill=T.CARD if not hov else T.CHIP, outline=T.BORDER,
-                                          tags=("d",))
-                    self.create_text((x0 + x1) / 2, (y0_ + y1) / 2, text=t, font=f, fill=T.TEXT, tags=("d",))
+                    K.button(self, x0, y0_, x1, y1, t, f, hov, tags=("d",))      # v0.116：和其他按鈕同一種樣子
                     self.boxes.append(((x0, y0_, x1, y1), "btn", ii, jj))
                 else:
                     _k, x0, y0_, x1, y1, t, ii, jj = it
-                    self.create_rectangle(x0, y0_, x1, y1, fill="white", outline=T.BORDER, tags=("d",))
+                    self.create_rectangle(x0, y0_, x1, y1, fill=T.FIELD, outline=T.BORDER, tags=("d",))      # v0.116：深色外觀以前是白底淺色字
                     self.create_text(x0 + T.px(4), (y0_ + y1) / 2, text=t, font=f, fill=T.TEXT, anchor="w",
                                      tags=("d",))
                     self.boxes.append(((x0, y0_, x1, y1), "field", ii, jj))

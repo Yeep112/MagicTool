@@ -402,6 +402,219 @@ def _node(p):
     p.dot(12, 12, 2.4)
 
 
+# ---- v0.116.0：以前還是符號字的那些（Flake 的工具、選單上的字）
+def _dashbox(p):
+    for a, b in (((4, 8.4), (4, 4)), ((8.4, 4), (4, 4)), ((15.6, 4), (20, 4)), ((20, 8.4), (20, 4)), ((20, 15.6), (20, 20)), ((15.6, 20), (20, 20)),
+                 ((8.4, 20), (4, 20)), ((4, 15.6), (4, 20))):
+        p.line(a, b)
+    for x, y in ((12, 4), (12, 20), (4, 12), (20, 12)):
+        p.dot(x, y, 1.0)
+
+
+def _cube(p):
+    p.poly((12, 3.2), (20, 7.6), (20, 16.4), (12, 20.8), (4, 16.4), (4, 7.6))
+    p.line((4.2, 7.8), (12, 12), (19.8, 7.8))
+    p.line((12, 12), (12, 20.4))
+
+
+def _cursor(p):
+    p.poly((5.4, 3.6), (5.4, 18.2), (9.4, 14.6), (12.2, 20.4), (15, 19.1), (12.3, 13.5), (17.6, 13))
+
+
+def _union(p):
+    p.poly((3.6, 3.6), (14.4, 3.6), (14.4, 9.6), (20.4, 9.6), (20.4, 20.4), (9.6, 20.4), (9.6, 14.4), (3.6, 14.4))
+
+
+def _subtract(p):
+    p.poly((3.6, 3.6), (14.4, 3.6), (14.4, 9.6), (9.6, 9.6), (9.6, 14.4), (3.6, 14.4))
+    p.line((17.6, 9.6), (20.4, 9.6), (20.4, 12.4), v=150)
+    p.line((20.4, 17.6), (20.4, 20.4), (17.6, 20.4), v=150)
+    p.line((12.4, 20.4), (9.6, 20.4), (9.6, 17.6), v=150)
+
+
+def _intersect(p):
+    p.box(3.6, 3.6, 14.8, 14.8, 1.4)
+    p.box(9.2, 9.2, 20.4, 20.4, 1.4)
+    p.line((9.2, 14.8), (9.2, 9.2), (14.8, 9.2))
+    p.line((9.2, 14.8), (14.8, 14.8), (14.8, 9.2))
+    p.solid(9.2, 9.2, 14.8, 14.8, 0.6)
+
+
+def _auto(p):
+    p.arc(12, 12, 8.2, 20, 70)
+    p.arc(12, 12, 8.2, 110, 160)
+    p.arc(12, 12, 8.2, 200, 250)
+    p.arc(12, 12, 8.2, 290, 340)
+    q = []
+    for k in range(8):
+        r = 6.4 if k % 2 == 0 else 1.9
+        q.append((12 + r * math.sin(math.pi * k / 4), 12 - r * math.cos(math.pi * k / 4)))
+    p.fill(*q)
+
+
+def _perp(p):
+    p.line((12, 4), (12, 19.4))
+    p.line((4, 19.4), (20, 19.4))
+    p.line((12, 14.4), (17, 14.4), (17, 19.2), w=1.5)
+
+
+def _corners(p, pts, r=1.9):
+    for x, y in pts:
+        p.solid(x - r, y - r, x + r, y + r, 0.6)
+
+
+def _rect(p):
+    q = ((4.6, 6.4), (19.4, 6.4), (19.4, 17.6), (4.6, 17.6))
+    p.poly(*q)
+    _corners(p, q)
+
+
+def _polygon(p):
+    q = ((12, 4.2), (20, 10.4), (16.8, 19.2), (7.2, 19.2), (4, 10.4))
+    p.poly(*q)
+    _corners(p, q, 1.8)
+
+
+def _route(p):
+    p.line((5, 18.4), (12, 18.4), (12, 5.6), (19, 5.6))
+    p.dot(5, 18.4, 2.6)
+    p.dot(19, 5.6, 2.6)
+
+
+def _moveby(p):
+    p.line((4.4, 5.6), (4.4, 18.4))
+    p.line((4.8, 12), (20, 12))
+    p.line((15, 7), (20, 12), (15, 17))
+
+
+def _section(p):
+    p.solid(3, 16.6, 21, 20.4, 0.8)
+    p.solid(6, 12, 18, 15, 0.8, v=170)
+    p.poly((8.6, 5), (15.4, 5), (15.4, 9.6), (8.6, 9.6))
+
+
+def _stitch(p):
+    p.line((9, 15.4), (3.6, 15.4), (3.6, 4), (14.8, 4), (14.8, 8.4))
+    p.box(9.4, 8.8, 20.4, 20, 1.2)
+    p.line((10.2, 17.4), (13.6, 14), (15.8, 16.2), (17.6, 14.4), (19.8, 16.6), w=1.5)
+
+
+def _offset(p):
+    p.box(3.6, 3.6, 20.4, 20.4, 2.4)
+    p.box(8.2, 8.2, 15.8, 15.8, 1.2)
+
+
+def _heat(p):
+    v = (255, 120, 70, 170, 255, 120, 70, 150, 255)
+    for k in range(9):
+        x, y = 3.6 + 5.8 * (k % 3), 3.6 + 5.8 * (k // 3)
+        p.solid(x, y, x + 5, y + 5, 1.0, v=v[k])
+
+
+def _sum(p):
+    p.line((17.6, 7), (17.6, 4.4), (6, 4.4), (13, 12), (6, 19.6), (17.6, 19.6), (17.6, 17), w=2.0)
+
+
+def _ai(p):
+    for k in range(3):
+        a = math.radians(90 + 60 * k)
+        p.line((12 - 7.8 * math.cos(a), 12 - 7.8 * math.sin(a)), (12 + 7.8 * math.cos(a), 12 + 7.8 * math.sin(a)), w=2.2)
+
+
+def _bars(p):
+    for x, y in ((4, 12.6), (9.9, 7.4), (15.8, 3.8)):
+        p.solid(x, y, x + 4.2, 19.6, 1.0)
+
+
+def _live(p):
+    p.dot(12, 12, 2.3)
+    for r in (5.2, 8.9):
+        p.arc(12, 12, r, -42, 42)
+        p.arc(12, 12, r, 138, 222)
+
+
+def _flipv(p):
+    p.line((8, 20), (8, 4.4))
+    p.line((3.9, 8.4), (8, 4.2), (12.1, 8.4))
+    p.line((16, 4), (16, 19.6))
+    p.line((11.9, 15.6), (16, 19.8), (20.1, 15.6))
+
+
+def _web(p):
+    p.ring(12, 12, 8.4)
+    p.line((3.8, 12), (20.2, 12))
+    p.line(*[(12 + 3.9 * math.cos(math.radians(a)), 12 + 8.4 * math.sin(math.radians(a))) for a in range(0, 361, 12)], w=1.5)
+
+
+def _package(p):
+    p.box(4, 9, 20, 20, 1.2)
+    p.box(3, 4, 21, 9, 1.0)
+    p.line((9.8, 13), (14.2, 13))
+
+
+def _slides(p):
+    p.box(3, 4.2, 21, 15.6, 1.4)
+    p.line((12, 15.8), (12, 18.4))
+    p.line((7.8, 20.4), (12, 18.2), (16.2, 20.4))
+    p.line((7, 11.8), (10.4, 8.6), (13, 10.8), (17, 7.6), w=1.5)
+
+
+def _round(p):
+    p.line((4.4, 20), (4.4, 13.4))
+    p.arc(13.4, 13.4, 9, 180, 270)
+    p.line((13.4, 4.4), (20, 4.4))
+
+
+def _chamfer(p):
+    p.line((4.4, 20), (4.4, 12.6), (12.6, 4.4), (20, 4.4))
+
+
+def _paste(p):
+    p.box(5, 5, 19, 20.6, 1.8)
+    p.solid(8.6, 2.8, 15.4, 7, 1.2)
+    p.line((12, 10), (12, 16.6), w=1.6)
+    p.line((9, 13.8), (12, 16.8), (15, 13.8), w=1.6)
+
+
+def _lock(p):
+    p.solid(5, 10.6, 19, 20.4, 2)
+    p.line((8, 11), (8, 8))
+    p.arc(12, 8, 4, 180, 360)
+    p.line((16, 8), (16, 11))
+
+
+def _hide(p):
+    _eye(p)
+    p.line((5, 19.4), (19, 4.6), w=4.2, v=0)
+    p.line((5, 19.4), (19, 4.6))
+
+
+def _bulb(p):
+    p.arc(12, 9.8, 6.2, 140, 400)
+    p.line((8, 14.6), (9.2, 17))
+    p.line((16, 14.6), (14.8, 17))
+    p.line((9.4, 17.2), (14.6, 17.2))
+    p.line((10.4, 20.4), (13.6, 20.4))
+
+
+def _link(p):
+    p.line((9.6, 14.4), (14.4, 9.6))
+    p.line((10.6, 7.6), (13, 5.2), (16, 4.4), (18.8, 5.6), (19.6, 8.4), (18.6, 11.2), (16.4, 13.4))
+    p.line((13.4, 16.4), (11, 18.8), (8, 19.6), (5.2, 18.4), (4.4, 15.6), (5.4, 12.8), (7.6, 10.6))
+
+
+def _timeline(p):
+    p.line((6.4, 4), (6.4, 20), w=1.5)
+    for y in (5, 12, 19):
+        p.dot(6.4, y, 2.4)
+        p.line((11.4, y), (20, y))
+
+
+def _record(p):
+    p.ring(12, 12, 8.2)
+    p.dot(12, 12, 4.6)
+
+
 ACTIONS = {
     "folder": _folder, "file": _file, "save": _save, "export": _export, "pencil": _pencil, "search": _search, "refresh": _refresh,
     "restore": _restore, "undo": _undo, "redo": _redo, "copy": _copy, "warn": _warn, "list": _list, "x": _x, "check": _check,
@@ -412,6 +625,11 @@ ACTIONS = {
     "contrast": _contrast, "pause": _pause, "help": _help, "hash": _hash, "first": _first, "last": _last, "image": _image,
     "layers": _layers, "ruler": _ruler, "wave": _wave, "journal": _table2, "node": _node, "home": _home, "move": _move, "sliders": _sliders,
     "panel": _panel, "eye": _eye, "flask": _flask, "updown": _updown,
+    "dashbox": _dashbox, "cube": _cube, "cursor": _cursor, "union": _union, "subtract": _subtract, "intersect": _intersect, "auto": _auto,
+    "perp": _perp, "rect": _rect, "polygon": _polygon, "route": _route, "moveby": _moveby, "section": _section, "stitch": _stitch,
+    "offset": _offset, "heat": _heat, "sum": _sum, "ai": _ai, "bars": _bars, "live": _live, "flipv": _flipv, "web": _web, "package": _package,
+    "slides": _slides, "round": _round, "chamfer": _chamfer, "paste": _paste, "lock": _lock, "hide": _hide, "bulb": _bulb, "link": _link,
+    "timeline": _timeline, "record": _record, "upright": _arrow(0.72, -0.72),
 }
 
 GLYPH = {
@@ -424,6 +642,12 @@ GLYPH = {
     "⤢": "expand", "⋯": "dots", "…": "dots", "＋": "plus", "◐": "contrast", "‖": "pause", "?": "help", "？": "help", "＃": "hash", "#": "hash",
     "⇤": "first", "⇥": "last", "▨": "image", "▣": "image", "◫": "layers", "⟷": "ruler", "↔": "ruler", "∿": "wave", "≣": "journal", "≡": "journal",
     "◆": "node", "◧": "panel", "◉": "eye", "⚗": "flask", "↕": "updown", "⊚": "target", "◩": "layers", "✥": "move", "⌂": "home",
+    # v0.116.0
+    "⬚": "dashbox", "◈": "cube", "↖": "cursor", "⊕": "union", "⊖": "subtract", "⊗": "intersect", "⊛": "auto", "⟂": "perp", "⌘": "keyboard",
+    "▭": "rect", "⬠": "polygon", "⊹": "route", "↦": "moveby", "⊟": "section", "◇": "stitch", "⫽": "offset", "⌗": "heat", "∑": "sum",
+    "✱": "ai", "▮": "bars", "≈": "live", "⇅": "flipv", "⇋": "swap", "◍": "web", "✣": "move", "↗": "upright", "▢": "package", "⇪": "export",
+    "◰": "slides", "◠": "round", "◣": "chamfer", "⇲": "expand", "⎘": "paste", "⇣": "paste", "≋": "list", "◙": "image", "⊤": "pencil",
+    "⊘": "lock", "◌": "hide", "↧": "down", "☼": "bulb", "✚": "plus", "⊠": "link", "⚭": "link", "⋮": "timeline", "●": "record",
 }
 
 

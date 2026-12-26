@@ -2006,6 +2006,7 @@ def run_gui(rep, timeout=90):
         _gui_v1120(app, root, pump)
         _gui_v1140(app, root, pump)
         _gui_v1150(app, root, pump)
+        _gui_v1160(app, root, pump)
         _gui_v1040(app, root, pump)
         _gui_v1030(app, root, pump)
         _gui_v1010(app, root, pump)
@@ -4781,6 +4782,218 @@ def _gui_v1120(app, root, pump):
 def K_step_name(st):
     from .fab import steps as K
     return K.step_name(st)
+
+
+def _gui_v1160(app, root, pump):
+    """v0.116：清單的快速預覽、首頁「接著上次」的圖、⌕ 我想要…（新的樣子）、樣品「怎麼長出來的」、Flake 右欄的四格、圖表樣式的小圖、拖捲軸也補小圖。"""
+    from .core import figlook as FL
+    from .gui import list_thumbs as LT
+    from .gui import quicklook as QL
+    from .gui import theme as T
+    from .testdata import write_all as _wa
+    tmp = TMP.mkdtemp("magic_v1160_")
+    pp = app.page("PPMS")
+    keep = (pp.data.folder, list(pp.data.selected_paths()))
+    inst0, used0, work0, thumbs0 = app.state.get("instrument"), list(app.state.get("used", [])), app.state.get("recent_work"), app.state.get("list_thumbs")
+    low0, big0, look0, grid0, open0 = getattr(app, "low_power", False), QL.BIG, app.view.get("look"), app.view.get("grid", True), app.view.get("style_open", False)
+    geo0, an0 = root.geometry(), pp.current.name
+    t, q = pp.data.tree, pp.data.look
+
+    def hover(i, x=None):
+        b = t.bbox(i)
+        t.event_generate("<Motion>", x=T.px(10) if x is None else x, y=int(b[1] + b[3] // 2))
+    try:
+        app.low_power = False
+        app.state["list_thumbs"] = True
+        LT.refresh_all(app)
+        _wa(os.path.join(tmp, "all"))
+        d = os.path.join(tmp, "all", "PPMS")
+        app.switch("PPMS")
+        pp.data.set_folder(d)
+        assert pump(lambda: len(t.get_children()) >= 5, 15)
+        pump(lambda: pp.busy is None, 10)
+        tc = next(i for i in t.get_children() if "300K_2K" in i)
+        t.see(tc)
+        _upd(root)
+        # 1. 滑鼠停在小圖上 → 大圖＋一句話；移到檔名上、移開就收
+        shown, sel0 = pp.right.fig, list(pp.data.selected_paths())
+        hover(tc)
+        assert pump(lambda: q.shown and q.path == tc, 5), "停在小圖上沒有跳出預覽"
+        assert pump(lambda: any("掉到 0" in q.cv.itemcget(i, "text") for i in q.cv.find_all() if q.cv.type(i) == "text"), 10), "預覽要用一句話說這是什麼"
+        words = [q.cv.itemcget(i, "text") for i in q.cv.find_all() if q.cv.type(i) == "text"]
+        assert os.path.basename(tc) in words and any(" K" in s and "點" in s for s in words), words
+        for i in q.cv.find_all():
+            b = q.cv.bbox(i)
+            assert b[0] >= 0 and b[1] >= 0 and b[2] <= q.cv.winfo_width() and b[3] <= q.cv.winfo_height(), f"預覽裡有東西被切掉：{b}"
+        assert pp.right.fig is shown and pp.data.selected_paths() == sel0, "預覽不能動到現在選的檔、畫的圖"
+        hover(tc, x=T.px(120))
+        _upd(root)
+        assert not q.shown, "滑到檔名上要收起來"
+        # 2. 選了檔按空白鍵：打開、↑↓ 跟著換、再按一次收
+        t.focus_force()
+        t.selection_set(tc)
+        _upd(root)
+        t.event_generate("<space>")
+        assert pump(lambda: q.shown and q.pinned and q.path == tc, 5)
+        t.event_generate("<Leave>")
+        _upd(root)
+        assert q.shown, "空白鍵打開的，滑鼠移開不收"
+        other = next(i for i in t.get_children() if i != tc)
+        t.selection_set(other)
+        assert pump(lambda: q.path == other, 5), "換了選的檔，預覽要跟著換"
+        t.event_generate("<space>")
+        _upd(root)
+        assert not q.shown and not q.pinned
+        # 3. 太大的檔不為了預覽去讀；省電模式滑過去不跳、按空白鍵才跳
+        from . import readers as RD
+        RD._CACHE.clear()
+        QL._MADE.clear()
+        QL.BIG = 1000
+        im, lines = QL.get(app, "PPMS", tc, 100, 50)
+        assert im is None and "MB" in lines[0] and not QL.loaded(tc), lines
+        QL.BIG = big0
+        app.low_power = True
+        hover(tc)
+        pump(lambda: False, 0.5)
+        assert not q.shown, "省電模式：滑過去不讀檔"
+        app.low_power = low0
+        # 4. 拖捲軸（沒有滾輪、按鍵的事件）：新露出來的列也要有小圖
+        many = os.path.join(tmp, "many")
+        os.makedirs(many)
+        with open(other, "rb") as fh_:
+            raw = fh_.read()
+        for k in range(120):
+            with open(os.path.join(many, f"file_{k:03d}.dat"), "wb") as fh_:
+                fh_.write(raw)
+        pp.data.set_folder(many)
+        assert pump(lambda: len(t.get_children()) == 120, 15)
+        th = pp.data.thumbs
+        assert pump(lambda: len(th._photos) >= 3 and not th._busy, 15)
+        t.yview_moveto(0.6)
+        assert pump(lambda: all(i in th._photos for i in th.visible()), 15), "捲過去的那幾列沒有補上小圖"
+        # 5. 首頁「接著上次」：每張卡片是那筆資料自己的圖；給 AI 的截圖要塗掉；關掉小圖就不讀檔
+        rm = os.path.join(tmp, "all", "Raman", "synthetic_monolayer.txt")
+        app.state["recent_work"] = [{"path": tc, "key": "PPMS", "analysis": "R–T 與 Tc", "t": "2026-01-02 03:04"},
+                                    {"path": rm, "key": "Raman", "analysis": "", "t": "2026-01-01 03:04"}]
+        root.geometry(f"{T.px(1400)}x{T.px(860)}")
+        _upd(root)
+        h = app.show_home()
+        _upd(root)
+        tall = bool(h._work)                                 # 這台螢幕夠高才有圖（矮的只有一行字）
+        if h.winfo_height() >= T.px(690):
+            assert tall and pump(lambda: len(h._real) == 2, 15), "「接著上次」要有那筆資料自己的圖"
+            from PIL import Image
+            im = Image.new("RGB", (root.winfo_width(), root.winfo_height()), "#ff0000")
+            LT.cover(app, im, (root.winfo_rootx(), root.winfo_rooty()), 1.0)
+            x, y, w, hh = h._work[0]
+            at = (h.winfo_rootx() - root.winfo_rootx() + x + w // 2, h.winfo_rooty() - root.winfo_rooty() + y + hh // 2)
+            assert im.getpixel(at) != (255, 0, 0), "給 AI 的截圖：首頁的圖要塗掉"
+            app.state["list_thumbs"] = False
+            app.show_home()
+            QL._MADE.clear()
+            app.show_home()
+            pump(lambda: False, 0.4)
+            assert not h._real and not QL._MADE, "設定裡關掉小圖：首頁也不為了圖去讀檔"
+            app.state["list_thumbs"] = True
+        assert not [b for b in h.boxes if b[2] > h.winfo_width() + 1], "首頁有東西超出右邊"
+        h.go(next(b[4] for b in h.boxes if isinstance(b[4], tuple) and b[4][1]["path"] == tc))
+        assert pump(lambda: pp.busy is None and not h.shown and pp.current.name == "R–T 與 Tc", 15), "點「接著上次」要回到那個檔、那個分析"
+        # 6. 圖表樣式：點小圖就換；樣式列平常是畫的，也看得到三張小圖
+        rp = pp.right
+        if not app.view.get("style_open", False):
+            rp.toggle_style()
+        _upd(root)
+        lp = rp.look_cb
+        g = rp.style_bar.group_of(lp)
+        assert rp.style_bar.activate(g)
+        _upd(root)
+        for k, look in enumerate(lp.looks):
+            lp.event_generate("<Button-1>", x=k * (lp.tw + lp.gap) + lp.tw // 2, y=lp.th // 2)
+            _upd(root)
+            assert FL.norm(app.view.get("look")) == look == rp.look_var.get(), look
+            assert pump(lambda: pp.busy is None, 10)
+        # 7. ⌕ 我想要…：打字、選頁、Enter 帶過去；原本大小和縮到最小都放得下
+        f = app.open_finder()
+        _upd(root)
+        _audit_window(f, "⌕ 我想要…（v0.116）", root)
+        f.var.set("Tc")
+        _upd(root)
+        assert f.rows and f.tree.selection(), "打了字要先選好最像的那一個"
+        n_all = len(f.rows)
+        f.pick_page("PPMS")
+        _upd(root)
+        assert 0 < len(f.rows) <= n_all and all(e[1] == "PPMS" for e in f.rows.values()), "只看 PPMS 的"
+        assert f.preview.find_all(), "右邊要有選到的那一個的圖和說明"
+        f.destroy()
+        # 8. 樣品頁：夠寬時右邊有「怎麼長出來的」，點哪一張就到那一步
+        from .gui import stepart as SA
+        from .gui.sample_hero import SampleHero
+        sp = app.page("Samples")
+        app.switch("Samples")
+        if sp.lib is None or not sp.lib.samples:
+            sp.open_demo()
+        assert pump(lambda: sp.tree.get_children(), 15)
+        sp.tree.selection_set(sp.tree.get_children()[0])
+        assert pump(lambda: sp.tl.get_children() and [w for w in sp.body.winfo_children() if isinstance(w, SampleHero)], 10)
+        hero = next(w for w in sp.body.winfo_children() if isinstance(w, SampleHero))
+        rec = sp.record()
+        st = SA.stages(rec)
+        assert len(st) >= 2 and [s[0] for s in st] == sorted(s[0] for s in st)
+        hero.place(x=0, y=0, width=T.px(1100))               # 不管這台螢幕多寬，直接給它夠寬的空間
+        assert pump(lambda: len(hero.tiles) >= 2, 5), "夠寬時要畫出每一步的小圖"
+        assert hero.tiles[-1][4] == st[-1][0] and hero.tiles[0][4] == st[0][0], "第一張 = 第一次長出東西，最後一張 = 現在"
+        assert hero.tiles[-1][2] <= T.px(1100), "小圖超出右邊"
+        x0, y0, x1, y1 = hero.tiles[0][:4]
+        hero.event_generate("<Motion>", x=int(x0 + 9), y=int(y0 + 9))
+        assert "點一下" in hero._tip_text and hero._hot is hero.tiles[0]
+        hero.event_generate("<Button-1>", x=int(x0 + 9), y=int(y0 + 9))
+        assert pump(lambda: sp.step_id == st[0][1]["id"], 5), "點小圖要到時間軸的那一步"
+        # 9. Flake 右欄：還沒選東西時四格數字，點一格到那一步
+        fp = app.page("Flake")
+        from .gui.canvas_rows import StatTiles
+        app.switch("Flake")
+        _upd(root)
+        fp.sel = None
+        fp.gs.items = []
+        fp._props_sig_shown = None
+        fp.fill_props()
+        _upd(root)
+        tiles = [w for w in fp.prop_host.body.winfo_children() if isinstance(w, StatTiles)]
+        assert len(tiles) == 1 and [i[1] for i in tiles[0].items] == ["照片", "flake", "contact", "引線"]
+        assert tiles[0].items[0][2] == str(len(fp.d["photos"]))
+        tw = tiles[0]
+        assert len(tw.boxes) == 4 and max(b[2] for b in tw.boxes) <= tw.winfo_width() and max(b[3] for b in tw.boxes) <= tw.winfo_height() + 1, "四格超出去了"
+        step0 = fp.step
+        b = tw.boxes[1]
+        tw.event_generate("<Button-1>", x=int(b[0] + 9), y=int(b[1] + 9))
+        _upd(root)
+        assert fp.step == 2, "點 flake 那一格要到「描 flake」"
+        fp.show_step(step0)
+    finally:
+        QL.BIG = big0
+        app.low_power = low0
+        q.hide()
+        app.hide_home()
+        for k, v in (("recent_work", work0), ("list_thumbs", thumbs0)):
+            if v is None:
+                app.state.pop(k, None)
+            else:
+                app.state[k] = v
+        LT.refresh_all(app)
+        pp.right.set_look(look0)
+        app.view["grid"] = grid0
+        app.view["style_open"] = open0
+        pp.right.sync_style_open()
+        pp.right.sync_view()
+        root.geometry(geo0)
+        pp.select_analysis(an0)
+        if keep[0]:
+            pp.data.set_folder(keep[0], select=keep[1])
+        app.state["used"] = used0
+        if inst0:
+            app.switch(inst0)
+        _upd(root)
+        TMP.remove(tmp)
 
 
 def _gui_v1150(app, root, pump):

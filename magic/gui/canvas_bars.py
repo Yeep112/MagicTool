@@ -189,9 +189,14 @@ class ButtonFlow(_CanvasRow):
         x, y = 0, 0
         if self.label:
             fb = self._font(9, "bold")
-            lw = min(fb.measure(self.label), max(w - T.px(4), 0))
-            self.create_text(0, y + bh / 2, text=_fit(fb, self.label, lw), font=fb, fill=T.MUTED, anchor="w")
-            x = lw + T.px(8)
+            icon, text = K.I.split(self.label)                    # v0.116：小標題最前面的符號也用同一套圖示
+            ix = 0
+            if icon:
+                ix = T.px(19)
+                self.create_image(0, y + bh / 2, image=K.I.photo(self, icon, T.px(14), T.MUTED, on=str(self.cget("bg"))), anchor="w")
+            lw = min(fb.measure(text), max(w - T.px(4) - ix, 0))
+            self.create_text(ix, y + bh / 2, text=_fit(fb, text, lw), font=fb, fill=T.MUTED, anchor="w")
+            x = ix + lw + T.px(8)
         vis = [(b, s) for b, s in self.items if b not in self.hidden]
         lefts = [b for b, s in vis if s != "right"]
         rights = [b for b, s in vis if s == "right"]
@@ -630,19 +635,17 @@ class FormFlow(tk.Canvas):
         gap, pady = T.px(6), T.px(2)
         y = T.px(2)
         for r in self.rows:
-            x, line_h = T.px(4), 0
+            x, line = T.px(4), []
             for g in r.groups:
                 gw, gh = self._size_of(g)
                 if gw <= 0:
                     continue
-                if x > T.px(4) and x + gw > W - T.px(4):
-                    x, y = T.px(4), y + line_h + pady
-                    line_h = 0
-                self._draw_group(g, x, y, gh)
-                self.boxes.append(((x, y, x + gw, y + gh), g))
+                if line and x + gw > W - T.px(4):
+                    y += self._draw_line(line, y) + pady
+                    x, line = T.px(4), []
+                line.append((x, g, gw, gh))
                 x += gw + gap
-                line_h = max(line_h, gh)
-            y += line_h + pady
+            y += self._draw_line(line, y) + pady
         if self.active is not None:                         # 正在用的那一組：搬到新的位置
             b = self.box_of_group(self.active[0])
             if b is None:
@@ -659,6 +662,15 @@ class FormFlow(tk.Canvas):
                 self.configure(height=h)
         except tk.TclError:
             pass
+
+    def _draw_line(self, line, y):
+        """畫一行（高矮不一樣的上下置中，v0.116）→ 這一行多高。"""
+        h = max((gh for _x, _g, _w, gh in line), default=0)
+        for x, g, gw, gh in line:
+            y0 = y + (h - gh) // 2
+            self._draw_group(g, x, y0, gh)
+            self.boxes.append(((x, y0, x + gw, y0 + gh), g))
+        return h
 
     def _draw_group(self, g, x, y, gh):
         for c in self._children(g):
@@ -706,12 +718,15 @@ class FormFlow(tk.Canvas):
                         on = str(self.getvar(str(c.cget("variable")))).lower() in ("1", "true")
                     except tk.TclError:
                         on = False
-                K.check(self, x, cy, on, T.CHECK_ON, disabled=dis, tags=("d",))
+                page = next((p for p in str(c.cget("style")).split(".") if p in T.ACCENTS), "")      # 勾起來的顏色和滑過去之後真的那個一樣
+                K.check(self, x, cy, on, T.accent(page)["main"] if page else T.CHECK_ON, disabled=dis, tags=("d",))
                 self.create_text(x + T.px(20), cy, text=str(c.cget("text")), font=f,
                                  fill=T.FAINT if dis else T.TEXT, anchor="w", tags=("d",))
             elif cls == "TButton":
                 y0 = cy - ch / 2 + 1
                 K.button(self, x, y0, x + cw, y0 + ch - 2, str(c.cget("text")), f, disabled=dis, tags=("d",))
+            elif hasattr(c, "paint"):                          # 自己畫的（圖表樣式的小圖）：同一段程式畫在這裡
+                c.paint(self, x, cy - ch / 2, tags=("d",))
             x += cw + px[1]
 
     # ------------------------------------------------------------------ 換成真的元件
