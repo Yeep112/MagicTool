@@ -1438,6 +1438,10 @@ class FlakePage(PlainBand, StepBuild):
             self.photo_tree.heading(c, text=t)
             self.photo_tree.column(c, width=T.px(w), anchor="w" if c == "name" else "center", stretch=c == "name")
         self.photo_tree.pack(fill="x")
+        from .list_thumbs import ListThumbs                # v0.114：每張照片前面一張小圖（不同倍率一眼分得出來）
+        self._photo_paths = {}
+        self.photo_thumbs = ListThumbs(self.app, self.photo_tree, KEY, self._photo_thumb, size=(34, 20), local=True,
+                                       sig=lambda i: (self._photo_paths.get(i), ListThumbs._file_sig(self._photo_paths.get(i) or "")))
         self.photo_tree.bind("<ButtonRelease-1>", self._photo_tree_click)
         from .widgets import EmptyHint                     # v0.40：空的時候給一句引導
         self._photo_hint = EmptyHint(self.photo_tree, "還沒有照片", "＋ 開啟照片", self.add_photo_dialog,
@@ -2287,6 +2291,9 @@ class FlakePage(PlainBand, StepBuild):
     def _keep_img(self, path, im):
         self._photo_bad.discard(path)
         self._imgs[path] = im
+        tb = getattr(self, "photo_thumbs", None)
+        if tb is not None:
+            tb.opened([i for i, p in self._photo_paths.items() if p == path])      # 大檔讀進來了：小圖補上
         while len(self._imgs) > self.full_keep:
             self._imgs.pop(next(iter(self._imgs)))
 
@@ -2416,17 +2423,40 @@ class FlakePage(PlainBand, StepBuild):
             self.zoom_photo()
         self.canvas.redraw_soon()
 
+    def _photo_thumb(self, iid):
+        """照片小圖（背景）：已經讀進來的直接縮；沒讀過的只讀小檔、JPG（JPG 可以只解一小張，很快）。"""
+        from PIL import Image, ImageOps
+        path = self._photo_paths.get(iid)
+        im = self._imgs.get(path) or (self._disp.get(path) or (None,))[0]
+        w, h = self.photo_thumbs.w, self.photo_thumbs.h
+        if im is None:
+            jpg = str(path).lower().endswith((".jpg", ".jpeg"))
+            if not path or (not jpg and os.path.getsize(path) > 4_000_000):
+                return None
+            with Image.open(path) as f:
+                f.draft("RGB", (w * 4, h * 4))
+                im = f.convert("RGB")
+        from ..core import thumbs as TH
+        return TH._done(ImageOps.fit(im, (w, h)), w, h, T.CARD)
+
     def _fill_photo_tree(self):
         tv = getattr(self, "photo_tree", None)
         if tv is None:
             return
         tv.delete(*tv.get_children())
         photos = (self.d or {}).get("photos", [])
+        now = {str(i): ph.get("path") for i, ph in enumerate(photos)}
+        for i, p in list(self._photo_paths.items()):         # 刪掉、換過的照片：編號一樣也不能沿用舊的小圖
+            if now.get(i) != p:
+                self.photo_thumbs._photos.pop(i, None)
+        self._photo_paths = now
         for i in P.mag_order(photos):                     # 倍率最大（µm/pixel 最小、看到的 marker 最少）在最上面
             ph = photos[i]
             res, how = P.photo_um_px(ph, photos)
             txt = "未知" if res is None else (f"{res:.3g}" if how == "對位" else f"≈{res:.2g}")
-            tv.insert("", "end", iid=str(i), values=("✓" if ph.get("visible", True) else "—", ph["name"], txt))
+            tv.insert("", "end", iid=str(i), image=self.photo_thumbs.image(str(i)),
+                      values=("✓" if ph.get("visible", True) else "—", ph["name"], txt))
+        self.photo_thumbs.changed()
         if self.d and self.d.get("photos") and tv.exists(str(self.photo_i)):
             tv.selection_set(str(self.photo_i))
         hint = getattr(self, "_photo_hint", None)

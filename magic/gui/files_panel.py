@@ -432,7 +432,7 @@ class FilePanel(tk.Frame):
                                      _when(f["mtime"], year), f["name"]))
         self._show_kind(len({f["kind"] for f in vis}) > 1)
         self._refit_names(force=True)
-        self.thumbs.changed()
+        self.thumbs.changed({f["path"]: f["mtime"] for f in vis})
         fit = getattr(self.page, "_fit_split_soon", None)
         if fit is not None:
             fit()                                            # 列數變了：小螢幕時上下怎麼分要重算

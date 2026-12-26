@@ -174,7 +174,24 @@ def _stack(p):
         p.dot(x, y, 4.6 if k < 4 else 6.5, p.c, None if k < 4 else mix(INK, p.c, 0.45))
 
 
-PICS = {"stack": _stack, "tc": _tc, "raman": _raman, "afm": _afm, "flake": _flake, "etch": _etch}
+def _loop(p):
+    """超導體的 M–H 迴線：來回掃磁場，兩條不重疊。"""
+    p.grid()
+
+    def f(u, s):
+        v = 2 * u - 1
+        return 0.5 + s * 0.40 * math.exp(-abs(v) * 2.6) * (1 - 0.25 * v * s) - 0.10 * v
+    up = [p.at(k / 160, f(k / 160, 1)) for k in range(161)]
+    dn = [p.at(k / 160, f(k / 160, -1)) for k in range(161)]
+    p.d.polygon([(x * SS, y * SS) for x, y in up + dn[::-1]], fill=to_rgb(mix(INK, p.c, 0.20)))
+    p.line(up, w=2.4)
+    p.line(dn, w=2.4)
+    x, y = up[80]
+    p.dot(x, y, 5, HOT, mix(INK, HOT, 0.35))
+
+
+START = {"PPMS": "tc", "SQUID": "loop", "Raman": "raman", "AFM": "afm", "Etching": "etch", "Samples": "stack", "Flake": "flake"}      # 每一頁「還沒有資料」時的圖
+PICS = {"loop": _loop, "stack": _stack, "tc": _tc, "raman": _raman, "afm": _afm, "flake": _flake, "etch": _etch}
 
 
 @functools.lru_cache(maxsize=48)

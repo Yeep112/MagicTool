@@ -1373,6 +1373,11 @@ class FeatureList(tk.Canvas):
             if desc_txt:
                 # v0.71：說明只放一行（放不下結尾「…」）；完整的說明滑鼠停上去看、F1 看（以前 3–5 行公式，一頁只看得到 4 個功能）
                 desc_txt = " ".join(desc_txt.split())
+                if not why and self.plain is None and f["desc"].measure(desc_txt) > wrap:
+                    from ..core import plain as PL          # v0.114：放不下就用白話的那一句（完整），不要切一半的長句子
+                    say = PL.short(self.accent, a.name)
+                    if say and f["desc"].measure(say) <= wrap:
+                        desc_txt = say
                 desc_txt = fit_text(f["desc"].measure, desc_txt, wrap, always=True)
                 d = self.create_text(x_txt, bottom, text=desc_txt, anchor="nw", font=f["desc"], fill=T.WARNING if why else T.MUTED)
                 bottom = self.bbox(d)[3]
@@ -1752,12 +1757,33 @@ class EmptyHint:
         self.tree = tree
         self.box = tk.Frame(tree, bg=T.CARD)
         self.lab = tk.Label(self.box, text=text, bg=T.CARD, fg=T.MUTED, font=T.font(9), justify="center")
+        self._icon(command is not None)
         self.lab.pack()
         self.btn = None
         if btn_text and command:
             self.btn = ttk.Button(self.box, text=btn_text, style=style, command=command)
             self.btn.pack(pady=(2, 0))
         tree.bind("<Map>", lambda e: self.refresh(), add="+")
+
+    def _icon(self, folder):
+        """v0.114：字的上面一個淡淡的圖示（圓底），空白的地方不再只有一行小字。"""
+        try:
+            from PIL import Image, ImageTk
+
+            from . import icons as I
+            from . import skin as K
+            from .colors import to_rgb
+            n = T.px(44)
+            soft = T.mix_color(T.FAINT, T.CARD, 0.82)
+            im = Image.new("RGB", (n, n + T.px(6)), to_rgb(T.CARD))
+            q = K.pil_rr(n, n, n // 2, soft, "")
+            im.paste(q, (0, 0), q)
+            ic = I.image("folder" if folder else "list", T.px(20), T.mix_color(T.FAINT, T.CARD, 0.15))
+            im.paste(ic, ((n - ic.width) // 2, (n - ic.height) // 2), ic)
+            self._img = ImageTk.PhotoImage(im, master=self.box)
+            self.lab.configure(image=self._img, compound="top")
+        except Exception:                                    # noqa: BLE001（只是裝飾）
+            pass
 
     def set_text(self, text, button=True):
         """換引導的字（例如「還沒有選資料夾」→「沒有符合的」）；button=False 不顯示按鈕。"""

@@ -693,7 +693,7 @@ class PreviewSaveDialog(tk.Toplevel):
         tk.Label(right, text="存出來的樣子", bg=T.SUBTLE, fg=T.TEXT, font=T.font(10, "bold"), anchor="w").pack(fill="x")
         self.prev_host = tk.Frame(right, bg=T.SUBTLE)
         self.prev_host.pack(fill="both", expand=True, pady=(6, 6))
-        self.prev = tk.Label(self.prev_host, bg="#ffffff", bd=1, relief="solid", text="畫預覽中…", fg=T.MUTED)
+        self.prev = tk.Label(self.prev_host, bg="#ffffff", bd=0, highlightthickness=1, highlightbackground=T.BORDER, text="畫預覽中…", fg=T.MUTED)
         self.prev.place(relx=0.5, rely=0.5, anchor="center")
         self.info = fit_label(tk.Label(right, text="", bg=T.SUBTLE, fg=T.TEXT, font=T.font(9), anchor="w", justify="left"), 6)
         self.info.pack(fill="x")

@@ -46,7 +46,7 @@ def node(tree, kind, w, h, first, last, solid=True):
     from PIL import ImageTk
     root = tree._root()
     cache = root.__dict__.setdefault("_magic_nodes", {})
-    k = (kind, w, h, bool(first), bool(last), bool(solid), step_color(kind), T.mix_color(T.LINE, T.TEXT, 0.10), T.CARD)
+    k = (kind, w, h, bool(first), bool(last), bool(solid), step_color(kind), T.mix_color(T.LINE, T.TEXT, 0.22), T.CARD)
     if k not in cache:
         cache[k] = ImageTk.PhotoImage(node_image(*k), master=root)
     return cache[k]

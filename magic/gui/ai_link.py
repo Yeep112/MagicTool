@@ -403,13 +403,21 @@ class AILink:
         return base64.b64encode(buf.getvalue()).decode("ascii")
 
     def _grab(self):
+        """拍主視窗。清單前面的小圖（沒打開的檔案的內容）一律塗掉才交出去；塗不掉就不給（v0.114）。"""
+        from .list_thumbs import cover
+        im, origin, scale = self._grab_raw()
+        return cover(self.app, im, origin, scale)
+
+    def _grab_raw(self):
+        """→ (圖, 圖的左上角在螢幕上的位置, 圖的 pixel ÷ 螢幕的 pixel)"""
         root = self.app.root
         if str(root.state()) == "iconic":
             raise RuntimeError("Magic Tool 縮到工作列了，看不到畫面")
         root.update_idletasks()
         if sys.platform.startswith("win"):
             try:
-                return grab_windows(root)                 # 視窗被別的程式擋住也拍得到（不用跳到最上面）
+                im = grab_windows(root)                   # 視窗被別的程式擋住也拍得到（不用跳到最上面）
+                return im, im.info["origin"], 1.0
             except Exception:
                 pass
         from PIL import ImageGrab
@@ -418,7 +426,8 @@ class AILink:
             root.attributes("-topmost", True)            # 被擋住會拍到別的視窗：拍的那一下放到最上面
             from .tkpump import pump_events
             pump_events(root, 0.3)
-            return ImageGrab.grab(bbox=(x, y, x + w, y + h))
+            im = ImageGrab.grab(bbox=(x, y, x + w, y + h)).convert("RGB")
+            return im, (x, y), im.width / max(w, 1)
         finally:
             try:
                 root.attributes("-topmost", False)
@@ -888,7 +897,9 @@ def grab_windows(root):
     img = Image.frombuffer("RGB", (w, h), buf, "raw", "BGRX", 0, 1)
     if img.getextrema() == ((0, 0), (0, 0), (0, 0)):
         raise OSError("拍到全黑")
-    return img.copy()
+    img = img.copy()
+    img.info["origin"] = (rect.left, rect.top)               # 這張圖的左上角在螢幕上的位置（含視窗邊框）
+    return img
 
 
 LEVEL_HELP = {

@@ -200,7 +200,7 @@ def image_tile(z, w, h, on="#ffffff", lut=None):
     """AFM 影像 → 小圖：先抽點，去掉平面傾斜，再裁成 w:h。lut = 256×3 的色盤（沒給 = 灰階）。"""
     from PIL import Image
     z = np.asarray(z, float)
-    if z.ndim != 2 or min(z.shape) < 4:
+    if z.ndim != 2 or min(z.shape) < 4 or not np.isfinite(z).any():
         return blank(w, h, on=on)
     k = max(1, min(z.shape[0] // (h * 3), z.shape[1] // (w * 3)))
     z = z[::k, ::k]
@@ -213,11 +213,9 @@ def image_tile(z, w, h, on="#ffffff", lut=None):
         n = max(4, int(round(ny / want)))
         z = z[:, (nx - n) // 2:(nx - n) // 2 + n]
     ny, nx = z.shape
-    med = np.nanmedian(z, axis=1) if np.isfinite(z).any() else np.zeros(ny)
-    z = z - np.where(np.isfinite(med), med, 0)[:, None]          # 每一條掃描線先對齊
-    gx = np.nanmedian(np.diff(z, axis=1)) if nx > 1 else 0.0
-    z = z - (gx if np.isfinite(gx) else 0.0) * np.arange(nx)[None, :]
-    z = np.where(np.isfinite(z), z, 0.0)
+    z = np.where(np.isfinite(z), z, np.nanmedian(z))
+    z = z - np.median(z, axis=1)[:, None]                       # 每一條掃描線先對齊
+    z = z - np.median(np.diff(z, axis=1)) * np.arange(nx)[None, :]
     lo, hi = np.percentile(z, [1, 99.5])
     g = np.clip((z - lo) / ((hi - lo) or 1.0) * 255, 0, 255).astype(np.uint8)
     im = Image.fromarray(np.asarray(lut, np.uint8)[g] if lut is not None else np.repeat(g[..., None], 3, 2), "RGB")

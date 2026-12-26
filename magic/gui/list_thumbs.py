@@ -24,6 +24,7 @@ from . import theme as T
 BIG = 4_000_000                    # 比這個大的檔不為了小圖讀
 SLOW = 1.5                         # 一個檔讀這麼久 = 這個資料夾很慢（網路硬碟）
 KEEP = 600
+AGAIN = 20.0                       # 檔案變了：同一個檔至少隔這麼久才重畫小圖（邊量邊看時不要一直讀）
 W0, H0 = 44, 20                    # 小圖的大小（100% 縮放時）
 _MADE = OrderedDict()              # 做好的 PIL 圖：每一頁共用（key 有檔案的修改時間，改過就重做）
 
@@ -50,6 +51,34 @@ def style_for(key, row=None, name="Thumb", pad=3):
     return name
 
 
+def refresh_all(app):
+    """設定裡開 / 關小圖之後：全部的清單照新的設定（已經關掉的視窗、重建過的頁面順便拿掉）。"""
+    alive = []
+    for t in app.__dict__.get("_list_thumbs", []):
+        try:
+            if t.tree.winfo_exists():
+                t.show(True)                                 # 關掉的話 show 會自己收起來
+                alive.append(t)
+        except tk.TclError:
+            pass
+    app._list_thumbs = alive
+
+
+def cover(app, im, origin, scale=1.0):
+    """拍好的視窗畫面 → 把每個清單的小圖塗掉（AI 連線的截圖用）。
+    小圖是「還沒打開的檔案」的內容，AI 只該看到使用者打開的那一個 → 從圖上直接蓋掉，不是叫它不要看。
+    origin = 圖的左上角在螢幕上的位置；scale = 圖的 pixel ÷ 螢幕的 pixel。出錯就往外丟：蓋不掉就不要給。"""
+    from PIL import ImageDraw
+    d = ImageDraw.Draw(im)
+    for t in app.__dict__.get("_list_thumbs", []):
+        if not t._shown or not t.tree.winfo_exists() or not t.tree.winfo_viewable():
+            continue
+        x, y = t.tree.winfo_rootx() - origin[0], t.tree.winfo_rooty() - origin[1]
+        box = [x * scale, y * scale, (x + t.col + T.px(2)) * scale, (y + t.tree.winfo_height()) * scale]
+        d.rectangle(box, fill=T.CARD)
+    return im
+
+
 class ListThumbs:
     def __init__(self, app, tree, key, make, sig=None, size=(W0, H0), row=None, local=False):
         """local = 不用讀檔（從記憶體裡的紀錄直接畫），不受檔案大小、省電模式限制。"""
@@ -60,10 +89,12 @@ class ListThumbs:
         self._busy = False
         self._slow = 0
         self._photos = {}                       # iid → (key, PhotoImage)：畫面上在用的
+        self._when = {}                         # iid → (修改時間, 什麼時候畫的)
         self._stale = set()                     # 要重畫的
         self._skip = set()                      # 太大、讀不懂的：不要一直重試（打開過之後 redo 會再試）
         self._blank = None
         self._shown = None
+        app.__dict__.setdefault("_list_thumbs", []).append(self)      # 設定裡的開關：一次開／關全部
         tree.configure(style=style_for(key, row))
         self.col = self.w + T.px(8)
         tree.heading("#0", text="")
@@ -133,8 +164,17 @@ class ListThumbs:
             y += max(8, self.h // 2)
         return out
 
-    def changed(self):
-        """清單換過了：不在清單上的圖丟掉，看得到的重新排。"""
+    def changed(self, when=None):
+        """清單換過了：不在清單上的圖丟掉，看得到的重新排。
+        when = {iid: 修改時間}：正在量的檔一直變長，小圖跟著換，但同一個檔 AGAIN 秒內只重畫一次。"""
+        now = time.monotonic()
+        for i, w in (when or {}).items():
+            old = self._when.get(i)
+            if old is None:
+                self._when[i] = (w, now)
+            elif old[0] != w and i in self._photos and now - old[1] > AGAIN:
+                self._when[i] = (w, now)
+                self._stale.add(i)
         self._gen += 1
         self._slow = 0
         self._skip.clear()
@@ -167,12 +207,15 @@ class ListThumbs:
         gen = self._gen
         base = (self.key, self.w, self.h, line_color(self.key)) + colors()
 
+        redo = [i for i in todo if i in self._photos]
+
         def work():
-            got = []
+            got, left = [], set(redo)
             try:
                 for iid in todo:
                     if gen != self._gen or getattr(self.app, "dead", False):
                         break
+                    left.discard(iid)
                     s = self.sig(iid)
                     k = base + (iid, s)
                     im = _MADE.get(k)
@@ -196,7 +239,7 @@ class ListThumbs:
                         self.app.post(("call", lambda g=got: self._put(gen, g)))
                         got = []
             finally:
-                self.app.post(("call", lambda g=got: self._finish(gen, g)))
+                self.app.post(("call", lambda g=got: self._finish(gen, g, left)))
         self.app.submit(work)
 
     def _make(self, iid, s):
@@ -225,16 +268,17 @@ class ListThumbs:
         except tk.TclError:
             pass
 
-    def _finish(self, gen, got):
+    def _finish(self, gen, got, left=()):
         self._busy = False
+        self._stale.update(left)                             # 做到一半停下來：還沒重畫的下次再做
         self._put(gen, got)
         if gen != self._gen:
             self.soon(20)                                    # 做到一半清單換了：接著做新的
 
     # ------------------------------------------------------------------ 檔名太長：省略中間、留住尾巴
-    def names(self, col, full):
+    def names(self, col, full, keep=0.45):
         """「col」那一欄顯示的字照寬度省略中間（full(iid) = 完整的字）；停在上面看得到完整的。"""
-        self._names = (col, full)
+        self._names, self._keep = (col, full), keep
         self._names_w = 0
         t = self.tree
 
@@ -260,7 +304,7 @@ class ListThumbs:
                 self._measure = char_measure(self._name_f.measure)
             from ..core.panes import fit_middle
             for iid in self.tree.get_children():
-                show = fit_middle(self._measure, full(iid), w - T.px(10))
+                show = fit_middle(self._measure, full(iid), w - T.px(10), self._keep)
                 if self.tree.set(iid, col) != show:
                     self.tree.set(iid, col, show)
         except tk.TclError:

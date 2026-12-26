@@ -16,6 +16,7 @@ from tkinter import messagebox, ttk
 from ..etching import methods as MT
 from ..etching import store
 from ..etching.model import EtchInput, EtchInputError, compute, parse_steps, parse_values
+from . import skin as SK
 from . import theme as T
 from .etch_methods_ui import (FIELD_ARROW, STACK_STAGES, MethodAnimDialog, MethodsDialog, StackAnim,
                               StackDiagram, TestMethodAnimDialog)
@@ -147,8 +148,8 @@ class EtchWizard(EtchFormMixin, DraftMixin, tk.Toplevel):
         self.stage_btns = []
         self._stage_full = []
         for i, (num, name, _) in enumerate(STAGES):
-            b = tk.Label(tl, text=f"{num} {name}", bg=T.CHIP, fg=T.MUTED, font=T.font(9, "bold"), padx=8, pady=5,
-                         cursor="hand2")
+            b = SK.StageTab(tl, text=f"{num} {name}", bg=T.CHIP, fg=T.MUTED, padx=8)
+            b.configure(cursor="hand2")
             self._stage_full.append((b, f"{num} {name}", num))
             b.grid(row=0, column=2 * i, sticky="ew")
             b.bind("<Button-1>", lambda e, i=i: self.select_stage(i))
@@ -200,8 +201,8 @@ class EtchWizard(EtchFormMixin, DraftMixin, tk.Toplevel):
         tl.pack(fill="x")
         self.sstage_btns = []
         for i, (num, name, _) in enumerate(STACK_STAGES):
-            b = tk.Label(tl, text=f"{num} {name}", bg=T.CHIP, fg=T.MUTED, font=T.font(9, "bold"), padx=6, pady=5,
-                         cursor="hand2")
+            b = SK.StageTab(tl, text=f"{num} {name}", bg=T.CHIP, fg=T.MUTED, padx=6)
+            b.configure(cursor="hand2")
             b.grid(row=0, column=2 * i, sticky="ew")
             b.bind("<Button-1>", lambda e, i=i: self.select_sstage(i))
             tl.columnconfigure(2 * i, weight=1)
@@ -649,8 +650,8 @@ class EtchWizard(EtchFormMixin, DraftMixin, tk.Toplevel):
         """流程分頁放不下時只顯示編號（①②③…），滑鼠停上去看名稱；變寬再顯示完整名稱。"""
         import tkinter.font as tkfont
         try:
-            f = tkfont.Font(root=self, font=self._stage_full[0][0].cget("font"))
-            pad = 2 * int(float(str(self._stage_full[0][0].cget("padx")))) + 4
+            f = tkfont.Font(root=self, font=T.font(9, "bold"))
+            pad = 2 * self._stage_full[0][0]._padx + 4
             arrows = sum(w.winfo_reqwidth() for w in self._stage_full[0][0].master.winfo_children()
                          if w not in [b for b, *_ in self._stage_full])
         except (tk.TclError, ValueError, IndexError):

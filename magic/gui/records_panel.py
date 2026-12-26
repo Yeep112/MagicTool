@@ -112,8 +112,8 @@ class RecordsPanel(tk.Frame):
         tree_tools(self.tree, lambda n: self.page.app.status(f"已複製 {n} 列（可以貼到 Excel）", "ok"))
         self.tree.tag_configure("through", foreground=T.WARNING)      # v0.63：蝕穿的那幾筆（速率只是下限）
         from .list_thumbs import ListThumbs                # v0.114：每一筆前面一條橫條 = 蝕刻速率（最快的那一筆 = 滿格）
-        self._rates = {}
-        self.thumbs = ListThumbs(self.app, self.tree, key, self._thumb, sig=lambda i: self._rates.get(i), local=True)
+        self._speed = {}
+        self.thumbs = ListThumbs(self.app, self.tree, key, self._thumb, sig=lambda i: self._speed.get(i), local=True)
         self.tree.heading("#0", text="速率")
         sb = ttk.Scrollbar(tf, orient="vertical", command=self.tree.yview)
         hsb = ttk.Scrollbar(tf, orient="horizontal", command=self.tree.xview)
@@ -347,7 +347,7 @@ class RecordsPanel(tk.Frame):
     def _read_rates(self, df):
         """現在列出來的每一筆：速率 ÷ 最快的那一筆。蝕穿的只是下限（橫條右邊斷開）。"""
         from ..etching.store import through_state
-        old, self._rates = self._rates, {}
+        old, self._speed = self._speed, {}
         if df is None or "R_hBN(nm/sec)" not in df.columns:
             return
         got = {}
@@ -356,15 +356,15 @@ class RecordsPanel(tk.Frame):
             if isinstance(v, (int, float)) and v == v and v > 0:
                 got[str(int(r["#"]))] = (float(v), through_state(r) == "through")
         top = max([v for v, _t in got.values()] or [1.0])
-        self._rates = {i: (round(v / top, 3), t) for i, (v, t) in got.items()}
-        for i, v in self._rates.items():
+        self._speed = {i: (round(v / top, 3), t) for i, (v, t) in got.items()}
+        for i, v in self._speed.items():
             if i in old and old[i] != v:
                 self.thumbs.redo(i)                          # 最快的那一筆換了（改了篩選）：比例跟著變
 
     def _thumb(self, iid):
         from ..core import thumbs as TH
         from .list_thumbs import colors, line_color
-        got = self._rates.get(iid)
+        got = self._speed.get(iid)
         if got is None:
             return None
         ink, on = colors()

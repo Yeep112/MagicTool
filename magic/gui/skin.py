@@ -190,6 +190,72 @@ class Pill(tk.Canvas):
         return self._o[k] if k in ("text", "fg") and "_o" in self.__dict__ else super().cget(k)
 
 
+class StageTab(Pill):
+    """一步一步的分頁（① 準備樣品 › ② 塗光阻…）：和 Pill 一樣，寬度跟著欄位撐開，字置中。"""
+
+    def __init__(self, parent, **kw):
+        super().__init__(parent, **kw)
+        self.bind("<Configure>", lambda e: self._wide(e.width, e.height), add="+")
+
+    def _wide(self, w, h):
+        try:
+            if w > 1 and (w, h) != getattr(self, "_drawn_wh", None):
+                self._drawn_wh = (w, h)
+                self.coords(self._txt, w / 2, h / 2)
+                rr_set(self, self._bg, w, h, self._o["bg"], r=T.px(8))
+        except tk.TclError:
+            pass
+
+    def _paint(self):
+        super()._paint()
+        wh, self._drawn_wh = getattr(self, "_drawn_wh", None), None
+        if wh:
+            self._wide(*wh)
+
+
+class RoundCard(tk.Canvas):
+    """圓角的卡片（v0.114.0）：用法和 tk.Frame 一樣（bg、highlightbackground、highlightthickness 可以隨時換），裡面照樣 pack；
+    框線畫成圓角的。內容要自己留邊（Canvas 沒有 padx / pady）。"""
+
+    def __init__(self, parent, bg=None, highlightbackground=None, highlightthickness=1, r=9, **kw):
+        self._o = {"bg": bg or T.CHIP, "highlightbackground": highlightbackground or T.BORDER, "highlightthickness": highlightthickness}
+        self._outer, self._r, self._wh = str(parent.cget("bg")), r, None
+        super().__init__(parent, bg=self._o["bg"], highlightthickness=0, bd=0, width=1, height=1, **kw)
+        self._im = self.create_image(0, 0, anchor="nw")
+        self.bind("<Configure>", lambda e: self._paint(e.width, e.height), add="+")
+
+    def winfo_class(self):
+        return "Frame"
+
+    def _paint(self, w, h, force=False):
+        if w < 4 or h < 4 or ((w, h) == self._wh and not force):
+            return
+        self._wh = (w, h)
+        o = self._o
+        try:
+            rr_set(self, self._im, w, h, o["bg"], o["highlightbackground"], r=T.px(self._r), width=int(o["highlightthickness"]), on=self._outer)
+        except tk.TclError:
+            pass
+
+    def configure(self, cnf=None, **kw):
+        mine = {("bg" if k == "background" else k): kw.pop(k) for k in ("bg", "background", "highlightbackground", "highlightthickness") if k in kw}
+        if mine:
+            if any(str(self._o[k]) != str(v) for k, v in mine.items()):
+                self._o.update(mine)
+                super().configure(bg=self._o["bg"])
+                if self._wh:
+                    self._paint(*self._wh, force=True)
+            if not kw and not cnf:
+                return None
+        return super().configure(cnf, **kw)
+
+    config = configure
+
+    def cget(self, k):
+        o = self.__dict__.get("_o", {})
+        return o[k] if k in o else super().cget(k)
+
+
 TAIL = {"▾": "cdown", "▸": "cright", "▴": "cup"}
 
 
@@ -411,8 +477,29 @@ def _on_bg(style, name, bg):
     return n
 
 
+def _scale(style):
+    """滑桿（v0.114.0）：細的圓頭軌道 + 圓點（以前是 clam 的灰色方塊）。"""
+    n, h = T.px(16), T.px(4)
+
+    def knob(fill, line):
+        return ("scale", n, fill, line), lambda: I.flat(pil_rr(n, n, n // 2, fill, line, max(1, T.px(1))), T.CARD)
+
+    def track():
+        from PIL import Image
+        im = Image.new("RGBA", (T.px(40), n), (0, 0, 0, 0))
+        q = pil_rr(T.px(40), h, h // 2, T.mix_color(T.SCROLL, T.CARD, 0.35), "")
+        im.paste(q, (0, (n - h) // 2), q)
+        return I.flat(im, T.CARD)
+    a = T.CHECK_ON
+    _element(style, "Skin.Scale.trough", [((), ("scaletr", n, h), track)], border=(T.px(6), 0), sticky="ew")
+    _element(style, "Skin.Scale.slider", [((), *knob(a, T.CARD)), (("disabled",), *knob(T.FAINT, T.CARD)), (("pressed",), *knob(T.mix_color(a, "#000000", 0.2), T.CARD)),
+                                          (("active",), *knob(T.mix_color(a, "#ffffff", 0.15), T.CARD))], border=0, sticky="")
+    style.layout("Horizontal.TScale", [("Skin.Scale.trough", {"sticky": "ew", "children": [("Skin.Scale.slider", {"side": "left", "sticky": ""})]})])
+
+
 def setup_common(style):
     """輸入框、下拉、捲軸（每台機台都一樣的部分）。"""
+    _scale(style)
     r = T.px(R_FIELD)
     nw, nh = 2 * r + 160, 2 * r + 24
 

@@ -4,7 +4,7 @@
   期刊  四邊都有框，刻度朝內、四邊都有、有小刻度，不畫格線，Arial（PRL、Nature 常見的樣子）
   經典  v0.113.0 以前的樣子（灰框、DejaVu Sans）
 只改外框、刻度、格線、字型、圖例的底、很密的點的大小。資料、範圍、顏色、分析自己標的東西都不動；
-分析自己藏起來的框、自己上色的刻度照它的。寫程式呼叫（magic.run）的圖不套，和以前一樣。
+分析自己藏起來的框、自己上色的刻度照它的。寫程式呼叫（runner.run）的圖不套，和以前一樣。
 """
 from __future__ import annotations
 
@@ -170,18 +170,35 @@ def _dots(ln, small):
         ln._magic_ms0 = None
 
 
+@functools.lru_cache(maxsize=1)
+def _glyphs():
+    """Arial（或同類字型）有哪些字。"""
+    from matplotlib.font_manager import findfont, get_font
+    s = sans()
+    return frozenset(get_font(findfont(s)).get_charmap()) if s else frozenset()
+
+
+def math_needs_dejavu(text):
+    """字串裡有 $…$ 時 matplotlib 整串只用一種字型、不會找備援：Arial 沒有的字（⁻、→、ₓ…）會變成方塊
+    → 這種字串照舊用 DejaVu Sans。沒有 $ 的字串每個字會自己找字型，不用管。"""
+    return "$" in text and any(ord(c) > 126 and ord(c) not in _glyphs() for c in text)
+
+
 def _fonts(fig, look):
     """圖上的字換成這種樣子的字型；自己選過字型的（峰位標籤）不動。"""
     from matplotlib.text import Text
     fam = fonts(look)
     known = {"DejaVu Sans", "sans-serif", *(_SANS)}
     math = "custom" if sans() and norm(look) != "經典" else "dejavusans"
+    old = fonts("經典")
     for t in fig.findobj(Text):
         f = t.get_fontfamily()
-        if (f[0] if f else "") in known and f != fam:
-            t.set_fontfamily(fam)
+        keep = math == "custom" and math_needs_dejavu(t.get_text())
+        want, wmath = (old, "dejavusans") if keep else (fam, math)
+        if (f[0] if f else "") in known and f != want:
+            t.set_fontfamily(want)
         try:
-            if t.get_math_fontfamily() in ("dejavusans", "custom") and t.get_math_fontfamily() != math:
-                t.set_math_fontfamily(math)
+            if t.get_math_fontfamily() in ("dejavusans", "custom") and t.get_math_fontfamily() != wmath:
+                t.set_math_fontfamily(wmath)
         except (AttributeError, ValueError):
             pass

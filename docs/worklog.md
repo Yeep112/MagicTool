@@ -11,7 +11,33 @@
 
 （多對話更新規則，見 CLAUDE.md「好幾個對話同時更新」：開工時在這裡寫一行「誰（哪個對話／主題）、佔哪個版本、改哪些檔案、開始時間」，推上 pending 後拿掉）
 
-- 「Magic Tool 功能整理」對話｜v0.114.0｜所有介面再美化（清單小圖、樣品時間軸、圖的樣式、小視窗標題）：`core/thumbs.py`、`gui/list_thumbs.py`（新）、`files_panel`、`afm_page`、`samples_page`、`records_panel`、`sample_tools`、`plotstyle`、`icons`、`theme`｜2026-12-26 22:10
+## v0.114.0（2026-12-26，「Magic Tool 功能整理」對話）— 清單小圖、樣品時間軸與剖面、圖的三種樣子、小視窗標題列｜狀態：做完，推 pending（接在還沒收的 v0.111～0.113 後面，一起收）
+
+起因：使用者 22:03「我感覺所有介面都可以繼續美化創新」。先用合成資料把每一頁、十幾個小視窗、四種外觀都拍下來看，再決定改哪些。方向是「每一筆資料看得到長相」，不是再加裝飾。
+
+- **清單小圖**：`core/thumbs.py`（只算、只畫 PIL，不碰 Tk）＋ `gui/list_thumbs.py`（`ListThumbs`：背景、只做看得到的列、`_MADE` 最多 600 張）。
+  用在 `files_panel`（曲線）、`afm_page`（影像）、`records_panel`（速率橫條）、`samples_page`（剖面）、`flake_page` 照片清單。做法是 Treeview 的 `#0` 欄放圖，**沒有多元件**。
+  `style_for` 建 `Thumb.<頁>.Treeview`（樣式名稱的繼承是拿掉最前面一節，所以 `Thumb.` 要放最前面才會繼承到 `PPMS.Treeview`），Item 的 layout 拿掉展開箭頭。
+  不讀的情況：> 4 MB 沒打開過、連續兩個檔讀超過 1.5 秒、舊電腦模式、設定關掉、欄位太窄。正在量的檔 20 秒內只重畫一次。
+  小圖是使用者的資料畫的：**只在記憶體，不寫硬碟、不進 AI 工具**（`test_v1140.test_thumbnails_stay_in_memory` 擋；截圖見下面「隱私」）。
+  M–T、Hc2、I–V 這種一個檔掃很多次的，X 跳回去的地方要切開（`thumbs.sweeps`），不然是一堆斜線。
+- **樣品頁**：`icons.STEP`（每一種步驟一個圖示，`mask("step:rie", …)`）、`stepart.node`（時間軸的一格，線畫到格子的邊，每列接起來就是連續的）、
+  `sample_hero.SampleHero`（右欄最上面的剖面，一個元件換掉原本兩個 Label）、`sample_tools.BoardColumn`（看板一欄一張畫布，以前每張卡片 3 個元件）。
+  厚度開根號再畫，1 nm 的石墨烯才看得到，所以圖上寫「示意、不照比例」。沒有寫類型的清單，「類型」那一欄收起來。
+- **圖的樣子**：`core/figlook.py`（清爽／期刊／經典），`plotstyle.apply_style` 最後套，所以螢幕、存圖、複製、整批都一樣；`runner.run`（notebook）不套。
+  第一次套之前把原本的樣子記在 `ax._magic_look0`，換來換去回得去；分析自己藏的框、自己上色的刻度不動。存在 `view["look"]`，每一頁共用。
+  **預設換成清爽，存出來的圖會和以前不一樣**：交付時一定要講，要一樣就選「經典」。
+  字型：Arial 沒有的字在含 `$…$` 的字串裡會變方塊（matplotlib 的數學字不找備援），`math_needs_dejavu` 讓那種字串留在 DejaVu Sans。
+- **小視窗標題列**：`gui/dialog_head.DialogHead`，二十個視窗換成同一種。畫布的 `winfo_class` 回 "Frame"，排版檢查才會檢查裡面的按鈕。
+- 蝕刻精靈：`skin.RoundCard`（當 Frame 用的圓角卡片）、`skin.StageTab`、結果卡；`skin._scale` 滑桿。
+- 還沒有資料的頁面放那一頁自己的圖（`art.START`，新增 `_loop` M–H 迴線）；`EmptyHint` 有圖示；分析清單的說明放不下就用 `plain.short` 那一句。
+- 順手修的：深色外觀時沒寫顏色的 `Listbox` 是白底、打字的框是黑色粗框（`app.prepare` 用 `option_add`）；AFM 清單檔名太長時 Forward／Backward 看起來一樣。
+- 踩到的：在 Tk 元件裡用 `self._w` 會蓋掉元件的路徑名稱；`records_panel._rates` 是「速率總表」視窗，我一開始也用這個名字，整套測試的 `_gui_v0250` 抓到（改成 `_speed`）。
+- **隱私**：AI 連線的「截圖」拍的是整個視窗，清單多了小圖等於多給 AI「沒打開的檔案」的內容 → `list_thumbs.cover` 在拍好的圖上把每個清單的小圖塗掉才交出去，
+  塗不掉就不給（技術上擋住，不是叫 AI 不要看；`test_ai_screenshot_never_carries_thumbnails`、`_gui_v1140` 擋）。以後在清單放別的內容也要記得這一條。
+- 連網：沒有新的資料出口、沒有新網站、沒有多叫別的程式；AI 連線沒有新工具。和 main 比，收更新只會問 v0.113.0 那一項（動到檢查清單）。
+- 雲端工作區 12/26 22:09 換過新的：`/opt/tkvenv`（`python3.12 -m venv --system-site-packages`＋apt 的 python3-tk、xvfb、fonts-noto-cjk）、`/opt/tkpy`、`/opt/cjkpy`、`/opt/dpipy <寬x高> <dpi>` 重建了。
+- 測試：`tests/test_v1140.py`、`_gui_v1140`。
 
 ## v0.113.0（2026-12-26，Yeep Hub 對話）— AI 連線認發佈私鑰，不認 `.git`｜狀態：做完，推 pending（接在還沒收的 v0.112.0 後面，一起收）
 

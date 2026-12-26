@@ -319,6 +319,12 @@ class SettingsDialog(tk.Toplevel):
         pv.trace_add("write", swatch)
         swatch()
         self.vars["_palette"] = pv
+        tb = tk.BooleanVar(value=self.app.state.get("list_thumbs", True) is not False)       # v0.114
+        ttk.Checkbutton(body, text="清單前面放小圖（曲線、影像、樣品的剖面）", variable=tb, style="Neutral.TCheckbutton").grid(
+            row=8, column=1, sticky="w", pady=(12, 0))
+        tk.Label(body, text="在背景讀，只讀看得到的那幾個；大檔打開過才有。舊電腦模式不會為了小圖去讀檔。", bg=T.CARD, fg=T.MUTED, font=T.font(8),
+                 justify="left", anchor="w").grid(row=9, column=1, sticky="w", padx=(T.px(22), 0))
+        self.vars["_list_thumbs"] = tb
         tk.Label(body, text="好幾條曲線疊在一起時的顏色；色盲友善的配色紅綠色盲也分得出來（印成黑白也比較好認）。",
                  bg=T.CARD, fg=T.MUTED, font=T.font(8), justify="left", anchor="w").grid(row=7, column=1, sticky="w")
 
@@ -555,6 +561,9 @@ class SettingsDialog(tk.Toplevel):
             cur = getattr(self.app, "current", None)
             if cur is not None and hasattr(cur, "schedule_plot") and getattr(cur, "last", None) is not None:
                 cur.schedule_plot(0)                       # 換配色：目前的圖重畫一次
+        st["list_thumbs"] = bool(self.vars["_list_thumbs"].get())
+        from .list_thumbs import refresh_all
+        refresh_all(self.app)
         st["save_preview"] = bool(self.vars["_save_preview"].get())
         st["export_ask"] = bool(self.vars["_export_ask"].get())       # v0.49
         self.app.show_guide_bar(bool(self.vars["_guide_bar"].get()))

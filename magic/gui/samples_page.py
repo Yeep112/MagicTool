@@ -512,7 +512,13 @@ class SamplePage(PlainBand):
         """v0.108：左欄窄、字放大時，縮的是「類型」那一欄，「狀態」不會被切掉半個字。"""
         W = self.tree.winfo_width()
         if W > 1:
-            self.thumbs.show(W >= T.px(236))                 # 左欄拉得很窄：小圖先收起來
+            # v0.114：清單上沒有一顆有寫類型 → 那一欄收起來（以前空著一欄）；左欄很窄時先讓小圖，再讓類型
+            has = getattr(self, "_any_type", True)
+            cols = ("label", "type", "state") if has else ("label", "state")
+            if tuple(self.tree.cget("displaycolumns")) != cols:
+                self.tree.configure(displaycolumns=cols)
+                self.tree.column("label", stretch=not has)
+            self.thumbs.show(W >= T.px(52 + 70 + 78 + (34 if has else 4)))
             want = max(T.px(30), min(T.px(90), W - self.thumbs.width - T.px(70) - T.px(78) - 4))
             if want < T.px(90) and abs(int(self.tree.column("type", "width")) - want) > 2:
                 self.tree.column("type", width=want)
@@ -563,16 +569,19 @@ class SamplePage(PlainBand):
     def refresh_list(self, select=None):
         items = self._filtered()
         self.tree.delete(*self.tree.get_children())
+        self._any_type = False
         for s in items:
             st = R.state_of(s)
             rec = s.get("rec") or {}
             typ = rec.get("type") or (s.get("sheet") or {}).get("type", "")
+            self._any_type = self._any_type or bool(typ)
             tags = [st] + ([] if s["has_folder"] else ["nofolder"])
             mark = ("" if s["has_folder"] else " ·") + (" ＃" if self.tags_of(s) else "")
             self.tree.insert("", "end", iid=s["key"], image=self.thumbs.image(s["key"]), values=(s["label"] + mark, typ, f"{STATE_DOT.get(st, '●')} {K.state_label(st)}"),
                              tags=tags)
         from .widgets import tree_resort                   # v0.78：照上次點的欄位排
         tree_resort(self.tree)
+        self._fit_columns()
         self.thumbs.changed()
         n_all = len(self.lib.samples) if self.lib else 0
         n_dir = sum(1 for s in self.lib.samples if s["has_folder"]) if self.lib else 0
@@ -971,6 +980,19 @@ class SamplePage(PlainBand):
         from .canvas_bars import SectionHead
         self._clear()
         # v0.104：從這裡就能開始（以前只有文字，要去左下角找小按鈕）。標題和按鈕畫在一張畫布上，元件數不變
+        try:                                                 # v0.114：上面放一張圖（疊層的剖面＋時間軸），和其他頁的「開始」一樣
+            from PIL import ImageTk
+
+            from . import art
+            from . import skin as SK
+            from .icons import flat
+            w, h, a = max(T.px(240), min(T.px(560), self._wl() + T.px(10))), T.px(130), T.accent(KEY)
+            q = SK.pil_rr(w, h, T.px(12), "#ffffff").convert("RGBA")
+            q.paste(art.picture("stack", w, h, a.get("bright") or a["main"]), (0, 0), q.getchannel("A"))
+            self._imgs.append(ImageTk.PhotoImage(flat(q, T.CARD), master=self.body))
+            tk.Label(self.body, image=self._imgs[-1], bg=T.CARD, bd=0).pack(anchor="w", pady=(0, T.px(8)))
+        except Exception:                                    # noqa: BLE001 - 圖畫不出來就沒有圖
+            pass
         head = SectionHead(self.body, "製程紀錄", icon="◆", color=T.accent(KEY)["main"])
         head.pack(fill="x")
         if self.lib is None or not self.lib.samples:

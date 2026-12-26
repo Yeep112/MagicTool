@@ -94,6 +94,7 @@ class RatesWindow(tk.Toplevel):
         hy.pack(side="left", fill="y")
         self.fig = Figure(figsize=(5, 2.4), layout="constrained")
         self.ax = self.fig.add_subplot()
+        self.ax.set_axis_off()                       # 還沒點一格：不要放一張空的座標軸
         self.canvas = FigureCanvasTkAgg(self.fig, master=body)
         self.canvas.get_tk_widget().pack(side="left", fill="both", expand=True, padx=(8, 0))
         from .widgets import keep_figure_fit
@@ -172,6 +173,7 @@ class RatesWindow(tk.Toplevel):
             self.head.configure(text=f"{recipe} × {mat}：沒有紀錄")
             self.detail.configure(text="")
             self.go_btn.state(["disabled"])
+            self.ax.set_axis_off()
             self.canvas.draw_idle()
             return None
         self.head.configure(text=f"{mat}｜{recipe}")
