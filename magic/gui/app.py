@@ -2444,12 +2444,16 @@ class App:
             self.root.after(60000, self._retry_update_when_online)
 
     def check_pending(self):
-        """開發資料夾（有 .git）才檢查：GitHub 上 pending 比 main 新 → 上方顯示提示與「收更新」按鈕。"""
+        """擁有者的電腦才檢查：GitHub 上 pending 比 main 新 → 上方顯示提示與「收更新」按鈕。
+        別人 clone 下來的資料夾也有 .git，所以還要發佈私鑰對得上（v0.113.0）；在資料夾雙擊收更新.bat 照舊。"""
         from .. import updater
         if self.dead or not updater.is_dev_folder() or _offline_mode():
             return
 
         def work():
+            from ..ai import spec
+            if not spec.is_owner():
+                return
             try:
                 info = updater.pending_info()
             except Exception as e:

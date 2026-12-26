@@ -14,7 +14,7 @@ from .widgets import ScrollFrame, WrapRow, fit_window, tknum
 
 # 小圖在 help_pics.py（v0.107.0 全部重畫，畫法見 help_art.py）
 AI_CARD = ("✱ AI 連線", "⚙ 設定 → AI 連線：讓 Claude 等支援 MCP 的 AI 程式（Claude Desktop、Claude Code…）看畫面、參數和結果，"
-           "回答問題、給建議。預設關閉，第一次會先問你、說明會分享什麼。擁有者的電腦（開發資料夾）可以讓 AI 修改（改參數、繪圖、"
+           "回答問題、給建議。預設關閉，第一次會先問你、說明會分享什麼。擁有者的電腦可以讓 AI 修改（改參數、繪圖、"
            "匯出、寫分析筆記；可以選「每次先問我」，Ctrl+Z 可以退回），也能讀雲端測試、審查建議和診斷紀錄；其他人的電腦只能看、不能改。狀態列「■ 停止 AI」隨時關掉，"
            "AI 做的每件事都記在「≋ AI 操作紀錄」。", P._ai)
 

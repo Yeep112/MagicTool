@@ -1,7 +1,7 @@
 """AI 可以用的工具（MCP tools）：名稱、需要的權限、說明、參數格式。
 
 權限（定案）：
-‧ 擁有者的電腦（開發資料夾，有 .git；發佈也只有這台能做）：可以看、可以操作，
+‧ 擁有者的電腦（發佈私鑰對得上，見 ownerkey.py；只有 .git 不算，v0.113.0）：可以看、可以操作，
   也能讀雲端測試結果、收到的審查建議和診斷紀錄。
 ‧ 其他人的電腦：只能看（畫面、自己的參數、結果和資料），用來回答問題、給建議；完全不能改。
 
@@ -32,10 +32,10 @@ INSTRUCTIONS = (
 
 
 def is_owner():
-    """擁有者的電腦 = 開發資料夾（有 .git，收更新、發佈都在這裡做）。"""
+    """擁有者的電腦 = 有「真的」發佈私鑰的那台（v0.113.0；以前看 .git，別人 clone 下來也有）。"""
     try:
-        from ..updater import is_dev_folder
-        return bool(is_dev_folder())
+        from . import ownerkey
+        return ownerkey.verified() is True
     except Exception:
         return False
 
