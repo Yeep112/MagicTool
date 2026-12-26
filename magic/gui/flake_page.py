@@ -105,6 +105,19 @@ def _f3(v):
     return "" if v is None else f"{float(v):.3f}"
 
 
+BG_PHOTO_BYTES = 6 * 1024 * 1024   # 開設計檔：照片加起來超過這麼大就在背景讀
+
+
+def _shrink(im, limit):
+    """長邊縮到 limit（畫布用；可以在背景執行緒呼叫）→ (照片, 倍率)。本來就不大 → (原本的, 1.0)。"""
+    f = max(im.width, im.height) / limit
+    if f <= 1.0:
+        return im, 1.0
+    from PIL import Image
+    small = im.resize((max(1, round(im.width / f)), max(1, round(im.height / f))), Image.BILINEAR)
+    return small, im.width / small.width
+
+
 def _read_rgb(path):
     """讀照片 → RGB（可以在背景執行緒呼叫）。失敗回傳 Exception。"""
     try:
@@ -221,6 +234,8 @@ class FlakePage(PlainBand, StepBuild):
         self.display_max = 2000 if low else DISPLAY_MAX
         self._disp = {}               # 畫布用的縮小版：path → (縮小的照片, 倍率)
         self._loading = set()         # 背景讀取中的照片
+        self._photo_wait = set()      # v0.112：開設計檔時先不畫、等背景讀好再放上來的照片（大的照片在主執行緒讀會卡好幾秒）
+        self._photo_bad = set()       # 這份設計裡讀不了的照片
         self._as_job = None
         self._save_gen = 0            # 存檔 / 放棄修改時加一：背景還沒寫完的暫存就不寫了
         self.photo_i = 0
@@ -1216,6 +1231,7 @@ class FlakePage(PlainBand, StepBuild):
                compact="⌕")
         tx.add(ttk.Button(tx, text="⇩ 匯出圖（PDF / SVG）…", style=f"{KEY}.Small.TButton", command=self.export_figure),
                compact="⇩")
+        tx.add(ttk.Button(tx, text="⧉ 複製圖", style=f"{KEY}.Small.TButton", command=self.copy_figure), compact="⧉")
         tx.add(ttk.Button(tx, text="⇄ 比較…", style=f"{KEY}.Small.TButton", command=lambda: FM.compare_dialog(self)),
                compact="⇄")
         tx.add(ttk.Button(tx, text="⌨ 腳本…", style=f"{KEY}.Small.TButton", command=lambda: FM.open_script(self)),
@@ -1632,6 +1648,10 @@ class FlakePage(PlainBand, StepBuild):
     def _load_d(self, d, path, quiet=False):
         self._leave_demo()
         self.d = d
+        self._photo_bad = set()
+        self._wait_gen = getattr(self, "_wait_gen", 0) + 1   # 上一份還在讀的照片：不要放上來
+        self._loading.difference_update(getattr(self, "_photo_wait", ()))
+        self._photo_wait = self._big_photos(d)           # v0.112：大的照片先不畫，下面 _preload_photos 在背景讀好再放上來
         self.path = path
         if path:
             self.st["last_design"] = path
@@ -2265,6 +2285,7 @@ class FlakePage(PlainBand, StepBuild):
         return self.auto.next_candidate()
 
     def _keep_img(self, path, im):
+        self._photo_bad.discard(path)
         self._imgs[path] = im
         while len(self._imgs) > self.full_keep:
             self._imgs.pop(next(iter(self._imgs)))
@@ -2282,16 +2303,17 @@ class FlakePage(PlainBand, StepBuild):
             im = _read_rgb(path)
             if isinstance(im, Exception):
                 return None, 1.0
-        f = max(im.width, im.height) / self.display_max
+        small, f = _shrink(im, self.display_max)
         if f <= 1.0:
             return im, 1.0
-        from PIL import Image
-        small = im.resize((max(1, round(im.width / f)), max(1, round(im.height / f))), Image.BILINEAR)
-        self._disp[path] = (small, im.width / small.width)
+        self._disp[path] = (small, f)
         return self._disp[path]
 
     def _preload_photos(self):
         """開設計檔時：在背景先讀好照片（之後切換照片不用等）。"""
+        if self._photo_wait:
+            self._load_waiting()
+            return
         paths = [ph["path"] for ph in self.d.get("photos", []) if os.path.isfile(ph.get("path", ""))]
         cur = self.photo()
         want = [cur["path"]] if cur and cur["path"] in paths else []
@@ -2305,6 +2327,58 @@ class FlakePage(PlainBand, StepBuild):
             out = [(p, _read_rgb(p)) for p in todo]
             self.app.post(("call", lambda: self._preloaded(out)))
         self.app.submit(work)
+
+    def _big_photos(self, d):
+        """這份設計要在背景讀的照片：還沒讀過、檔案加起來超過 BG_PHOTO_BYTES 才需要（小的當場讀，和以前一樣）。→ {路徑}"""
+        todo, size = [], 0
+        for ph in d.get("photos", []):
+            p = ph.get("path") or ""
+            if p in todo or p in self._imgs or p in self._disp:
+                continue
+            try:
+                size += os.path.getsize(p)
+            except OSError:
+                continue
+            todo.append(p)
+        return set(todo) if size > BG_PHOTO_BYTES else set()
+
+    def _load_waiting(self):
+        """背景讀 _photo_wait 的照片：一張讀好就放上去一張（目前那張最先）。不是目前那張的在背景就縮好。
+        原尺寸的留 full_keep 張（之後切換照片不用等），其他只留縮小的。途中開了別的設計 → 剩下的不讀、不放
+        （用流水號認，不用 self.d 認：復原會把 self.d 換成另一份，照片還是要放上來）。"""
+        cur = self.photo()
+        first = cur["path"] if cur else None
+        self._wait_gen = gen = getattr(self, "_wait_gen", 0) + 1
+        todo = sorted((p for p in self._photo_wait), key=lambda p: (p != first, p))
+        self._loading.update(todo)
+
+        def work():
+            for i, p in enumerate(todo):
+                if self._wait_gen != gen or self.app.dead:
+                    return
+                im, small = _read_rgb(p), None
+                if p != first and not isinstance(im, Exception):
+                    small = _shrink(im, self.display_max)
+                    if i >= self.full_keep:
+                        im = None                        # 原尺寸的不留（好幾張一起留會用掉幾百 MB）
+                self.app.post(("call", lambda p=p, im=im, small=small: self._waited(gen, p, im, small)))
+        self.app.submit(work)
+
+    def _waited(self, gen, path, im, small):
+        if self._wait_gen != gen:
+            return
+        self._loading.discard(path)
+        self._photo_wait.discard(path)
+        if isinstance(im, Exception):
+            self.app.status(f"開不了照片 {os.path.basename(path)}：{im}", "error")
+            self._photo_bad.add(path)
+            return
+        if small is not None:
+            self._disp[path] = small
+        if im is not None:
+            self._keep_img(path, im)
+        self._sync_photos()
+        self.canvas.redraw_soon()
 
     def _preloaded(self, out):
         for p, im in out:
@@ -2508,6 +2582,8 @@ class FlakePage(PlainBand, StepBuild):
         for i, ph in enumerate(self.d["photos"]):
             if not os.path.isfile(ph["path"]):
                 continue
+            if ph["path"] in self._photo_wait or ph["path"] in self._photo_bad:
+                continue                               # 還在背景讀（讀好會再叫一次）；讀不了的不要每次重畫都再試
             aff = P.photo_affine(ph)
             if aff is None and i != self.photo_i:
                 continue
@@ -4710,6 +4786,13 @@ class FlakePage(PlainBand, StepBuild):
         self.fill_props()
         self.canvas.redraw_soon()
         self.app.status(f"點選、框選只選：{FM.SEL_FILTERS[k]}", "info")
+
+    def copy_figure(self):
+        """「⧉ 複製圖」（v0.112）：畫面上這個範圍（照片、範本、flake、電極、比例尺）複製到剪貼簿。→ 成功沒。
+        畫布上的 Ctrl+Shift+C 本來就是複製座標，照舊。"""
+        from . import clip
+        from .flake_shot import view_image
+        return clip.copy_from(self.app, lambda: view_image(self), "請用「匯出圖」")
 
     def export_figure(self):
         path = FH.ask_save("figure_out", self.app.root, "設計圖存成 PDF / SVG", defaultextension=".pdf",

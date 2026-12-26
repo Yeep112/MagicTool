@@ -341,7 +341,9 @@ class FilePanel(tk.Frame):
         f = getattr(self, "_nfont", None)
         if f is None:
             from tkinter import font as tkfont
+            from ..core.panes import char_measure
             f = self._nfont = tkfont.Font(root=self, font=ttk.Style(self).lookup(str(self.tree.cget("style")), "font") or T.font(10))
+            self._name_measure = char_measure(f.measure)      # 每個字只問 Tk 一次：幾百個檔也不會卡（v0.111.0 是整串一直量，300 個檔 1.9 秒）
         return f
 
     def _refit_soon(self):
@@ -366,7 +368,8 @@ class FilePanel(tk.Frame):
                 return
             self._name_w = w
             from ..core.panes import fit_middle
-            m, room = self._name_font().measure, w - T.px(14)
+            self._name_font()
+            m, room = self._name_measure, w - T.px(14)
             for iid in self.tree.get_children():
                 full = self.tree.set(iid, "name")
                 show = fit_middle(m, full, room)

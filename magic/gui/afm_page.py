@@ -201,7 +201,8 @@ class AfmPage(PlainBand, StepBuild):
         self.tree.bind("<<TreeviewSelect>>", lambda e: self._on_pick())
         self.info_lab = fit_label(tk.Label(self.left, text="", bg=T.CARD, fg=T.MUTED, font=T.font(9), anchor="w",
                                            justify="left"), 16)
-        gb = WrapRow(self.left, bg=T.CARD, padx=4)
+        from .canvas_bars import GroupFlow                  # v0.112：畫在一張畫布上（4 個元件 → 1 個）
+        gb = GroupFlow(self.left, bg=T.CARD)
         gb.pack(side="bottom", fill="x", pady=(6, 0), before=lf)      # 視窗矮時縮檔案清單（可以捲），按鈕不會被切掉
         self.info_lab.pack(side="bottom", fill="x", pady=(6, 0), before=lf)
         gb.add(ttk.Button(gb, text="在 Gwyddion 開啟", style=f"{KEY}.Ghost.TButton", command=self.open_gwyddion))
@@ -554,16 +555,21 @@ class AfmPage(PlainBand, StepBuild):
                                            justify="left"), 16)
         self._res_open = False                               # 警告那一行有字才排出來（_place_warn）
         self._show_meas_frame()
-        ob = self._out_row = WrapRow(pin, bg=T.CARD, padx=4)
+        # v0.112：畫在一張畫布上（原本外框、2 個小標題、7 顆按鈕共 10 個元件 → 1 個；切到 AFM 就是這一欄最花時間）
+        from .canvas_bars import GroupFlow
+        ob = self._out_row = GroupFlow(pin, bg=T.CARD)
         ob.pack(fill="x", pady=(6, 0))
         ob.add_head("送到")                                         # v0.41：照功能分組（送到｜匯出）
-        ob.add(ttk.Button(ob, text="✍ 寫入樣品…", style=f"{KEY}.Accent.TButton", command=self.write_sample))
-        self.send_btn = ob.add(ttk.Button(ob, text="→ 蝕刻精靈…", style=f"{KEY}.Ghost.TButton", command=self.send_etching))
+        w_ = ob.add(ttk.Button(ob, text="✍ 寫入樣品…", style=f"{KEY}.Accent.TButton", command=self.write_sample), compact="✍ 樣品…")
+        w_._main_color = a["main"]
+        self.send_btn = ob.add(ttk.Button(ob, text="→ 蝕刻精靈…", style=f"{KEY}.Ghost.TButton", command=self.send_etching), compact="→ 蝕刻…")
         ob.add_head("匯出")
+        cb_ = ob.add(ttk.Button(ob, text="⧉ 複製", style=f"{KEY}.Small.TButton", command=self.copy_figure))
+        cb_._tip_text = "把現在這張 AFM 圖（影像＋profile）複製到剪貼簿，直接貼到 PowerPoint、Word（Ctrl+Shift+C；目前只有 Windows）"
         self.png_btn = ob.add(ttk.Button(ob, text="▨ 匯出 PNG", style=f"{KEY}.Small.TButton", command=self.export_png),
-                              compact="▨")
-        ob.add(ttk.Button(ob, text="≣ 論文用圖", style=f"{KEY}.Small.TButton", command=self.export_paper), compact="≣")
-        ob.add(ttk.Button(ob, text="▦ 匯出 CSV", style=f"{KEY}.Small.TButton", command=self.export_csv), compact="▦")
+                              compact="▨ PNG")
+        ob.add(ttk.Button(ob, text="≣ 論文用圖", style=f"{KEY}.Small.TButton", command=self.export_paper), compact="≣ 論文")
+        ob.add(ttk.Button(ob, text="▦ 匯出 CSV", style=f"{KEY}.Small.TButton", command=self.export_csv), compact="▦ CSV")
         self.undo_btn = ob.add(ttk.Button(ob, text="↶", width=3, style=f"{KEY}.Small.TButton", command=self.undo))
         self.undo_btn._tip_text = "復原上一次的線、框、範圍（Ctrl+Z；Ctrl+Y 重做）"
         # ---- v0.17：色盤、PSD / 自相關、3D、整批（放在可以捲動的中間欄：左欄在小視窗放不下）
@@ -2907,6 +2913,18 @@ class AfmPage(PlainBand, StepBuild):
         self.render_png(path, view, part)
         self.app.status(f"已存圖（{RV.NAMES[view]}）：{path}", "ok", open_path=os.path.dirname(path))
         return path
+
+    def copy_figure(self):
+        """「⧉ 複製」、Ctrl+Shift+C（v0.112）：現在看到的這張（影像＋profile）放進剪貼簿，和「匯出 PNG」同樣的畫法。→ 成功沒。"""
+        from . import clip
+        from ..core import rawview as RV
+        self.settle()
+
+        def make():
+            if self.img is None:
+                return None
+            return clip.png_image(lambda fp: self.render_png(fp, RV.RAW if self.showing_raw() else RV.CORRECTED, fmt="png"))
+        return clip.copy_from(self.app, make, "請用「匯出 PNG」")
 
     def render_png(self, fp, view, part=None, dpi=200, fmt=None):
         """把「存圖」會存的東西畫進 fp（檔名或 BytesIO）；存圖和預覽小視窗共用，所以預覽 = 存出來的樣子。"""

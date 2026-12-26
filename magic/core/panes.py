@@ -28,6 +28,23 @@ def keep_folder(current, has_files, last_good, remembered):
     return remembered
 
 
+def char_measure(measure):
+    """量字寬改成「每個字只量一次、之後用加的」（v0.112.0）。measure(字串) → 寬度；回傳用法一樣的函式。
+    Tk 量一次字寬在有的電腦要 0.1–1 ms：清單有幾百個檔名、每個又要試好幾種長度，全部問 Tk 會卡好幾秒。
+    檔名、標題這種一行的字，整串的寬度就是每個字的寬度相加（同一個字型）。"""
+    seen = {}
+
+    def m(text):
+        w = 0
+        for ch in str(text):
+            c = seen.get(ch)
+            if c is None:
+                c = seen[ch] = measure(ch)
+            w += c
+        return w
+    return m
+
+
 def fit_middle(measure, text, width, keep=0.45, mid="…"):
     """text 太長就省略「中間」、頭尾都留著（v0.111.0，檔名用：量測檔的差別常在最後面，例如 _2K、_001、副檔名）。
     keep = 留給開頭的比例。放得下就原樣；連「…」都放不下 → ""。量 log2(字數) 次。"""

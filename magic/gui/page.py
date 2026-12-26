@@ -1300,20 +1300,13 @@ class Page(StepBuild):
 
     def copy_figure(self):
         """把現在這張圖複製到剪貼簿（v0.111.0；圖上面的 ⧉、Ctrl+Shift+C）。照「存圖」的解析度，不寫檔。→ 成功沒。"""
-        if self.last is None or getattr(self.right, "_empty", False):
-            self.app.status("還沒有圖可以複製：先畫一張", "warn")
-            return False
         from . import clip
-        try:
-            img = clip.figure_image(self.right.fig, dpi=int(self.app.settings.get("dpi", 200)))
-            ok, msg = clip.copy_image(img, hwnd=self.app.root.winfo_id())
-        except Exception as e:                               # noqa: BLE001 - 複製不了不能讓軟體停住
-            ok, msg = False, f"複製不了（{e}）：請用「存圖」"
-        self.app.status(msg, "ok" if ok else "warn")
-        if ok:
-            from . import tips
-            tips.mark_used(self.app, scope="App", label="複製圖")
-        return ok
+
+        def make():
+            if self.last is None or getattr(self.right, "_empty", False):
+                return None
+            return clip.figure_image(self.right.fig, dpi=int(self.app.settings.get("dpi", 200)))
+        return clip.copy_from(self.app, make)
 
     def save_figure(self, view=None, path=None):
         """存圖。v0.28：先開「存圖」小視窗（選要存的、改標題和大小，右邊看存出來的樣子）；

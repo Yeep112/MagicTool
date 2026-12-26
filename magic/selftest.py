@@ -1486,6 +1486,45 @@ def wait_pc_normal(measure, usual, log=None, max_wait=PC_SLOW_WAIT_S, step=PC_SL
     return b, b / usual
 
 
+def wait_pc_better(measure, ok, log=None, max_wait=PC_SLOW_WAIT_S, step=PC_SLOW_STEP_S, sleep=time.sleep, clock=time.time):
+    """v0.112：等到 ok(這次的速度基準) 成立，或等滿 max_wait 秒。→ 最後量到的速度基準（量不到 → None）"""
+    b, end = None, clock() + max_wait
+    while clock() < end:
+        sleep(step)
+        try:
+            b = measure() or b
+        except Exception:
+            return b
+        if b and ok(b):
+            break
+    if log is not None and b:
+        log(f"    ▶ 現在的速度基準 {b:.0f} ms，重量一次")
+    return b
+
+
+def remeasure_if_slow(measure, first, usual, limit, log=None, wait=None, ratio=PC_SLOW, cap=None):
+    """v0.112（使用者 2026-12-26）：切換超過門檻、而且量的時候電腦比平常慢超過 ratio 倍 → 等電腦快一點，整段重量「一次」。
+    以前只在開始量之前看電腦忙不忙，量到一半才變慢就直接沒過，前面 5 分鐘白跑。
+    **門檻不變**：第二次的數字直接取代第一次（不是挑比較好的），還是超過就照樣沒過；電腦不慢卻超過（頁面真的變重）不重量。
+    first = (速度基準, 最慢的切換 ms)；limit = 沒換算的門檻（150）；measure() → 同樣格式的第二次。→ None（沒重量）或 {兩次的數字}。"""
+    from .core.perfhist import BUSY, BUSY_CAP
+    cap = BUSY_CAP if cap is None else cap
+    b0, w0 = first
+    if not b0 or not usual or b0 <= usual * ratio:
+        return None
+    if w0 <= limit * (min(b0 / usual, cap) if b0 > usual * BUSY else 1.0):
+        return None
+    if log is not None:
+        log(f"    ⏸ 切換最慢 {w0:.0f} ms 超過門檻，但電腦這時候比平常慢 {b0 / usual:.1f} 倍（速度基準 {b0:.0f} ms）："
+            f"等電腦快一點再整段重量一次（最多等 {PC_SLOW_WAIT_S / 60:.0f} 分鐘；門檻不變，第二次還是超過就算沒過）")
+    if wait is not None:
+        wait(lambda b: b <= max(usual * ratio, b0 * 0.7))        # 回到平常，或比剛剛明顯快（這台電腦可能一直都比基準慢）
+    b1, w1 = measure()
+    if log is not None:
+        log(f"    ↻ 重量的結果：切換最慢 {w0:.0f} → {w1:.0f} ms，速度基準 {b0:.0f} → {b1 or 0:.0f} ms（用第二次的數字判定）")
+    return {"bench": (b0, b1), "worst": (w0, w1)}
+
+
 _LIGHT = {"on": False}      # v0.95：收更新的輕量模式（只量流暢度、檢查排版；完整測試以雲端為準）
 LIGHT_NOTE = ("［輕量：這台電腦只把每個功能畫一次、量流暢度、檢查排版；其他測試以雲端為準"
               "（雲端全部通過才會走到這裡；使用者 2026-12-23 決定）。要整套跑：收更新.bat full］")
@@ -1593,7 +1632,7 @@ def run_gui(rep, timeout=90):
         pump(lambda: False, 0.8)
         stats["other_recv"] = wait_other_receives(rep.log)   # v0.64：別的軟體正在收更新 → 先等它收完再量
         stats["cpu_busy"] = wait_cpu_quiet(rep.log)          # v0.81：不管是誰，別的程式在吃 CPU → 等安靜再量
-        stats["pc_slow"] = None
+        stats["pc_slow"], usual_ = None, None
         if _PERF_BASE.get("dir") is not None and not os.environ.get("GITHUB_ACTIONS"):
             try:                                             # v0.88：電腦現在比平常慢很多 → 先等它恢復；還是慢就在報告明講
                 import json as _json
@@ -1612,74 +1651,92 @@ def run_gui(rep, timeout=90):
             except Exception:
                 stats["pc_slow"] = None
         fg_state = _foreground_on(root)                      # v0.64：量切換時視窗放最前面（和實際使用時一樣）
-        try:                                                 # v0.64：速度基準在切換前、後各量一次取平均（測試機忽快忽慢）
-            bench0 = speed_bench(app.right_host if hasattr(app, "right_host") else root, root)
-        except Exception:
-            bench0 = None
-        gaps.clear()
-        t0 = time.perf_counter()
-        moves = []
-        prev = app.state.get("instrument")                 # 現在這一頁（切換前）
-        for _ in range(3):
+        def measure_switch():
+            """切換一輪、各量一次速度基準，結果放進 stats 和 switch_ms（v0.112：包成一段，電腦太慢時可以整段重量一次）。"""
+            switch_ms.clear()
+            try:                                                 # v0.64：速度基準在切換前、後各量一次取平均（測試機忽快忽慢）
+                bench0 = speed_bench(app.right_host if hasattr(app, "right_host") else root, root)
+            except Exception:
+                bench0 = None
+            gaps.clear()
+            t0 = time.perf_counter()
+            moves = []
+            prev = app.state.get("instrument")                 # 現在這一頁（切換前）
+            for _ in range(3):
+                for key in ALL_KEYS:
+                    t1 = time.perf_counter()
+                    app.segment.select(key)
+                    _upd(root)                       # 包含重新排版與畫面更新的時間
+                    switch_ms.append((time.perf_counter() - t1) * 1000)
+                    moves.append((prev, key))
+                    prev = key
+            switch_total = time.perf_counter() - t0
+            stats["switch_moves"] = moves                    # v0.59：哪一次是從哪一頁切到哪一頁（摘要寫最慢的）
+            # 偶發變慢（Windows 背景程式、防毒、記憶體回收剛好遇到）：比門檻的 8 成慢的那幾次，同樣的切換再量兩次取最快的。
+            # 真的變慢（每次都慢）重量也一樣慢，照樣不會通過；原始數字會印在報告裡
+            lim_sw = 150 * perf_factor()
+            stats["switch_raw"] = list(switch_ms)
+            stats["busy"] = []
+            for i, (a, b) in enumerate(moves):
+                if switch_ms[i] <= lim_sw * 0.8 or a is None:
+                    continue
+                again = []
+                for k_ in range(4):                          # v0.53：電腦正忙（你在用別的程式）時先等一下再量，最多量 4 次
+                    if k_ >= 2 and min([switch_ms[i]] + again) <= lim_sw * 0.8:
+                        break
+                    busy = _wait_idle()
+                    if busy is not None:
+                        stats["busy"].append(busy)
+                    app.segment.select(a)
+                    _upd(root)
+                    pump(lambda: False, 0.15)
+                    t1 = time.perf_counter()
+                    app.segment.select(b)
+                    _upd(root)
+                    again.append((time.perf_counter() - t1) * 1000)
+                switch_ms[i] = min([switch_ms[i]] + again)
+            # 拆開量：每一欄（左 / 中 / 右）拿掉再放回去要多久，和元件數（找出切換最花時間的地方）
+            def count(w):
+                return 1 + sum(count(c) for c in w.winfo_children() if c.winfo_manager())
+            panes = {}
             for key in ALL_KEYS:
-                t1 = time.perf_counter()
                 app.segment.select(key)
-                _upd(root)                       # 包含重新排版與畫面更新的時間
-                switch_ms.append((time.perf_counter() - t1) * 1000)
-                moves.append((prev, key))
-                prev = key
-        switch_total = time.perf_counter() - t0
-        stats["switch_moves"] = moves                    # v0.59：哪一次是從哪一頁切到哪一頁（摘要寫最慢的）
-        # 偶發變慢（Windows 背景程式、防毒、記憶體回收剛好遇到）：比門檻的 8 成慢的那幾次，同樣的切換再量兩次取最快的。
-        # 真的變慢（每次都慢）重量也一樣慢，照樣不會通過；原始數字會印在報告裡
-        lim_sw = 150 * perf_factor()
-        stats["switch_raw"] = list(switch_ms)
-        stats["busy"] = []
-        for i, (a, b) in enumerate(moves):
-            if switch_ms[i] <= lim_sw * 0.8 or a is None:
-                continue
-            again = []
-            for k_ in range(4):                          # v0.53：電腦正忙（你在用別的程式）時先等一下再量，最多量 4 次
-                if k_ >= 2 and min([switch_ms[i]] + again) <= lim_sw * 0.8:
-                    break
-                busy = _wait_idle()
-                if busy is not None:
-                    stats["busy"].append(busy)
-                app.segment.select(a)
                 _upd(root)
-                pump(lambda: False, 0.15)
-                t1 = time.perf_counter()
-                app.segment.select(b)
-                _upd(root)
-                again.append((time.perf_counter() - t1) * 1000)
-            switch_ms[i] = min([switch_ms[i]] + again)
-        # 拆開量：每一欄（左 / 中 / 右）拿掉再放回去要多久，和元件數（找出切換最花時間的地方）
-        def count(w):
-            return 1 + sum(count(c) for c in w.winfo_children() if c.winfo_manager())
-        panes = {}
-        for key in ALL_KEYS:
-            app.segment.select(key)
-            _upd(root)
-            cells = []
-            for f in app.pages[key].frames():
-                ts = []
-                for _ in range(3):
-                    f.grid_remove()
-                    _upd(root)
-                    t = time.perf_counter()
-                    f.grid()
-                    _upd(root)
-                    ts.append((time.perf_counter() - t) * 1000)
-                cells.append((sorted(ts)[1], count(f)))
-            panes[key] = cells
-        stats["panes"] = panes
-        try:                                                 # v0.64：固定的小測試（100 個元件顯示一次）＝這台電腦的速度基準
-            bench1 = speed_bench(app.right_host if hasattr(app, "right_host") else root, root)
-        except Exception:                                    # 只是換算用
-            bench1 = None
-        bs_ = [b_ for b_ in (bench0, bench1) if b_]
-        stats["bench"] = sum(bs_) / len(bs_) if bs_ else None
-        stats["bench_parts"] = (bench0, bench1)
+                cells = []
+                for f in app.pages[key].frames():
+                    ts = []
+                    for _ in range(3):
+                        f.grid_remove()
+                        _upd(root)
+                        t = time.perf_counter()
+                        f.grid()
+                        _upd(root)
+                        ts.append((time.perf_counter() - t) * 1000)
+                    cells.append((sorted(ts)[1], count(f)))
+                panes[key] = cells
+            stats["panes"] = panes
+            try:                                                 # v0.64：固定的小測試（100 個元件顯示一次）＝這台電腦的速度基準
+                bench1 = speed_bench(app.right_host if hasattr(app, "right_host") else root, root)
+            except Exception:                                    # 只是換算用
+                bench1 = None
+            bs_ = [b_ for b_ in (bench0, bench1) if b_]
+            stats["bench"] = sum(bs_) / len(bs_) if bs_ else None
+            stats["bench_parts"] = (bench0, bench1)
+            stats["switch_total"] = switch_total
+            return stats["bench"], max(switch_ms)
+
+        measure_switch()
+        keep_ = ({k_: stats.get(k_) for k_ in ("bench", "bench_parts", "switch_moves", "switch_raw", "busy", "panes", "switch_total")},
+                 list(switch_ms))
+        try:                                                 # v0.112：量完才發現電腦這次特別慢、而且超過門檻 → 等一下整段重量一次
+            stats["remeasure"] = remeasure_if_slow(
+                measure_switch, (stats["bench"], max(switch_ms)), usual_, 150 * perf_factor(), rep.log,
+                wait=lambda ok: wait_pc_better(lambda: speed_bench(app.right_host if hasattr(app, "right_host") else root, root),
+                                               ok, rep.log, sleep=lambda s_: pump(lambda: False, s_)))
+        except Exception as e:                               # noqa: BLE001 - 重量不成：照第一次的數字判定
+            rep.log(f"    （想重量一次但量不到：{type(e).__name__}: {e}；照第一次的數字判定）")
+            stats.update(keep_[0])
+            switch_ms[:] = keep_[1]
         _foreground_off(root, fg_state)
         stats["foreground"] = bool(fg_state.get("ok"))
         # v0.54：切換最慢的三頁，切進去時最花時間的是哪些函式（cProfile；只算 Python，Tk 自己排版的時間算在 update 裡）
@@ -1688,7 +1745,7 @@ def run_gui(rep, timeout=90):
         except Exception as e:                               # 只是線索
             stats["flake_parts"] = [f"（量不到：{type(e).__name__}: {e}）"]
         try:
-            stats["switch_prof"] = _switch_profile(app, root, moves, switch_ms)
+            stats["switch_prof"] = _switch_profile(app, root, stats["switch_moves"], switch_ms)
         except Exception as e:                               # 只是線索：量不到不影響測試
             stats["switch_prof"] = [("", [f"（量不到：{type(e).__name__}: {e}）"])]
         stats["screen"] = f"{root.winfo_width()}×{root.winfo_height()}，介面縮放 {getattr(_T0, 'UI_FACTOR', 1):g}"
@@ -1883,7 +1940,7 @@ def run_gui(rep, timeout=90):
             # v0.96：不先跑 AFM 那一項：排版檢查看到的是「AFM 頁還沒選檔」的樣子（整套測試看的是載入過檔案的樣子，兩種都有人看）。
             # v0.95.0 雲端第二輪就是這個狀態沒過（提示文字超出圖 4–6 px），v0.96 修掉了；這一步等於它的回歸測試
             stats["layout"] = _gui_layout(app, root, pump)
-            stats.update(results=results, switch_ms=switch_ms, switch_total=switch_total, bg_gaps=bg_gaps,
+            stats.update(results=results, switch_ms=switch_ms, switch_total=stats["switch_total"], bg_gaps=bg_gaps,
                          timings=list(app.timings), fixed_ok=fixed_ok)
             app.close()
             return
@@ -1946,13 +2003,14 @@ def run_gui(rep, timeout=90):
         _gui_v1070(app, root, pump)
         _gui_v1080(app, root, pump)
         _gui_v1110(app, root, pump)
+        _gui_v1120(app, root, pump)
         _gui_v1040(app, root, pump)
         _gui_v1030(app, root, pump)
         _gui_v1010(app, root, pump)
         _gui_v1020(app, root, pump)
         _gui_help_refs(app, root, pump)
         _gui_fail_shot(app, root, pump)
-        stats.update(results=results, switch_ms=switch_ms, switch_total=switch_total, bg_gaps=bg_gaps,
+        stats.update(results=results, switch_ms=switch_ms, switch_total=stats["switch_total"], bg_gaps=bg_gaps,
                      timings=list(app.timings), fixed_ok=fixed_ok)
         app.close()
 
@@ -2096,6 +2154,8 @@ def run_gui(rep, timeout=90):
                     "等它收完再收一次這個（一次收一個軟體）")
         if sw[-1] > lim_sw:
             tail = ("；量的時候 " + "、".join(n for n, _d in others) + " 也在收更新，等它收完再收一次") if others else ""
+            if stats.get("remeasure"):
+                tail += "。已經等電腦快一點、整段重量過一次，還是超過"
             if stats.get("pc_slow"):                             # v0.88：分清楚「電腦太慢」和「程式變慢」
                 tail += (f"。電腦這次比平常慢 {stats['pc_slow']:.1f} 倍，等了 {PC_SLOW_WAIT_S / 60:.0f} 分鐘也沒恢復："
                          f"多半不是程式的問題，重新開機後再收一次")
@@ -4582,6 +4642,137 @@ def _gui_v1110(app, root, pump):
         _upd(root)
         for pg, v in touched0.items():
             pg.vpaned.touched = v
+        TMP.remove(tmp)
+
+
+def _gui_v1120(app, root, pump):
+    """v0.112：很多檔案的清單不卡、開設計檔時大照片在背景讀（復原、換設計都對）、AFM／樣品／Flake 的複製圖、AFM 按鈕列畫在畫布上。"""
+    import json as _json
+
+    from PIL import Image
+
+    from .gui import clip as CL
+    from .gui import flake_page as FPG
+    from .gui import theme as T
+    from .gui.app import min_window
+    from .testdata import write_all as _wa
+    tmp = TMP.mkdtemp("magic_v1120_")
+    inst0, geo0, used0 = app.state.get("instrument"), root.winfo_geometry(), list(app.state.get("used", []))
+    pp, af, sp, fp = (app.page(k) for k in ("PPMS", "AFM", "Samples", "Flake"))
+    keep = (pp.data.folder, list(pp.data.selected_paths()))
+    fk = (fp.d, fp.path, fp.dirty, fp.st.get("last_design"), fp.st.get("template"))
+    big0, copy0 = FPG.BG_PHOTO_BYTES, CL.copy_image
+    got = []
+
+    def wait(sec=0.4):
+        pump(lambda: False, sec)
+        _upd(root)
+    try:
+        # 1. 400 個檔：整份清單更新一次要很快（v0.111.0 在雲端 Linux 300 個檔要 1.9 秒）
+        d = os.path.join(tmp, "all")
+        _wa(d)
+        many = os.path.join(tmp, "many")
+        os.makedirs(many)
+        for i in range(400):
+            with open(os.path.join(many, f"hBN_graphene_TaS2_cooldown{i:03d}_sampleA_RT_sweep_{i % 7}K.dat"), "w", encoding="utf-8") as fh_:
+                fh_.write("x")
+        app.switch("PPMS")
+        pp.data.set_folder(many)
+        assert pump(lambda: len(pp.data.tree.get_children()) == 400, 20)
+        wait(0.6)
+        ts = []
+        for _ in range(3):
+            t0 = time.perf_counter()
+            pp.data._refit_names(force=True)
+            ts.append((time.perf_counter() - t0) * 1000)
+        assert min(ts) < 250 * perf_factor(), f"400 個檔名重新省略一次要 {min(ts):.0f} ms"
+        first = pp.data.tree.get_children()[0]
+        assert pp.data.tree.set(first, "show") and pp.data.tree.set(first, "name").endswith(".dat")
+        pp.data.set_folder(os.path.join(d, "PPMS"))
+        wait()
+        # 2. Flake：照片大 → 先開好設計、背景讀照片，讀好自己放上來
+        p1, p2 = os.path.join(tmp, "a.png"), os.path.join(tmp, "b.png")
+        Image.new("RGB", (900, 700), "#7c5aa6").save(p1)
+        Image.new("RGB", (800, 600), "#5a8fa6").save(p2)
+        dd = _json.loads(_json.dumps(FPG.P._jsonable(FPG.P.new_design())))
+        for p_ in (p1, p2):
+            ph = FPG.P.new_photo(p_)
+            ph["size"] = list(Image.open(p_).size)
+            ph["affine"] = [[0.5, 0.0, 100.0], [0.0, -0.5, 600.0]]
+            dd["photos"].append(ph)
+        design = os.path.join(tmp, "x.flake.json")
+        FPG.P.save(dd, design)
+        app.switch("Flake")
+        wait()
+        FPG.BG_PHOTO_BYTES = 10
+        fp.open_design(design, quiet=True)
+        assert fp._photo_wait == {p1, p2} and not fp.canvas.photos, "大的照片不能在主執行緒讀"
+        fp.d = _json.loads(_json.dumps(FPG.P._jsonable(fp.d)))          # 還在讀的時候按復原（設計換成另一份物件）：照片照樣要放上來
+        assert pump(lambda: not fp._photo_wait and len(fp.canvas.photos) == 2, 20), (fp._photo_wait, len(fp.canvas.photos))
+        fp._imgs.clear()
+        fp._disp.clear()
+        fp.open_design(design, quiet=True)                               # 讀到一半開別的設計：前一份的不能跑出來
+        empty = _json.loads(_json.dumps(FPG.P._jsonable(FPG.P.new_design())))
+        fp._load_d(empty, None, True)
+        wait(1.0)
+        assert not fp.canvas.photos and not fp._photo_wait and not fp._loading
+        with open(p2, "wb") as fh_:
+            fh_.write(b"not a picture, just some bytes")
+        fp._imgs.clear()
+        fp._disp.clear()
+        fp.open_design(design, quiet=True)                               # 壞掉的照片：其他的照樣放上來，不會一直重讀
+        assert pump(lambda: not fp._photo_wait, 20) and len(fp.canvas.photos) == 1 and fp._photo_bad == {p2}
+        FPG.BG_PHOTO_BYTES = big0
+        fp._imgs.clear()
+        fp._disp.clear()
+        fp.open_design(design, quiet=True)
+        assert len(fp.canvas.photos) == 1 and not fp._photo_wait, "小的照片當場讀，和以前一樣"
+        # 3. 複製圖：三頁都有（這裡攔下來看圖，不碰使用者的剪貼簿）
+        CL.copy_image = lambda im, **k: got.append(im) or (True, "測試")
+        fp.zoom_all()
+        wait()
+        assert fp.copy_figure() and got[-1].size == tuple(2 * v for v in fp.canvas.size())
+        app.switch("AFM")
+        if af.img is None:
+            af.open_demo()
+            assert pump(lambda: af.img is not None, 30)
+        wait(0.8)
+        n0 = len(got)
+        app._copy_figure(None)                                           # Ctrl+Shift+C 走的那條
+        assert len(got) == n0 + 1 and min(got[-1].size) > 300
+        app.switch("Samples")
+        wait(0.4)
+        if sp.sample is None:
+            assert sp.copy_figure() is False
+        else:
+            assert sp.copy_figure() and min(got[-1].size) > 300
+        # 4. AFM 按鈕列：每顆都畫得出來、按得到；兩種視窗大小都不超出
+        app.switch("AFM")
+        sw, sh = root.winfo_screenwidth(), root.winfo_screenheight()
+        for size in (min_window(sw, sh), (sw - 60, sh - 80)):
+            _geo(root, "%dx%d" % size)
+            wait(0.7)
+            row = af._out_row
+            for b, _s in row.items:
+                bx = row.box_of(b)
+                assert bx is not None and bx[0] >= 0 and bx[2] <= row.winfo_width() + 1 and bx[3] <= row.winfo_height() + 1, (size, str(b.cget("text")), bx)
+            assert row.winfo_height() <= T.px(110), row.winfo_height()
+    finally:
+        FPG.BG_PHOTO_BYTES, CL.copy_image = big0, copy0
+        fp._load_d(fk[0], fk[1], True)
+        fp.dirty = fk[2]
+        for k_, v_ in (("last_design", fk[3]), ("template", fk[4])):
+            if v_ is None:
+                fp.st.pop(k_, None)
+            else:
+                fp.st[k_] = v_
+        app.state["used"] = used0
+        if keep[0]:
+            pp.data.set_folder(keep[0], select=keep[1])
+        _geo(root, geo0)
+        if inst0:
+            app.switch(inst0)
+        _upd(root)
         TMP.remove(tmp)
 
 
@@ -13424,6 +13615,7 @@ def _gui_v0410(app, root, pump, pg, tmp):
             continue
         for fr_ in app.pages[k_].frames():
             heads |= {w._head_text for w in _tp.walk(fr_) if getattr(w, "_wrap_head", False)}
+            heads |= {h for w in _tp.walk(fr_) for h in (getattr(w, "_heads", None) or {}).values()}      # v0.112：畫在畫布上的（GroupFlow）
     for h_ in ("送到", "匯出"):                    # v0.70：樣品頁的小標題拿掉了（少畫幾個元件、按鈕排成一排工具列）
         assert h_ in heads, (h_, heads)
     # v0.64：量測頁的「結果」「重做」改成兩個選單按鈕（存圖 / 匯出結果 / 寫到樣品；重現 / 整批），按鈕本身不排出來但找得到
@@ -13439,22 +13631,18 @@ def _gui_v0410(app, root, pump, pg, tmp):
         assert _tp.find_button(mp.mid, "匯出結果") is not None and mp.save_btn._flash_proxy is mp.res_menu_btn
         m_.destroy()
         m2_.destroy()
-    # 點小標題收起整組（會記住），再點打開（AFM 結果下面的「送到」）
+    # AFM 結果下面的「送到」「匯出」：小標題和後面那顆按鈕在同一行（v0.112 起畫在一張畫布上，本來就沒有收起整組的功能）
     ap_ = app.pages.get("AFM")
     if ap_ is not None:
         app.segment.select("AFM")
         _upd(root)
-        hd = next(w for fr_ in ap_.frames() for w in _tp.walk(fr_) if getattr(w, "_head_text", "") == "送到")
-        row_ = hd.master
-        items_ = row_.group_items(hd)
-        assert items_ and all(getattr(w, "winfo_class")() in ("TButton", "TCheckbutton") for w in items_)
-        was_ = bool(hd._fold[0].get(hd._fold[1])) if getattr(hd, "_fold", None) else None
-        if was_ is not None:
-            assert row_.toggle_group(hd) is (not was_)
-            _upd(root)
-            assert all(w.winfo_ismapped() == was_ for w in items_)
-            assert row_.toggle_group(hd) is was_
-            _upd(root)
+        row_ = ap_._out_row
+        heads_ = {h: b for b, h in row_._heads.items()}
+        assert list(heads_) == ["送到", "匯出"] and len(row_.items) == 7, (list(heads_), len(row_.items))
+        for h, b in heads_.items():
+            bx = row_.box_of(b)
+            tx = [row_.bbox(i_) for i_ in row_.find_all() if row_.type(i_) == "text" and row_.itemcget(i_, "text") == h]
+            assert tx and bx[1] <= (tx[0][1] + tx[0][3]) / 2 <= bx[3] and tx[0][2] <= bx[0] + 1, (h, tx, bx)
         app.segment.select("Flake")
         _upd(root)
     return "v0.41：工具列分頁、常用、圖層面板、字型、參數化形狀、路徑端點"

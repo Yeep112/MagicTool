@@ -89,3 +89,31 @@ def copy_image(img, tries=5, wait=0.05, hwnd=None):
     finally:
         u.CloseClipboard()
     return True, f"已複製圖（{img.size[0]} × {img.size[1]} px）：到 PowerPoint、Word、LINE 按 Ctrl+V 貼上"
+
+
+def copy_from(app, make, instead="請用「存圖」"):
+    """每一頁的「⧉ 複製圖」共用：make() → PIL 影像（None = 沒有圖）→ 放進剪貼簿，結果寫在狀態列。→ 成功沒。"""
+    try:
+        img = make()
+        if img is None:
+            app.status("還沒有圖可以複製：先畫一張", "warn")
+            return False
+        ok, msg = copy_image(img, hwnd=app.root.winfo_id())
+    except Exception as e:                                   # noqa: BLE001 - 複製不了不能讓軟體停住
+        ok, msg = False, f"複製不了（{e}）：{instead}"
+    app.status(msg, "ok" if ok else "warn")
+    if ok:
+        from . import tips
+        tips.mark_used(app, scope="App", label="複製圖")
+    return ok
+
+
+def png_image(render):
+    """render(BytesIO) 會畫一張 PNG → PIL 影像（存圖用的同一支程式，複製出來 = 存出來的樣子）。"""
+    from PIL import Image
+    buf = io.BytesIO()
+    render(buf)
+    buf.seek(0)
+    img = Image.open(buf)
+    img.load()
+    return img

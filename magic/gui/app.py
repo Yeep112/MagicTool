@@ -1404,7 +1404,10 @@ class App:
                 f.grid(row=0, column=0, sticky="nsew")
                 f.grid_remove()
                 auto_wrap(f, 12)           # 文字放不下就換行（不同字型、螢幕縮放也不會被切掉）
+            t1 = time.perf_counter()
             p.restore()
+            if time.perf_counter() - t1 > 0.06:
+                _trace_note(f"還原 {key} 頁上次的檔案", time.perf_counter() - t1)
         return p
 
     def switch(self, key):
@@ -1744,7 +1747,13 @@ class App:
         try:
             while time.perf_counter() - t0 < 0.03:          # 一次最多處理 30 ms，畫面不會被佔住
                 kind, data = self.queue.get_nowait()
+                t1 = time.perf_counter()
                 self._handle(kind, data)
+                dt = time.perf_counter() - t1
+                if dt > 0.06:                               # v0.112：開軟體的紀錄寫得出是哪一種訊息慢（以前只看得到 App._poll）
+                    who = getattr(data, "__qualname__", "") if kind == "call" else (
+                        type(data[0]).__name__ + " " + str(getattr(data[0], "key", "")) if isinstance(data, tuple) and data else "")
+                    _trace_note(f"處理背景傳回來的「{kind}」{who}", dt)
         except queue.Empty:
             pass
         busy = any(p.busy for p in self.pages.values()) or not self.queue.empty()

@@ -1812,7 +1812,9 @@ class SamplePage(PlainBand):
         v["cut"] = ttk.Button(ctl, text="✂ 切線", style=f"{KEY}.Small.TButton", command=self.start_cut)
         v["auto_cut"] = ttk.Button(ctl, text="↺ 自動", style=f"{KEY}.Small.TButton", command=lambda: self.set_cut(None))
         v["save"] = ttk.Button(ctl, text="存圖", style=f"{KEY}.Small.TButton", command=self.save_visual)
-        for w, short in (("cut", "✂"), ("auto_cut", "↺"), ("save", "⇩")):
+        v["copy"] = ttk.Button(ctl, text="⧉ 複製", style=f"{KEY}.Small.TButton", command=self.copy_figure)
+        v["copy"]._tip_text = "把現在這張示意圖（畫到現在這一步）複製到剪貼簿，直接貼到 PowerPoint、Word（Ctrl+Shift+C；目前只有 Windows）"
+        for w, short in (("cut", "✂"), ("auto_cut", "↺"), ("save", "⇩"), ("copy", "⧉")):
             ctl.add(v[w], side="right", compact=short)
         v["scale"] = tk.Scale(fr, from_=0, to=1, orient="horizontal", showvalue=False, bg=T.CARD, highlightthickness=0,
                               troughcolor=T.CHIP, bd=0, sliderrelief="flat", command=self._on_scale)
@@ -2084,6 +2086,16 @@ class SamplePage(PlainBand):
             self._play_job = None
         if self.vis:
             self.vis["play"].configure(text="▶ 播放")
+
+    def copy_figure(self):
+        """示意圖上的「⧉ 複製」、Ctrl+Shift+C（v0.112）：和「存圖」同樣的畫法，畫到現在這一步。→ 成功沒。"""
+        from . import clip
+        from ..fab import visual as V
+        if not self.sample:
+            self.app.status("先選一個樣品", "warn")
+            return False
+        return clip.copy_from(self.app, lambda: clip.png_image(lambda fp: V.render_png(
+            fp, self.record(), self.outlines(self.sample), self.vis_step, size=(9, 5.4), fmt="png")))
 
     def save_visual(self, path=None):
         """存示意圖。沒給檔名（按鈕）：v0.29 起先開「存圖」預覽小視窗（剖面 / 俯視、標題、簡報 / 期刊大小）；
