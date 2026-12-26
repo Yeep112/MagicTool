@@ -75,6 +75,8 @@ def run_file(analysis, path, params, style=None, fig_path=None, dpi=120, edits=N
     data = analysis.compute(items, dict(params), progress or (lambda *a, **k: None)) if analysis.compute else None
     with matplotlib.rc_context():
         fig = Figure(figsize=(7.0, 4.6), dpi=100, layout="constrained")
+        from . import figlook
+        figlook.mark(fig)
         FigureCanvasAgg(fig)
         res = analysis.func(fig, items, dict(params), data)
         res.warnings = list(res.warnings) + col_notes
@@ -82,6 +84,8 @@ def run_file(analysis, path, params, style=None, fig_path=None, dpi=120, edits=N
             apply_style(fig, style)
         from . import figlang
         figlang.sync(fig, protect=[items[0].label])
+        if style:
+            figlook.words(fig, style.get("look"))
         if fig_path:
             fig.savefig(fig_path, dpi=dpi)
     return summary_rows(path, res), res

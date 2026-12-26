@@ -172,7 +172,7 @@ def test_math_strings_never_turn_into_boxes():
     """有 $…$ 的字串 matplotlib 不會找備援字型：Arial 沒有的字要留在 DejaVu Sans（v0.114 做到一半時 cm⁻¹ 變方塊）。"""
     if FL.sans() is None:
         pytest.skip("這台電腦沒有 Arial 類的字型")
-    odd = next(c for c in "⁻₋ₓ⟂→" if ord(c) not in FL._glyphs())
+    odd = next(c for c in "⁻₋ₓ⟂→" if ord(c) not in FL._glyphs(FL.sans()))
     f, ax = _fig()
     ax.set_xlabel("$\\rho$ (cm" + odd + ")")
     ax.set_ylabel("$\\rho_{xx}$ (T)")
@@ -181,6 +181,183 @@ def test_math_strings_never_turn_into_boxes():
     assert ax.yaxis.label.get_fontfamily()[0] == FL.sans()
     FL.dress(f, "經典")
     assert ax.yaxis.label.get_fontfamily()[0] == "DejaVu Sans"
+
+
+@pytest.mark.parametrize("look", FL.LOOKS)
+def test_chinese_next_to_a_formula_is_readable(look):
+    """「臨界電流 $I_c$」：中文和數學式寫在同一串時以前中文全部變方塊（應變／摻雜那張圖的軸標題就是這樣）→ 換成有中文的字型。"""
+    from magic.core.plotstyle import cjk_fonts
+    have = [f for f in cjk_fonts()[:2] if ord("臨") in FL._glyphs(f)]
+    if not have:
+        pytest.skip("這台電腦沒有中文字型")
+    f, ax = _fig()
+    ax.set_xlabel("臨界電流 $I_c$ (mA)")
+    FL.dress(f, look)
+    assert ax.xaxis.label.get_fontfamily()[0] in have
+    ax.set_xlabel("Temperature (K)")                         # 改回沒有數學式的字：字型也要回來
+    FL.words(f, look)
+    assert ax.xaxis.label.get_fontfamily() == FL.fonts(look)
+    ax.yaxis.label.set_fontfamily(["Arial", "DejaVu Sans"])  # 使用者自己選的字型不動
+    FL.dress(f, look)
+    assert ax.yaxis.label.get_fontfamily() == ["Arial", "DejaVu Sans"]
+
+
+def test_no_analysis_mixes_chinese_and_formulas():
+    """分析自己寫的標籤不要把中文和 $…$ 放在同一串（notebook 用的 runner.run 不換字型，中文會是方塊）：上標用 ⁻¹、¹²。"""
+    import ast
+    import re
+    here = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "magic")
+    bad = []
+    for sub in ("ppms", "squid", "raman", "etching", "core", "afm", "fab"):
+        for d, _s, names in os.walk(os.path.join(here, sub)):
+            for n in names:
+                if not n.endswith(".py") or n == "figlook.py":
+                    continue
+                with open(os.path.join(d, n), encoding="utf-8") as fh:
+                    tree = ast.parse(fh.read())
+                for x in ast.walk(tree):
+                    if isinstance(x, ast.Constant) and isinstance(x.value, str) and re.search(r"\$[^$\n]+\$", x.value) \
+                            and re.search(r"[\u3000-\u9fff]", x.value) and len(x.value) < 120:
+                        bad.append(f"{n}:{x.lineno} {x.value!r}")
+    assert not bad, bad
+
+
+# ---- 換來換去、怎麼畫出來的，結果都要一樣；而且不能變慢
+def _busy_figure(look):
+    """各種軸都有：線＋圖例、左右兩個軸、對數軸、影像＋色條、自己給刻度文字。"""
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+    from matplotlib.figure import Figure
+    FL.set_default(look)
+    f = Figure(figsize=(8, 6), dpi=60)
+    FigureCanvasAgg(f)
+    FL.mark(f)
+    x = np.linspace(1, 10, 900)
+    a = f.add_subplot(2, 2, 1)
+    a.plot(x, x ** 2, ".-", label="a")
+    a.set_xlabel("T (K)")
+    a.legend()
+    a2 = a.twinx()
+    a2.plot(x, x, color="#9ca3af")
+    a2.tick_params(axis="y", colors="#9ca3af")
+    b = f.add_subplot(2, 2, 2)
+    b.loglog(x, x ** 3)
+    b.set_ylabel("$\\rho$ (cm⁻¹)")
+    c = f.add_subplot(2, 2, 3)
+    f.colorbar(c.imshow(np.arange(12).reshape(3, 4)), ax=c)
+    d = f.add_subplot(2, 2, 4)
+    d.bar(range(3), [1, 2, 3])
+    d.set_xticks(range(3))
+    d.set_xticklabels(["一", "二", "$x_3$"])
+    return f
+
+
+def _pixels(f):
+    f.canvas.draw()
+    return np.asarray(f.canvas.buffer_rgba())[..., :3].astype(int)
+
+
+@pytest.fixture
+def rc_back():
+    from magic.core import plotstyle as PS
+    PS.apply()                                               # 先在外面設好：在 rc_context 裡第一次設的話，離開時會被還原
+    now = FL._now
+    with matplotlib.rc_context():
+        PS.apply(force=True)
+        yield
+    FL._now = now
+
+
+@pytest.mark.parametrize("a", FL.LOOKS)
+@pytest.mark.parametrize("b", FL.LOOKS)
+def test_every_way_to_a_look_gives_the_same_picture(a, b, rc_back):
+    from magic.core.plotstyle import apply_style
+
+    def through(first):
+        f = _busy_figure(first)
+        apply_style(f, {"look": first, "grid": first != "期刊"})
+        f.axes[2].set_xticks(range(1, 10))                   # 建了九個刻度 …
+        f.axes[2].set_yticks([1, 10, 100, 1000])
+        _pixels(f)
+        f.axes[2].set_xticks([1, 9])                         # … 現在只用兩個：換樣子時，多出來的也要換到
+        f.axes[2].set_yticks([1])
+        FL.set_default(b)
+        apply_style(f, {"look": b, "grid": b != "期刊"})
+        f.axes[2].set_xticks(range(1, 10))
+        f.axes[2].set_yticks([1, 10, 100, 1000])
+        return _pixels(f)
+    diff = np.abs(through(a) - through(b)).max(2) > 8
+    assert not diff.any(), f"{a} → {b}：{int(diff.sum())} 個 pixel 不一樣"
+
+
+def test_classic_is_exactly_the_picture_before_looks_existed(rc_back):
+    """選「經典」存出來的圖，和 v0.113 以前每一個 pixel 都一樣。"""
+    f, g = _busy_figure("經典"), _busy_figure("經典")
+    for ax in g.axes:
+        ax.grid(True)
+    f.axes[3].grid(True)
+    FL.dress(f, "經典")
+    bars = {ax for ax in f.axes if ax.get_label() == "<colorbar>"}
+    for ax, old in zip(f.axes, g.axes):
+        if ax in bars:
+            old.grid(False)
+            ax.grid(False)
+    assert not (np.abs(_pixels(f) - _pixels(g)).max(2) > 8).any()
+
+
+def test_styling_a_figure_stays_cheap(rc_back, monkeypatch):
+    """v0.114 第一次做完，Windows 上每畫一次多 65 ms：同一批刻度改了五、六遍，最後又把每個字找一遍。數次數，不看時間（每台電腦都準）。"""
+    from matplotlib.axis import Axis
+    from matplotlib.figure import Figure
+
+    from magic.core.plotstyle import apply_style
+    calls, walks = [], []
+    set0, find0 = Axis.set_tick_params, Figure.findobj
+    f = _busy_figure("清爽")
+    monkeypatch.setattr(Axis, "set_tick_params", lambda self, *a, **k: (calls.append(k.get("which")), set0(self, *a, **k))[1])
+    monkeypatch.setattr(Figure, "findobj", lambda self, *a, **k: (walks.append(1), find0(self, *a, **k))[1])
+    apply_style(f, {"look": "清爽"})
+    n = 2 * len(f.axes)                                      # 每個座標軸兩個方向，一個方向一次
+    assert calls.count("major") <= n and len(calls) <= n + 4, f"{len(f.axes)} 個座標軸改了 {len(calls)} 次刻度"
+    assert not walks, "用同一組字型建的圖，不要再整張找每一個字"
+    FL.set_default("期刊")
+    apply_style(f, {"look": "期刊"})
+    assert not walks, "清爽、期刊用同一組字型：互換不用整張找"
+    FL.set_default("經典")
+    apply_style(f, {"look": "經典"})
+    assert len(walks) == 1
+    apply_style(f, {"look": "經典", "ticks": 8})
+    assert len(walks) == 1, "只改大小：不用再找一次"
+
+
+def test_font_lookup_is_remembered_and_unchanged():
+    """量每一個字之前 matplotlib 都重新查一次整串字型：記起來要和原本查到的一樣，字型清單變了要重查。"""
+    from matplotlib import font_manager as FM
+    cls = FM.FontManager
+    now = cls._find_fonts_by_props
+    orig = getattr(now, "__wrapped__", now)
+    FL.install_font_cache()
+    fm = FM.fontManager
+    for kw in ({}, {"weight": "bold"}, {"style": "italic"}, {"size": 20}, {"family": FL.fonts("清爽")}, {"family": FL.fonts("經典"), "weight": "bold"},
+               {"family": ["sans-serif"]}):
+        p = FM.FontProperties(**kw)
+        want = list(orig(fm, p))
+        assert fm._find_fonts_by_props(p) == want and fm._find_fonts_by_props(p) == want, kw
+    got = fm._find_fonts_by_props(FM.FontProperties())
+    got.append("亂加的")                                      # 拿到的是自己的一份，改了不會影響下一次
+    assert "亂加的" not in fm._find_fonts_by_props(FM.FontProperties())
+    assert not FL.install_font_cache(), "裝第二次不要再包一層"
+
+
+def test_other_windows_are_not_affected_by_the_look(rc_back):
+    """外框、刻度、格線不放進全域設定：AFM 剖面、蝕刻速率那些小視窗自己的圖不會跟著變（邊緣的字才不會被切到）。"""
+    import magic.core.plotstyle as PS
+    PS.apply()
+    keys = ("axes.edgecolor", "axes.linewidth", "axes.labelcolor", "grid.color", "xtick.direction", "ytick.direction", "xtick.color", "xtick.top",
+            "ytick.right", "xtick.major.size")
+    old = {k: matplotlib.rcParams[k] for k in keys}
+    for look in FL.LOOKS:
+        FL.set_default(look)
+        assert {k: matplotlib.rcParams[k] for k in keys} == old
 
 
 def test_scripts_are_not_restyled(demo):

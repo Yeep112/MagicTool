@@ -2723,6 +2723,8 @@ def prepare(root):
                  ("selectForeground", T.TEXT), ("highlightBackground", T.BORDER)):
         root.option_add("*Listbox." + k, v)                          # v0.114：沒有寫顏色的清單，深色外觀時以前是白底
     plotstyle.apply()
+    from ..core.figlook import install_font_cache
+    install_font_cache()                                    # v0.114：每個字不用重查一次字型的路徑（畫圖快一點）
     from . import cjk_wrap, mpl_dpi, skin
     skin.install()                                         # v0.106.0：圓角按鈕、自己畫的圖示
     mpl_dpi.install()
