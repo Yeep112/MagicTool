@@ -41,23 +41,23 @@ class RecordsPanel(tk.Frame):
         head = self.head = SectionHead(self, "蝕刻紀錄", "☰", a["main"])
         head.pack(fill="x")
         from .help_cards import help_button
+        # v0.122：「↻」「☁ 同步」和資料來源有關，放到標題右邊一起畫（少 2 個元件，按鈕列也不會多一行）
+        head.add(ttk.Button(head, text="↻", width=3, style=f"{key}.Small.TButton", command=self.reload))
+        from .params_panel import Tooltip
+        sync_b = head.add(ttk.Button(head, text="☁ 同步", style=f"{key}.Small.TButton", command=self.sync_dialog))
+        Tooltip(sync_b, "☁ 同步：比對本機 CSV 和 Google Sheet：把 Google Sheet 的舊紀錄加到本機，或把本機的紀錄補上傳")
+        sync_b._has_tip = True
         head.add(help_button(head, page.app, key))
         self.count = head.chip
 
         bar = WrapRow(self, bg=T.CARD, padx=6)                     # 欄位窄的時候自動換行（按鈕不會被擠扁）
         bar.pack(fill="x", pady=(8, 4))
         bar.add(ttk.Button(bar, text="＋ 新增紀錄", style=f"{key}.Accent.TButton", command=self.new_record))
-        bar.add(ttk.Button(bar, text="↻", width=3, style=f"{key}.Small.TButton", command=self.reload))
         self.source_var = tk.StringVar(value=SOURCES[0])
         cb = ttk.Combobox(bar, textvariable=self.source_var, values=SOURCES, state="readonly", width=15)      # v0.116：放得下「範例資料（唯讀）」
         self.source_cb = cb                                   # 說明卡片的「帶我走一次」要指這個
         bar.add(cb)
         cb.bind("<<ComboboxSelected>>", lambda e: self.reload())
-        sync_b = ttk.Button(bar, text="☁ 同步", style=f"{key}.Small.TButton", command=self.sync_dialog)
-        from .params_panel import Tooltip
-        Tooltip(sync_b, "☁ 同步：比對本機 CSV 和 Google Sheet：把 Google Sheet 的舊紀錄加到本機，或把本機的紀錄補上傳")
-        sync_b._has_tip = True
-        bar.add(sync_b)                                       # Etching 頁的按鈕列都不縮成圖示，窄的時候只換行（見下面）
         bar2 = self.bar2 = ButtonFlow(self, bg=T.CARD)
         bar2.pack(fill="x", pady=(0, 4))
         # 常用的按鈕放外面；不常用的收進「⋯ 更多」：中間欄很矮的小螢幕（1024×768）按鈕列不會變三行、把表格擠沒
@@ -116,8 +116,10 @@ class RecordsPanel(tk.Frame):
         self.thumbs = ListThumbs(self.app, self.tree, key, self._thumb, sig=lambda i: self._speed.get(i), local=True)
         self.tree.heading("#0", text="速率")
         sb = ttk.Scrollbar(tf, orient="vertical", command=self.tree.yview)
-        hsb = ttk.Scrollbar(tf, orient="horizontal", command=self.tree.xview)
-        self.tree.configure(yscrollcommand=sb.set, xscrollcommand=hsb.set)
+        hsb = ttk.Scrollbar(tf, orient="horizontal")
+        self.tree.configure(yscrollcommand=sb.set)
+        from .widgets import LazyColumns                    # v0.122：捲到畫面外的欄位不畫（16 欄只看得到 6 欄）
+        self.lazy = LazyColumns(self.tree, hsb)
         self.tree.grid(row=0, column=0, sticky="nsew")
         sb.grid(row=0, column=1, sticky="ns")
         hsb.grid(row=1, column=0, sticky="ew")

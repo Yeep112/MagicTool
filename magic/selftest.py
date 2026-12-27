@@ -113,6 +113,18 @@ def save_times(folder, rec):
     TT.save_times(os.path.join(folder, TIMES_FILE), rec, __version__)
 
 
+def why_failed(e):
+    """v0.122：✗ 那一行要看得出是哪裡沒過。assert 沒寫原因（訊息是空的）→ 用出錯的那一行程式：
+    v0.121.0 收更新只看到「AssertionError:」，要另外翻紀錄才知道是哪一條。"""
+    msg = str(e).strip()
+    if msg:
+        return f"{type(e).__name__}: {e}"
+    tb = traceback.extract_tb(e.__traceback__)
+    if not tb:
+        return type(e).__name__
+    return f"{type(e).__name__}（{os.path.basename(tb[-1].filename)} 第 {tb[-1].lineno} 行：{(tb[-1].line or '').strip()[:160]}）"
+
+
 class Report:
     def __init__(self, log):
         self.log = log
@@ -138,7 +150,7 @@ class Report:
                 _eta_end("check:" + name, te, name)
             self.failed.append(name)
             self.fail_info.append({"check": name, "gui": _gui_in_traceback(e.__traceback__)})
-            self.log(f"  ✗ {name}：{type(e).__name__}: {e}")
+            self.log(f"  ✗ {name}：{why_failed(e)}")
             self.log("    " + traceback.format_exc().strip().replace("\n", "\n    "))
             if self.on_fail is not None:
                 if not isinstance(e, TkStuck):          # 卡住的那種已經印過了
@@ -1183,6 +1195,75 @@ def check_update(tmp):
 # ---------------------------------------------------------------------------
 # 介面
 # ---------------------------------------------------------------------------
+class KeepShown:
+    """v0.122：測試視窗被縮到工作列 → 馬上放回來（背景模式放在你的視窗後面），記下被縮小幾次。
+    v0.121.0 收更新（使用者電腦 2026-12-27）：量到一半視窗被縮小，後面「按鈕有沒有顯示」全部變成沒有 → 沒過；
+    而且縮小的時候什麼都不用畫，切換只要 21 ms、速度基準 0 ms，流暢度會變成假的通過。
+    KeepShown(root, log).watch(視窗, 藏起來也算？)；.hidden = 到目前為止被縮小幾次。"""
+
+    TAG = "MagicKeepShown"
+
+    def __init__(self, root, log=None):
+        self.root, self.log, self.hidden, self.top = root, log, 0, False
+        self.wins = {}
+        root.bind_class(self.TAG, "<Unmap>", self._gone)
+
+    def watch(self, win, withdrawn=False):
+        """withdrawn=True：連「藏起來」也放回來（主視窗）；Flake 視窗本來就會自己藏起來，只管縮到工作列。"""
+        if win is None or str(win) in self.wins:
+            return
+        self.wins[str(win)] = (win, ("iconic", "withdrawn") if withdrawn else ("iconic",))
+        win.bindtags((self.TAG,) + tuple(win.bindtags()))         # 只收這個視窗自己的 <Unmap>（綁在視窗上會收到裡面每個元件的）
+
+    def _gone(self, e):
+        w = self.wins.get(str(e.widget))
+        if w is None:
+            return
+        try:
+            if str(w[0].state()) not in w[1]:
+                return
+            self.hidden += 1
+            if self.log is not None and self.hidden <= 3:
+                self.log("    ↥ 測試視窗被縮小了：自己放回來，繼續測（縮小的時候什麼都不會畫，量不到速度）")
+            self.root.after_idle(self._back, w)
+        except Exception:                                    # noqa: BLE001 - 視窗正在關
+            pass
+
+    def _back(self, w):
+        try:
+            if w[0].winfo_exists() and str(w[0].state()) in w[1]:
+                w[0].deiconify()
+                if _bg() and not self.top:
+                    w[0].lower()
+        except Exception:                                    # noqa: BLE001
+            pass
+
+
+def is_shown(root):
+    """主視窗現在真的有在畫（沒有縮小、沒有藏起來）。"""
+    try:
+        return str(root.state()) not in ("iconic", "withdrawn") and bool(root.winfo_viewable())
+    except Exception:                                        # noqa: BLE001
+        return False
+
+
+def measure_shown(measure, hidden, shown, settle=None, log=None, tries=3):
+    """v0.122：量的途中視窗被縮小過（hidden() 變多）、或量之前 / 之後根本看不到（shown() 是 False）→ 那一次不算，整段重量；
+    連續 tries 次都量不到 → 沒通過（不能拿「什麼都沒畫」的數字當作很快）。→ 有效的那一次的結果"""
+    for k in range(tries):
+        n0 = hidden()
+        if shown():
+            got = measure()
+            if hidden() == n0 and shown():
+                return got
+        if log is not None:
+            log(f"    ↻ 量切換速度的時候測試視窗被縮小了：這次不算，重量（第 {k + 1} / {tries} 次）")
+        if settle is not None:
+            settle()
+    raise AssertionError(f"量切換速度的時候測試視窗一直被縮小，{tries} 次都量不到，所以不算通過。"
+                         "再收一次，跑到「量切換速度」時（約 1 分鐘）先不要縮小那個視窗")
+
+
 def _foreground_on(root):
     """v0.64：量切換時間的那一小段（約 10–20 秒）把測試視窗放到最前面、這個程式的優先順序調成「高於一般」：
     你實際用 Magic Tool 時它就是最前面的視窗，Windows 會優先分 CPU 給它；放在別的視窗後面量，數字會偏慢。
@@ -1454,6 +1535,11 @@ PC_SLOW_WAIT_S = 300.0   # 最多等多久讓它恢復
 PC_SLOW_STEP_S = 30.0
 
 
+def _mins(sec):
+    """30 → 「30 秒」、300 → 「5 分鐘」（以前 30 秒寫成「0 分鐘」）。"""
+    return f"{sec:.0f} 秒" if sec < 90 else f"{sec / 60:.0f} 分鐘"
+
+
 def wait_pc_normal(measure, usual, log=None, max_wait=PC_SLOW_WAIT_S, step=PC_SLOW_STEP_S, ratio=PC_SLOW,
                    sleep=time.sleep, clock=time.time):
     """v0.88：量流暢度之前先量一次速度基準。比這台電腦不忙的時候（usual）慢超過 ratio 倍 → 每 step 秒再量一次，
@@ -1468,7 +1554,7 @@ def wait_pc_normal(measure, usual, log=None, max_wait=PC_SLOW_WAIT_S, step=PC_SL
         return b, None
     if log is not None:
         log(f"    ⏸ 電腦現在比平常慢 {b / usual:.1f} 倍（速度基準 {b:.0f} ms，不忙的時候 {usual:.0f} ms）："
-            f"先等它恢復再量流暢度（每 {step:.0f} 秒看一次，最多等 {max_wait / 60:.0f} 分鐘）")
+            f"先等它恢復再量流暢度（每 {step:.0f} 秒看一次，最多等 {_mins(max_wait)}）")
     end = clock() + max_wait
     while clock() < end:
         sleep(step)
@@ -1481,7 +1567,7 @@ def wait_pc_normal(measure, usual, log=None, max_wait=PC_SLOW_WAIT_S, step=PC_SL
                 log(f"    ▶ 電腦恢復了（速度基準 {b:.0f} ms），開始量")
             return b, None
     if log is not None:
-        log(f"    ⚠ 等了 {max_wait / 60:.0f} 分鐘，電腦還是比平常慢 {b / usual:.1f} 倍（速度基準 {b:.0f} ms）：照樣量，但數字不可信。"
+        log(f"    ⚠ 等了 {_mins(max_wait)}，電腦還是比平常慢 {b / usual:.1f} 倍（速度基準 {b:.0f} ms）：照樣量，但數字不可信。"
             f"這種情況重新開機後再收一次通常就好（不是程式變慢）")
     return b, b / usual
 
@@ -1502,7 +1588,7 @@ def wait_pc_better(measure, ok, log=None, max_wait=PC_SLOW_WAIT_S, step=PC_SLOW_
     return b
 
 
-def remeasure_if_slow(measure, first, usual, limit, log=None, wait=None, ratio=PC_SLOW, cap=None):
+def remeasure_if_slow(measure, first, usual, limit, log=None, wait=None, ratio=PC_SLOW, cap=None, max_wait=PC_SLOW_WAIT_S):
     """v0.112（使用者 2026-12-26）：切換超過門檻、而且量的時候電腦比平常慢超過 ratio 倍 → 等電腦快一點，整段重量「一次」。
     以前只在開始量之前看電腦忙不忙，量到一半才變慢就直接沒過，前面 5 分鐘白跑。
     **門檻不變**：第二次的數字直接取代第一次（不是挑比較好的），還是超過就照樣沒過；電腦不慢卻超過（頁面真的變重）不重量。
@@ -1516,7 +1602,7 @@ def remeasure_if_slow(measure, first, usual, limit, log=None, wait=None, ratio=P
         return None
     if log is not None:
         log(f"    ⏸ 切換最慢 {w0:.0f} ms 超過門檻，但電腦這時候比平常慢 {b0 / usual:.1f} 倍（速度基準 {b0:.0f} ms）："
-            f"等電腦快一點再整段重量一次（最多等 {PC_SLOW_WAIT_S / 60:.0f} 分鐘；門檻不變，第二次還是超過就算沒過）")
+            f"等電腦快一點再整段重量一次（最多等 {_mins(max_wait)}，測試視窗先放到後面；門檻不變，第二次還是超過就算沒過）")
     if wait is not None:
         wait(lambda b: b <= max(usual * ratio, b0 * 0.7))        # 回到平常，或比剛剛明顯快（這台電腦可能一直都比基準慢）
     b1, w1 = measure()
@@ -1557,6 +1643,7 @@ def run_gui(rep, timeout=90):
     from .gui.app import all_keys
     ALL_KEYS = [k for grp in all_keys() for k in grp]
     stats = {}
+    keep = KeepShown(root, rep.log)                       # v0.122：測試視窗被縮小 → 自己放回來
 
     def go():
         prepare(root)
@@ -1565,9 +1652,10 @@ def run_gui(rep, timeout=90):
         # v0.76.0：不真的去 GitHub 看 pending（雲端的 repo 是開發資料夾：v0.74.0 雲端 Mac 讀到真的「v0.74.0 雲端測試沒過」提示列，
         # 兩行字把 PPMS 的圖擠到 212 px 高，排版檢查就說圖被切掉）。提示列自己的測試直接呼叫 _on_pending_info
         app.check_pending = lambda *a, **k: None
-        _CUR["app"] = app
+        _CUR["app"], _CUR["keep"] = app, keep
         app.state["export_ask"] = False                  # v0.49：匯出不問存到哪裡（測試會開檔案視窗卡住）；v0.49 的測試自己打開
         root.deiconify()
+        keep.watch(root, withdrawn=True)
         _geo(root, "1500x900+0+0")
         if _bg():                                         # v0.53：放到你正在用的視窗後面（不搶畫面）
             try:
@@ -1648,14 +1736,19 @@ def run_gui(rep, timeout=90):
                 host_ = app.right_host if hasattr(app, "right_host") else root
                 kw_ = {}
                 if _ph.always_slow(_PERF_BASE["dir"], usual_, PC_SLOW):   # v0.95：最近 3 次都這麼慢 → 等也沒用，只再看一次
-                    kw_["max_wait"] = PC_SLOW_STEP_S
+                    kw_["max_wait"] = stats["pc_wait"] = PC_SLOW_STEP_S
+                    stats["always_slow"] = True
                     rep.log("    （最近 3 次收更新這台電腦都比平常慢很多：等幾分鐘也不會恢復，這次只再看一次就開始量。"
                             "門檻沒有變；重新開機可能會恢復）")
                 _b, stats["pc_slow"] = wait_pc_normal(lambda: speed_bench(host_, root), usual_, rep.log,
                                                       sleep=lambda s_: pump(lambda: False, s_), **kw_)
             except Exception:
                 stats["pc_slow"] = None
+        keep.watch(getattr(app, "flake_win", None))
+        if sys.platform.startswith("win") and _bg():
+            rep.log("    ⇧ 接下來量切換速度：測試視窗會放到最前面（約 1 分鐘），不用理它；縮小了會自己放回來、重量一次")
         fg_state = _foreground_on(root)                      # v0.64：量切換時視窗放最前面（和實際使用時一樣）
+        keep.top = bool(fg_state.get("ok"))
         def measure_switch():
             """切換一輪、各量一次速度基準，結果放進 stats 和 switch_ms（v0.112：包成一段，電腦太慢時可以整段重量一次）。"""
             switch_ms.clear()
@@ -1730,19 +1823,37 @@ def run_gui(rep, timeout=90):
             stats["switch_total"] = switch_total
             return stats["bench"], max(switch_ms)
 
-        measure_switch()
+        def measure_ok():
+            """量一輪；途中視窗被縮小過就不算、重量（v0.122）。"""
+            return measure_shown(measure_switch, lambda: keep.hidden, lambda: is_shown(root),
+                                 settle=lambda: pump(lambda: is_shown(root), 5.0), log=rep.log)
+
+        def wait_behind(ok):
+            """等電腦快一點的時候（可能好幾分鐘）：測試視窗放回你的視窗後面，要重量了才再放到前面。
+            v0.112～v0.121 等的時候還擋在最上層，使用者只好把它縮小（v0.121.0 就是這樣沒收成的）。"""
+            nonlocal fg_state
+            _foreground_off(root, fg_state)
+            keep.top = False
+            try:
+                return wait_pc_better(lambda: speed_bench(app.right_host if hasattr(app, "right_host") else root, root), ok, rep.log,
+                                      sleep=lambda s_: pump(lambda: False, s_), **({"max_wait": 2 * PC_SLOW_STEP_S} if stats.get("always_slow") else {}))
+            finally:
+                fg_state = _foreground_on(root)
+                keep.top = bool(fg_state.get("ok"))
+
+        measure_ok()
         keep_ = ({k_: stats.get(k_) for k_ in ("bench", "bench_parts", "switch_moves", "switch_raw", "busy", "panes", "switch_total")},
                  list(switch_ms))
         try:                                                 # v0.112：量完才發現電腦這次特別慢、而且超過門檻 → 等一下整段重量一次
             stats["remeasure"] = remeasure_if_slow(
-                measure_switch, (stats["bench"], max(switch_ms)), usual_, 150 * perf_factor(), rep.log,
-                wait=lambda ok: wait_pc_better(lambda: speed_bench(app.right_host if hasattr(app, "right_host") else root, root),
-                                               ok, rep.log, sleep=lambda s_: pump(lambda: False, s_)))
+                measure_ok, (stats["bench"], max(switch_ms)), usual_, 150 * perf_factor(), rep.log, wait=wait_behind,
+                max_wait=2 * PC_SLOW_STEP_S if stats.get("always_slow") else PC_SLOW_WAIT_S)
         except Exception as e:                               # noqa: BLE001 - 重量不成：照第一次的數字判定
             rep.log(f"    （想重量一次但量不到：{type(e).__name__}: {e}；照第一次的數字判定）")
             stats.update(keep_[0])
             switch_ms[:] = keep_[1]
         _foreground_off(root, fg_state)
+        keep.top = False
         stats["foreground"] = bool(fg_state.get("ok"))
         # v0.54：切換最慢的三頁，切進去時最花時間的是哪些函式（cProfile；只算 Python，Tk 自己排版的時間算在 update 裡）
         try:
@@ -1833,7 +1944,7 @@ def run_gui(rep, timeout=90):
         from .gui.settings_dialog import SettingsDialog
         dlg = SettingsDialog(app)
         pump(lambda: False, 0.3)
-        assert dlg.vars["update_backups"].get() in ("3", 3) or str(dlg.vars["update_backups"].get()).isdigit()
+        assert str(dlg.vars["update_backups"].get()).isdigit(), f"設定「收更新前留幾份」不是數字：{dlg.vars['update_backups'].get()!r}"
         dlg.vars["update_backups"].set("4")                            # v0.60：收更新前留幾份舊版本
         cdl = dlg.open_cleanup()                                       # v0.60：⌧ 清理暫存
         pump(lambda: bool(getattr(cdl, "groups", None)), 5.0)
@@ -1847,13 +1958,14 @@ def run_gui(rep, timeout=90):
         cdl.groups = [{"key": "tmp", "title": "t", "why": "", "items": [_d], "bytes": 2048, "n": 1}]
         import tkinter as _tk
         cdl.vars = {"tmp": _tk.BooleanVar(value=True)}
-        assert cdl.clean() == 1 and not os.path.exists(_d)
+        n_ = cdl.clean()
+        assert n_ == 1 and not os.path.exists(_d), f"清理暫存：清了 {n_} 個（應該 1 個），資料夾還在：{os.path.exists(_d)}"
         _tf.remove(_d)
         pump(lambda: False, 0.3)
         cdl.destroy()
         dlg.save()
         from .core import settings as _S
-        assert int(_S.load_settings().get("update_backups")) == 4
+        assert int(_S.load_settings().get("update_backups")) == 4, f"設定沒存進去：{_S.load_settings().get('update_backups')!r}"
         # 新增蝕刻紀錄（精靈）：填值 → 預覽 → 動畫不卡 → 寫入暫存的 CSV
         ep = app.pages["Etching"]
         app.segment.select("Etching")
@@ -1870,30 +1982,35 @@ def run_gui(rep, timeout=90):
         assert pump(lambda: wz.result is not None, 5), f"精靈沒有算出結果：{wz.small.cget('text')}"
         # d_SiO2 = 53.0 − 50.1 = 2.9；d = 80.1 + 2.9 − 45.333 = 37.667；t = 60
         _near(wz.result.r_mat, (80.1 + 2.9 - 136.0 / 3) / 60, 1e-6, "精靈算出的 r_hBN")
-        assert "nm/s" in wz.big.cget("text"), wz.big.cget("text")
+        assert "nm/s" in wz.big.cget("text"), f"精靈的大字沒有寫蝕刻率：{wz.big.cget('text')!r}"
         # v0.63 結果卡：一眼看到有沒有蝕穿；「計算方法與過程」可以打開 / 收起（記住），打開時排版不能被切掉
         card = wz.card.text()
         assert "沒蝕穿" in card and "還剩" in card and "r_SiO2" in card, card
         was_open = bool(app.state.get("etch_process_open", False))
         wz.set_process(False)
         _upd(root)
-        assert not wz.proc.winfo_ismapped() and wz.proc_btn.cget("text").startswith("▸")
-        assert wz.toggle_process() is True
-        _upd(root)
-        assert wz.proc.winfo_ismapped() and app.state.get("etch_process_open") is True
+        assert not wz.proc.winfo_ismapped() and wz.proc_btn.cget("text").startswith("▸"), \
+            f"「計算方法與過程」收不起來：顯示中 {wz.proc.winfo_ismapped()}、按鈕「{wz.proc_btn.cget('text')}」"
+        assert wz.toggle_process() is True, "「計算方法與過程」按了沒有打開"
+        pump(lambda: wz.proc.winfo_ismapped(), 5)             # v0.122：這時候視窗剛好被縮小的話，等它自己放回來
+        assert wz.proc.winfo_ismapped() and app.state.get("etch_process_open") is True, \
+            f"「計算方法與過程」沒有顯示：視窗 {root.state()} / 精靈 {wz.state()}、記住的 {app.state.get('etch_process_open')!r}"
         proc = wz.explain.get("1.0", "end")
         assert "① 用的量法" in proc and "④ 有沒有蝕穿" in proc and "max(0.5 nm, 2σ)" in proc, proc[:300]
         _audit_window(wz, "Etching 精靈（計算方法與過程打開）", root)
         wz.vars["mat_out"].set("1.0, 1.2")                 # 量到的比 SiO2 還低 → 蝕穿了，還往下吃
-        assert pump(lambda: wz.result is not None and wz.result.through, 5), wz.card.text()
+        assert pump(lambda: wz.result is not None and wz.result.through, 5), f"5 秒內沒有判定成蝕穿：{wz.card.text()!r}"
         card = wz.card.text()
         assert "已蝕穿" in card and "≥" in card and "又往下吃了" in card, card
         _audit_window(wz, "Etching 精靈（蝕穿）", root)
+        clip = []                                          # v0.122：收更新時你可能正在複製貼上別的東西：不動真的剪貼簿，只看放進去的對不對
+        wz.clipboard_clear, wz.clipboard_append = clip.clear, clip.append
         txt = wz.copy_result()                             # ⧉ 複製結果：結果卡 ＋ 計算方法與過程
-        assert txt and "有沒有蝕穿：⚠ 已蝕穿" in txt and "④ 有沒有蝕穿" in txt, txt
-        assert root.clipboard_get() == txt
+        del wz.clipboard_clear, wz.clipboard_append
+        assert txt and "有沒有蝕穿：⚠ 已蝕穿" in txt and "④ 有沒有蝕穿" in txt, f"複製的內容少了蝕穿那一段：{txt!r}"
+        assert clip == [txt], f"複製到剪貼簿的和畫面上的不一樣：{clip!r}"
         wz.vars["mat_out"].set("45.2, 45.8, 45.0")
-        assert pump(lambda: wz.result is not None and not wz.result.through, 5), wz.card.text()
+        assert pump(lambda: wz.result is not None and not wz.result.through, 5), f"5 秒內沒有改回沒蝕穿：{wz.card.text()!r}"
         wz.set_process(was_open)
         for i in range(7):
             wz.select_stage(i)
@@ -1939,7 +2056,7 @@ def run_gui(rep, timeout=90):
         sc_.redraw()
         ids2 = set(sc_.find_withtag("_txt"))
         assert ids1 and ids1 == ids2, f"示意圖重畫要沿用文字物件：{len(ids1)} → {len(ids2)}"
-        assert len({sc_.itemcget(i, "text") for i in ids2}) >= 2
+        assert len({sc_.itemcget(i, "text") for i in ids2}) >= 2, "示意圖上的字都變成一樣的"
         stats["anim_why"] = _slow_frame_why(slow, len(frame))
         wz.save()
         assert pump(lambda: ep.data.df is not None and len(ep.data.df) == n0 + 1
@@ -2026,6 +2143,7 @@ def run_gui(rep, timeout=90):
         _gui_v1190(app, root, pump)
         _gui_v1200(app, root, pump)
         _gui_v1210(app, root, pump)
+        _gui_v1220(app, root, pump)
         _gui_v1040(app, root, pump)
         _gui_v1030(app, root, pump)
         _gui_v1010(app, root, pump)
@@ -2036,7 +2154,7 @@ def run_gui(rep, timeout=90):
                      timings=list(app.timings), fixed_ok=fixed_ok)
         app.close()
 
-    rep.on_fail = lambda name, e: _shot_windows(root, f"{name}：{type(e).__name__}: {e}")
+    rep.on_fail = lambda name, e: _shot_windows(root, f"{name}：{why_failed(e)}")
     rep.root_for_state = root
     try:
         ok = rep.check("軟體視窗：每台機台、每個功能實際畫一次", lambda: (go(), f"{len(stats['results'])} 個功能")[1])
@@ -2183,7 +2301,7 @@ def run_gui(rep, timeout=90):
             if stats.get("remeasure"):
                 tail += "。已經等電腦快一點、整段重量過一次，還是超過"
             if stats.get("pc_slow"):                             # v0.88：分清楚「電腦太慢」和「程式變慢」
-                tail += (f"。電腦這次比平常慢 {stats['pc_slow']:.1f} 倍，等了 {PC_SLOW_WAIT_S / 60:.0f} 分鐘也沒恢復："
+                tail += (f"。電腦這次比平常慢 {stats['pc_slow']:.1f} 倍，等了 {_mins(stats.get('pc_wait') or PC_SLOW_WAIT_S)}也沒恢復："
                          f"多半不是程式的問題，重新開機後再收一次")
             raise AssertionError(f"切換機台最慢 {sw[-1]:.0f} ms（> {lim_sw:.0f} ms）{tail}")
         if max_gap * 1000 > lim_bg:
@@ -2796,7 +2914,7 @@ def _gui_layout(app, root, pump):
     pg = app.page("Samples")
     p = write_samples(TMP.mkdtemp(prefix="magic_layout_"))
     pg.save_cfg(root=p["root"], sheet=p["sheet"], user="layout")
-    assert pump(lambda: not pg.scanning and pg.lib is not None and pg.lib.root == p["root"], 20)
+    assert pump(lambda: not pg.scanning and pg.lib is not None and pg.lib.root == p["root"], 20), "樣品頁 20 秒內沒有讀完合成的樣品資料夾"
     rows = SPM.SH.parse_table(SPM.SH.read_file(p["sheet"]))
     pg.use_lib(pg.apply_sheet(rows, p["sheet"]))
     saved = messagebox.askyesno
@@ -2962,9 +3080,27 @@ def _gui_guide(app, root, pump):
     b = tips.find_button(pp.mid, "▶ 繪圖")
     assert b is not None and "勾選的檔案" in tips.tip_of(b), b and tips.tip_of(b)
     mgr = tips.manager()
-    mgr.show(b)
+    # v0.122：「▶ 繪圖」畫在畫布上：滑鼠移到那一格，停一下要跳出說明（畫布上的按鈕從 v0.64 起都沒跳出來過）
+    bf_ = pp._p_bf
+    bf_._set_hover(b)
+    mgr.canvas_moved(bf_)
+    assert mgr.job is not None and mgr.cur is bf_, "指到「▶ 繪圖」要排好說明"
+    mgr._cancel()
+    mgr.show(bf_, pointer=True)
     _upd(root)
     assert mgr.win.winfo_ismapped() and "繪圖" not in mgr.lab.cget("text") and mgr.lab.cget("text"), mgr.lab.cget("text")
+    mgr.canvas_pressed()
+    mgr.canvas_moved(bf_)
+    assert mgr.job is None and not mgr.win.winfo_ismapped(), "按過的那一格，移到別格之前不能再跳說明"
+    bf_._set_hover(pp.res_menu_btn)
+    mgr.canvas_moved(bf_)
+    assert mgr.job is not None and "繪圖" not in mgr.cell and mgr.cell, "移到旁邊那一格要換成它的說明"
+    bf_._set_hover(None)
+    mgr._leave()
+    assert mgr.job is None
+    b = tips.find_button(pp.data, "含子資料夾") or b          # 下面看的是真的（沒有畫在畫布上的）按鈕
+    mgr.show(b)
+    _upd(root)
     mgr.hide()
 
     class _Ev:                                            # v0.40：按了按鈕（跳出小視窗、焦點換來換去）又「進來」：不再跳提示
@@ -4961,6 +5097,118 @@ def _gui_v1180(app, root, pump):
         TMP.remove(tmp)
 
 
+def _gui_v1220(app, root, pump):
+    """v0.122：測試視窗被縮小會自己放回來、量的那一次不算；參數區的動作列畫在一張畫布上（按得到、勾得到、窄了換短的字）；
+    蝕刻紀錄只畫看得到的欄位（捲到最右邊每一欄都還在）。"""
+    import tkinter as tk
+    from tkinter import ttk
+
+    from .gui import theme as T
+    from .gui import tips as _tp
+    from .gui.canvas_bars import ActionFlow
+    from .gui.canvas_rows import menu_xy
+    inst0, geo0 = app.state.get("instrument"), root.geometry()
+    pp, ep = app.page("PPMS"), app.page("Etching")
+    auto0, plot0 = bool(pp.auto_var.get()), pp.plot
+    try:
+        # ---- 視窗縮到工作列（Linux 雲端沒有視窗管理員，用藏起來代替；Mac 縮小有動畫、會搶焦點，不測）
+        keep = _CUR.get("keep")
+        if keep is not None and sys.platform != "darwin":
+            n0 = keep.hidden
+            (root.iconify if sys.platform.startswith("win") else root.withdraw)()
+            assert pump(lambda: keep.hidden > n0 and is_shown(root), 5), f"視窗被縮小沒有自己放回來：{root.state()}，記到 {keep.hidden - n0} 次"
+            assert (speed_bench(app.right_host, root) or 0) > 0, "放回來之後要量得到"
+        # ---- 動作列
+        app.switch("PPMS")
+        _upd(root)
+        bf = pp._p_bf
+        plot_b, chk = _tp.find_button(pp.mid, "▶ 繪圖"), _tp.find_button(pp.mid, "自動重畫")
+        cells = {b.cget("text"): bf.box_of(b) for b in (plot_b, pp.res_menu_btn, pp.redo_menu_btn, pp.live_chk, chk)}
+        assert all(cells.values()), f"動作列少畫了：{[k for k, v in cells.items() if not v]}"
+        assert sum(1 for w in _walk(bf) if w.winfo_ismapped()) == 1, "動作列應該只有一張畫布，沒有另外排出來的元件"
+        for t, (x0, y0, x1, y1) in cells.items():
+            assert x0 >= 0 and x1 <= bf.winfo_width() + 1 and y1 <= bf.winfo_height(), \
+                f"「{t}」超出動作列：{(x0, y0, x1, y1)}，畫布 {bf.winfo_width()}×{bf.winfo_height()}"
+
+        def click(b):
+            x0, y0, x1, y1 = bf.box_of(b)
+            bf.event_generate("<Button-1>", x=int((x0 + x1) / 2), y=int((y0 + y1) / 2))
+            _upd(root)
+        click(chk)
+        assert bool(pp.auto_var.get()) != auto0 and pp.st.get("auto") == pp.auto_var.get(), "點「自動重畫」要切換、記住"
+        drawn = bf._drawn
+        pp.auto_var.set(auto0)                                   # 從別的地方改（AI 連線、範本）：勾選框要跟著變
+        assert pump(lambda: bf._drawn != drawn, 5), "變數改了，勾選框沒有重畫"
+        hits = []
+        plot_b.configure(command=lambda: hits.append(1))
+        click(plot_b)
+        plot_b.configure(command=plot0)
+        assert hits == [1], "點「▶ 繪圖」沒有反應"
+        assert (getattr(app, "_last_press", None) or (None,))[0] is plot_b, "按了之後開始背景計算的話，那一格要轉圈圈"
+        app._last_press = None
+        from .gui.motion import Spinner
+        was = [bf.box_of(b) for b in (plot_b, pp.res_menu_btn, chk)]
+        sp_ = Spinner(plot_b).start()
+        assert pump(lambda: bf._spin(plot_b) and bf._spin(plot_b) in {bf.itemcget(i, "image") for i in bf.find_all() if bf.type(i) == "image"}, 3), \
+            "計算中「▶ 繪圖」那一格沒有轉圈圈"
+        assert [bf.box_of(b) for b in (plot_b, pp.res_menu_btn, chk)] == was, "轉圈圈的時候旁邊的按鈕不能動"
+        sp_.stop()
+        assert pump(lambda: not bf._spin(plot_b) and not bf._pending, 3), "算完沒有停"
+        bx = bf.box_of(pp.res_menu_btn)
+        assert menu_xy(pp.res_menu_btn) == (bf.winfo_rootx() + int(bx[0]), bf.winfo_rooty() + int(bx[3])), "選單要從畫出來的那一格下面跳出來"
+        assert _tp.flash(pp.save_btn, times=1), "要指收在「⇩ 結果 ▾」裡的「存圖」：閃那一格"
+        _tp.clear_flash()
+        # 很窄：先換短的字，每一個都還在、沒有超出去
+        tw = tk.Toplevel(root)
+        fl = ActionFlow(tw, "PPMS")
+        fl.pack(fill="x")
+        v = tk.BooleanVar(root, value=True)
+        bs = [fl.add(ttk.Button(fl, text="▶ 繪圖", style="PPMS.Accent.TButton")),
+              fl.add(ttk.Button(fl, text="⇩ 結果 ▾", style="PPMS.Ghost.TButton"), compact="⇩ ▾"),
+              fl.add(ttk.Checkbutton(fl, text="自動重畫", variable=v), side="right", var=v)]
+        one, hs = sum(b.winfo_reqwidth() for b in bs), []
+        for w_ in (int(one * 1.5), one, int(one * 0.6)):
+            tw.geometry(f"{w_}x{T.px(200)}")
+            pump(lambda: fl.winfo_width() == w_, 3)
+            pump(lambda: False, 0.1)
+            boxes = [fl.box_of(b) for b in bs]
+            assert all(b and b[0] >= 0 and b[2] <= fl.winfo_width() + 1 for b in boxes), (w_, boxes, fl.winfo_width())
+            assert fl.winfo_height() >= max(b[3] for b in boxes), f"寬 {w_}：動作列不夠高，最下面一行會被切掉"
+            hs.append(fl.winfo_height())
+        assert hs[0] <= hs[1] < hs[2], f"很窄的時候要換行：{hs}"
+        tw.destroy()
+        # ---- 蝕刻紀錄：捲到畫面外的欄位不畫
+        app.switch("Etching")
+        assert pump(lambda: ep.data.tree.get_children(), 10), "範例紀錄沒有出現"
+        _upd(root)
+        t, lz = ep.data.tree, ep.data.lazy
+        cols, ends = list(t["columns"]), lz._ends()
+        if ends[-1] > 1.5 * t.winfo_width():
+            assert len(t.cget("displaycolumns")) < len(cols), "看不到的欄位還是全部在畫"
+        row = t.get_children()[0]
+        t.see(row)
+        lz.xview("moveto", 1.0)
+        _upd(root)
+        bb = t.bbox(row, cols[-1])
+        assert bb and bb[0] + bb[2] <= t.winfo_width() + 2, f"捲到最右邊看不到最後一欄：{bb}，表格寬 {t.winfo_width()}"
+        lo, hi = (float(x) for x in lz.bar.get())
+        assert hi > 0.99 and abs((hi - lo) - min(t.winfo_width() / ends[-1], 1)) < 0.02, f"捲軸的長度要照全部欄位算：{lo}–{hi}"
+        lz.xview("moveto", 0.0)
+        _upd(root)
+        assert float(lz.bar.get()[0]) == 0.0 and t.bbox(row, cols[0]), "捲回最左邊：第一欄要看得到"
+        lz._wheel(1)
+        _upd(root)
+        assert ends[-1] <= t.winfo_width() or lz.left() > 5, "Shift＋滾輪要捲得動"
+        lz.xview("moveto", 0.0)
+    finally:
+        pp.auto_var.set(auto0)
+        pp.remember(auto=auto0)
+        root.geometry(geo0)
+        app.switch(inst0 or "PPMS")
+        _upd(root)
+    return "縮小會放回來、動作列一張畫布、只畫看得到的欄位"
+
+
 def _gui_v1210(app, root, pump):
     """v0.121：圖卡（圖＋重點數字）：量測、AFM、樣品都做得出來；換形狀、改字會重排；存成 PNG；畫面上的圖不會動。"""
     from PIL import Image
@@ -5958,7 +6206,7 @@ def _gui_v1050(app, root, pump):
         assert r.band.winfo_ismapped() and "攝氏" in r.band.answer and r.band.winfo_height() > 20
         assert not r._txtf.winfo_manager(), "簡單模式文字結果先收起來"
         assert "y" not in panel.visible_keys() and "T_range" in panel.visible_keys()
-        assert pp.quick_save.winfo_ismapped() and not pp.redo_menu_btn.winfo_ismapped()
+        assert pp._p_bf.box_of(pp.quick_save) and not pp._p_bf.box_of(pp.redo_menu_btn), "簡單模式：要看得到「存圖」、「重做」收起來"
         assert pp.features.plain is not None and str(pp.p_help.cget("text")) == "幾度會變成超導？"
         for i in r.band.find_all():
             b = r.band.bbox(i)
@@ -6022,7 +6270,7 @@ def _gui_v1050(app, root, pump):
         pump(lambda: pp.last is not None and pp.last["analysis"].name == "R–T 與 Tc", 30)
         pump(lambda: False, 0.8)
         assert (list(panel.order), list(panel.adv_keys), bool(r._txtf.winfo_manager()), str(pp.p_help.cget("text"))) == full
-        assert not r.band.winfo_manager() and pp.redo_menu_btn.winfo_ismapped() and not pp.quick_save.winfo_ismapped()
+        assert not r.band.winfo_manager() and pp._p_bf.box_of(pp.redo_menu_btn) and not pp._p_bf.box_of(pp.quick_save), "回到完整模式：「重做」要回來、「存圖」收進選單"
         assert abs(pp._p_bottom.winfo_height() - h0) <= 12, (pp._p_bottom.winfo_height(), h0)
     finally:
         app.prompts = prompts0
@@ -14763,7 +15011,7 @@ def _gui_v0410(app, root, pump, pg, tmp):
         assert [m_.entrycget(i, "label") for i in range(m_.index("end") + 1)] == ["存圖", "匯出結果", "▣ 圖卡…", "⊤ 寫到樣品"]
         m2_ = mp.group_menu("redo", popup=False)
         assert m2_.entrycget(0, "label") == "↻ 重現…" and m2_.index("end") == 1
-        assert mp.res_menu_btn.winfo_ismapped() and not mp.save_btn.winfo_ismapped()
+        assert mp._p_bf.box_of(mp.res_menu_btn) and not mp.save_btn.winfo_ismapped()
         assert _tp.find_button(mp.mid, "匯出結果") is not None and mp.save_btn._flash_proxy is mp.res_menu_btn
         m_.destroy()
         m2_.destroy()
@@ -16423,8 +16671,11 @@ USER_PC_LIMIT = 150
 
 def speed_bench(parent, root, n=100, reps=5):
     """v0.64：這台電腦的速度基準：一個框裡 n 個 Label 顯示一次（grid → 畫好）要幾 ms（reps 次的中位數）。
-    雲端和你的電腦都量，比一比就知道你的電腦慢幾倍（雲端每台測試機快慢不一樣，固定倍數會不準）。"""
+    雲端和你的電腦都量，比一比就知道你的電腦慢幾倍（雲端每台測試機快慢不一樣，固定倍數會不準）。
+    v0.122：視窗縮小 / 藏起來的時候什麼都不會畫（量到 0 ms）→ 回傳 None = 量不到。"""
     import tkinter as tk
+    if not is_shown(root):
+        return None
     f = tk.Frame(parent)
     try:
         for i in range(n):
@@ -16442,7 +16693,7 @@ def speed_bench(parent, root, n=100, reps=5):
             _upd(root)
             ts.append((time.perf_counter() - t) * 1000)
             f.place_forget()
-        return sorted(ts)[len(ts) // 2]
+        return sorted(ts)[len(ts) // 2] if is_shown(root) else None
     finally:
         f.destroy()
         _upd(root)
@@ -18809,6 +19060,8 @@ def _quick_gui(funcs, qrep):
         _CUR["app"] = app
         app.state["export_ask"] = False                  # v0.49：匯出不問存到哪裡（測試會開檔案視窗卡住）；v0.49 的測試自己打開
         root.deiconify()
+        _CUR["keep"] = KeepShown(root, qrep.log)
+        _CUR["keep"].watch(root, withdrawn=True)
         _geo(root, "1500x900+0+0")
 
         def pump(cond, limit=30.0):
@@ -18827,7 +19080,7 @@ def _quick_gui(funcs, qrep):
         for k in keys:                                              # 每一頁先建好、顯示過一次（和完整測試一樣）
             app.segment.select(k)
             _upd(root)
-        qrep.on_fail = lambda name, e: _shot_windows(root, f"{name}：{type(e).__name__}: {e}")
+        qrep.on_fail = lambda name, e: _shot_windows(root, f"{name}：{why_failed(e)}")
         qrep.root_for_state = root
         for fn_name in funcs:
             fn = globals()[fn_name]

@@ -42,6 +42,8 @@ class _CanvasRow(tk.Canvas):
         self._fonts = {}
         self._last_w = 0
         self.bind("<Configure>", self._on_conf, add="+")
+        from .tips import canvas_tips
+        canvas_tips(self)                                  # v0.122：停在一格上跳出說明
 
     def _font(self, size, weight="normal"):
         k = (size, weight)

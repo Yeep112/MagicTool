@@ -109,6 +109,7 @@ class _Manager:
         self.win = None
         self.lab = None
         self.cur = None
+        self.cell = None              # 畫布上現在指到的那一格的說明（canvas_moved）
         self.quiet = None             # 剛按過的元件：滑鼠離開它之前不再跳提示
         for c in CLASSES:
             root.bind_class(c, "<Enter>", self._enter, add="+")
@@ -152,6 +153,26 @@ class _Manager:
         except tk.TclError:
             self.job = None
 
+    # v0.122：畫在畫布上的按鈕（ButtonFlow…）從 v0.64 起說明有算出來、但沒有人把它跳出來（上面只綁按鈕類的元件）
+    def canvas_moved(self, cv):
+        """滑鼠在畫布列上移動：指到的那一格換了（cv._tip_text 變了）→ 停一下跳出那一格的說明；同一格不重來。"""
+        t = str(getattr(cv, "_tip_text", "") or "")
+        if cv is self.cur and t == self.cell:
+            return
+        self._cancel()
+        self.hide()
+        self.cur, self.cell = cv, t
+        if t:
+            try:
+                self.job = self.root.after(DELAY, lambda: self.show(cv, check=True, pointer=True))
+            except tk.TclError:
+                self.job = None
+
+    def canvas_pressed(self):
+        """按了那一格：收掉說明，移到別格之前不再跳（cur、cell 留著）。"""
+        self._cancel()
+        self.hide()
+
     def _leave(self, e=None):
         if e is not None and self.quiet is not None and getattr(e, "widget", None) is self.quiet:
             try:
@@ -171,7 +192,8 @@ class _Manager:
                 pass
             self.job = None
 
-    def show(self, w, text=None, check=False):
+    def show(self, w, text=None, check=False, pointer=False):
+        """pointer = 放在滑鼠下面（畫布很寬，放在元件左下角會離指的那一格很遠）。"""
         self.job = None
         try:
             if not w.winfo_exists() or not w.winfo_ismapped():
@@ -193,10 +215,14 @@ class _Manager:
             self.win.update_idletasks()
             tw, th = self.win.winfo_reqwidth(), self.win.winfo_reqheight()
             sw, sh = w.winfo_screenwidth(), w.winfo_screenheight()
-            x = w.winfo_rootx() + 12
-            y = w.winfo_rooty() + w.winfo_height() + 4
+            if pointer:
+                x, y0 = w.winfo_pointerxy()
+                top_, y = y0 - T.px(8), y0 + T.px(20)
+            else:
+                x, top_ = w.winfo_rootx() + 12, w.winfo_rooty() - 4
+                y = w.winfo_rooty() + w.winfo_height() + 4
             if y + th > sh - 8:                                 # 下面放不下：放到上面
-                y = w.winfo_rooty() - th - 4
+                y = top_ - th
             x = max(4, min(x, sw - tw - 4))
             self.win.wm_geometry(f"+{x}+{y}")
             self.win.deiconify()
@@ -251,6 +277,31 @@ def install(root, app=None):
 
 def manager():
     return _MGR
+
+
+def canvas_tips(cv):
+    """畫布列（canvas_rows._CanvasRow）：滑鼠停在一格上跳出它的說明。說明 = cv._tip_text，誰指到哪一格由畫布自己更新。"""
+    wait = [False]
+
+    def moved():
+        wait[0] = False
+        if _MGR is not None:
+            _MGR.canvas_moved(cv)
+
+    def motion(_e):                                          # 等畫布自己的 <Motion> 更新完「指到哪一格」再看
+        if not wait[0]:
+            wait[0] = True
+            cv.after_idle(moved)
+    cv.bind("<Motion>", motion, add="+")
+    cv.bind("<Leave>", lambda e: _MGR and _MGR._leave(), add="+")
+    cv.bind("<ButtonPress>", lambda e: _MGR and _MGR.canvas_pressed(), add="+")
+
+
+def note_press(w):
+    """畫布上的按鈕按下去了：馬上開始背景工作的話，那一格轉圈圈（和真的按鈕一樣，app._spin_for）。"""
+    if _MGR is not None and _MGR.app is not None:
+        import time as _t
+        _MGR.app._last_press = (w, _t.monotonic())
 
 
 def note_click(w):

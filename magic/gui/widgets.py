@@ -356,6 +356,78 @@ def auto_scroll(bar, show):
     return setter
 
 
+class LazyColumns:
+    """v0.122：欄位很多、要橫向捲的表格：只把「看得到的＋後面一欄」交給 Tk 畫，捲到哪裡補到哪裡。
+    Tk 的 Treeview 會連捲到畫面外的欄位也畫：蝕刻紀錄 16 欄只看得到 6 欄，每次切到 Etching 都多畫 10 欄
+    （中欄三分之一的時間）。捲軸照全部欄位的寬度算，看起來、用起來和原本一樣；拖欄寬、Shift＋滾輪也會跟著補。
+    LazyColumns(表格, 橫向捲軸)：兩邊的 command / xscrollcommand 都由它接。欄位不能是 stretch（寬度會跟著變）。"""
+
+    STEP = 40                                              # Shift＋滾輪一格、按捲軸箭頭一下捲幾點（Tk 原本是 1 點，捲不動）
+
+    def __init__(self, tree, bar):
+        self.tree, self.bar = tree, bar
+        self.n = len(tree["columns"])
+        tree.configure(xscrollcommand=self._moved)
+        bar.configure(command=self.xview)
+        tree.bind("<Shift-MouseWheel>", lambda e: self._wheel(-1 if e.delta > 0 else 1))
+        tree.bind("<Shift-Button-4>", lambda e: self._wheel(-1))
+        tree.bind("<Shift-Button-5>", lambda e: self._wheel(1))
+
+    def _ends(self):
+        """[樹狀欄右邊, 第 1 欄右邊, 第 2 欄右邊, …]（點；從表格內容最左邊算起）"""
+        t = self.tree
+        x = int(t.column("#0", "width")) if "tree" in str(t.cget("show")) else 0
+        out = [x]
+        for c in t["columns"]:
+            x += int(t.column(c, "width"))
+            out.append(x)
+        return out
+
+    def _show(self, left, ends):
+        """從 left 開始看的時候要交給 Tk 哪幾欄 → 欄數；有變才改 displaycolumns。"""
+        right = left + max(self.tree.winfo_width(), 1)
+        n = next((i for i, x in enumerate(ends) if x >= right), len(ends) - 1)
+        n = max(1, min(n + 1, len(ends) - 1))              # 多留一欄：捲一點點不用重排
+        if n != self.n:
+            self.n = n
+            self.tree.configure(displaycolumns=tuple(self.tree["columns"])[:n])
+        return n
+
+    def left(self, ends=None):
+        """現在捲到第幾點。"""
+        ends = ends or self._ends()
+        return float(self.tree.xview()[0]) * ends[self.n]
+
+    def _moved(self, lo, hi):
+        try:
+            ends = self._ends()
+            left = float(lo) * ends[self.n]
+            self._show(left, ends)
+            full = max(ends[-1], 1)
+            self.bar.set(min(left / full, 1.0), min((left + self.tree.winfo_width()) / full, 1.0))
+        except tk.TclError:
+            pass
+
+    def goto(self, left):
+        """捲到第 left 點（超過就停在最右邊）。"""
+        ends = self._ends()
+        left = max(0.0, min(float(left), ends[-1] - self.tree.winfo_width()))
+        n = self._show(left, ends)
+        self.tree.xview_moveto(left / max(ends[n], 1))
+        return left
+
+    def xview(self, what, value, unit=None):
+        """橫向捲軸的指令（moveto 比例 / scroll 幾格 units|pages）。"""
+        if what == "moveto":
+            return self.goto(float(value) * self._ends()[-1])
+        step = self.tree.winfo_width() * 0.9 if str(unit).startswith("p") else T.px(self.STEP)
+        return self.goto(self.left() + int(value) * step)
+
+    def _wheel(self, d):
+        self.xview("scroll", d, "units")
+        return "break"
+
+
 class ScrollFrame(tk.Frame):
     """可上下捲動的區塊；內容放在 self.body。滑鼠在裡面任何地方（文字、圖、按鈕上）轉滾輪都會捲。"""
 

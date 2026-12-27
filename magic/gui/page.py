@@ -16,10 +16,11 @@ from ..core.registry import Item
 from ..core.plotstyle import PLOT_CYCLE
 from . import filehints as FH
 from . import theme as T
+from .canvas_rows import menu_xy
 # FigurePanel（matplotlib，約 0.3 秒）用到才 import（v0.75.0）：只開樣品頁時不用等它
 from .params_panel import ParamPanel
 from .stepbuild import StepBuild
-from .widgets import set_if_changed, fit_label, FeatureList, Paned, ScrollFrame, WrapRow, tknum
+from .widgets import set_if_changed, fit_label, FeatureList, Paned, ScrollFrame, tknum
 
 # 這幾頁的按鈕列窄的時候只換行、不縮成圖示（Etching：和蝕刻紀錄的自動換行文字互相牽動，Mac 小螢幕切到這頁會卡住）
 NO_COMPACT = {"Etching"}
@@ -121,7 +122,8 @@ class Page(StepBuild):
         self.p_help = tk.Label(bottom, text="", bg=T.CARD, fg=T.MUTED, font=T.font(8), anchor="w", justify="left",
                                wraplength=T.px(420))
         self.p_help.pack(fill="x", pady=(2, 4))
-        bf = WrapRow(bottom, bg=T.CARD, padx=6)                    # 欄位窄的時候按鈕自動換行（不會被擠扁）
+        from .canvas_bars import ActionFlow
+        bf = ActionFlow(bottom, key, bg=T.CARD)                    # v0.122：畫在一張畫布上（5～7 個元件 → 1 個）；窄的時候自動換行
         bf.pack(side="bottom", fill="x", pady=(6, 0), before=ph)  # 排在最前面：視窗矮時先縮說明，按鈕不會被切掉
         self._p_ph, self._p_bf, self._p_bottom = ph, bf, bottom
         # v0.41：照功能分組（畫圖｜結果｜重做），每組前面一個小標題
@@ -164,11 +166,11 @@ class Page(StepBuild):
         self.live_var = tk.BooleanVar(value=bool(self.st.get("live", False)))
         if key in ("PPMS", "SQUID"):
             self.live_chk = bf.add(ttk.Checkbutton(bf, text="即時更新", variable=self.live_var,
-                                                   style=f"{key}.TCheckbutton", command=self.toggle_live), side="right")
+                                                   style=f"{key}.TCheckbutton", command=self.toggle_live), side="right", var=self.live_var)
             self.live_chk._tip_label = "≈ 即時更新"
         self.auto_var = tk.BooleanVar(value=self.st.get("auto", True))
         bf.add(ttk.Checkbutton(bf, text="自動重畫", variable=self.auto_var, style=f"{key}.TCheckbutton",
-                               command=lambda: self.remember(auto=bool(self.auto_var.get()))), side="right")
+                               command=lambda: self.remember(auto=bool(self.auto_var.get()))), side="right", var=self.auto_var)
         if key == "Raman":
             # v0.64：光譜工具的 4 個按鈕收進「✎ 光譜工具 ▾」一個按鈕（原本小標題 + 4 個按鈕 = 5 個元件，切到 Raman 都要重畫）。
             # 按鈕本身還在（不排出來的 spec_holder 裡）：功能搜尋、導覽、快捷鍵照樣找得到、按得到；要指它時閃「光譜工具 ▾」
@@ -403,7 +405,7 @@ class Page(StepBuild):
         self._last_group_menu = m
         if popup:
             try:
-                m.tk_popup(anchor.winfo_rootx(), anchor.winfo_rooty() + anchor.winfo_height())
+                m.tk_popup(*menu_xy(anchor))
             except tk.TclError:
                 pass
             finally:
@@ -422,7 +424,7 @@ class Page(StepBuild):
         if popup:
             b = self.spec_btn
             try:
-                m.tk_popup(b.winfo_rootx(), b.winfo_rooty() + b.winfo_height())
+                m.tk_popup(*menu_xy(b))
             except tk.TclError:
                 pass
             finally:
@@ -1376,7 +1378,7 @@ class Page(StepBuild):
                 b = getattr(b, "_flash_proxy", None)
             try:
                 if b is not None:
-                    m.tk_popup(b.winfo_rootx(), b.winfo_rooty() + b.winfo_height())
+                    m.tk_popup(*menu_xy(b))
                 else:
                     m.tk_popup(self.app.root.winfo_pointerx(), self.app.root.winfo_pointery())
             finally:
@@ -1943,7 +1945,6 @@ class Page(StepBuild):
             except tk.TclError:
                 pass
         m = self._tpl_m = self._template_menu()
-        from .canvas_rows import menu_xy
         try:
             m.tk_popup(*menu_xy(self.tpl_btn))
         finally:

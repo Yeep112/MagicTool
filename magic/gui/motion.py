@@ -291,6 +291,8 @@ class Spinner:
 
     def __init__(self, button, color=None):
         self.b = button
+        if color is None and ".Accent." in str(button.cget("style") or ""):      # v0.122：實心按鈕上用字的顏色（以前灰紫色幾乎看不到）
+            color = str(ttk.Style(button).lookup(str(button.cget("style")), "foreground") or "") or None
         self.color = color or T.MUTED
         self.job = None
         self.k = 0

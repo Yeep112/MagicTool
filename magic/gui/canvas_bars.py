@@ -50,7 +50,7 @@ class ButtonFlow(_CanvasRow):
         self.boxes = []                       # [((x0, y0, x1, y1), 按鈕)]
         self.hover = None
         self._pending = False
-        self._base_tip = tip or (label or "")
+        self._base_tip = tip                  # 指著空白處的說明（沒寫就不跳）
         self._tip_text = self._base_tip
         self.configure(cursor="hand2" if on_blank else "")
         self.bind("<Button-1>", self._click)
@@ -296,6 +296,127 @@ class GroupFlow(ButtonFlow):
         h = int(y + bh + 1)
         if int(float(self.cget("height"))) != h:
             self.configure(height=h)
+
+
+class ActionFlow(GroupFlow):
+    """v0.122：參數區下面那一排「▶ 繪圖　⇩ 結果 ▾　↻ 重做 ▾　…　☑ 自動重畫」畫在一張畫布上。
+    原本是 5～7 個元件，切到 PPMS / SQUID / Raman / Etching 每次都要一個一個畫（電腦忙的時候一個要 3 ms）。
+    add(按鈕, side="right", compact=短的字)；主要（Accent）的實心、其他主色淡底，大小、顏色和原本的樣式一樣；
+    add(勾選, var=變數)：畫成勾選框，變數從別的地方改了也會重畫。一行放不下：先換短的字，還是放不下才換行。"""
+
+    def __init__(self, parent, key, **kw):
+        super().__init__(parent, **kw)
+        self.key = key
+        self._vars = {}
+        self.configure(height=self._row_h() + 1)           # 還沒排版前就先要一行的高度（外面分配上下空間要用）
+
+    def add(self, b, side="left", compact=None, var=None, **_kw):
+        if compact:
+            b._tip_label = _btn_text(b)                    # 換成短的字時，停上去還是看得到完整名稱
+        if var is not None:
+            self._vars[b] = var
+            var.trace_add("write", lambda *_a: self.redraw_soon())
+        return super().add(b, side, compact=compact)
+
+    def _look(self, b):
+        """→ (字型, 左右留白, 上下留白, 是不是主要按鈕)；和 theme.py 的 Accent / Ghost 一樣。"""
+        if ".Accent." in str(b.cget("style")):
+            return self._font(10, "bold"), 16, 8, True
+        return self._font(10), 10, 7, False
+
+    def _row_h(self):
+        return self._font(10, "bold").metrics("linespace") + 2 * T.px(8)
+
+    def _click(self, e):
+        b = self.button_at(e.x, e.y)
+        if b is not None and b not in self._vars and not _btn_disabled(b):
+            from .tips import note_press
+            note_press(b)
+        return super()._click(e)
+
+    def _spin(self, b):
+        """正在轉圈圈的圖（motion.Spinner 設在真的按鈕上）；沒有 → ""。"""
+        try:
+            return str(b.cget("image") or "") if b not in self._vars else ""
+        except tk.TclError:
+            return ""
+
+    def _checked(self, b):
+        try:
+            return bool(self._vars[b].get())
+        except (tk.TclError, KeyError):
+            return False
+
+    def redraw(self):
+        try:
+            w = self.winfo_width()
+        except tk.TclError:
+            return
+        if w <= 1 or self._same((w, tuple(self._checked(b) for b in self._vars), tuple(self._spin(b) for b, _s in self.items))):
+            return
+        self.delete("all")
+        self.boxes = []
+        a, fc = T.accent(self.key), self._font(10)
+        bh, gap, box = self._row_h(), T.px(6), T.px(15) + T.px(5)
+        vis = [(b, s) for b, s in self.items if b not in self.hidden]
+        order = [x for x in vis if x[1] != "right"] + [x for x in vis if x[1] == "right"]
+
+        def sizes(short):
+            """[(元件, 字, 寬, 靠右)]"""
+            out = []
+            for b, side in order:
+                t = self._short.get(b, _btn_text(b)) if short else _btn_text(b)
+                if b in self._vars:
+                    bw = box + fc.measure(t) + T.px(2)
+                else:
+                    f, px_, _py, _m = self._look(b)
+                    bw = K.measure(self, f, t, px_)
+                out.append((b, t, min(bw, w), side == "right"))
+            return out
+
+        def total(sz):
+            return sum(x[2] for x in sz) + gap * max(len(sz) - 1, 0)
+        sz = sizes(False)
+        if total(sz) > w and self._short:
+            sz = sizes(True)
+        lines = [[]]
+        for it in sz:
+            if lines[-1] and total(lines[-1] + [it]) > w:
+                lines.append([])
+            lines[-1].append(it)
+        y = 0
+        for k, line in enumerate(lines):
+            y += T.px(3) if k else 0
+            x, rx = 0, w - (total([i for i in line if i[3]]))
+            for b, t, bw, right in line:
+                x0, x = (rx, x) if right else (x, x + bw + gap)
+                rx += bw + gap if right else 0
+                dis, hot = _btn_disabled(b), b is self.hover
+                if b in self._vars:
+                    K.check(self, x0, y + bh / 2, self._checked(b), a["main"], disabled=dis)
+                    self.create_text(x0 + box, y + bh / 2, text=_fit(fc, t, bw - box), font=fc, anchor="w",
+                                     fill=T.FAINT if dis else a["text"] if hot else T.TEXT)
+                else:
+                    f, _px, py, main = self._look(b)
+                    h_ = f.metrics("linespace") + 2 * T.px(py)
+                    y0 = y + (bh - h_) // 2
+                    if main:
+                        fill, fg = (T.BORDER, T.FAINT) if dis else (a["dark"] if hot else a["main"], a.get("on", "#ffffff"))
+                    else:
+                        fill, fg = (T.BTN, T.FAINT) if dis else (T.mix_color(a["soft"], a["main"], 0.14) if hot else a["soft"], a["text"])
+                    K.rr(self, x0, y0, x0 + bw, y0 + h_, fill)
+                    spin = self._spin(b)
+                    if spin:                               # 轉圈圈：放在圖示的位置，寬度不變、旁邊的不會動
+                        rest = K.I.split(t)[1] or t
+                        tx = x0 + (bw + K.icon_px() + T.px(5)) / 2
+                        it_ = self.create_text(tx, y0 + h_ / 2, text=_fit(f, rest, bw - K.icon_px() - T.px(8)), font=f, fill=fg)
+                        self.create_image(self.bbox(it_)[0] - T.px(3), y0 + h_ / 2, image=spin, anchor="e")
+                    else:
+                        K.label(self, x0 + T.px(3), y0, x0 + bw - T.px(3), y0 + h_, t, f, fg, on=fill)
+                self.boxes.append(((x0, y, x0 + bw, y + bh), b))
+            y += bh
+        if int(float(self.cget("height"))) != int(y + 1):
+            self.configure(height=int(y + 1))
 
 
 class SectionHead(ButtonFlow):
