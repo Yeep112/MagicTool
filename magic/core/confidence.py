@@ -25,7 +25,11 @@ def verdict(result):
     fails = [ln for ln in text.splitlines() if ln.strip().startswith("✗")]
     if not getattr(result, "card", None):
         return ("none", LEVELS["none"]) if fails or "沒有算出結果" in text else ("", "")
-    n = len(warns) or len(fails) or text.count("⚠")
+    vals = [str(c[1]).strip() for c in result.card if len(c) > 1]
+    blank = [v for v in vals if v in ("", "—", "nan") or v.startswith("看不出")]
+    if blank and len(blank) == len(vals):                   # 卡片上只有「看不出來」：不能標成沒有問題
+        return "none", LEVELS["none"]
+    n = len(warns) or len(fails) or text.count("⚠") or len(blank)
     return ("check", f"{LEVELS['check']}（{n} 項）") if n else ("ok", LEVELS["ok"])
 
 

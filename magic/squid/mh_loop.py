@@ -9,6 +9,9 @@ from ..core.registry import P, Result, analysis
 from ..core.units import in_range
 
 
+NOISE_X = 6                  # |M| 最大處至少要是雜訊的幾倍（幾百點的純雜訊最大約 3–4 倍）
+
+
 def _side(H, M, sign):
     """H 的某一側（sign = +1 / −1）：|M| 最大的位置，與比它更大的 |H| 中 |M| 第一次低於 10% 的位置。"""
     m = (np.sign(H) == sign) & np.isfinite(M)
@@ -16,6 +19,9 @@ def _side(H, M, sign):
         return np.nan, np.nan, np.nan
     h, mm = H[m], M[m]
     k = int(np.argmax(np.abs(mm)))
+    d = np.abs(np.diff(M[np.isfinite(M)]))
+    if d.size > 20 and abs(mm[k]) < NOISE_X * 1.05 * float(np.median(d)):     # v0.123：最高點和雜訊差不多 → 不是峰（1.05 × 相鄰點差的中位數 = 雜訊 σ）
+        return np.nan, np.nan, np.nan
     h_pk, m_pk = float(h[k]), float(mm[k])
     beyond = np.abs(h) > abs(h_pk)
     small = beyond & (np.abs(mm) < 0.1 * abs(m_pk))
@@ -45,6 +51,8 @@ def _compute(items, p, progress):
             hs, ms, mr = hs[m], ms[m], mr[m]
             pos = _side(hs, ms, +1)
             neg = _side(hs, ms, -1)
+            if hs.size >= 6 and not np.isfinite(pos[0]) and not np.isfinite(neg[0]):
+                warns.append(f"{name}：磁矩和雜訊差不多大，看不出磁滯或抗磁的峰")
             segs.append(dict(seg=seg, name=name, H=hs, M=ms, Mraw=mr, pos=pos, neg=neg))
         out.append(dict(item=it, segs=segs, slope=slope, xcol=xc, ycol=yc, warn=warns, unit=unit))
         progress(k + 1, len(items), it.label)

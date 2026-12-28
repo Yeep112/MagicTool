@@ -73,6 +73,18 @@ def test_curie_weiss_flat_or_negative():
     assert good["visible"] and abs(good["theta"] + 3) < 0.2
 
 
+def test_mh_noise_has_no_critical_field():
+    from magic.squid.mh_loop import _side
+    rng = np.random.default_rng(8)
+    H = np.linspace(5e4, -5e4, 401)
+    for _ in range(50):
+        M = rng.normal(0, 1e-7, H.size)
+        assert np.isnan(_side(H, M, 1)[0]) and np.isnan(_side(H, M, -1)[2])
+    H2 = np.linspace(1000, -1000, 401)
+    M = -1e-5 * np.sign(H2) * np.exp(-((np.abs(H2) - 200) / 150) ** 2) + rng.normal(0, 1e-8, H.size)
+    assert abs(_side(H2, M, 1)[0] - 200) < 60
+
+
 # ------------------------------------------------------------------ Tc 沒有降到 0
 def _rt(tmp_path, name, T, R):
     p = tmp_path / name
@@ -147,6 +159,8 @@ def test_verdict_levels():
     assert K.verdict(R(text="Tc = 7 K", card=[("Tc", "7 K", "")], warnings=[]))[0] == "ok"
     assert K.verdict(R(text="Tc = 7 K", card=[("Tc", "7 K", "")], warnings=["a", "b"])) == ("check", "⚠ 要看一下（2 項）")
     assert K.verdict(R(text="✗ 看不到振盪", card=[], warnings=["x"]))[0] == "none"
+    assert K.verdict(R(text="層數參考：看不出來", card=[("層數參考", "看不出來", "")], warnings=[]))[0] == "none"
+    assert K.verdict(R(text="", card=[("a", "—", ""), ("b", "3", "")], warnings=[]))[0] == "check"
     assert K.verdict(R(text="1332 點", card=[], warnings=[])) == ("", "")
 
 
