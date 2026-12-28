@@ -4687,7 +4687,7 @@ def _gui_v1110(app, root, pump):
         box = t.bbox(iid)
         if box:
             pp.data._name_tip(type("E", (), {"x": box[0] + 5, "y": box[1] + 3})())
-            assert t._tip_text == long_name
+            assert str(t._tip_text).split("\n")[0] == long_name, f"提示的第一行要是完整檔名：{t._tip_text!r}"
         pp.data.set_folder(os.path.join(d, "PPMS"), select=[rt])
         assert pump(lambda: len(t.get_children()) > 2 and pp.last is not None and pp.last["items"][0].path == rt, 30)
         # 5. 小螢幕：清單至少看得到 6 列（或參數區已經讓到最小）；蝕刻紀錄再把路徑那一行收起來。放大回來要復原

@@ -2,7 +2,6 @@
 用樣子判斷、不把真的名字寫在這裡：不然這個檔自己就洩漏了。範例路徑請寫「你的名字」「01 Name」「09 Demo project」。"""
 import pathlib
 import re
-import subprocess
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 RULES = {
@@ -15,13 +14,9 @@ RULES = {
 
 
 def _files():
-    try:
-        out = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True, encoding="utf-8").stdout.split("\n")
-        names = [n for n in out if n]
-    except OSError:
-        names = []
-    paths = [ROOT / n for n in names] or [p for p in ROOT.rglob("*") if ".git" not in p.parts]
-    return [p for p in paths if p.is_file() and p.suffix in (".py", ".md", ".json", ".yml", ".bat", ".txt", ".html", ".svg")]
+    skip = {".git", "__pycache__", ".pytest_cache", "build", "dist", "outputs"}
+    return [p for p in ROOT.rglob("*") if p.is_file() and p.name != "test_no_owner_paths.py" and not skip & set(p.relative_to(ROOT).parts)
+            and p.suffix in (".py", ".md", ".json", ".yml", ".bat", ".txt", ".html", ".svg")]
 
 
 def test_public_files_have_no_owner_paths():
