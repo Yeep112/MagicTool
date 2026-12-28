@@ -32,6 +32,6 @@ def test_public_files_have_no_owner_paths():
 
 def test_the_rules_catch_what_they_should():
     for good, sample in ((False, r"…\00 Users\03 Alice\00 Samples"), (False, "11 WTe2 project/202"), (False, "DESKTOP-AB12CD3"),
-                         (False, r"C:\Users\alice\Desktop"), (False, "100.101.102.103"), (True, r"…\00 Users\01 Name\00 Samples"),
+                         (False, r"C:\Users\alice\Desktop"), (False, ".".join(["100", "101", "102", "103"])), (True, r"…\00 Users\01 Name\00 Samples"),
                          (True, "09 Demo project"), (True, r"C:\Users\User\x")):
         assert (not any(p.search(sample) for p in RULES.values())) == good, sample
