@@ -37,6 +37,10 @@ def rows(paths, afm_dir):
     sdh, wal = sdh_hln(os.path.join(afm_dir, "quantum"))        # v0.123
     s = run("PPMS", "SdH 量子振盪（FFT、有效質量）", [sdh])[1].summary
     add("PPMS：SdH 頻率（範圍自動挑）", "PPMS: SdH frequency (automatic field window)", T["sdh_F"], s["F_T"], "T", ".2f")
+    from magic.testdata import sdh_temps, squid_fm               # v0.124
+    s = run("PPMS", "SdH 量子振盪（FFT、有效質量）", sdh_temps(os.path.join(afm_dir, "sdh_t")))[1].summary
+    add("PPMS：有效質量 m*（5 個溫度）", "PPMS: effective mass m* (5 temperatures)", T["sdh_m"], s["m_eff"], "mₑ", ".4f")
+    add("PPMS：Dingle 溫度", "PPMS: Dingle temperature", T["sdh_TD"], s["T_D"], "K", ".2f")
     s = run("PPMS", "弱局域化 / 反弱局域化（HLN）", [wal], w_um=1, l_um=1)[1].summary["rows"][0]
     add("PPMS：反弱局域化 lφ", "PPMS: weak antilocalization lφ", T["wal_lphi"], s["lφ (nm)"], "nm", ".1f")
     t = run("SQUID", "M–T 與 Tc", [paths["squid_mt"]])[1].tables["Tc"]
@@ -45,6 +49,9 @@ def rows(paths, afm_dir):
     add("SQUID：扣掉 Si 基板後的 Tc", "SQUID: Tc after substrate subtraction", T["squid_Tc"], next(x for x in v if x == x), "K")
     t = run("SQUID", "M–H 迴線", [paths["squid_mh"]])[1].tables["MH_fields"]
     add("SQUID：Hc", "SQUID: Hc", T["squid_Hc"], t["H_c,10% (Oe)"].dropna().abs().mean(), "Oe", ".1f")
+    r = run("SQUID", "M–H 迴線", [squid_fm(os.path.join(afm_dir, "fm.dat"))])[1].tables["MH_loop"].iloc[0]
+    add("SQUID：鐵磁體的矯頑場 Hc", "SQUID: coercive field Hc (ferromagnet)", T["fm_Hc"], r["Hc (Oe)"], "Oe", ".1f")
+    add("SQUID：鐵磁體的飽和磁矩 Ms", "SQUID: saturation moment Ms (ferromagnet)", T["fm_Ms"], r["Ms (emu)"], "emu", ".3e")
     p = run("Raman", "石墨烯 G / 2D 峰", [paths["raman_mono"]])[1].tables["peaks"].iloc[0]
     add("Raman：G 位置", "Raman: G position", T["raman_G"], p["G 位置 (cm⁻¹)"], "cm⁻¹", ".1f")
     add("Raman：2D 位置", "Raman: 2D position", T["raman_2D"], p["2D 位置 (cm⁻¹)"], "cm⁻¹", ".1f")
@@ -102,15 +109,26 @@ TAIL = {
 | G 半高寬 | 21.5 cm⁻¹ | 20.5 cm⁻¹ |
 | 2D 半高寬 | 41.7 cm⁻¹ | 42.3 cm⁻¹ |
 | 2D/G 高度比 | 1.69（見下） | 1.82 |
-| 2D/G 面積比 | 3.20 | 3.98 |
+| 2D/G 面積比 | 3.20 | 3.27（v0.123.0 以前的算法 3.98） |
 
 - **高度比**：作者的 height 是「面積 ÷ 半高寬」，不是峰高，原本寫 1.52；換算成峰高約 1.69。不擬合、直接量是 1.74。我們大約高 4%。
-- **面積比**：我們高約兩成（直接量是 3.11）。差在背景的扣法，和 Lorentzian 的面積會算到無限遠。**面積比只和同一個軟體算的互相比**，和論文比請用高度比。
+- **面積比**：v0.124.0 起直接加總峰範圍內、扣掉背景後的面積，和作者差 2%。以前的算法高兩成，主要是擬合時在峰範圍裡又多扣了一層底，
+  把 G 峰的裾也扣掉了（v0.123.0 這裡寫的「面積算到無限遠」只佔一點點，更正）。結果裡兩個都列，舊的標「以前的算法」。
+
+## ± 是怎麼來的、準不準
+
+Tc、Raman 峰位和半高寬、SdH 的 F、m*、Dingle 溫度、M–H 的 Hc、Mr、Ms 都有 ±（v0.124.0 起，一倍標準差）。
+各用 40～300 組不同雜訊的合成資料檢查：正確答案落在 ±2 倍誤差裡的比例是 93–100%（照統計應該約 95%；溫度、磁場間距很粗時會估得比較大）。
+**只含資料本身的雜訊**，不含溫度計、磁場、光譜儀波數的校正，也不含選哪一段、用哪種背景的影響。
+
+- **SdH 的有效質量**：v0.123.0 以前用一個「平均磁場」代表整段，範圍 0.9–9 T 時算出來只有正確值的 44–62%、2–9 T 是 78–86%、4–9 T 是 95–97%。
+  改成每個磁場點、所有溫度一起擬合，差不到 1%。**以前算的 m* 請重算。**
 
 ## 沒有訊號時會不會亂給數字
 
 用只有雜訊、或只有平滑背景的資料跑 SdH、弱局域化、Hall、Curie–Weiss（v0.123.0 起）：分不出是訊號還是雜訊就寫「看不出來」，不列數字。
 模擬各 100～400 次，誤判都在 1% 以下；振幅和雜訊一樣大的 SdH 振盪，範圍自動挑時 100 次都認得出來。
+雜訊前後點有關聯時（lock-in 時間常數長、資料平滑過）比較難分：v0.123.0 的 SdH 會誤判 13–40%，v0.124.0 加上「正、負磁場要看到同一個振盪」後剩 4% 以下。
 
 **這一頁能說明什麼、不能說明什麼**
 
@@ -144,16 +162,27 @@ computed with lmfit and stored in their notebook (`tools/compare_raman_public.py
 | G FWHM | 21.5 cm⁻¹ | 20.5 cm⁻¹ |
 | 2D FWHM | 41.7 cm⁻¹ | 42.3 cm⁻¹ |
 | 2D/G height ratio | 1.69 (see below) | 1.82 |
-| 2D/G area ratio | 3.20 | 3.98 |
+| 2D/G area ratio | 3.20 | 3.27 (3.98 with the method used up to v0.123.0) |
 
 - **Height ratio**: the authors define height as area ÷ FWHM (1.52 in their table). Converted to true peak height it is about 1.69. Measured directly without a fit it is 1.74, so ours is about 4% high.
-- **Area ratio**: ours is about 20% higher (3.11 when measured directly). The background treatment differs, and a Lorentzian area extends to infinity.
-  Compare area ratios only within one program. Use the height ratio against the literature.
+- **Area ratio**: since v0.124.0 the background-subtracted signal is summed inside the peak window, within 2% of the authors. The earlier method was about 20% higher,
+  mainly because the fit removed an extra constant inside the window and took the tails of the G peak with it. (The v0.123.0 page blamed the infinite Lorentzian area, which matters little.)
+  Results list both; the old one is labelled 以前的算法.
+
+## Where the ± values come from
+
+Tc, Raman positions and widths, SdH F, m* and Dingle temperature, and Hc, Mr and Ms from M–H loops all carry a one-standard-deviation error (since v0.124.0).
+They were checked on 40–300 synthetic data sets with different noise. The true value fell within ±2 errors in 93–100% of runs (about 95% is expected; coarse temperature or field steps give larger errors).
+**They cover noise in the data only**, not the calibration of the thermometer, magnet or spectrometer, nor the choice of range or background.
+
+- **SdH effective mass**: up to v0.123.0 one average field stood for the whole window. The result was 44–62% of the true value for 0.9–9 T, 78–86% for 2–9 T and 95–97% for 4–9 T.
+  All field points and temperatures are now fitted together, within 1%. **Please recompute earlier m* values.**
 
 ## Does it invent numbers when there is no signal?
 
 SdH, weak localization, Hall and Curie–Weiss were run on pure noise and on smooth backgrounds (since v0.123.0). If a signal cannot be told apart from noise, the result says so and lists no value.
 In 100–400 simulations each, false positives stay below 1%. SdH oscillations as large as the noise were found in 100 out of 100 runs with the automatic field window.
+Correlated noise (long lock-in time constant, smoothed data) is harder. v0.123.0 mistook 13–40% of such SdH runs for oscillations. Since v0.124.0 both field directions must show the same oscillation, which leaves at most 4%.
 
 **What this does and does not show**
 

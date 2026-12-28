@@ -131,6 +131,9 @@ def _answer(inst, name, res):
         v, _ = _card(res, "lφ")
         return f"電子大約走 {v} 就會忘記原本的方向。" if v else ""
     if name == "M–H 迴線":
+        hc, _ = _card(res, "Hc")                               # v0.124：鐵磁體
+        if hc:
+            return f"這是會記住磁場的材料（像磁鐵）：反方向加到 {hc} 才能把磁性消掉。"
         v, _ = _card(res, "H_c")
         return f"磁場加到大約 {v} 時，樣品的反應明顯改變。" if v else ""
     if name == "Curie–Weiss 擬合":

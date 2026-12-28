@@ -34,12 +34,12 @@ PROFILES = ["Lorentzian", "Voigt（pseudo-Voigt）"]
 def fit_peak(x, y, window, min_points=7, fit=True, profile="Lorentzian"):
     """在 window=(lo, hi) 內找一個峰。回傳 dict：
         ok, method（'Lorentzian' / '最大值'）, pos, height（扣掉擬合常數後的高度）, peak（原始最高點）,
-        fwhm, area, offset, r2, x_fit, y_fit, reason"""
+        fwhm, area, offset, r2, x_fit, y_fit, reason；pos_err、fwhm_err、height_err = 擬合的誤差（1σ）"""
     x = np.asarray(x, float)
     y = np.asarray(y, float)
     m = in_range(x, window) & np.isfinite(y)
     out = dict(ok=False, method="", pos=np.nan, height=np.nan, peak=np.nan, fwhm=np.nan, area=np.nan,
-               offset=np.nan, r2=np.nan, pos_err=np.nan, x_fit=np.array([]), y_fit=np.array([]), reason="")
+               offset=np.nan, r2=np.nan, pos_err=np.nan, fwhm_err=np.nan, height_err=np.nan, x_fit=np.array([]), y_fit=np.array([]), reason="")
     if m.sum() < min_points:
         out["reason"] = f"{window[0]:g}–{window[1]:g} cm⁻¹ 內資料點太少（{int(m.sum())} 點）"
         return out
@@ -86,17 +86,31 @@ def fit_peak(x, y, window, min_points=7, fit=True, profile="Lorentzian"):
         ss_tot = float(np.sum((ys - ys.mean()) ** 2)) or 1.0
         r2 = 1 - ss_res / ss_tot
         xf = np.linspace(lo, hi, 400)
+        from .confidence import n_eff
+        er = errors(cov, len(popt)) * np.sqrt(ys.size / n_eff(ys - yf))     # v0.124：平滑過、峰形不完全像時前後點有關聯，誤差照有效點數放大（以前少算到一半）
         out.update(ok=True, method=method, pos=x0, height=A, fwhm=abs(fw), offset=c,
-                   pos_err=float(errors(cov, len(popt))[1]), area=area, r2=r2, x_fit=xf, y_fit=func(xf, *popt))
+                   pos_err=float(er[1]), fwhm_err=float(er[2]), height_err=float(er[0]), area=area, r2=r2, x_fit=xf, y_fit=func(xf, *popt))
         noise = float(np.std(np.diff(ys - yf)) / np.sqrt(2)) if ys.size > 3 else 0.0
         if A < 5 * noise or abs(fw) < 1.5 * step or r2 < 0.5:
             out.update(ok=False, reason=f"範圍內沒有明顯的峰（高度 {A:.3g}、雜訊約 {noise:.2g}、R² = {r2:.2f}）",
-                       pos=np.nan, height=np.nan, fwhm=np.nan, area=np.nan, pos_err=np.nan)      # v0.123：找不到就不留數字（以前表格裡還有）
+                       pos=np.nan, height=np.nan, fwhm=np.nan, area=np.nan, pos_err=np.nan, fwhm_err=np.nan, height_err=np.nan)      # v0.123：找不到就不留數字（以前表格裡還有）
         elif r2 < 0.8:
             out["reason"] = f"擬合品質偏低（R² = {r2:.2f}），請確認範圍或背景"
     except Exception as e:          # 擬合失敗 → 保留最大值的結果
         out["reason"] = f"{profile} 擬合失敗，改用最大值：{e}"
     return out
+
+
+def window_area(x, y, window):
+    """window 裡、扣掉背景之後曲線下的面積（直接加總，不靠峰形）。v0.124
+    以前的面積是擬合曲線從 −∞ 到 +∞ 的面積，而且另外扣掉峰範圍裡擬合出來的底：峰的裾被當成底，2D/G 比公開資料的作者高兩成。"""
+    x, y = np.asarray(x, float), np.asarray(y, float)
+    m = in_range(x, window) & np.isfinite(y)
+    if m.sum() < 3:
+        return float("nan")
+    o = np.argsort(x[m], kind="stable")
+    xs, ys = x[m][o], y[m][o]
+    return float(np.sum((ys[1:] + ys[:-1]) / 2 * np.diff(xs)))
 
 
 def clipped(x, y, window, min_run=4):

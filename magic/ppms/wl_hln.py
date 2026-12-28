@@ -82,12 +82,13 @@ def ppms_wl(fig, items, p, data=None):
         bb = np.linspace(f["B"].min(), f["B"].max(), 200)
         ax1.plot(bb, f["model"](bb) / g0, "-", color=col, lw=1.1, gid="nohover")
         lines.append(f"{lab}：{f['kind']}　α = {f['alpha']:.3g} ± {f['alpha_err']:.2g}　Bφ = {f['B_phi'] * 1e3:.3g} mT"
-                     f"　→ lφ = {f['l_phi_nm']:.4g} nm")
-        table.append({"檔案": it.label, "T (K)": r["T"], "α": f["alpha"], "Bφ (T)": f["B_phi"], "lφ (nm)": f["l_phi_nm"],
+                     f"　→ lφ = {qd.with_err(f['l_phi_nm'], f['l_phi_err'], 'nm')}")
+        table.append({"檔案": it.label, "T (K)": r["T"], "α": f["alpha"], "Bφ (T)": f["B_phi"], "lφ (nm)": f["l_phi_nm"], "lφ 誤差 (nm)": f["l_phi_err"], "α 誤差": f["alpha_err"],
                       "類型": f["kind"]})
         if not multi or i < 2:
             pre = f"{lab}：" if multi else ""
-            card += [(pre + "lφ", f"{f['l_phi_nm']:.3g} nm", f["kind"][:5]), (pre + "α", f"{f['alpha']:.2g}", "")]
+            card += [(pre + "lφ", f"{qd.pair(f['l_phi_nm'], f['l_phi_err'])[0]} nm", qd.pair(f["l_phi_nm"], f["l_phi_err"])[1]),
+                     (pre + "α", f"{qd.pair(f['alpha'], f['alpha_err'])[0]}", qd.pair(f["alpha"], f["alpha_err"])[1])]
     ax1.axhline(0, color="#9ca3af", lw=0.7)
     ax1.set_xlabel("|B| (T)")
     ax1.set_ylabel("Δσ (e²/h)" if d["sheet"] else "Δ(1/R) (e²/h，沒有寬長)")

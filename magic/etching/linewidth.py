@@ -85,7 +85,7 @@ def etch_linewidth(fig, items, p, data=None):
         return Result(text="選到的紀錄都沒有線寬。新增紀錄時在「樣品」填 pattern 線寬。", warnings=notes)
     diff = different_columns(df)
     if diff:
-        notes.append("選到的紀錄裡這些參數不同，已依配方分組（每組各一條線）：" + "；".join(diff))
+        notes.append(f"選到的紀錄有 {len(diff)} 項參數不同，已依配方分組（每組各一條線）：" + "；".join(diff))
     ax = fig.add_subplot()
     rows, lines, fits = [], [], []
     k, card = 0, []

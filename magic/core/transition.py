@@ -111,6 +111,35 @@ def transition(T, y, normal_range=(None, None), sc_range=(None, None), edge_frac
     return out
 
 
+def tc_error(res, method_name):
+    """Tc 的誤差（K）：雜訊 ÷ 曲線在那裡的斜率，加上溫度間距太粗時「穿過的位置在兩點之間哪裡」。最大斜率的定義沒有 → nan。v0.124
+    只有資料本身的誤差；溫度計校正、升降溫太快（兩邊 Tc 不一樣）不在裡面。"""
+    level = {"mid": 0.5, "onset": 0.9, "zero": 0.1}.get(METHODS.get(method_name, "mid"))
+    tc, T, f = pick_tc(res, method_name), res["T"], res["f"]
+    if level is None or not np.isfinite(tc) or f.size < 6:
+        return float("nan")
+    j = int(np.clip(np.searchsorted(T, tc), 1, T.size - 1))
+    span = 0.25 if level == 0.5 else 0.08
+    a, b = j - 1, j
+    while a > 0 and abs(f[a - 1] - level) < span:
+        a -= 1
+    while b < T.size - 1 and abs(f[b + 1] - level) < span:
+        b += 1
+    s = np.polyfit(T[a:b + 1], f[a:b + 1], 1)[0]
+    if not np.isfinite(s) or s <= 0:
+        return float("nan")
+    d2 = f[2:] - 2 * f[1:-1] + f[:-2]                      # 二次差：曲線彎不影響，只剩雜訊（σ_二次差 = √6 σ）
+    sig = 1.4826 * float(np.median(np.abs(d2 - np.median(d2)))) / np.sqrt(6)
+    if level != 0.5 and sig > 0.025:                        # 離平台只有 10%：雜訊超過 2.5% 時穿過的位置會亂跳，估出來的誤差也不能信
+        return float("nan")
+    gap = float(T[j] - T[j - 1])
+    wide = res.get("width", np.nan)
+    most, bend = (0.29, 4.0) if level == 0.5 else (0.45, 2.5)      # 90%、10% 在轉彎的地方，直線內插偏得比較多
+    grid = gap * min(most, gap / (bend * wide)) if np.isfinite(wide) and wide > 0 else gap * most
+    near = 0.8 * sig / s
+    return float(np.hypot(near * max(1.0, np.sqrt(near / gap) if gap > 0 else 1.0), grid))
+
+
 def pick_tc(res, method_name):
     key = METHODS.get(method_name, "mid")
     return {"mid": res["T50"], "onset": res["T90"], "zero": res["T10"], "deriv": res["T_deriv"]}[key]

@@ -1190,7 +1190,7 @@ EXTRA_SEARCH = [
     ("R–T 與 Tc", "PPMS", "電阻對溫度、找超導轉變溫度 Tc", "電阻 溫度 超導 轉變 Tc RT", ("analysis", "R–T 與 Tc")),
     ("多樣品 R–T 比較", "PPMS", "好幾顆樣品的 R–T 疊在一起比較", "比較 疊圖 多個", ("analysis", "多樣品 R–T 比較")),
     ("M–T 與 Tc", "SQUID", "磁矩對溫度、找 Tc", "磁化 磁矩 溫度 ZFC FC", ("analysis", "M–T 與 Tc")),
-    ("M–H 迴線", "SQUID", "磁矩對磁場的迴線", "磁滯 hysteresis 迴線 磁場", ("analysis", "M–H 迴線")),
+    ("M–H 迴線", "SQUID", "磁矩對磁場的迴線；鐵磁體算 Hc、Mr、Ms", "磁滯 hysteresis 迴線 磁場 矯頑場 殘磁 飽和 鐵磁 coercive remanence saturation Hc Mr Ms", ("analysis", "M–H 迴線")),
     ("石墨烯 G / 2D 峰", "Raman", "擬合 G、2D 峰，算層數相關的比值", "石墨烯 graphene 層數 擬合", ("analysis", "石墨烯 G / 2D 峰")),
     ("背景扣除", "Raman", "扣掉螢光背景", "baseline 背景 ALS", ("analysis", "背景扣除")),
     ("多檔峰值總表", "Raman", "很多檔的峰位、強度列成一張表", "峰值 表格 總表", ("analysis", "多檔峰值總表")),
@@ -1202,8 +1202,8 @@ EXTRA_SEARCH = [
      "BKT KT 二維 2D Halperin Nelson IV 冪次", ("analysis", "BKT 轉變（2D 超導）")),
     ("片電阻、電阻率", "PPMS", "R–T、R–H 的「幾何」換成 Ω/□ 或 Ω·cm（填寬、長、厚度）",
      "片電阻 sheet resistance 電阻率 resistivity 幾何", ("analysis", "R–T 與 Tc")),
-    ("SdH 量子振盪", "PPMS", "1/B 的 FFT → 頻率、載子濃度；溫度相依 → 有效質量",
-     "SdH Shubnikov 量子振盪 FFT 頻率 有效質量 LK Lifshitz 載子", ("analysis", "SdH 量子振盪（FFT、有效質量）")),
+    ("SdH 量子振盪", "PPMS", "1/B 的 FFT → 頻率、載子濃度；溫度相依 → 有效質量、Dingle 溫度",
+     "Dingle 散射時間 SdH Shubnikov 量子振盪 FFT 頻率 有效質量 LK Lifshitz 載子", ("analysis", "SdH 量子振盪（FFT、有效質量）")),
     ("弱局域化 / 反弱局域化", "PPMS", "HLN 擬合 → lφ、α",
      "WL WAL 弱局域化 反弱局域化 HLN 相位相干 phase coherence 自旋軌道 磁電導", ("analysis", "弱局域化 / 反弱局域化（HLN）")),
     ("兩種載子擬合", "PPMS", "ρxx、ρxy 一起擬合兩組 n、μ",
@@ -1344,6 +1344,11 @@ EXTRA_SEARCH = [
 # ---------------------------------------------------------------------------------------------- 新功能
 # 版本 → [(頁面, 按鈕文字或功能標題, 一句話)]；更新後這些在提示列、搜尋結果標「新」，用過（按過）一次就不再標
 NEW = {
+    "0.124.0": [
+        ("SQUID", "M–H 迴線", "鐵磁體自動算矯頑場 Hc、殘磁 Mr、飽和磁矩 Ms，右邊多一張 0 附近的放大圖"),
+        ("PPMS", "SdH 量子振盪（FFT、有效質量）", "多了 Dingle 溫度；有效質量改成所有溫度一起擬合（以前偏低，請重算）"),
+        ("Etching", "線寬比較", "很長的提醒先收成一行，點一下看全部"),
+    ],
     "0.123.0": [
         ("PPMS", "▶ 繪圖", "結果旁邊會標「✓ 沒有發現問題／⚠ 要看一下／✗ 看不出結果」；沒有訊號時不再硬給數字"),
         ("Etching", "＋ 新增紀錄", "紀錄表把速率搬到最前面，不用往右捲就看得到"),
@@ -1523,7 +1528,7 @@ NEW = {
          "Tc、RRR、Hc2、ξ、n、μ、Ic… 各取最新的一個列成一行，下面列最近 5 筆（↻ 重現、資料夾）"),
     ],
     "0.73.0": [
-        ("PPMS", "SdH 量子振盪（FFT、有效質量）", "Rxx 扣背景後對 1/B 做 FFT → 振盪頻率、載子濃度；好幾個溫度 → Lifshitz–Kosevich 有效質量 m*"),
+        ("PPMS", "SdH 量子振盪（FFT、有效質量）", "Rxx 扣背景後對 1/B 做 FFT → 振盪頻率、載子濃度；好幾個溫度 → Lifshitz–Kosevich 有效質量 m*、Dingle 溫度"),
         ("PPMS", "弱局域化 / 反弱局域化（HLN）", "低磁場磁電導用 HLN 擬合 → 相位相干長度 lφ、α（分得出弱局域化 / 反弱局域化）；好幾個溫度 → lφ(T)"),
         ("PPMS", "兩種載子擬合（ρxx + ρxy）", "Hall 不是直線時，ρxx、ρxy 一起擬合兩種載子 → 兩組濃度 n 和遷移率 μ（電子 / 電洞）"),
         ("Raman", "依製程步驟比較（同一片）", "同一片樣品轉移、退火、蝕刻前後的光譜一起選：G、2D 峰位、FWHM、2D/G 依步驟排成折線；"

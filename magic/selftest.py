@@ -2145,6 +2145,7 @@ def run_gui(rep, timeout=90):
         _gui_v1210(app, root, pump)
         _gui_v1220(app, root, pump)
         _gui_v1230(app, root, pump)
+        _gui_v1240(app, root, pump)
         _gui_v1040(app, root, pump)
         _gui_v1030(app, root, pump)
         _gui_v1010(app, root, pump)
@@ -4302,13 +4303,14 @@ def _gui_samples_left_fit(app, root, pump):
         for b_ in [w for w, _l in pg.head.items]:
             assert pg.head.box_of(b_) is not None, f"樣品頁左上「{b_.cget('text')}」沒有畫出來"
         bottom = pg.left.winfo_rooty() + pg.left.winfo_height()
-        for b in [pg.review_btn, pg.demo_btn] + [w for w in _walk_all(pg.left) if getattr(w, "_file_hint", None)
-                                                  and w.winfo_class() == "TButton" and w.winfo_ismapped()]:
-            t = b.cget("text")
-            assert b.winfo_ismapped(), f"樣品頁左欄很擠時「{t}」不見了"
-            assert b.winfo_height() + 3 >= b.winfo_reqheight(), \
-                f"樣品頁左欄很擠時「{t}」被切掉（高 {b.winfo_height()} < 需要 {b.winfo_reqheight()}）"
-            assert b.winfo_rooty() + b.winfo_height() <= bottom + 1, f"樣品頁左欄很擠時「{t}」超出左欄"
+        bar = pg.tools                                       # v0.124：這一排畫在一張畫布上
+        bar.redraw()
+        _upd(root)
+        for b in [b_ for b_, _s in bar.items if b_ not in bar.hidden]:
+            t, bx = b.cget("text"), bar.box_of(b)
+            assert bar.winfo_ismapped() and bx is not None, f"樣品頁左欄很擠時「{t}」不見了"
+            assert bx[3] <= bar.winfo_height() + 1 and bx[2] <= bar.winfo_width() + 1, f"樣品頁左欄很擠時「{t}」被切掉（{bx}，畫布 {bar.winfo_width()}×{bar.winfo_height()}）"
+            assert bar.winfo_rooty() + bx[3] <= bottom + 1, f"樣品頁左欄很擠時「{t}」超出左欄"
     finally:
         pg.tree.configure(height=old_h)
         _minsize(root, *old_min)
@@ -4742,8 +4744,9 @@ def _gui_v1110(app, root, pump):
             _geo(root, "%dx%d" % size)
             wait(0.8)
             for b in (sp.open_btn, sp.flake_btn, sp.ppt_btn, sp.qr_btn, sp.res_btn, sp.state_btn):
-                if b.winfo_ismapped():
-                    s_ = str(b.cget("text")).strip()
+                bx = sp.cbtn.box_of(b)                       # v0.124：畫在畫布上
+                assert bx is not None and bx[2] <= sp.cbtn.winfo_width() + 1 and bx[3] <= sp.cbtn.winfo_height() + 1, f"「{b.cget('text')}」沒有畫出來或被切掉：{bx}"
+                for s_ in (str(b.cget("text")).strip(), sp.cbtn._short.get(b, "").strip() or "短的字"):
                     assert len(s_) >= 3 and sum(1 for ch in s_ if ch.isalnum()) >= 2, f"樣品頁的按鈕只剩圖示：{s_!r}"
             _LAYOUT_EXTRA.extend(_layout_audit(sp.cbtn, f"樣品頁按鈕列（{size[0]}x{size[1]}）"))
         assert not sp.hold_btn.winfo_manager() and not sp.ab_btn.winfo_manager() and sp.hold_btn._flash_proxy is sp.state_btn
@@ -5098,6 +5101,82 @@ def _gui_v1180(app, root, pump):
             app.switch(inst0)
         _upd(root)
         TMP.remove(tmp)
+
+
+def _gui_v1240(app, root, pump):
+    """v0.124.0：很長的提醒收成一行、點一下展開，複製的是完整的；樣品頁三排按鈕畫在畫布上、放得下時都有字；矮視窗標題右邊至少一個數字。"""
+    inst0 = app.state.get("instrument")
+    pp, sp = app.page("PPMS"), app.page("Samples")
+    try:
+        app.switch("PPMS")
+        _upd(root)
+        fp = pp.right
+        long = "參數不同：" + "；".join(f"第 {i} 項參數（{i}、{i + 1}）" for i in range(40))
+        fp.toggle_warnings(False)
+        fp.set_text("Tc = 7 K", [long, "短的提醒", "第三則", "第四則", "第五則"])
+
+        def seen():
+            return fp.text.get("1.0", "end") if fp.warn_open else "".join(
+                fp.text.get(a, b) for a, b in _shown_ranges(fp.text))
+        txt = seen()
+        assert "看全部" in txt and "第 39 項" not in txt and "還有 2 則" in txt and "第五則" not in txt and "Tc = 7 K" in txt, txt[:300]
+        full = fp.full_text()
+        assert long in full and "第五則" in full and "看全部" not in full and "還有 2 則" not in full and "收起" not in full, full[-200:]
+        fp.toggle_warnings()
+        _upd(root)
+        assert not fp.text.tag_cget("wmore", "elide") in ("1", 1, True) and str(fp.text.tag_cget("wmark", "elide")) == "1", "點一下要展開"
+        fp.toggle_warnings()
+        fp.set_text("Tc = 7 K", ["短的提醒"])
+        assert "收起" not in fp.full_text() and not fp.text.tag_ranges("wless"), "短的提醒不用收"
+        # 樣品頁：真的按鈕不排出來，畫出來的按得到
+        app.switch("Samples")
+        _upd(root)
+        for bar in (sp.tools, sp.cbtn, sp.v_bar):
+            bar.redraw()
+            for b in [b_ for b_, _s in bar.items if b_ not in bar.hidden]:
+                assert bar.box_of(b) is not None and not b.winfo_ismapped(), f"樣品頁「{b.cget('text')}」沒有畫在畫布上"
+        mode0 = sp.view_mode
+        for mode, b in (("visual", sp.v_visual), ("detail", sp.v_detail)):
+            x0, y0, x1, y1 = sp.v_bar.box_of(b)
+            sp.v_bar.event_generate("<Button-1>", x=int((x0 + x1) / 2), y=int((y0 + y1) / 2))
+            _upd(root)
+            assert sp.view_mode == mode and getattr(b, "_main_color", None), f"按「{b.cget('text')}」沒有換過去"
+        sp.set_view(mode0)
+        # 標題右邊：矮視窗（partial）放不下全部時，至少放第一個
+        import tkinter as tk
+
+        from .gui.canvas_bars import HeadCanvas
+        tw = tk.Toplevel(root)
+        tw.geometry("360x120")
+        hc = HeadCanvas(tw, "SQUID")
+        hc.pack(fill="x")
+        assert pump(lambda: hc.winfo_width() == 360, 5), "小視窗沒有排好"
+        hc.set("M–H 迴線", "a.dat")
+        cards = [("Hc", "199.62 Oe", "± 0.95"), ("Mr", "9.280×10⁻⁶ emu", "± 0.037×10⁻⁶"), ("Ms", "9.956×10⁻⁶ emu", "± 0.056×10⁻⁶")]
+        hc.set_cards(cards)
+        assert not hc.cards_shown, "放不下又不是矮視窗：放到下面那一列"
+        hc.partial, hc.cards = True, []
+        hc.set_cards(cards)
+        assert hc.cards_shown and 1 <= len(hc._card_boxes) < 3 and "199.62" in hc._card_boxes[0][4], hc._card_boxes
+        tw.destroy()
+    finally:
+        pp.right.toggle_warnings(False)
+        pp.right.set_text("")
+        app.switch(inst0 or "PPMS")
+        _upd(root)
+
+
+def _shown_ranges(text):
+    """Text 裡沒有被 elide 藏起來的範圍（照標籤算）。"""
+    out, hidden = [], [t for t in ("wmore", "wmark", "wless") if str(text.tag_cget(t, "elide")) in ("1", "True", "true")]
+    i = "1.0"
+    end = text.index("end-1c")
+    while text.compare(i, "<", end):
+        j = text.index(f"{i}+1c")
+        if not any(t in hidden for t in text.tag_names(i)):
+            out.append((i, j))
+        i = j
+    return out
 
 
 def _gui_v1230(app, root, pump):

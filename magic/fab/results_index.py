@@ -43,6 +43,10 @@ KEYS = [
     ("T_BKT", r"BKT"),
     ("Ic", r"\bI\s*_?c\b|臨界電流"),
     ("m*", r"m\*|有效質量"),
+    ("T_D", r"T_D|Dingle"),
+    ("Hc", r"^\s*H\s*_?c\s*$|H_c,10%|矯頑場"),
+    ("Mr", r"^\s*Mr\s*$|殘磁"),
+    ("Ms", r"^\s*Ms\s*$|飽和磁矩"),
     ("lφ", r"lφ|l_phi|相位相干"),
     ("hBN", r"hBN"),
 ]

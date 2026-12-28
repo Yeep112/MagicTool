@@ -25,6 +25,7 @@ from . import filehints as FH
 from . import skin
 from . import theme as T
 from . import samples_edit as SE
+from .canvas_rows import menu_xy
 from .plain_band import PlainBand
 from .samples_edit import _Dialog
 from .widgets import Chip, Paned, ScrollFrame, WrapRow, auto_scroll, auto_wrap, fit_label, fit_to_content, fit_window, row_toggle, tknum
@@ -230,7 +231,9 @@ class SamplePage(PlainBand):
         # v0.70：下面三組（新增｜試算表｜檢視，每組一個小標題）併成一排工具列：少 8 個元件（切到樣品頁快一點），
         # 清單多幾列。下面的按鈕先排（side="bottom" 而且排在清單前面）：視窗矮、字型比較高時，縮的是樣品清單（可以捲動），
         # 不是「⚠ 待確認」「範例樣品」這些按鈕（以前最後排的會被切掉）；放不下自動換行
-        bf = WrapRow(self.left, bg=T.CARD, padx=4)
+        # v0.124：這一排、中間「開啟樣品資料夾」那一排、右邊「細節 / 示意圖」都畫在一張畫布上（真的按鈕還在，只是不排出來）
+        from .canvas_bars import ActionFlow, GroupFlow
+        bf = ActionFlow(self.left, KEY, bg=T.CARD)
         bf.pack(side="bottom", fill="x", pady=(8, 0), before=lf)
         legend.pack(side="bottom", fill="x", pady=(2, 0), before=lf)
         self._legend, self._legend_lf = legend, lf
@@ -243,8 +246,7 @@ class SamplePage(PlainBand):
                          "samples_sheet"), compact="⇓ 匯入")
         self.sync_btn = bf.add(ttk.Button(bf, text="☁ 試算表", style=f"{KEY}.Ghost.TButton", command=self.open_sync),
                                compact="☁")
-        self.review_btn = bf.add(ttk.Button(bf, text="⚠ 待確認", style=f"{KEY}.Ghost.TButton", command=self.open_reviews),
-                                 padx=T.px(10))
+        self.review_btn = bf.add(ttk.Button(bf, text="⚠ 待確認", style=f"{KEY}.Ghost.TButton", command=self.open_reviews))
         self.kanban_btn = bf.add(ttk.Button(bf, text="☰ 看板", style=f"{KEY}.Small.TButton", command=self.open_kanban),
                                  compact="☰")             # v0.63：左欄窄時只留圖示（不換到第二行被切掉）
 
@@ -263,7 +265,7 @@ class SamplePage(PlainBand):
         self.s_res = tk.Label(card, text="", bg=T.SUBTLE, fg=a["text"], font=T.font(10, "bold"), anchor="w",
                               justify="left")
         self.s_res.pack(fill="x", padx=T.px(14), pady=(4, 0))
-        cbtn = WrapRow(card, bg=T.SUBTLE, padx=4, pady=4)           # 放不下自動換行（窄螢幕時「擱置」不會被切掉）
+        cbtn = GroupFlow(card, bg=T.SUBTLE)           # 放不下自動換行（窄螢幕時「擱置」不會被切掉）
         cbtn.pack(fill="x", padx=T.px(10), pady=(8, T.px(8)))
         self.cbtn = cbtn
         # v0.41：照功能分組（開啟｜輸出｜狀態）；v0.70：小標題拿掉（少 3 個元件），組和組之間空大一點
@@ -276,12 +278,11 @@ class SamplePage(PlainBand):
         self.make_btn = cbtn.add(ttk.Button(cbtn, text="建立紀錄檔", style=f"{KEY}.Small.TButton", command=self.create_record))
         cbtn.set_visible(self.make_btn, False)
         self.ppt_btn = cbtn.add(ttk.Button(cbtn, text="⇑ 做簡報", style=f"{KEY}.Small.TButton", command=self.open_export),
-                                compact="⇑ 簡報", padx=T.px(14))
+                                compact="⇑ 簡報")
         self.qr_btn = cbtn.add(ttk.Button(cbtn, text="＃ QR 標籤", style=f"{KEY}.Small.TButton",
                                           command=self.labels_menu), compact="＃ QR")
         self.res_btn = cbtn.add(ttk.Button(cbtn, text="✎ 結果", style=f"{KEY}.Small.TButton", command=self.open_results))
-        self.state_btn = cbtn.add(ttk.Button(cbtn, text="◐ 狀態 ▾", style=f"{KEY}.Small.TButton", command=self.state_menu),
-                                  padx=T.px(14))
+        self.state_btn = cbtn.add(ttk.Button(cbtn, text="◐ 狀態 ▾", style=f"{KEY}.Small.TButton", command=self.state_menu))
         # 真的「擱置」「放棄」按鈕還在（不排出來）：功能搜尋、導覽、自我測試照字找得到、按得到；要指它時閃「◐ 狀態 ▾」
         self.hold_btn = ttk.Button(cbtn, text="‖ 擱置", style=f"{KEY}.Small.TButton", command=lambda: self.toggle_state("hold"))
         self.ab_btn = ttk.Button(cbtn, text="✕ 放棄", style=f"{KEY}.Small.TButton",
@@ -366,7 +367,7 @@ class SamplePage(PlainBand):
             w.bind("<Configure>", lambda e: self._rv_soon(), add="+")
         # ---------------- 右：步驟細節 / 示意圖（剖面 + 俯視 + 逐步動畫）
         self.detail = tk.Frame(app.right_host, bg=T.CARD)
-        vb = WrapRow(self.detail, bg=T.CARD, padx=6)
+        vb = self.v_bar = GroupFlow(self.detail, bg=T.CARD)
         vb.pack(fill="x", pady=(0, 6))
         self.view_mode = self.st.get("view", "detail")
         self.v_detail = vb.add(ttk.Button(vb, text="☰ 細節", command=lambda: self.set_view("detail")))
@@ -902,9 +903,6 @@ class SamplePage(PlainBand):
 
     def _state_btn(self, b, text):
         """v0.70：「擱置 / 放棄」換字（▶ 繼續製作、↺ 取消放棄）：窄的時候只顯示的圖示也跟著換。"""
-        comp = getattr(self.cbtn, "_compact", {})
-        if b in comp:
-            comp[b] = (comp[b][0], text.split(" ")[0])
         b.configure(text=text)
 
     def _set_line(self, lab, text):
@@ -1851,8 +1849,9 @@ class SamplePage(PlainBand):
     def set_view(self, mode, redraw=True):
         self.view_mode = mode
         self.st["view"] = mode
-        self.v_detail.configure(style=f"{KEY}.On.TButton" if mode == "detail" else f"{KEY}.Small.TButton")
-        self.v_visual.configure(style=f"{KEY}.On.TButton" if mode == "visual" else f"{KEY}.Small.TButton")
+        for b, on in ((self.v_detail, mode == "detail"), (self.v_visual, mode == "visual")):
+            b._main_color = T.accent(KEY)["main"] if on else None         # 選到的那顆用主色填滿
+            b.configure(style=f"{KEY}.On.TButton" if on else f"{KEY}.Small.TButton")
         if mode == "visual":
             self.sf.pack_forget()
             self._build_vis()
@@ -2352,7 +2351,7 @@ class SamplePage(PlainBand):
         """「◐ 狀態 ▾」（v0.111.0）：擱置 / 放棄（已經擱置、放棄的顯示「繼續製作」「取消放棄」）。點了還會問原因，不會直接改。"""
         m = self.build_state_menu()
         try:
-            m.tk_popup(self.state_btn.winfo_rootx(), self.state_btn.winfo_rooty() + self.state_btn.winfo_height())
+            m.tk_popup(*menu_xy(self.state_btn))
         finally:
             m.grab_release()
         return m
@@ -2364,7 +2363,7 @@ class SamplePage(PlainBand):
                       command=lambda: self.make_labels("selected"))
         m.add_command(label=f"清單上列出來的全部（{n} 顆，A4 每張 24 格）", command=lambda: self.make_labels("list"))
         try:
-            m.tk_popup(self.qr_btn.winfo_rootx(), self.qr_btn.winfo_rooty() + self.qr_btn.winfo_height())
+            m.tk_popup(*menu_xy(self.qr_btn))
         finally:
             m.grab_release()
         return m

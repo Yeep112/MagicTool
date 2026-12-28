@@ -69,6 +69,9 @@ def best_grid(n, aspect, w, h, cap):
 _NUM = re.compile(r"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?")
 
 
+_PM = re.compile(r"±\s*(\d+\.?\d*(?:[eE][-+]?\d+)?)\s*(%?)")
+
+
 def split_number(text):
     """"3.21 K" → (3.21, "K")；"±0.05" → (0.05, "")；沒有數字 → (None, 原本的字)。"""
     t = str(text).strip()
@@ -93,6 +96,10 @@ def card_values(card):
         v, unit = split_number(val)
         key = f"{name} ({unit})" if (v is not None and unit and len(unit) <= 12) else name
         out[key] = v if v is not None else str(val)
+        e = _PM.search(str(row[2]).replace(",", "")) if len(row) > 2 and v is not None else None      # v0.124：補充寫「± 0.95」→ 多一欄誤差
+        if e:
+            err = float(e.group(1)) * (abs(v) / 100 if e.group(2) == "%" else 1.0)
+            out[f"{name} 誤差"] = err
     return out
 
 

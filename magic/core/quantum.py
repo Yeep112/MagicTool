@@ -87,7 +87,8 @@ def sdh_auto(B, R, bmin, bmax, poly=3):
             continue
         fmin = min_freq(r["bmin"], r["bmax"])
         peaks, osc = fft_peaks(r["F"], r["A"], fmin=fmin), r["Rs"]
-        seen, lp = (oscillation(r["Bs"], osc, peaks[0][0], min(osc.size / 2, 200) * len(lows), poly=int(max(0, min(poly, 8)))) if peaks else (False, 0.0))
+        seen, lp, used = (oscillation(r["Bs"], osc, peaks[0][0], min(osc.size / 2, 200) * len(lows), poly=int(max(0, min(poly, 8))), others=[f for f, _a in peaks[1:]]) if peaks else (False, 0.0, 0))
+        seen = seen and _repeats(B, R, r, [f for f, _a in peaks[:used + 1]], poly)
         r.update(peaks=peaks, f0=peaks[0][0] if peaks else np.nan, visible=seen, logp=lp, auto=auto)
         if seen:
             found.append(r["f0"])
@@ -96,6 +97,36 @@ def sdh_auto(B, R, bmin, bmax, poly=3):
     if len(lows) > 1 and best is not None and best["visible"]:       # 真的振盪換一段範圍還是同一個頻率；平滑背景碰巧像的不會
         best["visible"] = sum(abs(f - best["f0"]) < 0.1 * best["f0"] for f in found) >= 2
     return best
+
+
+SAME_BOTH = 0.7              # 正、負磁場各自擬合出來的振盪（大小、相位）要有多像；真的 ≥ 0.93，雜訊中位數 0.2–0.4（模擬）
+STAND_OUT = (8.0, 12.0)      # FFT 峰的功率是附近平均的幾倍：(兩個方向都有量, 只有一個方向)
+
+
+def _repeats(B, R, r, freqs, poly):
+    """v0.124：擋「前後點有關聯的雜訊」（lock-in 時間常數、平滑過、慢慢飄）。它在幾段範圍裡看起來都像同一個頻率，
+    v0.123.0 有 13–40% 會被當成振盪。真的振盪：正、負磁場各量一次都一樣，而且 FFT 的峰比附近高很多。"""
+    F, A, f0 = r["F"], r["A"], freqs[0]
+    step = 1.0 / (1.0 / r["bmin"] - 1.0 / r["bmax"])               # 頻率解析度
+    g = np.arange(max(f0 / 3, step), min(3 * f0, F[-1]), step / 2)
+    for f in freqs:
+        g = g[np.abs(g - f) > 2.2 * step]
+    stand = np.interp(f0, F, A) ** 2 / max(float(np.mean(np.interp(g, F, A) ** 2)), 1e-300) if g.size >= 3 else np.inf
+    B, R = np.asarray(B, float), np.asarray(R, float)
+    got = []
+    for s in (1, -1):
+        m = np.isfinite(B) & np.isfinite(R) & (B * s >= r["bmin"]) & (B * s <= r["bmax"])
+        if m.sum() < 30 or np.ptp(B[m]) < 0.8 * (r["bmax"] - r["bmin"]):
+            return bool(stand >= STAND_OUT[1])
+        b = np.abs(B[m])
+        u = (b - b.mean()) / np.ptp(b) * 2
+        amp = np.exp(-(b.max() / b - 1.0))
+        X = [np.vander(u, int(max(0, min(poly, 8))) + 1)] + [amp * h(2 * np.pi * f / b) for f in freqs for h in (np.cos, np.sin)]
+        c, *_ = np.linalg.lstsq(np.column_stack(X), R[m], rcond=None)
+        got.append(complex(c[-2 * len(freqs)], c[-2 * len(freqs) + 1]))
+    a, b = got
+    same = (a * np.conj(b)).real / max(abs(a), abs(b), 1e-300) ** 2
+    return bool(stand >= STAND_OUT[0] and same >= SAME_BOTH)
 
 
 def fft_peaks(F, A, fmin=None, k=3, rel=0.15):
@@ -175,6 +206,95 @@ def lk_fit(T, A, B_eff):
     return dict(ok=True, note="", A0=float(p[0]), m=float(p[1]), m_err=err, model=lambda t: model(t, *p))
 
 
+def _wave(b, T, F, D, m):
+    """振盪的兩個分量（cos、sin）：溫度衰減 X/sinh X × Dingle 衰減 e^(−D/B) × 頻率 F。每個磁場點各自算，不用「平均磁場」。"""
+    a = np.exp(-D / b)
+    if np.isfinite(T) and np.isfinite(m) and T > 0 and m > 0:
+        X = LK_ALPHA * T * m / b
+        a = a * np.where(X < 1e-9, 1.0, 2 * X * np.exp(-X) / np.maximum(-np.expm1(-2 * X), 1e-300))
+    ph = 2 * np.pi * F / b
+    return np.column_stack([a * np.cos(ph), a * np.sin(ph)])
+
+
+def sdh_model_fit(curves, F0, m=np.nan, fit_m=False, poly=3, maxpts=1500):
+    """所有溫度一起擬合：R(B, T) = 每個溫度自己的 poly 次背景 + A·R_T(B, T)·e^(−D/B)·cos(2πF/B + φ)。v0.124
+
+    curves：[(T, B, R)]（B > 0、範圍已經切好）。fit_m：連有效質量一起擬合（m = 起始值）；不然 m 固定（nan = 不管溫度衰減）。
+    以前用一個「平均磁場」2/(1/Bmin + 1/Bmax) 算有效質量，範圍 0.9–9 T 時偏低 40% 以上：振盪大多來自高磁場，平均卻被低磁場拉低。
+    → dict(ok, F, F_err, D, D_err, m, m_err, cov, phase, amp（最大磁場那端的振幅）, resid（剩下的雜訊）)。D = α·m·T_D。"""
+    from scipy.optimize import least_squares
+    parts, top = [], max(float(np.max(b)) for _t, b, _r in curves)
+    for t, b, r in curves:
+        k = max(1, int(np.ceil(b.size / maxpts)))
+        b, r = np.asarray(b, float)[::k], np.asarray(r, float)[::k]
+        u = (b - b.mean()) / (np.ptp(b) or 1.0) * 2
+        q, _ = np.linalg.qr(np.vander(u, int(max(0, min(poly, 8))) + 1))
+        parts.append((t, b, r - q @ (q.T @ r), q))
+    y = np.concatenate([p[2] for p in parts])
+    size = float(np.std(y)) or 1.0
+
+    def solve(v):
+        F, D, mm = v[0] * F0, v[1] * top, (v[2] if fit_m else m)
+        X = []
+        for t, b, _y, q in parts:
+            w = _wave(b, t, F, D, mm)
+            X.append(w - q @ (q.T @ w))
+        X = np.concatenate(X)
+        s = np.sqrt(np.sum(X ** 2, axis=0))
+        c, *_ = np.linalg.lstsq(X / np.where(s > 0, s, 1), y, rcond=None)
+        return (y - (X / np.where(s > 0, s, 1)) @ c) / size, c / np.where(s > 0, s, 1)
+    best = None
+    lo, hi = [0.93, 0.0] + ([1e-4] if fit_m else []), [1.07, 40.0] + ([20.0] if fit_m else [])
+    for d0 in (0.3, 2.0):
+        try:
+            s = least_squares(lambda v: solve(v)[0], [1.0, d0] + ([float(np.clip(m if np.isfinite(m) else 0.05, 2e-4, 10))] if fit_m else []),
+                              bounds=(lo, hi), x_scale=[0.01, 0.5] + ([0.05] if fit_m else []), max_nfev=200)
+        except (ValueError, np.linalg.LinAlgError):
+            continue
+        if best is None or s.cost < best.cost:
+            best = s
+    if best is None:
+        return dict(ok=False)
+    from .confidence import n_eff
+    res, c = solve(best.x)
+    i, n = 0, 0.0
+    for _t, b, _y, _q in parts:                            # 每條曲線各自算有效點數
+        n += n_eff(res[i:i + b.size])
+        i += b.size
+    used = len(best.x) + 2 + sum(p[3].shape[1] for p in parts)
+    s2 = float(np.sum(res ** 2)) / max(n - used, 1.0)
+    try:
+        cov = np.linalg.inv(best.jac.T @ best.jac) * s2
+    except np.linalg.LinAlgError:
+        return dict(ok=False)
+    err = np.sqrt(np.maximum(np.diag(cov), 0))
+    F, D, mm = best.x[0] * F0, best.x[1] * top, (float(best.x[2]) if fit_m else float(m))
+    edge = best.x[0] < 0.931 or best.x[0] > 1.069
+    return dict(ok=bool(np.all(np.isfinite(err)) and not edge), F=float(F), F_err=float(err[0] * F0), D=float(D), D_err=float(err[1] * top),
+                m=mm, m_err=float(err[2]) if fit_m else np.nan, cov_Dm=float(cov[1, 2] * top) if fit_m else 0.0,
+                phase=float(np.arctan2(-c[1], c[0])), a=float(np.hypot(*c)), amp=float(np.hypot(*c) * np.exp(-D / top)), resid=float(np.std(res) * size))
+
+
+def sdh_model(fit, T, b):
+    """擬合出來的振盪（沒有背景）在溫度 T 的 ΔR(b)。"""
+    w = _wave(np.asarray(b, float), T, fit["F"], fit["D"], fit["m"])
+    return fit["a"] * (w[:, 0] * np.cos(fit["phase"]) - w[:, 1] * np.sin(fit["phase"]))
+
+
+MIN_PERIODS = 5              # 看得到的振盪少於這麼多個週期：振幅隨磁場變大的快慢（Dingle）和背景分不開
+
+
+def dingle(fit):
+    """sdh_model_fit 的 D、m → dict(T_D (K), T_D_err, tau (s), mu_q (cm²/Vs))。D = α·m·T_D；τ_q = ħ/(2π k_B T_D)；μ_q = e·τ_q/m。"""
+    m, D = fit["m"], fit["D"]
+    if not (np.isfinite(m) and m > 0 and D > 0):
+        return dict(T_D=np.nan, T_D_err=np.nan, tau=np.nan, mu_q=np.nan)
+    td = D / (LK_ALPHA * m)
+    rel2 = (fit["D_err"] / D) ** 2 + ((fit["m_err"] / m) ** 2 - 2 * fit["cov_Dm"] / (D * m) if np.isfinite(fit["m_err"]) else 0.0)
+    tau = HBAR / (2 * np.pi * KB * td)
+    return dict(T_D=float(td), T_D_err=float(td * np.sqrt(max(rel2, 0.0))), tau=float(tau), mu_q=float(E * tau / (m * ME) * 1e4))
+
+
 # ============================================================================================ WL / WAL（HLN）
 def hln(B, alpha, B_phi):
     """Δσ(B) = α·e²/(πh)·[ψ(1/2 + Bφ/B) − ln(Bφ/B)]（S）。α > 0：弱局域化（電導隨 B 變大）；α ≈ −1/2：反弱局域化（每個通道）。"""
@@ -219,6 +339,8 @@ def hln_fit(B, sigma, bmax=None):
         return dict(ok=False, note="擬合沒有收斂")
     _, p, cov = best
     errs = np.sqrt(np.diag(cov)) if np.all(np.isfinite(cov)) else (np.nan, np.nan)
+    from .confidence import n_eff
+    errs = np.asarray(errs, float) * np.sqrt(bx.size / n_eff(ds - hln(bx, *p)))       # v0.124：前後點有關聯時照有效點數
     a, bp = float(p[0]), float(p[1])
     # v0.123：沒有訊號時擬合照樣給一組 α、lφ（只有雜訊 → 「反弱局域化 12830 nm」；普通磁阻 B² → 4112 nm）
     from .confidence import fit_visible
@@ -231,7 +353,7 @@ def hln_fit(B, sigma, bmax=None):
     elif not seen:
         why = "零磁場附近的變化和雜訊差不多大"
     return dict(ok=True, note="", visible=not why, why=why, alpha=a, alpha_err=float(errs[0]), B_phi=bp, B_phi_err=float(errs[1]),
-                l_phi_nm=l_phi_nm(bp), B=bx, dsig=ds, sigma0=s0, model=lambda b: hln(b, a, bp),
+                l_phi_nm=l_phi_nm(bp), l_phi_err=l_phi_nm(bp) * float(errs[1]) / (2 * bp), B=bx, dsig=ds, sigma0=s0, model=lambda b: hln(b, a, bp),
                 kind="反弱局域化（WAL）" if a < 0 else "弱局域化（WL）")
 
 

@@ -287,8 +287,16 @@ class GroupFlow(ButtonFlow):
 
         def one_line(sz):
             return sum(bw + hw + (sep if hd and i else gap if i else 0) for i, (_b, _t, bw, hd, hw) in enumerate(sz))
+        def rows(sz):
+            n, x = 1, 0
+            for i, (_b, _t, bw, hd, hw) in enumerate(sz):
+                x += (sep if hd else gap) if i else 0
+                if x > 0 and x + hw + bw > w:
+                    n, x = n + 1, 0
+                x += (hw if hd and x + hw + bw <= w else 0) + bw
+            return n
         sz = sizes(False)
-        if one_line(sz) > w:
+        if one_line(sz) > w and rows(sizes(True)) < rows(sz):          # v0.124：縮短了行數也不會變少就不縮
             sz = sizes(True)
         x = y = 0
         for i, (b, t, bw, head, hw) in enumerate(sz):
@@ -386,19 +394,22 @@ class ActionFlow(GroupFlow):
 
         def total(sz):
             return sum(x[2] for x in sz) + gap * max(len(sz) - 1, 0)
+        def wrap(sz):
+            out = [[]]
+            for it in sz:
+                if out[-1] and total(out[-1] + [it]) > w:
+                    out.append([])
+                out[-1].append(it)
+            return out
         short = set()                                      # v0.123：從後面一個一個縮，前面的（⇩ 結果）最後才縮（以前差一點就全部變成圖示）
-        sz = sizes(short)
+        lines = wrap(sizes(short))
+        least = len(wrap(sizes(set(self._short))))         # v0.124：全部縮了還是要換行 → 只縮到行數一樣就好（有空位就不要只剩圖示）
         for b, _side in reversed(order):
-            if total(sz) <= w:
+            if len(lines) <= least:
                 break
             if b in self._short:
                 short.add(b)
-                sz = sizes(short)
-        lines = [[]]
-        for it in sz:
-            if lines[-1] and total(lines[-1] + [it]) > w:
-                lines.append([])
-            lines[-1].append(it)
+                lines = wrap(sizes(short))
         y = 0
         for k, line in enumerate(lines):
             y += T.px(3) if k else 0
@@ -542,6 +553,7 @@ class HeadCanvas(_CanvasRow):
         self.title, self.sub, self.hint, self.chip = "尚未繪圖", "", "", ""
         self.cards = []                                      # v0.117：這次最重要的幾個數字，放得下就放在標題右邊的空白
         self.cards_shown, self.on_cards = False, None        # on_cards()：放得下 ↔ 放不下（FigurePanel 用另外一列）
+        self.partial = False
         self.on_copy, self._card_boxes = None, []            # 點一格數字 = 複製
         self._tip_text = self._base_tip = ""
         self.bind("<Motion>", self._over_card, add="+")
@@ -574,10 +586,13 @@ class HeadCanvas(_CanvasRow):
         pad, gap, sep = T.px(9), T.px(6), T.px(6)
         from ..core.panes import fit_middle
         left = max(fv.measure(self.title), min(self._font(9).measure(self.sub), int(w * 0.34))) + T.px(16)
-        for most in (None, T.px(66)):                         # 放不下：補充的字（配方、檔名）縮短再試一次（停在上面看得到完整的）
+        tries = [(self.cards, None), (self.cards, T.px(66)), (self.cards, 0)]
+        if self.partial:                                      # v0.124：視窗矮、下面那一列收起來時，至少放前面幾個（以前一個都看不到）
+            tries += [(self.cards[:k], 0) for k in range(len(self.cards) - 1, 0, -1)]
+        for cards, most in tries:                             # 放不下：補充的字（配方、檔名）縮短再試一次（停在上面看得到完整的）
             cells = []
-            for name, value, note in self.cards:
-                small = note if most is None else fit_middle(fn.measure, note, max(most, fv.measure(value) - fn.measure(name) - sep), 0.4)
+            for name, value, note in cards:
+                small = note if most is None else fit_middle(fn.measure, note, max(most, fv.measure(value) - fn.measure(name) - sep, 1), 0.4)
                 cells.append((max(fv.measure(value), fn.measure(name) + (sep + fn.measure(small) if small else 0)) + 2 * pad, name, value, small, note))
             need = sum(c[0] for c in cells) + gap * (len(cells) - 1)
             if left + need <= w - right:

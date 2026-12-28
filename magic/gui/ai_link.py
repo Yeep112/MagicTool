@@ -351,7 +351,7 @@ class AILink:
             df = getattr(p.data, "df", None)
             d["records"] = 0 if df is None else int(len(df))
             d["records_source"] = p.data.source_var.get()
-        d["result_text"] = _cut(p.right.text.get("1.0", "end").strip())
+        d["result_text"] = _cut(p.right.full_text().strip())
         d["templates"] = [t["name"] for t in p.templates()]
         return d
 
@@ -602,7 +602,7 @@ class AILink:
 
         def done():
             out = {"analysis": p.current.name if p.current else None,
-                   "text": _cut(p.right.text.get("1.0", "end").strip()) or "（沒有文字結果）",
+                   "text": _cut(p.right.full_text().strip()) or "（沒有文字結果）",
                    "status_bar": self.app.status_var.get()}
             if fig:
                 out["images"] = [{"data": self._fig_png(), "mimeType": "image/png"}]

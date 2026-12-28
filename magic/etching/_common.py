@@ -116,6 +116,8 @@ def different_columns(df, cols=RECIPE_COLS):
     for c in cols:
         if c in df.columns:
             vals = {fmt_group(v) for v in df[c]}
+            short = {f"{v:.4g}" if isinstance(v, float) and v == v else fmt_group(v) for v in df[c]}
+            vals = short if len(short) == len(vals) else vals          # v0.124：換算出來的 1.33322 寫 1.333（會變成一樣的才留全部）
             if len(vals) > 1:
                 out.append(f"{c}（{'、'.join(sorted(vals))}）" if len(vals) <= 3 else c)
     return out

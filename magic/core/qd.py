@@ -5,7 +5,7 @@ import numpy as np
 
 from .columns import resolve
 from .segments import SEGMENT_CHOICES, Segment, pick, split_sweeps
-from .transition import METHOD_NAMES, pick_tc, transition
+from .transition import METHOD_NAMES, pick_tc, tc_error, transition
 from .units import FIELD_OE, MOMENT, RESISTANCE, auto_unit, in_range
 
 SEG_CHOICES = SEGMENT_CHOICES + ["第1段", "第2段", "第3段", "第4段"]
@@ -103,7 +103,7 @@ def tc_compute(items, p, progress, ycol_key="y"):
                 f"溫度一直在 {t0:.4g} K（只差 {dt * 1000:.2g} mK）：這是固定溫度掃磁場的資料，沒有 Tc 可以算。"
                 f"左邊改選「{'R–H：磁阻與 Hall' if yc and 'moment' not in str(yc).lower() else 'M–H 迴線'}」"))
             seg = Segment(0, len(x), 0, float(np.nanmin(x)), float(np.nanmax(x)), 0)
-            out.append(dict(item=it, seg=seg, name="全部", res=res, tc=np.nan, xcol=xc, ycol=yc, warn=warns, x=x, y=y))
+            out.append(dict(item=it, seg=seg, name="全部", res=res, tc=np.nan, tc_err=np.nan, xcol=xc, ycol=yc, warn=warns, x=x, y=y))
             progress(k + 1, n, it.label)
             continue
         y = y * fac
@@ -122,7 +122,7 @@ def tc_compute(items, p, progress, ycol_key="y"):
             res["window"] = rng
             res["auto_window"] = auto
             res["rrr"] = _rrr(xs, ys, res.get("y_n"))
-            out.append(dict(item=it, seg=seg, name=name, res=res, tc=pick_tc(res, p["method"]),
+            out.append(dict(item=it, seg=seg, name=name, res=res, tc=pick_tc(res, p["method"]), tc_err=tc_error(res, p["method"]),
                             xcol=xc, ycol=yc, warn=warns, x=xs, y=ys))
         progress(k + 1, n, it.label)
     return out
@@ -169,7 +169,7 @@ def tc_table(rows, method_name, value_label="y_n"):
             "T 90% (K)": res["T90"], "T 50% (K)": res["T50"], "T 10% (K)": res["T10"],
             "寬度 T90−T10 (K)": res["width"], "最大斜率處 (K)": res["T_deriv"],
             f"正常態 {value_label}": res["y_n"], f"低溫端 {value_label}": res["y_s"],
-            "說明": res["reason"],
+            "說明": res["reason"], "Tc 誤差 (K)": r.get("tc_err", np.nan),      # 新的欄位放後面：以前的程式照位置讀的不會錯
         })
         if value_label == "R":                    # v0.78：電阻才有 RRR（沒量到 290–310 K 就空著）
             q, w = residual(r)
@@ -181,6 +181,33 @@ def tc_table(rows, method_name, value_label="y_n"):
 
 def fmt(v, nd=4):
     return "—" if v is None or not np.isfinite(v) else f"{v:.{nd}g}"
+
+
+def pair(v, err, nd=4):
+    """數值和誤差寫到同一位小數 → (「199.62」, 「± 0.95」)；很大、很小的數兩個用同一個次方。誤差兩位有效數字、數值最多 5 位。
+    沒有誤差 → (nice(v, nd), "")。v0.124"""
+    try:
+        v, err = float(v), float(err)
+    except (TypeError, ValueError):
+        return nice(v, nd), ""
+    if not np.isfinite(v) or not np.isfinite(err) or err <= 0 or v == 0:
+        return nice(v, nd), ""
+    e = int(np.floor(np.log10(max(abs(v), err))))
+    p = 0 if -3 <= e < 6 else e
+    a, b = v / 10.0 ** p, err / 10.0 ** p
+    dec = int(np.clip(1 - int(np.floor(np.log10(b))), 0, 4 - (e - p) if e - p < 4 else 0))
+    b = max(b, 10.0 ** -dec)
+    tail = f"×10{str(p).translate(_SUP)}" if p else ""
+    return f"{a:.{dec}f}{tail}", f"± {b:.{dec}f}{tail}"
+
+
+def with_err(v, err, unit="", nd=4):
+    """「199.62 ± 0.95 Oe」、「(9.956 ± 0.056)×10⁻⁶ emu」。"""
+    a, b = pair(v, err, nd)
+    if b and "×" in a:
+        m, tail = a.split("×")
+        a, b = f"({m}", f"{b.split('×')[0]})×{tail}"
+    return f"{a} {b}".rstrip() + (f" {unit}" if unit else "")
 
 
 _SUP = str.maketrans("-0123456789", "⁻⁰¹²³⁴⁵⁶⁷⁸⁹")
@@ -217,7 +244,7 @@ def tc_text(rows, method_name, rrr=False, zero=False):
         if not res["ok"]:
             lines.append(f"  ✗ {res['reason']}")
             continue
-        lines.append(f"  Tc = {fmt(r['tc'])} K　（90%: {fmt(res['T90'])}　50%: {fmt(res['T50'])}　"
+        lines.append(f"  Tc = {with_err(r['tc'], r.get('tc_err', np.nan), 'K')}　（90%: {fmt(res['T90'])}　50%: {fmt(res['T50'])}　"
                      f"10%: {fmt(res['T10'])}　寬度: {fmt(res['width'], 3)} K　最大斜率: {fmt(res['T_deriv'])} K）")
         if zero and residual(r)[1]:
             lines.append(f"  ⚠ {residual(r)[1]}")
@@ -226,6 +253,8 @@ def tc_text(rows, method_name, rrr=False, zero=False):
         if res.get("auto_window"):
             lo, hi = res["window"]
             lines.append(f"  （溫度範圍自動選 {fmt(lo)}–{fmt(hi)} K；不對的話在參數面板指定）")
+    if any(np.isfinite(r.get("tc_err", np.nan)) for r in rows):
+        lines += ["", "± 只有雜訊和溫度間距的影響，不含溫度計校正；降溫、升溫的 Tc 差很多時以那個差為準"]
     return "\n".join(lines)
 
 
@@ -335,8 +364,9 @@ def tc_card(rows, method_name, rrr=False):
             break
         if r["res"]["ok"] and np.isfinite(r["tc"]):
             who = f"{_short(r['item'].label, 12)}｜{seg_short(r['name'])}" if multi else seg_short(r["name"])
-            sub = "⚠ 電阻沒有到 0" if rrr and residual(r)[1] else method_name.split("（")[0]
-            out.append((f"Tc {who}", f"{r['tc']:.4g} K", sub))
+            v, e = pair(r["tc"], r.get("tc_err", np.nan))
+            sub = "⚠ 電阻沒有到 0" if rrr and residual(r)[1] else f"{method_name.split('（')[0]} {e}".rstrip()
+            out.append((f"Tc {who}", f"{v} K" if e else f"{r['tc']:.4g} K", sub))
     if rrr and len(out) < 4:
         for r in rows:
             v = r["res"].get("rrr", np.nan) if r["res"].get("ok") else np.nan

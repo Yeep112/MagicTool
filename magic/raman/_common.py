@@ -5,7 +5,7 @@ import re
 
 import numpy as np
 
-from ..core.peaks import BASELINES, PROFILES, baseline, clipped, fit_peak, width_at_mean
+from ..core.peaks import BASELINES, PROFILES, baseline, clipped, fit_peak, width_at_mean, window_area
 from ..core.registry import P
 from ..core.units import in_range
 from ..readers.raman_txt import xy
@@ -156,10 +156,13 @@ def analyze(ds, p):
         on = enabled is True or bool(p.get(enabled))
         if on:
             fits[name] = fit_peak(x, corr, p[win_key], fit=p.get("fit", True), profile=p.get("profile", PROFILES[0]))
+            fits[name]["area_win"] = window_area(x, corr, p[win_key]) if fits[name]["ok"] else np.nan
     G, D2 = fits.get("G"), fits.get("2D")
     ratio = D2["height"] / G["height"] if (G and D2 and G["ok"] and D2["ok"] and G["height"] > 0) else np.nan
-    area_ratio = D2["area"] / G["area"] if (G and D2 and np.isfinite(G.get("area", np.nan))
-                                             and G["area"] > 0) else np.nan
+    ratio_err = ratio * np.hypot(D2["height_err"] / D2["height"], G["height_err"] / G["height"]) if np.isfinite(ratio) else np.nan
+    area_ratio = D2["area_win"] / G["area_win"] if (G and D2 and G["ok"] and D2["ok"] and G["area_win"] > 0) else np.nan
+    area_ratio_old = D2["area"] / G["area"] if (G and D2 and np.isfinite(G.get("area", np.nan))
+                                                 and G["area"] > 0) else np.nan          # v0.123 以前的算法（和以前的紀錄比）
     legacy = width_at_mean(x, y, p["legacy_win"]) if p.get("legacy") else None
     if legacy is not None and D2 is not None and not D2["ok"]:
         legacy = dict(legacy, delta=np.nan)                     # 沒有 2D 峰：這個寬度只是雜訊
@@ -169,7 +172,7 @@ def analyze(ds, p):
         if f is not None and f["ok"] and clipped(x0, y0, p[win_key]):
             f["clipped"] = True
             f["reason"] = "峰頂被削平（偵測器飽和）：高度、半高寬、比值不準，請縮短曝光或降低雷射功率重量" + (f"；{f['reason']}" if f["reason"] else "")
-    return dict(x=x, y=y, bg=bg, corr=corr, fits=fits, ratio=ratio, area_ratio=area_ratio, legacy=legacy,
+    return dict(x=x, y=y, bg=bg, corr=corr, fits=fits, ratio=ratio, ratio_err=ratio_err, area_ratio=area_ratio, area_ratio_old=area_ratio_old, legacy=legacy,
                 notes=list(ds.notes) + pre)
 
 
@@ -185,6 +188,12 @@ def fmt(v, nd=1):
     return "—" if v is None or not np.isfinite(v) else f"{v:.{nd}f}"
 
 
+def _pm(v, err, nd=1):
+    """「1582.13 ± 0.10」；沒有誤差（沒有擬合、找不到峰）→ 照舊寫 nd 位小數。"""
+    from ..core.qd import with_err
+    return with_err(v, err) if np.isfinite(v) and np.isfinite(err) and err > 0 else fmt(v, nd)
+
+
 def summary_rows(rows):
     import pandas as pd
     recs = []
@@ -192,12 +201,17 @@ def summary_rows(rows):
         rec = {"檔案": r["item"].label}
         for name, f in r["fits"].items():
             rec[f"{name} 位置 (cm⁻¹)"] = f["pos"]
+            rec[f"{name} 位置誤差"] = f["pos_err"]
             rec[f"{name} 高度"] = f["height"]
             rec[f"{name} FWHM (cm⁻¹)"] = f["fwhm"]
-            rec[f"{name} 面積"] = f["area"]
+            rec[f"{name} FWHM 誤差"] = f["fwhm_err"]
+            rec[f"{name} 面積"] = f.get("area_win", np.nan)
+            rec[f"{name} 面積（以前的算法）"] = f["area"]
             rec[f"{name} 方法"] = f["method"]
         rec["I(2D)/I(G) 高度比"] = r["ratio"]
+        rec["I(2D)/I(G) 誤差"] = r["ratio_err"]
         rec["A(2D)/A(G) 面積比"] = r["area_ratio"]
+        rec["A(2D)/A(G)（以前的算法）"] = r["area_ratio_old"]
         if r["legacy"] is not None:
             rec["舊方法 Δ (cm⁻¹)"] = r["legacy"]["delta"]
         recs.append(rec)
@@ -210,13 +224,13 @@ def text_rows(rows):
         lines.append(f"{r['item'].label}")
         for name, f in r["fits"].items():
             if f["ok"]:
-                lines.append(f"  {name:>3}：位置 {fmt(f['pos'])}　FWHM {fmt(f['fwhm'])}　高度 {f['height']:.4g}"
+                lines.append(f"  {name:>3}：位置 {_pm(f['pos'], f['pos_err'])}　FWHM {_pm(f['fwhm'], f['fwhm_err'])}　高度 {f['height']:.4g}"
                              f"　（{f['method']}{'，R² = ' + format(f['r2'], '.3f') if np.isfinite(f['r2']) else ''}）")
             else:
                 lines.append(f"  {name:>3}：找不到（{f['reason']}）")
             if f["ok"] and f["reason"]:
                 lines.append(f"       ⚠ {f['reason']}")
-        lines.append(f"  I(2D)/I(G) = {fmt(r['ratio'], 3)}　A(2D)/A(G) = {fmt(r['area_ratio'], 3)}")
+        lines.append(f"  I(2D)/I(G) = {_pm(r['ratio'], r['ratio_err'], 3)}　A(2D)/A(G) = {fmt(r['area_ratio'], 3)}（只算峰範圍內；以前的算法 {fmt(r['area_ratio_old'], 3)}）")
         if r["legacy"] is not None:
             lines.append(f"  舊方法 Δ（平均強度交點）= {fmt(r['legacy']['delta'], 2)} cm⁻¹")
         for mat, tag, why in layer_hint(r):
@@ -224,6 +238,7 @@ def text_rows(rows):
         for n in r["notes"]:
             lines.append(f"  ‧ {n}")
     lines.append("")
+    lines.append("± 是擬合的誤差，不含光譜儀的波數校正（通常 0.5–1 cm⁻¹）；要比很小的位移，先用 Si 520.7 校正")
     lines.append(LAYER_NOTE)
     return "\n".join(lines)
 

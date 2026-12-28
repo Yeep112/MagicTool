@@ -88,25 +88,33 @@ def slope(x, y):
     return float(k), float(b), float(err)
 
 
-def oscillation(B, osc, F, trials, poly=0):
+def oscillation(B, osc, F, trials, poly=0, others=()):
     """有沒有頻率 F（T）的 1/B 振盪 → (看得到, log10 運氣的機率)。用 poly 次、再高 3 次的背景各比一次，兩次都看得到、
-    振幅也還有一半以上才算：平滑的背景（飽和磁阻、弱局域化的尖峰）換高次背景就被吃掉，真的振盪不會。"""
-    a = _oscillation(B, osc, F, trials, poly)
-    if not a[0]:
-        return False, a[1]
-    b = _oscillation(B, osc, F, trials, poly + 3)
-    ok = b[0] and b[2] >= 0.5 * a[2]
-    return bool(ok), max(a[1], b[1]) if ok else 0.0
+    振幅也還有一半以上才算：平滑的背景（飽和磁阻、弱局域化的尖峰）換高次背景就被吃掉，真的振盪不會。
+    others：FFT 上其他的峰。只用一個頻率說不通時，把它們一起放進去再試（v0.124：兩個差不多強的頻率，單獨看每一個都像是「還有很多沒解釋到」，
+    v0.123.0 會說看不到振盪）。→ 多回傳用了幾個其他的峰。"""
+    out = (False, 0.0, 0)
+    for k in range(len(others) + 1):
+        fs = (F, *others[:k])
+        a = _oscillation(B, osc, fs, trials, poly)
+        if a[0]:
+            b = _oscillation(B, osc, fs, trials, poly + 3)
+            if b[0] and b[2] >= 0.5 * a[2]:
+                return True, max(a[1], b[1]), k
+        elif k == 0:
+            out = (False, a[1], 0)
+    return out
 
 
 def _oscillation(B, osc, F, trials, poly):
-    """osc(B) 裡有沒有頻率 F（T）的 1/B 振盪：a·cos(2πF/B) + b·sin(2πF/B)，振幅可以隨磁場變大（e^(−D/B)）。
+    """osc(B) 裡有沒有頻率 F（T；好幾個 = 一起）的 1/B 振盪：a·cos(2πF/B) + b·sin(2πF/B)，振幅可以隨磁場變大（e^(−D/B)）。
     → (看得到, log10 運氣的機率, 最高磁場那端的振幅)。trials = FFT 等於試了幾個獨立的頻率（試越多，雜訊碰巧像的機會越大）。
     背景（poly 次多項式）和振盪一起擬合：先扣背景再比的話，背景會吃掉一點振盪，剩下的起伏會被當成雜訊。"""
     B, y = np.asarray(B, float), np.asarray(osc, float)
     ok = np.isfinite(B) & np.isfinite(y) & (B > 0)
     B, y = B[ok], y[ok]
-    if B.size < 12 or not np.isfinite(F):
+    F = np.atleast_1d(np.asarray(F, float))
+    if B.size < 12 or not np.isfinite(F).all():
         return False, 0.0, 0.0
     u = (B - B.mean()) / (np.ptp(B) or 1.0) * 2
     base = np.vander(u, int(poly) + 1)
@@ -117,22 +125,22 @@ def _oscillation(B, osc, F, trials, poly):
     best = None
     for d in (0.0, 0.5, 1.0, 2.0, 4.0, 8.0):             # 振幅隨磁場變大的快慢（以最大磁場為單位）
         amp = np.exp(-d * (B.max() / B - 1.0))
-        ph = 2 * np.pi * F / B
-        X = np.column_stack([base, amp * np.cos(ph), amp * np.sin(ph)])
+        ph = 2 * np.pi * F[:, None] / B
+        X = np.column_stack([base] + [amp * f(q) for q in ph for f in (np.cos, np.sin)])
         c, *_ = np.linalg.lstsq(X, y, rcond=None)
         res = y - X @ c
         ss = float(np.dot(res, res))
         if best is None or ss < best[0]:
-            best = (ss, res, float(np.hypot(c[-2], c[-1])))
+            best = (ss, res, float(np.hypot(*c[base.shape[1]:base.shape[1] + 2])))
     ss1, res, size = best
-    periods = abs(F) * (1.0 / B.min() - 1.0 / B.max())
+    periods = float(np.min(np.abs(F))) * (1.0 / B.min() - 1.0 / B.max())
     if ss1 < CLEAR * ss0 and periods >= 5:               # 五個週期以上、一條振盪就解釋了大半：不用管剩下的是雜訊還是背景
         return True, float(min(-20.0, B.size / 2 * np.log10(max(ss1 / ss0, 1e-300)))), size
     n = n_eff(res)
     if ss1 <= ss0 * 1e-14:
         return True, -300.0, size
-    if n <= 5:
+    if n <= 3 + 2 * F.size:
         return False, 0.0, 0.0
-    lp = (n - 3) / 2 * np.log10(ss1 / ss0) + np.log10(max(trials, 1) * 6)    # Lomb–Scargle 的誤判機率 × 試過幾個頻率 × 幾種衰減
+    lp = (n - 1 - 2 * F.size) / 2 * np.log10(ss1 / ss0) + F.size * np.log10(max(trials, 1)) + np.log10(6)    # Lomb–Scargle 的誤判機率 × 試過幾個頻率 × 幾種衰減
     lp = float(min(lp, 0.0))
     return bool(lp < LOGP_OSC), lp, size

@@ -40,8 +40,10 @@ def paper_sentence(instrument, analysis, params, version):
         bg = _v(p, "bg_field")
         en = (f"Magnetization loops were split by field-sweep direction"
               + (f"; a linear background fitted for |H| ≥ {bg} was subtracted" if bg else "")
+              + f"; for ferromagnetic loops, Ms and the linear background were obtained by fitting M = χH ± Ms to "
+              + (f"|H| ≥ {bg}" if bg else "the highest 30% of the field range") + ", and Hc and Mr are averages of the two field directions"
               + f" ({sw}).")
-        zh = f"M–H 依掃描方向分段" + (f"，扣除 |H| ≥ {bg} 擬合的線性背景" if bg else "") + f"（{sw}）。"
+        zh = f"M–H 依掃描方向分段" + (f"，扣除 |H| ≥ {bg} 擬合的線性背景" if bg else "") + "；鐵磁體用 M = χH ± Ms 擬合高場，Hc、Mr 取兩個方向的平均" + f"（{sw}）。"
         return en, zh
     if analysis in ("石墨烯 G / 2D 峰", "多檔峰值總表"):
         fit = bool(p.get("fit", True)) and str(p.get("fit")).lower() not in ("false", "0")
@@ -49,6 +51,12 @@ def paper_sentence(instrument, analysis, params, version):
               f"and the G ({_v(p, 'G_win')} cm⁻¹) and 2D ({_v(p, 'D2_win')} cm⁻¹) peaks were "
               f"{'fitted with Lorentzian line shapes' if fit else 'located by their maxima'} ({sw}).")
         zh = f"Raman 先扣背景，再{'用 Lorentzian 擬合' if fit else '找最大值'} G、2D 峰（{sw}）。"
+        return en, zh
+    if analysis == "SdH 量子振盪（FFT、有效質量）":
+        en = (f"Shubnikov–de Haas frequencies were obtained from the FFT of the background-subtracted resistance versus 1/B "
+              f"(polynomial background, order {_v(p, 'poly') or 3}); the effective mass and the Dingle temperature were obtained from a "
+              f"global Lifshitz–Kosevich fit, ΔR ∝ X/sinh X · exp(−2π²k_B T_D m*/ħeB) · cos(2πF/B + φ), to all temperatures ({sw}).")
+        zh = f"SdH：扣多項式背景後對 1/B 做 FFT 求頻率；所有溫度一起用 Lifshitz–Kosevich 公式擬合有效質量和 Dingle 溫度（{sw}）。"
         return en, zh
     if instrument == "AFM":
         en = f"AFM images were processed and analyzed with {sw} (processing steps listed below)."

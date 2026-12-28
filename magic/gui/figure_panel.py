@@ -1,7 +1,9 @@
 """右欄：圖（固定大小或填滿視窗；放不下就捲動，不會被壓扁）＋ 工具列 ＋ 滑鼠讀值 ＋ 文字結果。"""
 from __future__ import annotations
 
+import re
 import tkinter as tk
+from tkinter import font as tkfont
 from tkinter import ttk
 
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
@@ -26,6 +28,9 @@ STYLE_FIELDS = [("xlabel", "X 標籤"), ("ylabel", "Y 標籤"), ("cbar", "色條
                 ("legend", "圖例"), ("title", "標題")]
 PANEL_MIN = (380, 300)            # 每個子圖的最小大小（100% 介面），不夠放就出現捲軸
 SOFT_MIN = 0.72                   # 「填滿視窗」：只差一點（可用的空間 ≥ 最小大小的 72%）就縮小放進去，不出現捲軸
+
+
+WARN_MOST = 3                # 提醒最多先顯示幾則
 
 
 class SmoothCanvas(FigureCanvasTkAgg):
@@ -301,6 +306,9 @@ class FigurePanel(tk.Frame):
         tab_out(self.text)                                    # v0.111：Tab 會走到下一個元件（以前進到這一格就出不去）
         self.text.tag_configure("warn", foreground=T.WARNING, wrap="char")     # v0.90：警告、錯誤很長時自動換行（其他行不換：表格要對齊）
         self.text.tag_configure("error", foreground=T.ERROR, wrap="char")
+        self.warn_open = False                                # v0.124：很長、很多則的提醒先收成一行（toggle_warnings）
+        self.text.tag_configure("wmark", underline=True)
+        self.text.tag_bind("warn", "<Button-1>", lambda _e: self.toggle_warnings() if self.text.tag_ranges("wless") else None)
         self.message("還沒有選資料", "在中間選一個或多個檔案（可以按住 Ctrl / Shift 多選）")
 
     def set_card(self, items):
@@ -443,8 +451,12 @@ class FigurePanel(tk.Frame):
         """有卡片、也有圖時才顯示（還沒有圖的畫面收起來）。標題右邊放得下就放那裡，這一列收著。"""
         try:
             want = bool(self._card_items) and not self._empty and not self._cards_said()
+            tight = getattr(self, "_card_squeezed", False)
+            if self.head_cv.partial != tight:
+                self.head_cv.partial = tight
+                self.head_cv.cards = []                          # 規則換了：重新排
             self.head_cv.set_cards(self._card_items if want else [])
-            on = want and not self.head_cv.cards_shown and not getattr(self, "_card_squeezed", False)
+            on = want and not self.head_cv.cards_shown and not tight
             if on and not self.card_row.winfo_manager():
                 self.card_row.pack(fill="x", pady=(4, 0), after=self._head)
             elif not on and self.card_row.winfo_manager():
@@ -1163,6 +1175,49 @@ class FigurePanel(tk.Frame):
         """「≡ 文字結果」後面標這次的結果有沒有要注意的地方（core/confidence.verdict；"" = 不標）。v0.123"""
         self.text_head.set_badge(text, {"ok": T.SUCCESS, "check": T.WARNING, "none": T.ERROR}.get(level))
 
+    def _warn_lines(self, warnings):
+        """提醒太多、太長時先收起來（v0.124）：每則先一行、最多 3 則；點那幾行（或最後的「▾」）看全部。
+        文字都在（elide = 不顯示）：搜尋、複製、AI 連線拿到的一樣是完整的。→ 有沒有收東西"""
+        warnings, hid = [str(w) for w in warnings], 0
+        room = self.text.winfo_width() - T.px(30)
+        room = room if room > T.px(120) else T.px(560)
+        f = self._warn_font = getattr(self, "_warn_font", None) or tkfont.Font(root=self, font=self.text.cget("font"))
+        for i, w in enumerate(warnings):
+            full = "⚠ " + w
+            if i >= WARN_MOST:
+                self.text.insert("end", full + "\n", ("warn", "wmore"))
+                hid += 1
+                continue
+            if "\n" in w or f.measure(full) <= 1.9 * room:                     # 兩行以內照舊
+                self.text.insert("end", full + "\n", "warn")
+                continue
+            cut = len(full)
+            while cut > 8 and f.measure(full[:cut]) > room - f.measure("…　▾ 看全部"):
+                cut -= max(1, (cut - 8) // 12)
+            self.text.insert("end", full[:cut], "warn")
+            self.text.insert("end", full[cut:], ("warn", "wmore"))
+            self.text.insert("end", "…　▾ 看全部", ("warn", "wmark"))
+            self.text.insert("end", "\n", "warn")
+            hid += 1
+        if len(warnings) > WARN_MOST:
+            self.text.insert("end", f"▾ 還有 {len(warnings) - WARN_MOST} 則提醒\n", ("warn", "wmark"))
+        if hid:
+            self.text.insert("end", "▴ 收起\n", ("warn", "wless"))
+        return hid
+
+    def toggle_warnings(self, open_=None):
+        """提醒展開 / 收起。"""
+        self.warn_open = (not self.warn_open) if open_ is None else bool(open_)
+        for tag, hide in (("wmore", not self.warn_open), ("wmark", self.warn_open), ("wless", not self.warn_open)):
+            self.text.tag_configure(tag, elide=hide)
+
+    def full_text(self):
+        """文字結果的完整內容（提醒全部展開，沒有「▾ 看全部」這種介面的字）。複製、AI 連線用。"""
+        s = self.text.get("1.0", "end")
+        for m in ("…　▾ 看全部", "▴ 收起\n"):
+            s = s.replace(m, "")
+        return re.sub(r"▾ 還有 \d+ 則提醒\n", "", s)
+
     def set_text(self, text, warnings=(), error=None):
         self.set_trust()
         self.text.configure(state="normal")
@@ -1171,12 +1226,12 @@ class FigurePanel(tk.Frame):
             b.reset()
         if error:
             self.text.insert("end", error + "\n", "error")
-        for w in warnings or []:
-            self.text.insert("end", "⚠ " + w + "\n", "warn")
         if warnings:
+            self._warn_lines(warnings)
+            self.toggle_warnings(self.warn_open)
             self.text.insert("end", "\n")
         self.text.insert("end", text or "")
 
     def copy_text(self):
         self.clipboard_clear()
-        self.clipboard_append(self.text.get("1.0", "end"))
+        self.clipboard_append(self.full_text())
