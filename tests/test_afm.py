@@ -52,14 +52,14 @@ def write_park(path, z_nm, xreal=10.0, gain=-14.0, scanup=0):
 @pytest.mark.parametrize("scanup", [0, 1])
 def test_park_tiff(tmp_path, scanup):
     z, _ = fake_surface(64)
-    p = str(tmp_path / "202_261014_Z_Height_Forward_009.tiff")
+    p = str(tmp_path / "901_261014_Z_Height_Forward_009.tiff")
     write_park(p, z, 12.0, scanup=scanup)
     im = io.read(p)
     assert im.shape == (64, 64) and im.unit == "nm" and im.channel == "Z Height"
     assert np.allclose(im.data, z, atol=1e-3)               # 方向和數值都對（scanup 會翻回來）
     assert abs(im.xreal - 12.0) < 1e-9 and abs(im.dx - 12.0 / 64) < 1e-12
     n = io.parse_name(p)
-    assert n["sample"] == "202" and n["date"] == "261014" and n["dir"] == "Forward" and n["num"] == "009"
+    assert n["sample"] == "901" and n["date"] == "261014" and n["dir"] == "Forward" and n["num"] == "009"
     assert io.date_text("261014") == "2026-10-14"
 
 
@@ -182,8 +182,8 @@ def test_process_info_and_ring(tmp_path):
 
 
 def test_partner(tmp_path):
-    a = tmp_path / "202_261014_Z_Height_Forward_008.tiff"
-    b = tmp_path / "202_261014_Z_Height_Backward_008.tiff"
+    a = tmp_path / "901_261014_Z_Height_Forward_008.tiff"
+    b = tmp_path / "901_261014_Z_Height_Backward_008.tiff"
     a.write_bytes(b"x")
     assert io.partner_path(str(a)) is None
     b.write_bytes(b"x")

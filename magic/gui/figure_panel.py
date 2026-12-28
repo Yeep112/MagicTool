@@ -1159,7 +1159,12 @@ class FigurePanel(tk.Frame):
         """標題、副標題、提示、小標籤（測試、AI 連線看畫面上寫什麼用）。"""
         return self.head_cv.texts()
 
+    def set_trust(self, level="", text=""):
+        """「≡ 文字結果」後面標這次的結果有沒有要注意的地方（core/confidence.verdict；"" = 不標）。v0.123"""
+        self.text_head.set_badge(text, {"ok": T.SUCCESS, "check": T.WARNING, "none": T.ERROR}.get(level))
+
     def set_text(self, text, warnings=(), error=None):
+        self.set_trust()
         self.text.configure(state="normal")
         self.text.delete("1.0", "end")
         for b in self.text_bars:                     # 新內容：捲軸先收起來（超出的話馬上又排出來）

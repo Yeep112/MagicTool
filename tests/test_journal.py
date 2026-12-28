@@ -99,7 +99,7 @@ def test_for_sample_by_user_and_days():
 def test_row_roundtrip_keeps_text():
     e = J.new("deposit", ["al 005", "038"], user="me", time="2026-12-07 18:05", n=2,
               params={"method": "E", "layers": [["Cr", 10], ["Au", 60]]}, result={"r_ohm": 1700, "sc": True},
-              files=["09 TaS2 project/150/05 Contact/a.jpg"], links=["yeep://lowtemp/run?db=150.db&id=12"])
+              files=["09 Demo project/150/05 Contact/a.jpg"], links=["yeep://lowtemp/run?db=150.db&id=12"])
     row = J.to_row(e)
     assert len(row) == len(J.COLUMNS) and all(v == "" or v.startswith("'") for v in row)
     shown = [J.COLUMNS] + [[v.lstrip("'") for v in row]]                       # Google Sheet 顯示時沒有 '

@@ -66,6 +66,38 @@ def sdh_fft(B, R, bmin, bmax, poly=3, npts=2048, pad=8):
                 Beff=2.0 / (1.0 / bmin + 1.0 / bmax))
 
 
+AUTO_LOW = (0.1, 0.15, 0.2, 0.3, 0.4, 0.5)      # 自動挑振盪範圍時試的下限（最大磁場的幾倍）
+
+
+def sdh_auto(B, R, bmin, bmax, poly=3):
+    """v0.123.0：sdh_fft ＋ 最高的峰是不是真的振盪（confidence.oscillation）。
+
+    bmin 沒填（以前 = 最小的磁場）→ 試幾個下限，用振盪最清楚的那一段：低磁場的 1/B 很長、裡面只有雜訊，
+    整段一起算時雜訊會蓋掉振盪（模擬：振幅是雜訊 20 倍也找不到）。回傳多了 peaks、f0、visible、logp、auto（範圍是自動挑的）。"""
+    from .confidence import oscillation
+    x, _ = positive_branch(B, R)
+    top = float(bmax) if bmax is not None else (float(x.max()) if x.size else np.nan)
+    auto = bmin is None or not bmin > 0
+    lows = [f * top for f in AUTO_LOW] if auto and np.isfinite(top) and top > 0 else [bmin]
+    best, found = None, []
+    for lo in lows:
+        r = sdh_fft(B, R, lo, bmax, poly=poly)
+        if not r["ok"]:
+            best = best or dict(r, peaks=[], f0=np.nan, visible=False, logp=0.0, auto=auto)
+            continue
+        fmin = min_freq(r["bmin"], r["bmax"])
+        peaks, osc = fft_peaks(r["F"], r["A"], fmin=fmin), r["Rs"]
+        seen, lp = (oscillation(r["Bs"], osc, peaks[0][0], min(osc.size / 2, 200) * len(lows), poly=int(max(0, min(poly, 8)))) if peaks else (False, 0.0))
+        r.update(peaks=peaks, f0=peaks[0][0] if peaks else np.nan, visible=seen, logp=lp, auto=auto)
+        if seen:
+            found.append(r["f0"])
+        if best is None or not best["ok"] or (seen, -lp) > (best["visible"], -best["logp"]):
+            best = r
+    if len(lows) > 1 and best is not None and best["visible"]:       # 真的振盪換一段範圍還是同一個頻率；平滑背景碰巧像的不會
+        best["visible"] = sum(abs(f - best["f0"]) < 0.1 * best["f0"] for f in found) >= 2
+    return best
+
+
 def fft_peaks(F, A, fmin=None, k=3, rel=0.15):
     """FFT 的峰：頻率大於 fmin（預設 = 1/B 範圍能分辨的最小頻率）、比最大峰的 rel 倍高的局部最大值，最多 k 個，由高到低。"""
     F, A = np.asarray(F, float), np.asarray(A, float)
@@ -188,7 +220,17 @@ def hln_fit(B, sigma, bmax=None):
     _, p, cov = best
     errs = np.sqrt(np.diag(cov)) if np.all(np.isfinite(cov)) else (np.nan, np.nan)
     a, bp = float(p[0]), float(p[1])
-    return dict(ok=True, note="", alpha=a, alpha_err=float(errs[0]), B_phi=bp, B_phi_err=float(errs[1]),
+    # v0.123：沒有訊號時擬合照樣給一組 α、lφ（只有雜訊 → 「反弱局域化 12830 nm」；普通磁阻 B² → 4112 nm）
+    from .confidence import fit_visible
+    seen, _ = fit_visible(ds, hln(bx, a, bp), 3)
+    X = np.column_stack([np.ones_like(bx), bx ** 2])
+    c, *_ = np.linalg.lstsq(X, ds, rcond=None)
+    why = ""
+    if float(np.sum((ds - X @ c) ** 2)) <= best[0]:
+        why = "曲線是平滑的拋物線（普通磁阻），或整條都是雜訊，沒有零磁場附近的尖峰"
+    elif not seen:
+        why = "零磁場附近的變化和雜訊差不多大"
+    return dict(ok=True, note="", visible=not why, why=why, alpha=a, alpha_err=float(errs[0]), B_phi=bp, B_phi_err=float(errs[1]),
                 l_phi_nm=l_phi_nm(bp), B=bx, dsig=ds, sigma0=s0, model=lambda b: hln(b, a, bp),
                 kind="反弱局域化（WAL）" if a < 0 else "弱局域化（WL）")
 

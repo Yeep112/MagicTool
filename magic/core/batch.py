@@ -120,9 +120,14 @@ def run_batch(instrument, analysis, paths, params, out_root, version, texts=None
                   == os.path.normcase(os.path.normpath(str(path)))}
             rows, res = run_file(analysis, path, params, style, fp, dpi, ed or None)
             warns = [str(w) for w in (getattr(res, "warnings", None) or [])]
-            if warns and len(rows):
+            from .confidence import verdict
+            level = verdict(res)[1]
+            if len(rows) and (warns or level):
                 rows = rows.copy()
-                rows["注意"] = "；".join(warns[:3])
+                if level:
+                    rows["檢查"] = level
+                if warns:
+                    rows["注意"] = "；".join(warns[:3])
             frames.append(rows)
         except Exception as e:
             errors.append({"檔案": os.path.basename(str(path)), "原因": f"{type(e).__name__}: {e}",

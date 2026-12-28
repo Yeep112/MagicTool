@@ -2144,6 +2144,7 @@ def run_gui(rep, timeout=90):
         _gui_v1200(app, root, pump)
         _gui_v1210(app, root, pump)
         _gui_v1220(app, root, pump)
+        _gui_v1230(app, root, pump)
         _gui_v1040(app, root, pump)
         _gui_v1030(app, root, pump)
         _gui_v1010(app, root, pump)
@@ -2272,7 +2273,9 @@ def run_gui(rep, timeout=90):
             rep.log(f"    （雲端測試機：切換、動畫的門檻放寬 {k:g} 倍，真正的門檻在你電腦上的 publish / 收更新 檢查；背景計算時的停頓在 Windows 上不放寬）")
             if sys.platform.startswith("win"):          # v0.64：雲端 Windows 的數字換算成你電腦的速度（只提醒）
                 ratio, why = user_pc_ratio(stats.get("bench"))
-                for ln in user_pc_estimate(moves_ms(), stats.get("panes"), ratio=ratio, why=why):
+                est_ = user_pc_estimate(moves_ms(), stats.get("panes"), ratio=ratio, why=why)
+                cloud_warning(est_)
+                for ln in est_:
                     rep.log(ln)
         rep.perf_hint = _perf_hint(stats, moves_ms(), lim_sw, max_gap * 1000, lim_bg, lim_anim)   # v0.59：摘要直接寫
         budget = load_widget_budget()                        # v0.64：每頁元件數上限（雲端擋：任何改動讓某頁變重就不能推）
@@ -5095,6 +5098,77 @@ def _gui_v1180(app, root, pump):
             app.switch(inst0)
         _upd(root)
         TMP.remove(tmp)
+
+
+def _gui_v1230(app, root, pump):
+    """v0.123.0：結果旁邊標可信度；檔名放不下先收起「大小」；動作列一個一個縮（⇩ 結果最後）；蝕刻紀錄不用捲就看得到速率。"""
+    import types
+
+    from .core.confidence import verdict
+    inst0, geo0 = app.state.get("instrument"), root.geometry()
+    pp, ep = app.page("PPMS"), app.page("Etching")
+    try:
+        app.switch("PPMS")
+        _upd(root)
+        th = pp.right.text_head
+        for card, warns, text, want in (([("Tc", "7 K", "")], [], "Tc = 7 K", "✓"), ([("Tc", "7 K", "")], ["沒有降到 0"], "Tc = 7 K", "⚠"),
+                                        ([], [], "✗ 看不到振盪", "✗"), ([], [], "1332 點", "")):
+            pp.right.set_text(text, warns)
+            pp.right.set_trust(*verdict(types.SimpleNamespace(text=text, card=card, warnings=warns)))
+            assert pump(lambda: not th._pending, 3), "小標題沒有重畫"
+            got = " ".join(th.itemcget(i, "text") for i in th.find_all() if th.type(i) == "text")
+            assert (want in got) if want else not any(k in got for k in "✓⚠✗"), f"可信度沒有標對：要「{want}」，畫面是「{got}」"
+        # 檔名放不下 → 收起「大小」；放得下 → 回來
+        d = pp.data
+        if d.tree.get_children():
+            iid = d.tree.get_children()[0]
+            name0 = d.tree.set(iid, "name")
+            d.tree.set(iid, "name", "很長的檔名_" * 12 + ".dat")
+            d._refit_names(force=True)
+            assert "size" not in d.tree.cget("displaycolumns"), "檔名放不下：要先收起「大小」"
+            for i in d.tree.get_children():
+                d.tree.set(i, "name", "a.dat")
+            d._refit_names(force=True)
+            assert "size" in d.tree.cget("displaycolumns"), "檔名都放得下：「大小」要回來"
+            d.tree.set(iid, "name", name0)
+            d.refresh_list() if hasattr(d, "refresh_list") else None
+        # 動作列：差一點點放不下時只縮後面的
+        import tkinter as tk
+        from tkinter import ttk
+
+        from .gui.canvas_bars import ActionFlow, _btn_text
+        tw = tk.Toplevel(root)
+        fl = ActionFlow(tw, "PPMS")
+        fl.pack(fill="x")
+        bs = [fl.add(ttk.Button(fl, text="▶ 繪圖", style="PPMS.Accent.TButton")),
+              fl.add(ttk.Button(fl, text="⇩ 結果 ▾", style="PPMS.Ghost.TButton"), compact="⇩ ▾"),
+              fl.add(ttk.Button(fl, text="↻ 重做 ▾", style="PPMS.Ghost.TButton"), compact="↻ ▾")]
+        tw.geometry("900x200")
+        assert pump(lambda: fl.winfo_width() == 900 and all(fl.box_of(b) for b in bs), 5), "動作列沒有畫出來"
+        full = {b: fl.box_of(b)[2] - fl.box_of(b)[0] for b in bs}
+        need = int(max(fl.box_of(b)[2] for b in bs))
+        tw.geometry(f"{need - 6}x200")
+        assert pump(lambda: fl.winfo_width() == need - 6 and not fl._pending and fl.box_of(bs[2])[2] - fl.box_of(bs[2])[0] < full[bs[2]] - 1, 5), "放不下時要先縮「重做」"
+        assert abs((fl.box_of(bs[1])[2] - fl.box_of(bs[1])[0]) - full[bs[1]]) < 2, f"「{_btn_text(bs[1])}」不用縮，只縮後面的就放得下"
+        tw.destroy()
+        # 蝕刻紀錄：速率的數字不用往右捲
+        app.switch("Etching")
+        assert pump(lambda: ep.data.tree.get_children(), 10), "範例紀錄沒有出現"
+        _upd(root)
+        t = ep.data.tree
+        ep.data.lazy.xview("moveto", 0.0)
+        t.see(t.get_children()[0])
+        _upd(root)
+        bb = t.bbox(t.get_children()[0], "R_hBN(nm/sec)")
+        assert bb and bb[0] + bb[2] <= t.winfo_width(), f"速率那一欄看不到：{bb}，表格寬 {t.winfo_width()}"
+    finally:
+        root.geometry(geo0)
+        app.switch("PPMS")
+        pp.plot()
+        pump(lambda: pp.busy is None, 10)
+        app.switch(inst0 or "PPMS")
+        _upd(root)
+    return "可信度標示、檔名優先、動作列逐個縮、速率不用捲"
 
 
 def _gui_v1220(app, root, pump):
@@ -16742,6 +16816,17 @@ def page_medians(moves_ms, outlier=3.0):
     return out
 
 
+NEAR_LIMIT = 0.85            # v0.123：估計超過門檻的這麼多倍就先提醒
+
+
+def cloud_warning(lines):
+    """雲端（GitHub Actions）：有 ⚠ 的速度估計也寫成 run 頁面最上面的提醒（::warning::），不用翻 log 才看得到。只提醒，不會讓測試失敗。"""
+    hit = next((ln.strip() for ln in lines if "⚠" in ln and "用你電腦的速度估" in ln), "")
+    if hit and os.environ.get("GITHUB_ACTIONS"):
+        print(f"::warning title=切換速度::{hit}", flush=True)
+    return hit
+
+
 def user_pc_estimate(moves_ms, panes=None, ratio=USER_PC_RATIO, limit=USER_PC_LIMIT, why=None):
     """v0.64：雲端 Windows 量到的切換時間 × ratio = 估計在你電腦上要多久；超過 limit 標「⚠」，
     不用等收更新才發現哪一頁會超過。只提醒，不會讓雲端測試失敗（雲端照樣用放寬的門檻）。
@@ -16760,7 +16845,9 @@ def user_pc_estimate(moves_ms, panes=None, ratio=USER_PC_RATIO, limit=USER_PC_LI
     over = [r for r in rows if r[0] > limit]
     why = why or "兩邊逐欄比過約 1.7–2.5 倍"
     out = [f"    用你電腦的速度估（雲端每頁切換的中位數 × {ratio:.2g}；{why}）：最慢 切到 {b0} 約 {e0:.0f} ms"
-           + (f"　⚠ 超過 {limit} ms，收更新可能會沒過" if over else f"　✓ 在 {limit} ms 內")]
+           + (f"　⚠ 超過 {limit} ms，收更新可能會沒過" if over else
+              f"　⚠ 快到 {limit} ms 了：你電腦忙的時候可能過不了，先讓這頁瘦一點（v0.121.0 估 147 ms，收的時候就壓線）" if e0 > NEAR_LIMIT * limit
+              else f"　✓ 在 {limit} ms 內")]
     for e, b, n in over[:5]:
         cells = (panes or {}).get(b) or []
         tot = sum(int(c) for _t, c in cells)

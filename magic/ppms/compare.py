@@ -15,6 +15,6 @@ def _compute(items, p, progress):
           help="選好幾個檔案：R–T 正規化疊圖（R / 正常態電阻），右邊是每個樣品、每一段的 Tc。")
 def ppms_compare(fig, items, p, data=None):
     rows = data or []
-    warns = qd.draw_compare(fig, rows, p, "R")
-    return Result(text=qd.tc_text(rows, p["method"]), tables={"Tc_compare": qd.tc_table(rows, p["method"], "R")},
+    warns = qd.draw_compare(fig, rows, p, "R") + qd.resid_warnings(rows)
+    return Result(text=qd.tc_text(rows, p["method"], zero=True), tables={"Tc_compare": qd.tc_table(rows, p["method"], "R")},
                   summary={f"{r['item'].label}｜{r['name']}": r["tc"] for r in rows}, warnings=warns, card=qd.best_card(rows))

@@ -44,6 +44,7 @@ class ButtonFlow(_CanvasRow):
         self.bg = bg or T.CARD
         super().__init__(parent, bg=self.bg, height=10, width=1)   # 要的寬度 1：不撐寬右欄（填滿 fill="x"）
         self.label = label
+        self.badge = ("", "")                 # 小標題後面的一句狀態 (字, 顏色)：set_badge（v0.123）
         self.on_blank = on_blank
         self.items = []                       # [(按鈕, side)]
         self.hidden = set()
@@ -163,6 +164,10 @@ class ButtonFlow(_CanvasRow):
         self._pending = False
         self.redraw()
 
+    def set_badge(self, text, color=None):
+        self.badge = (str(text or ""), color or T.MUTED)
+        self.redraw_soon()
+
     def _same(self, more):
         """和上次畫的一模一樣（寬度、每顆按鈕的字和狀態、滑到哪一顆）→ 不用重畫。切頁時常常只是「請再畫一次」。"""
         sig = (more, self.hover, tuple((id(b), _btn_text(b), _btn_disabled(b), side, b in self.hidden, getattr(b, "_main_color", None)) for b, side in self.items))
@@ -178,7 +183,7 @@ class ButtonFlow(_CanvasRow):
             return
         if w <= 1:                  # 還沒排版（藏著的頁面、剛建好）：先不畫，排好收到 <Configure> 再畫（不先用猜的寬度畫一次、再換行一次）
             return
-        if self._same((w, self.label)):
+        if self._same((w, self.label, self.badge)):
             return
         self.delete("all")
         self.boxes = []
@@ -197,6 +202,11 @@ class ButtonFlow(_CanvasRow):
             lw = min(fb.measure(text), max(w - T.px(4) - ix, 0))
             self.create_text(ix, y + bh / 2, text=_fit(fb, text, lw), font=fb, fill=T.MUTED, anchor="w")
             x = ix + lw + T.px(8)
+            if self.badge[0]:                                 # 放得下才畫（按鈕優先）：窄的時候不換行，文字結果裡本來就寫了
+                need = sum(K.measure(self, f, _btn_text(b)) + gap for b, _s in self.items if b not in self.hidden)
+                if x + f.measure(self.badge[0]) + need <= w:
+                    self.create_text(x, y + bh / 2, text=self.badge[0], font=f, fill=self.badge[1], anchor="w")
+                    x += f.measure(self.badge[0]) + T.px(8)
         vis = [(b, s) for b, s in self.items if b not in self.hidden]
         lefts = [b for b, s in vis if s != "right"]
         rights = [b for b, s in vis if s == "right"]
@@ -362,10 +372,10 @@ class ActionFlow(GroupFlow):
         order = [x for x in vis if x[1] != "right"] + [x for x in vis if x[1] == "right"]
 
         def sizes(short):
-            """[(元件, 字, 寬, 靠右)]"""
+            """short = 哪幾個用短的字 → [(元件, 字, 寬, 靠右)]"""
             out = []
             for b, side in order:
-                t = self._short.get(b, _btn_text(b)) if short else _btn_text(b)
+                t = self._short[b] if b in short else _btn_text(b)
                 if b in self._vars:
                     bw = box + fc.measure(t) + T.px(2)
                 else:
@@ -376,9 +386,14 @@ class ActionFlow(GroupFlow):
 
         def total(sz):
             return sum(x[2] for x in sz) + gap * max(len(sz) - 1, 0)
-        sz = sizes(False)
-        if total(sz) > w and self._short:
-            sz = sizes(True)
+        short = set()                                      # v0.123：從後面一個一個縮，前面的（⇩ 結果）最後才縮（以前差一點就全部變成圖示）
+        sz = sizes(short)
+        for b, _side in reversed(order):
+            if total(sz) <= w:
+                break
+            if b in self._short:
+                short.add(b)
+                sz = sizes(short)
         lines = [[]]
         for it in sz:
             if lines[-1] and total(lines[-1] + [it]) > w:

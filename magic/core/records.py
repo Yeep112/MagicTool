@@ -97,6 +97,9 @@ def export_result(out_root, instrument, analysis_name, fig, result, params, sour
             for c in (getattr(result, "card", None) or []) if isinstance(c, (list, tuple)) and len(c) >= 2]
     if card:                                              # v0.74.0：樣品頁「量測結果」直接拿大字卡片的數字
         record["card"] = card
+    from .confidence import verdict                       # v0.123：這次的結果有沒有要注意的地方，和數字一起留著
+    if verdict(result)[0]:
+        record["trust"] = verdict(result)[0]
     if extra:
         record.update(extra)
     record = stamp_result(record, version)                # v0.52：schema 2（加 provenance：參數、軟體、版本、使用者）

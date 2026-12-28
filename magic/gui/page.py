@@ -1172,6 +1172,8 @@ class Page(StepBuild):
                 notes += [f"{it.label}：{x}" for x in it.data.notes if "略過" not in x and "保留為文字" not in x
                           and a.name not in x]                 # 已經在用那個分析了，不用再叫人去用
         self.right.set_text(res.text, list(res.warnings) + notes)
+        from ..core.confidence import verdict
+        self.right.set_trust(*verdict(res))
         self.right.set_card(getattr(res, "card", None))
         if blank:
             self.right.set_answer("", "")

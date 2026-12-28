@@ -1,11 +1,11 @@
 """Flake 定位的設計檔（存成 JSON，放在樣品資料夾的 flake_design/ 底下）與匯出（DXF + GDS + CSV）。
 
 流程：
-  1. 版圖：晶片外框（破片尺寸）＋ marker 範本（從 208a 之類的設計檔取 1/1），範本中心放到樣品的位置
+  1. 版圖：晶片外框（破片尺寸）＋ marker 範本（從 marker_A 之類的設計檔取 1/1），範本中心放到樣品的位置
   2. 對位：OM 照片點三個點、輸入設計圖座標 → 仿射轉換
   3. 描 flake：目標 flake、上下層（hBN…）、外面的其他 flake（繞線要避開）
   4. 電極：contact 陣列 → 建議路線 → U 形接到外圍引線
-  5. 匯出：整張設計圖 DXF（R12，像 208a）+ GDS（1 nm），flake 輪廓 CSV（Engauge 格式，樣品頁的俯視圖用）
+  5. 匯出：整張設計圖 DXF（R12，像 marker_A）+ GDS（1 nm），flake 輪廓 CSV（Engauge 格式，樣品頁的俯視圖用）
 """
 from __future__ import annotations
 
@@ -126,7 +126,7 @@ def find_designs(sample_dir):
 # 範本
 # ---------------------------------------------------------------------------
 class Template:
-    """一個設計檔（例如 208a.dxf）：全部形狀、圖層、500 µm 視野框中心、外圍引線尖端。"""
+    """一個設計檔（例如 marker_A.dxf）：全部形狀、圖層、500 µm 視野框中心、外圍引線尖端。"""
 
     def __init__(self, path):
         self.path = path

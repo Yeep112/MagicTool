@@ -95,7 +95,7 @@ HINTS = {
         (("AFM 影像（Park TIFF、NanoScope、.gwy）", "*.tif *.tiff *.spm *.gwy"),),
         looks="Park 的檔名像「樣品_日期_通道_方向_編號」，會自動讀出樣品編號、日期、通道（Z Height…）；"
               "NanoScope 一個檔有好幾個通道，自動用 Height Sensor（沒有就用 Height）；選 .000 ~ .999 時，右下角的類型換成「所有檔案」",
-        example="202_261014_Z_Height_Forward_009.tiff",
+        example="901_261014_Z_Height_Forward_009.tiff",
         folder="選資料夾：裡面的 .tif / .tiff / .spm / .000 ~ .999 / .gwy 都會列出來（可以只看 Height）",
         cant="一般的截圖 TIFF 沒有高度資料，讀不了；NanoScope 4 以前的檔、力曲線、其他廠牌請先用 Gwyddion 存成 .gwy",
         many=True, where=("AFM", "選檔案")),
@@ -118,7 +118,7 @@ HINTS = {
         "marker 範本的版圖：DXF 或 GDS",
         (("版圖（DXF / GDS）", "*.dxf *.gds *.gds2 *.gdsii"),),
         looks="畫 marker 和 pad 的那一份設計檔（AutoCAD、KLayout 存的都可以）",
-        example="208a.dxf",
+        example="marker_A.dxf",
         cant="AutoCAD 的 .dwg 請先另存成 .dxf",
         where=("Flake", "選範本檔（DXF / GDS）")),
     "vector_import": Hint(
@@ -188,7 +188,7 @@ HINTS = {
         "樣品根目錄：放所有樣品資料夾的那一層（中間可以有專案資料夾）",
         looks="每顆樣品一個資料夾，裡面是「NN 步驟名稱」的子資料夾（01 Transfer、05 Lithography、06 Lift Off…），"
               "照片、量測檔放在子資料夾裡；照片檔名有日期會自動讀出",
-        example="…\\00 Samples\\09 TaS2 project\\102\\05 Lithography",
+        example="…\\00 Samples\\09 Demo project\\901\\05 Lithography",
         folder="選最上面那一層就好，底下的樣品會自動找出來（不會改到任何檔案）",
         where=("Samples", "選資料夾")),
     "samples_sheet": Hint(
@@ -203,7 +203,7 @@ HINTS = {
         "要附在日誌筆記上的檔案（照片、PDF、簡報…）：要放在 Synology 同步資料夾（樣品根目錄那一份）裡",
         (("照片、PDF", "*.png *.jpg *.jpeg *.tif *.tiff *.bmp *.pdf"), ("簡報、文件", "*.pptx *.docx *.xlsx *.txt *.md")),
         looks="只記檔案在同步資料夾裡的相對位置（每台電腦都打得開）；檔案本身不會被複製或上傳",
-        example="00 Users\\01 Yeep\\Papers\\2026 graphene TaS2.pdf",
+        example="00 Users\\01 Name\\Papers\\2026 paper.pdf",
         cant="同步資料夾外面的檔案（例如下載資料夾）：先搬進同步資料夾再附",
         many=True),
     "service_account": Hint(

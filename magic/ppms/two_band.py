@@ -43,6 +43,13 @@ def _compute(items, p, progress):
         fit = Q.two_band_fit(bb, rxx, rxy)
         if not fit["ok"]:
             warns.append(f"{it.label}：{fit['note']}")
+        else:                                             # v0.123：Rxy 只有雜訊時 4 個參數照樣擬合得出來
+            from ..core.confidence import slope
+            k_, _b, err = slope(bb, rxy)
+            from ..core.confidence import fit_visible
+            if abs(k_) < 4 * err and not fit_visible(rxy, fit["model"](bb)[1], 4)[0]:
+                fit = dict(ok=False, note="Rxy 和雜訊差不多大，看不出 Hall 訊號，不算兩種載子")
+                warns.append(f"{it.label}：{fit['note']}")
         out.append(dict(item=it, B=bb, rxx=rxx, rxy=rxy, fit=fit))
         progress(k + 1, len(items), it.label)
     return dict(rows=out, warns=warns)

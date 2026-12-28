@@ -1,6 +1,6 @@
 """版圖的資料：圖層名稱、形狀。DXF 和 GDS 讀寫都用這個格式。
 
-圖層名稱照 208a 的寫法：L{layer}D{datatype}_{名稱}，例如 L3D0_hBN、L1D1（沒有名稱）、L10D10_lc。
+圖層名稱照 marker_A 的寫法：L{layer}D{datatype}_{名稱}，例如 L3D0_hBN、L1D1（沒有名稱）、L10D10_lc。
 KLayout 讀 DXF 時，就是靠這個名稱對應回 GDS 的 layer/datatype 編號。
 """
 from __future__ import annotations

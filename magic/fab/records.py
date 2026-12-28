@@ -253,7 +253,7 @@ def discover(root, rule=None, record_name=DEFAULT_RECORD_NAME, labels=(), max_de
                 rel = os.path.relpath(path, root)
                 out.append({"label": e.name.strip(), "dir": e.path, "project": "" if rel == "." else rel.replace(os.sep, " / "),
                             "record": rp})
-            elif depth < max_depth:            # 不是樣品就往下找（「09 TaS2 project」「08 AFM study」這種專案資料夾）
+            elif depth < max_depth:            # 不是樣品就往下找（「09 Demo project」「08 AFM study」這種專案資料夾）
                 walk(e.path, depth + 1)
 
     if os.path.isfile(record_path(root, record_name)) or F.looks_like_sample(root, rx):

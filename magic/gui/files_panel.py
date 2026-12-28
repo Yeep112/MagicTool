@@ -349,8 +349,25 @@ class FilePanel(tk.Frame):
     def _show_kind(self, show):
         if show != self._kind_shown:
             self._kind_shown = show
-            self.tree.configure(displaycolumns=("show", "kind", "size", "mtime") if show else ("show", "size", "mtime"))
+            self._show_cols()
+
+    def _show_cols(self):
+        """現在要排出來的欄位：檔名、（種類）、（大小）、修改時間。"""
+        want = ("show",) + (("kind",) if self._kind_shown else ()) + (() if getattr(self, "_size_off", False) else ("size",)) + ("mtime",)
+        if tuple(self.tree.cget("displaycolumns")) != want:
+            self.tree.configure(displaycolumns=want)
             self._name_w = 0
+
+    def _size_or_name(self, tw):
+        """v0.123：檔名被截掉時先收起「大小」，位置讓給檔名（1600 點寬的視窗，6 個檔有 4 個看不到全名）。大小在滑鼠提示裡。
+        用「有大小那一欄時的寬度」判斷，才不會收了又放。"""
+        self._name_font()
+        kind = int(self.tree.column("kind", "width")) if self._kind_shown else 0
+        room = tw - self.thumbs.width - kind - int(self.tree.column("mtime", "width")) - int(self.tree.column("size", "width")) - 8 - T.px(14)
+        off = any(self._name_measure(self.tree.set(i, "name")) > room for i in self.tree.get_children()[:200])
+        if off != getattr(self, "_size_off", False):
+            self._size_off = off
+            self._show_cols()
 
     def _name_font(self):
         f = getattr(self, "_nfont", None)
@@ -374,8 +391,9 @@ class FilePanel(tk.Frame):
         try:
             tw = self.tree.winfo_width()
             if tw > 1:                                      # 檔名那一欄 = 剩下的寬度：放不下時是檔名省略，不是多一條橫向捲軸蓋住最後一列
-                shown = [c for c in self.tree.cget("displaycolumns") if c != "show"]
                 self.thumbs.show(tw >= T.px(330))              # 很窄的時候不放小圖，位置給檔名
+                self._size_or_name(tw)
+                shown = [c for c in self.tree.cget("displaycolumns") if c != "show"]
                 room = max(T.px(110), tw - self.thumbs.width - sum(int(self.tree.column(c, "width")) for c in shown) - 8)   # 8：表格自己的邊框（各平台不一樣），寧可右邊空一點也不要多一條橫向捲軸
                 if abs(int(self.tree.column("show", "width")) - room) > 1:
                     self.tree.column("show", width=room)
@@ -408,8 +426,8 @@ class FilePanel(tk.Frame):
                     f = next((f for f in self.files if f["path"] == iid), None)
                     if f is not None:
                         tip = "修改時間：" + time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(f["mtime"]))
-                elif full and self.tree.set(iid, "show") != full:
-                    tip = full
+                elif full and (self.tree.set(iid, "show") != full or getattr(self, "_size_off", False)):
+                    tip = full + (f"\n大小：{self.tree.set(iid, 'size')}" if getattr(self, "_size_off", False) else "")
             self.tree._tip_text = tip
         except (tk.TclError, ValueError):
             pass

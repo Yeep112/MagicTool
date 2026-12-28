@@ -1,6 +1,6 @@
 """讀 AFM 檔：Park Systems（XEI / SmartScan）TIFF、Bruker NanoScope（nanoscope.py）、Gwyddion .gwy（也可以寫 .gwy，給 Gwyddion 開處理後的結果）。
 
-檔名慣例（Park）：202_261014_Z_Height_Forward_009.tiff → 樣品 202、日期 261014（YYMMDD）、通道、方向、編號。
+檔名慣例（Park）：901_261014_Z_Height_Forward_009.tiff → 樣品 202、日期 261014（YYMMDD）、通道、方向、編號。
 """
 from __future__ import annotations
 
@@ -259,7 +259,7 @@ NAME_RE = re.compile(r"^(?P<sample>[^_]+)_(?P<date>\d{6})_(?P<rest>.+?)(?:_(?P<n
 
 
 def parse_name(path):
-    """202_261014_Z_Height_Forward_009 → {sample: '202', date: '261014', channel: 'Z Height', dir: 'Forward', num: '009'}"""
+    """901_261014_Z_Height_Forward_009 → {sample: '202', date: '261014', channel: 'Z Height', dir: 'Forward', num: '009'}"""
     stem = os.path.splitext(os.path.basename(path))[0]
     m = NAME_RE.match(stem)
     if not m:

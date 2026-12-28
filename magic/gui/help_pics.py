@@ -491,7 +491,7 @@ def _afm_open(c, w, h, a):
         _afmimg(c, x, y, x + 58, y + 58, _blob(x + 29, y + 29, 17, 15, i))
         c.rrect(x, y, x + 58, y + 58, "", "#ffffff", 5, 1.4)
     c.panel(112, 24, w - 10, 48, r=5)
-    _t(c, 161, 36, "202_261014", 9, True)
+    _t(c, 161, 36, "901_261014", 9, True)
     for x, s in ((137, "樣品"), (180, "日期")):
         c.create_line(x, 62, x, 51, fill=a, width=1.6, arrow="last")
         c.pill(x, 72, s, a, 7)

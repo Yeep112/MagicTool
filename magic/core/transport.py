@@ -136,6 +136,16 @@ def hall_fit(B_T, rxy, window=None):
     return float(k), float(b), int(ok.sum())
 
 
+def hall_err(B_T, rxy, window=None):
+    """hall_fit 斜率的誤差（Ω/T；v0.123）：用同一段 |B|，前後點有關聯時照有效點數算。"""
+    from .confidence import slope
+    B_T, rxy = np.asarray(B_T, float), np.asarray(rxy, float)
+    lo, hi = window if window is not None else (None, None)
+    a = np.abs(B_T)
+    m = (a >= (lo if lo is not None else 0)) & (a <= (hi if hi is not None else np.inf))
+    return slope(B_T[m], rxy[m])[2]
+
+
 def carriers(slope_ohm_per_T, r_sheet=None):
     """Hall 斜率 → (n₂D cm⁻², 類型, μ cm²/Vs)。斜率 > 0 = 電洞（接線方向相反時正負也會相反）。"""
     if not np.isfinite(slope_ohm_per_T) or slope_ohm_per_T == 0:

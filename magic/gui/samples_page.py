@@ -429,7 +429,7 @@ class SamplePage(PlainBand):
         if head.title != title:
             head.title = title
             head.redraw_soon()
-        want = root or "還沒有選樣品根目錄（例如 …\\00 Users\\01 Yeep\\00 Samples）"
+        want = root or "還沒有選樣品根目錄（例如 …\\00 Users\\你的名字\\00 Samples）"
         if head.path != want:
             head.set_path(want, T.MUTED)
 
@@ -1003,7 +1003,7 @@ class SamplePage(PlainBand):
             head.add(ttk.Button(head, text="⚗ 先用範例樣品試試看", command=self.open_demo))
         head.add(ttk.Button(head, text="▶ 一顆樣品從頭到尾", command=self.app.open_story))
         tk.Label(self.body, bg=T.CARD, fg=T.MUTED, font=T.font(10), anchor="w", justify="left", wraplength=self._wl(),
-                 text="每個樣品資料夾（例如 …\\09 TaS2 project\\102）就是一個樣品，裡面的「NN 步驟名稱」子資料夾"
+                 text="每個樣品資料夾（例如 …\\09 Demo project\\901）就是一個樣品，裡面的「NN 步驟名稱」子資料夾"
                       "（01 Transfer、05 Lithography…）就是一步一步的照片與資料。\n\n"
                       "1. 左邊「選資料夾」選樣品根目錄\n2. 「⇓ 從試算表匯入」把試算表的製程紀錄合進來，"
                       "每個樣品建立一個紀錄檔\n3. 對不起來的地方會列在「⚠ 待確認」\n\n"

@@ -74,6 +74,11 @@ def ppms_wl(fig, items, p, data=None):
             continue
         step = max(1, f["B"].size // 120)                      # 點太密會把擬合線蓋掉
         ax1.plot(f["B"][::step], f["dsig"][::step] / g0, "o", ms=3, color=col, alpha=0.6, label=lab)
+        if not f["visible"]:                                    # v0.123：看不出來就不給 α、lφ，也不畫擬合線
+            lines.append(f"✗ {lab}：看不出弱局域化或反弱局域化（{f['why']}），所以不列 α 和 lφ")
+            d["warns"].append(f"{it.label}：看不出弱（反）局域化")
+            table.append({"檔案": it.label, "T (K)": r["T"], "α": np.nan, "Bφ (T)": np.nan, "lφ (nm)": np.nan, "類型": "看不出來"})
+            continue
         bb = np.linspace(f["B"].min(), f["B"].max(), 200)
         ax1.plot(bb, f["model"](bb) / g0, "-", color=col, lw=1.1, gid="nohover")
         lines.append(f"{lab}：{f['kind']}　α = {f['alpha']:.3g} ± {f['alpha_err']:.2g}　Bφ = {f['B_phi'] * 1e3:.3g} mT"
@@ -89,7 +94,7 @@ def ppms_wl(fig, items, p, data=None):
     ax1.set_title("磁電導（點）與 HLN 擬合（線）")
     if ax1.lines and len(rows) <= 10:
         qd.legend(ax1, fontsize=7)
-    pts = [(t["T (K)"], t["lφ (nm)"]) for t in table if np.isfinite(t["T (K)"])]
+    pts = [(t["T (K)"], t["lφ (nm)"]) for t in table if np.isfinite(t["T (K)"]) and np.isfinite(t["lφ (nm)"])]
     if len(pts) >= 2:
         tt, ll = np.array(sorted(pts), float).T
         ax2.loglog(tt, ll, "o-", color="#2563eb", ms=6)

@@ -33,6 +33,12 @@ def rows(paths, afm_dir):
     add("PPMS：Hc2 → ξ(0)", "PPMS: Hc2 → ξ(0)", T["hc2_xi"], s["xi_nm"], "nm", ".2f")
     s = run("PPMS", "BKT 轉變（2D 超導）", [paths["ppms_bkt_rt"]])[1].summary["rows"][0]
     add("PPMS：T_BKT（R–T）", "PPMS: T_BKT (from R–T)", T["bkt_T"], s["T_BKT 直線法 (K)"], "K")
+    from magic.testdata import sdh_hln
+    sdh, wal = sdh_hln(os.path.join(afm_dir, "quantum"))        # v0.123
+    s = run("PPMS", "SdH 量子振盪（FFT、有效質量）", [sdh])[1].summary
+    add("PPMS：SdH 頻率（範圍自動挑）", "PPMS: SdH frequency (automatic field window)", T["sdh_F"], s["F_T"], "T", ".2f")
+    s = run("PPMS", "弱局域化 / 反弱局域化（HLN）", [wal], w_um=1, l_um=1)[1].summary["rows"][0]
+    add("PPMS：反弱局域化 lφ", "PPMS: weak antilocalization lφ", T["wal_lphi"], s["lφ (nm)"], "nm", ".1f")
     t = run("SQUID", "M–T 與 Tc", [paths["squid_mt"]])[1].tables["Tc"]
     add("SQUID：Tc（ZFC）", "SQUID: Tc (ZFC)", T["squid_Tc"], t.iloc[0, 2], "K")
     v = run("SQUID", "扣基板背景", [paths["squid_flake"], paths["squid_bg"]], aux_tc=True)[1].summary["Tc"].values()
@@ -84,6 +90,28 @@ TAIL = {
 - **Curie–Weiss 的 θ**：10 個公開的真實檔案（PPMS、MPMS、MPMS3，來自 7 個不同的 repo），和另一種算法（θ 一個一個試、其他用線性最小平方）
   差不到 0.001 K（`tools/compare_public.py`）。v0.104.0 以前這些檔都會算成 θ = 0，是那次比對抓到的。
 
+## 真實石墨烯的 Raman 資料
+
+[graphenestandards/raman](https://github.com/graphenestandards/raman) 公開的 121 條 CVD 石墨烯光譜，和作者用 lmfit 算好、存在 notebook 裡的平均值比
+（`tools/compare_raman_public.py`，v0.123.0）：
+
+| 121 條的平均 | 作者（lmfit） | Magic Tool（Voigt） |
+|---|---|---|
+| G 位置 | 1583.34 cm⁻¹ | 1583.32 cm⁻¹ |
+| 2D 位置 | 2673.82 cm⁻¹ | 2673.75 cm⁻¹ |
+| G 半高寬 | 21.5 cm⁻¹ | 20.5 cm⁻¹ |
+| 2D 半高寬 | 41.7 cm⁻¹ | 42.3 cm⁻¹ |
+| 2D/G 高度比 | 1.69（見下） | 1.82 |
+| 2D/G 面積比 | 3.20 | 3.98 |
+
+- **高度比**：作者的 height 是「面積 ÷ 半高寬」，不是峰高，原本寫 1.52；換算成峰高約 1.69。不擬合、直接量是 1.74。我們大約高 4%。
+- **面積比**：我們高約兩成（直接量是 3.11）。差在背景的扣法，和 Lorentzian 的面積會算到無限遠。**面積比只和同一個軟體算的互相比**，和論文比請用高度比。
+
+## 沒有訊號時會不會亂給數字
+
+用只有雜訊、或只有平滑背景的資料跑 SdH、弱局域化、Hall、Curie–Weiss（v0.123.0 起）：分不出是訊號還是雜訊就寫「看不出來」，不列數字。
+模擬各 100～400 次，誤判都在 1% 以下；振幅和雜訊一樣大的 SdH 振盪，範圍自動挑時 100 次都認得出來。
+
 **這一頁能說明什麼、不能說明什麼**
 
 - 能說明：公式、單位換算、擬合有做對，雜訊下不會跑掉。
@@ -103,6 +131,29 @@ Raw instrument files were compared point by point with other software, using fil
 
 - **Curie–Weiss θ**: on 10 published real files (PPMS, MPMS and MPMS3, from 7 different repositories), θ agrees within 0.001 K with a second algorithm
   that scans θ and solves the rest by linear least squares (`tools/compare_public.py`). Versions up to 0.104.0 returned θ = 0 for these files. That comparison is how the bug was found.
+
+## Raman data from real graphene
+
+121 CVD graphene spectra published in [graphenestandards/raman](https://github.com/graphenestandards/raman), compared with the averages the authors
+computed with lmfit and stored in their notebook (`tools/compare_raman_public.py`, v0.123.0):
+
+| Mean of 121 spectra | Authors (lmfit) | Magic Tool (Voigt) |
+|---|---|---|
+| G position | 1583.34 cm⁻¹ | 1583.32 cm⁻¹ |
+| 2D position | 2673.82 cm⁻¹ | 2673.75 cm⁻¹ |
+| G FWHM | 21.5 cm⁻¹ | 20.5 cm⁻¹ |
+| 2D FWHM | 41.7 cm⁻¹ | 42.3 cm⁻¹ |
+| 2D/G height ratio | 1.69 (see below) | 1.82 |
+| 2D/G area ratio | 3.20 | 3.98 |
+
+- **Height ratio**: the authors define height as area ÷ FWHM (1.52 in their table). Converted to true peak height it is about 1.69. Measured directly without a fit it is 1.74, so ours is about 4% high.
+- **Area ratio**: ours is about 20% higher (3.11 when measured directly). The background treatment differs, and a Lorentzian area extends to infinity.
+  Compare area ratios only within one program. Use the height ratio against the literature.
+
+## Does it invent numbers when there is no signal?
+
+SdH, weak localization, Hall and Curie–Weiss were run on pure noise and on smooth backgrounds (since v0.123.0). If a signal cannot be told apart from noise, the result says so and lists no value.
+In 100–400 simulations each, false positives stay below 1%. SdH oscillations as large as the noise were found in 100 out of 100 runs with the automatic field window.
 
 **What this does and does not show**
 

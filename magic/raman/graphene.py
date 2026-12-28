@@ -35,6 +35,13 @@ def raman_graphene(fig, items, p, data=None):
     if not rows:
         return Result(text="沒有資料")
     warns = []
+    empty = [r for r in rows if not C.mask(r["x"], p["x_range"]).any()]
+    if empty:                                               # v0.123：以前這種檔會跳英文錯誤（zero-size array…）
+        for r in empty:
+            warns.append(f"{r['item'].label}：這條光譜只有 {np.min(r['x']):.0f}–{np.max(r['x']):.0f} cm⁻¹，不在顯示範圍裡（沒有量到 G、2D，或檔案還沒寫完）")
+        rows = [r for r in rows if not any(r is e for e in empty)]
+        if not rows:
+            return Result(text="沒有可以分析的光譜\n" + "\n".join(f"✗ {w}" for w in warns), warnings=warns)
     if len(rows) == 1:
         r = rows[0]
         ax1, ax2 = RV.panels(fig, p)                    # 上：原始 + 背景；下：扣背景後（「顯示原始」關掉 = 只有下面）

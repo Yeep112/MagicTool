@@ -47,7 +47,7 @@ def test_validation_table_matches_code():
     assert len(data) >= 15
 
     def cells(text):
-        rows = [r.split("|")[1:4] for r in text.splitlines() if r.startswith("| ") and "---" not in r][1:]
+        rows = [r.split("|")[1:4] for r in text.split("\n## ")[0].splitlines() if r.startswith("| ") and "---" not in r][1:]
         return [(a.strip(), float(b.split()[0]), float(c.split()[0])) for a, b, c in rows]
     for lang, name in (("zh", "validation.md"), ("en", "validation.en.md")):
         have, want = cells(_read("docs", name)), cells(mod.table(data, lang))

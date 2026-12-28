@@ -73,7 +73,7 @@ def read_spectrum(fp):
         if not line.strip():
             continue
         nums = _numbers(line)
-        if nums is None or len(nums) < 2:
+        if nums is None or len(nums) < 2 or not (np.isfinite(nums[0]) and np.isfinite(nums[1])):
             skipped += 1
             if len(header_lines) < 30:
                 header_lines.append(line)
@@ -83,6 +83,8 @@ def read_spectrum(fp):
         ys.append(nums[1])
     if len(xs) < 5:
         raise ValueError(f"{fp.name} 裡找不到兩欄數字（Raman shift、intensity）")
+    if len(set(xs)) < 5:
+        raise ValueError(f"{fp.name} 的 Raman shift 幾乎都是同一個數字（只有 {len(set(xs))} 種）：檔案可能存壞了，請重新匯出")
     if skipped:
         notes.append(f"略過 {skipped} 行非數字的內容（標題或說明）")
     if max(ncols) > 2:

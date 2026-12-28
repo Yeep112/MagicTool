@@ -160,6 +160,15 @@ def _read(path):
     if "[header]" in head or "[data]" in head:
         from .qd_dat import read_qd_dat
         return read_qd_dat(path)
+    name = os.path.basename(path)
+    if not raw.strip(b"\x00 \t\r\n"):
+        raise ValueError(f"{name} 是空的：量測可能剛開始，或同步還沒下載完")
+    if name.lower().endswith(".dat"):                 # v0.123：以前 PPMS 的壞檔會說「找不到 Raman shift、intensity」
+        try:
+            from .raman_txt import read_spectrum
+            return read_spectrum(path)
+        except ValueError:
+            raise ValueError(f"{name} 看不出是 PPMS / SQUID 的 .dat（裡面沒有 [Header] 或 [Data]）：檔案可能存壞了，或不是量測檔") from None
     from .raman_txt import read_spectrum
     return read_spectrum(path)
 

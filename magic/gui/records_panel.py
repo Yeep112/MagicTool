@@ -15,15 +15,23 @@ from . import skin as K
 from . import theme as T
 from .widgets import WrapRow, fit_label, fit_window, tknum
 
-COLS = [("#", "#", 40, "e"), ("Etched through", "蝕穿", 40, "center"), ("DateTime", "日期", 142, "w"),
-        ("Material", "材料", 56, "w"), ("_sample", "樣品", 52, "w"),
-        ("Method", "機台", 62, "w"), ("Gas", "氣體", 70, "w"), ("Power", "功率", 110, "w"),
-        ("Pressure", "壓力", 62, "w"), ("Line width (nm)", "線寬", 52, "e"), ("Etch steps (s)", "時間 (s)", 66, "e"),
-        ("R_hBN(nm/sec)", "R_材料", 64, "e"), ("σ R_material (nm/sec)", "±", 46, "e"),
+# v0.123：速率搬到前面（以前在第 12 欄，要往右捲才看得到數字）；日期不寫秒、年份兩位
+COLS = [("#", "#", 34, "e"), ("Etched through", "蝕穿", 38, "center"),
+        ("R_hBN(nm/sec)", "R_材料", 62, "e"), ("σ R_material (nm/sec)", "±", 54, "e"),
+        ("DateTime", "日期", 112, "w"), ("Material", "材料", 56, "w"), ("_sample", "樣品", 52, "w"),
+        ("Etch steps (s)", "時間 (s)", 66, "e"), ("Line width (nm)", "線寬", 52, "e"),
+        ("Method", "機台", 62, "w"), ("Gas", "氣體", 70, "w"), ("Power", "功率", 110, "w"), ("Pressure", "壓力", 62, "w"),
         ("R_SiO2(nm/sec)", "R_SiO2", 64, "e"), ("OM after", "OM", 36, "center"),
         ("Name", "操作者", 64, "w")]
 SOURCES = ["本機 CSV", "Google Sheet", "範例資料（唯讀）"]
 FILTER_HINT = "篩選：輸入 ICP、SF6、60W… 多個條件用空白分開；沒選任何列 = 畫篩選後的全部"
+
+
+def short_time(v):
+    """「2026-11-02 09:00:00」→「26-11-02 09:00」（清單用；照字排序還是照時間）。不是這種格式就原樣。"""
+    import re
+    m = re.match(r"^\d\d(\d\d-\d\d-\d\d[ T]\d\d:\d\d)(:\d\d(\.\d+)?)?$", str(v).strip())
+    return m.group(1).replace("T", " ") if m else v
 
 
 class RecordsPanel(tk.Frame):
@@ -323,8 +331,12 @@ class RecordsPanel(tk.Frame):
                     v = {"through": "⚠", "ok": "✓"}.get(state, "")
                 elif c == "R_hBN(nm/sec)" and state == "through" and isinstance(v, float) and v == v:
                     v = f"≥ {v:.4g}"
+                elif c == "DateTime":
+                    v = short_time(v)
                 elif c == "OM after":
                     v = "◙" if (str(r.get("OM before", "")).strip() or str(v).strip()) else ""
+                elif c.startswith("σ") and isinstance(v, float) and v == v:
+                    v = f"{v:.2g}"
                 elif isinstance(v, float):
                     v = "" if v != v else (f"{v:.4g}" if ("R_" in c or "σ" in c) else f"{v:g}")
                 vals.append(v)

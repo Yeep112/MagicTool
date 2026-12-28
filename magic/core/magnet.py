@@ -173,7 +173,11 @@ def curie_weiss(T, chi, with_chi0=True):
     yf = C / (T - th) + c0
     r2 = 1 - float(np.sum((chi - yf) ** 2)) / (float(np.sum((chi - chi.mean()) ** 2)) or 1.0)
     err = errors(cov, len(popt))
-    return dict(ok=True, C=float(C), theta=float(th), chi0=float(c0), r2=r2, C_err=float(err[0]), theta_err=float(err[1]),
+    from .confidence import fit_visible                      # v0.123：R² = 0.003 也照樣給 C、θ → 看不出來就說看不出來
+    seen, _ = fit_visible(chi, yf, len(popt)) if with_chi0 else (True, 0.0)
+    why = ("χ 幾乎不隨溫度變，擬合不比一條水平線好" if not seen else
+           "擬合出來的 C 是負的：磁化率不是照順磁的樣子隨低溫變大（可能是基板、背景漂移或超導）" if C <= 0 else "")
+    return dict(ok=True, visible=not why, why=why, C=float(C), theta=float(th), chi0=float(c0), r2=r2, C_err=float(err[0]), theta_err=float(err[1]),
                 model=lambda t: C / (np.asarray(t, float) - th) + c0)
 
 

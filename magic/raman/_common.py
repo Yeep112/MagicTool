@@ -5,7 +5,7 @@ import re
 
 import numpy as np
 
-from ..core.peaks import BASELINES, PROFILES, baseline, fit_peak, width_at_mean
+from ..core.peaks import BASELINES, PROFILES, baseline, clipped, fit_peak, width_at_mean
 from ..core.registry import P
 from ..core.units import in_range
 from ..readers.raman_txt import xy
@@ -90,7 +90,9 @@ def layer_hint(r):
     """依 2D 峰形與比值、hBN 位移給層數的參考（不是判定）。"""
     out = []
     f2, fg = r["fits"].get("2D"), r["fits"].get("G")
-    if f2 and f2["ok"] and np.isfinite(f2["fwhm"]):
+    if any(f and f.get("clipped") for f in (f2, fg)):
+        out.append(("石墨烯", "看不出來", "峰頂被削平，半高寬和比值不準"))
+    elif f2 and f2["ok"] and np.isfinite(f2["fwhm"]):
         single = f2["fwhm"] <= 35 and (not np.isfinite(r["ratio"]) or r["ratio"] >= 1.5)
         out.append(("石墨烯", "可能是單層" if single else "多層或有應力 / 摻雜",
                     f"2D FWHM {f2['fwhm']:.1f} cm⁻¹、I(2D)/I(G) {fmt(r['ratio'], 2)}"))
@@ -99,7 +101,6 @@ def layer_hint(r):
         d = fh["pos"] - HBN_BULK
         tag = "可能是單層" if d >= 2.5 else ("可能是雙層" if d >= 0.8 else "多層（接近塊材）")
         out.append(("hBN", tag, f"峰位 {fh['pos']:.1f}（塊材 ~1366，單層最多 +4、雙層 +1）"))
-    _ = fg
     return out
 
 
@@ -160,6 +161,14 @@ def analyze(ds, p):
     area_ratio = D2["area"] / G["area"] if (G and D2 and np.isfinite(G.get("area", np.nan))
                                              and G["area"] > 0) else np.nan
     legacy = width_at_mean(x, y, p["legacy_win"]) if p.get("legacy") else None
+    if legacy is not None and D2 is not None and not D2["ok"]:
+        legacy = dict(legacy, delta=np.nan)                     # 沒有 2D 峰：這個寬度只是雜訊
+    x0, y0 = raw_xy(ds)
+    for name, win_key, _on in PEAKS:                            # v0.123：峰頂被削平（偵測器飽和）→ 高度、半高寬、層數都不能信
+        f = fits.get(name)
+        if f is not None and f["ok"] and clipped(x0, y0, p[win_key]):
+            f["clipped"] = True
+            f["reason"] = "峰頂被削平（偵測器飽和）：高度、半高寬、比值不準，請縮短曝光或降低雷射功率重量" + (f"；{f['reason']}" if f["reason"] else "")
     return dict(x=x, y=y, bg=bg, corr=corr, fits=fits, ratio=ratio, area_ratio=area_ratio, legacy=legacy,
                 notes=list(ds.notes) + pre)
 

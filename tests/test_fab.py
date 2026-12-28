@@ -80,7 +80,7 @@ def test_folder_kinds():
     for name, kind in [("Transfer", "transfer"), ("After Cleaning", "cleaning"), ("Lift Off", "liftoff"),
                        ("Lithography", "lithography"), ("AFM", "afm"), ("Cover hBN", "cover"),
                        ("After measurement", "inspection"), ("Measurement", "measurement"), ("Bonding", "bonding"),
-                       ("Data Analysis", "analysis"), ("Design", "design"), ("TaS2 project", "other")]:
+                       ("Data Analysis", "analysis"), ("Design", "design"), ("Demo project", "other")]:
         assert F.folder_kind(name) == kind, name
     assert F.match_folder("05 Lithography") == (5, "Lithography")
     assert F.match_folder("Lithography_05", F.RULE_PRESETS[1][1]) == (5, "Lithography")
@@ -184,9 +184,9 @@ def test_record_name_pattern(tmp_path):
 def test_discover_project_named_like_step(tmp_path):
     """專案資料夾名稱剛好有步驟關鍵字（08 AFM study）也要往下找；樣品資料夾裡的步驟資料夾不能被當成樣品。"""
     root = tmp_path / "00 Samples"
-    for proj, lab in (("08 AFM study", "301"), ("09 TaS2 project", "102")):
+    for proj, lab in (("08 AFM study", "301"), ("09 Demo project", "102")):
         for d in ("01 Transfer", "02 Lithography", "03 Lift Off", "04 AFM"):
             (root / proj / lab / d).mkdir(parents=True)
     found = sorted((f["label"], f["project"]) for f in R.discover(str(root)))
-    assert found == [("102", "09 TaS2 project"), ("301", "08 AFM study")], found
+    assert found == [("102", "09 Demo project"), ("301", "08 AFM study")], found
     assert F.is_cloud_only(str(root)) is False

@@ -66,6 +66,11 @@ def squid_cw(fig, items, p, data=None):
         if not fit["ok"]:
             d["warns"].append(f"{it.label}：{fit['note']}")
             continue
+        if not fit["visible"]:
+            lines.append(f"✗ {it.label}：看不出 Curie–Weiss 的行為（{fit['why']}；R² = {fit['r2']:.3g}），所以不列 C 和 θ")
+            d["warns"].append(f"{it.label}：看不出 Curie–Weiss 的行為")
+            recs.append({"檔案": it.label, "R²": fit["r2"], "說明": fit["why"]})
+            continue
         tt = np.linspace(np.nanmin(r["T"][r["mask"]]), np.nanmax(r["T"][r["mask"]]), 200)
         ax1.plot(tt, fit["model"](tt), "--", color="#e4572e", lw=1.2, gid="nohover")
         with np.errstate(divide="ignore", invalid="ignore"):
@@ -95,7 +100,7 @@ def squid_cw(fig, items, p, data=None):
     for ax in (ax1, ax2):
         if len(d["rows"]) <= 8 and ax.lines:
             qd.legend(ax, fontsize=8)
-    if recs:
+    if card:
         lines.append("± 是擬合的誤差。θ 會隨擬合範圍和要不要加 χ0 改變，常常比 ± 大：換幾個範圍看穩不穩")
     return Result(text="\n".join(lines) or "沒有算出結果", tables={"CurieWeiss": pd.DataFrame(recs)},
                   summary={"rows": recs}, warnings=d["warns"], card=card[:6])

@@ -128,6 +128,8 @@ def summarize(path, rec):
         for c in rec.get("card") or []:
             if isinstance(c, (list, tuple)) and len(c) >= 2:
                 vals.append((_short(c[0], 24), _short(c[1])))
+        if rec.get("trust") == "check":                  # v0.123：匯出時軟體有提醒要看一下 → 數字後面留著 ⚠（報告、清單看得到）
+            vals = [(k, f"{v} ⚠") for k, v in vals]
         if not vals:                                   # v0.74.0 以前的檔：從 summary 挑純量
             for k, v in (rec.get("summary") or {}).items():
                 fv = _fmt(v)

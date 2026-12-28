@@ -53,7 +53,7 @@ def fit_peak(x, y, window, min_points=7, fit=True, profile="Lorentzian"):
     out.update(pos=float(xs[i]), peak=float(ys[i]), height=A0, offset=c0, method="最大值", ok=A0 > 0)
     if A0 <= 0:
         out["reason"] = "範圍內沒有高於背景的峰"
-        out["ok"] = False
+        out.update(ok=False, pos=np.nan, height=np.nan)
         return out
     half = ys >= c0 + A0 / 2
     step = float(np.median(np.diff(xs))) if xs.size > 1 else 1.0
@@ -90,12 +90,32 @@ def fit_peak(x, y, window, min_points=7, fit=True, profile="Lorentzian"):
                    pos_err=float(errors(cov, len(popt))[1]), area=area, r2=r2, x_fit=xf, y_fit=func(xf, *popt))
         noise = float(np.std(np.diff(ys - yf)) / np.sqrt(2)) if ys.size > 3 else 0.0
         if A < 5 * noise or abs(fw) < 1.5 * step or r2 < 0.5:
-            out.update(ok=False, reason=f"範圍內沒有明顯的峰（高度 {A:.3g}、雜訊約 {noise:.2g}、R² = {r2:.2f}）")
+            out.update(ok=False, reason=f"範圍內沒有明顯的峰（高度 {A:.3g}、雜訊約 {noise:.2g}、R² = {r2:.2f}）",
+                       pos=np.nan, height=np.nan, fwhm=np.nan, area=np.nan, pos_err=np.nan)      # v0.123：找不到就不留數字（以前表格裡還有）
         elif r2 < 0.8:
             out["reason"] = f"擬合品質偏低（R² = {r2:.2f}），請確認範圍或背景"
     except Exception as e:          # 擬合失敗 → 保留最大值的結果
         out["reason"] = f"{profile} 擬合失敗，改用最大值：{e}"
     return out
+
+
+def clipped(x, y, window, min_run=4):
+    """峰頂是不是被削平（偵測器飽和）：window 裡最高的讀數連續出現 min_run 點以上、一模一樣。y 要用原始讀數（扣背景、平滑之前）。
+    v0.123：同一片單層石墨烯，2D 峰頂削平後半高寬從 28 變成 64，會被說成多層。"""
+    x, y = np.asarray(x, float), np.asarray(y, float)
+    m = in_range(x, window) & np.isfinite(y)
+    ys = y[m][np.argsort(x[m], kind="stable")]
+    if ys.size < min_run + 3:
+        return False
+    top, base = float(ys.max()), float(np.median(ys))
+    noise = float(np.median(np.abs(np.diff(ys))))
+    if not top - base > max(20 * noise, 1e-12):             # 只有雜訊、計數很少的光譜本來就常有一樣的整數
+        return False
+    run = best = 0
+    for v in ys == top:
+        run = run + 1 if v else 0
+        best = max(best, run)
+    return best >= min_run
 
 
 def width_at_mean(x, y, window=(2660.0, 2720.0)):

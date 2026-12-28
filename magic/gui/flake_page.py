@@ -590,7 +590,7 @@ class FlakePage(PlainBand, StepBuild):
     # ---- 1 版圖
     def _panel_layout(self, f):
         self._sec(f, "marker 範本", 4)
-        self.tpl_lab = fit_label(tk.Label(f, text="（還沒選範本：例如 208a.dxf；想先看看按「▶ 看範例」）", bg=T.CHIP, fg=T.MUTED, font=T.font(9),
+        self.tpl_lab = fit_label(tk.Label(f, text="（還沒選範本：例如 marker_A.dxf；想先看看按「▶ 看範例」）", bg=T.CHIP, fg=T.MUTED, font=T.font(9),
                                           anchor="w", justify="left", padx=6, pady=3), 14)
         self.tpl_lab.pack(fill="x")
         r = WrapRow(f, bg=T.CARD, padx=4)
@@ -1007,7 +1007,7 @@ class FlakePage(PlainBand, StepBuild):
         self.dbu_var = tk.StringVar(value=self.st.get("dbu_label") or "1 nm")
         ttk.Combobox(dr_, textvariable=self.dbu_var, values=["0.1 nm", "1 nm", "10 nm"], state="readonly",
                      width=7).pack(side="left", padx=(4, 0))
-        self._hint(f, "一定會輸出：整張設計圖 DXF（R12，和 208a 一樣的圖層名稱）＋ GDS（1 nm）＋ 設計檔（之後可以再開來改）。")
+        self._hint(f, "一定會輸出：整張設計圖 DXF（R12，和 marker_A 一樣的圖層名稱）＋ GDS（1 nm）＋ 設計檔（之後可以再開來改）。")
         # v0.17：設計規則檢查（匯出前自動跑；有錯誤會先問）
         self._sec(f, "設計規則檢查")
         from .widgets import Flow
@@ -2169,7 +2169,7 @@ class FlakePage(PlainBand, StepBuild):
 
     def _fill_layout(self):
         t = self.d["template"]
-        self.tpl_lab.configure(text=os.path.basename(t["path"]) if t.get("path") else "（還沒選範本：例如 208a.dxf；想先看看按「▶ 看範例」）")
+        self.tpl_lab.configure(text=os.path.basename(t["path"]) if t.get("path") else "（還沒選範本：例如 marker_A.dxf；想先看看按「▶ 看範例」）")
         self.tpl_layers_var.set(", ".join(f"{a}/{b}" for a, b in (t.get("layers") or [[1, 1]])))
         c = P.template_center(self.d, self.tpl)
         self.tc_x.set(_f3(c[0]))

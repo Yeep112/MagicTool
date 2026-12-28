@@ -46,9 +46,9 @@ def test_text_is_kept():
 
 
 def test_english_words_not_split():
-    path = "C:/Users/User/SynologyDrive/00 Users/01 Yeep/00 Samples/11 NbSe2 project/202/04 AFM"
+    path = "C:/Users/User/SynologyDrive/00 Users/01 Name/00 Samples/12 Demo project/202/04 AFM"
     lines = _lines(path, 260)
-    assert lines == ["C:/Users/User/SynologyDrive/00", "Users/01 Yeep/00 Samples/11", "NbSe2 project/202/04 AFM"]
+    assert lines == ["C:/Users/User/SynologyDrive/00", "Users/01 Name/00 Samples/12 Demo", "project/202/04 AFM"]
     for width in range(100, 300, 9):
         lines = _lines("一二三四 Gwyddion 五六七八九十", width)
         assert any("Gwyddion" in ln for ln in lines), (width, lines)

@@ -15,7 +15,7 @@ TRUTH = {
     "ppms_Tc_cool": 7.20, "ppms_Tc_warm": 7.25, "ppms_width": 0.08,
     "squid_Tc": 3.41, "squid_width": 0.03, "squid_Hc": 184.0,
     "raman_G": 1582.0, "raman_2D": 2680.0, "raman_G_fwhm": 14.0, "raman_2D_fwhm": 30.0, "raman_ratio": 3.0,
-    "raman_hBN": 1366.0,
+    "raman_hBN": 1366.0, "sdh_F": 48.3, "wal_lphi": 220.0,
     # 蝕刻 v2 範例：配方 A 的蝕刻率 r(w) = r_inf · (1 − exp(−w / w0))，電漿起始延遲 2 s
     "etch_r_inf": 1.2, "etch_w0": 150.0, "etch_delay": 2.0, "etch_r_sio2": 0.05,
     # v0.17 PPMS：Hall bar（W = 2 µm、L = 6 µm），電洞 n = 5e12 cm⁻²、μ = 2000 cm²/Vs；Hc2：ξ(0) = 10 nm、Tc = 7.2 K；BKT
@@ -180,6 +180,26 @@ def ppms_bkt(path_rt, path_iv, seed=13):
             t += 1.0
     _write(path_iv, "\n".join(lines) + "\n")
     return path_rt, path_iv
+
+
+def sdh_hln(folder, seed=41):
+    """SdH 振盪（F = TRUTH["sdh_F"]）和反弱局域化（lφ = TRUTH["wal_lphi"]）的 PPMS 檔，含雜訊。→ (sdh.dat, wal.dat)。v0.123"""
+    from .core import quantum as Q
+    rng = np.random.default_rng(seed)
+    os.makedirs(folder, exist_ok=True)
+
+    def dat(name, B, R):
+        p = os.path.join(folder, name)
+        rows = [f"2.0,{b * 1e4:.3f},{r:.9g}" for b, r in zip(B, R)]
+        _write(p, "\n".join(["[Header]", "TITLE,synthetic", "[Data]", "Temperature (K),Magnetic Field (Oe),Bridge 1 Resistance (Ohms)"] + rows) + "\n")
+        return p
+    B = np.linspace(-9, 9, 1801)
+    a = np.maximum(np.abs(B), 0.01)
+    R = 100 + 0.4 * B ** 2 + np.exp(-6 / a) * np.cos(2 * np.pi * TRUTH["sdh_F"] / a) + rng.normal(0, 0.03, B.size)
+    b = np.linspace(-0.5, 0.5, 401)
+    bphi = Q.HBAR / (4 * Q.E * (TRUTH["wal_lphi"] * 1e-9) ** 2)
+    s = 1e-3 + Q.hln(b, -0.5, bphi) + rng.normal(0, 5e-8, b.size)
+    return dat("sdh.dat", B, R), dat("wal.dat", b, 1 / s)
 
 
 def squid_bg(path_sample, path_bg, seed=14):

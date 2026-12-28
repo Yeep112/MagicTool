@@ -322,7 +322,7 @@ def _afm_tours():
         "⇱ 可以讀的檔案": _file_steps([("afm", ["選資料夾"], None), ("afm", ["選檔案"], None)]),
         "開啟 TIFF": [_step("選資料夾 / 選檔案", "選放 AFM 檔的資料夾（或只選幾個檔）", ["選資料夾", "選檔案"],
                             done=_click(k, "選資料夾", "選檔案")),
-                      _step("點一個檔", "清單裡點一個檔就開；檔名 202_261014_… 會自動讀出樣品、日期", ["@tree"],
+                      _step("點一個檔", "清單裡點一個檔就開；檔名 901_261014_… 會自動讀出樣品、日期", ["@tree"],
                             done=lambda p, a: getattr(p, "img", None) is not None),
                       _step("只看高度", "勾著就只列高度通道（Z Height）", ["只顯示高度（Z Height）"])],
         "校正": [_step("平面校正", "平面、三點、多項式…和 Gwyddion 一樣", ["@combo_w.level"]),
@@ -424,7 +424,7 @@ def _flake_tours():
         "版圖：放好範本": [
             _step("貼上平台座標表", "顯微鏡平台的座標表（晶片左下角、樣品），會算出樣品在晶片上的位置", ["⊙ 貼上平台座標表…"],
                   before=_flake_step(0)),
-            _step("選範本檔", "選 208a 之類的 marker 範本（DXF / GDS）", ["選範本檔（DXF / GDS）"],
+            _step("選範本檔", "選 marker_A 之類的 marker 範本（DXF / GDS）", ["選範本檔（DXF / GDS）"],
                   done=_click(k, "選範本檔（DXF / GDS）"), before=_flake_step(0)),
             _step("範本中心", "預設是 500 µm 視野框中心；不對就按「用視野框中心」或自己打", ["用視野框中心"], before=_flake_step(0))],
         "自動對位（各倍率一次）": [

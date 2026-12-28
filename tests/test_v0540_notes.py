@@ -167,7 +167,7 @@ def test_period_and_dates():
 
 def test_attachment_paths(tmp_path):
     base = tmp_path / "SynologyDrive"
-    root = base / "00 Users" / "01 Yeep" / "00 Samples"
+    root = base / "00 Users" / "01 Name" / "00 Samples"
     root.mkdir(parents=True)
     assert JL.sync_base(str(root)) == str(base)
     plain = tmp_path / "Samples"

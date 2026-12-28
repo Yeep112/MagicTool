@@ -83,6 +83,8 @@ def _tc(inst, res):
         return ""
     t = float(np.mean(ts))
     what = "電阻突然掉下來。掉到 0 就是超導" if inst == "PPMS" else "開始把磁場推出去，這是超導體的特徵"
+    if inst == "PPMS" and "沒有降到 0" in str(getattr(res, "text", "")):       # v0.123
+        return f"冷到 {t:.3g} K（{celsius(t)}）附近，電阻突然變小，但沒有掉到 0，還不能說是超導。"
     return f"冷到 {t:.3g} K（{celsius(t)}）附近，{what}。"
 
 

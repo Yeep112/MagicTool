@@ -133,6 +133,31 @@ def _rrr(T, y, y_n):
     return rrr(T, y, y_n)
 
 
+RESID_WARN = 0.1             # 低溫端電阻還有正常態的這麼多倍以上：提醒「沒有降到 0」
+
+
+def residual(r):
+    """v0.123：R–T 有掉下來、但低溫端沒有到 0 → (殘餘比例, 提醒)；沒問題 → (比例, "")。
+    以前接觸在 120 K 跳一下（20 → 8 Ω）會直接寫「Tc = 120.2 K」，什麼都沒說。兩點量測本來就有殘餘電阻，所以只提醒、不擋。"""
+    res = r["res"]
+    yn, ys = res.get("y_n", np.nan), res.get("y_s", np.nan)
+    if not res.get("ok") or not np.isfinite(yn) or yn == 0:
+        return np.nan, ""
+    q = ys / yn
+    if not (np.isfinite(q) and yn > 0 and q > RESID_WARN):
+        return q, ""
+    T, w = res["T"], (res["T10"], res["T90"])
+    few = np.all(np.isfinite(w)) and int(np.sum((T > min(w)) & (T < max(w)))) <= 1
+    return q, (f"低溫端的電阻還有正常態的 {q * 100:.0f}%，沒有降到 0。" + (
+        "而且在相鄰兩個量測點之間就跳掉，比較像接觸突然變化，不像超導" if few else
+        "可能是兩點量測的接觸電阻、只有一部分超導，或根本不是超導"))
+
+
+def resid_warnings(rows):
+    """每一段沒有降到 0 的提醒（檔案｜段落：…）。"""
+    return [f"{r['item'].label}｜{seg_short(r['name'])}：{w}" for r in rows for w in [residual(r)[1]] if w]
+
+
 def tc_table(rows, method_name, value_label="y_n"):
     import pandas as pd
     recs = []
@@ -147,6 +172,9 @@ def tc_table(rows, method_name, value_label="y_n"):
             "說明": res["reason"],
         })
         if value_label == "R":                    # v0.78：電阻才有 RRR（沒量到 290–310 K 就空著）
+            q, w = residual(r)
+            recs[-1]["說明"] = res["reason"] or w
+            recs[-1]["低溫端 / 正常態"] = q
             recs[-1]["RRR（R 室溫 / R 正常態）"] = res.get("rrr", np.nan)
     return pd.DataFrame(recs)
 
@@ -179,7 +207,8 @@ def nice(v, nd=3):
 MANY_BARS = 8                 # Tc 長條圖超過這麼多條：橫軸只寫編號（完整名稱在文字結果），圖才不會被擠扁
 
 
-def tc_text(rows, method_name, rrr=False):
+def tc_text(rows, method_name, rrr=False, zero=False):
+    """zero=True：電阻（該降到 0）→ 沒有降到 0 時加一行提醒。"""
     lines = [f"Tc 定義：{method_name}（90% / 50% / 10% 為正規化數值 (y − y_低溫) / (y_正常 − y_低溫)）", ""]
     numbered = len(rows) > MANY_BARS
     for i, r in enumerate(rows):
@@ -190,6 +219,8 @@ def tc_text(rows, method_name, rrr=False):
             continue
         lines.append(f"  Tc = {fmt(r['tc'])} K　（90%: {fmt(res['T90'])}　50%: {fmt(res['T50'])}　"
                      f"10%: {fmt(res['T10'])}　寬度: {fmt(res['width'], 3)} K　最大斜率: {fmt(res['T_deriv'])} K）")
+        if zero and residual(r)[1]:
+            lines.append(f"  ⚠ {residual(r)[1]}")
         if rrr and np.isfinite(res.get("rrr", np.nan)):
             lines.append(f"  RRR = {fmt(res['rrr'], 3)}　（R 室溫 290–310 K / R 正常態）")
         if res.get("auto_window"):
@@ -304,7 +335,8 @@ def tc_card(rows, method_name, rrr=False):
             break
         if r["res"]["ok"] and np.isfinite(r["tc"]):
             who = f"{_short(r['item'].label, 12)}｜{seg_short(r['name'])}" if multi else seg_short(r["name"])
-            out.append((f"Tc {who}", f"{r['tc']:.4g} K", method_name.split("（")[0]))
+            sub = "⚠ 電阻沒有到 0" if rrr and residual(r)[1] else method_name.split("（")[0]
+            out.append((f"Tc {who}", f"{r['tc']:.4g} K", sub))
     if rrr and len(out) < 4:
         for r in rows:
             v = r["res"].get("rrr", np.nan) if r["res"].get("ok") else np.nan

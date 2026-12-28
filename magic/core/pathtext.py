@@ -1,6 +1,6 @@
 """路徑太長時縮短（v0.63）：保留最後幾層資料夾，前面用「…」，完整路徑放在滑鼠提示。
 
-樣品頁左欄很窄：完整的根目錄（例如 D:\\SynologyDrive\\…\\00 Users\\01 Yeep\\00 Samples）會換成兩三行，
+樣品頁左欄很窄：完整的根目錄（例如 D:\\SynologyDrive\\…\\00 Users\\01 Name\\00 Samples）會換成兩三行，
 視窗矮的時候把下面的「⚠ 待確認」「☰ 看板」擠掉。改成固定一行。只用標準函式庫。
 """
 from __future__ import annotations

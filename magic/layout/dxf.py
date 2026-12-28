@@ -1,6 +1,6 @@
 """DXF 讀寫。
 
-寫：R12（AC1006）的 POLYLINE / VERTEX，圖層表和 208a 一樣（L{layer}D{datatype}_{名稱}），座標到小數第三位（1 nm）。
+寫：R12（AC1006）的 POLYLINE / VERTEX，圖層表和 marker_A 一樣（L{layer}D{datatype}_{名稱}），座標到小數第三位（1 nm）。
 讀：POLYLINE（含圓弧 bulge）、LWPOLYLINE、SOLID / 3DFACE、BLOCK + INSERT（平移、旋轉、縮放、陣列）。
 """
 from __future__ import annotations

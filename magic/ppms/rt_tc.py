@@ -16,8 +16,8 @@ def _compute(items, p, progress):
                "有量到室溫（290–310 K）時多算 RRR = R 室溫 / R 正常態。")
 def ppms_rt_tc(fig, items, p, data=None):
     rows = data or []
-    warns = qd.draw_tc(fig, rows, p, "Resistance")
+    warns = qd.draw_tc(fig, rows, p, "Resistance") + qd.resid_warnings(rows)
     table = qd.tc_table(rows, p["method"], "R")
     summary = {f"{r['item'].label}｜{r['name']}": r["tc"] for r in rows}
-    return Result(text=qd.tc_text(rows, p["method"], rrr=True), tables={"Tc": table}, summary=summary, warnings=warns,
+    return Result(text=qd.tc_text(rows, p["method"], rrr=True, zero=True), tables={"Tc": table}, summary=summary, warnings=warns,
                   card=qd.tc_card(rows, p["method"], rrr=True))

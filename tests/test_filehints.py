@@ -54,7 +54,7 @@ def test_card_text():
     one = FH.card_text(["Raman"])
     assert "例如：" in one and "不行：" in one
     many = FH.card_text(["flake_template", "om_photo"])
-    assert many.count("• ") == 2 and "208a.dxf" in many
+    assert many.count("• ") == 2 and "marker_A.dxf" in many
 
 
 def test_all_open_dialogs_go_through_filehints():

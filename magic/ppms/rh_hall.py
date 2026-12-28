@@ -8,6 +8,7 @@ from ..core import transport as TR
 from ..core.columns import resolve
 from ..core.registry import P, Result, analysis
 
+HALL_SIGMA = 4            # 斜率要比它的誤差大這麼多倍才算載子濃度（模擬：純雜訊最大約 2.8 倍；v0.123）
 BRANCH = ["全部一起（沒有磁滯）", "上升 / 下降支分開"]
 
 
@@ -60,8 +61,10 @@ def _compute(items, p, progress):
                                                                         if p["w_um"] and p["l_um"] else np.nan)
         if xy is not None:
             k_, b_, n_ = TR.hall_fit(xy["B"], xy["anti"], p["hall_win"])
-            n2d, kind, mu = TR.carriers(k_, rec.get("r_sheet"))
-            xy.update(slope=k_, n2d=n2d, kind=kind, mu=mu, npts=n_)
+            err = TR.hall_err(xy["B"], xy["anti"], p["hall_win"])
+            seen = not (np.isfinite(err) and abs(k_) < HALL_SIGMA * err)
+            n2d, kind, mu = TR.carriers(k_, rec.get("r_sheet")) if seen else (np.nan, "看不出來", np.nan)
+            xy.update(slope=k_, slope_err=err, seen=seen, n2d=n2d, kind=kind, mu=mu, npts=n_)
             if not np.isfinite(rec.get("r_sheet", np.nan)) and np.isfinite(n2d):
                 warns.append("遷移率要有 Rxx 和通道的寬、長（參數「換算」下面）才算得出來")
         rec.update(fac=fac, unit=unit)
@@ -130,12 +133,18 @@ def ppms_rh(fig, items, p, data=None):
             if np.isfinite(xy["slope"]) and view != RV.RAW:
                 bb = np.array([np.min(xy["B"]), np.max(xy["B"])])
                 ax2.plot(bb, xy["slope"] * bb, "--", color=color, lw=0.9, gid="nohover")
-            line.append(f"  Hall 斜率 R_H = {qd.fmt(xy['slope'])} Ω/T（{xy['npts']} 點）→ n = {qd.nice(xy['n2d'], 3)} cm⁻²"
-                        f"（{xy['kind']}）" + (f"　μ = {qd.nice(xy['mu'], 4)} cm²/Vs" if np.isfinite(xy["mu"]) else ""))
-            rec.update({"R_H (Ω/T)": xy["slope"], "n (cm⁻²)": xy["n2d"], "類型": xy["kind"], "μ (cm²/Vs)": xy["mu"]})
-            if not multi or i < 2:
+            pct = xy["slope_err"] / abs(xy["slope"]) * 100 if xy["slope"] else np.nan
+            pm = f" ± {pct:.2g}%" if np.isfinite(pct) and pct >= 0.01 else ""
+            if not xy["seen"]:
+                line.append(f"  ✗ 看不出 Hall 斜率：{qd.fmt(xy['slope'])} ± {qd.fmt(xy['slope_err'], 2)} Ω/T，和雜訊差不多，所以不算載子濃度")
+                warns.append((f"{it.label}：" if multi else "") + "Rxy 的斜率和雜訊差不多，沒有算出載子濃度（接線、欄位有沒有選對？）")
+            else:
+                line.append(f"  Hall 斜率 R_H = {qd.fmt(xy['slope'])} Ω/T（{xy['npts']} 點）→ n = {qd.nice(xy['n2d'], 3)} cm⁻²{pm}"
+                            f"（{xy['kind']}）" + (f"　μ = {qd.nice(xy['mu'], 4)} cm²/Vs" if np.isfinite(xy["mu"]) else ""))
+            rec.update({"R_H (Ω/T)": xy["slope"], "R_H 誤差 (Ω/T)": xy["slope_err"], "n (cm⁻²)": xy["n2d"], "類型": xy["kind"], "μ (cm²/Vs)": xy["mu"]})
+            if (not multi or i < 2) and xy["seen"]:
                 pre = f"{it.label}：" if multi else ""
-                card.append((pre + "n", f"{qd.nice(xy['n2d'], 3)} cm⁻²", xy["kind"]))
+                card.append((pre + "n", f"{qd.nice(xy['n2d'], 3)} cm⁻²", xy["kind"] + pm))
                 if np.isfinite(xy["mu"]):
                     card.append((pre + "μ", f"{qd.nice(xy['mu'], 3)} cm²/Vs", ""))
         lines += line

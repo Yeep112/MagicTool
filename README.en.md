@@ -54,7 +54,7 @@ It reads Quantum Design `.dat`; Raman text and Renishaw `.wdf`; Park TIFF, Bruke
 ## Is it accurate?
 
 On synthetic data with known answers and added noise, Tc is within 0.05%, Hall density within 0.01%, Raman peak positions within 0.1 cm⁻¹, and the etch rate of a 100 nm line within 1.5%. See [the full table](docs/validation.en.md), which you can regenerate.
-On real data, only file reading and the Curie–Weiss fit have been checked. A comparison with software such as Origin has not been done yet.
+On real data, file reading, the Curie–Weiss fit and 121 published graphene spectra have been checked. A comparison with software such as Origin has not been done yet.
 
 ## When to use something else
 
