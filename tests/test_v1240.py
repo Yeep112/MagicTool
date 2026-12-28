@@ -192,3 +192,22 @@ def test_different_parameters_are_rounded():
     from magic.etching._common import different_columns
     out = different_columns(pd.DataFrame({"P": [1.33322, 5.0], "Q": [1.00001, 1.00002]}), cols=("P", "Q"))
     assert out[0] == "P（1.333、5）" and "1.00001" in out[1]
+
+
+# ------------------------------------------------------------------ 測試的暫存資料
+def test_temp_cleanup_waits_but_still_fails_for_open_files(tmp_path):
+    pytest.importorskip("tkinter")
+    from magic.selftest import _leftovers, still_there
+    now = [0.0]
+
+    def tick(s):
+        now[0] += s
+    n = []
+    left, _t = still_there(lambda: n.append(1) or (["d"] if len(n) < 4 else []), sleep=tick, clock=lambda: now[0])
+    assert left == [] and len(n) == 4, "剛好有別的程式在讀：等一下就刪得掉"
+    now[0] = 0.0
+    left, t = still_there(lambda: ["d"], sleep=tick, clock=lambda: now[0])
+    assert left == ["d"] and 20 <= t < 21, "一直開著的：照樣不通過"
+    (tmp_path / "sub").mkdir()
+    (tmp_path / "sub" / "a.db").write_text("x", encoding="utf-8")
+    assert _leftovers([str(tmp_path)]) == [str((tmp_path / "sub" / "a.db").relative_to(tmp_path))]

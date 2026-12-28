@@ -29,8 +29,10 @@
 - 誤差：`transition.tc_error`、`fit_peak` 的 fwhm_err / height_err（照有效點數放大）、`hln_fit` 的 l_phi_err；寫法用 `qd.pair` / `qd.with_err`（數值和誤差同一位小數）；
   卡片第三格寫「± …」，`overview.card_values` 會拆成「… 誤差」欄。表格的新欄位加在最後面（有程式照位置讀）。**還沒有誤差的**：兩種載子、Hc2、BKT。
 - 提醒：`FigurePanel._warn_lines` 收成一行、最多 3 則；內容用 elide 藏著，要完整文字用 `full_text()`（不要直接 `text.get`，會有「▾ 看全部」）。
-- 樣品頁：三排 WrapRow → `ActionFlow` / `GroupFlow`，元件少 14 個，`perf_budget.json` 58 → 44。縮字的規則改成「縮了行數不會變少就不縮」。
+- 樣品頁：三排 WrapRow → `ActionFlow` / `GroupFlow`，元件少 14 個，`perf_budget.json` 58 → 40（雲端 36 個）。縮字的規則改成「縮了行數不會變少就不縮」。
   `HeadCanvas.partial`：視窗矮、數字那一列收起來時，標題右邊至少放第一個。
+- 第一次推雲端 7 / 8：Windows Python 3.9「測試的暫存資料用完都刪掉」沒過（`magic_selftest_*` 刪不掉）。只試刪一次、沒寫是哪個檔，查不出是誰開著；最近 8 次失敗裡第一次。
+  改成最多試 20 秒（`still_there`），真的沒關的檔還是不過，並印出檔名。這一項收更新的輕量路徑也會跑。
 - 真實資料：SdH、鐵磁 M–H 都還沒有真實資料核對過（只有合成資料）。
 - 收更新不會問（沒有新的連網、叫別的程式，沒動收更新和檢查）。
 

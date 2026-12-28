@@ -5166,6 +5166,26 @@ def _gui_v1240(app, root, pump):
         _upd(root)
 
 
+def still_there(cleanup, wait_s=20.0, sleep=time.sleep, clock=time.monotonic):
+    """刪暫存 → (還刪不掉的, 試了幾秒)。Windows 上別的程式（防毒、索引）可能剛好正在讀剛寫好的檔，那一下刪不掉；過幾秒就可以。
+    測試自己忘了關的檔案會一直刪不掉，照樣不通過（v0.124.0：雲端 Windows Python 3.9 遇過一次，只試一次、也沒寫是哪個檔）。"""
+    t0 = clock()
+    left = cleanup()
+    while left and clock() - t0 < wait_s:
+        sleep(0.5)
+        left = cleanup()
+    return left, clock() - t0
+
+
+def _leftovers(dirs, most=5):
+    """刪不掉的資料夾裡還剩哪些檔案（相對路徑，最多 most 個）。"""
+    out = []
+    for d in dirs:
+        for dp, _dn, files in os.walk(d):
+            out += [os.path.relpath(os.path.join(dp, f), d) for f in files]
+    return out[:most] + ([f"…共 {len(out)} 個"] if len(out) > most else [])
+
+
 def _shown_ranges(text):
     """Text 裡沒有被 elide 藏起來的範圍（照標籤算）。"""
     out, hidden = [], [t for t in ("wmore", "wmark", "wless") if str(text.tag_cget(t, "elide")) in ("1", "True", "true")]
@@ -19443,8 +19463,8 @@ def main(gui=True, log=print, require_gui=False, light=False):
 
     def temp_gone():                                               # 暫存資料用完就刪（yeep_core/tmpfiles）
         late = len(TMP.tracked())
-        left = TMP.cleanup()
-        assert not left, f"測試的暫存資料刪不掉（檔案還開著？）：{left}"
+        left, tried = still_there(TMP.cleanup)
+        assert not left, f"測試的暫存資料刪不掉（試了 {tried:.0f} 秒，檔案還開著）：{left}；卡住的是：{'、'.join(_leftovers(left)) or '（空資料夾）'}"
         old_n = TMP.sweep_old("magic_", empty_tmp=True)                            # 以前的測試 / 當掉留下、超過兩天的也一起清
         return ("這次測試建的暫存資料夾都刪掉了，沒有留在電腦上" + (f"（{late} 個由最後的清理刪掉）" if late else "")
                 + (f"；另外清掉 {old_n} 個以前留下的殘留" if old_n else ""))
