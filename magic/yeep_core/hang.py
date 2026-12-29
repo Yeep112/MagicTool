@@ -1,4 +1,4 @@
-"""整個視窗沒有反應、或突然不見的時候，記下那時候停在哪裡（1.18.0；從 Yeep Hub v0.87.0 的 `yeephub/hang.py` 搬來）。
+"""整個視窗沒有反應、或突然不見的時候，記下那時候停在哪裡（1.18.0，另外補進 1.15.1；從 Yeep Hub v0.87.0 的 `yeephub/hang.py` 搬來）。
 
 為什麼：各軟體自己的卡頓紀錄（Yeep Hub stalls、Magic Tool stallwatch、LowTempAnalysis perflog）都要等畫面回來才寫得出來。真的整個停住、只能從工作管理員關掉的那種，什麼都沒有留下來，只能猜。
 怎麼做：主視窗每 BEAT_S 秒跟 Python 內建的看門的（faulthandler）說一聲「還在」。超過 AFTER_S 秒沒說，看門的就把每個執行緒停在

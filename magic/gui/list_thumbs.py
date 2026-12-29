@@ -94,6 +94,7 @@ class ListThumbs:
         self._gen = 0
         self._job = None
         self._busy = False
+        self._again = False                     # 正在畫的時候又有人叫（捲動、排好版面）：畫完再看一次
         self._slow = 0
         self._photos = {}                       # iid → (key, PhotoImage)：畫面上在用的
         self._when = {}                         # iid → (修改時間, 什麼時候畫的)
@@ -213,7 +214,10 @@ class ListThumbs:
 
     def _start(self):
         self._job = None
-        if self._busy or not self._shown or getattr(self.app, "dead", False):
+        if self._busy:                                       # v0.125：以前直接略過，正在畫的時候捲動，新露出來的列就一直空著
+            self._again = True
+            return
+        if not self._shown or getattr(self.app, "dead", False):
             return
         try:
             if not self.tree.winfo_ismapped():
@@ -296,8 +300,9 @@ class ListThumbs:
         self._busy = False
         self._stale.update(left)                             # 做到一半停下來：還沒重畫的下次再做
         self._put(gen, got)
-        if gen != self._gen:
-            self.soon(20)                                    # 做到一半清單換了：接著做新的
+        again, self._again = self._again, False
+        if gen != self._gen or again:
+            self.soon(20)                                    # 做到一半清單換了、捲動了：接著做新的
 
     # ------------------------------------------------------------------ 檔名太長：省略中間、留住尾巴
     def names(self, col, full, keep=0.45):

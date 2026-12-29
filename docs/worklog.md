@@ -14,11 +14,14 @@
 ## v0.125.0（2026-12-29，Yeep Hub 對話）— 整個停住、被強制關掉時記下停在哪裡｜狀態：做完，推 pending
 
 - 使用者 12/29 20:03 從 Yeep Hub 的建議清單選的第 3 項。`stallwatch` 要等畫面回來才寫得進 `stall.log`；停住再也沒回來、從工作管理員關掉的什麼都沒有。
-- `gui/launcher.py` `watch_hang`：用 yeep-core 1.18.1 的 `hang`（`crash=False`、`back=False`：當掉照舊記 `crash.log`、停一下又好的照舊記 `stall.log`）。下次打開搬進 `logs/freeze.log`，狀態列說一句（和上次閃退同一個地方）。
+- `gui/launcher.py` `watch_hang`：用 yeep-core 1.15.1 的 `hang`（`crash=False`、`back=False`：當掉照舊記 `crash.log`、停一下又好的照舊記 `stall.log`）。下次打開搬進 `logs/freeze.log`，狀態列說一句（和上次閃退同一個地方）。
 - **隱私**：只有檔名（最後兩層）、行號、函式名；`ai/devinfo.py` 沒有列它，AI 連線讀不到；使用者自己按「打包診斷」才帶出去（`core/report.py`）。`tests/test_freeze.py` 檢查。
-- yeep-core 1.15.0 → 1.18.1：`updategate` 多認得「會打開別的 App」的連結，所以**收的時候會問一項**（動到檢查本身）。
+- yeep-core 1.15.0 → 1.15.1（只多 `hang.py`，分支 `claude/v1.15.x`）；`updategate` 1.18 要和另一邊同時換，這次先不動，所以收的時候不會多問。
 - `.github/claim_cleanup.py`：多清 `claude/*`（內容全部在 main、14 天沒動、不是 `claude/rules`）。現在會刪的只有 `claude/v0540-more`、`claude/v0600-g`；其他都有沒發佈過的 commit，會留著。
 - 合進 `claude/rules` 的兩節共用規則。
+- **清單小圖補不齊**（`gui/list_thumbs.py`）：背景正在畫時又捲動或排版（`_start` 看到 `_busy` 就直接回去），畫完沒有人再看一次，新露出來的列一直空著。範例樣品 12 次有 12 次重現；加 `_again` 之後 0 次。
+  起因是第一次推 pending 時雲端 Mac「樣品清單要有剖面小圖」沒過（10 秒內沒畫出來），很可能就是這個（雲端那次沒有留下能直接證明的紀錄）。`tests/test_list_thumbs.py`。
+- 雲端 Mac 的紀錄裡有好幾次 `Image.__del__ … main thread is not in main loop`：圖在背景執行緒被回收。LowTempAnalysis v2.166.0 的 `gui/tkgc.py` 說這種情形會讓整個軟體卡死，這邊還沒有那個修正 → 下一步。
 
 ## v0.124.0（2026-12-29，「Magic Tool 功能整理」對話）— 鐵磁 M–H、Dingle 溫度、m* 不再偏低、± 誤差、樣品頁瘦身｜狀態：做完，推 pending（v0.123.0 已經收了）
 
