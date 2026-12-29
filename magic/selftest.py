@@ -6134,6 +6134,7 @@ def _gui_v1140(app, root, pump):
     inst0, used0, state0 = app.state.get("instrument"), list(app.state.get("used", [])), app.state.get("list_thumbs")
     pp, sp = app.page("PPMS"), app.page("Samples")
     keep = (pp.data.folder, list(pp.data.selected_paths()))
+    slow0 = LT.SLOW
     big0, look0, grid0, low0 = LT.BIG, app.view.get("look"), app.view.get("grid", True), app.low_power
     th, t = pp.data.thumbs, pp.data.tree
     read = []
@@ -6154,6 +6155,7 @@ def _gui_v1140(app, root, pump):
         with open(os.path.join(d, "zz_broken.dat"), "w", encoding="utf-8") as fh_:
             fh_.write("這不是量測檔")
         LT.BIG = 100_000                                     # synthetic_300K_2K_300K.dat 約 120 KB
+        LT.SLOW = 60.0                                       # 雲端很忙時讀一個檔也會超過 1.5 秒；「很慢就停」在 tests/test_list_thumbs.py 用假的時鐘測
         pp.data.set_folder(d)
         assert pump(lambda: len(t.get_children()) == 7, 15), t.get_children()
         good = [i for i in t.get_children() if "broken" not in i and "300K_2K" not in i]
@@ -6316,7 +6318,7 @@ def _gui_v1140(app, root, pump):
         assert app.state["list_thumbs"] is False and not th._shown, "設定裡關掉要馬上生效"
     finally:
         th.make = make0
-        LT.BIG = big0
+        LT.BIG, LT.SLOW = big0, slow0
         app.low_power = low0
         for w in [w for w in root.winfo_children() if isinstance(w, (SD.SettingsDialog,))]:
             w.destroy()

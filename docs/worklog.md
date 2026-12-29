@@ -20,7 +20,8 @@
 - `.github/claim_cleanup.py`：多清 `claude/*`（內容全部在 main、14 天沒動、不是 `claude/rules`）。現在會刪的只有 `claude/v0540-more`、`claude/v0600-g`；其他都有沒發佈過的 commit，會留著。
 - 合進 `claude/rules` 的兩節共用規則。
 - **清單小圖補不齊**（`gui/list_thumbs.py`）：背景正在畫時又捲動或排版（`_start` 看到 `_busy` 就直接回去），畫完沒有人再看一次，新露出來的列一直空著。範例樣品 12 次有 12 次重現；加 `_again` 之後 0 次。
-  起因是第一次推 pending 時雲端 Mac「樣品清單要有剖面小圖」沒過（10 秒內沒畫出來），很可能就是這個（雲端那次沒有留下能直接證明的紀錄）。`tests/test_list_thumbs.py`。
+- **電腦忙的時候小圖整個停掉**（同一個檔）：說明寫「連續兩次」讀超過 1.5 秒才停，程式是累計兩次、不歸零；樣品頁不讀檔也算。改成真的連續、樣品不算、停下來 20 秒後再試一次。
+  起因是推 pending 後雲端兩次沒過：Mac「樣品清單要有剖面小圖」、Linux 125%「清單前面要有小圖」。把門檻調低就重現同一個錯誤。`tests/test_list_thumbs.py`（假的時鐘）。
 - 雲端 Mac 的紀錄裡有好幾次 `Image.__del__ … main thread is not in main loop`：圖在背景執行緒被回收。LowTempAnalysis v2.166.0 的 `gui/tkgc.py` 說這種情形會讓整個軟體卡死，這邊還沒有那個修正 → 下一步。
 
 ## v0.124.0（2026-12-29，「Magic Tool 功能整理」對話）— 鐵磁 M–H、Dingle 溫度、m* 不再偏低、± 誤差、樣品頁瘦身｜狀態：做完，推 pending（v0.123.0 已經收了）

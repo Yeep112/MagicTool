@@ -7,7 +7,7 @@
 
 不拖慢軟體的做法：
   · 一次只有一個背景工作，一個檔一個檔做；清單換了、離開這一頁就停
-  · 太大的檔（> BIG）不為了小圖去讀，等你打開它之後再補；資料夾很慢（一個檔讀超過 SLOW 秒、連續兩次）就不再讀
+  · 太大的檔（> BIG）不為了小圖去讀，等你打開它之後再補；資料夾很慢（一個檔讀超過 SLOW 秒、連續兩次）就先停，REST 秒後再試一次；還是慢就不再讀
   · 做好的圖記在記憶體裡（最多 KEEP 張），關掉就沒有，不寫到硬碟、不傳到別的地方
   · 省電（舊電腦）模式、設定裡關掉、欄位很窄時都不顯示
 """
@@ -23,6 +23,7 @@ from . import theme as T
 
 BIG = 4_000_000                    # 比這個大的檔不為了小圖讀
 SLOW = 1.5                         # 一個檔讀這麼久 = 這個資料夾很慢（網路硬碟）
+REST = 20.0                        # 停下來之後過幾秒再試一次（也可能只是電腦剛好在忙）
 KEEP = 600
 AGAIN = 20.0                       # 檔案變了：同一個檔至少隔這麼久才重畫小圖（邊量邊看時不要一直讀）
 W0, H0 = 44, 20                    # 小圖的大小（100% 縮放時）
@@ -96,6 +97,7 @@ class ListThumbs:
         self._busy = False
         self._again = False                     # 正在畫的時候又有人叫（捲動、排好版面）：畫完再看一次
         self._slow = 0
+        self._rested = False
         self._photos = {}                       # iid → (key, PhotoImage)：畫面上在用的
         self._when = {}                         # iid → (修改時間, 什麼時候畫的)
         self._stale = set()                     # 要重畫的
@@ -199,7 +201,7 @@ class ListThumbs:
                 self._when[i] = (w, now)
                 self._stale.add(i)
         self._gen += 1
-        self._slow = 0
+        self._slow, self._rested = 0, False
         self._skip.clear()
         t = self.tree
         self._photos = {i: p for i, p in self._photos.items() if t.exists(i)}
@@ -250,10 +252,12 @@ class ListThumbs:
                     if im is None and s is not None:
                         t0 = time.perf_counter()
                         im = self._make(iid, s)
-                        if time.perf_counter() - t0 > SLOW:
+                        if time.perf_counter() - t0 > SLOW and not self.local:      # 不讀檔的（樣品）慢只是電腦在忙
                             self._slow += 1
                             if self._slow >= 2:
                                 break
+                        else:
+                            self._slow = 0                   # v0.125：要「連續」兩次；以前累計兩次就停，電腦忙的時候小圖永遠補不齊
                         if im is not None:
                             _MADE[k] = im
                             while len(_MADE) > KEEP:
@@ -300,9 +304,19 @@ class ListThumbs:
         self._busy = False
         self._stale.update(left)                             # 做到一半停下來：還沒重畫的下次再做
         self._put(gen, got)
+        if self._slow >= 2 and not self._rested:             # 只再試一次：真的是很慢的網路硬碟就不要一直讀
+            self._rested = True
+            try:
+                self.tree.after(int(REST * 1000), self._rest)
+            except tk.TclError:
+                pass
         again, self._again = self._again, False
         if gen != self._gen or again:
             self.soon(20)                                    # 做到一半清單換了、捲動了：接著做新的
+
+    def _rest(self):
+        self._slow = 0
+        self.soon(20)
 
     # ------------------------------------------------------------------ 檔名太長：省略中間、留住尾巴
     def names(self, col, full, keep=0.45):
