@@ -2,6 +2,7 @@
 import importlib.util
 import os
 import unittest
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _spec = importlib.util.spec_from_file_location("claim_cleanup", os.path.join(ROOT, ".github", "claim_cleanup.py"))
@@ -37,11 +38,27 @@ class ClaimCleanupTest(unittest.TestCase):
         self.assertEqual(CC.to_delete(["claim/v0.9.0", "claim/v0.10.0", "claim/v0.11.0"], ["X v0.10.0：y"]),
                          ["claim/v0.10.0", "claim/v0.9.0"])
 
-    def test_merged_claude_only(self):
-        anc = {"a1": True, "b2": False, "c3": None}
-        heads = [("claude/x", "a1"), ("claude/y", "b2"), ("claude/z", "c3"), ("claim/v0.1.0", "a1"),
-                 ("main", "a1"), ("claude/w", "a1"), ("claude/", "a1")]
-        self.assertEqual(CC.merged_claude(heads, lambda s: anc.get(s)), ["claude/w", "claude/x"])
+    def test_old_claude_branches(self):
+        """`claude/*`（v0.92.0）：夠舊的才往下查；真的刪一次的測試（假的 GitHub）在 yeep-core 的 tests/test_claim_cleanup.py。"""
+        day, now = 86400, 100 * 86400
+        branches = {"claude/old": "a", "claude/new": "b", "claude/rules": "c", "claude/just-opened": "m", "claude/no-date": "d", "pending": "p"}
+        dates = {"claude/old": now - 15 * day, "claude/new": now - 13 * day, "claude/rules": 0, "claude/just-opened": 0, "pending": 0}
+        self.assertEqual(CC.old_enough(branches, dates, {"m", "p"}, now), ["claude/old"])
+
+    def test_not_sure_means_keep(self):
+        h, answers = "a" * 40, {}
+
+        def git(*args, check=True):
+            return answers.get(args[0], (1, "fatal"))
+        with mock.patch.object(CC, "_git", git):
+            self.assertFalse(CC.published(h))                                     # 什麼都查不到
+            answers.update({"rev-list": (0, ""), "cherry": (0, f"- {h}\n- {h}\n")})
+            self.assertTrue(CC.published(h))                                      # 每個 commit main 上都有一樣的
+            for said in (f"- {h}\n+ {h}\n", "", "warning: 看不懂\n"):
+                answers["cherry"] = (0, said)
+                self.assertFalse(CC.published(h), said)
+            answers.update({"cherry": (0, f"- {h}\n"), "rev-list": (0, h)})        # 裡面有合併的 commit：可能有手動改的
+            self.assertFalse(CC.published(h))
 
     def test_workflow_calls_it(self):
         with open(os.path.join(ROOT, ".github", "workflows", "claim-cleanup.yml"), encoding="utf-8") as f:

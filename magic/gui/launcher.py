@@ -70,6 +70,23 @@ def register_paths():
 LAST_CRASH = ""        # 上一次開啟是不是閃退（crash.log 最後一段有 Fatal Python error）→ 那次的時間；不是 = ""
 
 
+LAST_HANG = False      # 上一次整個沒有反應、只好強制關掉 → True（v0.125.0；停在哪裡記在 logs/freeze.log）
+
+
+def watch_hang(root):
+    """整個停住再也沒回來的那種（v0.125.0，yeep-core 的 hang）：stallwatch 要等畫面回來才寫得出來，被強制關掉就什麼都沒有。
+    停住超過 30 秒時由 Python 內建的看門的寫下停在哪一行，下次打開時搬進 logs/freeze.log。只有檔名、行號、函式名；
+    只在這台電腦、不給 AI 連線讀（magic/ai/devinfo.py 沒有列它），使用者按「打包診斷」才會帶出去。"""
+    from ..yeep_core import hang
+
+    def note(text):
+        global LAST_HANG
+        LAST_HANG = True
+        with open(os.path.join(log_dir(), "freeze.log"), "a", encoding="utf-8") as f:
+            f.write(f"\n===== {time.strftime('%Y-%m-%d %H:%M:%S')}\n{text}\n")
+    return hang.Watch(root, log_dir(), note, name=APP_NAME, crash=False, back=False).start()
+
+
 def last_crash(path, tail=200_000):
     """crash.log 最後一段（最後一個「===== 時間 啟動」之後）有沒有閃退紀錄 → 那次啟動的時間；沒有 / 讀不到 → ""。"""
     try:
@@ -354,7 +371,13 @@ def main(open_path=None, check_updates=True, start=None):
     trace.phase("打開視窗", tp)
     trace.mainloop_started()                    # 記下視窗第一次排版、畫完花多久（logs/startup.log）
     root.after_idle(app.start_background)       # 視窗畫好了：背景工作開始做、載入 scipy
+    try:
+        watch = watch_hang(root)
+    except Exception:
+        watch = None
     root.mainloop()
+    if watch is not None:
+        watch.stop()                            # 正常關掉：不算停住
     return 0
 
 

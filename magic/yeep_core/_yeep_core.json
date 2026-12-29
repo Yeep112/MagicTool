@@ -1,15 +1,16 @@
 {
   "package": "yeep-core",
-  "version": "1.15.0",
+  "version": "1.18.1",
   "source": "https://github.com/Yeep112/yeep-core",
   "files": {
-    "README.md": "a81e411eaa2f",
-    "__init__.py": "86b1c38d19ef",
+    "README.md": "2541ebf10c83",
+    "__init__.py": "784aa018dfe1",
     "autosave.py": "f6f177c88a9f",
     "backup.py": "1e467b494b92",
     "findhelp.py": "fdaf9ddbce06",
     "ghauth.py": "00d3fdc28c2b",
     "gsync.py": "854d4104bcc6",
+    "hang.py": "6e2403b34948",
     "help.py": "38c8185c92e1",
     "helprefs.py": "f90342463219",
     "hubstatus.py": "711471654183",
@@ -32,7 +33,7 @@
     "testguard.py": "875715cb47fd",
     "testtiming.py": "e7e0027b8918",
     "tmpfiles.py": "9bc65e8fd69c",
-    "updategate.py": "6a82118053f4",
+    "updategate.py": "9a91e0055a61",
     "updater_base.py": "ae9f90346662",
     "vendor.py": "b1e5d778e834",
     "yeepmsg.py": "cefc3a1e5e9a"

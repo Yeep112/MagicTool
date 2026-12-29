@@ -1924,6 +1924,10 @@ class App:
         """v0.78：上次是閃退的 → 狀態列說一次（不跳視窗）；診斷怎麼給在 ⚙ 設定 → 連線與更新。"""
         from . import launcher
         when, launcher.LAST_CRASH = launcher.LAST_CRASH, ""
+        hung, launcher.LAST_HANG = launcher.LAST_HANG, False
+        if hung and not self.dead:                       # v0.125：整個沒有反應、被強制關掉的
+            self.status("上次軟體整個沒有反應，停在哪裡已經記下來：要查原因到 ⚙ 設定 → 連線與更新 的「出問題了嗎？」打包診斷", "warn")
+            return
         if when and not self.dead:
             self.status(f"上次（{when}）軟體不正常結束：沒存的工作會自動還原；要查原因到 ⚙ 設定 → 連線與更新 的「出問題了嗎？」打包診斷", "warn")
 

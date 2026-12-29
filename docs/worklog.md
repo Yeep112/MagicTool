@@ -11,6 +11,15 @@
 
 （多對話更新規則，見 CLAUDE.md「好幾個對話同時更新」：開工時在這裡寫一行「誰（哪個對話／主題）、佔哪個版本、改哪些檔案、開始時間」，推上 pending 後拿掉）
 
+## v0.125.0（2026-12-29，Yeep Hub 對話）— 整個停住、被強制關掉時記下停在哪裡｜狀態：做完，推 pending
+
+- 使用者 12/29 20:03 從 Yeep Hub 的建議清單選的第 3 項。`stallwatch` 要等畫面回來才寫得進 `stall.log`；停住再也沒回來、從工作管理員關掉的什麼都沒有。
+- `gui/launcher.py` `watch_hang`：用 yeep-core 1.18.1 的 `hang`（`crash=False`、`back=False`：當掉照舊記 `crash.log`、停一下又好的照舊記 `stall.log`）。下次打開搬進 `logs/freeze.log`，狀態列說一句（和上次閃退同一個地方）。
+- **隱私**：只有檔名（最後兩層）、行號、函式名；`ai/devinfo.py` 沒有列它，AI 連線讀不到；使用者自己按「打包診斷」才帶出去（`core/report.py`）。`tests/test_freeze.py` 檢查。
+- yeep-core 1.15.0 → 1.18.1：`updategate` 多認得「會打開別的 App」的連結，所以**收的時候會問一項**（動到檢查本身）。
+- `.github/claim_cleanup.py`：多清 `claude/*`（內容全部在 main、14 天沒動、不是 `claude/rules`）。現在會刪的只有 `claude/v0540-more`、`claude/v0600-g`；其他都有沒發佈過的 commit，會留著。
+- 合進 `claude/rules` 的兩節共用規則。
+
 ## v0.124.0（2026-12-29，「Magic Tool 功能整理」對話）— 鐵磁 M–H、Dingle 溫度、m* 不再偏低、± 誤差、樣品頁瘦身｜狀態：做完，推 pending（v0.123.0 已經收了）
 
 使用者 12/29 貼回建議清單第 1～6 項。做的時候另外找到三個錯，一起修：

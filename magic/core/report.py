@@ -79,7 +79,7 @@ def make_report(dest=None, note=""):
         if note:
             z.writestr("說明.txt", note)
         found = []
-        for name in ("error.log", "crash.log", "app.log", "stall.log", "startup.log"):
+        for name in ("error.log", "crash.log", "app.log", "stall.log", "freeze.log", "startup.log"):
             p = logs / name
             if p.is_file() and p.stat().st_size:
                 z.writestr(f"logs/{name}", _tail(p))
