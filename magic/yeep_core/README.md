@@ -16,6 +16,7 @@
 | `testguard.py` | 1.13.0 新增：**只給測試用**。測試只能碰暫存資料夾：`guard_receivemark(那個軟體的 receivemark)` 讓收更新紀錄碰到暫存以外就直接失敗（使用者電腦上有真的開發資料夾，讀到真的紀錄測試結果會跟著變；雲端也抓得到）；1.14.0 `guard_shared_data(identity=, sampletags=, telegram=)`：共用的 identity.json、sample_tags.json、telegram.json 也只能在暫存裡（看函式回傳的路徑，`only_temp_result`）；`guard(obj, name, mode="raise"／"quiet")` 包別的函式、`inside_temp`、`allowed()`、`YEEP_TEST_ROOTS` |
 | `hang.py` | 1.18.0 新增：整個視窗停住再也沒回來（只好強制關掉）、突然不見時，下次打開交出「停在哪個檔第幾行」；只有檔名、行號、函式名 |
 | `tkgc.py` | 1.19.0 新增：tkinter 的變數、圖、字型在背景執行緒被回收時先記下來，輪到主執行緒再刪；以前會停下來等，兩邊互等整個軟體卡死（從 LowTempAnalysis v2.166.0 搬來） |
+| `keyclick.py` | 1.20.0 新增：tkinter 用 Frame／Label 拼的「可以點的方塊」，Tab 走得到、Enter 或空白鍵＝點一下、走到時有框、會自己捲進來；`install(root)` 叫一次就好 |
 | `prepush.py` | 1.3.0 新增：推 pending 之前的檢查（版本號要比 main 新＝收過的版號不再推、接在最新的 pending 和 main 後面；launcher 同版號可以但 tag 在就不行）；各軟體 `tools/prepush.py` 呼叫 |
 | `hubstatus.py` | 1.1.0 新增：寫給 Yeep Hub 卡片的即時數據（`%LOCALAPPDATA%\Yeep\status\<id>.json`；`YEEPHUB_STATUS_DIR` 改位置），錯誤一律吞掉 |
 | `updategate.py` | 1.15.0 新增：收更新時用**舊版**檢查新版多了什麼（連網、叫別的程式、新網站、看不懂的程式檔、動到檢查本身）；有才停下來問，背景收的跳視窗 |
