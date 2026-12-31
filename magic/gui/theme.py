@@ -21,9 +21,9 @@ SUBTLE = "#f6f8fc"
 FIELD = "white"
 CHIP = "#f1f4f9"
 TEXT_BG = "#f8fafc"
-SUCCESS = "#16a34a"
-WARNING = "#d97706"
-ERROR = "#dc2626"
+SUCCESS = "#107a38"
+WARNING = "#a15804"
+ERROR = "#cf2424"
 
 # v0.40：其他地方用到的顏色（不要在程式裡寫死，深色外觀才會跟著變）
 HEADER_HOVER = "#33416b"
@@ -60,22 +60,22 @@ FILM_NM = {"Samples": 114, "Flake": 26, "Etching": 95, "AFM": 80, "PPMS": 13, "S
 THEMES = {
     "D": dict(label="D 薄膜（預設）", BG="#efeef4", CARD="#ffffff", BORDER="#e2dfeb", HEADER="#231d3a", HEADER_2="#231d3a", HEADER_TEXT="#ffffff",
               HEADER_MUTED="#bdb5d8", HEADER_SUB="#9d94bd", HEADER_HOVER="#372e58", HEADER_PRESS="#443a69", TEXT="#231e33", MUTED="#655e7a",
-              FAINT="#8a839f", HOVER="#f5f4f9", STRIPE="#faf9fc", SUBTLE="#f7f6fa", FIELD="#ffffff", CHIP="#f1eff6", TEXT_BG="#faf9fc",
+              FAINT="#6d6781", HOVER="#f5f4f9", STRIPE="#faf9fc", SUBTLE="#f7f6fa", FIELD="#ffffff", CHIP="#f1eff6", TEXT_BG="#faf9fc",
               CANVAS="#faf9fc", TAB_STYLE="pill", DARK=False, BTN="#ecebf3", BTN_HOVER="#dedaea", LINE="#d6d1e3", CHECK_LINE="#aaa2bf",
               SCROLL="#cdc7dc", TIP_BG="#231d3a", FOCUS="#7160c2", CHECK_ON="#4c4077"),
     "B": dict(label="B 深藍專業", BG="#f1f5f9", CARD="#ffffff", BORDER="#e2e8f0", HEADER="#0f172a",
-              HEADER_2="#1e293b", HEADER_TEXT="#ffffff", HEADER_MUTED="#94a3b8", HEADER_SUB="#64748b",
-              HEADER_HOVER="#334155", HEADER_PRESS="#475569", TEXT="#1e293b", MUTED="#64748b", FAINT="#94a3b8",
+              HEADER_2="#1e293b", HEADER_TEXT="#ffffff", HEADER_MUTED="#94a3b8", HEADER_SUB="#748297",
+              HEADER_HOVER="#334155", HEADER_PRESS="#475569", TEXT="#1e293b", MUTED="#5b6a81", FAINT="#647185",
               HOVER="#f1f5f9", STRIPE="#f8fafc", SUBTLE="#f8fafc", FIELD="#ffffff", CHIP="#f1f5f9",
               TEXT_BG="#f8fafc", CANVAS="#f8fafc", TAB_STYLE="pill", DARK=False),
     "A": dict(label="A 清爽淺色", BG="#f7f8fa", CARD="#ffffff", BORDER="#e5e7eb", HEADER="#ffffff",
-              HEADER_2="#ffffff", HEADER_TEXT="#111827", HEADER_MUTED="#6b7280", HEADER_SUB="#9ca3af",
-              HEADER_HOVER="#f3f4f6", HEADER_PRESS="#e5e7eb", TEXT="#1f2937", MUTED="#6b7280", FAINT="#9ca3af",
+              HEADER_2="#ffffff", HEADER_TEXT="#111827", HEADER_MUTED="#6b7280", HEADER_SUB="#707783",
+              HEADER_HOVER="#f3f4f6", HEADER_PRESS="#e5e7eb", TEXT="#1f2937", MUTED="#626977", FAINT="#68707d",
               HOVER="#f3f4f6", STRIPE="#fafafa", SUBTLE="#f9fafb", FIELD="#ffffff", CHIP="#f3f4f6",
               TEXT_BG="#f9fafb", CANVAS="#fbfbfc", TAB_STYLE="underline", DARK=False),
     "C": dict(label="C 深色模式", BG="#0f1115", CARD="#181b21", BORDER="#2a2f38", HEADER="#16191f",
-              HEADER_2="#16191f", HEADER_TEXT="#f3f4f6", HEADER_MUTED="#9ca3af", HEADER_SUB="#6b7280",
-              HEADER_HOVER="#232831", HEADER_PRESS="#2d333d", TEXT="#e5e7eb", MUTED="#9ca3af", FAINT="#6b7280",
+              HEADER_2="#16191f", HEADER_TEXT="#f3f4f6", HEADER_MUTED="#9ca3af", HEADER_SUB="#7b828e",
+              HEADER_HOVER="#232831", HEADER_PRESS="#2d333d", TEXT="#e5e7eb", MUTED="#9ca3af", FAINT="#8a8f9b",
               HOVER="#20242c", STRIPE="#1c1f26", SUBTLE="#1c1f26", FIELD="#11141a", CHIP="#232831",
               TEXT_BG="#11141a", CANVAS="#0c0e12", TAB_STYLE="underline", DARK=True,
               SUCCESS="#22c55e", WARNING="#f59e0b", ERROR="#f87171", WARN_BG="#3a2c12", WARN_FG="#fcd34d",
@@ -94,7 +94,7 @@ def apply_theme(key):
     global THEME
     key = key if key in THEMES else "B"
     g = globals()
-    base = dict(SUCCESS="#16a34a", WARNING="#d97706", ERROR="#dc2626", WARN_BG="#fef3c7", WARN_FG="#92400e",
+    base = dict(SUCCESS="#107a38", WARNING="#a15804", ERROR="#cf2424", WARN_BG="#fef3c7", WARN_FG="#92400e",
                 NOTE_BG="#fffbeb", BAD_BG="#fef2f2", TIP_BG="#111827", TIP_FG="#ffffff", FOCUS="", CHECK_ON="#2563eb")
     t = {**base, **THEMES[key]}
     t.setdefault("BTN", t["CHIP"])

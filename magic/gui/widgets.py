@@ -59,6 +59,8 @@ def fold_hint(lab, text, state=None, key="long_help"):
         lab._fold_bound = True
         lab._fold_click = click
         lab.bind("<Button-1>", lambda e: lab._fold_click(), add="+")
+        from . import keynav
+        keynav.one(lab, lambda: lab._fold_click())             # v0.127.0：Tab 走到、Enter 打開
     lab._fold_click = click
     show()
     return lab
@@ -1251,6 +1253,8 @@ class NavBar(tk.Canvas):
         if on_menu is not None:
             for btn in ("<Button-3>", "<Button-2>") if sys.platform == "darwin" else ("<Button-3>",):
                 self.bind(btn, self._menu)
+        from . import keynav
+        keynav.attach(self, lambda: [tuple(b[:4]) for b in self.boxes], lambda: self.active, color=lambda: "#ffffff" if self._dark else "#2563eb")
         self._layout()
 
     index = Segmented.index
@@ -1437,6 +1441,12 @@ class FeatureList(tk.Canvas):
         self.bind("<Button-1>", self._click, add="+")
         self.bind("<Motion>", self._motion, add="+")
         self.bind("<Leave>", lambda e: self._set_hover(None), add="+")
+        from . import keynav
+        keynav.attach(self, self.key_boxes, lambda: next((i for i, n in enumerate(self.cards) if n == self.selected), 0),
+                      color=lambda: T.accent(self.accent)["main"])
+
+    def key_boxes(self):
+        return [(0, c["box"][0], c["w"], c["box"][1]) for c in self.cards.values() if c]
 
     def _on_conf(self, e):
         if e.width != self._width:

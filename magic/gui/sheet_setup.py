@@ -242,6 +242,33 @@ class TeamCodePrompt(tk.Toplevel):
         self.destroy()
 
 
+SENDS = ("會加到試算表的：時間、操作者、材料、機台和配方、時間、厚度、算出來的速率、備註、OM 照片的檔名（照片本身不會）。\n"
+         "看得到的人：有那份試算表的人。")
+
+
+def ok_to_send(app, parent=None, ask=None):
+    """第一次要把蝕刻紀錄寫到共用試算表之前（v0.127.0）：資料夾裡有團隊設定檔時會自動接上，用的人可能不知道資料會送出去 → 先說清楚、問一次。
+    自己貼設定碼、自己設定的（接的時候畫面上已經寫了）不問。→ 這一筆要不要送；選「否」以後也不送（⚙ 設定 → 蝕刻紀錄 可以再打開）。"""
+    st = app.state
+    if st.get("etch_team_file") != "applied" or st.get("etch_send_ok"):
+        return True
+    if ask is None and not getattr(app, "prompts", False):          # 自動測試時不跳視窗
+        return True
+    from tkinter import messagebox
+    yes = (ask or messagebox.askyesno)(
+        "也寫到實驗室共用的試算表嗎？",
+        "這台電腦已經用資料夾裡的團隊設定檔，接上實驗室共用的 Google 試算表。\n\n" + SENDS + "\n\n"
+        "「是」：這一筆和以後的紀錄都會加上去。\n「否」：只存在這台電腦。之後要改：⚙ 設定 → 蝕刻紀錄。", parent=parent or app.root)
+    if yes:
+        st["etch_send_ok"] = True
+    else:
+        cfg = copy.deepcopy(app.settings)
+        cfg.setdefault("etching", {})["gsheet_enabled"] = False
+        app.apply_settings(cfg)
+    app.save_state_soon()
+    return bool(yes)
+
+
 def should_prompt(app):
     """要不要跳出「貼上團隊設定碼」：還沒設定寫入、使用者沒有選過「不要再問」。"""
     from ..etching import gsync

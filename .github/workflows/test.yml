@@ -23,9 +23,16 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # v0.127.0：Windows、Windows 3.9、Mac 各分兩台同時跑（以前一台從頭跑到尾要 21 分鐘）：
+          # part: code ＝ pytest、收更新的輕量測試；part: gui ＝ 開視窗的自我測試（整套，一項都沒少）
           - os: windows-latest
             label: Windows
             python: "3.12"
+            part: gui
+          - os: windows-latest
+            label: Windows（程式）
+            python: "3.12"
+            part: code
           # 繁體中文 Windows 編碼（cp950）模擬另外一台同時跑（以前接在 Windows 後面，多等 50 秒）
           - os: windows-latest
             label: Windows cp950
@@ -35,9 +42,19 @@ jobs:
           - os: windows-latest
             label: Windows Python 3.9
             python: "3.9"
+            part: gui
+          - os: windows-latest
+            label: Windows Python 3.9（程式）
+            python: "3.9"
+            part: code
           - os: macos-latest
             label: Mac
             python: "3.12"
+            part: gui
+          - os: macos-latest
+            label: Mac（程式）
+            python: "3.12"
+            part: code
           # 你的筆電有開螢幕縮放（125%、150%）：字和元件都會放大，排版要另外看一次。
           # 三種縮放分成三台同時跑（以前排在同一台一個接一個，Linux 要多等 2 分多鐘）
           - os: ubuntu-latest
@@ -106,11 +123,11 @@ jobs:
           xvfb-run -a python -c "import tkinter; r = tkinter.Tk(); r.update(); r.destroy(); print('tkinter OK', tkinter.TkVersion)"
 
       - name: pytest
-        if: matrix.dpi != 120 && matrix.dpi != 144 && !matrix.cp950 && !matrix.slow   # 縮放、舊電腦那幾台只看開視窗的測試
+        if: matrix.dpi != 120 && matrix.dpi != 144 && !matrix.cp950 && !matrix.slow && matrix.part != 'gui'   # 縮放、舊電腦那幾台只看開視窗的測試
         run: python -m pytest -q
 
       - name: 自我測試（含實際開視窗）- Windows / Mac
-        if: runner.os != 'Linux' && !matrix.cp950
+        if: runner.os != 'Linux' && !matrix.cp950 && matrix.part != 'code'
         run: python -m magic selftest --release
 
       - name: 自我測試（含實際開視窗）- Linux 螢幕縮放
@@ -120,7 +137,7 @@ jobs:
       # v0.95：使用者電腦上收更新預設只跑輕量（每個功能畫一次＋流暢度＋排版）。這條路雲端也實際走一次，
       # 不然第一次執行會是在使用者的電腦上。上面整套的照跑，這一步是多的。
       - name: 收更新的輕量測試（你電腦上收更新實際跑的那一種）- Windows
-        if: matrix.label == 'Windows'
+        if: matrix.label == 'Windows（程式）'
         env:
           MAGIC_LIGHT_ON_CI: "1"
         run: python -m magic selftest --release --light

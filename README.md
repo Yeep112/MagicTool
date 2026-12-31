@@ -72,6 +72,10 @@
 
 軟體裡按 ⚙ 設定 → 更新 →「打包錯誤紀錄」，把檔案附在 [Issues](https://github.com/Yeep112/MagicTool/issues)。附之前先看一下裡面有沒有不想公開的東西：Issues 是公開的。
 
+## 你的資料
+
+沒有帳號、沒有使用統計。什麼時候會連到網路、送出去什麼、不想用了怎麼全部刪掉：[誰看得到你的資料](docs/隱私.md)。
+
 ## 給開發者
 
 程式架構、測試、發佈：[docs/README.md](docs/README.md)。分析也可以在 Jupyter 裡呼叫（`magic/`），算出來和軟體一樣。

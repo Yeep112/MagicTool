@@ -2,7 +2,7 @@
 
 做法照 frontend-slides（https://github.com/zarazhangrui/frontend-slides，MIT License，Copyright (c) 2025 Zara Zhang）：
 - 固定 1920×1080 的舞台，整個等比例縮放到視窗大小（手機也是 16:9，不重新排版）
-- 單一 HTML 檔、CSS / JS 都寫在裡面、不用安裝任何東西；字型用 Google Fonts / Fontshare（沒網路時用電腦裡的字型）
+- 單一 HTML 檔、CSS / JS 都寫在裡面、不用安裝任何東西；字型用電腦本來就有的，不連任何網站（v0.127.0）
 - ← → / 空白鍵 / 滾輪 / 滑動翻頁、F 全螢幕、E 直接改字（Ctrl+S 存成新檔）、進場動畫、Ctrl+P 一頁一張存成 PDF
 - 風格：STYLE_PRESETS.md 的預設風格（Swiss Modern、Paper & Ink、Bold Signal…），加上「目前的 PPT 樣式」
 - viewport-base.css 整段照抄在 VIEWPORT_BASE（保留原作者的授權聲明）
@@ -40,13 +40,11 @@ THEMES = {
     "ppt": dict(
         name="目前的 PPT 樣式", en="Current PPT", dark=False,
         vibe="和現在匯出的 PPT 一樣：深靛藍封面、淡紫卡片、彩色流程節點",
-        google=["Noto+Sans+TC:wght@400;500;700;900"], fontshare=[],
         display='"Noto Sans TC"', body='"Noto Sans TC"', cjk_d="Noto Sans TC", cjk_b="Noto Sans TC",
         anim="rise", dur=".6s", ease="cubic-bezier(.16,1,.3,1)", c=dict(_PPT), deco=""),
     "swiss": dict(
         name="Swiss Modern", en="Swiss Modern", dark=False,
         vibe="俐落、精準：看得到的網格、黑白配紅色重點（包浩斯）",
-        google=["Archivo:wght@500;800", "Nunito:wght@400;600;700", "Noto+Sans+TC:wght@400;500;700;900"], fontshare=[],
         display='"Archivo"', body='"Nunito"', cjk_d="Noto Sans TC", cjk_b="Noto Sans TC",
         anim="left", dur=".45s", ease="cubic-bezier(.2,.8,.2,1)",
         c=dict(slide="#FFFFFF", base="#FFFFFF", cover="#FFFFFF", cover_fg="#0A0A0A", cover_sub="#FF3300", dk="#0A0A0A",
@@ -63,8 +61,6 @@ THEMES = {
     "paper": dict(
         name="Paper & Ink", en="Paper & Ink", dark=False,
         vibe="像期刊、書本：米白紙張、襯線字、細的雙線、深紅重點",
-        google=["Cormorant+Garamond:wght@500;700", "Source+Serif+4:wght@400;600",
-                "Noto+Serif+TC:wght@400;600;700;900"], fontshare=[],
         display='"Cormorant Garamond"', body='"Source Serif 4"', cjk_d="Noto Serif TC", cjk_b="Noto Serif TC",
         anim="blur", dur=".9s", ease="ease-out",
         c=dict(slide="#FAF9F7", base="#FAF9F7", cover="#FAF9F7", cover_fg="#1A1A1A", cover_sub="#C41E3A", dk="#1A1A1A",
@@ -80,8 +76,6 @@ THEMES = {
     "notebook": dict(
         name="Notebook Tabs", en="Notebook Tabs", dark=False,
         vibe="像整理好的筆記本：深色桌面上一張米色紙、右邊彩色索引標籤",
-        google=["Bodoni+Moda:wght@500;700", "DM+Sans:wght@400;500;700", "Noto+Serif+TC:wght@500;700;900",
-                "Noto+Sans+TC:wght@400;500;700"], fontshare=[],
         display='"Bodoni Moda"', body='"DM Sans"', cjk_d="Noto Serif TC", cjk_b="Noto Sans TC",
         anim="rise", dur=".7s", ease="cubic-bezier(.16,1,.3,1)",
         c=dict(slide="#2D2D2D", base="#F8F6F1", cover="#2D2D2D", cover_fg="#1A1A1A", cover_sub="#7A6A9E", dk="#1A1A1A",
@@ -98,7 +92,6 @@ THEMES = {
     "electric": dict(
         name="Electric Studio", en="Electric Studio", dark=False,
         vibe="大膽、乾淨、高對比：白底配電光藍、粗體標題",
-        google=["Manrope:wght@400;600;800", "Noto+Sans+TC:wght@400;500;700;900"], fontshare=[],
         display='"Manrope"', body='"Manrope"', cjk_d="Noto Sans TC", cjk_b="Noto Sans TC",
         anim="rise", dur=".5s", ease="cubic-bezier(.16,1,.3,1)",
         c=dict(slide="#FFFFFF", base="#FFFFFF", cover="#FFFFFF", cover_fg="#0A0A0A", cover_sub="#4361EE", dk="#0A0A0A",
@@ -113,7 +106,6 @@ THEMES = {
     "signal": dict(
         name="Bold Signal", en="Bold Signal", dark=True,
         vibe="自信、有衝擊力：深色漸層、橘色焦點卡片、大大的頁碼",
-        google=["Archivo+Black", "Space+Grotesk:wght@400;500;700", "Noto+Sans+TC:wght@400;500;700;900"], fontshare=[],
         display='"Archivo Black"', body='"Space Grotesk"', cjk_d="Noto Sans TC", cjk_b="Noto Sans TC",
         anim="left", dur=".55s", ease="cubic-bezier(.16,1,.3,1)",
         c=dict(slide="linear-gradient(135deg,#1a1a1a 0%,#2d2d2d 50%,#1a1a1a 100%)", base="#232323",
@@ -130,8 +122,6 @@ THEMES = {
     "botanical": dict(
         name="Dark Botanical", en="Dark Botanical", dark=True,
         vibe="優雅、有質感：深色背景、暖色柔光、細的金色線條、襯線標題",
-        google=["Cormorant:wght@500;600;700", "IBM+Plex+Sans:wght@300;400;500", "Noto+Serif+TC:wght@500;700;900",
-                "Noto+Sans+TC:wght@300;400;500;700"], fontshare=[],
         display='"Cormorant"', body='"IBM Plex Sans"', cjk_d="Noto Serif TC", cjk_b="Noto Sans TC",
         anim="blur", dur="1s", ease="ease-out",
         c=dict(slide="#0F0F0F", base="#0F0F0F", cover="#0F0F0F", cover_fg="#E8E4DF", cover_sub="#D4A574", dk="#E8E4DF",
@@ -148,7 +138,6 @@ THEMES = {
     "voltage": dict(
         name="Creative Voltage", en="Creative Voltage", dark=True,
         vibe="有活力、復古又現代：電光藍 + 螢光黃、網點紋理",
-        google=["Syne:wght@600;800", "Space+Mono:wght@400;700", "Noto+Sans+TC:wght@400;500;700;900"], fontshare=[],
         display='"Syne"', body='"Space Mono"', cjk_d="Noto Sans TC", cjk_b="Noto Sans TC",
         anim="pop", dur=".55s", ease="cubic-bezier(.34,1.56,.64,1)",
         c=dict(slide="#1A1A2E", base="#1A1A2E", cover="linear-gradient(90deg,#0066FF 0 58%,#1A1A2E 58% 100%)",
@@ -167,7 +156,6 @@ THEMES = {
     "cyber": dict(
         name="Neon Cyber", en="Neon Cyber", dark=True,
         vibe="未來感、科技感：深藍底、青色和洋紅霓虹光、細網格",
-        google=["Noto+Sans+TC:wght@400;500;700;900"], fontshare=["clash-display@600,700", "satoshi@400,500,700"],
         display='"Clash Display"', body='"Satoshi"', cjk_d="Noto Sans TC", cjk_b="Noto Sans TC",
         anim="glow", dur=".6s", ease="ease-out",
         c=dict(slide="#0A0F1C", base="#0A0F1C",
@@ -411,7 +399,7 @@ class HtmlDeck:
         deck_id = deck_id or f"magic-{int(time.time())}"
         slides = "\n".join(self.render_slides(theme))
         media = json.dumps(self.media, ensure_ascii=False)
-        return PAGE.format(lang=self.lang, title=html.escape(self.title or "簡報"), fonts=font_links([theme]),
+        return PAGE.format(lang=self.lang, title=html.escape(self.title or "簡報"), 
                            base=VIEWPORT_BASE, common=COMMON_CSS, theme_css=theme_css(theme, "body"),
                            stage_bg=_stage_bg(t), slides=slides, n=len(self.slides), media=media,
                            palette=json.dumps(palette_colors(theme), ensure_ascii=False),
@@ -614,25 +602,26 @@ def _render_table(it, kind, pal, d):
 # ---------------------------------------------------------------------------
 # CSS / 字型
 # ---------------------------------------------------------------------------
-def font_links(themes):
-    fams, fs = [], []
-    for k in themes:
-        t = THEMES[k]
-        fams += [f for f in t["google"] if f not in fams]
-        fs += [f for f in t["fontshare"] if f not in fs]
-    out = ['<link rel="preconnect" href="https://fonts.googleapis.com">',
-           '<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>']
-    if fams:
-        out.append('<link rel="stylesheet" href="https://fonts.googleapis.com/css2?'
-                   + "&amp;".join(f"family={f}" for f in fams) + '&amp;display=swap">')
-    if fs:
-        out.append('<link rel="stylesheet" href="https://api.fontshare.com/v2/css?'
-                   + "&amp;".join(f"f[]={f}" for f in fs) + '&amp;display=swap">')
-    return "\n".join(out)
+# v0.127.0：不再向 Google Fonts / Fontshare 拿字型（打開簡報的人會連到它們，沒有網路時又長得不一樣）。
+# 風格原本的字型名字還是放第一個（電腦裡剛好有裝就用），沒有就用 Windows、Mac 本來就有、感覺最接近的。
+_NEAR = {
+    "Archivo": '"Arial Narrow","Helvetica Neue",Arial', "Archivo Black": '"Arial Black","Helvetica Neue",Impact',
+    "Nunito": '"Segoe UI","Avenir Next",Verdana', "Manrope": '"Segoe UI","Avenir Next",Arial',
+    "Space Grotesk": '"Segoe UI","Avenir Next",Arial', "Syne": '"Arial Black","Avenir Next",Verdana',
+    "Space Mono": 'Consolas,Menlo,"Courier New"', "Cormorant Garamond": 'Garamond,"Palatino Linotype",Palatino,Georgia',
+    "Cormorant": 'Garamond,"Palatino Linotype",Palatino,Georgia', "Source Serif 4": 'Cambria,Georgia,"Times New Roman"',
+    "Bodoni Moda": '"Bodoni MT",Didot,"Bodoni 72",Georgia', "DM Sans": '"Segoe UI","Avenir Next",Arial',
+    "IBM Plex Sans": '"Segoe UI","Helvetica Neue",Arial', "Clash Display": '"Segoe UI Semibold","Avenir Next",Arial',
+    "Satoshi": '"Segoe UI","Avenir Next",Arial', "Noto Sans TC": '"Noto Sans TC"',
+}
 
 
 _CJK_FALLBACK = '"Microsoft JhengHei","PingFang TC","Heiti TC","Noto Sans CJK TC",sans-serif'
 _CJK_SERIF = '"PMingLiU","Songti TC","Noto Serif CJK TC",serif'
+
+
+def _near(family):
+    return _NEAR[family.strip('"')]
 
 
 def theme_css(theme, scope):
@@ -640,8 +629,8 @@ def theme_css(theme, scope):
     t = THEMES[theme]
     serif_d = "Serif" in t["cjk_d"]
     serif_b = "Serif" in t["cjk_b"]
-    fd = f'{t["display"]},"{t["cjk_d"]}",' + (_CJK_SERIF if serif_d else _CJK_FALLBACK)
-    fb = f'{t["body"]},"{t["cjk_b"]}",' + (_CJK_SERIF if serif_b else _CJK_FALLBACK)
+    fd = f'{t["display"]},{_near(t["display"])},"{t["cjk_d"]}",' + (_CJK_SERIF if serif_d else _CJK_FALLBACK)
+    fb = f'{t["body"]},{_near(t["body"])},"{t["cjk_b"]}",' + (_CJK_SERIF if serif_b else _CJK_FALLBACK)
     s = scope
     css = f"""
 {s}{{--fd:{fd};--fb:{fb};--anim:{t["anim"]};--dur:{t["dur"]};--ease:{t["ease"]};--dia:{t["c"]["dia"]};}}
@@ -1042,8 +1031,6 @@ PAGE = """<!DOCTYPE html>
 <meta name="generator" content="Magic Tool（網頁簡報，做法參考 frontend-slides，MIT License）">
 <meta name="author" content="{author}">
 <title>{title}</title>
-<!-- 字型：Google Fonts / Fontshare（沒有網路時會用電腦裡的字型） -->
-{fonts}
 <style>
 /* ===========================================
    這份簡報用的版面：1920×1080 的舞台整個縮放；改顏色、字型在下面「風格」那一段
@@ -2456,7 +2443,6 @@ def preview_page(deck, choices, path, only=(0, 1), title="選一種風格"):
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>{_esc(title)}</title>
-{font_links([k for _, k in choices])}
 <style>
 {PREVIEW_CSS}
 {COMMON_CSS}

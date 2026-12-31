@@ -12,6 +12,7 @@ from tkinter import font as tkfont
 
 from ..core.panes import fit_text
 from . import skin as K
+from . import keynav
 from . import theme as T
 
 
@@ -44,6 +45,15 @@ class _CanvasRow(tk.Canvas):
         self.bind("<Configure>", self._on_conf, add="+")
         from .tips import canvas_tips
         canvas_tips(self)                                  # v0.122：停在一格上跳出說明
+        keynav.attach(self, lambda: self.key_boxes(), lambda: self.key_start())   # v0.127.0：Tab、方向鍵、Enter 也用得到
+
+    def key_boxes(self):
+        """鍵盤走得到哪些格 [(x0, y0, x1, y1)]。"""
+        return keynav.plain_boxes(self)
+
+    def key_start(self):
+        """Tab 走進來時先停在第幾格（選單、分頁：現在選的那一格）。"""
+        return 0
 
     def _font(self, size, weight="normal"):
         k = (size, weight)
@@ -92,6 +102,13 @@ class StepList(_CanvasRow):
             T.px(26)
         self.configure(height=len(self.steps) * (self.row_h + self.gap), width=need)
         self.bind("<Button-1>", self._click)
+
+    def key_boxes(self):
+        w, h = max(self.winfo_width(), 1), self.row_h + self.gap
+        return [(0, i * h, w, i * h + self.row_h) for i in range(len(self.steps))]
+
+    def key_start(self):
+        return self.cur
 
     def row_at(self, y):
         i = int(y // (self.row_h + self.gap))
@@ -224,6 +241,16 @@ class TabStrip(_CanvasRow):
         self.bind("<Button-1>", self._click)
         self.bind("<Motion>", self._motion, add="+")
         self.bind("<Leave>", lambda e: self._set_hover(None), add="+")
+
+    def key_boxes(self):
+        out, x = [], 0
+        for w in self.widths:
+            out.append((x, 0, x + w, self.h))
+            x += w
+        return out
+
+    def key_start(self):
+        return next((i for i, t in enumerate(self.tabs) if t[0] == self.active), 0)
 
     def key_at(self, x):
         acc = 0
@@ -459,6 +486,10 @@ class RadioFlow(_CanvasRow):
         self.var.set(key)
         if self.command is not None:
             self.command()
+
+    def key_start(self):
+        cur = self.var.get()
+        return next((i for i, (_b, k) in enumerate(self.boxes) if k == cur), 0)
 
     def _click(self, e):
         self.pick(self.key_at(e.x, e.y))

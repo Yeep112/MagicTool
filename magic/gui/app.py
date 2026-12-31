@@ -37,6 +37,7 @@ from .samples_page import COLOR as SAMPLES_COLOR
 from .samples_page import KEY as SAMPLES
 from .samples_page import SamplePage
 from .widgets import FilmStrip, NavBar, Paned, auto_wrap, card, grab_active, tknum
+from ..yeep_core import tkgc
 
 # 特別的頁面（不是 INSTRUMENTS 裡的機台）：key → (標題, 副標, 主色)；頁面類別第一次用到才載入（啟動比較快）
 FLAKE, AFM = "Flake", "AFM"
@@ -118,35 +119,9 @@ VIEW_DEFAULTS = dict(size_mode="填滿視窗", fig_w=1100, fig_h=650, grid=True,
 
 
 # ---------------------------------------------------------------------------
-# tkinter 的 StringVar 等變數如果在背景執行緒被回收（Python 的循環回收剛好在背景執行緒跑），
-# 回收時會呼叫 Tcl：沒有在跑 mainloop 時每個變數卡 1 秒再出錯，有在跑時也要等主執行緒。
-# 改成：背景執行緒只記下名字，主執行緒下次輪詢時再刪。
+# tkinter 的變數、圖、字型在背景執行緒被回收：先記下來，主執行緒輪詢時（_poll）再刪（v0.127.0 起用 yeep-core 的 tkgc）。
+# 以前這裡只處理變數，圖和字型照舊會停下來等主執行緒：兩邊互等時整個軟體卡死（v0.125.0 的雲端紀錄 Mac、Linux 各有一次）。
 # ---------------------------------------------------------------------------
-_VAR_TRASH = []
-_VAR_LOCK = threading.Lock()
-
-
-def _install_safe_variable_del():
-    if getattr(tk.Variable, "_magic_safe_del", False):
-        return
-    orig = tk.Variable.__del__
-
-    def safe_del(self):
-        if threading.current_thread() is threading.main_thread():
-            orig(self)
-            return
-        t = getattr(self, "_tk", None)
-        if t is None:
-            return
-        with _VAR_LOCK:
-            _VAR_TRASH.append((t, self._name, list(self._tclCommands or [])))
-        self._tk = None
-        self._tclCommands = None
-
-    tk.Variable.__del__ = safe_del
-    tk.Variable._magic_safe_del = True
-
-
 def _install_safe_destroy():
     """元件被刪掉時，把它還沒執行的 after / after_idle 一起取消。
 
@@ -189,24 +164,6 @@ def _install_safe_destroy():
 
     tk.Misc.destroy = destroy
     tk.Misc._magic_safe_destroy = True
-
-
-def drain_variable_trash():
-    """在主執行緒刪掉背景執行緒回收的 Tcl 變數。"""
-    if not _VAR_TRASH:
-        return 0
-    with _VAR_LOCK:
-        items = _VAR_TRASH[:]
-        del _VAR_TRASH[:]
-    for t, name, cmds in items:
-        try:
-            if t.getboolean(t.call("info", "exists", name)):
-                t.globalunsetvar(name)
-            for c in cmds:
-                t.deletecommand(c)
-        except Exception:
-            pass
-    return len(items)
 
 
 def monitors(root):
@@ -300,7 +257,7 @@ class App:
     UPDATE_INTERVAL_MS = 30 * 60 * 1000
 
     def __init__(self, root, open_path=None, check_updates=True, start=None, hold=False):
-        _install_safe_variable_del()
+        tkgc.install()                                        # 這時 matplotlib 已經載入 Pillow：它的圖也一起接上
         _install_safe_destroy()
         from . import mpl_dpi                         # 螢幕縮放 125%、150%：圖跟畫布一樣大（不會右邊、下面被切掉）
         mpl_dpi.install()
@@ -921,7 +878,8 @@ class App:
             tk.Label(logo, text="✦", bg=T.HEADER, fg="#5eead4", font=T.font(20, "bold")).pack(side="left", padx=(0, 8))
         tt = tk.Frame(logo, bg=T.HEADER)
         tt.pack(side="left")
-        tk.Label(tt, text="Magic Tool", bg=T.HEADER, fg=T.HEADER_TEXT, font=T.font(15, "bold")).pack(anchor="w")
+        self._logo_word = tk.Label(tt, text="Magic Tool", bg=T.HEADER, fg=T.HEADER_TEXT, font=T.font(15, "bold"))
+        self._logo_word.pack(anchor="w")
         tk.Label(tt, text=f"實驗分析　v{__version__}", bg=T.HEADER, fg=T.HEADER_MUTED, font=T.font(9)).pack(anchor="w")
         self._logo = logo
         for w_ in [logo, tt] + list(logo.winfo_children()) + list(tt.winfo_children()):     # 按圖示、名字 = 回首頁
@@ -1013,6 +971,10 @@ class App:
         self.status_lab.configure(cursor="hand2")
         Tooltip(self.status_lab, SH.tip_text(""))
         self.status_lab.bind("<Button-1>", lambda e: self.open_status_log())
+        from . import keynav                                  # v0.127.0：左上角標誌、訊息、網路狀態也能用鍵盤
+        keynav.one(self.status_lab, self.open_status_log)
+        keynav.one(self.net_lab, lambda: getattr(self, "offline", None) and self.offline.open_dialog())
+        keynav.one(self._logo_word, self.show_home, on=T.HEADER_HOVER)
         for seq in ("<Button-3>", "<Button-2>") if sys.platform == "darwin" else ("<Button-3>",):
             self.status_lab.bind(seq, lambda e: SH.open_menu(self, e))       # v0.79：複製診斷、設定搬家
         self.status_dot.bind("<Button-1>", lambda e: self.open_status_log())
@@ -1808,7 +1770,8 @@ class App:
     def _poll(self):
         if self.dead:
             return
-        drain_variable_trash()
+        if tkgc.LEFT:
+            tkgc.drain()                                # 背景執行緒回收的變數、圖、字型：輪到主執行緒了，在這裡刪
         t0 = time.perf_counter()
         try:
             while time.perf_counter() - t0 < 0.03:          # 一次最多處理 30 ms，畫面不會被佔住
@@ -2768,6 +2731,7 @@ LOOK = {"t": None}     # 這次打開時套用的 Yeep Hub 共用外觀（prefs.
 
 def prepare(root):
     """建立視窗前：字型、介面大小、matplotlib 樣式。"""
+    tkgc.install()
     from tkinter import font as tkfont
     from ..core import plotstyle
     gs_ = S.load_gui_state()

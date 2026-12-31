@@ -973,7 +973,8 @@ class EtchWizard(EtchFormMixin, DraftMixin, tk.Toplevel):
                 notes.append("Excel 也已更新")
             except Exception as e:
                 notes.append(f"Excel 更新失敗：{e}")
-        if et.get("gsheet_enabled"):
+        from .sheet_setup import ok_to_send
+        if et.get("gsheet_enabled") and ok_to_send(self.app, self):
             settings = self.app.settings
             off = getattr(self.app, "offline", None)
             from ..core import offline as OF

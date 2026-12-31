@@ -110,6 +110,13 @@ class ButtonFlow(_CanvasRow):
                 return b
         return None
 
+    def key_boxes(self):
+        """按鈕；沒有按鈕但點整列有用的（展開 / 收起）＝整列一格。"""
+        got = [bx for bx, b in self.boxes if not _btn_disabled(b)]
+        if not got and self.on_blank is not None and self.winfo_width() > 1:
+            return [(0, 0, self.winfo_width(), self.winfo_height())]
+        return got
+
     # ------------------------------------------------------------------ 滑鼠
     def _click(self, e):
         b = self.button_at(e.x, e.y)
