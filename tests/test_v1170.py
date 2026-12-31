@@ -154,7 +154,7 @@ def test_analyses_that_give_numbers_put_them_on_top(tmp_path):
     from magic.runner import run
     from magic.testdata import write_all
     paths = write_all(str(tmp_path))
-    csv = next(str(p) for p in (tmp_path / "Etching").iterdir() if p.suffix == ".csv")
+    csv = str(paths["etching"])      # 資料夾裡不只一個 csv；iterdir 的順序每台電腦不一樣，會拿到別的那個（v0.127.0）
     for name in ("蝕刻速率趨勢", "條件比較（平均 ± 標準差）", "多時間線性擬合"):
         _f, res = run("Etching", name, csv)
         assert res.card, name
