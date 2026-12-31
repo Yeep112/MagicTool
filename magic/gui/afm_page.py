@@ -1017,7 +1017,7 @@ class AfmPage(PlainBand, StepBuild):
                 return
             snap = self.hist().get_last(path, imgs[path].shape) if self.auto_restore.get() else None
             p = self.current_params() if not snap else self._snap_params(snap)
-            self.app.submit(lambda: calc(imgs, p))
+            self.app.submit(lambda: calc(imgs, p), sci=True)
 
         def calc(imgs, p):
             got = {}
@@ -1037,7 +1037,7 @@ class AfmPage(PlainBand, StepBuild):
                 self.open_file(path)
             finally:
                 self._ready = None
-        self.app.submit(read)
+        self.app.submit(read, sci=True)
 
     def _snap_params(self, snap):
         """apply_snapshot 之後 current_params() 會是什麼（不動介面）：背景先算用。對不上的話 _process 會重算，不會用錯。"""
@@ -1151,7 +1151,7 @@ class AfmPage(PlainBand, StepBuild):
             finally:
                 self._ready = None
             self.app.status("校正好了", "ok")
-        self.app.submit(calc)
+        self.app.submit(calc, sci=True)
 
     def settle(self):
         """參數改了、背景還沒算好就要用結果（寫入樣品、匯出、存量測）：當場算完，不會用到舊參數的數字。"""

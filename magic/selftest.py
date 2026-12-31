@@ -2146,6 +2146,7 @@ def run_gui(rep, timeout=90):
         _gui_v1220(app, root, pump)
         _gui_v1230(app, root, pump)
         _gui_v1240(app, root, pump)
+        _gui_v1260(app, root, pump)
         _gui_v1040(app, root, pump)
         _gui_v1030(app, root, pump)
         _gui_v1010(app, root, pump)
@@ -5101,6 +5102,131 @@ def _gui_v1180(app, root, pump):
             app.switch(inst0)
         _upd(root)
         TMP.remove(tmp)
+
+
+def _gui_v1260(app, root, pump):
+    """v0.126.0：算的時候畫骨架、沒選檔不留上一個檔的結論；檔名標籤點一下就篩選；下拉選單打字找；清單最後一列不切一半；時間軸的字收尾。"""
+    import tkinter as tk
+    from tkinter import ttk
+
+    from .gui import cjk_wrap
+    inst0, geo = app.state.get("instrument"), root.geometry()
+    pp, sp = app.page("Raman"), app.page("Samples")
+    data, fp = pp.data, pp.right
+    files0, q0 = data.files, data.filter_var.get()
+    top = tk.Toplevel(root)
+    try:
+        app.switch("Raman")
+        _upd(root)
+        # 骨架、空狀態：都還算「沒有圖」
+        fp.waiting("正在計算…", "第一次會久一點")
+        assert not fp.fig.axes and any("正在計算" in t.get_text() for t in fp.fig.texts), "骨架要寫正在計算"
+        fp.message("還沒有選資料", "在中間選一個檔案")
+        assert not fp.fig.axes and any("還沒有選資料" in t.get_text() for t in fp.fig.texts)
+        fp.set_suggest("這個檔：看得到 G", "改用", lambda: None, lambda: None)
+        pp._clear_old_result()
+        _upd(root)
+        assert "看得到 G" not in _shown_text(fp), "沒選檔了：上一個檔的結論要收起來"
+        # 檔名標籤
+        data._is_low = lambda: False
+        data.files = [dict(path=f"/x/{n}", name=n, size=1, mtime=1.0, kind="Raman")
+                      for n in [f"a_MoS2_{i}.txt" for i in range(5)] + [f"a_hBN_{i}.txt" for i in range(4)]]
+        data.head.redraw()
+        data._show_chips()
+        data.head.redraw()
+        chips = {b[1]: bx for bx, b in data.head.boxes if isinstance(b, tuple)}
+        assert "MoS2" in chips and "hBN" in chips and "a" not in chips, chips
+        assert all(bx[2] <= data.head.winfo_width() + 1 for bx in chips.values()), "標籤超出畫面"
+        x0, y0, x1, y1 = chips["MoS2"]
+        data.head.event_generate("<Button-1>", x=int((x0 + x1) / 2), y=int((y0 + y1) / 2))
+        assert data.filter_var.get() == "MoS2" and len(data.visible_files()) == 5, data.filter_var.get()
+        data._chip("MoS2")
+        assert data.filter_var.get() == "", "再點一次 = 取消"
+        data._is_low = lambda: True
+        data._show_chips()
+        assert not data.head.chips, "視窗矮：不放標籤"
+        # 下拉選單：點開打字
+        top.geometry("360x200+40+40")
+        vals = ["Temperature (K)", "Magnetic Field (Oe)", "Bridge 1 Resistance (Ohms)", "Bridge 2 Resistance (Ohms)"]
+        cb = ttk.Combobox(top, values=vals, state="readonly")
+        cb.pack()
+        assert pump(lambda: cb.winfo_ismapped(), 5), "小視窗沒有出來"
+        root.tk.call("ttk::combobox::Post", cb)
+        lb = f"{root.tk.call('ttk::combobox::PopdownWindow', cb)}.f.l"
+        from .gui.combo_find import _Finder, _Key
+        f = _Finder(root)
+        for ch in "res":
+            assert f.on_list(_Key(lb, ch, 0)) == "break"
+        assert root.tk.splitlist(root.tk.call(lb, "curselection")) in (("2",), (2,)), root.tk.call(lb, "curselection")
+        assert f.on_list(_Key(lb, "\r", 0)) is None and f.on_list(_Key(lb, "", 0)) is None, "Enter、方向鍵照舊"
+        root.tk.call("ttk::combobox::Unpost", cb)
+        _upd(root)
+        f2 = _Finder(root)                                   # 還沒點開就打字：先幫忙點開，那個字也算
+        assert f2.on_box(_Key(cb, "m", 0)) == "break" and str(root.tk.call(lb, "curselection")).strip("()',") == "1"
+        root.tk.call("ttk::combobox::Unpost", cb)
+        cb.configure(state="normal")
+        assert f2.on_box(_Key(cb, "m", 0)) is None, "可以打字的選單照舊"
+        # 清單：最後一列是完整的
+        t = ttk.Treeview(top, columns=("a",), show="headings")
+        t.heading("a", text="a")
+        t.pack(fill="both", expand=True)
+        for i in range(40):
+            t.insert("", "end", iid=str(i), values=(i,))
+        for h in (200, 211, 223):
+            top.geometry(f"360x{h}")
+            assert pump(lambda: t._sk_job is None and top.winfo_height() == h, 5), "視窗大小沒有換"
+            _upd(root)
+            y, rh = [t.bbox(i) for i in t.get_children() if t.bbox(i)][-1][1::2]
+            part = t.winfo_height() - int(t._sk_pad or 0) - y      # 最下面那一列露出幾點（外框最多 2 點）
+            assert part <= 3 or part >= rh, f"最後一列只有一半（露出 {part} / {rh} 點）：高 {h}、留白 {t._sk_pad}"
+        # 留白會改變外面大小的地方（捲軸跟著出現、消失）：不能來回跳個不停
+        t2 = ttk.Treeview(top, columns=("a",), show="headings")
+        n = []
+        t2.configure = lambda **kw: n.append(1)
+        t2._keep_padding, t2._sk_pad = False, 0
+        t2.winfo_ismapped, t2.bbox = (lambda: True), (lambda i: (0, 30, 100, 26))
+        t2.insert("", "end", iid="x")
+        for k in range(20):
+            t2.winfo_height = lambda k=k: 371 if k % 2 else 353
+            t2._sk_whole()
+        assert len(n) <= 4 and t2._keep_padding, f"表格的留白來回跳了 {len(n)} 次"
+        t2.destroy()
+        # 時間軸：放不下寫 …，讀到的還是完整的
+        app.switch("Samples")
+        _upd(root)
+        sp.tl.insert("", "end", iid="t_long", values=("AFM", "", "", "很長的內容" * 30))
+        sp.tl._clamp()
+        _upd(root)
+        assert str(sp.tl.set("t_long", "info_s")).endswith("…") and str(sp.tl.set("t_long", "info")) == "很長的內容" * 30
+        sp.tl.delete("t_long")
+        # 兩行的句子不要第二行只有幾個字
+        two = cjk_wrap.balanced("下面是自動產生的初版，按建立紀錄檔存起來。", 15, len)
+        assert two.split("\n")[0].endswith("，"), two
+    finally:
+        top.destroy()
+        data.__dict__.pop("_is_low", None)
+        data.files = files0
+        data.filter_var.set(q0)
+        data._show_chips()
+        app.switch(inst0 or "PPMS")
+        root.geometry(geo)
+        _upd(root)
+
+
+def _shown_text(w):
+    """w 裡面排在畫面上的字（Label、按鈕、畫布上的字）。"""
+    out = []
+    for c in _walk_all(w):
+        if not c.winfo_ismapped():
+            continue
+        if c.winfo_class() == "Canvas":
+            out += [str(c.itemcget(i, "text")) for i in c.find_all() if c.type(i) == "text"]
+        else:
+            try:
+                out.append(str(c.cget("text")))
+            except Exception:                                # noqa: BLE001
+                pass
+    return "\n".join(out)
 
 
 def _gui_v1240(app, root, pump):

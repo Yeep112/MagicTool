@@ -321,6 +321,8 @@ class SamplePage(PlainBand):
         for c, t, w in (("step", "步驟", 122), ("date", "日期", 118), ("dirs", "資料夾", 62), ("info", "內容", 200)):
             self.tl.heading(c, text=t)
             self.tl.column(c, width=T.px(w), anchor="w", stretch=c == "info")
+        from .widgets import clamp_col
+        clamp_col(self.tl, "info")                            # v0.126：「hBN 厚度 48.5 n」→「hBN 厚度 48…」，停上去看全部
         # v0.114：前面是畫出來的時間軸（一條連續的線 + 每一步的圖示，顏色 = 類別），整列不再鋪淡淡的底色
         from .list_thumbs import style_for
         self._node_w, self._node_h = T.px(30), T.px(28)
@@ -351,11 +353,12 @@ class SamplePage(PlainBand):
         self._rvf, self._rv_head = rvf, rh
         rvf.bind("<Configure>", lambda e: self._fit_rv_text(), add="+")
 
-        self.rv_list = tk.Listbox(rvf, height=4, bd=0, highlightthickness=1, highlightbackground=T.BORDER,
+        self.rv_list = tk.Listbox(rvf, height=4, bd=0, bg=T.TEXT_BG, relief="flat",
+                                  highlightthickness=T.px(4), highlightbackground=T.TEXT_BG, highlightcolor=T.TEXT_BG,      # v0.126：淡底、字不貼邊（以前是一個方框，字黏在線上）
                                   font=T.font(9), activestyle="none", selectbackground=T.mix_color(COLOR, "#ffffff", 0.75),
                                   selectforeground=T.TEXT)
         self.rv_list.pack(fill="both", expand=True)
-        vp.keep_second_fitting(tlf, rvf, flex_min=T.px(22), first_flex=T.px(40))
+        vp.keep_second_fitting(tlf, rvf, flex_min=T.px(32), first_flex=T.px(40))
         self._mid_paned = vp   # v0.44：「✎ 修改這一步」不會被切一半
         self.rv_list.bind("<Double-Button-1>", lambda e: self.edit_review_step())
         self.rv_list.bind("<<ListboxSelect>>", lambda e: self._show_review_text())
@@ -727,6 +730,7 @@ class SamplePage(PlainBand):
             self.tl.insert("", "end", iid=step["id"], image=dot, values=(name,
                                                               _date_text(step.get("date", ""), step.get("date_end", "")),
                                                               dirs, info), tags=tags)
+        self.tl._clamp()
         self._fill_reviews(rec)
         if keep_step and self.step_id and self.tl.exists(self.step_id):
             self.tl.selection_set(self.step_id)

@@ -1992,7 +1992,7 @@ def tree_resort(tree):
 
 def tree_copy_text(tree):
     """選到的列（沒選 = 全部看得到的列）→ 用 Tab 分隔的文字，第一列是欄位名稱（貼到 Excel 會分好欄）。"""
-    cols = list(tree["columns"])
+    cols = [c for c in tree["columns"] if c not in getattr(tree, "_no_copy", ())]
     head = {c: _head(tree, c) for c in cols}
     rows = list(tree.selection())
     if not rows:
@@ -2029,6 +2029,66 @@ def tab_out(w):
         pass
     w._tab_out = True
     return w
+
+
+def clamp_col(tree, src, room=14):
+    """表格的 src 欄：放不下時結尾寫「…」，滑鼠停上去看全部（Tk 的表格會直接切斷，看不出後面還有字）。v0.126
+    畫面上顯示的是多出來的 src + "_s" 欄；src 留著完整的字、不排出來（程式讀它、複製都是完整的）。叫一次就好，換內容後自動重算。"""
+    from tkinter import font as tkfont
+
+    from ..core.panes import char_measure, fit_text
+    show = src + "_s"
+    cols = [c for c in tree["columns"]]
+    if show not in cols:
+        keep = {c: (tree.heading(c, "text"), str(tree.column(c, "anchor")), int(tree.column(c, "width")), bool(int(tree.column(c, "stretch")))) for c in cols}
+        tree.configure(columns=cols + [show])               # 換欄位會清掉標題和寬度：放回去
+        for c, (t, an, w, st) in list(keep.items()) + [(show, keep[src])]:
+            tree.heading(c, text=t)
+            tree.column(c, anchor=an, width=w, stretch=st)
+        tree.configure(displaycolumns=[show if c == src else c for c in cols])
+        tree._no_copy = getattr(tree, "_no_copy", ()) + (show,)
+    st = {"job": None, "m": None}
+
+    def fit():
+        st["job"] = None
+        try:
+            if st["m"] is None:
+                f = tkfont.Font(root=tree, font=ttk.Style(tree).lookup(str(tree.cget("style")), "font") or T.font(10))
+                st["m"] = char_measure(f.measure)
+            before = 0 if "tree" not in str(tree.cget("show")) else int(tree.column("#0", "width"))
+            for c in tree.cget("displaycolumns"):
+                if str(c) == show:
+                    break
+                before += int(tree.column(c, "width"))
+            w = min(int(tree.column(show, "width")), tree.winfo_width() - before) - T.px(room)      # 欄位加起來比表格寬時，看得到的只到表格右邊
+            for i in tree.get_children():
+                full = str(tree.set(i, src))
+                v = fit_text(st["m"], full, w)
+                if str(tree.set(i, show)) != v:
+                    tree.set(i, show, v)
+        except tk.TclError:
+            pass
+
+    def soon(e=None):
+        if st["job"] is None:
+            try:
+                st["job"] = tree.after_idle(fit)
+            except tk.TclError:
+                st["job"] = None
+
+    def tip(e):
+        try:
+            i, c = tree.identify_row(e.y), tree.identify_column(e.x)
+            on = bool(i) and tree.column(c, "id") == show
+            full = str(tree.set(i, src)) if on else ""
+            tree._tip_text = full if on and full != str(tree.set(i, show)) else ""
+        except tk.TclError:
+            pass
+    tree.bind("<Configure>", soon, add="+")
+    tree.bind("<ButtonRelease-1>", soon, add="+")            # 拖過欄寬
+    tree.bind("<Motion>", tip, add="+")
+    tree._clamp = soon
+    return soon
 
 
 def tree_tools(tree, on_copy=None):

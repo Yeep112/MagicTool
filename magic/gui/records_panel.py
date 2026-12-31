@@ -34,6 +34,13 @@ def short_time(v):
     return m.group(1).replace("T", " ") if m else v
 
 
+def short_err(v):
+    """「±」那一欄：兩位有效數字；很小的寫到小數第 4 位就好（v0.126：0.00038 以前放不下，看起來變成 0.0003）。完整的在「∑ 計算過程」。"""
+    if not v or abs(v) >= 0.001:
+        return f"{v:.2g}"
+    return f"{v:.4f}" if abs(v) >= 0.00005 else "<0.0001"
+
+
 class RecordsPanel(tk.Frame):
     def __init__(self, parent, page):
         super().__init__(parent, bg=T.CARD)
@@ -336,7 +343,7 @@ class RecordsPanel(tk.Frame):
                 elif c == "OM after":
                     v = "◙" if (str(r.get("OM before", "")).strip() or str(v).strip()) else ""
                 elif c.startswith("σ") and isinstance(v, float) and v == v:
-                    v = f"{v:.2g}"
+                    v = short_err(v)
                 elif isinstance(v, float):
                     v = "" if v != v else (f"{v:.4g}" if ("R_" in c or "σ" in c) else f"{v:g}")
                 vals.append(v)

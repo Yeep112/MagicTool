@@ -1100,7 +1100,8 @@ class FileHead(_CanvasRow):
         self.chip = _ChipProxy(self)
         self.path, self.path_fg = "（還沒有選資料夾）", T.MUTED
         self.items = []                       # [(按鈕, 第幾行 1 / 2)]
-        self.boxes = []                       # [((x0, y0, x1, y1), 按鈕 或 "path")]
+        self.boxes = []                       # [((x0, y0, x1, y1), 按鈕 或 "path" 或 ("chip", 字))]
+        self.chips, self.on_chip = [], None   # v0.126：第三行的常見字 [(字, 幾個檔, 選了嗎)]；空的 = 沒有那一行
         self.hover = None
         self._pending = False
         self._tip_text = ""
@@ -1130,6 +1131,12 @@ class FileHead(_CanvasRow):
         if fg:
             self.path_fg = fg
         self.redraw_soon()
+
+    def set_chips(self, chips):
+        chips = list(chips)
+        if chips != self.chips:
+            self.chips = chips
+            self.redraw_soon()
 
     def path_text(self):
         """畫面上路徑那一格現在寫的字（省略過的）。"""
@@ -1164,6 +1171,10 @@ class FileHead(_CanvasRow):
         b = self._hit(e.x, e.y)
         if b is None or b == "path":
             return None
+        if isinstance(b, tuple):
+            if self.on_chip:
+                self.on_chip(b[1])
+            return "break"
         if not _btn_disabled(b):
             try:
                 b.invoke()
@@ -1181,6 +1192,8 @@ class FileHead(_CanvasRow):
         self.hover = b
         if b == "path":
             tip = self.path
+        elif isinstance(b, tuple):
+            tip = f"只看檔名有「{b[1]}」的檔案（再點一次取消；可以選好幾個）"
         elif b is not None:
             try:
                 from .tips import tip_of
@@ -1261,7 +1274,21 @@ class FileHead(_CanvasRow):
         self._shown_path = text
         self.create_text(px0 + T.px(8), y2 + bh / 2, text=text, font=f, fill=self.path_fg, anchor="w")
         self.boxes.append(((px0, y2, px1, y2 + bh), "path"))
-        h = int(y2 + bh + T.px(4))
+        y3 = y2 + bh
+        if self.chips:                                     # 只畫放得下的，不換行
+            f3, ch, x, y3 = self._font(9), f.metrics("linespace") + T.px(4), 0, y3 + T.px(5)
+            for word, n, on in self.chips:
+                t = f"{word} {n}"
+                cw = f3.measure(t) + T.px(16)
+                if x + cw > w:
+                    break
+                hot = self.hover == ("chip", word)
+                K.rr(self, x, y3, x + cw - 1, y3 + ch - 1, self.color if on else (T.BORDER if hot else T.CHIP), "", r=ch / 2)
+                self.create_text(x + cw / 2, y3 + ch / 2, text=t, font=f3, fill="#ffffff" if on else T.MUTED)
+                self.boxes.append(((x, y3, x + cw, y3 + ch), ("chip", word)))
+                x += cw + T.px(5)
+            y3 += ch
+        h = int(y3 + T.px(4))
         if int(float(self.cget("height"))) != h:
             self.configure(height=h)
 

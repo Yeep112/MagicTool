@@ -27,6 +27,9 @@ NO_COMPACT = {"Etching"}
 LIVE_MS = 4000             # 量測中即時看：多久看一次選的檔案有沒有變長
 
 
+WAIT_MS = 250                # 這麼久還沒算完才畫骨架（很快就好的不要閃一下）
+
+
 class Cancelled(Exception):
     """背景計算已經過時（選取或參數又改了），停止。"""
 
@@ -893,7 +896,8 @@ class Page(StepBuild):
         """v0.87：現在沒有選任何資料（換了資料夾、取消選取）→ 下面的文字結果、上面的大字摘要清掉，
         不要留著上一批資料的結果（實際操作看到：換到新資料夾後還顯示舊檔名的結果）。"""
         self.last = None
-        for fn, arg in ((getattr(self.right, "set_text", None), ""), (getattr(self.right, "set_card", None), [])):
+        for fn, arg in ((getattr(self.right, "set_text", None), ""), (getattr(self.right, "set_card", None), []),
+                        (getattr(self.right, "set_suggest", None), "")):       # v0.126：「這個檔：…」說的是上一個檔
             if fn is not None:
                 try:
                     fn(arg)
@@ -980,6 +984,8 @@ class Page(StepBuild):
             self._start.hide()
         self.right.set_empty(False)
         self.set_busy((0, n, "讀取資料"))
+        if not self.right.fig.axes:                        # v0.126：現在沒有圖、又算得久一點 → 先畫骨架，不要還寫「還沒有選資料」
+            self.right.after(WAIT_MS, lambda: self._show_waiting(gen, a, src))
         records = self.inst.source == "records"
         key = self.key
         rec_path = self.data.source_path() if records else None      # tk 變數只能在主執行緒讀
@@ -1025,8 +1031,16 @@ class Page(StepBuild):
                 pass
             except Exception as e:
                 self.app.post(("plotdata", (self, gen, a, items, q, None, (e, traceback.format_exc()), 0)))
-        self.app.submit(work)
+        self.app.submit(work, sci=not records)
         self.app.log(f"[{key}] {a.name}：{n} 筆")
+
+    def _show_waiting(self, gen, a, src):
+        if gen != self.gen or self.app.dead or self.busy is None or self.right.fig.axes:
+            return
+        n = len(src)
+        self.right.set_suggest("")
+        self.right.waiting("正在計算…", "第一次會久一點" if not getattr(self.app, "_plotted_once", False) else "")
+        self.right.set_header(a.name, os.path.basename(src[0]) + (f" 等 {n} 個" if n > 1 else "") if self.inst.source == "files" else f"{n} 筆紀錄", n="")
 
     def _sample_geometry(self, p, paths):
         """v0.72.0：通道寬、長空白、檔名對得上一顆樣品、那顆樣品的「閘極與幾何」有填 → 這次分析用那張卡的 W、L
@@ -1153,6 +1167,7 @@ class Page(StepBuild):
             self.last = None
             return
         self.right.finish()
+        self.app._plotted_once = True
         blank = self._blank_reason(res) if not self.right.fig.axes else ""
         self._mark_blocked(a, blank, items)
         self._show_suggestion(a, items, bool(blank))

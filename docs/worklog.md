@@ -11,6 +11,23 @@
 
 （多對話更新規則，見 CLAUDE.md「好幾個對話同時更新」：開工時在這裡寫一行「誰（哪個對話／主題）、佔哪個版本、改哪些檔案、開始時間」，推上 pending 後拿掉）
 
+## v0.126.0（2026-12-31，「Magic Tool 功能整理」對話）— 介面細節：骨架、檔名標籤、下拉選單打字找、不切半列｜狀態：做完，推 pending
+
+使用者 12/31 給一段影片（一份介面設計名詞清單），要挑適合的來用。先截每一頁的圖對照，只做真的缺的：
+
+- **Skeleton、Dot grid**（`core/ghost.py`）：選了檔、還在算時以前寫「還沒有選資料」。算超過 0.25 秒（`page.WAIT_MS`）又沒有舊圖 → 畫骨架。不建座標軸（`fig.axes` 空的 = 還沒有圖，很多地方靠它判斷）。
+  沒選檔時「這個檔：…」那一列也收起來（以前留著上一個檔的結論）。
+- **Chip**（`core/filetags.py`、`FileHead.set_chips`）：檔案 ≥ 8 個時，檔名裡好幾個檔都有的字畫成標籤，點了 = 搜尋框加上那個字。畫在原本的畫布上，沒有多元件；視窗高度 < 760（縮放前）不放。
+- **Combobox**（`gui/combo_find.py`）：唯讀的下拉選單點開後打字就跳過去（`bind_class`，一次套全部）。
+- **Edge fade**：Tk 沒有半透明，改成最後一列放不下就不畫（`SkinTree._sk_whole`：多的像素放進表格自己的 padding，外面大小不變、不會重排）。
+- **Line clamp**：`widgets.clamp_col`（時間軸「內容」；完整的字留在原本的欄，讀和複製都是完整的）；蝕刻「±」很小的值以前被切成 0.0003（其實是 0.00038），改寫 0.0004。
+- **Balanced text**（`cjk_wrap.balanced`）：剛好兩行、第二行只剩幾個字時換一個斷點，優先斷在標點。
+- **Hairline**：「待確認」清單的方框拿掉，改淡底、字不貼邊。
+- **舊錯：第一張圖偶爾失敗**（`core/libs.py`）：開軟體後背景載入 scipy，和第一張圖同時第一次 import → `cannot import name 'PytestTester' from partially initialized module`。
+  直接測多執行緒同時 import：25 次有 4 次。改成都從 `libs.ensure()` 排隊載入；`App.submit(fn, sci=True)` 給一定會用 scipy 的（讀檔畫圖、AFM）。
+- `SkinTree` 的留白會讓「匯出」視窗的橫向捲軸出現、高度又變，150% 縮放時停不下來 → 高度來回跳就不留白（`_sk_hist`）。
+- **沒做**：Backdrop blur、Grain、Mesh gradient、Scrim（要半透明或每次重畫，Tk 切頁會慢 3～7 倍）；Masonry、Zigzag、Full-bleed（網站用的）；Stepper、Tabs、Segmented control、Command palette 已經有。
+
 ## v0.125.0（2026-12-29，Yeep Hub 對話）— 整個停住、被強制關掉時記下停在哪裡｜狀態：做完，推 pending
 
 - 使用者 12/29 20:03 從 Yeep Hub 的建議清單選的第 3 項。`stallwatch` 要等畫面回來才寫得進 `stall.log`；停住再也沒回來、從工作管理員關掉的什麼都沒有。

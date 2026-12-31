@@ -1140,9 +1140,23 @@ class FigurePanel(tk.Frame):
         self.set_answer("", "")                            # 沒有圖：結論那一塊收起來
         self.begin()
         color = {"info": T.MUTED, "warn": T.WARNING, "error": T.ERROR}.get(kind, T.MUTED)
-        self.fig.text(0.5, 0.56, title, ha="center", va="center", fontsize=15, color=T.TEXT, weight="bold")
+        ty, dy = 0.56, 0.44
+        if kind == "info" and title:                       # v0.126：還沒選資料：小圓點底紋和一條示意曲線（以前只有兩行字）
+            from ..core import ghost
+            ty, dy = ghost.idle(self.fig, self.key, T.TEXT)
+        self.fig.text(0.5, ty, title, ha="center", va="center", fontsize=15, color=T.TEXT, weight="bold")
         if detail:
-            self.fig.text(0.5, 0.44, detail, ha="center", va="center", fontsize=10.5, color=color, wrap=True)
+            self.fig.text(0.5, dy, detail, ha="center", va="center", fontsize=10.5, color=color, wrap=True)
+        self.need = (0, 0)
+        self.layout()
+        self.canvas.draw_idle()
+
+    def waiting(self, title, detail=""):
+        """正在讀 / 算、還沒有圖可以看：畫圖的骨架（v0.126；以前這時候還寫著「還沒有選資料」）。"""
+        from ..core import ghost
+        self.set_answer("", "")
+        self.begin()
+        ghost.waiting(self.fig, self.key, T.TEXT, title, detail)
         self.need = (0, 0)
         self.layout()
         self.canvas.draw_idle()

@@ -726,7 +726,57 @@ class SkinTree(_Tree):
 
     def __init__(self, master=None, **kw):
         super().__init__(master, **kw)
+        self._keep_padding = bool(kw.get("padding"))
         self.bind("<Map>", self._sk_heads, add="+")
+        self._sk_pad, self._sk_job, self._sk_hist = None, None, []
+        self.bind("<Configure>", lambda e: self._sk_soon(), add="+")
+        self.bind("<Map>", lambda e: self._sk_soon(), add="+")
+
+    def insert(self, *a, **kw):
+        if self._sk_job is None:
+            self._sk_soon()
+        return super().insert(*a, **kw)
+
+    def _sk_soon(self):
+        if self._sk_job is None:
+            try:
+                self._sk_job = self.after_idle(self._sk_whole)
+            except tk.TclError:
+                self._sk_job = None
+
+    def _sk_whole(self):
+        """最下面一列放不下一整列時不畫一半（v0.126）：多出來的幾個像素留在表格裡面的下緣，外面的大小不變、不會重排。"""
+        self._sk_job = None
+        try:
+            if not self.winfo_ismapped() or self._keep_padding:
+                return
+            h = self.winfo_height()
+            box = next((b for b in (self.bbox(i) for i in self.get_children()[:1] or ()) if b), None) or self._sk_first()
+            if h < 30 or not box or not box[3]:
+                return
+            edge = next((y for y in range(4) if self.identify_region(box[0] + 2, y) not in ("", "nothing")), 0)      # 外框幾點寬
+            rem = (h - box[1] - edge) % box[3] if h - box[1] - edge > box[3] else 0
+            if rem != self._sk_pad:
+                self._sk_hist = (self._sk_hist + [h])[-4:]
+                a = self._sk_hist
+                if len(a) == 4 and a[0] == a[2] != a[1] == a[3]:      # 留白讓捲軸跑出來、捲軸又改變高度 → 來回跳：這個表格就不留（照以前的樣子）
+                    self._keep_padding, rem = True, 0
+                self._sk_pad = rem
+                self.configure(padding=(0, 0, 0, rem))
+        except tk.TclError:
+            pass
+
+    def _sk_first(self):
+        """捲動過、第一列不在畫面上時：畫面上最上面那一列。"""
+        h = self.winfo_height()
+        for y in range(2, min(h, 90), 6):
+            b = self.identify_row(y)                         # 標題列那裡會回「剛捲出去的那一列」，它沒有位置
+            b = self.bbox(b) if b else None
+            if b:
+                return b
+        return None
+
+    _keep_padding = False                 # 自己有設 padding 的表格：不動
 
     def _sk_heads(self, e=None):
         try:

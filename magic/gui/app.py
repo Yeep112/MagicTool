@@ -316,6 +316,8 @@ class App:
         root.bind_class("Toplevel", "<Map>", self._wrap_toplevel, add="+")
         from . import caret                           # v0.64：點進輸入框時游標放在最後（全部的輸入框一次套用）
         caret.install(root)
+        from . import combo_find                      # v0.126：下拉選單點開後打字就會跳過去
+        combo_find.install(root, lambda t: self.status(t))
         self.dead = False
         # v0.115.0：hold = 啟動程式：視窗畫出來之前背景工作先排隊（不跟畫面搶），畫好後 start_background() 才開始
         self._go = threading.Event()
@@ -1561,7 +1563,7 @@ class App:
 
     def start_background(self):
         """視窗第一次畫出來之後（啟動程式叫）：背景工作開始做；第一張圖畫好之後在背景載入 scipy，載入完才預先建其他頁。
-        （scipy 載入要 0.8 秒，慢的電腦 2 秒以上；以前在開視窗之前載入。這段時間要用到的話，Python 自己會等它載完。）"""
+        （scipy 載入要 0.8 秒，慢的電腦 2 秒以上；以前在開視窗之前載入。這段時間要用到的話，在 core/libs 排隊等它載完；v0.126 以前沒有等，第一張圖偶爾會失敗。）"""
         import gc
         gc.enable()
         self._go.set()
@@ -1577,14 +1579,14 @@ class App:
             return sec > 4.0 or (not job and sec > 0.6 and sec - quiet[0] > 0.25)
         quiet = [0.0]
 
+        from ..core import libs
+
         def load():
             t1 = time.perf_counter()
             try:
                 with gilshare.working():
                     import pandas  # noqa: F401
-                    import scipy.ndimage
-                    import scipy.optimize
-                    import scipy.signal  # noqa: F401
+                    libs.ensure()
             except Exception:
                 import traceback
                 self.log(traceback.format_exc())
@@ -1754,11 +1756,15 @@ class App:
         csv = _S.etching_csv(self.settings)
         self.submit(lambda: hubcard.update_etch(csv))   # Yeep Hub 卡片：最近一次蝕刻速率（v0.64.0）
 
-    def submit(self, fn):
+    def submit(self, fn, sci=False):
+        """在背景做 fn。sci=True：一定會用到 scipy 的（先在 core/libs 載好，不要和開軟體時的背景載入撞在一起）。"""
+        from ..core import libs
+
         def wrapped():
             self._go.wait(10)                                    # 開軟體：等視窗畫出來（最多 10 秒，不會一直卡著）
             try:
                 with gilshare.working():                         # v0.115.0：背景在算的時候畫面照樣順
+                    libs.ensure() if sci else libs.wait_if_loading()
                     fn()
             except Exception:
                 import traceback

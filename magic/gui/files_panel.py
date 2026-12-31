@@ -14,6 +14,7 @@ from . import skin as K
 from . import theme as T
 from .widgets import WrapRow, auto_scroll, tknum
 
+CHIP_MIN_H = 760              # 視窗比這個矮（螢幕縮放前的點數）：不放「常見字」那一行
 KIND_NAMES = {"PPMS": "PPMS", "SQUID": "SQUID", "QD": "QD", "Raman": "光譜", "?": "?", "": "…"}
 
 
@@ -53,6 +54,7 @@ class FilePanel(tk.Frame):
         head.pack(fill="x", pady=(0, 4))
         self.head = head
         self.count = head.chip
+        head.on_chip = self._chip
         head.add(help_button(head, page.app, key), line=1)
         head.add(FH.attach(ttk.Button(head, text="選資料夾", style=f"{key}.Small.TButton", command=self.pick_folder),
                            key, folder=True))
@@ -96,6 +98,8 @@ class FilePanel(tk.Frame):
         self._show_kind(False)
         self._name_w = 0
         self._name_job = None
+        self._chip_low = None
+        self.bind("<Configure>", lambda e: self._chip_room(), add="+")
         self.tree.bind("<Configure>", lambda e: self._refit_soon(), add="+")
         self.tree.bind("<Motion>", self._name_tip, add="+")
         sb = ttk.Scrollbar(tf, orient="vertical", command=self.tree.yview)
@@ -304,6 +308,7 @@ class FilePanel(tk.Frame):
                 except Exception:
                     pass
         if not found:
+            self.head.set_chips([])
             self.empty_title.configure(text=f"這個資料夾裡沒有 {'、'.join(self.page.inst.patterns)} 檔案")
             self.empty.grid()
             self.empty.tkraise()
@@ -451,6 +456,7 @@ class FilePanel(tk.Frame):
                              values=(f["name"], KIND_NAMES.get(f["kind"], f["kind"]), _size(f["size"]),
                                      _when(f["mtime"], year), f["name"]))
         self._show_kind(len({f["kind"] for f in vis}) > 1)
+        self._show_chips()
         self._refit_names(force=True)
         self.thumbs.changed({f["path"]: f["mtime"] for f in vis})
         fit = getattr(self.page, "_fit_split_soon", None)
@@ -464,6 +470,32 @@ class FilePanel(tk.Frame):
             self.tree.see(sel[0])
         else:
             self.page.on_selection()
+
+    def _chip(self, word):
+        """點「常見字」：搜尋框加上 / 拿掉那個字（看得到為什麼變少、也可以自己改）。v0.126"""
+        from ..core.filetags import toggle
+        self.filter_var.set(toggle(self.filter_var.get(), word))
+
+    def _is_low(self):
+        try:
+            return self.winfo_toplevel().winfo_height() < T.px(CHIP_MIN_H)
+        except tk.TclError:
+            return True
+
+    def _chip_room(self):
+        """視窗放大 / 縮小過那個高度：標籤跟著出現 / 收起。"""
+        if self._chip_low is not None and self._is_low() != self._chip_low:
+            self._show_chips()
+
+    def _show_chips(self):
+        """檔案多時，檔名裡常見的字畫成標籤。視窗矮（小螢幕）時不放：那一行讓給清單。"""
+        from ..core import filetags as FT
+        names = [f["name"] for f in self.files]
+        if names != getattr(self, "_chip_names", None):
+            self._chip_names, self._chip_words = names, FT.common(names)
+        low = self._chip_low = self._is_low()
+        q = self.filter_var.get()
+        self.head.set_chips([] if low else [(w, n, FT.active(q, w)) for w, n in self._chip_words])
 
     def _schedule_filter(self):
         if self._filter_job:

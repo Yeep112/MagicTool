@@ -98,6 +98,34 @@ def wrap(text, width, measure):
     return "\n".join(out)
 
 
+def balanced(text, width, measure):
+    """和 wrap 一樣，但剛好兩行、第二行只剩一小截時，換一個斷的地方（v0.126；以前常常第二行只有幾個字）：
+    兩行差不多長，而且盡量斷在標點、空白、「之前，不把「初版」這種詞拆開。行數不變。"""
+    out = wrap(text, width, measure)
+    lines = out.split("\n")
+    if len(lines) != 2 or "\n" in str(text):
+        return out
+    toks = tokens(text)
+    size = [measure(t) for t in toks]
+    total = sum(size)
+    if sum(measure(t) for t in tokens(lines[1])) >= 0.45 * sum(measure(t) for t in tokens(lines[0])):
+        return out
+    best, a = None, 0
+    for k in range(1, len(toks)):
+        a += size[k - 1]
+        prev, nxt = toks[k - 1], toks[k]
+        if a > width or total - a > width or nxt[0] in CLOSE or prev[-1] in OPEN:
+            continue
+        good = prev == " " or nxt == " " or prev[-1] in CLOSE or nxt[0] in OPEN
+        cost = abs(2 * a - total) / total + (0 if good else 0.5)
+        if best is None or cost < best[0]:
+            best = (cost, k)
+    if best is None:
+        return out
+    k = best[1]
+    return "".join(toks[:k]).rstrip() + "\n" + "".join(toks[k:]).lstrip()
+
+
 # ---------------------------------------------------------------- 套到所有 Tk 的 Label
 _MEASURE = {}                 # (字型, 文字) → 寬度（一段一段量；有上限）
 _installed = False
@@ -149,7 +177,7 @@ def install_tk():
             disp = src
             if wl > 0 and src and has_cjk(src):
                 spec = o_cget(w, "font")
-                disp = wrap(src, wl - 3, lambda t: measure(w, spec, t))   # 留 3 px：分段量加起來可能差一點
+                disp = balanced(src, wl - 3, lambda t: measure(w, spec, t))   # 留 3 px：分段量加起來可能差一點
             if disp != src or d.get("_cjk_src") is not None:
                 d["_cjk_src"] = src
                 if str(o_cget(w, "text")) != disp:
