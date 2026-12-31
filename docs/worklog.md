@@ -25,6 +25,7 @@
 - **雲端分兩台**（`test.yml`）：Windows、Windows 3.9、Mac 各分「開視窗的整套」和「程式」（pytest、輕量測試）同時跑，測的一樣多。以前 Windows 一台 21 分鐘。
 - **共用程式**換到 yeep-core 1.19.1（`updategate` 1.18）：LowTempAnalysis v2.215.0 同時換；**收更新會問一項「動到檢查本身：updategate.py」**。
 - 沒做：Flake 畫布上用鍵盤拖拉（座標可以打字）。
+- 雲端第一次（52921771119）：11 項過、Windows（程式）兩個測試沒過：同一個程式開過很多次 Tk 之後 `tk_focusNext` 不認得（測試環境的問題，軟體只開一個 Tk）。測試改成直接讀 Tk 的 focus.tcl。測試分兩半之後，Windows 從 21 分變 12 分。
 
 ## v0.126.0（2026-12-31，「Magic Tool 功能整理」對話）— 介面細節：骨架、檔名標籤、下拉選單打字找、不切半列｜狀態：做完，推 pending
 

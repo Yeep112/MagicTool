@@ -82,6 +82,9 @@ def root():
         r = tk.Tk()
     except tk.TclError:
         pytest.skip("沒有螢幕")
+    # 雲端 Windows（Python 3.12）：同一個程式開過很多次 Tk 之後，Tk 自己的 tcl 檔有時找不到（tk_focusNext 不認得）。直接讀那一個檔
+    r.tk.eval('if {![llength [info commands ::tk_focusNext]] && [catch {auto_load tk_focusNext} ok]} {set ok 0}\n'
+              'if {![llength [info commands ::tk_focusNext]]} {source [file join $tk_library focus.tcl]}')
     from magic.gui.app import prepare
     prepare(r)
     yield r
