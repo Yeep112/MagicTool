@@ -56,6 +56,10 @@ It reads Quantum Design `.dat`; Raman text and Renishaw `.wdf`; Park TIFF, Bruke
 On synthetic data with known answers and added noise, Tc is within 0.05%, Hall density within 0.01%, Raman peak positions within 0.1 cm⁻¹, and the etch rate of a 100 nm line within 1.5%. See [the full table](docs/validation.en.md), which you can regenerate.
 On real data, file reading, the Curie–Weiss fit and 121 published graphene spectra have been checked. A comparison with software such as Origin has not been done yet.
 
+## Your data
+
+No account and no usage statistics; the author never receives anything. The program contacts GitHub to check for updates, and the shared etch-log Google Sheet only after you agree. Details, and how to delete everything: [docs/隱私.md](docs/隱私.md) (Traditional Chinese).
+
 ## When to use something else
 
 See the [comparison with other tools](docs/compare.en.md).
